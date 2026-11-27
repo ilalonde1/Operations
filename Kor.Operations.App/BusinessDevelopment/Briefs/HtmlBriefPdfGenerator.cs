@@ -323,7 +323,12 @@ public sealed class HtmlBriefPdfGenerator : IBriefPdfGenerator
 
     // ===== Headless-Edge printing =====
 
-    private static bool TryRenderHtmlPdf(string html, string outputPath)
+    /// <summary>
+    /// The app's one HTML-to-PDF route: headless Edge on a fresh, uniquely named copy of the page (Edge
+    /// caches file:// URLs, so a reused name can print an old version). False when Edge is missing or
+    /// produced nothing. Also used by the PM Tools Inspections PDF.
+    /// </summary>
+    internal static bool TryRenderHtmlPdf(string html, string outputPath)
     {
         try
         {

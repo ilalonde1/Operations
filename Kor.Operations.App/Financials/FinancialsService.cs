@@ -1494,8 +1494,13 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         private static Dictionary<string, (int Total, int LastMonth)> LoadInspectionCountsSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
+            // "# Insp" is DAYS CHARGED (row 2417, 27 Nov 2026): distinct dates with inspection time on
+            // the project, hours > 0, not rejected, not in the future. It used to count timesheet LINES,
+            // which counted two inspectors on one visit, zero-hour lines and future-dated lines as visits.
+            // Dates bind as DateTime: an OdbcType.Date parameter binds silently empty against Deltek.
             var monthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
             var monthStart = monthEnd.AddMonths(-1);
+            var tomorrow = DateTime.Today.AddDays(1);
             var result = new Dictionary<string, (int Total, int LastMonth)>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
@@ -1506,15 +1511,19 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 cmd.CommandTimeout = SqlTimeouts.Batch;
                 cmd.CommandText = $@"
 SELECT WBS1,
-    COUNT(*) AS TotalInspections,
-    SUM(CASE WHEN TransDate >= ? AND TransDate < ? THEN 1 ELSE 0 END) AS LastMonthInspections
+    COUNT(DISTINCT TransDate) AS TotalInspections,
+    COUNT(DISTINCT CASE WHEN TransDate >= ? AND TransDate < ? THEN TransDate END) AS LastMonthInspections
 FROM [{catalog}].dbo.tkDetail
 WHERE LaborCode = {LaborCodes.Inspection}
-  AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND RegHrs + OvtHrs + SpecialOvtHrs > 0
+  AND TransDate < ?
+  AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
 GROUP BY WBS1;";
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Date, Value = monthStart });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Date, Value = monthEnd });
+                // Positional: the two month bounds, then tomorrow, then the WBS1 list, in the order they appear.
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = monthStart });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = monthEnd });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = tomorrow });
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();

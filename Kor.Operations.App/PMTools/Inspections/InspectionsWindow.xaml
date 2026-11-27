@@ -1,0 +1,208 @@
+<Window x:Class="Kor.Operations.PMTools.Inspections.InspectionsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Kor.Operations.Controls"
+        Title="KOR Operations - Inspections"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource App.Background}"
+        Width="1280"
+        MinWidth="1000"
+        Height="900"
+        Loaded="Window_Loaded"
+        ToolTipService.InitialShowDelay="200">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        <Style x:Key="TotalValue" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="30"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
+        </Style>
+        <Style x:Key="TotalLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="TotalNote" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+        </Style>
+        <Style x:Key="NumCell" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <controls:KorHeader Grid.Row="0" x:Name="HeaderBar"
+                            HeaderText="Inspections"
+                            SubtitleText="Bookings, days charged and reports issued, by month and by project."
+                            Margin="0,0,0,12"/>
+
+        <!-- Range and actions -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <TextBlock Text="From" VerticalAlignment="Center" Margin="0,0,8,0" Style="{StaticResource Form.FieldLabel}"/>
+            <DatePicker x:Name="FromPicker" SelectedDate="{Binding FromDate, Mode=TwoWay}" Style="{StaticResource KorDatePicker}"/>
+            <TextBlock Text="To" VerticalAlignment="Center" Margin="16,0,8,0" Style="{StaticResource Form.FieldLabel}"/>
+            <DatePicker x:Name="ToPicker" SelectedDate="{Binding ToDate, Mode=TwoWay}" Style="{StaticResource KorDatePicker}"/>
+            <Button x:Name="RefreshButton" Content="Show" Width="90" Height="32" Margin="16,0,0,0"
+                    Style="{StaticResource Button.Primary}" Click="Refresh_Click"
+                    ToolTip="Read the three counts for the chosen dates."/>
+            <Button x:Name="ExportButton" Content="Export PDF" Width="110" Height="32" Margin="8,0,0,0"
+                    Style="{StaticResource Button.Secondary}" Click="ExportPdf_Click"
+                    IsEnabled="{Binding CanExport}"
+                    ToolTip="Save these figures as a PDF for the chosen dates."/>
+            <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Margin="16,0,0,0"
+                       Foreground="{StaticResource Text.Secondary}"/>
+        </StackPanel>
+
+        <!-- Anything that could not be read, said plainly -->
+        <Border Grid.Row="2" Margin="0,0,0,12" Padding="12,8" CornerRadius="8"
+                Background="{StaticResource Risk.AtRisk.Background}"
+                Visibility="{Binding HasUnavailable, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{Binding UnavailableBanner}" Foreground="{StaticResource Risk.AtRisk.Foreground}" TextWrapping="Wrap"/>
+        </Border>
+
+        <!-- Three totals -->
+        <UniformGrid Grid.Row="3" Columns="3" Rows="1" Margin="0,0,0,12">
+            <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,8,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="BookingsTotal" Text="{Binding BookingsTotalText}" Style="{StaticResource TotalValue}"/>
+                        <Border Width="12" Height="12" CornerRadius="2" Margin="14,0,0,0" VerticalAlignment="Center" Background="#FF5B35"/>
+                        <TextBlock Text="Bookings" Style="{StaticResource TotalLabel}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding BookingsNote}" Style="{StaticResource TotalNote}"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="16,12" Margin="4,0,4,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="DaysChargedTotal" Text="{Binding DaysChargedTotalText}" Style="{StaticResource TotalValue}"/>
+                        <Border Width="12" Height="12" CornerRadius="2" Margin="14,0,0,0" VerticalAlignment="Center" Background="#8A97A2"/>
+                        <TextBlock Text="Days charged" Style="{StaticResource TotalLabel}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding DaysChargedNote}" Style="{StaticResource TotalNote}"/>
+                </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}" Padding="16,12" Margin="8,0,0,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="ReportsTotal" Text="{Binding ReportsTotalText}" Style="{StaticResource TotalValue}"/>
+                        <Border Width="12" Height="12" CornerRadius="2" Margin="14,0,0,0" VerticalAlignment="Center" Background="#3F5364"/>
+                        <TextBlock Text="Reports issued" Style="{StaticResource TotalLabel}"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding ReportsNote}" Style="{StaticResource TotalNote}"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- By month: chart and compact table -->
+        <Grid Grid.Row="4" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="420"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="12,10" Margin="0,0,8,0">
+                <StackPanel>
+                    <TextBlock Text="By month" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,8"/>
+                    <ItemsControl ItemsSource="{Binding MonthBars}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="1"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="170"/>
+                                        <RowDefinition Height="20"/>
+                                    </Grid.RowDefinitions>
+                                    <ItemsControl Grid.Row="0" ItemsSource="{Binding Bars}" VerticalAlignment="Bottom" HorizontalAlignment="Center">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel VerticalAlignment="Bottom" Margin="1,0" ToolTip="{Binding Tooltip}">
+                                                    <TextBlock Text="{Binding ValueText}" FontSize="9" HorizontalAlignment="Center"
+                                                               Foreground="{StaticResource Text.Secondary}"/>
+                                                    <Border Width="22" Height="{Binding Height}" Background="{Binding Fill}" CornerRadius="2,2,0,0"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Border Grid.Row="0" Height="1" VerticalAlignment="Bottom" Background="#FFE5E7EB" IsHitTestVisible="False"/>
+                                    <TextBlock Grid.Row="1" Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"
+                                               Foreground="{StaticResource Text.Secondary}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="8" Margin="8,0,0,0">
+                <DataGrid x:Name="MonthGrid" ItemsSource="{Binding Months}" AutoGenerateColumns="False" IsReadOnly="True"
+                          HeadersVisibility="Column" CanUserAddRows="False" CanUserSortColumns="False"
+                          Style="{StaticResource KorDataGridBase}" BorderThickness="0" RowHeaderWidth="0">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Month" Binding="{Binding MonthLabel}" Width="*"/>
+                        <DataGridTextColumn Header="Bookings" Binding="{Binding Bookings, TargetNullValue='n/a'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
+                        <DataGridTextColumn Header="Days charged" Binding="{Binding DaysCharged, TargetNullValue='n/a'}" Width="95" ElementStyle="{StaticResource NumCell}"/>
+                        <DataGridTextColumn Header="Reports" Binding="{Binding Reports, TargetNullValue='not yet'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+        </Grid>
+
+        <!-- By project -->
+        <Border Grid.Row="5" Style="{StaticResource Card}" Padding="8">
+            <DataGrid x:Name="ProjectGrid" ItemsSource="{Binding Projects}" AutoGenerateColumns="False" IsReadOnly="True"
+                      HeadersVisibility="Column" CanUserAddRows="False" Style="{StaticResource KorDataGridBase}"
+                      BorderThickness="0" RowHeaderWidth="0" EnableRowVirtualization="True">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="80"/>
+                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                    <DataGridTextColumn Header="Bookings" Binding="{Binding Bookings, TargetNullValue='n/a'}" Width="85" ElementStyle="{StaticResource NumCell}"/>
+                    <DataGridTextColumn Header="Days charged" Binding="{Binding DaysCharged, TargetNullValue='n/a'}" Width="100" ElementStyle="{StaticResource NumCell}"/>
+                    <DataGridTextColumn Header="Reports" Binding="{Binding Reports, TargetNullValue='n/a'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
+                    <DataGridTextColumn Header="Gap" Binding="{Binding Gap, StringFormat={}{0:+0;-0;0}, TargetNullValue=''}" Width="70"
+                                        SortMemberPath="AbsGap" ElementStyle="{StaticResource NumCell}">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Bookings minus days charged. Sorted by the size of the gap, either way."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Flag" Binding="{Binding Flag}" Width="190">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Never booked: days charged but no booking. Charged to 99999: inspection time charged to Vacation. More bookings than days / More days than bookings: the two differ by more than 2."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Close" Width="84" Height="32" Style="{StaticResource Button.Secondary}" Click="Close_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

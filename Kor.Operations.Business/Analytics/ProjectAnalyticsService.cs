@@ -48,10 +48,15 @@ public sealed class ProjectAnalyticsService
 
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
+        // "# Insp" is DAYS CHARGED (row 2417): distinct dates with inspection time, hours > 0, not
+        // rejected, not in the future — the same rule as FinancialsService.LoadInspectionCountsSync.
+        // The dates are the query's ONLY positional parameters, bound as DateTime (an OdbcType.Date
+        // parameter binds silently empty against Deltek).
         var inspMonthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
         var inspMonthStart = inspMonthEnd.AddMonths(-1);
-        var inspMonthStartStr = inspMonthStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var inspMonthEndStr = inspMonthEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = inspMonthStart });
+        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = inspMonthEnd });
+        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
         cmd.CommandText = $@"
 SELECT
     pr.WBS1,
@@ -170,11 +175,13 @@ LEFT JOIN (
 ) unposted ON unposted.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT WBS1,
-        COUNT(*) AS TotalInspections,
-        SUM(CASE WHEN TransDate >= '{inspMonthStartStr}' AND TransDate < '{inspMonthEndStr}' THEN 1 ELSE 0 END) AS LastMonthInspections
+        COUNT(DISTINCT TransDate) AS TotalInspections,
+        COUNT(DISTINCT CASE WHEN TransDate >= ? AND TransDate < ? THEN TransDate END) AS LastMonthInspections
     FROM [{_catalog}].dbo.tkDetail
     WHERE LaborCode = {Inspection}
       AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+      AND RegHrs + OvtHrs + SpecialOvtHrs > 0
+      AND TransDate < ?
     GROUP BY WBS1
 ) inspCnt ON inspCnt.WBS1 = pr.WBS1
 LEFT JOIN (

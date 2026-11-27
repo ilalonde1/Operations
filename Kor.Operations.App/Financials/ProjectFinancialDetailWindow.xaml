@@ -426,12 +426,12 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Total Inspections" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Total number of inspection time entries (LaborCode 40) logged to this project."/>
+                                           ToolTip="Days with inspection time charged to this project: each date counts once, however many people charged it. No-hour, rejected and future entries are not counted."/>
                                 <TextBlock Text="{Binding TotalInspections}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Inspections Last Month" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Number of inspection entries logged in the previous calendar month."/>
+                                           ToolTip="Days with inspection time charged in the previous calendar month."/>
                                 <TextBlock Text="{Binding LastMonthInspections}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                         </StackPanel>

@@ -23,6 +23,7 @@ namespace Kor.Operations.Services
             {
                 OverrideSqlConnectionString("KorTransmittalsDb");
                 OverrideSqlConnectionString("KorEmailIndex");
+                OverrideSqlConnectionString("KorInspections");
 
                 OverrideAppSetting("Vp.Password",
                     Environment.GetEnvironmentVariable(OdbcPasswordEnv, EnvironmentVariableTarget.Machine)

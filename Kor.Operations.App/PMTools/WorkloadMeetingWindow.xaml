@@ -1315,7 +1315,7 @@
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                                <Setter Property="ToolTip" Value="Total number of inspection entries logged to this project."/>
+                                                                <Setter Property="ToolTip" Value="Days with inspection time charged to this project: each date counts once, however many people charged it."/>
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
@@ -1323,7 +1323,7 @@
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                                <Setter Property="ToolTip" Value="Inspection entries logged in the previous calendar month."/>
+                                                                <Setter Property="ToolTip" Value="Days with inspection time charged in the previous calendar month."/>
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
