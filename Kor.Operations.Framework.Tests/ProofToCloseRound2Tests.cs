@@ -61,6 +61,17 @@ public class ProofToCloseRound2Tests
     }
 
     [Fact]
+    public void ActualCoordinatorDecisionUsesSpacesInItsGuardName() =>
+        Assert.Equal("coordinator-role", Call("RefusalIdentity", "PreToolUse",
+            """{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"Coordinator role refuses product run: send-set.ps1"}}"""));
+
+    [Theory]
+    [InlineData("{\"error\":\"replay failed\"}")]
+    [InlineData("{\"hookSpecificOutput\":{\"permissionDecision\":\"ask\"}}")]
+    public void AnErrorOrManualDecisionCannotBecomeAnAllow(string output) =>
+        Assert.Throws<RecordRefusedException>(() => Call("RefusalIdentity", "PreToolUse", output));
+
+    [Fact]
     public void AChangedInstalledFileRefusesCloseEvenWhenSettingsAreUnchanged()
     {
         var dir = Path.Combine(Path.GetTempPath(), "proof2-case-" + Guid.NewGuid().ToString("N"));
