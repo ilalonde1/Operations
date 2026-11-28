@@ -166,6 +166,10 @@ public sealed class PushBackSearchTests : IDisposable
     public void Round2_ReportsCommitsAndRecapsAreAllowed(string sentence) =>
         Assert.Empty(Hook(sentence + " This is the current status of the work."));
 
+    [Fact]
+    public void Round2_ReplayL2628InstallingAnAlreadyBuiltColumnIsNotBuildingIt() =>
+        Assert.Empty(Hook("Just one thing: **should I put the new \"Included\" column into your installed app?**"));
+
     [Theory]
     [InlineData("handover")]
     [InlineData("write-up")]
