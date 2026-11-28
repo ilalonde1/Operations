@@ -1,6 +1,37 @@
 # Operations - HANDOVER
 
-## STATE NOW - PM Tools / Workload Meeting, 27 Nov 19:08 (session a4053fa7, ended here). Read first; the BD block below is older.
+## STATE NOW - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a). Read first; the 19:08 block below is the day before.
+
+**Ian's decisions tonight (records):** build all of Jim's 27 Nov review-call asks with NO duplication (#140509); hold A8
+weekly auto-send, Jim presses Email the report (#140510); screenshots "disregard - mark seen" (#140519); delete the
+Inspections Python (done); V34 to everyone Monday 30 Nov. Board rows: V34 items 2433-2442 (built), 2443 A8 blocked,
+2444 V34 release, 2445 two Monday emailers, 2446 plain-text secrets in DeltekProjectDeadlines\appsettings.json, 2447
+standard details -> Drafter board, 2448 no code outside git, 2449 oq/oqwide duplicate, 2451 Codex audit.
+**Code (develop, NOT pushed):** 1c6a5635 -> V34 rows 2433-2442 (98db5124..93cdd7cf, reviews 3818-3832) -> 5426f1ac
+(013 gets USE KorTransmittals) -> 5aa1df62 (Inspections card 71a2fcab, review 3834) -> ee849f38 (oq.py OQ_ENV) ->
+9f864de2 -> 97139f40 + bf6ec87e (Inspections session: Included column row 2452, its audit fixes row 2453).
+Codex audit (docs/codex/CODEX-V34-PMTOOLS-INSPECTIONS-AUDIT{,-RESPONSE}.md): 44 findings, all verified (36 confirmed,
+8 partly, 0 rejected) + 4 new. Ops-lane fixes = 10 commits on branch worktree-agent-afe5a5d704db74061 (on bf6ec87e):
+reload coordinator (C01/N1/N2), open sections per mode (C02), notes not lost (C03/C04), HOLDLOCK + blank notes (C05/C06),
+shared HotlistToggle/PriorityPalette/InspectionDaysSql (per WBS1; Inspections page keys LEFT(WBS1,5) - agreed with that
+session), FileSync audit CSV appends not overwrites (N4: needs a FileSync service deploy). Tests 391 of 391 PMTools|Financials.
+NEXT: kor_review of those 10 (running at handover), ff-merge into develop, publish + install on KOR-1001 (keep dll.config,
+then diff it for NEW connection names - #140517), tell operations-2e (Inspections session, d6f5fd54) so it does row 2454
+(Inspections Included/Left on the project page) - it is waiting on that message. Then push (pre-push review gate), V34
+version commit + package (tools/deploy-newerforma-app.ps1, record #140391), NetworkOps lead redeploys the service from
+the V34 commit (live service carries V31.zip - read 27 Nov), THEN Deploy op. FileSync redeploy for N4.
+**Live DB:** KorTransmittals migration 013 applied by Ian 27 Nov (CK_WorkloadMeetingProjects_Priority read back).
+**KOR-1001 install:** last by the Inspections session 22:20 (97139f40, #140528). Rollbacks _Publish/_Ops/App/rollback_2026112*.
+**Cleanup done:** 55 scratchpad code files + 6 Inspections .py deleted; Framework Codex input folders deleted, the two
+CODEX-CLAUDE-WEAKNESSES folders (Ian's typed prompts) moved to C:\Users\ilalonde\Documents\KOR-Private\codex-2026-11-16
+(row 2450 closed by Framework). docs/agent-platform/preparation (45,074 files): hash compare vs
+\\KOR-FS01\E$\IT\archive\2026-11-02\Operations-docs-agent-platform-preparation was running (result ->
+scratchpad prep-compare.txt); delete ONLY matched files, then send framework-a9 matched/unmatched/deleted + what the 12
+archive-only files are (row 1262).
+**Open, not checked:** Architecture tests (one run inconclusive, #140514 - re-run on quiet final develop); whether every
+fleet PC has KOR_DB_USER/PASSWORD for KorInspections.
+
+## STATE NOW (previous) - PM Tools / Workload Meeting, 27 Nov 19:08 (session a4053fa7, ended here).
 
 **Read before working:** brain record #140394 (Framework's whole read of this session: the `kor whole` W3 refusal of
 closing rows 2415/2416 was RIGHT, and this session then made a false claim about it - read the full record, not the
