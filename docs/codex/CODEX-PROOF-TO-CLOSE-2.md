@@ -64,6 +64,20 @@ round 1's worktree creation wrote live audit events 69083-69085 through the post
    smallest real option (e.g. a different machine or account that holds the runner); apply migration 192 (renumber if
    needed) with the phrase; read-back queries. Nothing in this brief applies them.
 
+6. ROUND-1 REVIEW FINDINGS (reviews 3928-3930, all APPROVE with MINORs) - fix each, with a case where it is code:
+   - INSTALL ORDER (the one that matters): LessonCheck now goes only through ProofStore.Lesson, which refuses whenever the
+     ProofEventId column is missing (RequireSchema) - so installing this kor BEFORE the migration blocks every
+     `kor record --kind lesson`. Either keep the old check until the schema exists (stating the window) or make the activation
+     steps install the migration first; say which, and add it to item 5's steps.
+   - ProofStore.cs:31 `int.Parse` on `row:99999999999` throws OverflowException, not a refusal - use TryParse.
+   - ProofStore.cs:17 RowSubject `GetString` on a NULL DoneWhen throws; refuse plainly (SQL HASHBYTES gives NULL too).
+   - ProofToCloseCasesTests.cs:52-57 asserts only the word "wiring" and passed at baseline - assert the exact "did not FAIL
+     with the mechanism removed" refusal so it can fail.
+   - ProofToCloseCasesTests.cs:13-15 theory cases read a private transcript, the installed payload and live rows 2138/2096/2240:
+     mark them Live (as the repo's other live tests are) so they do not run as plain unit tests on another machine.
+   - CloseProof.cs:96-104 double GetFullPath and a case-sensitive sourceDir re-check beside an OrdinalIgnoreCase one - make it one
+     case-insensitive check.
+   - Your response's "aggregate installed hash" 442f3e21...d8695 is 57 hex characters, not a SHA-256: give the real value.
 Cases first, committed alone (`proof to close round 2: cases (codex)`), red on round 1's HEADs; then the change; then
 `CODEX-PROOF-TO-CLOSE-2-RESPONSE.md`. Same limits as round 1: no push, install, settings/hook change, or retained database
 write; DDL rehearsal only rolled back, one short transaction per attempt, times stated. Full Framework.Tests once at the end +
