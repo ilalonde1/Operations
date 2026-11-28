@@ -297,5 +297,6 @@ namespace Kor.Operations.PMTools.Inspections
         public static Dictionary<string, int> UsedToDate(IEnumerable<InspectionTimeLine> lines, DateOnly today)
             => CountDaysCharged(lines, DateOnly.MinValue, today, today)
                 .GroupBy(d => d.Project, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);    }
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+    }
 }

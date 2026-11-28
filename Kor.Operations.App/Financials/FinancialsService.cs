@@ -484,11 +484,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     row.TotalInspections = inspCounts.Total;
                     row.LastMonthInspections = inspCounts.LastMonth;
                 }
-                // Row 2454: a WBS1 with no project-level custom-field row is Not set; null only when the read failed.
-                if (allowanceByWbs1 is not null)
-                    row.InspectionAllowance = allowanceByWbs1.TryGetValue(p.Wbs1, out var allowance)
-                        ? allowance
-                        : Kor.Operations.PMTools.InspectionAllowanceRules.Classify(Array.Empty<decimal?>());
+                row.InspectionAllowance = AllowanceFor(allowanceByWbs1, p.Wbs1);
                 if (clientByWbs1.TryGetValue(p.Wbs1, out var client))
                 {
                     row.ClientId = client.ClientId;
@@ -1509,6 +1505,17 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         internal sealed record InspectionLoad(
             Dictionary<string, (int Total, int LastMonth)> Counts,
             Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? Allowances);
+
+        /// <summary>Row 2454: one row's allowance from the load. Null (shown "n/a") when the allowance read failed
+        /// (<paramref name="allowances"/> null); Not set when it was read and this WBS1 has no project-level row.</summary>
+        internal static Kor.Operations.PMTools.InspectionAllowance? AllowanceFor(
+            Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? allowances, string wbs1)
+        {
+            if (allowances is null) return null;
+            return allowances.TryGetValue(wbs1, out var allowance)
+                ? allowance
+                : Kor.Operations.PMTools.InspectionAllowanceRules.Classify(Array.Empty<decimal?>());
+        }
 
         internal static InspectionLoad LoadInspectionCountsSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)

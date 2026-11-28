@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Kor.Operations.PMTools;
@@ -87,15 +88,32 @@ public sealed class InspectionAllowanceRulesTests
     }
 
     [Fact]
+    public void A_failed_allowance_read_maps_to_na_and_a_missing_row_to_not_set()
+    {
+        // The row mapping FinancialsService uses (AllowanceFor): the read failed => null => the page shows "n/a".
+        var failed = Kor.Operations.Financials.FinancialsService.AllowanceFor(null, "30996-01");
+        Assert.Null(failed);
+        Assert.Equal("n/a", InspectionAllowanceRules.IncludedText(failed));
+        Assert.Equal(string.Empty, InspectionAllowanceRules.LeftText(failed is { } f ? InspectionAllowanceRules.Left(f, 10) : null));
+
+        // Read, but this WBS1 has no project-level row => Not set, never n/a.
+        var read = new Dictionary<string, InspectionAllowance>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["30996-01"] = InspectionAllowanceRules.Classify(new decimal?[] { 288m }),
+        };
+        Assert.Equal("Not set", InspectionAllowanceRules.IncludedText(Kor.Operations.Financials.FinancialsService.AllowanceFor(read, "31184-01")));
+        Assert.Equal("288", InspectionAllowanceRules.IncludedText(Kor.Operations.Financials.FinancialsService.AllowanceFor(read, "30996-01")));
+    }
+
+    [Fact]
     public void The_allowance_column_is_read_in_one_place_and_the_rule_is_written_once()
     {
         var root = XamlStaticResourceOrderTests.GetRepoRoot();
+        // Skipped by whole path segment, never by substring: build output, this test project (it names the column
+        // in its assertions), and the metric definitions (they name it in their Formula text, for people to read).
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "obj", "bin", "Kor.Transmittals.App.Tests", "MetricDefinitions" };
         var readers = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                     && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                     && !f.Contains("Tests")
-                     // the metric definitions name the column in their Formula text, for people to read
-                     && !f.Contains($"{Path.DirectorySeparatorChar}MetricDefinitions{Path.DirectorySeparatorChar}"))
+            .Where(f => !Path.GetRelativePath(root, f).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(skip.Contains))
             .Where(f => File.ReadAllText(f).Contains("CustInspectionsIncludedinFee", StringComparison.OrdinalIgnoreCase))
             .Select(f => Path.GetFileName(f))
             .ToList();
