@@ -44,6 +44,11 @@ namespace Kor.Operations.PMTools
             OpenOrActivate<PmCapacityWindow>();
         }
 
+        private void OpenInspections_Click(object sender, RoutedEventArgs e)
+        {
+            OpenOrActivate<Inspections.InspectionsWindow>();
+        }
+
         /// <summary>
         /// Round 39a (T2.004): enforce single-instance for the PM Tools child
         /// windows. Two capacity windows used to break the AI context registry

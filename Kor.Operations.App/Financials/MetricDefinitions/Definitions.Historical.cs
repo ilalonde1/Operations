@@ -242,15 +242,15 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_TotalInspections", Category = "Historical",
             DisplayName = "Total Inspections",
-            Description = "Total number of site inspection visits for this project.\n\nEach time entry with LaborCode 40 counts as one inspection visit. This is a COUNT of entries, not a sum of hours.",
-            Formula = "COUNT(*) WHERE LaborCode = 40"
+            Description = "Days with inspection time charged to this project: each date on which someone charged inspection time counts once.\n\nTwo inspectors on the same site on the same day count as one day. Entries with no hours, rejected entries and future-dated entries are not counted.",
+            Formula = "COUNT(DISTINCT TransDate) WHERE LaborCode = 40 AND hours > 0 AND not rejected AND TransDate <= today"
         };
         d["Hist_LastMonthInspections"] = new FinancialMetricDefinition
         {
             Key = "Hist_LastMonthInspections", Category = "Historical",
             DisplayName = "Inspections Last Month",
-            Description = "Number of inspection visits in the previous calendar month.\n\nUseful for tracking current inspection activity on active projects. Resets on the 1st of each month.",
-            Formula = "COUNT(*) WHERE LaborCode = 40 AND TransDate in previous calendar month"
+            Description = "Days with inspection time charged to this project in the previous calendar month.\n\nUseful for tracking current inspection activity on active projects. Resets on the 1st of each month.",
+            Formula = "COUNT(DISTINCT TransDate) WHERE LaborCode = 40 AND hours > 0 AND not rejected AND TransDate in previous calendar month"
         };
         d["Hist_DocPrepHrs"] = new FinancialMetricDefinition
         {

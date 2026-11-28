@@ -193,6 +193,11 @@ internal static class AppModule
         services.AddTransient<PMTools.PmCapacityWindow>(sp => new PMTools.PmCapacityWindow(
             sp.GetRequiredService<PMTools.PmToolsViewModel>(),
             sp.GetRequiredService<DeltekOdbcOptions>()));
+        // PM Tools → Inspections (row 2417): bookings, days charged and reports issued. Reads only.
+        services.AddTransient<PMTools.Inspections.InspectionsWindow>(sp => new PMTools.Inspections.InspectionsWindow(
+            new PMTools.Inspections.InspectionsViewModel(PMTools.Inspections.InspectionsDataService.FromAppConfig(
+                sp.GetService<Kor.Operations.Data.VpOdbcDsnFactory>(),
+                sp.GetService<DeltekOdbcOptions>()))));
         services.AddTransient<FeeProposalBuilderWindow>();
         services.AddTransient<Func<GeneralToolsWindow>>(sp => () => sp.GetRequiredService<GeneralToolsWindow>());
         services.AddTransient<Func<BrochureBuilderWindow>>(sp => () => sp.GetRequiredService<BrochureBuilderWindow>());
