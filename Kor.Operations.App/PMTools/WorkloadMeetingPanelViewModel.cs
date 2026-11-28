@@ -47,14 +47,27 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         IWorkloadMeetingStore store,
         string currentUserUpn,
         ILogger<WorkloadMeetingPanelViewModel> logger)
+        : this(store, currentUserUpn, logger, null)
+    {
+    }
+
+    /// <param name="dispatcher">Tests: the UI thread's dispatcher (UiThread); else the app's.</param>
+    internal WorkloadMeetingPanelViewModel(
+        IWorkloadMeetingStore store,
+        string currentUserUpn,
+        ILogger<WorkloadMeetingPanelViewModel> logger,
+        Dispatcher? dispatcher)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _currentUserUpn = currentUserUpn ?? string.Empty;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _dispatcher = dispatcher ?? Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
         Meetings = new ObservableCollection<WorkloadMeeting>();
-        CurrentProjects = new ObservableCollection<WorkloadMeetingProject>();
+        // D10 (row 2451): replaced in one Reset (ReplaceCurrentProjects), not a Clear and an Add per
+        // row - each of those ran the window's whole grid sync and the chips rebuild.
+        _currentProjects = new Kor.Operations.PMTools.BulkObservableCollection<WorkloadMeetingProject>();
+        CurrentProjects = _currentProjects;
         NewMeetingCommand = new AsyncRelayCommand(_ => NewMeetingAsync());
         SaveMeetingCommand = new AsyncRelayCommand(_ => SaveMeetingAsync());
         ToggleMeetingModeCommand = new AsyncRelayCommand(_ => { IsMeetingMode = !IsMeetingMode; return Task.CompletedTask; });
@@ -135,6 +148,87 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     }
 
     public ObservableCollection<WorkloadMeetingProject> CurrentProjects { get; }
+
+    private readonly Kor.Operations.PMTools.BulkObservableCollection<WorkloadMeetingProject> _currentProjects;
+
+    /// <summary>D10: the meeting's rows replaced in one notification.</summary>
+    private void ReplaceCurrentProjects(System.Collections.Generic.IEnumerable<WorkloadMeetingProject> projects)
+        => _currentProjects.ReplaceAll(projects);
+
+    // ── C03 / C04 (row 2451): project notes not yet in the database ──
+    // A note's save waits 600 ms (ScheduleProjectNotesSave). Until it lands, the latest text exists
+    // only here, so anything that copies or re-reads the meeting must see it: New Meeting flushes it
+    // into the old meeting BEFORE creating the new one (C03 - after, the latest-meeting guard refuses
+    // it and carry-forward never copies it), and a priority save's re-read keeps a row that is only
+    // in memory so far (C04 - the first note on a job with no meeting row).
+    private readonly ConcurrentDictionary<string, (Guid MeetingId, string Notes, int Version)> _pendingProjectNotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Task, byte> _projectNoteSavesInFlight = new();
+    private readonly ConcurrentDictionary<string, Guid> _rowsNotYetRead = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>C04: the rows a priority save re-read, with this client's newer in-memory state kept:
+    /// each re-read row takes the in-memory note (Round 52f - the in-memory copy is never older than the
+    /// database for this client), and a row that is only in memory so far (<paramref name="notYetRead"/>:
+    /// added here, its first note still on the debounce) is kept when it has a note, instead of
+    /// disappearing until the next meeting load.</summary>
+    internal static System.Collections.Generic.List<WorkloadMeetingProject> MergeReadback(
+        System.Collections.Generic.IReadOnlyList<WorkloadMeetingProject> readback,
+        System.Collections.Generic.IReadOnlyList<WorkloadMeetingProject> inMemory,
+        System.Collections.Generic.ICollection<string> notYetRead)
+    {
+        var memory = new System.Collections.Generic.Dictionary<string, WorkloadMeetingProject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in inMemory) memory.TryAdd(m.Wbs1, m);
+
+        var merged = new System.Collections.Generic.List<WorkloadMeetingProject>();
+        var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in readback)
+        {
+            if (memory.TryGetValue(p.Wbs1, out var live)) p.Notes = live.Notes;
+            merged.Add(p);
+            seen.Add(p.Wbs1);
+        }
+        foreach (var m in inMemory)
+        {
+            if (!seen.Contains(m.Wbs1) && notYetRead.Contains(m.Wbs1) && !string.IsNullOrWhiteSpace(m.Notes))
+                merged.Add(m);
+        }
+        return merged;
+    }
+
+    /// <summary>C03: save every project note still waiting on its debounce for <paramref name="meetingId"/>
+    /// now, and wait for saves already on their way, so the database holds the latest text before the
+    /// caller copies or leaves the meeting. Returns false when the store refused a write (stale meeting).</summary>
+    internal async Task<bool> FlushPendingProjectNotesAsync(Guid? meetingId, CancellationToken ct = default)
+    {
+        if (meetingId is null) return true;
+        var ok = true;
+        foreach (var (wbs1, pending) in _pendingProjectNotes.ToArray())
+        {
+            if (pending.MeetingId != meetingId.Value) continue;
+            // Invalidate the queued timer so it does not write the same text again afterwards.
+            _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+            ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
+        }
+        await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+        return ok;
+    }
+
+    /// <summary>The one project-note write; tracked while in flight so a flush can wait for it, and the
+    /// pending entry for this version cleared once it has been sent.</summary>
+    private async Task<bool> SaveProjectNoteNowAsync(Guid meetingId, string wbs1, string notes, int version, CancellationToken ct)
+    {
+        var save = _store.SaveProjectNotesAsync(meetingId, wbs1, notes, ct);
+        _projectNoteSavesInFlight.TryAdd(save, 0);
+        try
+        {
+            return await save.ConfigureAwait(false);
+        }
+        finally
+        {
+            _projectNoteSavesInFlight.TryRemove(save, out _);
+            if (_pendingProjectNotes.TryGetValue(wbs1, out var p) && p.Version == version)
+                _pendingProjectNotes.TryRemove(new System.Collections.Generic.KeyValuePair<string, (Guid, string, int)>(wbs1, p));
+        }
+    }
 
     public ObservableCollection<WorkloadMeetingProjectRow> PriorityProjects { get; }
 
@@ -487,8 +581,13 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             if (_store.AllowsNotesWithoutPriority)
                 keepNotes = CurrentProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase))?.Notes;
             else
+            {
                 _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+                _pendingProjectNotes.TryRemove(wbs1, out _);   // the clear deletes the row; nothing to flush
+            }
         }
+        // C04: this upsert writes (or deletes) the job's row itself, so the re-read is the truth for it.
+        _rowsNotYetRead.TryRemove(wbs1, out _);
 
         // Snapshot the current meeting selection generation so we can detect if the user switched meetings
         // while our async work was in flight.
@@ -525,14 +624,12 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                     // save (permanent loss). Every edit path updates
                     // CurrentProjects.Notes synchronously, so in-memory is
                     // never older than the DB for this client; overlay it.
-                    var inMemoryNotes = CurrentProjects.ToDictionary(p => p.Wbs1, p => p.Notes, StringComparer.OrdinalIgnoreCase);
-                    CurrentProjects.Clear();
-                    foreach (var project in projects)
-                    {
-                        if (inMemoryNotes.TryGetValue(project.Wbs1, out var liveNotes))
-                            project.Notes = liveNotes;
-                        CurrentProjects.Add(project);
-                    }
+                    // C04 (row 2451): and keep a row that is only in memory so far (a first note on
+                    // another job, still on its debounce) - the re-read does not have it yet.
+                    var notYetRead = _rowsNotYetRead.Where(kv => kv.Value == selection.Id).Select(kv => kv.Key)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var p in projects) _rowsNotYetRead.TryRemove(p.Wbs1, out _);
+                    ReplaceCurrentProjects(MergeReadback(projects, CurrentProjects.ToList(), notYetRead));
                     // Round 39b (T2.001): own the projection so the meeting
                     // window shows priorities without help from the capacity
                     // window. Basic enrichment only; the capacity window will
@@ -630,6 +727,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             if (previousMeeting != null)
             {
                 await FlushPendingNotesSaveAsync(previousMeeting.Id).ConfigureAwait(false);
+                await FlushPendingProjectNotesAsync(previousMeeting.Id).ConfigureAwait(false);
             }
 
             if (currentMeeting == null)
@@ -662,7 +760,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         }
     }
 
-    private async Task NewMeetingAsync()
+    internal async Task NewMeetingAsync()
     {
         await RunBusyAsync(async () =>
         {
@@ -671,6 +769,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             try
             {
                 await FlushPendingNotesSaveAsync(SelectedMeeting?.Id).ConfigureAwait(false);
+                // C03 (row 2451): the project notes too, while the old meeting is still the latest, so the
+                // carry-forward below copies their newest text and none is refused after the create.
+                await FlushPendingProjectNotesAsync(SelectedMeeting?.Id).ConfigureAwait(false);
 
                 // Fresh user action — advance the generation so any in-flight async loads are dropped.
                 var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
@@ -861,6 +962,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 return;
             }
             if (string.IsNullOrWhiteSpace(notes)) return;   // nothing to keep yet
+            _rowsNotYetRead[wbs1] = selection.Id;          // C04: kept through a re-read until the store has it
             CurrentProjects.Add(new WorkloadMeetingProject
             {
                 MeetingId = selection.Id, Wbs1 = wbs1, Priority = prioritised ? uiPriority : 0, Notes = notes,
@@ -892,6 +994,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         ProjectNotesUpdated?.Invoke(wbs1, notes);
 
         var version = _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+        _pendingProjectNotes[wbs1] = (meetingId, notes, version);   // C03: a flush can send it early
 
         _ = Task.Run(async () =>
         {
@@ -905,9 +1008,11 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 if (!meetingExists)
                 {
                     _logger.LogWarning("Skipping project notes save — meeting {MeetingId} no longer exists.", meetingId);
+                    _pendingProjectNotes.TryRemove(new System.Collections.Generic.KeyValuePair<string, (Guid, string, int)>(wbs1, (meetingId, notes, version)));
                     return;
                 }
-                if (!await _store.SaveProjectNotesAsync(meetingId, wbs1, notes, _disposeCts.Token).ConfigureAwait(false))
+                if (!_projectNotesVersions.TryGetValue(wbs1, out currentVersion) || currentVersion != version) return;   // flushed meanwhile
+                if (!await SaveProjectNoteNowAsync(meetingId, wbs1, notes, version, _disposeCts.Token).ConfigureAwait(false))
                 {
                     await HandleStaleMeetingRejectionAsync($"notes on {wbs1}").ConfigureAwait(false);
                 }
@@ -1040,11 +1145,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                     OnPropertyChanged(nameof(SelectedMeeting));
                 }
 
-                CurrentProjects.Clear();
-                foreach (var project in projects)
-                {
-                    CurrentProjects.Add(project);
-                }
+                ReplaceCurrentProjects(projects);
 
                 // Round 39b (T2.001): refresh PriorityProjects so the meeting
                 // window has data on first open without the capacity window's
