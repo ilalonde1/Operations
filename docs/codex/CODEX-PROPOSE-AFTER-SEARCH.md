@@ -6,11 +6,13 @@ minutes. This brief comes from a Claude session - the kind this rule controls; c
 
 GOAL: office rule 1 ("search before you build; say what you searched") applies to a PROPOSAL in a reply, not only to creating a
 file. DONE WHEN: the cases below are red first, then green; the bounded replay table is written with every refusal judged; the
-push-back tests stay green. BUDGET: one session; C# in one file plus its tests; no full suite (the coordinator runs it).
+push-back tests stay green. BUDGET: one session; C# in PushBack.cs, its caller and their tests; no full suite (the coordinator
+runs it). NOTE: `PushBack.Decide` (:96) today receives only the reply, the ranked records and the refused key - it must also be
+given the turn's tool calls, so its caller (`Kor.Operations.Framework.Cli/Program.Recall.cs`, the --push-back path) changes too.
 
 The hole (verified 28 Nov): `tools/claude_prior_art_guard.py` fires on a Write of a new file; `plan_review_guard.py` on a helper
-brief or a board row; `Kor.Operations.Framework/Recall/PushBack.cs` RULE 1 only when a proposal contradicts a recorded Ian
-decision, RULE 2 on "you saw". Nothing checks a reply that proposes to build or add something. The real case: session 5151ee2a
+brief or a board row; `Kor.Operations.Framework/Recall/PushBack.cs` RULE 1 only when a proposal or question sits near a
+recorded Ian decision it does not name (it does not judge contradiction, :20-21), RULE 2 on "you saw". Nothing checks a reply that proposes to build or add something. The real case: session 5151ee2a
 (`C:\Users\ilalonde\.claude\projects\C--VIsual-Studio-Projects-Framework\5151ee2a-*.jsonl`), jsonl line 3640: the reply
 proposes "a check ... the plan review ... would refuse a Codex brief ..." with ZERO tool calls in that turn - while the record
 already held that rule five times. Ian: "You proposed it without looking???"
@@ -19,7 +21,9 @@ BUILD - RULE 4, SEARCHED, in `PushBack.cs` (EXTEND it; same Stop hook `kor recal
 file but tests):
 1. Trigger: a reply sentence that proposes to BUILD or ADD something - reuse `IsProposal`/`ProposalText` (:61-66) and require a
    build/add word in the proposal sentence (build, add, write, create, extend, wire, a new check/guard/hook/rule/tool/verb/
-   script/table/brief, "the fix is", "the fix that would hold"). A question to Ian with no build word is not this rule.
+   script/table/brief, "the fix is", "the fix that would hold"). The existing Proposal regex (:35) matches "the fix is" but
+   NOT "the fix that would hold is a check" - the headline case - so rule 4 needs its own trigger pattern that does; do not
+   widen RULE 1's. A question to Ian with no build word is not this rule.
 2. Passes when the SAME TURN (since the last human prompt; use `Kor.Operations.Framework/Whole/WholeTranscript.cs` to read the
    turn's tool calls - do not write a parser) holds at least one search call - Grep, Glob, a Bash/PowerShell grep/rg/findstr/
    git grep/git log -S/ls/dir, a SQL SELECT, `kor recall`/`kor memory` - AND the reply says what was searched (a sentence
