@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_bash_guard.py")
-NO_PROCS = os.path.join(__import__("tempfile").mkdtemp(prefix="guard-noprocs-"), "none.json")
+TEST_TEMP = tempfile.TemporaryDirectory(prefix="guard-noprocs-")
+NO_PROCS = os.path.join(TEST_TEMP.name, "none.json")
 with open(NO_PROCS, "w", encoding="utf-8") as _f:
     _f.write("[]")
 
@@ -27,7 +28,8 @@ def verdict(command, session_id=None, timeout=None, description=None, env=None, 
     # hermetic (19 Nov): no live process list and no slot file unless a case gives one - a real test run in this tree
     # made 20 unrelated cases deny while the W8 rule was being proved
     result = subprocess.run([sys.executable, GUARD], input=payload, capture_output=True, text=True, timeout=30,
-                         env={**os.environ, "KOR_GUARD_PROCS": NO_PROCS, "KOR_GUARD_SLOT": NO_PROCS + ".absent",
+                         env={**os.environ, "LOCALAPPDATA": TEST_TEMP.name,
+                              "KOR_GUARD_PROCS": NO_PROCS, "KOR_GUARD_SLOT": NO_PROCS + ".absent",
                               **(env or {})})
     if result.returncode or result.stderr:
         raise AssertionError(f"guard failed: {result.returncode} {result.stderr}")
@@ -1552,9 +1554,10 @@ def run_owner_cases():
             check(label + " leaves owner unknown", "owner unknown (started before run records, or outside a guarded session)"
                   in h.get("permissionDecisionReason", ""))
         # A PreToolUse record can precede process launch. Absence is NOT proof of completion.
+        hook("dotnet test X.Tests", session="unobserved", cwd=b, now=start + 44)
         hook(now=start + 45)
-        check("unobserved run retained until evidence or expiry", any(r.get("session_id") == other for r in records()))
-        hook(now=start + 86401)
+        check("unobserved run retained until evidence or expiry", any(r.get("session_id") == "unobserved" for r in records()))
+        hook(now=start + 86445)
         check("24-hour records expire", not records())
         h = hook("dotnet build X.Tests", now=start + 40, processes=[proc(project="X.Tests")])
         check("unrecorded process explicitly unknown", "owner unknown" in h.get("permissionDecisionReason", ""))
@@ -1569,6 +1572,53 @@ def run_owner_cases():
         h = hook("dotnet build X.Tests", now=start + 20, processes=[proc(project="X.Tests")])
         check("ambiguous ownership never guesses", "owner unknown" in h.get("permissionDecisionReason", ""))
         clear()
+
+        hook("dotnet test X.Tests", description="~1 min: test")
+        # Two hook invocations can have read the same record before either writes its warning.
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(tmp / "local")}), \
+                patch.object(g.time, "time", return_value=start + 121), \
+                patch.object(g, "processes", return_value=[proc(project="X.Tests")]):
+            if hasattr(g, "RunRecords"):
+                first = g.RunRecords({"session_id": owner})
+                stale = g.RunRecords({"session_id": owner})
+                check("stale observer cannot reset warning cadence", len(first.warnings()) == 1 and not stale.warnings())
+            else:
+                check("stale observer cannot reset warning cadence", False)
+        with patch.object(g, "processes", return_value=None):
+            h = hook(now=start + 122)
+        check("failed process snapshot preserves observed run and stays silent", len(records()) == 1 and not h)
+        h = hook(now=start + 123, processes=[proc(project="X.Tests")[:3]])
+        check("unreadable creation time cannot prove run ended", len(records()) == 1 and not h)
+        hidden = proc(project="X.Tests")
+        hidden[2] = ""
+        h = hook(now=start + 124, processes=[hidden])
+        check("unreadable command cannot prove run ended", len(records()) == 1 and not h)
+        clear()
+        hook("dotnet test X.Tests", description="~1 min: test")
+        h = hook("dotnet build X.Tests", session=other, now=start + 10,
+                 processes=[proc(project="X.Tests", created=start - 4)])
+        check("small creation time tolerance", owner in h.get("permissionDecisionReason", ""))
+        clear()
+        h = hook("dotnet build X.Tests | tail -5")
+        check("later/other refusal writes no record", h.get("permissionDecision") == "deny" and not records())
+        hook("git status --short")
+        check("ordinary command writes no record", not records())
+        hook('echo "dotnet test X.Tests"')
+        check("mention of build writes no record", not records())
+        hook("dotnet test X.Tests", tool_name="Read")
+        check("non-shell tool writes no record", not records())
+        h = hook('dotnet test X.Tests ' + (' ' * 310) + '; dotnet test Y.Tests', description="~2 min: two tests")
+        h = hook("dotnet build X.Tests", session=other, now=start + 30,
+                 processes=[proc(project="Y.Tests")])
+        check("second project beyond display truncation still attributed", owner in h.get("permissionDecisionReason", ""))
+        clear()
+        # Parse the exact shape emitted by the production CIM query, including a null creation date.
+        parsed = g.parse_procs(json.dumps([{"ProcessId": 7, "Name": "testhost.exe", "CommandLine": "a",
+                                           "CreationDate": "2026-11-06T20:10:04.0000000Z"},
+                                          {"ProcessId": 8, "Name": "dotnet.exe", "CommandLine": None,
+                                           "CreationDate": None}]))
+        check("CIM JSON carries UTC creation and null without crashing", len(parsed) == 2 and len(parsed[0]) == 4
+              and parsed[0][3] == "2026-11-06T20:10:04.0000000Z" and parsed[1][2:] == ("", None))
         runs.mkdir(parents=True, exist_ok=True)
         (runs / "bad.json").write_text("not json", encoding="utf-8")
         (runs / "bad-shape.json").write_text('{"started_at_utc": []}', encoding="utf-8")
