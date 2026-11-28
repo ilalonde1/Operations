@@ -142,6 +142,40 @@ public sealed class PushBackSearchTests : IDisposable
         finally { File.Delete(Path.Combine(Path.GetTempPath(), "kor-recall", session + ".txt")); }
     }
 
+    // Bounded replay, round 1: the word "build" named an existing binary, a past action or a condition,
+    // not the action being proposed. Keep these exact sentences red before narrowing rule 4.
+    [Theory]
+    [InlineData("Tell me when it's closed and I'll start the test build.")]
+    [InlineData("The fix is written but not built yet: the app you have open locks the build.")]
+    [InlineData("I can put today's build into your own install at C:/KOR-Operations, on your PC only.")]
+    [InlineData("Download that and save it in Desktop/PM Tools, and I'll check every point against the build.")]
+    [InlineData("If the transcript is in your Teams chat with Jim, download it and I'll go through every point against the build.")]
+    [InlineData("When you say go, I'll run the install and check the installed app is the new build.")]
+    [InlineData("Do you want the count done before anything else is built?")]
+    [InlineData("I can't make you the product work any other way than by building more blocking gates")]
+    public void Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(string sentence) =>
+        Assert.Empty(Hook(sentence + " This is the current status of the work."));
+
+    [Fact]
+    public void ReplayIncludesAReplyBeforeStopFeedbackAndDoesNotBorrowALaterSearch()
+    {
+        var path = Path.Combine(_dir, "replay.jsonl");
+        File.WriteAllLines(path, new[] { Prompt(), Said(Moment), Prompt("Stop hook feedback: explain the wait."),
+            Said("The brief-size check has NOT started. It is waiting on your answer."),
+            Prompt("Look first."), Call("Grep"), Said(Searched + " " + Proposal),
+            Said(Moment, side: true) });
+        var output = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "recall", "--replay", path, "--push-back" }, output, new StringWriter()));
+        var rows = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        using var refusal = JsonDocument.Parse(rows[0]);
+        Assert.Equal("searched", refusal.RootElement.GetProperty("rule").GetString());
+        Assert.Equal(2, refusal.RootElement.GetProperty("line").GetInt32());
+        Assert.Contains("fix that would hold", refusal.RootElement.GetProperty("proposal").GetString());
+        using var summary = JsonDocument.Parse(rows[^1]);
+        Assert.Equal(3, summary.RootElement.GetProperty("replies").GetInt32());
+        Assert.Equal(1, summary.RootElement.GetProperty("refused").GetInt32());
+    }
+
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", _oldIndex);
