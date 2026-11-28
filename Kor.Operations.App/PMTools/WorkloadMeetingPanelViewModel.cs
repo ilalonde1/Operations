@@ -207,12 +207,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             if (value <= 0 || _lookAheadWeeks == value) return;
             _lookAheadWeeks = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(DueListTitle));
             RebuildDueLists();
         }
     }
-
-    public string DueListTitle => $"Due in the next {LookAheadWeeks} weeks";
 
     public ObservableCollection<WorkloadMeetingProjectRow> DueProjects { get; } = new();
 
@@ -223,8 +220,6 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     public bool HasNoDeadlineProjects => NoDeadlineProjects.Count > 0;
 
     public string NoDeadlineTitle => $"No deadline in Deltek ({NoDeadlineProjects.Count})";
-
-    public int LaterThanWindowCount => _laterThanWindowCount;
 
     public string LaterThanWindowText => _laterThanWindowCount == 0
         ? ""
@@ -267,7 +262,6 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         OnPropertyChanged(nameof(HasDueProjects));
         OnPropertyChanged(nameof(HasNoDeadlineProjects));
         OnPropertyChanged(nameof(NoDeadlineTitle));
-        OnPropertyChanged(nameof(LaterThanWindowCount));
         OnPropertyChanged(nameof(LaterThanWindowText));
     }
 

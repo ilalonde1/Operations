@@ -46,7 +46,7 @@ internal static class WorkloadMeetingReport
         sb.Append($"<p style=\"margin:0 0 16px 0;color:#4B5563;\">{prioritised.Count} prioritised jobs &middot; {due.Count} due in the next {weeks} weeks &middot; {noDate.Count} with no deadline in Deltek</p>");
 
         if (notAddressed is { Count: > 0 })
-            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed (no email in Deltek): {E(string.Join(", ", notAddressed))}</p>");
+            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed (no email in the staff directory): {E(string.Join(", ", notAddressed))}</p>");
 
         Heading(sb, $"Due in the next {weeks} weeks");
         if (due.Count == 0)
@@ -112,7 +112,7 @@ internal static class WorkloadMeetingReport
     }
 
     /// <summary>The PMs and drafting managers of the prioritised jobs, as email addresses, in a
-    /// stable order. Names with no address in Deltek are returned apart so the report can say so.</summary>
+    /// stable order. Names with no address in the staff directory are returned apart so the report can say so.</summary>
     internal static (IReadOnlyList<string> Emails, IReadOnlyList<string> Unmatched) Recipients(
         IEnumerable<Job> jobs, IReadOnlyDictionary<string, string> emailsByName)
     {

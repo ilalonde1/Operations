@@ -12,7 +12,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 ///
 /// Covers: due / no-deadline / by-PM sections, P0 rows left out, the window edge, notes carried,
 /// recipients as PM + drafting manager emails with unknown names returned apart.
-/// Does NOT cover: the Deltek EMMain read, the Outlook draft itself (OutlookDraft only displays,
+/// Does NOT cover: the staff-directory read (opportunities.BdStaff), the Outlook draft itself (OutlookDraft only displays,
 /// never sends), or the window wiring. A same-class fault it would miss: a name formatted
 /// differently in EMMain than in the project rows, because the email map here is hand-built.
 /// </summary>
@@ -51,7 +51,7 @@ public sealed class WorkloadMeetingReportTests
         Assert.Contains("JB only this week", html);
         Assert.Contains("Rory Beirne <span", html);             // still listed under its PM
         Assert.DoesNotContain("30000-01", html);                 // P0 never in the report
-        Assert.Contains("Not addressed (no email in Deltek): John Bryson", html);
+        Assert.Contains("Not addressed (no email in the staff directory): John Bryson", html);
         Assert.Contains("Next meeting: 14 Dec &amp; &lt;later&gt;", html);   // notes are HTML-encoded
     }
 
