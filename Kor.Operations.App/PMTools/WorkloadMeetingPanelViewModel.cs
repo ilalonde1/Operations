@@ -366,22 +366,33 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                      System.Collections.Generic.List<WorkloadMeetingProjectRow> NoDeadline,
                      int LaterCount)
         SplitByDeadline(System.Collections.Generic.IEnumerable<WorkloadMeetingProjectRow> rows, DateTime today, int weeks)
+        => SplitByDeadline(rows, r => r.Priority, r => r.NextDeadline?.Date, r => r.ProjectName, today, weeks);
+
+    /// <summary>D09 (row 2451): the ONE dated partition, for the window's top list and the emailed report
+    /// (WorkloadMeetingReport), which had their own copies and disagreed. Only P1-P5 count. Due: a next
+    /// deadline on or before today + weeks*7 days, by date, priority, name - INCLUDING one dated before
+    /// today, which only a deadline map read on an earlier day can hold (the window left open overnight):
+    /// it is overdue and still not done, so it stays on the list rather than vanishing from both. No
+    /// deadline: none, by priority then name. Later: counted, not listed.</summary>
+    internal static (System.Collections.Generic.List<T> Due, System.Collections.Generic.List<T> NoDeadline, int LaterCount)
+        SplitByDeadline<T>(System.Collections.Generic.IEnumerable<T> rows, Func<T, int> priority, Func<T, DateTime?> due,
+                           Func<T, string> name, DateTime today, int weeks)
     {
         var end = today.Date.AddDays(weeks * 7);
-        var prioritised = rows.Where(r => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(r.Priority)).ToList();
-        var due = prioritised
-            .Where(r => r.NextDeadline is not null && r.NextDeadline.Date.Date <= end)
-            .OrderBy(r => r.NextDeadline!.Date)
-            .ThenBy(r => r.Priority)
-            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+        var prioritised = rows.Where(r => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(priority(r))).ToList();
+        var dueList = prioritised
+            .Where(r => due(r) is { } d && d.Date <= end)
+            .OrderBy(r => due(r)!.Value)
+            .ThenBy(priority)
+            .ThenBy(name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var none = prioritised
-            .Where(r => r.NextDeadline is null)
-            .OrderBy(r => r.Priority)
-            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .Where(r => due(r) is null)
+            .OrderBy(priority)
+            .ThenBy(name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var later = prioritised.Count(r => r.NextDeadline is not null && r.NextDeadline.Date.Date > end);
-        return (due, none, later);
+        var later = prioritised.Count(r => due(r) is { } d && d.Date > end);
+        return (dueList, none, later);
     }
 
     /// <summary>
@@ -500,7 +511,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     internal const string NotesNeedPriorityMessage =
         "This job has no priority, and a note on a job with no priority needs a database update (KorTransmittals migration 013) "
-        + "that has not been applied yet. Give the job a priority to keep a note on it.";
+        + "that has not been applied yet. Give the job a priority to keep a note on it. "
+        // M03 (row 2451): the window checks for 013 when it opens (EnsureTablesAsync); Refresh does not.
+        + "Once the update is applied, close and reopen this window.";
 
     public ICommand NewMeetingCommand { get; }
 

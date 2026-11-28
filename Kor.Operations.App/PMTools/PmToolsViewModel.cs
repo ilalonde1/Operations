@@ -406,17 +406,9 @@ namespace Kor.Operations.PMTools
         /// The grid, the top list, the chips, the report and the Excel export all ask here.</summary>
         internal static bool IsPrioritised(int priority) => priority >= 1 && priority <= 5;
 
-        /// <summary>The one source of the P1-P5 colours (row stripe, top-list chip, toolbar chips,
-        /// report chip, Excel cell); null for no priority.</summary>
-        internal static string? PriorityColorHex(int priority) => priority switch
-        {
-            1 => "#DC2626",
-            2 => "#EA580C",
-            3 => "#D97706",
-            4 => "#2563EB",
-            5 => "#6B7280",
-            _ => null,
-        };
+        /// <summary>The P1-P5 accent (row stripe, top-list chip, toolbar chips, report chip, Excel cell),
+        /// from the one descriptor (PriorityPalette, D07); null for no priority.</summary>
+        internal static string? PriorityColorHex(int priority) => Kor.Operations.App.PMTools.PriorityPalette.For(priority)?.AccentHex;
 
         public double EngRate { get => _engRate; set { if (SetField(ref _engRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
         public double DraftRate { get => _draftRate; set { if (SetField(ref _draftRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }

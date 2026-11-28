@@ -104,6 +104,7 @@ public sealed class WorkloadMeetingNotesWithoutPriorityTests
             Assert.DoesNotContain(vm.CurrentProjects, p => p.Wbs1 == "31184-01");
             Assert.Equal(WorkloadMeetingPanelViewModel.NotesNeedPriorityMessage, vm.MeetingError);
             Assert.Contains("migration 013", vm.MeetingError);
+            Assert.Contains("close and reopen this window", vm.MeetingError);   // M03: Refresh does not re-detect 013
         }
         finally { vm.Dispose(); }
     }

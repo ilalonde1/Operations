@@ -7,6 +7,7 @@
         xmlns:fin="clr-namespace:Kor.Operations.Financials"
         xmlns:bus="clr-namespace:Kor.Operations.Financials;assembly=Kor.Operations.Business"
         xmlns:converters="clr-namespace:Kor.Operations.Converters"
+        xmlns:pmt="clr-namespace:Kor.Operations.App.PMTools"
         Title="KOR Operations - Workload Meeting"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
@@ -27,46 +28,7 @@
         <converters:BindingProxy x:Key="PmToolsProxy"/>
         <converters:BoolToCollapsedConverter x:Key="BoolToCollapsed"/>
         <fin:PercentToWidthConverter x:Key="PctToWidth"/>
-        <fin:PercentToStarGridLengthConverter x:Key="PctToStar"/>
         <fin:StringToBrushConverter x:Key="StringToBrush"/>
-        <Style x:Key="InfoIconBorder" TargetType="Border">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="16"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Text.Secondary}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Opacity" Value="0.9"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
-            <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
-        </Style>
-        <Style x:Key="InfoIconText" TargetType="TextBlock">
-            <Setter Property="Text" Value="i"/>
-            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-        <Style x:Key="SectionTabButton" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Foreground" Value="#FF334155"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="16,6"/>
-            <Setter Property="MinHeight" Value="32"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#FFF8FAFC"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#FFF1F5F9"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
         <Style x:Key="Button.Accent" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
             <Setter Property="Background" Value="#EFF6FF"/>
             <Setter Property="BorderBrush" Value="#93C5FD"/>
@@ -103,12 +65,6 @@
             <Setter Property="Margin" Value="0,0,4,0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="{StaticResource Panel.Border}"/>
-        </Style>
-        <Style x:Key="RiskCell" TargetType="TextBlock">
-            <Setter Property="Padding" Value="6,2"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="11"/>
         </Style>
     </Window.Resources>
     <Grid>
@@ -952,36 +908,20 @@
                                                     <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPrioritySortKey">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <ComboBox SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                <!-- D07 (row 2451): the items are PriorityPalette.Choices (index 0 = no priority), the
+                                                                     one priority descriptor, not a hardcoded copy of its labels and colours. -->
+                                                                <ComboBox ItemsSource="{x:Static pmt:PriorityPalette.Choices}"
+                                                                          SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                                           Height="24" Margin="2,0"
                                                                           SelectionChanged="PriorityComboBox_SelectionChanged"
                                                                           IsEnabled="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                                    <ComboBoxItem Content=""/>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FEE2E2" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P1" Foreground="#B91C1C" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FFEDD5" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P2" Foreground="#C2410C" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FEF9C3" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P3" Foreground="#A16207" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#DBEAFE" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P4" Foreground="#1D4ED8" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#F1F5F9" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P5" Foreground="#475569" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
+                                                                    <ComboBox.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Border Background="{Binding BackgroundHex, Converter={StaticResource StringToBrush}}" CornerRadius="3" Padding="6,1" MinHeight="16">
+                                                                                <TextBlock Text="{Binding Label}" Foreground="{Binding TextHex, Converter={StaticResource StringToBrush}}" FontWeight="SemiBold" FontSize="11"/>
+                                                                            </Border>
+                                                                        </DataTemplate>
+                                                                    </ComboBox.ItemTemplate>
                                                                 </ComboBox>
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>

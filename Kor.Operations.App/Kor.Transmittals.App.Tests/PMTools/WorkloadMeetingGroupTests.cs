@@ -251,4 +251,40 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal("Transparent", Row("A", "p", "d", 1, 0, 0).MeetingPriorityColorHex);
         Assert.Equal(5, Enumerable.Range(1, 5).Select(PmToolsViewModel.PriorityColorHex).Distinct().Count());
     }
+
+    /// <summary>T07 / D07 (row 2451): the Priority dropdown is the same descriptor, not its own copy.
+    /// Its items are PriorityPalette.Choices in SelectedIndex order (0 = none, then P1-P5), the labels
+    /// are the rows' and the report's, and the window's XAML carries no hardcoded P1-P5 item.</summary>
+    [Fact]
+    public void PriorityDropdown_IsThePalette_NotAHardcodedCopy()
+    {
+        var choices = Kor.Operations.App.PMTools.PriorityPalette.Choices;
+        Assert.Equal(Enumerable.Range(0, 6), choices.Select(c => c.Value));
+        for (var p = 1; p <= 5; p++)
+        {
+            Assert.Equal(PmToolsViewModel.PriorityColorHex(p), choices[p].AccentHex);
+            Assert.Equal("P" + p, choices[p].Label);
+            Assert.Equal(choices[p].Label, new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = p }.PriorityLabel);
+        }
+        Assert.Equal("", new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = 0 }.PriorityLabel);
+
+        var xaml = System.IO.File.ReadAllText(System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(),
+            "Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml"));
+        Assert.Contains("ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\"", xaml);
+        for (var p = 1; p <= 5; p++)
+            Assert.DoesNotContain($"Text=\"P{p}\"", xaml);
+
+        // The binding resolves at run time too (x:Static reflects on a public static member).
+        UiThread.Run(_ =>
+        {
+            var combo = (System.Windows.Controls.ComboBox)System.Windows.Markup.XamlReader.Parse(
+                "<ComboBox xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                "xmlns:pmt=\"clr-namespace:Kor.Operations.App.PMTools;assembly=Kor.Operations.App\" " +
+                "ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\" SelectedIndex=\"1\"/>");
+            Assert.Equal(6, combo.Items.Count);
+            Assert.Equal("P1", ((Kor.Operations.App.PMTools.PriorityStyle)combo.SelectedItem).Label);
+            return System.Threading.Tasks.Task.CompletedTask;
+        });
+    }
 }
