@@ -14,7 +14,7 @@ namespace Kor.Operations.PMTools
     /// restore) only on true.
     ///
     /// Call from one thread (the UI thread): the bookkeeping is not locked.
-    /// Covers (LatestWinsRunnerTests): order, cancellation of the older request, a queued request that
+    /// Covers (PmToolsReloadTests.Runner_NewestWins_*): order, cancellation of the older request, a queued request that
     /// is superseded never starting, the winner's result. Does NOT cover: work that ignores its token -
     /// the next request then waits for it, which is the point, and stale results are its job to drop
     /// (it must check the token before publishing, as PmToolsViewModel.LoadSnapshotAsync does).
@@ -25,7 +25,7 @@ namespace Kor.Operations.PMTools
         private Task _running = Task.CompletedTask;
         private long _generation;
 
-        /// <summary>Requests made so far (also advanced by <see cref="CancelAll"/>).</summary>
+        /// <summary>Requests made so far.</summary>
         public long Generation => Interlocked.Read(ref _generation);
 
         public async Task<bool> RunAsync(Func<CancellationToken, Task> work)
@@ -48,12 +48,6 @@ namespace Kor.Operations.PMTools
             }
         }
 
-        /// <summary>Cancel whatever is running or queued (the window is closing).</summary>
-        public void CancelAll()
-        {
-            Interlocked.Increment(ref _generation);
-            _cts?.Cancel();
-        }
 
         private async Task<bool> RunAfterAsync(Task previous, long gen, CancellationToken ct, Func<CancellationToken, Task> work)
         {

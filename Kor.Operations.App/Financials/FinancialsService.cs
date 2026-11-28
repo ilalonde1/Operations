@@ -16,18 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Windows;
 namespace Kor.Operations.Financials
 {
-    // Labor code constants — match Deltek Vantagepoint tkDetail.LaborCode values
-    internal static class LaborCodes
-    {
-        public const int Engineering = 10;
-        public const int Drafting    = 20;
-        public const int Checking    = 30;
-        public const int Inspection  = 40;
-        public const int DocPrep     = 50;
-        public const int General     = 60;
-        public const int Admin       = 70;
-        public const int NonBillable = 80;
-    }
+    // Labor codes: Kor.Operations.Business/Analytics/LaborCodes.cs (one copy for the app and the analytics services)
 
     internal static class FinancialsOverheadRate
     {

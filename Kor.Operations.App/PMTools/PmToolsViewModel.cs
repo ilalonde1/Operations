@@ -512,8 +512,6 @@ namespace Kor.Operations.PMTools
         /// lists, so reload through the one path; on All Active the row is already right in place.</summary>
         internal Task OnHotlistAppliedAsync() => _showWatchlistOnly ? ReloadAsync(forceRefresh: true) : Task.CompletedTask;
 
-        /// <summary>Cancel any reload running or queued (a window closing).</summary>
-        internal void CancelReloads() => _reloads.CancelAll();
 
         /// <summary>The Deltek snapshot onto the rows. Only <see cref="ReloadAsync"/> calls it, so one runs
         /// at a time; a result that arrives after its request was cancelled is dropped, never shown.

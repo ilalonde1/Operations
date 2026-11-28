@@ -18,8 +18,6 @@ namespace Kor.Operations.PMTools;
 /// </summary>
 public static class InspectionDaysSql
 {
-    public const int InspectionLaborCode = 40;
-
     /// <summary>SELECT WBS1, TotalInspections, LastMonthInspections ... GROUP BY WBS1. It takes three
     /// positional DateTime parameters, first and in this order (<see cref="AddDateParameters"/>): last
     /// month's start, this month's start, tomorrow. <paramref name="andWhere"/> (e.g. "AND WBS1 IN (?,?)")
@@ -29,7 +27,7 @@ SELECT WBS1,
     COUNT(DISTINCT TransDate) AS TotalInspections,
     COUNT(DISTINCT CASE WHEN TransDate >= ? AND TransDate < ? THEN TransDate END) AS LastMonthInspections
 FROM [{catalog}].dbo.tkDetail
-WHERE LaborCode = {InspectionLaborCode}
+WHERE LaborCode = {Kor.Operations.Financials.LaborCodes.Inspection}
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
   AND RegHrs + OvtHrs + SpecialOvtHrs > 0
   AND TransDate < ?
