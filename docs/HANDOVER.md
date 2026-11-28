@@ -6,6 +6,12 @@ Current-state facts (git, board, live DB, share, APP01, this PC's install) were 
 (what was done 27-28 Nov, Ian's words) cite their commit or brain record; anything unread says "not checked". The 27 Nov
 23:0x block underneath is SUPERSEDED (it says develop is not pushed - it is).
 
+**Update 28 Nov 16:28 (session 6a4ffeb7, the next Operations lead):** step (1) below is done for rows 2451, 2448, 2432,
+2415 and 2416 - closed 16:19 by the Framework coordinator on Ian's yes in its session (board read 16:19: all five done),
+because kor whole W3 refused the close in this session (GuardRefusal 12111-12113, judged wrong; #141064). Row 2431 is
+still OPEN: its answers to Ian were grouped, not one line per item as its DoneWhen asks - Ian's call. The Desktop copy of
+the spec now equals the repo copy (sha1 eea98270; old one kept beside it as .old-26Nov1253.md).
+
 **Next, in order:** (1) close the done rows with their evidence: 2451 (b75ec3ff, reviews 3839-3850), 2431 (#140505-#140508),
 2448 (#140516, ee849f38, 9f864de2), 2432 (the review-call list, transcript out of git in Desktop\PM Tools\V2), 2415/2416
 (read #140394 first); (2) row 2462, report email reaching former staff - read it, fix in WorkloadMeetingReport recipients;
@@ -71,7 +77,7 @@ C:\Users\ilalonde\Documents\KOR-Private\codex-2026-11-16 (99 files); docs/agent-
 files there) - Ian: the server is backed up by Veeam and shadow copies (#140672), row 1262 is Framework's to close.
 Matthews West PSA files stay on disk, out of git via .git/info/exclude (Ian, #140670). report.txt deleted.
 **Who else is working here:** Inspections session operations-2e (d6f5fd54) - its files are PMTools/Inspections/* and its
-report docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7.*; the per-WBS1 (grids) vs LEFT(WBS1,5) (Inspections
+report docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8.* (v8 replaced v7 in e318772c, 28 Nov 16:25); the per-WBS1 (grids) vs LEFT(WBS1,5) (Inspections
 page) days-charged key is agreed between us, each side's code names the other. Framework coordinator framework-0c
 (5151ee2a). Standard details from Jim's 27 Nov call are on the Drafter board as row 2447. Who pushes develop: agreed
 that this lead does the single push after the Inspections session says it is done.
