@@ -373,12 +373,22 @@ namespace Kor.Operations.PMTools
 
         internal const string NoDraftingManagerLabel = "(No drafting manager)";
 
+        /// <summary>The group for jobs with no PM in Deltek, in the grid and in the emailed report.</summary>
+        internal const string NoPmLabel = "(No PM)";
+
         internal static string GroupKey(PmProjectRow r, bool byDraftingManager)
         {
-            if (!byDraftingManager) return (r.Pm ?? string.Empty).Trim();
-            var dm = (r.DraftingManager ?? string.Empty).Trim();
-            return dm.Length == 0 ? NoDraftingManagerLabel : dm;
+            var key = ((byDraftingManager ? r.DraftingManager : r.Pm) ?? string.Empty).Trim();
+            if (key.Length > 0) return key;
+            return byDraftingManager ? NoDraftingManagerLabel : NoPmLabel;
         }
+
+        /// <summary>Rows 2435 (Jim 27 Nov): the "nobody" groups - no PM, no drafting manager, no drafting
+        /// hours in 4 weeks - are not people, so they go after every named group whatever the sort.</summary>
+        internal static bool IsPlaceholderKey(string? key)
+            => string.Equals(key, NoPmLabel, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, NoDraftingManagerLabel, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, NoRecentDrafterLabel, StringComparison.OrdinalIgnoreCase);
 
         internal static bool IsPrioritised(PmProjectRow r) => r.MeetingPriority >= 1 && r.MeetingPriority <= 5;
 
@@ -616,26 +626,34 @@ namespace Kor.Operations.PMTools
                          .GroupBy(x => x.Key, x => x.Row, StringComparer.OrdinalIgnoreCase)
                 : visible.GroupBy(r => GroupKey(r, byDm), StringComparer.OrdinalIgnoreCase);
 
-            var ordered = _pmGroupSortMode switch
+            PmGroups.ReplaceAll(OrderGroups(grouped, _pmGroupSortMode).Select(g => new PmGroupViewModel(g.Key, g)));
+            OnPropertyChanged(nameof(CanExportPmGroups));
+        }
+
+        /// <summary>The group order for each sort mode (0 fee, 1 name, 2 at risk, 3 unbilled,
+        /// 4 prioritised unbilled). Placeholder groups (<see cref="IsPlaceholderKey"/>) come last in
+        /// every mode (row 2435); the mode orders the named groups and, among themselves, the placeholders.</summary>
+        internal static IEnumerable<IGrouping<string, PmProjectRow>> OrderGroups(
+            IEnumerable<IGrouping<string, PmProjectRow>> grouped, int sortMode)
+        {
+            var named = grouped.OrderBy(g => IsPlaceholderKey(g.Key));
+            return sortMode switch
             {
-                4 => grouped
-                    .OrderByDescending(g => g.Where(IsPrioritised).Sum(r => r.FeeRemaining))
+                4 => named
+                    .ThenByDescending(g => g.Where(IsPrioritised).Sum(r => r.FeeRemaining))
                     .ThenByDescending(g => g.Sum(r => r.FeeRemaining))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                1 => grouped.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                2 => grouped
-                    .OrderByDescending(g => g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.Critical || r.ConfidenceLevel == DeliveryConfidenceLevel.AtRisk))
+                1 => named.ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
+                2 => named
+                    .ThenByDescending(g => g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.Critical || r.ConfidenceLevel == DeliveryConfidenceLevel.AtRisk))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                3 => grouped
-                    .OrderByDescending(g => g.Sum(r => r.FeeRemaining))
+                3 => named
+                    .ThenByDescending(g => g.Sum(r => r.FeeRemaining))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                _ => grouped
-                    .OrderByDescending(g => g.Sum(r => r.Fee))
+                _ => named
+                    .ThenByDescending(g => g.Sum(r => r.Fee))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
             };
-
-            PmGroups.ReplaceAll(ordered.Select(g => new PmGroupViewModel(g.Key, g)));
-            OnPropertyChanged(nameof(CanExportPmGroups));
         }
 
         private bool ProjectFilter(object obj)

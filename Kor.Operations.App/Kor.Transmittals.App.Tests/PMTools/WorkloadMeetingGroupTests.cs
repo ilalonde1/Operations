@@ -72,6 +72,34 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(PmToolsViewModel.NoDraftingManagerLabel, PmToolsViewModel.GroupKey(noDm, byDraftingManager: true));
     }
 
+    /// <summary>Row 2435: whatever the sort, the "nobody" groups (no PM, no drafting manager, no
+    /// drafting hours) follow every named group, even when they carry the most fee, risk or unbilled
+    /// or sort first by name ("(" before letters).</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void OrderGroups_PlaceholderGroupsLast_InEverySortMode(int sortMode)
+    {
+        var big = Row("BIG", "", "", fee: 900_000, billed: 0, priority: 1);
+        var rows = new[]
+        {
+            (PmToolsViewModel.GroupKey(big, byDraftingManager: false), big),
+            (PmToolsViewModel.NoDraftingManagerLabel, Row("DM0", "", "", 800_000, 0, 1)),
+            (PmToolsViewModel.NoRecentDrafterLabel, Row("DR0", "", "", 700_000, 0, 1)),
+            ("Adam Able", Row("A1", "Adam Able", "", 10_000, 0, 1)),
+            ("Zed Zulu", Row("Z1", "Zed Zulu", "", 20_000, 0, 1)),
+        };
+        var grouped = rows.GroupBy(x => x.Item1, x => x.Item2, System.StringComparer.OrdinalIgnoreCase).ToList();
+
+        var keys = PmToolsViewModel.OrderGroups(grouped, sortMode).Select(g => g.Key).ToList();
+
+        Assert.Equal(PmToolsViewModel.NoPmLabel, PmToolsViewModel.GroupKey(big, byDraftingManager: false));
+        Assert.Equal(new[] { false, false, true, true, true }, keys.Select(PmToolsViewModel.IsPlaceholderKey));
+    }
+
     [Fact]
     public void FeeSplit_EarnedAndCost_GiveJimsRatios()
     {

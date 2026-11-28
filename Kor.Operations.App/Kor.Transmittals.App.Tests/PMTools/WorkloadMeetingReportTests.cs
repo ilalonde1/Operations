@@ -40,9 +40,11 @@ public sealed class WorkloadMeetingReportTests
 
         Assert.Contains("4 prioritised jobs &middot; 2 due in the next 2 weeks &middot; 1 with no deadline in Deltek", html);
         var dueStart = html.IndexOf("Due in the next 2 weeks</p>", StringComparison.Ordinal);
+        var byPmStart = html.IndexOf("By project manager</p>", StringComparison.Ordinal);
         var noneStart = html.IndexOf("No deadline in Deltek (1)", StringComparison.Ordinal);
-        Assert.True(dueStart > 0 && noneStart > dueStart);
-        var dueSection = html[dueStart..noneStart];
+        // Row 2435: the entered-data sections (due, by PM) come before "No deadline in Deltek".
+        Assert.True(dueStart > 0 && byPmStart > dueStart && noneStart > byPmStart, $"section order: due {dueStart}, by PM {byPmStart}, none {noneStart}");
+        var dueSection = html[dueStart..byPmStart];
         Assert.True(dueSection.IndexOf("31251-01", StringComparison.Ordinal) < dueSection.IndexOf("31184-01", StringComparison.Ordinal),
             "due list must be in date order");
         Assert.DoesNotContain("31206-01", dueSection);          // beyond the window: not in the due table
@@ -51,6 +53,24 @@ public sealed class WorkloadMeetingReportTests
         Assert.DoesNotContain("30000-01", html);                 // P0 never in the report
         Assert.Contains("Not addressed (no email in Deltek): John Bryson", html);
         Assert.Contains("Next meeting: 14 Dec &amp; &lt;later&gt;", html);   // notes are HTML-encoded
+    }
+
+    /// <summary>Row 2435: in "By project manager" the no-PM group is the grid's label and comes after
+    /// every named PM, even one whose name sorts after "(".</summary>
+    [Fact]
+    public void Html_ByPm_TheNoPmGroupComesLast()
+    {
+        var jobs = new List<WorkloadMeetingReport.Job>
+        {
+            Job("31000-01", 1, "", "", Today.AddDays(1)),
+            Job("31001-01", 2, "Adam Able", "", Today.AddDays(2)),
+            Job("31002-01", 3, "Zed Zulu", "", null),
+        };
+        var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null);
+        var byPm = html[html.IndexOf("By project manager</p>", StringComparison.Ordinal)..];
+        var noPm = byPm.IndexOf(Kor.Operations.PMTools.PmToolsViewModel.NoPmLabel + " <span", StringComparison.Ordinal);
+        Assert.True(noPm > byPm.IndexOf("Adam Able <span", StringComparison.Ordinal), "no-PM group must follow Adam Able");
+        Assert.True(noPm > byPm.IndexOf("Zed Zulu <span", StringComparison.Ordinal), "no-PM group must follow Zed Zulu");
     }
 
     [Fact]

@@ -59,6 +59,21 @@ internal static class WorkloadMeetingReport
             sb.Append("</table>");
         }
 
+        // Row 2435 (Jim 27 Nov): the entered-data sections first; the "nobody entered it" list last,
+        // and inside "By project manager" the no-PM group after every named PM.
+        Heading(sb, "By project manager");
+        foreach (var g in prioritised.GroupBy(j => Blank(j.Pm, Kor.Operations.PMTools.PmToolsViewModel.NoPmLabel), StringComparer.OrdinalIgnoreCase)
+                                     .OrderBy(g => Kor.Operations.PMTools.PmToolsViewModel.IsPlaceholderKey(g.Key))
+                                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            sb.Append($"<p style=\"margin:10px 0 2px 0;font-weight:600;\">{E(g.Key)} <span style=\"color:#6B7280;font-weight:400;\">({g.Count()})</span></p>");
+            Open(sb, "", "Project", "Drafting", "Next due", "Notes");
+            foreach (var j in g.OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
+                Row(sb, Chip(j.Priority), Project(j), E(Blank(j.DraftingManager, "-")),
+                    j.DueDate is { } d ? E(Kor.Operations.Financials.ProjectDeadline.FormatDate(d)) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
+            sb.Append("</table>");
+        }
+
         if (noDate.Count > 0)
         {
             Heading(sb, $"No deadline in Deltek ({noDate.Count})", "#B45309");
@@ -66,18 +81,6 @@ internal static class WorkloadMeetingReport
             Open(sb, "", "Project", "PM", "Drafting", "Notes");
             foreach (var j in noDate)
                 Row(sb, Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.Notes));
-            sb.Append("</table>");
-        }
-
-        Heading(sb, "By project manager");
-        foreach (var g in prioritised.GroupBy(j => Blank(j.Pm, "(No PM)"), StringComparer.OrdinalIgnoreCase)
-                                     .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            sb.Append($"<p style=\"margin:10px 0 2px 0;font-weight:600;\">{E(g.Key)} <span style=\"color:#6B7280;font-weight:400;\">({g.Count()})</span></p>");
-            Open(sb, "", "Project", "Drafting", "Next due", "Notes");
-            foreach (var j in g.OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
-                Row(sb, Chip(j.Priority), Project(j), E(Blank(j.DraftingManager, "-")),
-                    j.DueDate is { } d ? E(Kor.Operations.Financials.ProjectDeadline.FormatDate(d)) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
             sb.Append("</table>");
         }
 
