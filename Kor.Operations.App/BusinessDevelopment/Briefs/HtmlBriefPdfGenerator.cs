@@ -323,67 +323,134 @@ public sealed class HtmlBriefPdfGenerator : IBriefPdfGenerator
 
     // ===== Headless-Edge printing =====
 
+    /// <summary>What one HTML-to-PDF render did.</summary>
+    internal enum PdfRenderResult
+    {
+        /// <summary>A fresh PDF was rendered and now sits at the target path.</summary>
+        Written,
+
+        /// <summary>No Edge installation was found.</summary>
+        EdgeMissing,
+
+        /// <summary>Edge ran but did not produce a PDF (timeout, crash, empty file).</summary>
+        NotProduced,
+
+        /// <summary>A fresh PDF was rendered but could not replace the target (locked, read-only, no access). The target is unchanged.</summary>
+        ReplaceFailed,
+    }
+
     /// <summary>
     /// The app's one HTML-to-PDF route: headless Edge on a fresh, uniquely named copy of the page (Edge
-    /// caches file:// URLs, so a reused name can print an old version). False when Edge is missing or
-    /// produced nothing. Also used by the PM Tools Inspections PDF.
+    /// caches file:// URLs, so a reused name can print an old version). False when Edge is missing, produced
+    /// nothing, or the PDF could not replace <paramref name="outputPath"/>. Used by the BD briefs (which fall back
+    /// to QuestPDF on false) and, through <see cref="RenderHtmlPdf(string, string, out string?)"/>, by the PM Tools Inspections PDF.
     /// </summary>
     internal static bool TryRenderHtmlPdf(string html, string outputPath)
+        => RenderHtmlPdf(html, outputPath, out _) == PdfRenderResult.Written;
+
+    /// <summary>
+    /// Renders to a NEW, uniquely named PDF in a scratch folder, checks THAT file, then replaces
+    /// <paramref name="outputPath"/> with it (review I04). An earlier PDF at the target can therefore never be
+    /// mistaken for this render: if Edge produces nothing the result is <see cref="PdfRenderResult.NotProduced"/>,
+    /// and if the target is locked it is <see cref="PdfRenderResult.ReplaceFailed"/> with the reason in <paramref name="error"/>.
+    /// </summary>
+    internal static PdfRenderResult RenderHtmlPdf(string html, string outputPath, out string? error)
     {
+        var edge = new[]
+        {
+            @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            @"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        }.FirstOrDefault(File.Exists);
+        if (edge is null)
+        {
+            error = "Microsoft Edge is not installed on this PC.";
+            return PdfRenderResult.EdgeMissing;
+        }
+        return RenderHtmlPdf(html, outputPath, (htmlPath, pdfPath, profile) => PrintWithEdge(edge, htmlPath, pdfPath, profile), out error);
+    }
+
+    /// <summary>
+    /// The render with the printer passed in, so a test can stand in for Edge. <paramref name="print"/> is given the
+    /// page, the fresh PDF path to write and a profile folder, and returns false when it gave up.
+    /// </summary>
+    internal static PdfRenderResult RenderHtmlPdf(string html, string outputPath, Func<string, string, string, bool> print, out string? error)
+    {
+        error = null;
+        var scratch = Path.Combine(Path.GetTempPath(), $"kor-brief-{Guid.NewGuid():N}");
         try
         {
-            var edge = new[]
-            {
-                @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                @"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-            }.FirstOrDefault(File.Exists);
-            if (edge is null) return false;
-
-            var dir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            var scratch = Path.Combine(Path.GetTempPath(), $"kor-brief-{Guid.NewGuid():N}");
             Directory.CreateDirectory(scratch);
             var tmp = Path.Combine(scratch, "brief.html");
             File.WriteAllText(tmp, html, new UTF8Encoding(false));
-            try
+            var fresh = Path.Combine(scratch, "brief.pdf");
+            if (!print(tmp, fresh, Path.Combine(scratch, "profile")) || !WaitForFile(fresh))
             {
-                var target = Path.GetFullPath(outputPath);
-                try { File.Delete(target); } catch { /* Best-effort cleanup: a locked stale PDF will make the render fail below. */ }
-                var psi = new ProcessStartInfo
-                {
-                    FileName = edge,
-                    // Isolated --user-data-dir forces a fresh headless instance; without
-                    // it, msedge.exe hands off to the user's running Edge and exits
-                    // before the PDF is written (silent fallback to QuestPDF).
-                    Arguments = "--headless=new --disable-gpu --no-first-run --no-pdf-header-footer " +
-                                $"--user-data-dir=\"{Path.Combine(scratch, "profile")}\" " +
-                                $"--print-to-pdf=\"{target}\" \"file:///{tmp.Replace('\\', '/')}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                using var proc = Process.Start(psi);
-                if (proc is null) return false;
-                if (!proc.WaitForExit(60_000)) { try { proc.Kill(true); } catch { /* Best-effort cleanup: the timeout already returns a failed render. */ } return false; }
-
-                // Edge can exit a beat before the file is flushed.
-                var deadline = DateTime.UtcNow.AddSeconds(15);
-                while (DateTime.UtcNow < deadline)
-                {
-                    if (File.Exists(target) && new FileInfo(target).Length > 0) return true;
-                    System.Threading.Thread.Sleep(250);
-                }
-                return false;
+                error = "Microsoft Edge did not produce the PDF.";
+                return PdfRenderResult.NotProduced;
             }
-            finally
-            {
-                try { Directory.Delete(scratch, recursive: true); } catch { /* Best-effort cleanup of temp HTML/profile files after rendering. */ }
-            }
+            return ReplaceTarget(fresh, outputPath, out error);
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            // As before: any failure to launch or print is a render that did not happen (the BD briefs fall back to QuestPDF).
+            error = ex.Message;
+            return PdfRenderResult.NotProduced;
         }
+        finally
+        {
+            try { Directory.Delete(scratch, recursive: true); } catch { /* Best-effort cleanup of temp HTML/profile files after rendering. */ }
+        }
+    }
+
+    /// <summary>Copies the freshly rendered PDF over the target; a locked or read-only target is reported, never treated as written.</summary>
+    internal static PdfRenderResult ReplaceTarget(string freshPdf, string outputPath, out string? error)
+    {
+        error = null;
+        try
+        {
+            var target = Path.GetFullPath(outputPath);
+            var dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.Copy(freshPdf, target, overwrite: true);
+            return PdfRenderResult.Written;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            error = ex.Message;
+            return PdfRenderResult.ReplaceFailed;
+        }
+    }
+
+    private static bool PrintWithEdge(string edge, string htmlPath, string pdfPath, string profile)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = edge,
+            // Isolated --user-data-dir forces a fresh headless instance; without
+            // it, msedge.exe hands off to the user's running Edge and exits
+            // before the PDF is written (silent fallback to QuestPDF).
+            Arguments = "--headless=new --disable-gpu --no-first-run --no-pdf-header-footer " +
+                        $"--user-data-dir=\"{profile}\" " +
+                        $"--print-to-pdf=\"{pdfPath}\" \"file:///{htmlPath.Replace('\\', '/')}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var proc = Process.Start(psi);
+        if (proc is null) return false;
+        if (!proc.WaitForExit(60_000)) { try { proc.Kill(true); } catch { /* Best-effort cleanup: the timeout already returns a failed render. */ } return false; }
+        return true;
+    }
+
+    /// <summary>Edge can exit a beat before the file is flushed: wait up to 15 s for a non-empty file.</summary>
+    private static bool WaitForFile(string path)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (File.Exists(path) && new FileInfo(path).Length > 0) return true;
+            System.Threading.Thread.Sleep(250);
+        }
+        return false;
     }
 
     // ===== The canonical template, brief-sized =====

@@ -127,25 +127,29 @@ public sealed class InspectionCountRulesTests
     [Fact]
     public void Both_list_layouts_parse_and_simulated_rows_are_dropped()
     {
-        var older = new[]
-        {
+        var older = Lines(
             "﻿\"Project\",\"FileName\",\"Destination\",\"Time\",\"Simulated\"",
-            "\"01668-01 (536 E 30 Ave Vancouver)\",\"01668-01 CRM 2026-05-09 Report 01.pdf\",\"_FIELD REVIEWS TO INITIAL/CatchAll\",\"2026-06-01 00:13:19\",\"False\"",
-        };
-        var newer = new[]
-        {
+            "\"01668-01 (536 E 30 Ave Vancouver)\",\"01668-01 CRM 2026-05-09 Report 01.pdf\",\"_FIELD REVIEWS TO INITIAL/CatchAll\",\"2026-06-01 00:13:19\",\"False\"");
+        var newer = Lines(
             "Project,FileName,Destination,Time,Status,Note,Simulated",
             "01783-01 (Bean Around the World North Vancouver),01783-01 CRM 2026-10-14 Report 01.pdf,_FIELD REVIEWS TO INITIAL/CatchAll/01783-01 CRM 2026-10-14 Report 01.pdf,2026-11-01 00:09:42,Moved,,False",
             "\"31000-01 (A, B and C)\",31000-01 CRM 2026-10-20 Report 02.pdf,x,2026-11-01 00:09:42,Failed,\"EOR folder unresolved\",False",
-            "31001-01 (Shadow),31001-01 CRM 2026-10-21 Report 01.pdf,x,2026-11-01 00:09:42,WouldMove,,True",
-        };
-        var rows = InspectionCountRules.ParseReportList(older).Concat(InspectionCountRules.ParseReportList(newer)).ToList();
+            "31001-01 (Shadow),31001-01 CRM 2026-10-21 Report 01.pdf,x,2026-11-01 00:09:42,WouldMove,,True");
+        Assert.True(InspectionCountRules.TryParseReportList(older, out var olderRows));
+        Assert.True(InspectionCountRules.TryParseReportList(newer, out var newerRows));
+        var rows = olderRows.Concat(newerRows).ToList();
         Assert.Equal(4, rows.Count);
         Assert.Equal("31000-01 (A, B and C)", rows[2].Project);
+        Assert.Null(rows[0].Status);          // the older layout has no Status column
+        Assert.Equal("Failed", rows[2].Status);
         var reports = InspectionCountRules.CountReports(rows, D(2026, 5, 1), D(2026, 10, 31));
-        Assert.True(reports.Count == 3, $"EXPECTED 3 reports (the simulated row dropped); ACTUAL {reports.Count}");
+        // T02: the older-layout row and the Moved row; the Failed move and the simulated row are not issued reports.
+        Assert.True(reports.Count == 2, $"EXPECTED 2 reports (the Failed and the simulated rows dropped); ACTUAL {reports.Count}");
         Assert.DoesNotContain(reports, r => r.Project == "31001");
+        Assert.DoesNotContain(reports, r => r.Project == "31000");
     }
+
+    private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
     [Fact]
     public void A_reports_list_is_named_for_the_month_after_the_reports_it_holds()
@@ -154,8 +158,19 @@ public sealed class InspectionCountRulesTests
         Assert.Equal(D(2026, 11, 1), nov);
         Assert.False(InspectionCountRules.TryParseListMonth("Move_ToSend_Audit_11-2026.csv", out _));
         Assert.False(InspectionCountRules.TryParseListMonth("Move_Reports_Audit_13-2026.csv", out _));
-        Assert.Equal(D(2026, 10, 1), InspectionCountRules.ReportsListedThrough(new[] { D(2026, 6, 1), D(2026, 11, 1), D(2025, 12, 1) }));
-        Assert.Null(InspectionCountRules.ReportsListedThrough(Array.Empty<DateOnly>()));
+        Assert.Equal(D(2026, 10, 1), InspectionCountRules.ReportsMonthOf(nov));
+        Assert.Equal(D(2025, 12, 1), InspectionCountRules.ReportsMonthOf(D(2026, 1, 1)));
+    }
+
+    /// <summary>
+    /// Coverage that lists every month from 2020 through <paramref name="listedThrough"/>, judged on a day in the month
+    /// after it (so that month is the current one, not yet due): what the old "listed through" fixtures meant.
+    /// </summary>
+    internal static ReportsSource Listed(IReadOnlyList<ProjectDay> items, DateOnly listedThrough)
+    {
+        var months = new HashSet<DateOnly>();
+        for (var m = D(2020, 1, 1); m <= listedThrough; m = m.AddMonths(1)) months.Add(m);
+        return new ReportsSource(items, null, new ReportListCoverage(months, new HashSet<DateOnly>(), listedThrough.AddMonths(1).AddDays(14)));
     }
 
     // ---------- Months ----------
@@ -166,7 +181,7 @@ public sealed class InspectionCountRulesTests
         var bookings = InspectionSource.Of(new[] { new ProjectDay("31187", D(2026, 9, 30)), new ProjectDay("31187", D(2026, 10, 1)), new ProjectDay("31187", D(2026, 11, 2)) });
         var days = InspectionSource.Of(new[] { new ProjectDay("31187", D(2026, 10, 1)) });
         // A report written 2 Oct for a 30 Sep visit lands in October: reports are compared by month, never by day.
-        var reports = new ReportsSource(new[] { new ProjectDay("31187", D(2026, 10, 2)) }, null, ListedThrough: D(2026, 10, 1));
+        var reports = Listed(new[] { new ProjectDay("31187", D(2026, 10, 2)) }, D(2026, 10, 1));
         var s = InspectionsSummary.Build(D(2026, 9, 15), D(2026, 11, 27), bookings, days, reports, null);
 
         Assert.Equal(new[] { D(2026, 9, 1), D(2026, 10, 1), D(2026, 11, 1) }, s.Months.Select(m => m.Month));
@@ -184,7 +199,7 @@ public sealed class InspectionCountRulesTests
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
             InspectionSource.Missing("Bookings unavailable: no sign-in."),
             InspectionSource.Of(new[] { new ProjectDay("31187", D(2026, 6, 4)) }),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null);
+            Listed(Array.Empty<ProjectDay>(), D(2026, 6, 1)), null);
         Assert.Null(s.BookingsTotal);
         Assert.Equal(1, s.DaysChargedTotal);
         Assert.Null(s.Months.Single().Bookings);
@@ -221,7 +236,7 @@ public sealed class InspectionCountRulesTests
         Add(b, "31178", 27); Add(d, "31178", 30);   // -3
         Add(b, "31000", 5); Add(d, "31000", 5);     // 0
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 12, 31), InspectionSource.Of(b), InspectionSource.Of(d),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 12, 1)), new Dictionary<string, string> { ["31084"] = "6th & Palm, San Diego" });
+            Listed(Array.Empty<ProjectDay>(), D(2026, 12, 1)), new Dictionary<string, string> { ["31084"] = "6th & Palm, San Diego" });
         Assert.Equal(new[] { "31084", "30996", "31178", "31000" }, s.Projects.Select(p => p.Project));
         Assert.Equal(-23, s.Projects[0].Gap);
         Assert.Equal("6th & Palm, San Diego", s.Projects[0].Name);
@@ -233,7 +248,7 @@ public sealed class InspectionCountRulesTests
     {
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
             InspectionSource.Of(new[] { new ProjectDay("1", D(2026, 6, 1)), new ProjectDay("1", D(2026, 6, 1)), new ProjectDay("1", D(2026, 6, 2)) }),
-            InspectionSource.Of(Array.Empty<ProjectDay>()), new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null);
+            InspectionSource.Of(Array.Empty<ProjectDay>()), Listed(Array.Empty<ProjectDay>(), D(2026, 6, 1)), null);
         Assert.Equal(1, s.SameDayRepeatBookings);
     }
 
@@ -299,7 +314,7 @@ public sealed class InspectionCountRulesTests
                 ["31178"] = new(AllowanceKind.NotSet, 0m, false),
             },
             new Dictionary<string, int> { ["30996"] = 317, ["31007"] = 150, ["30816"] = 400, ["31178"] = 30 });
-        return InspectionsSummary.Build(from, to, InspectionSource.Of(b), InspectionSource.Of(d), new ReportsSource(r, null, D(2026, 10, 1)), names, allowances);
+        return InspectionsSummary.Build(from, to, InspectionSource.Of(b), InspectionSource.Of(d), Listed(r, D(2026, 10, 1)), names, allowances);
     }
 
     // ---------- Inspection allowance (row 2452) ----------
@@ -371,7 +386,7 @@ public sealed class InspectionCountRulesTests
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
             InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 10)) }),
             InspectionSource.Of(InspectionCountRules.CountDaysCharged(lines, D(2026, 6, 1), D(2026, 6, 30), D(2026, 11, 27))),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null,
+            Listed(Array.Empty<ProjectDay>(), D(2026, 6, 1)), null,
             AllowanceSource.Of(InspectionCountRules.Allowances(new[] { new AllowanceRow("30996-01", 1m, "N") }), used));
         var row = s.Projects.Single();
         Assert.Equal(1, row.DaysCharged);
@@ -419,7 +434,7 @@ public sealed class InspectionCountRulesTests
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
             InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 4)) }),
             InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 4)) }),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null,
+            Listed(Array.Empty<ProjectDay>(), D(2026, 6, 1)), null,
             AllowanceSource.Missing("Inspection allowances unavailable: Deltek could not be read."));
         var row = s.Projects.Single();
         Assert.Equal("n/a", row.IncludedText);
@@ -452,12 +467,12 @@ public sealed class InspectionCountRulesTests
 
         var waiting = InspectionsSummary.Build(D(2026, 11, 1), D(2026, 11, 27),
             InspectionSource.Of(Array.Empty<ProjectDay>()), InspectionSource.Of(Array.Empty<ProjectDay>()),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 10, 1)), null);
+            Listed(Array.Empty<ProjectDay>(), D(2026, 10, 1)), null);
         Assert.Equal("not yet", waiting.Months.Single().ReportsText);
 
         var listed = InspectionsSummary.Build(D(2026, 10, 1), D(2026, 10, 31),
             InspectionSource.Of(Array.Empty<ProjectDay>()), InspectionSource.Of(Array.Empty<ProjectDay>()),
-            new ReportsSource(new[] { new ProjectDay("1", D(2026, 10, 2)) }, null, D(2026, 10, 1)), null);
+            Listed(new[] { new ProjectDay("1", D(2026, 10, 2)) }, D(2026, 10, 1)), null);
         Assert.Equal("1", listed.Months.Single().ReportsText);
     }
 
@@ -476,7 +491,7 @@ public sealed class InspectionCountRulesTests
         var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
             InspectionSource.Of(Enumerable.Range(0, 10).Select(i => new ProjectDay("1", D(2026, 6, 1).AddDays(i))).ToList()),
             InspectionSource.Of(Enumerable.Range(0, 6).Select(i => new ProjectDay("1", D(2026, 6, 1).AddDays(i))).ToList()),
-            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null);
+            Listed(Array.Empty<ProjectDay>(), D(2026, 6, 1)), null);
         var html = InspectionsPdfDocument.BuildHtml(s, new DateTime(2026, 11, 27));
         Assert.DoesNotContain("within", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("40% apart", html);

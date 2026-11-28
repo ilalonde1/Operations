@@ -42,7 +42,7 @@ namespace Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 // the file-server audit dir; everything lands locally under ShadowOutputDir.
 internal sealed class MoveReportsToEorRunner : IJobRunner
 {
-    public const string Name = "MoveReportsToEor";
+    public const string Name = Kor.Operations.Core.ReportListsLocation.WriterJobName;
 
     private readonly IControlPlaneStore _store;
     private readonly IGraphFacade _facade;

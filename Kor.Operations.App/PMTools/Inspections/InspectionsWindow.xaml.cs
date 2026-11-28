@@ -1,7 +1,5 @@
 #nullable enable
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using Kor.Operations.Services;
 
@@ -72,19 +70,9 @@ namespace Kor.Operations.PMTools.Inspections
             Cursor = System.Windows.Input.Cursors.Wait;
             try
             {
-                if (!InspectionsPdfDocument.TryWritePdf(summary, DateTime.Today, dlg.FileName))
-                {
-                    MessageBox.Show(this, "The PDF could not be made: Microsoft Edge did not produce it.", "Inspections",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            {
-                Serilog.Log.Warning(ex, "Inspections: PDF export failed for {Path}.", dlg.FileName);
-                MessageBox.Show(this, "The PDF could not be saved:\n\n" + ex.Message, "Inspections",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                // Saving and opening fail separately (review D04): the message says which, and where a saved PDF is.
+                if (InspectionsPdfDocument.SaveAndOpen(summary, DateTime.Today, dlg.FileName) is { } problem)
+                    MessageBox.Show(this, problem, "Inspections", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally
             {

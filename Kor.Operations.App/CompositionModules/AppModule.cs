@@ -197,7 +197,8 @@ internal static class AppModule
         services.AddTransient<PMTools.Inspections.InspectionsWindow>(sp => new PMTools.Inspections.InspectionsWindow(
             new PMTools.Inspections.InspectionsViewModel(PMTools.Inspections.InspectionsDataService.FromAppConfig(
                 sp.GetService<Kor.Operations.Data.VpOdbcDsnFactory>(),
-                sp.GetService<DeltekOdbcOptions>()))));
+                sp.GetService<DeltekOdbcOptions>(),
+                sp.GetService<FileSyncControlPlaneReader>()))));
         services.AddTransient<FeeProposalBuilderWindow>();
         services.AddTransient<Func<GeneralToolsWindow>>(sp => () => sp.GetRequiredService<GeneralToolsWindow>());
         services.AddTransient<Func<BrochureBuilderWindow>>(sp => () => sp.GetRequiredService<BrochureBuilderWindow>());

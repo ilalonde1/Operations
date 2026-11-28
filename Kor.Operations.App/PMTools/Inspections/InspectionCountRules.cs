@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Kor.Operations.PMTools.Inspections
@@ -28,8 +27,37 @@ namespace Kor.Operations.PMTools.Inspections
     /// <summary>One row of Deltek's project custom fields at project level, before the key rule runs.</summary>
     internal readonly record struct AllowanceRow(string? Wbs1, decimal? IncludedInFee, string? HasVisitLimit);
 
-    /// <summary>One row of a monthly reports list, as written by the FileSync report move.</summary>
-    internal readonly record struct ReportListRow(string? Project, string? FileName, string? Simulated);
+    /// <summary>
+    /// One row of a monthly reports list, as written by the FileSync report move. <see cref="Status"/> is null
+    /// for the older lists, which have no Status column.
+    /// </summary>
+    internal readonly record struct ReportListRow(string? Project, string? FileName, string? Simulated, string? Status = null);
+
+    /// <summary>
+    /// Whether a month's reports can be counted. The list for month M is written on the 1st of M+1.
+    /// Listed: that list was read. NotYetDue: M is the current month (or later), its list is not written yet.
+    /// Missing: the list should exist and does not, or it could not be read (no FileName header, an IO error).
+    /// </summary>
+    internal enum ReportsMonthState { Listed, NotYetDue, Missing }
+
+    /// <summary>
+    /// Which months' reports lists were read, per list (review I02): one good list never vouches for another
+    /// month. <see cref="ListedMonths"/> and <see cref="UnreadableMonths"/> hold the months the reports were
+    /// written in (a list's named month minus one), not the months the lists are named for.
+    /// </summary>
+    internal sealed record ReportListCoverage(IReadOnlySet<DateOnly> ListedMonths, IReadOnlySet<DateOnly> UnreadableMonths, DateOnly Today)
+    {
+        public ReportsMonthState StateOf(DateOnly month)
+        {
+            var m = InspectionCountRules.MonthOf(month);
+            if (ListedMonths.Contains(m)) return ReportsMonthState.Listed;
+            if (m >= InspectionCountRules.MonthOf(Today)) return ReportsMonthState.NotYetDue;
+            return ReportsMonthState.Missing;
+        }
+
+        /// <summary>A missing month whose list exists but could not be read (as against no list at all).</summary>
+        public bool IsUnreadable(DateOnly month) => UnreadableMonths.Contains(InspectionCountRules.MonthOf(month));
+    }
 
     /// <summary>
     /// The counting rules for the Inspections page, in one place so the window, the PDF and the tests
@@ -100,6 +128,8 @@ namespace Kor.Operations.PMTools.Inspections
             => hours is > 0
                && !string.Equals((approvalStatus ?? string.Empty).Trim(), "R", StringComparison.OrdinalIgnoreCase);
 
+        // Keyed by the 5-digit root on purpose: this page shows one number per job. FinancialsService and
+        // ProjectAnalyticsService count the same rule per WBS1 on purpose (their grids show one row per WBS1); do not merge one into the other.
         /// <summary>
         /// Days charged: one per project per date with charged inspection time, inside the range and
         /// not after <paramref name="today"/>. Two inspectors on one site on one day are one day.
@@ -139,13 +169,30 @@ namespace Kor.Operations.PMTools.Inspections
         public static bool IsSimulated(string? simulated)
             => string.Equals((simulated ?? string.Empty).Trim(), "True", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Reports issued inside the range, one per list row (the same PDF listed twice counts twice, as the list does).</summary>
+        /// <summary>
+        /// A row whose move succeeded: Status "Moved", or blank because the older lists have no Status column
+        /// (review I01). Failed and WouldMove are not issued reports.
+        /// </summary>
+        public static bool IsIssued(string? status)
+        {
+            var s = (status ?? string.Empty).Trim();
+            return s.Length == 0 || s.Equals("Moved", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>A report is a PDF (review I03): photos (.heic, .jpg, .png) and notes moved beside them are not reports.</summary>
+        public static bool IsReportFile(string? fileName)
+            => (fileName ?? string.Empty).TrimEnd().EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Reports issued inside the range, one per list row (the same PDF listed twice counts twice, as the list does).
+        /// A row counts when it was not simulated, was moved (or has no Status), and is a PDF.
+        /// </summary>
         public static List<ProjectDay> CountReports(IEnumerable<ReportListRow> rows, DateOnly from, DateOnly to)
         {
             var result = new List<ProjectDay>();
             foreach (var r in rows)
             {
-                if (IsSimulated(r.Simulated)) continue;
+                if (IsSimulated(r.Simulated) || !IsIssued(r.Status) || !IsReportFile(r.FileName)) continue;
                 if (!TryParseReport(r.FileName, r.Project, out var day)) continue;
                 if (day.Date >= from && day.Date <= to) result.Add(day);
             }
@@ -168,71 +215,35 @@ namespace Kor.Operations.PMTools.Inspections
             return true;
         }
 
-        /// <summary>The last month whose reports are listed: the month before the newest list.</summary>
-        public static DateOnly? ReportsListedThrough(IEnumerable<DateOnly> namedMonths)
-        {
-            var newest = namedMonths.DefaultIfEmpty(DateOnly.MinValue).Max();
-            return newest == DateOnly.MinValue ? null : newest.AddMonths(-1);
-        }
+        /// <summary>The month whose reports a list holds: the month before the one it is named for.</summary>
+        public static DateOnly ReportsMonthOf(DateOnly namedMonth) => MonthOf(namedMonth).AddMonths(-1);
 
         /// <summary>
-        /// One line of a reports list split into fields: comma-separated, a field may be quoted, a
-        /// doubled quote inside quotes is one quote. Older lists quote every field; newer ones only
-        /// fields that need it.
+        /// Every row of one reports list, located by header name (Project, FileName, Status, Simulated), through the
+        /// app's one CSV parser (<see cref="Kor.Opportunities.Core.Ingestion.CsvParser"/>, review D05). False when the
+        /// list has no FileName header: such a list is unreadable, and its month is not covered (review I02).
         /// </summary>
-        public static List<string> SplitCsvLine(string line)
+        public static bool TryParseReportList(string text, out List<ReportListRow> rows)
         {
-            var fields = new List<string>();
-            var sb = new StringBuilder();
-            var quoted = false;
-            for (var i = 0; i < line.Length; i++)
+            rows = new List<ReportListRow>();
+            var records = Kor.Opportunities.Core.Ingestion.CsvParser.Parse(text, ',');
+            if (records.Count == 0) return false;
+            var header = Kor.Opportunities.Core.Ingestion.CsvParser.NormalizeHeaderRow(records[0]);
+            int Col(string name)
             {
-                var c = line[i];
-                if (quoted)
-                {
-                    if (c == '"')
-                    {
-                        if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
-                        else quoted = false;
-                    }
-                    else sb.Append(c);
-                }
-                else if (c == '"') quoted = true;
-                else if (c == ',') { fields.Add(sb.ToString()); sb.Clear(); }
-                else sb.Append(c);
+                for (var i = 0; i < header.Count; i++) if (header[i] == name) return i;
+                return -1;
             }
-            fields.Add(sb.ToString());
-            return fields;
-        }
-
-        /// <summary>Every row of one reports list, located by header name (Project, FileName, Simulated).</summary>
-        public static List<ReportListRow> ParseReportList(IEnumerable<string> lines)
-        {
-            var rows = new List<ReportListRow>();
-            int project = -1, file = -1, simulated = -1;
-            var header = true;
-            foreach (var raw in lines)
+            int project = Col("project"), file = Col("filename"), status = Col("status"), simulated = Col("simulated");
+            if (file < 0) return false;
+            for (var r = 1; r < records.Count; r++)
             {
-                var line = raw.TrimStart('﻿');
-                if (line.Length == 0) continue;
-                var f = SplitCsvLine(line);
-                if (header)
-                {
-                    header = false;
-                    for (var i = 0; i < f.Count; i++)
-                    {
-                        var h = f[i].Trim();
-                        if (h.Equals("Project", StringComparison.OrdinalIgnoreCase)) project = i;
-                        else if (h.Equals("FileName", StringComparison.OrdinalIgnoreCase)) file = i;
-                        else if (h.Equals("Simulated", StringComparison.OrdinalIgnoreCase)) simulated = i;
-                    }
-                    if (file < 0) return rows;
-                    continue;
-                }
+                var f = records[r];
+                if (f.All(string.IsNullOrWhiteSpace)) continue;
                 string? At(int i) => i >= 0 && i < f.Count ? f[i] : null;
-                rows.Add(new ReportListRow(At(project), At(file), At(simulated)));
+                rows.Add(new ReportListRow(At(project), At(file), At(simulated), At(status)));
             }
-            return rows;
+            return true;
         }
 
         // ---------- Months and flags ----------

@@ -13,10 +13,37 @@ namespace Kor.Operations.PMTools.Inspections
         public bool IsAvailable => Items is not null;
     }
 
-    /// <summary>The reports source also says which months its lists cover.</summary>
-    internal sealed record ReportsSource(IReadOnlyList<ProjectDay>? Items, string? Unavailable, DateOnly? ListedThrough)
+    /// <summary>The reports source also says, list by list, which months its lists cover.</summary>
+    internal sealed record ReportsSource(IReadOnlyList<ProjectDay>? Items, string? Unavailable, ReportListCoverage? Coverage)
     {
-        public bool IsAvailable => Items is not null;
+        public bool IsAvailable => Items is not null && Coverage is not null;
+
+        /// <summary>A month's state; null when the lists could not be reached at all.</summary>
+        public ReportsMonthState? StateOf(DateOnly month) => IsAvailable ? Coverage!.StateOf(month) : null;
+    }
+
+    /// <summary>
+    /// Everything the Inspections page reads from Deltek, from ONE read of the inspection time lines (review N3):
+    /// days charged for the range and used-to-date for the allowance are both derived from the whole-life lines.
+    /// </summary>
+    internal sealed record DeltekInspections(InspectionSource DaysCharged, IReadOnlyDictionary<string, string> Names, AllowanceSource Allowances)
+    {
+        /// <summary>
+        /// Both counts from the same lines: the range's days charged, and every job's days charged to date.
+        /// <paramref name="allowanceRows"/> null means the fee fields could not be read (<paramref name="allowanceUnavailable"/> says why);
+        /// days charged still show.
+        /// </summary>
+        public static DeltekInspections From(IReadOnlyList<InspectionTimeLine> wholeLifeLines, IReadOnlyList<AllowanceRow>? allowanceRows,
+            string? allowanceUnavailable, IReadOnlyDictionary<string, string> names, DateOnly from, DateOnly to, DateOnly today)
+            => new(InspectionSource.Of(InspectionCountRules.CountDaysCharged(wholeLifeLines, from, to, today)), names,
+                   allowanceRows is null
+                       ? AllowanceSource.Missing(allowanceUnavailable ?? "Inspection allowances unavailable: they were not read.")
+                       : AllowanceSource.Of(InspectionCountRules.Allowances(allowanceRows), InspectionCountRules.UsedToDate(wholeLifeLines, today)));
+
+        /// <summary>Deltek could not be read at all: days charged and allowances both unavailable, each saying why.</summary>
+        public static DeltekInspections Missing(string why)
+            => new(InspectionSource.Missing("Days charged unavailable: " + why), new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                   AllowanceSource.Missing("Inspection allowances unavailable: " + why));
     }
 
     /// <summary>
@@ -30,11 +57,21 @@ namespace Kor.Operations.PMTools.Inspections
         public bool IsAvailable => Allowances is not null && UsedToDate is not null;
     }
 
-    internal sealed record InspectionMonthRow(DateOnly Month, int? Bookings, int? DaysCharged, int? Reports, bool ReportsNotYetListed)
+    /// <summary>
+    /// One month. <see cref="Reports"/> is a number only when that month's own list was read; <see cref="ReportsState"/>
+    /// is null when the lists could not be reached at all.
+    /// </summary>
+    internal sealed record InspectionMonthRow(DateOnly Month, int? Bookings, int? DaysCharged, int? Reports, ReportsMonthState? ReportsState)
     {
         public string MonthLabel => Month.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
 
-        /// <summary>The month table's reports cell: the count, "not yet" for a month whose list is not written yet, "n/a" when the lists could not be read.</summary>
+        /// <summary>The current month, whose list is written on the 1st of next month.</summary>
+        public bool ReportsNotYetListed => ReportsState == ReportsMonthState.NotYetDue;
+
+        /// <summary>
+        /// The month table's reports cell: the count; "not yet" only for the current month, whose list is not due;
+        /// "n/a" when its list is missing or unreadable, or the lists could not be reached.
+        /// </summary>
         public string ReportsText => Reports is { } r ? r.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : ReportsNotYetListed ? "not yet" : "n/a";
     }
 
@@ -92,13 +129,48 @@ namespace Kor.Operations.PMTools.Inspections
 
         public int? BookingsTotal => Bookings.Items?.Count;
         public int? DaysChargedTotal => DaysCharged.Items?.Count;
-        public int? ReportsTotal => Reports.Items?.Count;
+        /// <summary>
+        /// Reports in the months whose own list was read; null when the lists could not be reached or no month in
+        /// the range has its list (never a number built from months without one).
+        /// </summary>
+        public int? ReportsTotal => Months.Any(m => m.Reports is not null) ? Months.Sum(m => m.Reports ?? 0) : null;
 
         /// <summary>Bookings that share a project and a day with another booking: what days charged cannot see.</summary>
         public int? SameDayRepeatBookings => Bookings.Items is { } b ? b.Count - b.Distinct().Count() : null;
 
         /// <summary>Months inside the range whose reports are not listed yet (the list for month M is written on the 1st of M+1).</summary>
         public IReadOnlyList<DateOnly> MonthsAwaitingReports => Months.Where(m => m.ReportsNotYetListed).Select(m => m.Month).ToList();
+
+        /// <summary>Months inside the range that are past due but whose list is missing or could not be read: n/a, and left out of the total.</summary>
+        public IReadOnlyList<DateOnly> MonthsWithoutReportsList => Months.Where(m => m.ReportsState == ReportsMonthState.Missing).Select(m => m.Month).ToList();
+
+        /// <summary>
+        /// What the reports total does not cover, in one sentence for the window and the PDF alike (review D14); null when
+        /// every month in the range has its list. Missing lists first, then the current month's list not yet due.
+        /// </summary>
+        public string? ReportsCoverageNote
+        {
+            get
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                var fmt = From.Year == To.Year ? "MMMM" : "MMMM yyyy";
+                var parts = new List<string>();
+                var missing = MonthsWithoutReportsList;
+                if (missing.Count > 0)
+                {
+                    var names = string.Join(", ", missing.Select(m => m.ToString(fmt, inv)));
+                    var unreadable = missing.All(m => Reports.Coverage?.IsUnreadable(m) == true);
+                    parts.Add((missing.Count == 1 ? "The reports list for " + names + (unreadable ? " could not be read" : " is missing")
+                                                  : "The reports lists for " + names + (unreadable ? " could not be read" : " are missing or could not be read"))
+                              + ", so " + (missing.Count == 1 ? "it shows" : "they show") + " n/a and the reports total leaves " + (missing.Count == 1 ? "it" : "them") + " out.");
+                }
+                var waiting = MonthsAwaitingReports;
+                if (waiting.Count > 0)
+                    parts.Add(waiting[0].ToString(fmt, inv) + "'s reports are listed on 1 " + waiting[0].AddMonths(1).ToString(fmt, inv)
+                              + ", so the reports total does not include " + (waiting.Count == 1 ? "it" : "them") + " yet.");
+                return parts.Count == 0 ? null : string.Join(" ", parts);
+            }
+        }
 
         /// <summary>Projects carrying any flag (the gap flags or Over allowance).</summary>
         public IReadOnlyList<InspectionProjectRow> Flagged => Projects.Where(p => p.Flag.Length > 0).ToList();
@@ -116,16 +188,21 @@ namespace Kor.Operations.PMTools.Inspections
             AllowanceSource? allowances = null)
         {
             allowances ??= AllowanceSource.Missing("Inspection allowances unavailable: they were not read.");
+            // A report counts only in a month whose own list was read (review I02): a report dated in a month
+            // with no list, picked up late by a later list, is left out with the rest of that month.
+            IReadOnlyList<ProjectDay>? reportItems = reports.IsAvailable
+                ? reports.Items!.Where(d => reports.StateOf(d.Date) == ReportsMonthState.Listed).ToList()
+                : null;
             var months = InspectionCountRules.MonthsIn(from, to).Select(m =>
             {
                 int? Count(IReadOnlyList<ProjectDay>? items) => items?.Count(d => InspectionCountRules.MonthOf(d.Date) == m);
-                var notListed = reports.IsAvailable && (reports.ListedThrough is not { } through || m > through);
+                var state = reports.StateOf(m);
                 return new InspectionMonthRow(m, Count(bookings.Items), Count(daysCharged.Items),
-                    notListed ? null : Count(reports.Items), notListed);
+                    state == ReportsMonthState.Listed ? Count(reportItems) : null, state);
             }).ToList();
 
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var src in new[] { bookings.Items, daysCharged.Items, reports.Items })
+            foreach (var src in new[] { bookings.Items, daysCharged.Items, reportItems })
                 if (src is not null) foreach (var day in src) keys.Add(day.Project);
 
             static Dictionary<string, int>? ByProject(IReadOnlyList<ProjectDay>? items)
@@ -133,7 +210,7 @@ namespace Kor.Operations.PMTools.Inspections
                          .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             var b = ByProject(bookings.Items);
             var d = ByProject(daysCharged.Items);
-            var r = ByProject(reports.Items);
+            var r = ByProject(reportItems);
             static int? Get(Dictionary<string, int>? map, string k) => map is null ? null : (map.TryGetValue(k, out var v) ? v : 0);
 
             var projects = keys.Select(k =>

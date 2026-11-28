@@ -24,9 +24,6 @@ namespace Kor.Operations.PMTools.Inspections
     /// <summary>The Inspections window: three counts by month and by project for a date range.</summary>
     internal sealed class InspectionsViewModel : ObservableObject
     {
-        internal static readonly Brush BookingsBrush = Frozen(0xFF, 0x5B, 0x35);   // KOR orange, as the reference chart
-        internal static readonly Brush DaysBrush = Frozen(0x8A, 0x97, 0xA2);       // slate grey
-        internal static readonly Brush ReportsBrush = Frozen(0x3F, 0x53, 0x64);    // KOR slate
         internal const double ChartHeight = 150;
 
         private readonly IInspectionsDataSource _source;
@@ -58,7 +55,7 @@ namespace Kor.Operations.PMTools.Inspections
         public string ReportsTotalText => TotalText(Summary?.ReportsTotal, Summary?.Reports.IsAvailable);
         public string BookingsNote => Summary?.Bookings.Unavailable ?? "Booked through the booking site, not cancelled";
         public string DaysChargedNote => Summary?.DaysCharged.Unavailable ?? "Project-days with inspection time in Deltek";
-        public string ReportsNote => Summary?.Reports.Unavailable ?? ReportsCoverage(Summary);
+        public string ReportsNote => Summary?.Reports.Unavailable ?? Summary?.ReportsCoverageNote ?? "Field-review reports in the monthly lists";
 
         /// <summary>The line under the totals: how many jobs shown are over their inspection allowance, or that it could not be read.</summary>
         public string OverAllowanceText => OverAllowanceLine(Summary);
@@ -92,14 +89,12 @@ namespace Kor.Operations.PMTools.Inspections
             {
                 var today = _today();
                 var bookingsTask = _source.LoadBookingsAsync(from, to, ct);
-                var daysTask = _source.LoadDaysChargedAsync(from, to, today, ct);
-                var reportsTask = _source.LoadReportsAsync(from, to, ct);
-                var allowancesTask = _source.LoadAllowancesAsync(today, ct);
+                var deltekTask = _source.LoadDeltekAsync(from, to, today, ct);
+                var reportsTask = _source.LoadReportsAsync(from, to, today, ct);
                 var bookings = await bookingsTask.ConfigureAwait(true);
-                var (days, names) = await daysTask.ConfigureAwait(true);
+                var deltek = await deltekTask.ConfigureAwait(true);
                 var reports = await reportsTask.ConfigureAwait(true);
-                var allowances = await allowancesTask.ConfigureAwait(true);
-                Apply(InspectionsSummary.Build(from, to, bookings, days, reports, names, allowances));
+                Apply(InspectionsSummary.Build(from, to, bookings, deltek.DaysCharged, reports, deltek.Names, deltek.Allowances));
             }
             finally
             {
@@ -124,9 +119,14 @@ namespace Kor.Operations.PMTools.Inspections
             {
                 MonthBars.Add(new InspectionMonthBars(m.Month.ToString("MMM yy", CultureInfo.InvariantCulture), new[]
                 {
-                    new InspectionBar("Bookings", m.Bookings, H(m.Bookings), BookingsBrush),
-                    new InspectionBar("Days charged", m.DaysCharged, H(m.DaysCharged), DaysBrush),
-                    new InspectionBar(m.ReportsNotYetListed ? "Reports issued (not listed yet)" : "Reports issued", m.Reports, H(m.Reports), ReportsBrush),
+                    new InspectionBar(InspectionSeries.Bookings.Name, m.Bookings, H(m.Bookings), InspectionSeries.Bookings.Brush),
+                    new InspectionBar(InspectionSeries.DaysCharged.Name, m.DaysCharged, H(m.DaysCharged), InspectionSeries.DaysCharged.Brush),
+                    new InspectionBar(InspectionSeries.Reports.Name + m.ReportsState switch
+                    {
+                        ReportsMonthState.NotYetDue => " (not listed yet)",
+                        ReportsMonthState.Missing => " (no list for this month)",
+                        _ => string.Empty,
+                    }, m.Reports, H(m.Reports), InspectionSeries.Reports.Brush),
                 }));
             }
 
@@ -151,22 +151,5 @@ namespace Kor.Operations.PMTools.Inspections
         private static string TotalText(int? total, bool? available)
             => available == false ? "n/a" : total?.ToString("N0", CultureInfo.InvariantCulture) ?? "–";
 
-        private static string ReportsCoverage(InspectionsSummary? s)
-        {
-            if (s is null) return "Field-review reports in the monthly lists";
-            var waiting = s.MonthsAwaitingReports;
-            if (waiting.Count == 0) return "Field-review reports in the monthly lists";
-            var first = waiting[0];
-            return "Not yet listed for " + string.Join(", ", waiting.Select(m => m.ToString("MMMM", CultureInfo.InvariantCulture)))
-                   + "; " + first.ToString("MMMM", CultureInfo.InvariantCulture) + "'s list is written on 1 "
-                   + first.AddMonths(1).ToString("MMMM", CultureInfo.InvariantCulture);
-        }
-
-        private static Brush Frozen(byte r, byte g, byte b)
-        {
-            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-            brush.Freeze();
-            return brush;
-        }
     }
 }

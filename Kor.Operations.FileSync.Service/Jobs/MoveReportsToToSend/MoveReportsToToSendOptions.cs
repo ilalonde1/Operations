@@ -28,7 +28,8 @@ internal sealed record MoveReportsToToSendOptions(
     public const string DefaultToSendRelativePath = @"04 Construction Admin\01 Inspection Reports\To Send";
     public const string DefaultProjectFilenameRegex = @"^[0-9]{5}-[0-9]{2}";
     public const int DefaultProjectNumberLength = 8;
-    public const string DefaultAuditLogDir = @"\\KOR-FS01\Projects\Reporting\Number Of Reports";
+    // Same folder as MoveReportsToEor's lists (Kor.Operations.Core.ReportListsLocation, review D12).
+    public const string DefaultAuditLogDir = Kor.Operations.Core.ReportListsLocation.DefaultFolder;
     public const string DefaultSenderAddress = "ilalonde@korstructural.com";
     public const string DefaultSummaryTo = "admin@korstructural.com";
     public const string DefaultGlobalCc = "ilalonde@korstructural.com";

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -24,8 +25,41 @@ namespace Kor.Operations.PMTools.Inspections
         public static string DefaultFileName(InspectionsSummary s)
             => $"KOR-Inspections-{s.From:yyyy-MM-dd}-to-{s.To:yyyy-MM-dd}.pdf";
 
-        public static bool TryWritePdf(InspectionsSummary s, DateTime madeOn, string outputPath)
-            => HtmlBriefPdfGenerator.TryRenderHtmlPdf(BuildHtml(s, madeOn), outputPath);
+        /// <summary>Renders the PDF to <paramref name="outputPath"/>: a fresh render replaces the file, never an earlier PDF reused (review I04).</summary>
+        public static HtmlBriefPdfGenerator.PdfRenderResult WritePdf(InspectionsSummary s, DateTime madeOn, string outputPath, out string? error)
+            => HtmlBriefPdfGenerator.RenderHtmlPdf(BuildHtml(s, madeOn), outputPath, out error);
+
+        /// <summary>
+        /// Saves the PDF, then opens it in its default program (review D04): the message to show, or null when both
+        /// worked. A save failure and an open failure are told apart: a PDF that saved but would not open says where it is.
+        /// <paramref name="write"/> and <paramref name="open"/> default to the real render and <see cref="Kor.Operations.Shared.ShellOpen.Path"/>.
+        /// </summary>
+        internal static string? SaveAndOpen(InspectionsSummary s, DateTime madeOn, string outputPath,
+            Func<string, (HtmlBriefPdfGenerator.PdfRenderResult Result, string? Error)>? write = null, Action<string>? open = null)
+        {
+            write ??= path => (WritePdf(s, madeOn, path, out var e), e);
+            open ??= Kor.Operations.Shared.ShellOpen.Path;
+            var (result, error) = write(outputPath);
+            switch (result)
+            {
+                case HtmlBriefPdfGenerator.PdfRenderResult.Written:
+                    break;
+                case HtmlBriefPdfGenerator.PdfRenderResult.ReplaceFailed:
+                    return "The PDF could not be saved to:\n" + outputPath + "\n\n" + error + "\n\nIf an earlier copy is open in a PDF viewer, close it and export again.";
+                default:
+                    return "The PDF could not be made: " + (error ?? "Microsoft Edge did not produce it.");
+            }
+            try
+            {
+                open(outputPath);
+                return null;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                Serilog.Log.Warning(ex, "Inspections: saved {Path} but could not open it.", outputPath);
+                return "Saved to:\n" + outputPath + "\n\nIt could not be opened:\n" + ex.Message;
+            }
+        }
 
         public static string BuildHtml(InspectionsSummary s, DateTime madeOn)
         {
@@ -74,16 +108,12 @@ namespace Kor.Operations.PMTools.Inspections
               .Append("          <thead><tr><th>Month</th><th>Bookings</th><th>Days charged</th><th>Reports issued</th></tr></thead>\n          <tbody>\n");
             foreach (var m in s.Months)
                 sb.Append("            <tr><td>").Append(E(MonthCell(m.Month, s))).Append("</td><td>").Append(Cell(m.Bookings)).Append("</td><td>")
-                  .Append(Cell(m.DaysCharged)).Append("</td><td>").Append(m.ReportsNotYetListed ? "not yet listed" : Cell(m.Reports)).Append("</td></tr>\n");
+                  .Append(Cell(m.DaysCharged)).Append("</td><td>").Append(m.Reports is { } mr ? N(mr) : m.ReportsNotYetListed ? "not yet listed" : "n/a").Append("</td></tr>\n");
             sb.Append("            <tr class=\"total\"><td>").Append(E(RangeShort(s))).Append("</td><td>").Append(Cell(s.BookingsTotal)).Append("</td><td>")
               .Append(Cell(s.DaysChargedTotal)).Append("</td><td>").Append(Cell(s.ReportsTotal)).Append("</td></tr>\n")
               .Append("          </tbody>\n        </table>\n      </div>\n");
-            if (s.MonthsAwaitingReports.Count > 0)
-            {
-                var first = s.MonthsAwaitingReports[0];
-                sb.Append("      <p>").Append(E(first.ToString("MMMM", Inv))).Append("&rsquo;s reports are listed on 1 ")
-                  .Append(E(first.AddMonths(1).ToString("MMMM", Inv))).Append(", so the reports total covers the months before it.</p>\n");
-            }
+            if (s.Reports.IsAvailable && s.ReportsCoverageNote is { } coverage)
+                sb.Append("      <p>").Append(E(coverage)).Append("</p>\n");
             sb.Append("    </section>\n\n");
 
             // ---------- Where they differ ----------
@@ -190,10 +220,10 @@ namespace Kor.Operations.PMTools.Inspections
         private static string? InShortReports(InspectionsSummary s)
         {
             if (!s.Reports.IsAvailable) return null;
-            var complete = s.Months.Where(m => !m.ReportsNotYetListed).ToList();
-            if (complete.Count == 0) return "No month in this period has its reports list yet.";
+            var complete = s.Months.Where(m => m.Reports is not null).ToList();
+            if (complete.Count == 0) return "No month in this period has its reports list.";
             var r = complete.Sum(m => m.Reports ?? 0);
-            var span = complete.Count == s.Months.Count ? "For the same period" : $"For {MonthSpan(complete[0].Month, complete[^1].Month)}, the months with a complete reports list";
+            var span = complete.Count == s.Months.Count ? "For the same period" : $"For {E(MonthList(complete.Select(m => m.Month).ToList(), s))}, the months with a reports list";
             var parts = new List<string>();
             if (s.Bookings.IsAvailable) parts.Add(N(complete.Sum(m => m.Bookings ?? 0)) + " bookings");
             if (s.DaysCharged.IsAvailable) parts.Add(N(complete.Sum(m => m.DaysCharged ?? 0)) + " days charged");
@@ -232,25 +262,30 @@ namespace Kor.Operations.PMTools.Inspections
             o.Append("<svg viewBox='0 0 700 300' role='img' aria-label='Bookings, days charged and reports issued by month' style='width:100%;height:auto;font-family:var(--sans);font-size:12px'>\n");
             for (var v = 0; v <= top; v += step)
                 o.Append(F($"<line x1='50' x2='670' y1='{Y(v):0.0}' y2='{Y(v):0.0}' stroke='#E5E4E1'/><text x='44' y='{Y(v) + 4:0.0}' text-anchor='end' fill='#8A97A2'>{v}</text>\n"));
-            void Series(Func<InspectionMonthRow, int?> pick, string colour, int width, string dash)
+            static string Dash(InspectionSeries series) => series.PdfDash is { } d ? $" stroke-dasharray='{d}'" : string.Empty;
+            void Series(Func<InspectionMonthRow, int?> pick, InspectionSeries series)
             {
+                var colour = series.Hex;
+                var width = series.PdfStrokeWidth;
+                var dash = Dash(series);
                 var pts = months.Select((m, i) => (i, v: pick(m))).Where(p => p.v is not null).ToList();
                 if (pts.Count == 0) return;
                 o.Append(F($"<polyline fill='none' stroke='{colour}' stroke-width='{width}'{dash} points='"))
                  .Append(string.Join(" ", pts.Select(p => F($"{X(p.i):0.#},{Y(p.v!.Value):0.0}")))).Append("'/>\n");
                 foreach (var p in pts) o.Append(F($"<circle cx='{X(p.i):0.#}' cy='{Y(p.v!.Value):0.0}' r='3.5' fill='{colour}'/>\n"));
             }
-            Series(m => m.DaysCharged, "#B9C2CA", 2, "");
-            Series(m => m.Reports, "#3F5364", 2, " stroke-dasharray='5 3'");
-            Series(m => m.Bookings, "#FF5B35", 3, "");
+            Series(m => m.DaysCharged, InspectionSeries.DaysCharged);
+            Series(m => m.Reports, InspectionSeries.Reports);
+            Series(m => m.Bookings, InspectionSeries.Bookings);
             for (var i = 0; i < n; i++)
                 o.Append(F($"<text x='{X(i):0.#}' y='270' text-anchor='middle' fill='#55636F'>{months[i].Month.ToString(n > 12 ? "MMM yy" : "MMM", Inv)}</text>\n"));
-            o.Append("<line x1='60' x2='84' y1='18' y2='18' stroke='#FF5B35' stroke-width='3'/><text x='90' y='22' fill='#1C2530'>Bookings</text>\n")
-             .Append("<line x1='180' x2='204' y1='18' y2='18' stroke='#B9C2CA' stroke-width='2'/><text x='210' y='22' fill='#1C2530'>Days charged</text>\n")
-             .Append("<line x1='320' x2='344' y1='18' y2='18' stroke='#3F5364' stroke-width='2' stroke-dasharray='5 3'/><text x='350' y='22' fill='#1C2530'>Reports issued</text>\n");
-            if (s.MonthsAwaitingReports.Count > 0)
-                o.Append("<text x='670' y='292' text-anchor='end' fill='#8A97A2'>")
-                 .Append(E(s.MonthsAwaitingReports[0].ToString("MMMM", Inv))).Append("&#8217;s reports are not listed yet</text>\n");
+            var legendX = new[] { 60, 180, 320 };
+            for (var i = 0; i < InspectionSeries.All.Length; i++)
+            {
+                var series = InspectionSeries.All[i];
+                o.Append(F($"<line x1='{legendX[i]}' x2='{legendX[i] + 24}' y1='18' y2='18' stroke='{series.Hex}' stroke-width='{series.PdfStrokeWidth}'{Dash(series)}/><text x='{legendX[i] + 30}' y='22' fill='#1C2530'>"))
+                 .Append(E(series.Name)).Append("</text>\n");
+            }
             o.Append("</svg>");
             return o.ToString();
         }
@@ -277,7 +312,16 @@ namespace Kor.Operations.PMTools.Inspections
         /// <summary>How far apart two counts are, as a whole percent of the larger, rounded UP so "within N%" is never an understatement.</summary>
         internal static int Pct(int a, int b) => Math.Max(a, b) == 0 ? 0 : (int)Math.Ceiling(Math.Abs(a - b) * 100.0 / Math.Max(a, b));
         private static string LongDate(DateOnly d) => d.ToString("d MMMM yyyy", Inv);
-        private static string MonthSpan(DateOnly a, DateOnly b) => a == b ? a.ToString("MMMM", Inv) : a.ToString("MMMM", Inv) + " to " + b.ToString("MMMM", Inv);
+        /// <summary>"June to October" for consecutive months, else "July, September and October"; the year is given when the range spans two.</summary>
+        private static string MonthList(IReadOnlyList<DateOnly> months, InspectionsSummary s)
+        {
+            var fmt = s.From.Year == s.To.Year ? "MMMM" : "MMMM yyyy";
+            if (months.Count == 1) return months[0].ToString(fmt, Inv);
+            var consecutive = months.Zip(months.Skip(1), (a, b) => b == a.AddMonths(1)).All(x => x);
+            return consecutive
+                ? months[0].ToString(fmt, Inv) + " to " + months[^1].ToString(fmt, Inv)
+                : JoinAnd(months.Select(m => m.ToString(fmt, Inv)).ToList());
+        }
 
         private static string JoinAnd(IReadOnlyList<string> parts) => parts.Count switch
         {

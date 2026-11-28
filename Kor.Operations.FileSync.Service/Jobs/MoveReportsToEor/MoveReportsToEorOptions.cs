@@ -22,7 +22,8 @@ internal sealed record MoveReportsToEorOptions(
     public const string DefaultReportsSubfolderName = "Reports";
     public const string DefaultCatchAllFolderName = "CatchAll";
     public const string DefaultArchivedFolderName = "_Archived";
-    public const string DefaultAuditLogDir = @"\\KOR-FS01\Projects\Reporting\Number Of Reports";
+    // One folder for the writer and the app's reader (Kor.Operations.Core.ReportListsLocation, review D12).
+    public const string DefaultAuditLogDir = Kor.Operations.Core.ReportListsLocation.DefaultFolder;
     public const string DefaultSenderAddress = "ilalonde@korstructural.com";
     public const string DefaultGlobalCc = "ilalonde@korstructural.com";
     // Who fixes EOR.csv. Gets one mail per run listing every project whose
@@ -46,7 +47,7 @@ internal sealed record MoveReportsToEorOptions(
             ReportsSubfolderName: Get("ReportsSubfolderName", DefaultReportsSubfolderName),
             CatchAllFolderName: Get("CatchAllFolderName", DefaultCatchAllFolderName),
             ArchivedFolderName: Get("ArchivedFolderName", DefaultArchivedFolderName),
-            AuditLogDir: Get("AuditLogDir", DefaultAuditLogDir),
+            AuditLogDir: Get(Kor.Operations.Core.ReportListsLocation.KnobName, DefaultAuditLogDir),
             SenderAddress: Get("SenderAddress", DefaultSenderAddress),
             GlobalCc: Get("GlobalCc", DefaultGlobalCc),
             CatchAllReportTo: Get("CatchAllReportTo", DefaultCatchAllReportTo),

@@ -9,7 +9,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Kor.Operations.App.FileSync;
 using Kor.Operations.App.Options;
+using Kor.Operations.Core;
 using Kor.Operations.Data;
 using Kor.Operations.Financials;
 using Kor.Operations.Services;
@@ -21,10 +23,15 @@ namespace Kor.Operations.PMTools.Inspections
     internal interface IInspectionsDataSource
     {
         Task<InspectionSource> LoadBookingsAsync(DateOnly from, DateOnly to, CancellationToken ct);
-        Task<(InspectionSource Days, IReadOnlyDictionary<string, string> Names)> LoadDaysChargedAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct);
-        Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, CancellationToken ct);
-        /// <summary>Every job's inspection allowance and the inspections used over its whole life up to <paramref name="today"/> (not the window's dates).</summary>
-        Task<AllowanceSource> LoadAllowancesAsync(DateOnly today, CancellationToken ct);
+
+        /// <summary>
+        /// Days charged for the range, project names, and every job's inspection allowance with the inspections used over
+        /// its whole life up to <paramref name="today"/> (not the window's dates), from one read of the time lines.
+        /// </summary>
+        Task<DeltekInspections> LoadDeltekAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct);
+
+        /// <summary>Reports issued in the range, with each month's list coverage judged against <paramref name="today"/>.</summary>
+        Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct);
     }
 
     /// <summary>
@@ -32,33 +39,38 @@ namespace Kor.Operations.PMTools.Inspections
     ///   Bookings      the booking site's database, connection string "KorInspections" (App.config, user and
     ///                 password from the KOR_DB_USER / KOR_DB_PASSWORD machine variables via EnvironmentSecretOverrides).
     ///   Days charged  Deltek over the app's existing ODBC route (Vp.* settings), inspection labour code.
-    ///   Reports       the monthly reports lists the FileSync report move writes (MoveReportsToEorOptions.DefaultAuditLogDir).
+    ///   Reports       the monthly reports lists the FileSync report move writes, in the folder its MoveReportsToEor
+    ///                 job is configured with (<see cref="ReportListsLocation"/>).
     ///   Allowance     Deltek's project custom fields at project level ("Inspections included in fee"), and the
-    ///                 inspection time lines over every job's whole life for "used to date".
+    ///                 same inspection time lines as days charged, over every job's whole life, for "used to date".
     /// A source that cannot be read comes back as <see cref="InspectionSource.Missing"/> with a plain reason.
     /// </summary>
     internal sealed class InspectionsDataService : IInspectionsDataSource
     {
-        /// <summary>Where the FileSync report move writes its monthly lists. Same path as MoveReportsToEorOptions.DefaultAuditLogDir.</summary>
-        internal const string ReportListsFolder = @"\\KOR-FS01\Projects\Reporting\Number Of Reports";
-
         private readonly string? _inspectionsConnectionString;
         private readonly VpOdbcDsnFactory? _deltek;
         private readonly string? _catalog;
-        private readonly string _reportListsFolder;
+        private readonly string? _reportListsFolder;
+        private readonly FileSyncControlPlaneReader? _fileSync;
 
-        public InspectionsDataService(string? inspectionsConnectionString, VpOdbcDsnFactory? deltek, string? deltekCatalog, string? reportListsFolder = null)
+        /// <param name="reportListsFolder">A fixed folder (tests); null reads the FileSync knob through <paramref name="fileSync"/>.</param>
+        public InspectionsDataService(string? inspectionsConnectionString, VpOdbcDsnFactory? deltek, string? deltekCatalog,
+            string? reportListsFolder = null, FileSyncControlPlaneReader? fileSync = null)
         {
             _inspectionsConnectionString = inspectionsConnectionString;
             _deltek = deltek;
             _catalog = deltekCatalog;
-            _reportListsFolder = string.IsNullOrWhiteSpace(reportListsFolder) ? ReportListsFolder : reportListsFolder!;
+            _reportListsFolder = string.IsNullOrWhiteSpace(reportListsFolder) ? null : reportListsFolder;
+            _fileSync = fileSync;
         }
 
-        /// <summary>The app's own wiring: the "KorInspections" connection string, the registered Deltek factory and catalog.</summary>
-        public static InspectionsDataService FromAppConfig(VpOdbcDsnFactory? deltek, DeltekOdbcOptions? options)
+        /// <summary>
+        /// The app's own wiring: the "KorInspections" connection string, the registered Deltek factory and catalog, and the
+        /// registered FileSync control-plane reader for the reports folder the writer job is configured with.
+        /// </summary>
+        public static InspectionsDataService FromAppConfig(VpOdbcDsnFactory? deltek, DeltekOdbcOptions? options, FileSyncControlPlaneReader? fileSync)
             => new(ConfigurationManager.ConnectionStrings[AppConfigKeys.ConnectionStrings.KorInspections]?.ConnectionString,
-                   deltek, options?.Catalog);
+                   deltek, options?.Catalog, reportListsFolder: null, fileSync);
 
         public Task<InspectionSource> LoadBookingsAsync(DateOnly from, DateOnly to, CancellationToken ct)
             => Task.Run(() => LoadBookings(from, to, ct), ct);
@@ -98,81 +110,18 @@ WHERE CAST(CAST(StartUtc AS datetimeoffset) AT TIME ZONE 'Pacific Standard Time'
             }
         }
 
-        public Task<(InspectionSource Days, IReadOnlyDictionary<string, string> Names)> LoadDaysChargedAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
-            => Task.Run(() => LoadDaysCharged(from, to, today, ct), ct);
+        public Task<DeltekInspections> LoadDeltekAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
+            => Task.Run(() => LoadDeltek(from, to, today, ct), ct);
 
-        private (InspectionSource, IReadOnlyDictionary<string, string>) LoadDaysCharged(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
-        {
-            var noNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (_deltek is null || string.IsNullOrWhiteSpace(_catalog))
-                return (InspectionSource.Missing("Days charged unavailable: Deltek is not set up on this PC."), noNames);
-            try
-            {
-                var catalog = DeltekCatalogValidator.ResolveCatalog(_catalog);
-                using var cn = _deltek.Create();
-                cn.Open();
-                var last = to < today ? to : today;
-                var lines = new List<InspectionTimeLine>();
-                using (var cmd = cn.CreateCommand())
-                {
-                    cmd.CommandTimeout = SqlTimeouts.Batch;
-                    cmd.CommandText = $@"
-SELECT WBS1, TransDate, RegHrs + OvtHrs + SpecialOvtHrs AS Hrs, LineItemApprovalStatus
-FROM [{catalog}].dbo.tkDetail
-WHERE LaborCode = {LaborCodes.Inspection}
-  AND TransDate >= ? AND TransDate < ?;";
-                    // DateTime, never OdbcType.Date: a Date parameter binds silently empty against Deltek.
-                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = from.ToDateTime(TimeOnly.MinValue) });
-                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = last.AddDays(1).ToDateTime(TimeOnly.MinValue) });
-                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
-                        double? hrs = r.IsDBNull(2) ? null : Convert.ToDouble(r.GetValue(2), System.Globalization.CultureInfo.InvariantCulture);
-                        lines.Add(new InspectionTimeLine(Convert.ToString(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
-                            DateOnly.FromDateTime(Convert.ToDateTime(r.GetValue(1), System.Globalization.CultureInfo.InvariantCulture)),
-                            hrs, r.IsDBNull(3) ? null : Convert.ToString(r.GetValue(3), System.Globalization.CultureInfo.InvariantCulture)));
-                    }
-                }
-
-                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                using (var cmd = cn.CreateCommand())
-                {
-                    cmd.CommandTimeout = SqlTimeouts.Batch;
-                    cmd.CommandText = $@"
-SELECT LEFT(WBS1, 5) AS Project, MAX(Name) AS Name
-FROM [{catalog}].dbo.PR
-WHERE WBS2 = '' OR WBS2 IS NULL
-GROUP BY LEFT(WBS1, 5);";
-                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
-                        var key = (Convert.ToString(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty).Trim();
-                        var name = (Convert.ToString(r.GetValue(1), System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty).Trim();
-                        if (key.Length > 0) names[key] = name;
-                    }
-                }
-                return (InspectionSource.Of(InspectionCountRules.CountDaysCharged(lines, from, to, today)), names);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "Inspections: days charged could not be read from Deltek.");
-                return (InspectionSource.Missing("Days charged unavailable: Deltek could not be read (" + ex.Message + ")."), noNames);
-            }
-        }
-
-        public Task<AllowanceSource> LoadAllowancesAsync(DateOnly today, CancellationToken ct)
-            => Task.Run(() => LoadAllowances(today, ct), ct);
-
-        private AllowanceSource LoadAllowances(DateOnly today, CancellationToken ct)
+        /// <summary>
+        /// One connection, ONE read of the inspection time lines over every job's whole life up to today (review N3):
+        /// the range's days charged and the allowance's used-to-date are both derived from it. The fee fields are
+        /// read separately so they can fail alone.
+        /// </summary>
+        private DeltekInspections LoadDeltek(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
         {
             if (_deltek is null || string.IsNullOrWhiteSpace(_catalog))
-                return AllowanceSource.Missing("Inspection allowances unavailable: Deltek is not set up on this PC.");
+                return DeltekInspections.Missing("Deltek is not set up on this PC.");
             try
             {
                 var catalog = DeltekCatalogValidator.ResolveCatalog(_catalog);
@@ -180,27 +129,6 @@ GROUP BY LEFT(WBS1, 5);";
                 cn.Open();
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
 
-                var rows = new List<AllowanceRow>();
-                using (var cmd = cn.CreateCommand())
-                {
-                    cmd.CommandTimeout = SqlTimeouts.Batch;
-                    cmd.CommandText = $@"
-SELECT WBS1, CustInspectionsIncludedinFee, CustHasInspectionVisitLimit
-FROM [{catalog}].dbo.ProjectCustomTabFields
-WHERE ISNULL(WBS2, '') = '';";
-                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-                    using var r = cmd.ExecuteReader();
-                    while (r.Read())
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        if (r.IsDBNull(0)) continue;
-                        rows.Add(new AllowanceRow(Convert.ToString(r.GetValue(0), inv),
-                            r.IsDBNull(1) ? null : Convert.ToDecimal(r.GetValue(1), inv),
-                            r.IsDBNull(2) ? null : Convert.ToString(r.GetValue(2), inv)));
-                    }
-                }
-
-                // The whole life of every job, not the window's dates: the allowance covers the whole job.
                 var lines = new List<InspectionTimeLine>();
                 using (var cmd = cn.CreateCommand())
                 {
@@ -224,36 +152,135 @@ WHERE LaborCode = {LaborCodes.Inspection}
                             hrs, r.IsDBNull(3) ? null : Convert.ToString(r.GetValue(3), inv)));
                     }
                 }
-                return AllowanceSource.Of(InspectionCountRules.Allowances(rows), InspectionCountRules.UsedToDate(lines, today));
+
+                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                using (var cmd = cn.CreateCommand())
+                {
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = $@"
+SELECT LEFT(WBS1, 5) AS Project, MAX(Name) AS Name
+FROM [{catalog}].dbo.PR
+WHERE WBS2 = '' OR WBS2 IS NULL
+GROUP BY LEFT(WBS1, 5);";
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                        var key = (Convert.ToString(r.GetValue(0), inv) ?? string.Empty).Trim();
+                        var name = (Convert.ToString(r.GetValue(1), inv) ?? string.Empty).Trim();
+                        if (key.Length > 0) names[key] = name;
+                    }
+                }
+
+                List<AllowanceRow>? rows = new();
+                string? allowanceUnavailable = null;
+                try
+                {
+                    using var cmd = cn.CreateCommand();
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = $@"
+SELECT WBS1, CustInspectionsIncludedinFee, CustHasInspectionVisitLimit
+FROM [{catalog}].dbo.ProjectCustomTabFields
+WHERE ISNULL(WBS2, '') = '';";
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (r.IsDBNull(0)) continue;
+                        rows.Add(new AllowanceRow(Convert.ToString(r.GetValue(0), inv),
+                            r.IsDBNull(1) ? null : Convert.ToDecimal(r.GetValue(1), inv),
+                            r.IsDBNull(2) ? null : Convert.ToString(r.GetValue(2), inv)));
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Serilog.Log.Warning(ex, "Inspections: the inspection allowances could not be read from Deltek.");
+                    rows = null;
+                    allowanceUnavailable = "Inspection allowances unavailable: Deltek could not be read (" + ex.Message + ").";
+                }
+                return DeltekInspections.From(lines, rows, allowanceUnavailable, names, from, to, today);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Serilog.Log.Warning(ex, "Inspections: the inspection allowances could not be read from Deltek.");
-                return AllowanceSource.Missing("Inspection allowances unavailable: Deltek could not be read (" + ex.Message + ").");
+                Serilog.Log.Warning(ex, "Inspections: days charged could not be read from Deltek.");
+                return DeltekInspections.Missing("Deltek could not be read (" + ex.Message + ").");
             }
         }
 
-        public Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, CancellationToken ct)
-            => Task.Run(() => LoadReports(from, to, ct), ct);
+        public Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
+            => LoadReportsCoreAsync(from, to, today, ct);
 
-        private ReportsSource LoadReports(DateOnly from, DateOnly to, CancellationToken ct)
+        private async Task<ReportsSource> LoadReportsCoreAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
+        {
+            var folder = await ReportListsFolderAsync(ct).ConfigureAwait(false);
+            return await Task.Run(() => ReadReportLists(folder, from, to, today, ct), ct).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The folder FileSync writes the lists to: the constructor's override (tests), else the writer job's
+        /// configured knob, else the shared default (review D12; <see cref="ReportListsLocation"/>).
+        /// </summary>
+        private async Task<string> ReportListsFolderAsync(CancellationToken ct)
+        {
+            if (_reportListsFolder is not null) return _reportListsFolder;
+            if (_fileSync is null) return ReportListsLocation.DefaultFolder;
+            try
+            {
+                var knobs = await _fileSync.GetKnobsAsync(ReportListsLocation.WriterJobName, ct).ConfigureAwait(false);
+                return ReportListsLocation.Resolve(knobs.FirstOrDefault(k => string.Equals(k.KnobName, ReportListsLocation.KnobName, StringComparison.OrdinalIgnoreCase))?.KnobValue);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                // The knob is the override; with no knob row FileSync writes to the default too.
+                Serilog.Log.Warning(ex, "Inspections: the FileSync reports-folder knob could not be read; using {Folder}.", ReportListsLocation.DefaultFolder);
+                return ReportListsLocation.DefaultFolder;
+            }
+        }
+
+        /// <summary>
+        /// Every monthly list in <paramref name="folder"/>, each read on its own: a list that cannot be read, or has no
+        /// FileName header, leaves ITS month uncovered (n/a) without touching any other month (review I02).
+        /// </summary>
+        internal static ReportsSource ReadReportLists(string folder, DateOnly from, DateOnly to, DateOnly today, CancellationToken ct)
         {
             try
             {
-                if (!Directory.Exists(_reportListsFolder))
+                if (!Directory.Exists(folder))
                     return new ReportsSource(null, "Reports issued unavailable: the monthly reports lists could not be reached.", null);
                 var rows = new List<ReportListRow>();
-                var listMonths = new List<DateOnly>();
+                var listed = new HashSet<DateOnly>();
+                var unreadable = new HashSet<DateOnly>();
                 // The OS filters by name (rule 4); every list is read because a report can be listed late.
-                foreach (var path in Directory.EnumerateFiles(_reportListsFolder, "Move_Reports_Audit_*.csv", SearchOption.TopDirectoryOnly))
+                foreach (var path in Directory.EnumerateFiles(folder, "Move_Reports_Audit_*.csv", SearchOption.TopDirectoryOnly))
                 {
                     ct.ThrowIfCancellationRequested();
                     if (!InspectionCountRules.TryParseListMonth(Path.GetFileName(path), out var named)) continue;
-                    listMonths.Add(named);
-                    rows.AddRange(InspectionCountRules.ParseReportList(ReadAllLinesShared(path)));
+                    var month = InspectionCountRules.ReportsMonthOf(named);
+                    try
+                    {
+                        if (InspectionCountRules.TryParseReportList(ReadAllTextShared(path), out var listRows))
+                        {
+                            rows.AddRange(listRows);
+                            listed.Add(month);
+                        }
+                        else
+                        {
+                            Serilog.Log.Warning("Inspections: the reports list {Path} has no FileName header; its month is n/a.", path);
+                            unreadable.Add(month);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Serilog.Log.Warning(ex, "Inspections: the reports list {Path} could not be read; its month is n/a.", path);
+                        unreadable.Add(month);
+                    }
                 }
-                return new ReportsSource(InspectionCountRules.CountReports(rows, from, to), null, InspectionCountRules.ReportsListedThrough(listMonths));
+                unreadable.ExceptWith(listed);
+                return new ReportsSource(InspectionCountRules.CountReports(rows, from, to), null, new ReportListCoverage(listed, unreadable, today));
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -264,13 +291,11 @@ WHERE LaborCode = {LaborCodes.Inspection}
         }
 
         /// <summary>Reads a list the FileSync service may hold open, without locking it.</summary>
-        private static IEnumerable<string> ReadAllLinesShared(string path)
+        private static string ReadAllTextShared(string path)
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var sr = new StreamReader(fs, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
-            var lines = new List<string>();
-            while (sr.ReadLine() is { } line) lines.Add(line);
-            return lines;
+            return sr.ReadToEnd();
         }
 
         /// <summary>A connection string is usable when it names a user and a password (the file carries neither; the machine variables fill them).</summary>
