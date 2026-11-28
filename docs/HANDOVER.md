@@ -53,6 +53,18 @@ WorkloadMeetingPanelViewModel FlushPendingProjectNotesAsync); OpenExportedWorkbo
 test (UI-only); whitespace-only notes already in the live DB still carry forward (C06 fixes new writes only; live rows
 not read - 0 P0 rows today); Architecture tests on final develop never re-run cleanly (#140514); whether every fleet PC
 has KOR_DB_USER/PASSWORD for KorInspections; SQL side of 013 paths untested (LocalDB blocked on this PC, T04).
+**The 27 Nov review call, every item:** `docs/KOR-PMTools-Redesign-Spec-2026-11-26-sources/Jim-2026-11-27-Review-Call-Items.md`
+(A1-A32 with where each went, 7 open questions for Jim, B standard details -> row 2447, C items incl. the office move:
+IT move timing and closet cooling are Ian's, Jim's NSDA Outlook account - none of the C items is on a board).
+**Data facts the next session needs (records):** 26 of the 62 jobs prioritised in the 27 Nov meeting are off the Deltek
+hot list (25 active with CustWatchlist N, 1 inactive) - they reach the top lists and the report but no PM section
+(#140506); a likely cause of the "(No PM)" rows in the email; not raised with Jim yet. Live 27 Nov: 24 of 62 prioritised
+have a future Deltek deadline, 13 due in 2 weeks; 16 of 61 hot-list jobs have no drafting manager (#140508).
+**Out of date and not fixed:** Jim's guide (docs/KOR-Workload-Meeting-Guide-2026-11-27.*, copy on Ian's Desktop\PM Tools)
+says 48 of 63 no deadline, last meeting 19 Oct, and predates the V34 changes; the Demos folder
+\\KOR-FS01\Library\11 IT\KOR Operations Demos has two empty subfolders; the spec copy on Ian's Desktop is the old version
+(repo copy is current); the spec's own section 4 Status column still shows pre-build NO/PART. Jim's open decisions from
+the 19:08 block still stand (R18 Monday sheet on hold, R24 rate, R11 JM pin, drafters' meaning).
 **Cleanup done 27-28 Nov:** docs/codex/*-work folders deleted, the two private CODEX-CLAUDE-WEAKNESSES folders moved to
 C:\Users\ilalonde\Documents\KOR-Private\codex-2026-11-16 (99 files); docs/agent-platform/preparation deleted after
 45,091 of 45,091 hash-matched to \\KOR-FS01\E$\IT\archive\2026-11-02\Operations-docs-agent-platform-preparation (50,352
