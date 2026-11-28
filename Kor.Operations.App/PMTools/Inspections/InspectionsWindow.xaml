@@ -76,8 +76,9 @@
             <TextBlock Text="{Binding UnavailableBanner}" Foreground="{StaticResource Risk.AtRisk.Foreground}" TextWrapping="Wrap"/>
         </Border>
 
-        <!-- Three totals -->
-        <UniformGrid Grid.Row="3" Columns="3" Rows="1" Margin="0,0,0,12">
+        <!-- Three totals, and the jobs over their inspection allowance under them -->
+        <StackPanel Grid.Row="3" Margin="0,0,0,12">
+        <UniformGrid Columns="3" Rows="1">
             <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,8,0">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
@@ -109,6 +110,10 @@
                 </StackPanel>
             </Border>
         </UniformGrid>
+        <TextBlock x:Name="OverAllowanceLine" Text="{Binding OverAllowanceText}" FontSize="13" FontWeight="SemiBold" Margin="2,8,0,0"
+                   Foreground="{StaticResource Text.Primary}"
+                   ToolTip="Jobs in the table below whose inspections used to date (days charged over the whole job) are more than the inspections included in the fee in Deltek."/>
+        </StackPanel>
 
         <!-- By month: chart and compact table -->
         <Grid Grid.Row="4" Margin="0,0,0,12">
@@ -165,7 +170,7 @@
                         <DataGridTextColumn Header="Month" Binding="{Binding MonthLabel}" Width="*"/>
                         <DataGridTextColumn Header="Bookings" Binding="{Binding Bookings, TargetNullValue='n/a'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
                         <DataGridTextColumn Header="Days charged" Binding="{Binding DaysCharged, TargetNullValue='n/a'}" Width="95" ElementStyle="{StaticResource NumCell}"/>
-                        <DataGridTextColumn Header="Reports" Binding="{Binding Reports, TargetNullValue='not yet'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
+                        <DataGridTextColumn Header="Reports" Binding="{Binding ReportsText}" Width="80" ElementStyle="{StaticResource NumCell}"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </Border>
@@ -190,10 +195,31 @@
                             </Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Flag" Binding="{Binding Flag}" Width="190">
+                    <DataGridTextColumn Header="Included" Binding="{Binding IncludedText}" Width="80" SortMemberPath="IncludedSort" ElementStyle="{StaticResource NumCell}">
                         <DataGridTextColumn.HeaderStyle>
                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                <Setter Property="ToolTip" Value="Never booked: days charged but no booking. Charged to 99999: inspection time charged to Vacation. More bookings than days / More days than bookings: the two differ by more than 2."/>
+                                <Setter Property="ToolTip" Value="Inspections included in the fee, from Deltek. Unlimited: no limit on visits. Not set: no number entered."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Used to date" Binding="{Binding UsedText}" Width="95" SortMemberPath="UsedSort" ElementStyle="{StaticResource NumCell}">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Days charged over the whole job up to today, not only the dates above."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Left" Binding="{Binding LeftText}" Width="60" SortMemberPath="LeftSort" ElementStyle="{StaticResource NumCell}">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Included minus used to date. Blank when Unlimited or Not set."/>
+                            </Style>
+                        </DataGridTextColumn.HeaderStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Flag" Binding="{Binding Flag}" Width="250">
+                        <DataGridTextColumn.HeaderStyle>
+                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                <Setter Property="ToolTip" Value="Never booked: days charged but no booking. Charged to 99999: inspection time charged to Vacation. More bookings than days / More days than bookings: the two differ by more than 2. Over allowance: more inspections used to date than the fee includes. A project can carry more than one."/>
                             </Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>

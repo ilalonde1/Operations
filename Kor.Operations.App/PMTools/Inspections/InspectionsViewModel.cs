@@ -60,9 +60,19 @@ namespace Kor.Operations.PMTools.Inspections
         public string DaysChargedNote => Summary?.DaysCharged.Unavailable ?? "Project-days with inspection time in Deltek";
         public string ReportsNote => Summary?.Reports.Unavailable ?? ReportsCoverage(Summary);
 
-        /// <summary>The plain list of anything that could not be read, shown above the totals. Empty when all three were read.</summary>
+        /// <summary>The line under the totals: how many jobs shown are over their inspection allowance, or that it could not be read.</summary>
+        public string OverAllowanceText => OverAllowanceLine(Summary);
+
+        internal static string OverAllowanceLine(InspectionsSummary? s)
+        {
+            if (s is null) return string.Empty;
+            if (s.OverAllowanceCount is not { } n) return "Inspection allowances could not be read, so no job is checked against its allowance.";
+            return n == 1 ? "1 job over its inspection allowance" : n.ToString("N0", CultureInfo.InvariantCulture) + " jobs over their inspection allowance";
+        }
+
+        /// <summary>The plain list of anything that could not be read, shown above the totals. Empty when every source was read.</summary>
         public string UnavailableBanner => Summary is null ? string.Empty
-            : string.Join("\n", new[] { Summary.Bookings.Unavailable, Summary.DaysCharged.Unavailable, Summary.Reports.Unavailable }.Where(s => !string.IsNullOrEmpty(s)));
+            : string.Join("\n", new[] { Summary.Bookings.Unavailable, Summary.DaysCharged.Unavailable, Summary.Reports.Unavailable, Summary.Allowances.Unavailable }.Where(s => !string.IsNullOrEmpty(s)));
         public bool HasUnavailable => UnavailableBanner.Length > 0;
 
         public ObservableCollection<InspectionMonthBars> MonthBars { get; } = new();
@@ -84,10 +94,12 @@ namespace Kor.Operations.PMTools.Inspections
                 var bookingsTask = _source.LoadBookingsAsync(from, to, ct);
                 var daysTask = _source.LoadDaysChargedAsync(from, to, today, ct);
                 var reportsTask = _source.LoadReportsAsync(from, to, ct);
+                var allowancesTask = _source.LoadAllowancesAsync(today, ct);
                 var bookings = await bookingsTask.ConfigureAwait(true);
                 var (days, names) = await daysTask.ConfigureAwait(true);
                 var reports = await reportsTask.ConfigureAwait(true);
-                Apply(InspectionsSummary.Build(from, to, bookings, days, reports, names));
+                var allowances = await allowancesTask.ConfigureAwait(true);
+                Apply(InspectionsSummary.Build(from, to, bookings, days, reports, names, allowances));
             }
             finally
             {
@@ -124,6 +136,7 @@ namespace Kor.Operations.PMTools.Inspections
             OnPropertyChanged(nameof(BookingsNote));
             OnPropertyChanged(nameof(DaysChargedNote));
             OnPropertyChanged(nameof(ReportsNote));
+            OnPropertyChanged(nameof(OverAllowanceText));
             OnPropertyChanged(nameof(UnavailableBanner));
             OnPropertyChanged(nameof(HasUnavailable));
 

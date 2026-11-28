@@ -23,6 +23,8 @@ namespace Kor.Operations.PMTools.Inspections
         Task<InspectionSource> LoadBookingsAsync(DateOnly from, DateOnly to, CancellationToken ct);
         Task<(InspectionSource Days, IReadOnlyDictionary<string, string> Names)> LoadDaysChargedAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct);
         Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, CancellationToken ct);
+        /// <summary>Every job's inspection allowance and the inspections used over its whole life up to <paramref name="today"/> (not the window's dates).</summary>
+        Task<AllowanceSource> LoadAllowancesAsync(DateOnly today, CancellationToken ct);
     }
 
     /// <summary>
@@ -31,6 +33,8 @@ namespace Kor.Operations.PMTools.Inspections
     ///                 password from the KOR_DB_USER / KOR_DB_PASSWORD machine variables via EnvironmentSecretOverrides).
     ///   Days charged  Deltek over the app's existing ODBC route (Vp.* settings), inspection labour code.
     ///   Reports       the monthly reports lists the FileSync report move writes (MoveReportsToEorOptions.DefaultAuditLogDir).
+    ///   Allowance     Deltek's project custom fields at project level ("Inspections included in fee"), and the
+    ///                 inspection time lines over every job's whole life for "used to date".
     /// A source that cannot be read comes back as <see cref="InspectionSource.Missing"/> with a plain reason.
     /// </summary>
     internal sealed class InspectionsDataService : IInspectionsDataSource
@@ -159,6 +163,74 @@ GROUP BY LEFT(WBS1, 5);";
             {
                 Serilog.Log.Warning(ex, "Inspections: days charged could not be read from Deltek.");
                 return (InspectionSource.Missing("Days charged unavailable: Deltek could not be read (" + ex.Message + ")."), noNames);
+            }
+        }
+
+        public Task<AllowanceSource> LoadAllowancesAsync(DateOnly today, CancellationToken ct)
+            => Task.Run(() => LoadAllowances(today, ct), ct);
+
+        private AllowanceSource LoadAllowances(DateOnly today, CancellationToken ct)
+        {
+            if (_deltek is null || string.IsNullOrWhiteSpace(_catalog))
+                return AllowanceSource.Missing("Inspection allowances unavailable: Deltek is not set up on this PC.");
+            try
+            {
+                var catalog = DeltekCatalogValidator.ResolveCatalog(_catalog);
+                using var cn = _deltek.Create();
+                cn.Open();
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+                var rows = new List<AllowanceRow>();
+                using (var cmd = cn.CreateCommand())
+                {
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = $@"
+SELECT WBS1, CustInspectionsIncludedinFee, CustHasInspectionVisitLimit
+FROM [{catalog}].dbo.ProjectCustomTabFields
+WHERE ISNULL(WBS2, '') = '';";
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (r.IsDBNull(0)) continue;
+                        rows.Add(new AllowanceRow(Convert.ToString(r.GetValue(0), inv),
+                            r.IsDBNull(1) ? null : Convert.ToDecimal(r.GetValue(1), inv),
+                            r.IsDBNull(2) ? null : Convert.ToString(r.GetValue(2), inv)));
+                    }
+                }
+
+                // The whole life of every job, not the window's dates: the allowance covers the whole job.
+                var lines = new List<InspectionTimeLine>();
+                using (var cmd = cn.CreateCommand())
+                {
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = $@"
+SELECT WBS1, TransDate, RegHrs + OvtHrs + SpecialOvtHrs AS Hrs, LineItemApprovalStatus
+FROM [{catalog}].dbo.tkDetail
+WHERE LaborCode = {LaborCodes.Inspection}
+  AND TransDate < ?;";
+                    // DateTime, never OdbcType.Date: a Date parameter binds silently empty against Deltek.
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = today.AddDays(1).ToDateTime(TimeOnly.MinValue) });
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                        double? hrs = r.IsDBNull(2) ? null : Convert.ToDouble(r.GetValue(2), inv);
+                        lines.Add(new InspectionTimeLine(Convert.ToString(r.GetValue(0), inv) ?? string.Empty,
+                            DateOnly.FromDateTime(Convert.ToDateTime(r.GetValue(1), inv)),
+                            hrs, r.IsDBNull(3) ? null : Convert.ToString(r.GetValue(3), inv)));
+                    }
+                }
+                return AllowanceSource.Of(InspectionCountRules.Allowances(rows), InspectionCountRules.UsedToDate(lines, today));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Inspections: the inspection allowances could not be read from Deltek.");
+                return AllowanceSource.Missing("Inspection allowances unavailable: Deltek could not be read (" + ex.Message + ").");
             }
         }
 

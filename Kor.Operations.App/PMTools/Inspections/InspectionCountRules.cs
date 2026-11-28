@@ -14,6 +14,20 @@ namespace Kor.Operations.PMTools.Inspections
     /// <summary>One inspection timesheet line as Deltek holds it, before the counting rules run.</summary>
     internal readonly record struct InspectionTimeLine(string Wbs1, DateOnly Date, double? Hours, string? ApprovalStatus);
 
+    /// <summary>What a job's fee says about inspections: a number of visits, unlimited, or nothing entered.</summary>
+    internal enum AllowanceKind { NotSet, Number, Unlimited }
+
+    /// <summary>
+    /// One job's inspection allowance from Deltek's "Inspections included in fee", after the key rule.
+    /// <see cref="Included"/> is the number of visits when <see cref="Kind"/> is Number, else 0.
+    /// <see cref="HasVisitLimit"/> is Deltek's "Has inspection visit limit" ('Y' on any row of the job);
+    /// it is carried but no rule reads it yet.
+    /// </summary>
+    internal readonly record struct InspectionAllowance(AllowanceKind Kind, decimal Included, bool HasVisitLimit);
+
+    /// <summary>One row of Deltek's project custom fields at project level, before the key rule runs.</summary>
+    internal readonly record struct AllowanceRow(string? Wbs1, decimal? IncludedInFee, string? HasVisitLimit);
+
     /// <summary>One row of a monthly reports list, as written by the FileSync report move.</summary>
     internal readonly record struct ReportListRow(string? Project, string? FileName, string? Simulated);
 
@@ -35,6 +49,13 @@ namespace Kor.Operations.PMTools.Inspections
         public const string FlagChargedTo99999 = "Charged to 99999";
         public const string FlagMoreBookings = "More bookings than days";
         public const string FlagMoreDays = "More days than bookings";
+        public const string FlagOverAllowance = "Over allowance";
+
+        /// <summary>A project row carrying more than one flag shows them joined with this.</summary>
+        public const string FlagSeparator = "; ";
+
+        /// <summary>The figure Deltek's "Inspections included in fee" holds for a job with no limit on visits.</summary>
+        public const decimal UnlimitedInspections = 99999m;
 
         private static readonly Regex ReportDate = new(@"(\d{4}-\d{2}-\d{2})", RegexOptions.CultureInvariant);
         private static readonly Regex LeadingProject = new(@"^\s*(\d{5})", RegexOptions.CultureInvariant);
@@ -240,5 +261,57 @@ namespace Kor.Operations.PMTools.Inspections
             if (gap < -GapTolerance) return FlagMoreDays;
             return string.Empty;
         }
+
+        /// <summary>Every non-empty flag, in the order given, joined with <see cref="FlagSeparator"/>.</summary>
+        public static string JoinFlags(params string?[] flags)
+            => string.Join(FlagSeparator, flags.Where(f => !string.IsNullOrEmpty(f)));
+
+        /// <summary>The flags a row's joined Flag text carries.</summary>
+        public static IReadOnlyList<string> SplitFlags(string? joined)
+            => string.IsNullOrEmpty(joined) ? Array.Empty<string>() : joined.Split(FlagSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        // ---------- Inspection allowance ----------
+
+        /// <summary>
+        /// The allowance for each five-digit job from its project-level rows (several WBS1, e.g. 31007-01 and
+        /// 31007-02, can share one key). Any row at or above 99999 makes the job Unlimited; otherwise
+        /// Included is the SUM of the positive numbers; a job whose rows are all 0 or empty is Not set.
+        /// </summary>
+        public static Dictionary<string, InspectionAllowance> Allowances(IEnumerable<AllowanceRow> rows)
+        {
+            var result = new Dictionary<string, InspectionAllowance>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in rows.GroupBy(r => ProjectKey(r.Wbs1), StringComparer.OrdinalIgnoreCase))
+            {
+                if (g.Key.Length == 0) continue;
+                var limit = g.Any(r => string.Equals((r.HasVisitLimit ?? string.Empty).Trim(), "Y", StringComparison.OrdinalIgnoreCase));
+                if (g.Any(r => r.IncludedInFee >= UnlimitedInspections))
+                {
+                    result[g.Key] = new InspectionAllowance(AllowanceKind.Unlimited, 0m, limit);
+                    continue;
+                }
+                var sum = g.Where(r => r.IncludedInFee > 0).Sum(r => r.IncludedInFee!.Value);
+                result[g.Key] = sum > 0
+                    ? new InspectionAllowance(AllowanceKind.Number, sum, limit)
+                    : new InspectionAllowance(AllowanceKind.NotSet, 0m, limit);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Inspections used to date per job: days charged over the job's WHOLE life (the allowance covers the
+        /// whole job, not the window's dates), by the same rule as <see cref="CountDaysCharged"/>, up to today.
+        /// </summary>
+        public static Dictionary<string, int> UsedToDate(IEnumerable<InspectionTimeLine> lines, DateOnly today)
+            => CountDaysCharged(lines, DateOnly.MinValue, today, today)
+                .GroupBy(d => d.Project, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Included minus used, only when the allowance is a number; null (shown blank) when Unlimited or Not set.</summary>
+        public static decimal? Left(InspectionAllowance allowance, int used)
+            => allowance.Kind == AllowanceKind.Number ? allowance.Included - used : null;
+
+        /// <summary>A job is over its allowance when it has a number and more inspections have been used than it allows.</summary>
+        public static bool IsOverAllowance(InspectionAllowance allowance, int used)
+            => allowance.Kind == AllowanceKind.Number && used > allowance.Included;
     }
 }

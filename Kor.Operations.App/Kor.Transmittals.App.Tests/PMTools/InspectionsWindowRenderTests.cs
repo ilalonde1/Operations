@@ -87,7 +87,9 @@ public sealed class InspectionsWindowRenderTests
                         };
                         RunOnDispatcher(() => lvm.RefreshAsync());
                         var s = lvm.Summary!;
-                        Console.WriteLine($"LIVE {label}: bookings={s.BookingsTotal?.ToString() ?? s.Bookings.Unavailable} days={s.DaysChargedTotal?.ToString() ?? s.DaysCharged.Unavailable} reports={s.ReportsTotal?.ToString() ?? s.Reports.Unavailable} projects={s.Projects.Count} flagged={s.Flagged.Count}");
+                        Console.WriteLine($"LIVE {label}: bookings={s.BookingsTotal?.ToString() ?? s.Bookings.Unavailable} days={s.DaysChargedTotal?.ToString() ?? s.DaysCharged.Unavailable} reports={s.ReportsTotal?.ToString() ?? s.Reports.Unavailable} projects={s.Projects.Count} flagged={s.Flagged.Count} overAllowance={s.OverAllowanceCount?.ToString() ?? s.Allowances.Unavailable}");
+                        foreach (var p in s.Projects.Where(p => p.Project is "30996" or "31007" or "30816"))
+                            Console.WriteLine($"LIVE {label} {p.Project}: included={p.IncludedText} used={p.UsedText} left={p.LeftText} flag={p.Flag}");
                         written += Render(new InspectionsWindow(lvm), Path.Combine(dir, $"inspections-live-{label}.png"));
                         var pdf = Path.Combine(dir, $"inspections-live-{label}.pdf");
                         File.WriteAllText(Path.Combine(dir, $"inspections-live-{label}.html"), InspectionsPdfDocument.BuildHtml(s, new DateTime(2026, 11, 27)));
@@ -113,6 +115,7 @@ public sealed class InspectionsWindowRenderTests
         public Task<InspectionSource> LoadBookingsAsync(DateOnly from, DateOnly to, CancellationToken ct) => throw new InvalidOperationException("fixture only");
         public Task<(InspectionSource Days, IReadOnlyDictionary<string, string> Names)> LoadDaysChargedAsync(DateOnly from, DateOnly to, DateOnly today, CancellationToken ct) => throw new InvalidOperationException("fixture only");
         public Task<ReportsSource> LoadReportsAsync(DateOnly from, DateOnly to, CancellationToken ct) => throw new InvalidOperationException("fixture only");
+        public Task<AllowanceSource> LoadAllowancesAsync(DateOnly today, CancellationToken ct) => throw new InvalidOperationException("fixture only");
     }
 
     private sealed class EmptyServices : IServiceProvider

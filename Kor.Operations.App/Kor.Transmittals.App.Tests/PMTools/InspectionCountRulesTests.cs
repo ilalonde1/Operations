@@ -289,6 +289,196 @@ public sealed class InspectionCountRulesTests
             ["31084"] = "6th & Palm, San Diego", ["99999"] = "Vacation", ["30816"] = "M Residences, Burnaby",
             ["30996"] = "Gardena South Unit 408", ["31178"] = "3792 W 4th Ave, Vancouver",
         };
-        return InspectionsSummary.Build(from, to, InspectionSource.Of(b), InspectionSource.Of(d), new ReportsSource(r, null, D(2026, 10, 1)), names);
+        // Allowances shaped like the live ones on 27 Nov: 30996 has 288 in the fee and 317 used (over), 30816 is unlimited.
+        var allowances = AllowanceSource.Of(
+            new Dictionary<string, InspectionAllowance>
+            {
+                ["30996"] = new(AllowanceKind.Number, 288m, false),
+                ["31007"] = new(AllowanceKind.Number, 200m, true),
+                ["30816"] = new(AllowanceKind.Unlimited, 0m, false),
+                ["31178"] = new(AllowanceKind.NotSet, 0m, false),
+            },
+            new Dictionary<string, int> { ["30996"] = 317, ["31007"] = 150, ["30816"] = 400, ["31178"] = 30 });
+        return InspectionsSummary.Build(from, to, InspectionSource.Of(b), InspectionSource.Of(d), new ReportsSource(r, null, D(2026, 10, 1)), names, allowances);
+    }
+
+    // ---------- Inspection allowance (row 2452) ----------
+
+    [Fact]
+    public void Any_row_at_99999_makes_the_job_unlimited()
+    {
+        var a = InspectionCountRules.Allowances(new[]
+        {
+            new AllowanceRow("30816-01", 99999m, "N"),
+            new AllowanceRow("30816-02", 12m, "N"),
+        });
+        Assert.Equal(AllowanceKind.Unlimited, a["30816"].Kind);
+        Assert.Null(InspectionCountRules.Left(a["30816"], 400));
+        Assert.False(InspectionCountRules.IsOverAllowance(a["30816"], 400));
+    }
+
+    [Fact]
+    public void Several_rows_under_one_key_sum_their_positive_numbers()
+    {
+        var a = InspectionCountRules.Allowances(new[]
+        {
+            new AllowanceRow("31007-01", 200m, "Y"),
+            new AllowanceRow("31007-02", 40m, "N"),
+            new AllowanceRow("31007-03", 0m, "N"),
+            new AllowanceRow("31007-04", null, null),
+        });
+        Assert.Equal(new InspectionAllowance(AllowanceKind.Number, 240m, true), a["31007"]);
+        Assert.Single(a);
+    }
+
+    [Fact]
+    public void A_job_with_only_zero_or_empty_rows_is_not_set()
+    {
+        var a = InspectionCountRules.Allowances(new[] { new AllowanceRow("31178-01", 0m, "N"), new AllowanceRow("31178-02", null, null) });
+        Assert.Equal(AllowanceKind.NotSet, a["31178"].Kind);
+        Assert.Null(InspectionCountRules.Left(a["31178"], 30));
+        Assert.False(InspectionCountRules.IsOverAllowance(a["31178"], 30));
+    }
+
+    [Theory]
+    [InlineData(288, 317, -29, true)]
+    [InlineData(200, 202, -2, true)]
+    [InlineData(200, 200, 0, false)]    // using exactly the allowance is not over it
+    [InlineData(200, 150, 50, false)]
+    public void Left_is_included_minus_used_and_over_means_more_used_than_included(int included, int used, int left, bool over)
+    {
+        var a = new InspectionAllowance(AllowanceKind.Number, included, false);
+        Assert.Equal(left, InspectionCountRules.Left(a, used));
+        Assert.Equal(over, InspectionCountRules.IsOverAllowance(a, used));
+    }
+
+    [Fact]
+    public void Used_to_date_counts_the_whole_job_not_the_window_range()
+    {
+        var lines = new[]
+        {
+            new InspectionTimeLine("30996-01", D(2024, 3, 5), 2, "A"),     // years before any window
+            new InspectionTimeLine("30996-01", D(2024, 3, 5), 3, "A"),     // second inspector, same day: one day
+            new InspectionTimeLine("30996-02", D(2026, 6, 10), 2, null),   // another phase, same job
+            new InspectionTimeLine("30996-01", D(2026, 7, 1), 0, "A"),     // no hours
+            new InspectionTimeLine("30996-01", D(2026, 7, 2), 4, "R"),     // rejected
+            new InspectionTimeLine("30996-01", D(2026, 11, 28), 4, "A"),   // after today
+        };
+        var used = InspectionCountRules.UsedToDate(lines, D(2026, 11, 27));
+        Assert.Equal(2, used["30996"]);
+
+        // The window for June only sees one of those days, and still shows the whole-life figure.
+        var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
+            InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 10)) }),
+            InspectionSource.Of(InspectionCountRules.CountDaysCharged(lines, D(2026, 6, 1), D(2026, 6, 30), D(2026, 11, 27))),
+            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null,
+            AllowanceSource.Of(InspectionCountRules.Allowances(new[] { new AllowanceRow("30996-01", 1m, "N") }), used));
+        var row = s.Projects.Single();
+        Assert.Equal(1, row.DaysCharged);
+        Assert.Equal(2, row.UsedToDate);
+        Assert.Equal("1", row.IncludedText);
+        Assert.Equal("2", row.UsedText);
+        Assert.Equal("-1", row.LeftText);
+        Assert.Equal(InspectionCountRules.FlagOverAllowance, row.Flag);
+        Assert.Equal(1, s.OverAllowanceCount);
+    }
+
+    [Fact]
+    public void A_project_can_carry_a_gap_flag_and_over_allowance_together()
+    {
+        var s = FixtureSummary();
+        var p30996 = s.Projects.Single(p => p.Project == "30996");
+        Assert.True(p30996.IsOverAllowance);
+        Assert.Contains(InspectionCountRules.FlagOverAllowance, p30996.Flags);
+        Assert.Equal("288", p30996.IncludedText);
+        Assert.Equal("317", p30996.UsedText);
+        Assert.Equal("-29", p30996.LeftText);
+
+        Assert.Equal("Unlimited", s.Projects.Single(p => p.Project == "30816").IncludedText);
+        Assert.Equal(string.Empty, s.Projects.Single(p => p.Project == "30816").LeftText);
+        Assert.Equal("Not set", s.Projects.Single(p => p.Project == "31178").IncludedText);
+        Assert.Equal(string.Empty, s.Projects.Single(p => p.Project == "31178").LeftText);
+        Assert.Equal(1, s.OverAllowanceCount);
+        Assert.Equal("1 job over its inspection allowance", InspectionsViewModel.OverAllowanceLine(s));
+
+        // Two flags on one row: joined with "; " in the gap flag's order first, both found again by HasFlag.
+        var joined = InspectionCountRules.JoinFlags(InspectionCountRules.FlagMoreBookings, InspectionCountRules.FlagOverAllowance);
+        Assert.Equal("More bookings than days; Over allowance", joined);
+        var row = new InspectionProjectRow("30996", "", 77, 67, 60, 10, joined, new InspectionAllowance(AllowanceKind.Number, 288m, false), 317);
+        Assert.True(row.HasFlag(InspectionCountRules.FlagMoreBookings));
+        Assert.True(row.HasFlag(InspectionCountRules.FlagOverAllowance));
+        Assert.Equal(string.Empty, InspectionCountRules.JoinFlags("", null));
+
+        // Over allowance alone does not put a project in "Where they differ" (bookings against days charged).
+        Assert.DoesNotContain(s.Differing, p => p.Flags.SequenceEqual(new[] { InspectionCountRules.FlagOverAllowance }));
+    }
+
+    [Fact]
+    public void An_unreadable_allowance_is_never_shown_as_zero_or_not_set()
+    {
+        var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
+            InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 4)) }),
+            InspectionSource.Of(new[] { new ProjectDay("30996", D(2026, 6, 4)) }),
+            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null,
+            AllowanceSource.Missing("Inspection allowances unavailable: Deltek could not be read."));
+        var row = s.Projects.Single();
+        Assert.Equal("n/a", row.IncludedText);
+        Assert.Equal("n/a", row.UsedText);
+        Assert.Equal(string.Empty, row.LeftText);
+        Assert.Equal(string.Empty, row.Flag);
+        Assert.Null(s.OverAllowanceCount);
+        Assert.DoesNotContain("0 jobs", InspectionsViewModel.OverAllowanceLine(s));
+    }
+
+    [Fact]
+    public void The_pdf_carries_the_allowance_columns_and_the_over_allowance_group()
+    {
+        var html = InspectionsPdfDocument.BuildHtml(FixtureSummary(), new DateTime(2026, 11, 27));
+        Assert.Contains("<th>Included</th><th>Used to date</th><th>Left</th>", html);
+        Assert.Contains("Over the inspections included in the fee", html);
+        Assert.Contains("<td>288</td><td>317</td><td>&minus;29</td>", html);
+        Assert.Contains("<strong>1 of the", html);
+    }
+
+    // ---------- Review 3834 MINORs ----------
+
+    [Fact]
+    public void An_unreadable_reports_source_reads_na_in_the_month_table_not_not_yet()
+    {
+        var unread = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
+            InspectionSource.Of(Array.Empty<ProjectDay>()), InspectionSource.Of(Array.Empty<ProjectDay>()),
+            new ReportsSource(null, "Reports issued unavailable: the monthly reports lists could not be reached.", null), null);
+        Assert.Equal("n/a", unread.Months.Single().ReportsText);
+
+        var waiting = InspectionsSummary.Build(D(2026, 11, 1), D(2026, 11, 27),
+            InspectionSource.Of(Array.Empty<ProjectDay>()), InspectionSource.Of(Array.Empty<ProjectDay>()),
+            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 10, 1)), null);
+        Assert.Equal("not yet", waiting.Months.Single().ReportsText);
+
+        var listed = InspectionsSummary.Build(D(2026, 10, 1), D(2026, 10, 31),
+            InspectionSource.Of(Array.Empty<ProjectDay>()), InspectionSource.Of(Array.Empty<ProjectDay>()),
+            new ReportsSource(new[] { new ProjectDay("1", D(2026, 10, 2)) }, null, D(2026, 10, 1)), null);
+        Assert.Equal("1", listed.Months.Single().ReportsText);
+    }
+
+    [Theory]
+    [InlineData(953, 978, "within 3%.")]
+    [InlineData(1117, 1102, "within 2%.")]
+    [InlineData(100, 60, "40% apart.")]
+    [InlineData(100, 96, "4% apart.")]   // 4% is past the 3% the lede uses: never "within"
+    [InlineData(10, 10, "the same number.")]
+    public void The_in_short_wording_follows_the_3_percent_threshold(int bookings, int days, string phrase)
+        => Assert.Equal(phrase, InspectionsPdfDocument.AgreementPhrase(bookings, days));
+
+    [Fact]
+    public void The_pdf_never_says_within_when_the_totals_are_more_than_3_percent_apart()
+    {
+        var s = InspectionsSummary.Build(D(2026, 6, 1), D(2026, 6, 30),
+            InspectionSource.Of(Enumerable.Range(0, 10).Select(i => new ProjectDay("1", D(2026, 6, 1).AddDays(i))).ToList()),
+            InspectionSource.Of(Enumerable.Range(0, 6).Select(i => new ProjectDay("1", D(2026, 6, 1).AddDays(i))).ToList()),
+            new ReportsSource(Array.Empty<ProjectDay>(), null, D(2026, 6, 1)), null);
+        var html = InspectionsPdfDocument.BuildHtml(s, new DateTime(2026, 11, 27));
+        Assert.DoesNotContain("within", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("40% apart", html);
     }
 }

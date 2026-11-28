@@ -49,7 +49,8 @@ namespace Kor.Operations.PMTools.Inspections
             sb.Append("      <p>").Append(InShortCounts(s)).Append("</p>\n");
             if (InShortReports(s) is { } reportsLine) sb.Append("      <p>").Append(reportsLine).Append("</p>\n");
             if (InShortDifferences(s) is { } diffLine) sb.Append("      <p>").Append(diffLine).Append("</p>\n");
-            foreach (var missing in new[] { s.Bookings.IsAvailable ? null : "Bookings", s.DaysCharged.IsAvailable ? null : "Days charged", s.Reports.IsAvailable ? null : "Reports issued" })
+            if (InShortAllowance(s) is { } allowanceLine) sb.Append("      <p>").Append(allowanceLine).Append("</p>\n");
+            foreach (var missing in new[] { s.Bookings.IsAvailable ? null : "Bookings", s.DaysCharged.IsAvailable ? null : "Days charged", s.Reports.IsAvailable ? null : "Reports issued", s.Allowances.IsAvailable ? null : "The inspections included in each fee" })
                 if (missing is not null) sb.Append("      <p><strong>").Append(E(missing)).Append(" could not be read when this was made</strong>, so it is left out rather than shown as zero.</p>\n");
             sb.Append("    </section>\n\n");
 
@@ -86,7 +87,7 @@ namespace Kor.Operations.PMTools.Inspections
             sb.Append("    </section>\n\n");
 
             // ---------- Where they differ ----------
-            if (s.Bookings.IsAvailable && s.DaysCharged.IsAvailable) AppendDifferences(sb, s);
+            if ((s.Bookings.IsAvailable && s.DaysCharged.IsAvailable) || s.Allowances.IsAvailable) AppendDifferences(sb, s);
 
             sb.Append("  </main>\n</div>\n</body>\n</html>\n");
             return sb.ToString();
@@ -96,36 +97,48 @@ namespace Kor.Operations.PMTools.Inspections
         {
             var active = s.Projects.Count(p => (p.Bookings ?? 0) > 0 || (p.DaysCharged ?? 0) > 0);
             var flagged = s.Flagged;
+            var gapsRead = s.Bookings.IsAvailable && s.DaysCharged.IsAvailable;
             sb.Append("    <section id=\"differences\">\n      <h2>Where they differ</h2>\n");
             if (flagged.Count == 0)
             {
-                sb.Append("      <p>None of the ").Append(N(active)).Append(" projects with inspections in this period differ by more than ")
-                  .Append(InspectionCountRules.GapTolerance).Append(" between bookings and days charged.</p>\n    </section>\n\n");
+                sb.Append("      <p>None of the ").Append(N(active)).Append(" projects with inspections in this period ");
+                if (gapsRead) sb.Append("differ by more than ").Append(InspectionCountRules.GapTolerance).Append(" between bookings and days charged");
+                if (gapsRead && s.Allowances.IsAvailable) sb.Append(", and none is ");
+                else if (s.Allowances.IsAvailable) sb.Append("is ");
+                if (s.Allowances.IsAvailable) sb.Append("over the inspections included in its fee");
+                sb.Append(".</p>\n    </section>\n\n");
                 return;
             }
-            sb.Append("      <p>").Append(N(flagged.Count)).Append(" of the ").Append(N(active))
-              .Append(" projects with inspections in this period are flagged: inspected but never booked, time charged to the wrong project, or bookings and days charged more than ")
-              .Append(InspectionCountRules.GapTolerance).Append(" apart.</p>\n")
+            var kinds = new List<string>();
+            if (gapsRead) kinds.Add("inspected but never booked, time charged to the wrong project, or bookings and days charged more than " + InspectionCountRules.GapTolerance + " apart");
+            if (s.Allowances.IsAvailable) kinds.Add("more inspections used to date than the fee includes");
+            sb.Append("      <p>").Append(N(flagged.Count)).Append(" of the ").Append(N(s.Projects.Count))
+              .Append(" projects in this period are flagged: ").Append(E(string.Join("; or ", kinds))).Append(". ")
+              .Append("Included is the number of inspections in the fee; used to date counts days charged over the whole job, not only this period.</p>\n")
               .Append("      <div class=\"table-wrap\">\n        <table class=\"num diff\">\n")
-              .Append("          <thead><tr><th>Project</th><th>Bookings</th><th>Days charged</th><th>Difference</th></tr></thead>\n          <tbody>\n");
+              .Append("          <thead><tr><th>Project</th><th>Bookings</th><th>Days charged</th><th>Difference</th><th>Included</th><th>Used to date</th><th>Left</th></tr></thead>\n          <tbody>\n");
             var groups = new (string Flag, string Heading)[]
             {
                 (InspectionCountRules.FlagNeverBooked, "Inspected but never booked"),
                 (InspectionCountRules.FlagChargedTo99999, "Inspection time charged to the wrong project"),
                 (InspectionCountRules.FlagMoreBookings, "More bookings than days charged"),
                 (InspectionCountRules.FlagMoreDays, "More days charged than bookings"),
+                (InspectionCountRules.FlagOverAllowance, "Over the inspections included in the fee"),
             };
             foreach (var (flag, heading) in groups)
             {
-                var rows = flagged.Where(p => p.Flag == flag).ToList();
+                var rows = flagged.Where(p => p.HasFlag(flag)).ToList();
                 if (rows.Count == 0) continue;
-                sb.Append("            <tr class=\"grp\"><td colspan=\"4\">").Append(E(heading)).Append("</td></tr>\n");
+                sb.Append("            <tr class=\"grp\"><td colspan=\"7\">").Append(E(heading)).Append("</td></tr>\n");
                 foreach (var p in rows)
                     sb.Append("            <tr><td>").Append(E((p.Project + " " + p.Name).Trim())).Append("</td><td>").Append(Cell(p.Bookings))
-                      .Append("</td><td>").Append(Cell(p.DaysCharged)).Append("</td><td>").Append(Signed(p.Gap)).Append("</td></tr>\n");
+                      .Append("</td><td>").Append(Cell(p.DaysCharged)).Append("</td><td>").Append(Signed(p.Gap))
+                      .Append("</td><td>").Append(p.Allowance is null ? "&ndash;" : E(p.IncludedText))
+                      .Append("</td><td>").Append(Cell(p.UsedToDate))
+                      .Append("</td><td>").Append(p.Left is { } left ? SignedDecimal(left) : "").Append("</td></tr>\n");
             }
             sb.Append("          </tbody>\n        </table>\n      </div>\n");
-            if (flagged.Any(p => p.Flag == InspectionCountRules.FlagMoreBookings))
+            if (flagged.Any(p => p.HasFlag(InspectionCountRules.FlagMoreBookings)))
                 sb.Append("      <p>More bookings than days charged means either two bookings on the same day, or a booking that never took place.</p>\n");
             sb.Append("    </section>\n\n");
         }
@@ -137,7 +150,7 @@ namespace Kor.Operations.PMTools.Inspections
             if (s.BookingsTotal is { } b && s.DaysChargedTotal is { } d)
             {
                 var pct = Pct(b, d);
-                return pct <= 3
+                return pct <= AgreeWithinPercent
                     ? $"Bookings and days charged agree to within {pct}% for {RangeShort(s)}."
                     : $"Bookings and days charged are {pct}% apart for {RangeShort(s)}.";
             }
@@ -149,10 +162,29 @@ namespace Kor.Operations.PMTools.Inspections
             var range = E(InspectionsViewModel.RangeText(s.From, s.To));
             if (s.BookingsTotal is { } b && s.DaysChargedTotal is { } d)
                 return $"From {range} there were <strong>{N(b)} bookings</strong> against <strong>{N(d)} days of inspection time charged in Deltek</strong>, "
-                       + (b == d ? "the same number." : $"within {Pct(b, d)}%.");
+                       + AgreementPhrase(b, d);
             if (s.BookingsTotal is { } bo) return $"From {range} there were <strong>{N(bo)} bookings</strong>.";
             if (s.DaysChargedTotal is { } dd) return $"From {range} there were <strong>{N(dd)} days of inspection time charged in Deltek</strong>.";
             return $"From {range}.";
+        }
+
+        /// <summary>How the two totals compare, on the same threshold as the lede: "within N%" only up to 3%, "N% apart" beyond it.</summary>
+        internal static string AgreementPhrase(int bookings, int days)
+        {
+            if (bookings == days) return "the same number.";
+            var pct = Pct(bookings, days);
+            return pct <= AgreeWithinPercent ? $"within {pct}%." : $"{pct}% apart.";
+        }
+
+        /// <summary>Totals this close are said to agree ("within N%"); further apart, the PDF says how far.</summary>
+        internal const int AgreeWithinPercent = 3;
+
+        private static string? InShortAllowance(InspectionsSummary s)
+        {
+            if (s.OverAllowanceCount is not { } n) return null;
+            var withNumber = s.Projects.Count(p => p.Allowance is { Kind: AllowanceKind.Number });
+            if (n == 0) return $"None of the {N(withNumber)} projects with a number of inspections in the fee has used more than it includes.";
+            return $"<strong>{N(n)} of the {N(withNumber)} projects</strong> with a number of inspections in the fee {(n == 1 ? "has" : "have")} used more than it includes, counting the whole job to date.";
         }
 
         private static string? InShortReports(InspectionsSummary s)
@@ -173,13 +205,13 @@ namespace Kor.Operations.PMTools.Inspections
         private static string? InShortDifferences(InspectionsSummary s)
         {
             if (!s.Bookings.IsAvailable || !s.DaysCharged.IsAvailable) return null;
-            var f = s.Flagged;
+            var f = s.Differing;
             if (f.Count == 0) return "No project differs by more than " + InspectionCountRules.GapTolerance + " between bookings and days charged.";
             var kinds = new List<string>();
-            if (f.Any(p => p.Flag == InspectionCountRules.FlagNeverBooked)) kinds.Add("projects inspected but never booked");
-            if (f.Any(p => p.Flag == InspectionCountRules.FlagChargedTo99999)) kinds.Add("inspection time charged to Vacation");
-            if (f.Any(p => p.Flag == InspectionCountRules.FlagMoreBookings)) kinds.Add("projects with more bookings than days charged");
-            if (f.Any(p => p.Flag == InspectionCountRules.FlagMoreDays)) kinds.Add("projects with more days charged than bookings");
+            if (f.Any(p => p.HasFlag(InspectionCountRules.FlagNeverBooked))) kinds.Add("projects inspected but never booked");
+            if (f.Any(p => p.HasFlag(InspectionCountRules.FlagChargedTo99999))) kinds.Add("inspection time charged to Vacation");
+            if (f.Any(p => p.HasFlag(InspectionCountRules.FlagMoreBookings))) kinds.Add("projects with more bookings than days charged");
+            if (f.Any(p => p.HasFlag(InspectionCountRules.FlagMoreDays))) kinds.Add("projects with more days charged than bookings");
             return "The differences are " + N(f.Count) + (f.Count == 1 ? " project: " : " projects: ") + E(JoinAnd(kinds)) + ".";
         }
 
@@ -240,6 +272,7 @@ namespace Kor.Operations.PMTools.Inspections
         private static string N(int v) => v.ToString("N0", Inv);
         private static string Cell(int? v) => v is { } x ? N(x) : "&ndash;";
         private static string Signed(int? v) => v switch { null => "&ndash;", > 0 => "+" + N(v.Value), < 0 => "&minus;" + N(-v.Value), _ => "0" };
+        private static string SignedDecimal(decimal v) => v < 0 ? "&minus;" + (-v).ToString("#,0.##", Inv) : v.ToString("#,0.##", Inv);
         private static string Times(int n) => n == 1 ? "once" : n == 2 ? "twice" : N(n) + " times";
         /// <summary>How far apart two counts are, as a whole percent of the larger, rounded UP so "within N%" is never an understatement.</summary>
         internal static int Pct(int a, int b) => Math.Max(a, b) == 0 ? 0 : (int)Math.Ceiling(Math.Abs(a - b) * 100.0 / Math.Max(a, b));

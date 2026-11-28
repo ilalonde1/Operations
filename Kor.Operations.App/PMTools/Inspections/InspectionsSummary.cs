@@ -19,14 +19,63 @@ namespace Kor.Operations.PMTools.Inspections
         public bool IsAvailable => Items is not null;
     }
 
+    /// <summary>
+    /// Each job's inspection allowance and the inspections used over its whole life, or why Deltek could not
+    /// be read for them. Never a silent zero.
+    /// </summary>
+    internal sealed record AllowanceSource(IReadOnlyDictionary<string, InspectionAllowance>? Allowances, IReadOnlyDictionary<string, int>? UsedToDate, string? Unavailable)
+    {
+        public static AllowanceSource Of(IReadOnlyDictionary<string, InspectionAllowance> allowances, IReadOnlyDictionary<string, int> used) => new(allowances, used, null);
+        public static AllowanceSource Missing(string why) => new(null, null, why);
+        public bool IsAvailable => Allowances is not null && UsedToDate is not null;
+    }
+
     internal sealed record InspectionMonthRow(DateOnly Month, int? Bookings, int? DaysCharged, int? Reports, bool ReportsNotYetListed)
     {
         public string MonthLabel => Month.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>The month table's reports cell: the count, "not yet" for a month whose list is not written yet, "n/a" when the lists could not be read.</summary>
+        public string ReportsText => Reports is { } r ? r.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : ReportsNotYetListed ? "not yet" : "n/a";
     }
 
-    internal sealed record InspectionProjectRow(string Project, string Name, int? Bookings, int? DaysCharged, int? Reports, int? Gap, string Flag)
+    /// <summary>
+    /// One project. <see cref="Allowance"/> and <see cref="UsedToDate"/> are null when the allowance could not
+    /// be read; <see cref="Flag"/> holds every flag the project carries, joined with "; ".
+    /// </summary>
+    internal sealed record InspectionProjectRow(string Project, string Name, int? Bookings, int? DaysCharged, int? Reports, int? Gap, string Flag,
+        InspectionAllowance? Allowance = null, int? UsedToDate = null)
     {
+        private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
         public int AbsGap => Gap is { } g ? Math.Abs(g) : 0;
+
+        public IReadOnlyList<string> Flags => InspectionCountRules.SplitFlags(Flag);
+        public bool HasFlag(string flag) => Flags.Contains(flag);
+
+        /// <summary>Included minus used; null when Unlimited, Not set or unreadable.</summary>
+        public decimal? Left => Allowance is { } a && UsedToDate is { } u ? InspectionCountRules.Left(a, u) : null;
+        public bool IsOverAllowance => Allowance is { } a && UsedToDate is { } u && InspectionCountRules.IsOverAllowance(a, u);
+
+        public string IncludedText => Allowance switch
+        {
+            null => "n/a",
+            { Kind: AllowanceKind.Unlimited } => "Unlimited",
+            { Kind: AllowanceKind.NotSet } => "Not set",
+            { } a => a.Included.ToString("#,0.##", Inv),
+        };
+        public string UsedText => UsedToDate is { } u ? u.ToString("N0", Inv) : "n/a";
+        public string LeftText => Left is { } l ? l.ToString("#,0.##;-#,0.##;0", Inv) : string.Empty;
+
+        /// <summary>Sort keys for the grid: unlimited above any number, not set and unreadable below.</summary>
+        public decimal IncludedSort => Allowance switch
+        {
+            null => -2m,
+            { Kind: AllowanceKind.Unlimited } => decimal.MaxValue,
+            { Kind: AllowanceKind.NotSet } => -1m,
+            { } a => a.Included,
+        };
+        public int UsedSort => UsedToDate ?? -1;
+        public decimal LeftSort => Left ?? decimal.MaxValue;
     }
 
     /// <summary>Everything the window and the PDF show for one date range, built once from the three sources.</summary>
@@ -37,6 +86,7 @@ namespace Kor.Operations.PMTools.Inspections
         public required InspectionSource Bookings { get; init; }
         public required InspectionSource DaysCharged { get; init; }
         public required ReportsSource Reports { get; init; }
+        public required AllowanceSource Allowances { get; init; }
         public required IReadOnlyList<InspectionMonthRow> Months { get; init; }
         public required IReadOnlyList<InspectionProjectRow> Projects { get; init; }
 
@@ -50,13 +100,22 @@ namespace Kor.Operations.PMTools.Inspections
         /// <summary>Months inside the range whose reports are not listed yet (the list for month M is written on the 1st of M+1).</summary>
         public IReadOnlyList<DateOnly> MonthsAwaitingReports => Months.Where(m => m.ReportsNotYetListed).Select(m => m.Month).ToList();
 
+        /// <summary>Projects carrying any flag (the gap flags or Over allowance).</summary>
         public IReadOnlyList<InspectionProjectRow> Flagged => Projects.Where(p => p.Flag.Length > 0).ToList();
+
+        /// <summary>Projects whose bookings and days charged disagree (the four gap flags): the "Where they differ" list.</summary>
+        public IReadOnlyList<InspectionProjectRow> Differing => Projects.Where(p => p.Flags.Any(f => f != InspectionCountRules.FlagOverAllowance)).ToList();
+
+        /// <summary>Projects shown that have used more inspections than their fee includes; null when the allowance could not be read.</summary>
+        public int? OverAllowanceCount => Allowances.IsAvailable ? Projects.Count(p => p.IsOverAllowance) : null;
 
         public static InspectionsSummary Build(
             DateOnly from, DateOnly to,
             InspectionSource bookings, InspectionSource daysCharged, ReportsSource reports,
-            IReadOnlyDictionary<string, string>? names)
+            IReadOnlyDictionary<string, string>? names,
+            AllowanceSource? allowances = null)
         {
+            allowances ??= AllowanceSource.Missing("Inspection allowances unavailable: they were not read.");
             var months = InspectionCountRules.MonthsIn(from, to).Select(m =>
             {
                 int? Count(IReadOnlyList<ProjectDay>? items) => items?.Count(d => InspectionCountRules.MonthOf(d.Date) == m);
@@ -82,9 +141,18 @@ namespace Kor.Operations.PMTools.Inspections
                 var bk = Get(b, k);
                 var dc = Get(d, k);
                 int? gap = bk is { } x && dc is { } y ? x - y : null;
-                var flag = bk is { } fb && dc is { } fd ? InspectionCountRules.Flag(k, fb, fd) : string.Empty;
+                var gapFlag = bk is { } fb && dc is { } fd ? InspectionCountRules.Flag(k, fb, fd) : string.Empty;
                 var name = names is not null && names.TryGetValue(k, out var n) ? n : string.Empty;
-                return new InspectionProjectRow(k, name, bk, dc, Get(r, k), gap, flag);
+                InspectionAllowance? allowance = null;
+                int? used = null;
+                if (allowances.IsAvailable)
+                {
+                    allowance = allowances.Allowances!.TryGetValue(k, out var a) ? a : new InspectionAllowance(AllowanceKind.NotSet, 0m, false);
+                    used = allowances.UsedToDate!.TryGetValue(k, out var u) ? u : 0;
+                }
+                var over = allowance is { } al && used is { } us && InspectionCountRules.IsOverAllowance(al, us);
+                var flag = InspectionCountRules.JoinFlags(gapFlag, over ? InspectionCountRules.FlagOverAllowance : null);
+                return new InspectionProjectRow(k, name, bk, dc, Get(r, k), gap, flag, allowance, used);
             })
             .OrderByDescending(p => p.AbsGap)
             .ThenByDescending(p => (p.Bookings ?? 0) + (p.DaysCharged ?? 0))
@@ -94,7 +162,7 @@ namespace Kor.Operations.PMTools.Inspections
             return new InspectionsSummary
             {
                 From = from, To = to,
-                Bookings = bookings, DaysCharged = daysCharged, Reports = reports,
+                Bookings = bookings, DaysCharged = daysCharged, Reports = reports, Allowances = allowances,
                 Months = months, Projects = projects,
             };
         }
