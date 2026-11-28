@@ -56,18 +56,23 @@ namespace Kor.Operations.Financials
         private readonly DeltekOdbcOptions _odbcOptions;
         private readonly FinancialsOptions _financialsOptions;
         private readonly ActiveCollectionsInvoiceProvider? _activeCollectionsProvider;
+        private readonly VpOdbcDsnFactory _deltekFactory;
 
         public FinancialsService(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
             : this(odbcOptions, financialsOptions, activeCollectionsProvider: null)
         {
         }
 
+        /// <param name="deltekFactory">D02 (row 2451): the factory DI registers (FinancialsModule); null builds
+        /// the same one from <paramref name="odbcOptions"/> through the same function (tests, ad-hoc use).</param>
         public FinancialsService(
             DeltekOdbcOptions odbcOptions,
             FinancialsOptions financialsOptions,
-            ActiveCollectionsInvoiceProvider? activeCollectionsProvider)
+            ActiveCollectionsInvoiceProvider? activeCollectionsProvider,
+            VpOdbcDsnFactory? deltekFactory = null)
         {
             _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
+            _deltekFactory = deltekFactory ?? Kor.Operations.FinancialsModule.DeltekFactory(odbcOptions);
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
             // Phase 12-5b: optional. When wired, the Clients-view rollups split
             // Outstanding into Regular vs InCollections; otherwise the new
@@ -75,15 +80,10 @@ namespace Kor.Operations.Financials
             _activeCollectionsProvider = activeCollectionsProvider;
         }
 
-        /// <summary>The Deltek ODBC connection factory and catalog every read in this service uses
-        /// (DSN defaults to "Deltek").</summary>
+        /// <summary>The Deltek ODBC connection factory and catalog every read in this service uses: the
+        /// registered factory (D02), not a second one built here.</summary>
         private (VpOdbcDsnFactory Factory, string Catalog) Deltek()
-        {
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
-            return (factory, DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog));
-        }
+            => (_deltekFactory, DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog));
 
         // USD→CAD rate used to roll USA-org rows into firmwide CAD-equivalent KPIs.
         // Reads Financials.Billed.UsdToCadRate (defaults to 1.36 — same as Cash + AR).
@@ -1515,10 +1515,9 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             // "# Insp" is DAYS CHARGED (row 2417, 27 Nov 2026): distinct dates with inspection time on
             // the project, hours > 0, not rejected, not in the future. It used to count timesheet LINES,
             // which counted two inspectors on one visit, zero-hour lines and future-dated lines as visits.
-            // Dates bind as DateTime: an OdbcType.Date parameter binds silently empty against Deltek.
-            var monthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-            var monthStart = monthEnd.AddMonths(-1);
-            var tomorrow = DateTime.Today.AddDays(1);
+            // D01 (row 2451): the query is InspectionDaysSql, shared with ProjectAnalyticsService (per WBS1;
+            // the Inspections page aggregates per LEFT(WBS1,5) in InspectionCountRules, on purpose).
+            var now = DateTime.Now;
             var result = new Dictionary<string, (int Total, int LastMonth)>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
@@ -1527,21 +1526,10 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                cmd.CommandText = $@"
-SELECT WBS1,
-    COUNT(DISTINCT TransDate) AS TotalInspections,
-    COUNT(DISTINCT CASE WHEN TransDate >= ? AND TransDate < ? THEN TransDate END) AS LastMonthInspections
-FROM [{catalog}].dbo.tkDetail
-WHERE LaborCode = {LaborCodes.Inspection}
-  AND COALESCE(LineItemApprovalStatus,'') <> 'R'
-  AND RegHrs + OvtHrs + SpecialOvtHrs > 0
-  AND TransDate < ?
-  AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-GROUP BY WBS1;";
+                cmd.CommandText = Kor.Operations.PMTools.InspectionDaysSql.PerWbs1(catalog,
+                    $"AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})") + ";";
                 // Positional: the two month bounds, then tomorrow, then the WBS1 list, in the order they appear.
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = monthStart });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = monthEnd });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = tomorrow });
+                Kor.Operations.PMTools.InspectionDaysSql.AddDateParameters(cmd, now);
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
