@@ -115,34 +115,16 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(44_000, r.LaborCost);
         Assert.Equal(126_540 / 140_000.0, r.BilledToEarned, 6);
         Assert.Equal(126_540 / 44_000.0, r.BilledToCost, 6);
-        Assert.False(r.IsUnderwater);
     }
 
     [Fact]
-    public void Underwater_WhenCostIsAboveBilled()
+    public void BilledToEarnedText_IsADash_WhenNothingIsEarned()
     {
         var r = PmProjectRow.FromProject(new FinancialsProjectRow
         {
             Wbs1 = "X1", Fee = 50_000, FeeBilled = 10_000, EngLaborCost = 12_000,
         }, 1.36);
-        Assert.True(r.IsUnderwater);
         Assert.Equal("-", r.BilledToEarnedText);   // no earned recorded
-    }
-
-    [Fact]
-    public void NotUnderwater_WhenNothingBilledYetAndCostIsSmall()
-    {
-        // 31247-01 on 26 Nov: SD, $390k fee, $0 billed, $530 cost - not a warning.
-        var early = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "31247-01", Fee = 390_000, EngLaborCost = 530 }, 1.36);
-        Assert.False(early.IsUnderwater);
-
-        // Same job, nothing billed but cost past 10% of fee - now it is.
-        var late = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "31247-01", Fee = 390_000, EngLaborCost = 40_000 }, 1.36);
-        Assert.True(late.IsUnderwater);
-
-        // A no-fee hourly job with cost and no invoice yet is not flagged (review row 3803).
-        var hourly = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "60058-24", Fee = 0, EngLaborCost = 5_000 }, 1.36);
-        Assert.False(hourly.IsUnderwater);
     }
 
     [Fact]
