@@ -312,7 +312,7 @@ namespace Kor.Operations.PMTools
                 var byDm = _vm.GroupByDraftingManager;
                 var byDrafter = _vm.GroupByDrafter;
                 await Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, byDm, byDrafter)).ConfigureAwait(true);
-                MessageBox.Show(this, "Export completed.", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
+                OpenExportedWorkbook(path);
             }
             catch (Exception ex)
             {
@@ -458,11 +458,26 @@ namespace Kor.Operations.PMTools
             try
             {
                 await Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes)).ConfigureAwait(true);
-                MessageBox.Show(this, "Export completed.", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
+                OpenExportedWorkbook(path);
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, $"Export failed:\n{ex.Message}", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // Row 2441 (Jim 27 Nov): the saved workbook opens, instead of an "Export completed." box.
+        private void OpenExportedWorkbook(string path)
+        {
+            try
+            {
+                Kor.Operations.Shared.ShellOpen.Path(path);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "PM Tools: saved {Path} but could not open it.", path);
+                MessageBox.Show(this, $"Saved to:\n{path}\n\nIt could not be opened:\n{ex.Message}", "PM Tools — Export To Excel",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
