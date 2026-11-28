@@ -75,6 +75,16 @@ namespace Kor.Operations.Financials
             _activeCollectionsProvider = activeCollectionsProvider;
         }
 
+        /// <summary>The Deltek ODBC connection factory and catalog every read in this service uses
+        /// (DSN defaults to "Deltek").</summary>
+        private (VpOdbcDsnFactory Factory, string Catalog) Deltek()
+        {
+            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
+            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
+                              () => new Dictionary<string, string>());
+            return (factory, DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog));
+        }
+
         // USD→CAD rate used to roll USA-org rows into firmwide CAD-equivalent KPIs.
         // Reads Financials.Billed.UsdToCadRate (defaults to 1.36 — same as Cash + AR).
         private double UsdToCadRate => OrgFx.ParseUsdToCadRate(_financialsOptions?.BilledUsdToCadRate);
@@ -103,10 +113,7 @@ namespace Kor.Operations.Financials
         {
             ct.ThrowIfCancellationRequested();
 
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
 
             return await Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct).ConfigureAwait(false);
         }
@@ -121,10 +128,7 @@ namespace Kor.Operations.Financials
         {
             ct.ThrowIfCancellationRequested();
 
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
 
             return await Task.Run(() => LoadNextDeadlinesSync(factory, catalog, DateTime.Today, ct), ct).ConfigureAwait(false);
         }
@@ -171,10 +175,7 @@ WHERE d.CustDateExpected >= ?
         public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> GetRecentDraftersAsync(int days, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
             var since = DateTime.Today.AddDays(-Math.Max(1, days));
 
             return await Task.Run<IReadOnlyDictionary<string, IReadOnlyList<string>>>(() =>
@@ -233,10 +234,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
         {
             var refreshedAt = DateTimeOffset.Now;
 
-            var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
             var overheadRate = FinancialsOverheadRate.ParseOrDefault(_financialsOptions.PnLOverheadRate);
 
             // Phase 12-5b: kick off the active-collections-case lookup in
