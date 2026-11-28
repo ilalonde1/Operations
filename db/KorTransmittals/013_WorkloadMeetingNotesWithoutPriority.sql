@@ -22,6 +22,8 @@ row, CK_WorkloadMeetingProjects_Priority, ([Priority]>=(0) AND [Priority]<=(5)).
 
 PROBES: none
 */
+USE KorTransmittals;
+GO
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;
