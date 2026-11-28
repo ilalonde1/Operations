@@ -252,6 +252,20 @@ internal static partial class FinancialMetricDefinitions
             Description = "Days with inspection time charged to this project in the previous calendar month.\n\nUseful for tracking current inspection activity on active projects. Resets on the 1st of each month.",
             Formula = "COUNT(DISTINCT TransDate) WHERE LaborCode = 40 AND hours > 0 AND not rejected AND TransDate in previous calendar month"
         };
+        d["Hist_InspectionsIncluded"] = new FinancialMetricDefinition
+        {
+            Key = "Hist_InspectionsIncluded", Category = "Historical",
+            DisplayName = "Inspections Included",
+            Description = "Inspections included in the fee, from the project's Deltek record; Unlimited or Not set when Deltek says so.",
+            Formula = "ProjectCustomTabFields.CustInspectionsIncludedinFee (project level): 99999 or more = Unlimited, 0 or empty = Not set"
+        };
+        d["Hist_InspectionsLeft"] = new FinancialMetricDefinition
+        {
+            Key = "Hist_InspectionsLeft", Category = "Historical",
+            DisplayName = "Inspections Left",
+            Description = "Included minus inspections done (days with inspection time charged).\n\nBlank when the fee includes Unlimited inspections or none are set; negative when more have been done than the fee includes.",
+            Formula = "Inspections Included - Total Inspections"
+        };
         d["Hist_DocPrepHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_DocPrepHrs", Category = "Historical",

@@ -139,6 +139,20 @@ public sealed class InspectionsWindowRenderTests
     /// </summary>
     private static InspectionsDataService LiveSource()
     {
+        using var sp = BuiltAppServices();
+        return InspectionsDataService.FromAppConfig(
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<VpOdbcDsnFactory>(sp),
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp),
+            new Kor.Operations.App.FileSync.FileSyncControlPlaneReader(Kor.Operations.CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb));
+    }
+
+    /// <summary>
+    /// The built app's configuration and startup secret overrides on this process, and FinancialsModule's
+    /// registrations (the Deltek ODBC factory and options) - shared with ProjectFinancialDetailWindowRenderTests'
+    /// live run (row 2454). Call before anything reads configuration.
+    /// </summary>
+    internal static Microsoft.Extensions.DependencyInjection.ServiceProvider BuiltAppServices()
+    {
         var root = XamlStaticResourceOrderTests.GetRepoRoot();
         var config = Directory.GetFiles(Path.Combine(root, "Kor.Operations.App", "bin"), "Kor.Operations.App.dll.config", SearchOption.AllDirectories)
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
@@ -149,11 +163,7 @@ public sealed class InspectionsWindowRenderTests
             throw new InvalidOperationException($"This process did not take {config} as its configuration (it was read before the live run pointed at it).");
         Kor.Operations.Services.EnvironmentSecretOverrides.Apply();
         var services = Kor.Operations.FinancialsModule.AddFinancialsServices(new Microsoft.Extensions.DependencyInjection.ServiceCollection());
-        using var sp = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
-        return InspectionsDataService.FromAppConfig(
-            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<VpOdbcDsnFactory>(sp),
-            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp),
-            new Kor.Operations.App.FileSync.FileSyncControlPlaneReader(Kor.Operations.CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb));
+        return Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
     }
 
     /// <summary>Runs an async UI-thread operation to completion while pumping this STA thread's dispatcher.</summary>
@@ -171,9 +181,11 @@ public sealed class InspectionsWindowRenderTests
         if (error is not null) throw new InvalidOperationException("The live refresh failed.", error);
     }
 
-    private static int Render(Window window, string path) => Render(window, new Size(window.Width, window.Height), path);
+    internal static int Render(Window window, string path) => Render(window, new Size(window.Width, window.Height), path);
 
-    private static int Render(Window window, Size size, string path)
+    /// <summary>Lays the window's content out at <paramref name="size"/> and writes it as a PNG; also used by
+    /// ProjectFinancialDetailWindowRenderTests (row 2454) rather than a fifth copy.</summary>
+    internal static int Render(Window window, Size size, string path)
     {
         var root = window.Content as FrameworkElement
                    ?? throw new InvalidOperationException($"{window.GetType().Name} has no FrameworkElement content to render.");
@@ -200,7 +212,7 @@ public sealed class InspectionsWindowRenderTests
         return 1;
     }
 
-    private static void DrainDispatcher()
+    internal static void DrainDispatcher()
     {
         var frame = new System.Windows.Threading.DispatcherFrame();
         System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(

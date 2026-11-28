@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Kor.Operations.PMTools;
 using Kor.Operations.PMTools.Inspections;
 using Xunit;
 
@@ -328,8 +329,8 @@ public sealed class InspectionCountRulesTests
             new AllowanceRow("30816-02", 12m, "N"),
         });
         Assert.Equal(AllowanceKind.Unlimited, a["30816"].Kind);
-        Assert.Null(InspectionCountRules.Left(a["30816"], 400));
-        Assert.False(InspectionCountRules.IsOverAllowance(a["30816"], 400));
+        Assert.Null(InspectionAllowanceRules.Left(a["30816"], 400));
+        Assert.False(InspectionAllowanceRules.IsOverAllowance(a["30816"], 400));
     }
 
     [Fact]
@@ -351,8 +352,8 @@ public sealed class InspectionCountRulesTests
     {
         var a = InspectionCountRules.Allowances(new[] { new AllowanceRow("31178-01", 0m, "N"), new AllowanceRow("31178-02", null, null) });
         Assert.Equal(AllowanceKind.NotSet, a["31178"].Kind);
-        Assert.Null(InspectionCountRules.Left(a["31178"], 30));
-        Assert.False(InspectionCountRules.IsOverAllowance(a["31178"], 30));
+        Assert.Null(InspectionAllowanceRules.Left(a["31178"], 30));
+        Assert.False(InspectionAllowanceRules.IsOverAllowance(a["31178"], 30));
     }
 
     [Theory]
@@ -363,8 +364,8 @@ public sealed class InspectionCountRulesTests
     public void Left_is_included_minus_used_and_over_means_more_used_than_included(int included, int used, int left, bool over)
     {
         var a = new InspectionAllowance(AllowanceKind.Number, included, false);
-        Assert.Equal(left, InspectionCountRules.Left(a, used));
-        Assert.Equal(over, InspectionCountRules.IsOverAllowance(a, used));
+        Assert.Equal(left, InspectionAllowanceRules.Left(a, used));
+        Assert.Equal(over, InspectionAllowanceRules.IsOverAllowance(a, used));
     }
 
     [Fact]

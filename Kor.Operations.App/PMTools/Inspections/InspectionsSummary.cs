@@ -90,18 +90,12 @@ namespace Kor.Operations.PMTools.Inspections
         public bool HasFlag(string flag) => Flags.Contains(flag);
 
         /// <summary>Included minus used; null when Unlimited, Not set or unreadable.</summary>
-        public decimal? Left => Allowance is { } a && UsedToDate is { } u ? InspectionCountRules.Left(a, u) : null;
-        public bool IsOverAllowance => Allowance is { } a && UsedToDate is { } u && InspectionCountRules.IsOverAllowance(a, u);
+        public decimal? Left => Allowance is { } a && UsedToDate is { } u ? InspectionAllowanceRules.Left(a, u) : null;
+        public bool IsOverAllowance => Allowance is { } a && UsedToDate is { } u && InspectionAllowanceRules.IsOverAllowance(a, u);
 
-        public string IncludedText => Allowance switch
-        {
-            null => "n/a",
-            { Kind: AllowanceKind.Unlimited } => "Unlimited",
-            { Kind: AllowanceKind.NotSet } => "Not set",
-            { } a => a.Included.ToString("#,0.##", Inv),
-        };
+        public string IncludedText => InspectionAllowanceRules.IncludedText(Allowance);
         public string UsedText => UsedToDate is { } u ? u.ToString("N0", Inv) : "n/a";
-        public string LeftText => Left is { } l ? l.ToString("#,0.##;-#,0.##;0", Inv) : string.Empty;
+        public string LeftText => InspectionAllowanceRules.LeftText(Left);
 
         /// <summary>Sort keys for the grid: unlimited above any number, not set and unreadable below.</summary>
         public decimal IncludedSort => Allowance switch
@@ -227,7 +221,7 @@ namespace Kor.Operations.PMTools.Inspections
                     allowance = allowances.Allowances!.TryGetValue(k, out var a) ? a : new InspectionAllowance(AllowanceKind.NotSet, 0m, false);
                     used = allowances.UsedToDate!.TryGetValue(k, out var u) ? u : 0;
                 }
-                var over = allowance is { } al && used is { } us && InspectionCountRules.IsOverAllowance(al, us);
+                var over = allowance is { } al && used is { } us && InspectionAllowanceRules.IsOverAllowance(al, us);
                 var flag = InspectionCountRules.JoinFlags(gapFlag, over ? InspectionCountRules.FlagOverAllowance : null);
                 return new InspectionProjectRow(k, name, bk, dc, Get(r, k), gap, flag, allowance, used);
             })
