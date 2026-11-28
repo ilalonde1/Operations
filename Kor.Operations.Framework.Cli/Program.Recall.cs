@@ -292,8 +292,8 @@ public static partial class Program
         return 0;
     }
 
-    // A reply is the last assistant text before a prompt/end, not the commentary immediately preceding a tool call.
-    // The reader removes sidechains, tool-result pseudo-prompts and Stop feedback. Both replays use the same moments.
+    // Text immediately before a call is tool commentary. Adjacent texts can be separate Stop attempts (feedback is
+    // removed by WholeTranscript), so keep both: otherwise the real L3640 proposal disappears behind its retry.
     private static IEnumerable<(string Kind, string Text, int At)> RecallMoments(IReadOnlyList<WholeEv> events)
     {
         for (var i = 0; i < events.Count; i++)
@@ -302,7 +302,7 @@ public static partial class Program
             if (e.Kind == WholeKind.Prompt) yield return ("UserPromptSubmit", e.Input, i);
             else if (e.Kind == WholeKind.Call && e.Tool is "Bash" or "PowerShell" or "Write" or "Agent" or "Task" or "SendMessage")
                 yield return ("PreToolUse:" + e.Tool, e.Input, i);
-            else if (e.Kind == WholeKind.Text && (i + 1 == events.Count || events[i + 1].Kind == WholeKind.Prompt))
+            else if (e.Kind == WholeKind.Text && (i + 1 == events.Count || events[i + 1].Kind != WholeKind.Call))
                 yield return ("Stop", e.Input, i);
         }
     }

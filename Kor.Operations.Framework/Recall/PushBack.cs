@@ -42,10 +42,14 @@ public static class PushBack
 
     // Rule 4's extra forms deliberately do not broaden rule 1's ranking trigger.
     private static readonly Regex BuildProposal = new(
-        @"(?i)\b(the fix that would hold|I(?:'ll|’ll| will)|we (?:should|could|can)|let(?:'s|’s| us)|I (?:can|could))\b",
+        @"(?i)\b(the fix that would hold|I(?:'ll|’ll| will)|we (?:should|could|can)|let(?:'s|’s| us)|I (?:can|could))\b(?!['’]t\b)",
         RegexOptions.CultureInvariant);
     private static readonly Regex BuildWord = new(
-        @"(?i)\b(build(?:ing)?|built|add(?:ing)?|writ(?:e|ing)|creat(?:e|ing)|extend(?:ing)?|wir(?:e|ing)|(?:a )?new (?:check|guard|hook|rule|tool|verb|script|table|brief))\b|\bthe fix(?: that would hold)? is (?:a |the )?(?:check|guard|hook|rule|tool|verb|script|table|brief)\b",
+        @"(?i)\b(build(?:ing)?|add(?:ing)?|writ(?:e|ing)|creat(?:e|ing)|extend(?:ing)?|wir(?:e|ing)|(?:a )?new (?:check|guard|hook|rule|tool|verb|script|table|brief))\b|\bthe fix(?: that would hold)? is (?:a |the )?(?:check|guard|hook|rule|tool|verb|script|table|brief)\b|\b(?:want|like)\b[^.!?\n]*\b(?:check|guard|hook|rule|tool|verb|script|table|brief) built\b",
+        RegexOptions.CultureInvariant);
+    // "Start the test build", "check against the build", "install today's build" propose using an existing binary.
+    private static readonly Regex BuildNoun = new(
+        @"(?i)\b(?:the|a|this|that|test|new|clean|today['’]s|current|installed)(?:\s+(?:test|new|current|installed))*\s+build\b",
         RegexOptions.CultureInvariant);
     private static readonly Regex NegatedProposal = new(
         @"(?i)\b(?:not|never|don't|don’t|won't|won’t|cannot|can't|can’t)\s+(?:\w+\s+){0,2}(?:propos\w*|recommend\w*|build\w*|add\w*|writ\w*|creat\w*|extend\w*|wir\w*)\b",
@@ -68,7 +72,7 @@ public static class PushBack
     /// <summary>Rule 4 only: proposal sentences outside quotes and code. Rule 1's IsProposal/ProposalText stay unchanged.</summary>
     public static IReadOnlyList<string> BuildProposals(string reply) =>
         Regex.Split(Prose(reply), @"(?<=[.!?])\s+|\n+|;\s+|\bbut\s+(?=I\b)")
-            .Select(s => s.Trim()).Where(s => (IsProposal(s) || BuildProposal.IsMatch(s)) && BuildWord.IsMatch(s)
+            .Select(s => s.Trim()).Where(s => (IsProposal(s) || BuildProposal.IsMatch(s)) && BuildWord.IsMatch(BuildNoun.Replace(s, " "))
                                            && !NegatedProposal.IsMatch(s)).ToArray();
 
     public static bool IsSearchCall(WholeEv call)
