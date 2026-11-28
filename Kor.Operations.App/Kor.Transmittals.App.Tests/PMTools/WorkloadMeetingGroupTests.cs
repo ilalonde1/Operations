@@ -13,11 +13,12 @@ namespace Kor.Operations.App.Tests.PMTools;
 ///
 /// Covers: which rows count as prioritised; the per-group prioritised fee / unbilled and their
 /// in-place recompute after a priority changes; the group key for PM and drafting-manager
-/// grouping, including a blank drafting manager.
-/// Does NOT cover: PmToolsViewModel.BuildPmGroups end to end (it reads a WPF ICollectionView with
-/// the window's filters), the button wiring, or the re-sort after load. A same-class fault it
-/// would miss: BuildPmGroups ordering by total unbilled instead of prioritised unbilled, because
-/// the ordering expression itself is not exercised here.
+/// grouping, including a blank drafting manager; placeholder groups last in all five sort modes
+/// (OrderGroups); the priority sort key and palette; one BuildPmGroups rebuild on the real view
+/// model keeping the open sections open (row 2437).
+/// Does NOT cover: the window's filters, the button wiring, the re-sort after load, or the scroll
+/// offset WorkloadMeetingWindow.ReloadAsync puts back (UI only). A same-class fault it would miss:
+/// a future rebuild path that replaces PmGroups without going through BuildPmGroups.
 /// </summary>
 public sealed class WorkloadMeetingGroupTests
 {
