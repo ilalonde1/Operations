@@ -123,17 +123,24 @@ namespace Kor.Operations.Financials
         /// next deadline, read from Deltek's Projects_Deadlines grid (the same table the Monday
         /// "Weekly Project Deadlines" email reads). Next = the earliest row dated today or later
         /// that is not marked completed, across all of the project's WBS2/WBS3 rows. Keyed on WBS1.
+        /// The same read also counts, per project, the deliverables dated in the past
+        /// <see cref="PastNotCompletedLookbackDays"/> days that were never marked completed (row 2442).
         /// </summary>
-        public async Task<IReadOnlyDictionary<string, ProjectDeadline>> GetNextDeadlinesAsync(CancellationToken ct)
+        public async Task<ProjectDeadlines> GetDeadlinesAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
 
             var (factory, catalog) = Deltek();
 
-            return await Task.Run(() => LoadNextDeadlinesSync(factory, catalog, DateTime.Today, ct), ct).ConfigureAwait(false);
+            return await Task.Run(() => LoadDeadlinesSync(factory, catalog, DateTime.Today, ct), ct).ConfigureAwait(false);
         }
 
-        private static IReadOnlyDictionary<string, ProjectDeadline> LoadNextDeadlinesSync(
+        /// <summary>Row 2442: how far back a dated, never-completed deliverable still counts. Read 27 Nov
+        /// for the 62 jobs prioritised in that day's meeting: 74 such rows, 31 of them more than a year old
+        /// (21 at 1-2 years, 10 older, back to Jan 2023); 5 jobs were flagged only by those old rows.</summary>
+        internal const int PastNotCompletedLookbackDays = 365;
+
+        private static ProjectDeadlines LoadDeadlinesSync(
             VpOdbcDsnFactory factory, string catalog, DateTime today, CancellationToken ct)
         {
             var rows = new List<ProjectDeadline>();
@@ -149,7 +156,7 @@ FROM [{catalog}].dbo.Projects_Deadlines d
 WHERE d.CustDateExpected >= ?
   AND d.CustDateCompleted IS NULL";
             var p = cmd.CreateParameter();
-            p.Value = today.Date;
+            p.Value = today.Date.AddDays(-PastNotCompletedLookbackDays);
             cmd.Parameters.Add(p);
 
             using var r = cmd.ExecuteReader();
@@ -163,7 +170,20 @@ WHERE d.CustDateExpected >= ?
                     r.IsDBNull(2) ? "" : r.GetString(2).Trim(),
                     r.IsDBNull(3) ? "" : r.GetString(3).Trim()));
             }
-            return PickNextDeadlines(rows);
+            return SplitDeadlines(rows, today);
+        }
+
+        /// <summary>Row 2442: the open (not completed) rows of one read, split. Dated today or later:
+        /// the next deadline per WBS1, picked exactly as before (<see cref="PickNextDeadlines"/>).
+        /// Dated before today but inside the look-back: counted per WBS1.</summary>
+        internal static ProjectDeadlines SplitDeadlines(IEnumerable<ProjectDeadline> openRows, DateTime today)
+        {
+            var rows = openRows.Where(d => !string.IsNullOrWhiteSpace(d.Wbs1)).ToList();
+            var from = today.Date.AddDays(-PastNotCompletedLookbackDays);
+            var past = rows.Where(d => d.Date.Date < today.Date && d.Date.Date >= from)
+                           .GroupBy(d => d.Wbs1, StringComparer.OrdinalIgnoreCase)
+                           .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+            return new ProjectDeadlines(PickNextDeadlines(rows.Where(d => d.Date.Date >= today.Date)), past);
         }
 
         /// <summary>

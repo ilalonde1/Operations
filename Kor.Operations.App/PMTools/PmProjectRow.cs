@@ -198,11 +198,44 @@ namespace Kor.Operations.PMTools
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadline)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineText)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineSortKey)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineTooltip)));
             }
         }
 
+        private int _pastNotCompletedCount;
+
+        /// <summary>Row 2442: deliverables dated in the past and never marked completed in Deltek,
+        /// from the same read as <see cref="NextDeadline"/>. A marker in the Next Due cell.</summary>
+        public int PastNotCompletedCount
+        {
+            get => _pastNotCompletedCount;
+            set
+            {
+                if (_pastNotCompletedCount == value) return;
+                _pastNotCompletedCount = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PastNotCompletedCount)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPastNotCompleted)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineTooltip)));
+            }
+        }
+
+        public bool HasPastNotCompleted => _pastNotCompletedCount > 0;
+
         /// <summary>"Fri 27 Nov  Progress - 60%", worded by ProjectDeadline.</summary>
         public string NextDeadlineText => _nextDeadline is null ? "" : _nextDeadline.DateText + "  " + _nextDeadline.What;
+
+        /// <summary>The Next Due cell's tooltip; null (no tooltip) when there is nothing to say.</summary>
+        public string? NextDeadlineTooltip
+        {
+            get
+            {
+                var past = ProjectDeadlines.PastNotCompletedText(_pastNotCompletedCount);
+                var text = NextDeadlineText;
+                if (text.Length == 0 && past.Length == 0) return null;
+                if (past.Length == 0) return text;
+                return (text.Length == 0 ? "No deadline dated today or later" : text) + "\n" + past + " in Deltek";
+            }
+        }
 
         /// <summary>The column sorts on the date, not the text; a job with no deadline sorts last.</summary>
         public DateTime NextDeadlineSortKey => _nextDeadline?.Date ?? DateTime.MaxValue;

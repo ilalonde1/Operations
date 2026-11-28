@@ -501,9 +501,24 @@
                                                        Foreground="#374151" VerticalAlignment="Center"
                                                        Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
 
-                                            <TextBlock Grid.Column="4" Text="{Binding NextDeadline.What, FallbackValue='', TargetNullValue=''}" FontSize="12"
-                                                       Foreground="#374151" VerticalAlignment="Center"
-                                                       Margin="0,0,8,0" TextWrapping="Wrap"/>
+                                            <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding NextDeadline.What, FallbackValue='', TargetNullValue=''}" FontSize="12"
+                                                           Foreground="#374151" TextWrapping="Wrap"/>
+                                                <!-- Row 2442 (Jim 27 Nov): dated deliverables nobody marked completed in Deltek -->
+                                                <TextBlock Text="{Binding PastNotCompletedText}" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="#92400E" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                           ToolTip="Deliverables dated in the last 12 months that have no completed date in the project's Deltek Deadlines grid. Mark them completed in Deltek.">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding PastNotCompletedCount}" Value="0">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
 
                                             <TextBox Grid.Column="5"
                                                      Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
@@ -1032,11 +1047,21 @@
                                                         <DataGridTemplateColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="The next deliverable in the project's Deltek Deadlines grid: the earliest dated today or later and not marked completed."/></Style></DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock VerticalAlignment="Center" FontSize="11" TextTrimming="CharacterEllipsis"
-                                                                           ToolTip="{Binding NextDeadlineText}">
-                                                                    <Run Text="{Binding NextDeadline.DateText, Mode=OneWay, FallbackValue='', TargetNullValue=''}" FontWeight="SemiBold"/>
-                                                                    <Run Text="{Binding NextDeadline.What, Mode=OneWay, FallbackValue='', TargetNullValue=''}" Foreground="#374151"/>
-                                                                </TextBlock>
+                                                                <Grid ToolTip="{Binding NextDeadlineTooltip}" Background="Transparent">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="Auto"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock VerticalAlignment="Center" FontSize="11" TextTrimming="CharacterEllipsis">
+                                                                        <Run Text="{Binding NextDeadline.DateText, Mode=OneWay, FallbackValue='', TargetNullValue=''}" FontWeight="SemiBold"/>
+                                                                        <Run Text="{Binding NextDeadline.What, Mode=OneWay, FallbackValue='', TargetNullValue=''}" Foreground="#374151"/>
+                                                                    </TextBlock>
+                                                                    <!-- Row 2442: deliverables dated in the past, never marked completed in Deltek -->
+                                                                    <Border Grid.Column="1" Background="#FEF3C7" CornerRadius="3" Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
+                                                                            Visibility="{Binding HasPastNotCompleted, Converter={StaticResource BoolToVisibility}}">
+                                                                        <TextBlock Text="{Binding PastNotCompletedCount, StringFormat={}{0} past}" FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                                                                    </Border>
+                                                                </Grid>
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>

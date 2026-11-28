@@ -171,6 +171,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         foreach (var row in list)
         {
             row.NextDeadline = NextDeadlineFor(row.Wbs1);
+            row.PastNotCompletedCount = PastNotCompletedFor(row.Wbs1);
         }
 
         foreach (var row in ApplySortOrder(list))
@@ -188,8 +189,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     // DueProjects and NoDeadlineProjects hold the SAME row instances as PriorityProjects,
     // so notes typed in either list save through the existing NotesChanged path.
 
-    private System.Collections.Generic.IReadOnlyDictionary<string, Kor.Operations.Financials.ProjectDeadline> _deadlines
-        = new System.Collections.Generic.Dictionary<string, Kor.Operations.Financials.ProjectDeadline>(StringComparer.OrdinalIgnoreCase);
+    private Kor.Operations.Financials.ProjectDeadlines _deadlines = Kor.Operations.Financials.ProjectDeadlines.None;
     private int _lookAheadWeeks = 2;
     private int _laterThanWindowCount;
     private string? _deadlinesError;
@@ -241,16 +241,17 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     /// <summary>The project's next deadline from the map read once per window (SetDeadlines), for
     /// the top list and the grid rows alike; null when none.</summary>
-    public Kor.Operations.Financials.ProjectDeadline? NextDeadlineFor(string wbs1)
-        => _deadlines.TryGetValue(wbs1, out var d) ? d : null;
+    public Kor.Operations.Financials.ProjectDeadline? NextDeadlineFor(string wbs1) => _deadlines.NextFor(wbs1);
 
-    /// <summary>Install the next-deadline lookup (WBS1 -> deadline) read from Deltek. The window
-    /// then re-syncs (SyncMeetingPrioritiesToRows), which re-splits the top list through
-    /// SetPriorityProjectRows and sets the grid rows. Call on the UI thread.</summary>
-    public void SetDeadlines(System.Collections.Generic.IReadOnlyDictionary<string, Kor.Operations.Financials.ProjectDeadline>? deadlines, string? error = null)
+    /// <summary>Row 2442: the project's deliverables dated in the past and never marked completed in Deltek.</summary>
+    public int PastNotCompletedFor(string wbs1) => _deadlines.PastNotCompletedFor(wbs1);
+
+    /// <summary>Install the deadline lookup read from Deltek. The window then re-syncs
+    /// (SyncMeetingPrioritiesToRows), which re-splits the top list through SetPriorityProjectRows
+    /// and sets the grid rows. Call on the UI thread.</summary>
+    public void SetDeadlines(Kor.Operations.Financials.ProjectDeadlines? deadlines, string? error = null)
     {
-        _deadlines = deadlines
-            ?? new System.Collections.Generic.Dictionary<string, Kor.Operations.Financials.ProjectDeadline>(StringComparer.OrdinalIgnoreCase);
+        _deadlines = deadlines ?? Kor.Operations.Financials.ProjectDeadlines.None;
         DeadlinesError = error;
     }
 

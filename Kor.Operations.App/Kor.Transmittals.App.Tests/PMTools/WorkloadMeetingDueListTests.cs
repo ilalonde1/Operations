@@ -99,6 +99,35 @@ public sealed class WorkloadMeetingDueListTests
     public void DraftingSoftware_ReadsDeltekCodes(string? deltek, string shown)
         => Assert.Equal(shown, Kor.Operations.PMTools.PmProjectRow.DraftingSoftwareLabel(deltek));
 
+    /// <summary>Row 2442: one read of the open rows gives both the next deadline (picked as before,
+    /// from today on) and a per-job count of past deliverables never marked completed, bounded to
+    /// the look-back. A past row never becomes "next".</summary>
+    [Fact]
+    public void SplitDeadlines_NextFromTodayOn_PastNotCompletedCountedWithinTheLookBack()
+    {
+        var yearAgo = Today.AddDays(-FinancialsService.PastNotCompletedLookbackDays);
+        var split = FinancialsService.SplitDeadlines(new[]
+        {
+            new ProjectDeadline("31251-01", Today.AddDays(9), "BP", ""),
+            new ProjectDeadline("31251-01", Today, "Progress", "today is next, not past"),
+            new ProjectDeadline("31251-01", Today.AddDays(-1), "IFC", "yesterday"),
+            new ProjectDeadline("31251-01", yearAgo, "Progress", "on the look-back edge: counts"),
+            new ProjectDeadline("31251-01", yearAgo.AddDays(-1), "Progress", "older than the look-back"),
+            new ProjectDeadline("zt184-01", Today.AddDays(-30), "BP", "past only"),
+            new ProjectDeadline("  ", Today.AddDays(-2), "IFC", ""),
+        }, Today);
+
+        Assert.Equal("today is next, not past", split.NextFor("31251-01")!.Remarks);
+        Assert.Equal(2, split.PastNotCompletedFor("31251-01"));
+        Assert.Null(split.NextFor("zt184-01"));
+        Assert.Equal(1, split.PastNotCompletedFor("zt184-01"));
+        Assert.Equal(1, split.PastNotCompletedFor("ZT184-01"));   // keyed case-insensitively
+        Assert.Equal(0, split.PastNotCompletedFor("99999-01"));
+        Assert.Equal(2, split.PastNotCompleted.Count);
+        Assert.Equal("2 past, not marked complete", ProjectDeadlines.PastNotCompletedText(2));
+        Assert.Equal("", ProjectDeadlines.PastNotCompletedText(0));
+    }
+
     [Fact]
     public void Deadline_What_JoinsIssueAndRemarks()
     {

@@ -169,7 +169,7 @@ namespace Kor.Operations.PMTools
             try
             {
                 var svc = Kor.Operations.Services.AppServices.Get<FinancialsService>();
-                var deadlines = await svc.GetNextDeadlinesAsync(_cts?.Token ?? CancellationToken.None);
+                var deadlines = await svc.GetDeadlinesAsync(_cts?.Token ?? CancellationToken.None);
                 _meetingPanel.SetDeadlines(deadlines);
             }
             catch (OperationCanceledException)
@@ -542,6 +542,7 @@ namespace Kor.Operations.PMTools
                 {
                     // Row 2433: the next deliverable, from the deadline map read once per window.
                     row.NextDeadline = _meetingPanel.NextDeadlineFor(row.Wbs1);
+                    row.PastNotCompletedCount = _meetingPanel.PastNotCompletedFor(row.Wbs1);
                     if (lookup.TryGetValue(row.Wbs1, out var m))
                     {
                         row.MeetingPriority = m.Priority;

@@ -21,6 +21,12 @@ public sealed class WorkloadMeetingProjectRow : INotifyPropertyChanged
     /// The XAML binds NextDeadline.DateText / NextDeadline.What, the record's own wording.</summary>
     public Kor.Operations.Financials.ProjectDeadline? NextDeadline { get; set; }
 
+    /// <summary>Row 2442: deliverables dated in the past and never marked completed in Deltek.
+    /// Shown beside the next deadline; never changes which deadline is next.</summary>
+    public int PastNotCompletedCount { get; set; }
+
+    public string PastNotCompletedText => Kor.Operations.Financials.ProjectDeadlines.PastNotCompletedText(PastNotCompletedCount);
+
     public string Notes
     {
         get => _notes;
