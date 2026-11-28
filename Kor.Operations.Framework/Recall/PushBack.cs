@@ -51,7 +51,8 @@ public static class PushBack
         @"(?i)\b(?:build(?:ing)?|add(?:ing)?|writ(?:e(?!-up\b)|ing)|creat(?:e|ing)|extend(?:ing)?|wir(?:e|ing))\b",
         RegexOptions.CultureInvariant);
     private static readonly Regex ImpliedBuild = new(
-        @"(?i)\bnew\s+" + BuiltThingPattern + @"|\bthe fix(?: that would hold)? is (?:a |the )?" + BuiltThingPattern +
+        // Keep the original shorthand vocabulary; "put the new column into your installed app" is deployment.
+        @"(?i)\bnew (?:check|guard|hook|rule|tool|verb|script|table|brief)\b|\bthe fix(?: that would hold)? is (?:a |the )?" + BuiltThingPattern +
         @"|\b(?:want|like)\b[^.!?\n]*" + BuiltThingPattern + @"\s+built\b",
         RegexOptions.CultureInvariant);
     // "Start the test build", "check against the build", "install today's build" propose using an existing binary.
