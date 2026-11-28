@@ -156,6 +156,108 @@ public sealed class PushBackSearchTests : IDisposable
     public void Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(string sentence) =>
         Assert.Empty(Hook(sentence + " This is the current status of the work."));
 
+    // Round 2: a build action needs an artifact. These exercise the observable wording, not
+    // search relevance or semantic equivalence of paraphrased proposals (both remain outside this check).
+    [Theory]
+    [InlineData("I'll write up all five commits together once the builder reports and I've reviewed them.")] // 0f673f6a L3785
+    [InlineData("I'll write the handover from what it finds, not from memory, and mark anything not read as **not checked**.")] // L5079
+    [InlineData("If yes, I'll add it as a new commit on develop, together with the two review notes that matter:")] // d6f5fd54 L2347
+    [InlineData("I'll confirm they're still there when I build the fee columns |")] // a4053fa7 L4210
+    public void Round2_ReportsCommitsAndRecapsAreAllowed(string sentence) =>
+        Assert.Empty(Hook(sentence + " This is the current status of the work."));
+
+    [Theory]
+    [InlineData("handover")]
+    [InlineData("write-up")]
+    [InlineData("summary")]
+    [InlineData("note")]
+    [InlineData("message")]
+    [InlineData("record")]
+    [InlineData("commit")]
+    [InlineData("reply")]
+    public void Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(string document) =>
+        Assert.Empty(Hook($"I'll write a {document} about the existing check and send it once the review finishes."));
+
+    [Fact]
+    public void Round2_L1186NamesExistingFilesAsPriorArt()
+    {
+        const string reply = """
+            That's all the prior art I need for the brief:
+            - **The brain's staleness check** (`Records/Freshness.cs`) already marks a record stale when its git source changes.
+            - **The board part of session start** (`Start/BoardState.cs`) only loads and prints rows. It re-tests nothing, and it shows nothing about how long a row has been idle.
+
+            So the build extends those two files; no new tool. I'll write the Codex brief once the helpers report. Their stale rows become test cases, and I'll hold row 1262 back from Codex, plus at least one more, so I can test the build on cases it never saw. The helpers are still running.
+            """;
+        Assert.Empty(Hook(reply, new[] { Prompt(), Call("Grep") }));
+        Assert.Contains("(searched)", Hook(reply)); // Naming prior art never replaces the tool call.
+    }
+
+    [Theory]
+    [InlineData("The existing `kor recall` verb already retrieves the relevant records.")]
+    [InlineData("The existing verb `recall` already retrieves the relevant records.")]
+    [InlineData("Records/Freshness.cs already marks records stale when their source changes.")]
+    public void Round2_ExistingFileOrVerbAccountsAreAllowed(string account) =>
+        Assert.Empty(Hook(account + " " + Proposal, new[] { Prompt(), Call("Grep") }));
+
+    [Theory]
+    [InlineData("I'll create tools/new_check.cs for this work.")]
+    [InlineData("The file tools/missing_check.cs does not exist.")]
+    [InlineData("Example only: `Records/Freshness.cs already checks freshness.`")]
+    [InlineData("Example only:\n```text\nRecords/Freshness.cs already checks freshness.\n```")]
+    [InlineData("> Records/Freshness.cs already checks freshness.")]
+    public void Round2_NewMissingAndQuotedFilesAreNotPriorArt(string account) =>
+        Assert.Contains("(searched)", Hook(account + "\n" + Proposal, new[] { Prompt(), Call("Grep") }));
+
+    [Theory]
+    [InlineData("check")]
+    [InlineData("guard")]
+    [InlineData("hook")]
+    [InlineData("gate")]
+    [InlineData("rule")]
+    [InlineData("tool")]
+    [InlineData("verb")]
+    [InlineData("script")]
+    [InlineData("table")]
+    [InlineData("migration")]
+    [InlineData("test")]
+    [InlineData("brief")]
+    [InlineData("column")]
+    [InlineData("command")]
+    [InlineData("adapter")]
+    [InlineData("feature")]
+    [InlineData("screen")]
+    [InlineData("page")]
+    [InlineData("report generator")]
+    public void Round2_BuiltArtifactsNeedSearch(string artifact) =>
+        Assert.Contains("(searched)", Hook($"I propose adding a {artifact} to enforce the requirement before the next run."));
+
+    [Theory]
+    [InlineData("it")]
+    [InlineData("code")]
+    public void Round2_ItAndCodeNeedAnArtifactInThePreviousSentence(string referent)
+    {
+        var proposal = $"I'll build {referent} once the other session finishes its current work.";
+        Assert.Empty(Hook(proposal));
+        Assert.Empty(Hook("The handover is ready. " + proposal));
+        Assert.Contains("(searched)", Hook("A replay adapter is needed. " + proposal));
+        Assert.Empty(Hook("A replay adapter is needed. The handover is ready. " + proposal));
+    }
+
+    [Fact]
+    public void Round2_L2987RecommendsBuildingAReplayAdapter() =>
+        Assert.Contains("(searched)", Hook("- **(A)** a round 2 that requires proofs only for rows that build or change a check, plus a general replay adapter (my recommendation);"));
+
+    [Theory]
+    [InlineData("The page's code is in the Financials files the other session is editing right now. I've asked them to either add it within that work or tell me when they've finished, so I can build it straight after.")] // d6f5fd54 L3098
+    [InlineData("Then I'll add \"Inspections Included\" and \"Left\" to the project page (row 2454), so the two sessions don't edit the same files.")] // L3145
+    [InlineData("Once the helper reports, I'll write the Codex brief and hold back one real case.")] // cdd9af72 L1400
+    [InlineData("I'll write the brief once the inventory comes back.")] // L2348
+    [InlineData("I'll write the brief when it reports.")] // L2515
+    [InlineData("It's your call: do I build the check that refuses a reply claiming an action no tool call in that turn performed, and prove it on this week's real transcripts first?")] // L3384
+    [InlineData("The question stands: do you want me to write that Codex review brief?")] // L3776
+    public void Round2_ConcreteBuildCommitmentsStillNeedSearch(string sentence) =>
+        Assert.Contains("(searched)", Hook(sentence + " This is the current status of the work."));
+
     [Fact]
     public void ReplayIncludesAReplyBeforeStopFeedbackAndDoesNotBorrowALaterSearch()
     {
