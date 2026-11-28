@@ -179,10 +179,8 @@ GROUP BY LEFT(WBS1, 5);";
                 {
                     using var cmd = cn.CreateCommand();
                     cmd.CommandTimeout = SqlTimeouts.Batch;
-                    cmd.CommandText = $@"
-SELECT WBS1, CustInspectionsIncludedinFee, CustHasInspectionVisitLimit
-FROM [{catalog}].dbo.ProjectCustomTabFields
-WHERE ISNULL(WBS2, '') = '';";
+                    // The one copy of this SELECT, shared with the Financials project detail page (row 2454).
+                    cmd.CommandText = Kor.Operations.PMTools.InspectionDaysSql.AllowancePerWbs1(catalog) + ";";
                     using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                     using var r = cmd.ExecuteReader();
                     while (r.Read())

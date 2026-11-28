@@ -350,7 +350,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var hrsByWbs1AndLabor  = t3.Result;
             var costByWbs1AndLabor = t3b.Result;
             var apByWbs1           = t5.Result;
-            var inspectionsByWbs1  = t6.Result;
+            var inspectionsByWbs1  = t6.Result.Counts;
+            var allowanceByWbs1    = t6.Result.Allowances;
             var clientByWbs1       = t7.Result;
             var clientRollups      = t8.Result;
             var revenueHistory     = t9.Result;
@@ -483,6 +484,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     row.TotalInspections = inspCounts.Total;
                     row.LastMonthInspections = inspCounts.LastMonth;
                 }
+                row.InspectionAllowance = AllowanceFor(allowanceByWbs1, p.Wbs1);
                 if (clientByWbs1.TryGetValue(p.Wbs1, out var client))
                 {
                     row.ClientId = client.ClientId;
@@ -1498,7 +1500,24 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         internal static FinancialsHeadlineKpis ComputeHeadline(List<FinancialsProjectRow> rows)
             => FinancialsHeadlineCalculator.Compute(rows);
 
-        private static Dictionary<string, (int Total, int LastMonth)> LoadInspectionCountsSync(
+        /// <summary>The days charged per WBS1 and, read beside them (row 2454), each WBS1's inspection allowance.
+        /// <see cref="Allowances"/> is null when the allowance could not be read (shown "n/a", never "Not set").</summary>
+        internal sealed record InspectionLoad(
+            Dictionary<string, (int Total, int LastMonth)> Counts,
+            Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? Allowances);
+
+        /// <summary>Row 2454: one row's allowance from the load. Null (shown "n/a") when the allowance read failed
+        /// (<paramref name="allowances"/> null); Not set when it was read and this WBS1 has no project-level row.</summary>
+        internal static Kor.Operations.PMTools.InspectionAllowance? AllowanceFor(
+            Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? allowances, string wbs1)
+        {
+            if (allowances is null) return null;
+            return allowances.TryGetValue(wbs1, out var allowance)
+                ? allowance
+                : Kor.Operations.PMTools.InspectionAllowanceRules.Classify(Array.Empty<decimal?>());
+        }
+
+        internal static InspectionLoad LoadInspectionCountsSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
             // "# Insp" is DAYS CHARGED (row 2417, 27 Nov 2026): distinct dates with inspection time on
@@ -1530,7 +1549,51 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                         result[wbs1] = ((int)GetDouble(r, 1), (int)GetDouble(r, 2));
                 }
             }
-            return result;
+            return new InspectionLoad(result, LoadInspectionAllowancesSync(cn, catalog, wbs1List, ct));
+        }
+
+        /// <summary>
+        /// Row 2454: "Inspections included in fee" per WBS1, on the same connection and the same chunked WBS1 list
+        /// as the days charged, classified by the one rule (InspectionAllowanceRules: 99999+ Unlimited, 0/none Not
+        /// set, else the number). Per WBS1, like the counts beside it. A failed read returns null and is logged; it
+        /// does not fail the Financials load.
+        /// </summary>
+        private static Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? LoadInspectionAllowancesSync(
+            OdbcConnection cn, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var values = new Dictionary<string, List<decimal?>>(StringComparer.OrdinalIgnoreCase);
+            var limits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+                {
+                    using var cmd = cn.CreateCommand();
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = Kor.Operations.PMTools.InspectionDaysSql.AllowancePerWbs1(catalog,
+                        $"AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})") + ";";
+                    AddInListParameters(cmd, chunk);
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var wbs1 = GetTrimmed(r, 0);
+                        if (string.IsNullOrWhiteSpace(wbs1)) continue;
+                        if (!values.TryGetValue(wbs1, out var list)) values[wbs1] = list = new List<decimal?>();
+                        list.Add(r.IsDBNull(1) ? null : Convert.ToDecimal(r.GetValue(1), CultureInfo.InvariantCulture));
+                        if (!r.IsDBNull(2) && Kor.Operations.PMTools.InspectionAllowanceRules.IsVisitLimit(Convert.ToString(r.GetValue(2), CultureInfo.InvariantCulture)))
+                            limits.Add(wbs1);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Serilog.Log.Warning(ex, "Financials: the inspection allowances could not be read from Deltek.");
+                return null;
+            }
+            return values.ToDictionary(kv => kv.Key,
+                kv => Kor.Operations.PMTools.InspectionAllowanceRules.Classify(kv.Value, limits.Contains(kv.Key)),
+                StringComparer.OrdinalIgnoreCase);
         }
 
         private double CalcBudget(double fee, double rate, double u3)
@@ -1979,6 +2042,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
         /// </summary>
         public int TotalInspections { get; set; }
         public int LastMonthInspections { get; set; }
+
+        /// <summary>Row 2454: this WBS1's "Inspections included in fee", by InspectionAllowanceRules; null when it
+        /// could not be read. Carried for the project detail page; no grid column shows it.</summary>
+        public Kor.Operations.PMTools.InspectionAllowance? InspectionAllowance { get; set; }
 
         /// <summary>Number of peer projects used for budget estimate (0 = formula fallback).</summary>
         public int BudgetPeerCount { get; set; }

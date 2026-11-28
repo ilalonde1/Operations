@@ -34,6 +34,18 @@ WHERE LaborCode = {Kor.Operations.Financials.LaborCodes.Inspection}
   {andWhere}
 GROUP BY WBS1";
 
+    /// <summary>
+    /// Row 2454: the inspection allowance, read BESIDE the days charged (the one copy of this SELECT; the
+    /// Inspections page reads it too). One row per WBS1 at project level (WBS2 blank): WBS1,
+    /// CustInspectionsIncludedinFee, CustHasInspectionVisitLimit. Classify with <see cref="InspectionAllowanceRules"/>.
+    /// <paramref name="andWhere"/> (e.g. "AND WBS1 IN (?,?)") is its only parameterised part.
+    /// </summary>
+    public static string AllowancePerWbs1(string catalog, string andWhere = "") => $@"
+SELECT WBS1, CustInspectionsIncludedinFee, CustHasInspectionVisitLimit
+FROM [{catalog}].dbo.ProjectCustomTabFields
+WHERE ISNULL(WBS2, '') = ''
+  {andWhere}";
+
     /// <summary>The three dates <see cref="PerWbs1"/> binds, as DateTime: an OdbcType.Date parameter binds
     /// silently empty against Deltek.</summary>
     public static void AddDateParameters(OdbcCommand cmd, DateTime now)
