@@ -55,7 +55,7 @@ internal static class WorkloadMeetingReport
         {
             Open(sb, "Due", "", "Project", "PM", "Drafting", "Deliverable", "Notes");
             foreach (var j in due)
-                Row(sb, Bold(j.DueDate!.Value.ToString("ddd d MMM")), Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.DueWhat), E(j.Notes));
+                Row(sb, Bold(Kor.Operations.Financials.ProjectDeadline.FormatDate(j.DueDate!.Value)), Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.DueWhat), E(j.Notes));
             sb.Append("</table>");
         }
 
@@ -77,7 +77,7 @@ internal static class WorkloadMeetingReport
             Open(sb, "", "Project", "Drafting", "Next due", "Notes");
             foreach (var j in g.OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
                 Row(sb, Chip(j.Priority), Project(j), E(Blank(j.DraftingManager, "-")),
-                    j.DueDate is { } d ? E(d.ToString("ddd d MMM")) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
+                    j.DueDate is { } d ? E(Kor.Operations.Financials.ProjectDeadline.FormatDate(d)) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
             sb.Append("</table>");
         }
 

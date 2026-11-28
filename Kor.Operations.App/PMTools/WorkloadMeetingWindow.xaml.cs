@@ -180,6 +180,8 @@ namespace Kor.Operations.PMTools
                 Serilog.Log.Warning(ex, "Workload Meeting: Deltek deadline read failed.");
                 _meetingPanel.SetDeadlines(null, "Could not read deadlines from Deltek: " + ex.Message);
             }
+            // Row 2433: the top list and every grid row take the new map in one pass.
+            SyncMeetingPrioritiesToRows();
         }
 
         private async void DeleteMeetingBtn_Click(object sender, RoutedEventArgs e)
@@ -381,7 +383,7 @@ namespace Kor.Operations.PMTools
                     return new WorkloadMeetingReport.Job(
                         p.Wbs1, proj?.Name ?? p.ProjectName, p.Priority,
                         proj?.Pm ?? p.PmName, proj?.DraftingManager ?? "",
-                        p.NextDeadline?.Date, p.NextDeadlineWhat, p.Notes);
+                        p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes);
                 }).ToList();
 
                 var emailsByName = (System.Collections.Generic.IReadOnlyDictionary<string, string>)
@@ -538,6 +540,8 @@ namespace Kor.Operations.PMTools
                     lookup.TryAdd(p.Wbs1, (p.Priority, p.Notes ?? string.Empty));
                 foreach (var row in _vm.ProjectRows)
                 {
+                    // Row 2433: the next deliverable, from the deadline map read once per window.
+                    row.NextDeadline = _meetingPanel.NextDeadlineFor(row.Wbs1);
                     if (lookup.TryGetValue(row.Wbs1, out var m))
                     {
                         row.MeetingPriority = m.Priority;

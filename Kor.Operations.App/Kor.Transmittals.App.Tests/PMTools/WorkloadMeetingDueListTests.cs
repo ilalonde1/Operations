@@ -100,15 +100,29 @@ public sealed class WorkloadMeetingDueListTests
         => Assert.Equal(shown, Kor.Operations.PMTools.PmProjectRow.DraftingSoftwareLabel(deltek));
 
     [Fact]
-    public void NextDeadlineWhat_JoinsIssueAndRemarks()
+    public void Deadline_What_JoinsIssueAndRemarks()
     {
-        var both = new WorkloadMeetingProjectRow { NextDeadline = new ProjectDeadline("A", Today, "Progress", "60% Progress") };
-        var issueOnly = new WorkloadMeetingProjectRow { NextDeadline = new ProjectDeadline("A", Today, "IFC", "") };
-        var none = new WorkloadMeetingProjectRow();
+        Assert.Equal("Progress - 60% Progress", new ProjectDeadline("A", Today, "Progress", "60% Progress").What);
+        Assert.Equal("IFC", new ProjectDeadline("A", Today, "IFC", "").What);
+        Assert.Equal("100% BP draft", new ProjectDeadline("A", Today, "", "100% BP draft").What);
+    }
 
-        Assert.Equal("Progress - 60% Progress", both.NextDeadlineWhat);
-        Assert.Equal("IFC", issueOnly.NextDeadlineWhat);
-        Assert.Equal("", none.NextDeadlineWhat);
-        Assert.False(none.HasNextDeadline);
+    /// <summary>One formatter for a deadline date: the top list (DateText), the grid's Next Due
+    /// column (PmProjectRow.NextDeadlineText) and the emailed report all read ProjectDeadline.</summary>
+    [Fact]
+    public void Deadline_DateIsWordedInOnePlace_ForTheListTheGridAndTheReport()
+    {
+        var d = new ProjectDeadline("31251-01", Today, "Progress", "60%");
+        Assert.Equal(Today.ToString("ddd d MMM"), ProjectDeadline.FormatDate(Today));
+        Assert.Equal(ProjectDeadline.FormatDate(Today), d.DateText);
+
+        var grid = Kor.Operations.PMTools.PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "31251-01" }, 1.36);
+        Assert.Equal("", grid.NextDeadlineText);
+        grid.NextDeadline = d;
+        Assert.Equal(d.DateText + "  " + d.What, grid.NextDeadlineText);
+
+        var html = WorkloadMeetingReport.Html(Today, Today, 2,
+            new[] { new WorkloadMeetingReport.Job("31251-01", "N", 1, "PM", "", d.Date, d.What, "") }, null);
+        Assert.Contains("<b>" + d.DateText + "</b>", html);
     }
 }

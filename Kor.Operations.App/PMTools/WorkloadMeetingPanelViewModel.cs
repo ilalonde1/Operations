@@ -170,7 +170,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
         foreach (var row in list)
         {
-            row.NextDeadline = _deadlines.TryGetValue(row.Wbs1, out var d) ? d : null;
+            row.NextDeadline = NextDeadlineFor(row.Wbs1);
         }
 
         foreach (var row in ApplySortOrder(list))
@@ -239,14 +239,19 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public bool HasDeadlinesError => !string.IsNullOrEmpty(_deadlinesError);
 
-    /// <summary>Install the next-deadline lookup (WBS1 -> deadline) read from Deltek, and
-    /// re-split the current rows. Call on the UI thread.</summary>
+    /// <summary>The project's next deadline from the map read once per window (SetDeadlines), for
+    /// the top list and the grid rows alike; null when none.</summary>
+    public Kor.Operations.Financials.ProjectDeadline? NextDeadlineFor(string wbs1)
+        => _deadlines.TryGetValue(wbs1, out var d) ? d : null;
+
+    /// <summary>Install the next-deadline lookup (WBS1 -> deadline) read from Deltek. The window
+    /// then re-syncs (SyncMeetingPrioritiesToRows), which re-splits the top list through
+    /// SetPriorityProjectRows and sets the grid rows. Call on the UI thread.</summary>
     public void SetDeadlines(System.Collections.Generic.IReadOnlyDictionary<string, Kor.Operations.Financials.ProjectDeadline>? deadlines, string? error = null)
     {
         _deadlines = deadlines
             ?? new System.Collections.Generic.Dictionary<string, Kor.Operations.Financials.ProjectDeadline>(StringComparer.OrdinalIgnoreCase);
         DeadlinesError = error;
-        SetPriorityProjectRows(PriorityProjects.ToList());
     }
 
     private void RebuildDueLists()

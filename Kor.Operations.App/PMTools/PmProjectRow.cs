@@ -183,6 +183,30 @@ namespace Kor.Operations.PMTools
 
         public bool HasMeetingNotes => !string.IsNullOrWhiteSpace(_meetingNotes);
 
+        private ProjectDeadline? _nextDeadline;
+
+        /// <summary>Jim 27 Nov (row 2433): the next deliverable on every job row, from the deadline
+        /// map the window reads once from Deltek (WorkloadMeetingPanelViewModel.Deadlines). Set in
+        /// SyncMeetingPrioritiesToRows; null when Deltek has nothing dated today or later.</summary>
+        public ProjectDeadline? NextDeadline
+        {
+            get => _nextDeadline;
+            set
+            {
+                if (Equals(_nextDeadline, value)) return;
+                _nextDeadline = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadline)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineSortKey)));
+            }
+        }
+
+        /// <summary>"Fri 27 Nov  Progress - 60%", worded by ProjectDeadline.</summary>
+        public string NextDeadlineText => _nextDeadline is null ? "" : _nextDeadline.DateText + "  " + _nextDeadline.What;
+
+        /// <summary>The column sorts on the date, not the text; a job with no deadline sorts last.</summary>
+        public DateTime NextDeadlineSortKey => _nextDeadline?.Date ?? DateTime.MaxValue;
+
         // Round 52f (review finding 5): true only once the meeting's
         // WorkloadMeetingProjects row actually exists in CurrentProjects — set
         // exclusively by SyncMeetingPrioritiesToRows. MeetingPriority is
