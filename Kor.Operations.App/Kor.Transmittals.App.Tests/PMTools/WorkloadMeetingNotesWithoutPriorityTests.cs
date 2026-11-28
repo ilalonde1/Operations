@@ -15,8 +15,10 @@ namespace Kor.Operations.App.Tests.PMTools;
 ///
 /// Covers: the meeting VM's grid-notes path for a job that has no meeting row, on both schemas the
 /// app must run against - with migration 013's 0-5 CHECK the job joins the meeting's rows at
-/// Priority 0 (and stays out of the P1-P5 top list and chips); on the old 1-5 CHECK the note is
-/// refused with the message and nothing is added. Also that a blank note on such a job adds nothing.
+/// Priority 0 (held in PriorityProjects, kept out of DueProjects, NoDeadlineProjects and the chips);
+/// on the old 1-5 CHECK the note is refused with the message and nothing is added, except in the gap
+/// after a P1-P5 pick, where it is kept at that priority. Also that a blank note adds nothing.
+/// Not covered: the XAML gate that hides the pencil and disables the editor on the old CHECK.
 /// Does NOT cover: the SQL itself (the MERGE that inserts the P0 row, the clear that keeps it, the
 /// carry-forward filter) - no database is reachable from this run (no LocalDB by office rule, no
 /// writes to the live KorTransmittals); nor the window's dialog suppression. A same-class fault it
@@ -50,6 +52,31 @@ public sealed class WorkloadMeetingNotesWithoutPriorityTests
             Assert.Equal("check the transfer slab with Jim", added.Notes);
             Assert.Null(vm.MeetingError);
             Assert.DoesNotContain(vm.PriorityChips, c => c.Priority == 0);   // chips stay P1-P5
+
+            // The top list's rows hold it (its note saves through them) but neither list shows it.
+            vm.RefreshPriorityProjects();
+            Assert.Contains(vm.PriorityProjects, r => r.Wbs1 == "31184-01");
+            Assert.DoesNotContain(vm.DueProjects, r => r.Wbs1 == "31184-01");
+            Assert.DoesNotContain(vm.NoDeadlineProjects, r => r.Wbs1 == "31184-01");
+            Assert.Contains(vm.NoDeadlineProjects, r => r.Wbs1 == "31251-01");   // the P1 job, no deadline loaded
+        }
+        finally { vm.Dispose(); }
+    }
+
+    /// <summary>Review MINOR 2: in the gap after a priority pick, before its upsert lands, the row shows
+    /// P1-P5 but has no meeting row. Even on the old CHECK that note is kept, at the shown priority.</summary>
+    [Fact]
+    public void OnTheOld1To5Check_ANoteInThePriorityUpsertGap_IsKeptAtTheShownPriority()
+    {
+        var (vm, _) = Panel(allowsNotesWithoutPriority: false);
+        try
+        {
+            vm.QueueProjectNotesSaveFromUi("31184-01", "typed right after picking P2", uiPriority: 2);
+
+            var added = Assert.Single(vm.CurrentProjects, p => p.Wbs1 == "31184-01");
+            Assert.Equal(2, added.Priority);
+            Assert.Equal("typed right after picking P2", added.Notes);
+            Assert.Null(vm.MeetingError);
         }
         finally { vm.Dispose(); }
     }

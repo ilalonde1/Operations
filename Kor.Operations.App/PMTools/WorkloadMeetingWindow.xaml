@@ -870,11 +870,21 @@
                                                                          TextChanged="MeetingNotesTextBox_TextChanged"
                                                                          ToolTip="Notes for this project — saved automatically">
                                                                     <!-- Row 2440: any job can carry a note (one with no priority joins the
-                                                                         meeting at P0; refused with a message until migration 013 is applied). -->
+                                                                         meeting at P0). Until migration 013 is applied a job with no priority
+                                                                         cannot keep one, so its editor is disabled rather than typed into. -->
                                                                     <TextBox.Style>
                                                                         <Style TargetType="TextBox">
                                                                             <Setter Property="IsEnabled"
                                                                                     Value="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                                            <Style.Triggers>
+                                                                                <MultiDataTrigger>
+                                                                                    <MultiDataTrigger.Conditions>
+                                                                                        <Condition Binding="{Binding MeetingPriority}" Value="0"/>
+                                                                                        <Condition Binding="{Binding MeetingPanel.AllowsNotesWithoutPriority, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                                                                                    </MultiDataTrigger.Conditions>
+                                                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                                                </MultiDataTrigger>
+                                                                            </Style.Triggers>
                                                                         </Style>
                                                                     </TextBox.Style>
                                                                 </TextBox>
@@ -990,8 +1000,18 @@
                                                                         Click="MeetingNotesToggle_Click">
                                                                     <Button.Style>
                                                                         <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                                                                            <!-- Row 2440: the pencil is on every row; a job needs no priority to carry a note. -->
+                                                                            <!-- Row 2440: the pencil is on every row once migration 013 is applied; before
+                                                                                 that, as before, only on P1-P5 rows (a note elsewhere would be thrown away). -->
                                                                             <Setter Property="ToolTip" Value="Show/hide notes for this project (a prioritised job's note is also editable in the list at the top)"/>
+                                                                            <Style.Triggers>
+                                                                                <MultiDataTrigger>
+                                                                                    <MultiDataTrigger.Conditions>
+                                                                                        <Condition Binding="{Binding MeetingPriority}" Value="0"/>
+                                                                                        <Condition Binding="{Binding MeetingPanel.AllowsNotesWithoutPriority, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                                                                                    </MultiDataTrigger.Conditions>
+                                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                </MultiDataTrigger>
+                                                                            </Style.Triggers>
                                                                         </Style>
                                                                     </Button.Style>
                                                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12">

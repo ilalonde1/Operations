@@ -795,7 +795,7 @@ namespace Kor.Operations.PMTools
             if (_isSyncingMeetingPriorities) return;
             if (sender is not TextBox tb || tb.DataContext is not PmProjectRow row) return;
             if (!_meetingPanel.IsCurrentMeeting || _meetingPanel.SelectedMeeting == null) return;
-            _meetingPanel.QueueProjectNotesSaveFromUi(row.Wbs1, tb.Text);
+            _meetingPanel.QueueProjectNotesSaveFromUi(row.Wbs1, tb.Text, row.MeetingPriority);
         }
 
         private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e)

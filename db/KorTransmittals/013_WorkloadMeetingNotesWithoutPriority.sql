@@ -48,6 +48,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.check_constraints
         ADD CONSTRAINT CK_WorkloadMeetingProjects_Priority CHECK (Priority BETWEEN 0 AND 5);
 
 -- Exactly one CHECK may govern Priority afterwards: the named one, 0-5.
+-- (The count assumes no other CHECK on this table mentions [Priority]; none did when read 27 Nov.)
 IF (SELECT COUNT(*) FROM sys.check_constraints
     WHERE parent_object_id = @Table AND definition LIKE N'%[[]Priority]%') <> 1
    OR NOT EXISTS (SELECT 1 FROM sys.check_constraints

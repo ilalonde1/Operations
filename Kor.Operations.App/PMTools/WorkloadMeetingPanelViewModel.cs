@@ -591,6 +591,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
 
                 await _store.EnsureTablesAsync().ConfigureAwait(false);
+                // The grid's notes gate binds this; it is known only once EnsureTablesAsync has looked.
+                await _dispatcher.InvokeAsync(() => OnPropertyChanged(nameof(AllowsNotesWithoutPriority)));
                 var meetings = await _store.GetAllMeetingsAsync().ConfigureAwait(false);
 
                 await _dispatcher.InvokeAsync(() =>
@@ -841,7 +843,10 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     /// still on the 1-5 CHECK (migration 013 not applied) that is refused with a
     /// message instead, because the store has nowhere to keep the note.
     /// </summary>
-    public void QueueProjectNotesSaveFromUi(string wbs1, string notes)
+    /// <param name="uiPriority">The grid row's priority as shown. In the gap after a priority pick and
+    /// before its upsert lands the row has P1-P5 but no meeting row yet: that note is kept, on an entry at
+    /// the shown priority (the upsert's reload then overlays it, Round 52f), never refused.</param>
+    public void QueueProjectNotesSaveFromUi(string wbs1, string notes, int uiPriority = 0)
     {
         var selection = SelectedMeeting;
         if (selection == null || !IsCurrentMeeting || string.IsNullOrWhiteSpace(wbs1)) return;
@@ -849,13 +854,17 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         var hasMeetingRow = CurrentProjects.Any(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));
         if (!hasMeetingRow)
         {
-            if (!_store.AllowsNotesWithoutPriority)
+            var prioritised = Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(uiPriority);
+            if (!prioritised && !_store.AllowsNotesWithoutPriority)
             {
                 MeetingError = NotesNeedPriorityMessage;
                 return;
             }
             if (string.IsNullOrWhiteSpace(notes)) return;   // nothing to keep yet
-            CurrentProjects.Add(new WorkloadMeetingProject { MeetingId = selection.Id, Wbs1 = wbs1, Priority = 0, Notes = notes });
+            CurrentProjects.Add(new WorkloadMeetingProject
+            {
+                MeetingId = selection.Id, Wbs1 = wbs1, Priority = prioritised ? uiPriority : 0, Notes = notes,
+            });
         }
 
         var boardRow = PriorityProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));

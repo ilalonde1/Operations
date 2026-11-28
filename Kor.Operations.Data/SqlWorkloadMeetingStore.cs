@@ -335,8 +335,10 @@ WHERE MeetingId = @MeetingId AND Wbs1 = @Wbs1;
 SELECT CAST(1 AS BIT);";
                 // Row 2440: with the 0-5 CHECK a note on a job with no row creates one at Priority 0,
                 // and clearing the note of a Priority 0 row removes the row (nothing left to keep).
+                // HOLDLOCK: two clients writing the first note for the same job serialise on the key range
+                // instead of both taking NOT MATCHED and one hitting UQ_WorkloadMeetingProjects_MeetingWbs1.
                 const string mergeSql = LatestMeetingGuard + @"
-MERGE dbo.WorkloadMeetingProjects AS target
+MERGE dbo.WorkloadMeetingProjects WITH (HOLDLOCK) AS target
 USING (SELECT @MeetingId AS MeetingId, @Wbs1 AS Wbs1) AS source
 ON target.MeetingId = source.MeetingId AND target.Wbs1 = source.Wbs1
 WHEN MATCHED AND target.Priority = 0 AND NULLIF(LTRIM(RTRIM(@Notes)), N'') IS NULL THEN
