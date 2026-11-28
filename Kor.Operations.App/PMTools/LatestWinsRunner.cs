@@ -48,7 +48,6 @@ namespace Kor.Operations.PMTools
             }
         }
 
-
         private async Task<bool> RunAfterAsync(Task previous, long gen, CancellationToken ct, Func<CancellationToken, Task> work)
         {
             try { await previous.ConfigureAwait(true); }

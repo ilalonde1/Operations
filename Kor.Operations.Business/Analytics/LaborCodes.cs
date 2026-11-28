@@ -3,7 +3,9 @@ namespace Kor.Operations.Financials;
 /// <summary>
 /// Deltek Vantagepoint tkDetail.LaborCode values - the one copy. Used by the app's Financials and PM Tools
 /// and by the analytics services here (it was internal in Kor.Operations.App, so ProjectAnalyticsService,
-/// EmployeeAnalyticsService and InspectionDaysSql each kept their own copy until 27 Nov, Codex audit row 2451).
+/// EmployeeAnalyticsService, FirmAnalyticsService and InspectionDaysSql kept their own copies, and
+/// UtilizationService and FirmHealthService wrote 70/80 into their SQL, until 27 Nov - Codex audit row 2451).
+/// The metric definition texts (Definitions.*.cs Formula strings) still spell the numbers for people to read.
 /// </summary>
 public static class LaborCodes
 {
