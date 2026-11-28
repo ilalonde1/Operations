@@ -1,0 +1,150 @@
+using System.Text.Json;
+using Kor.Operations.Framework.Cli;
+using Kor.Operations.Framework.Recall;
+using Kor.Operations.Framework.Whole;
+using Xunit;
+
+namespace Kor.Operations.Framework.Tests;
+
+// Serialised because KOR_RECALL_INDEX is process-wide. These cases use no database.
+[Collection(LiveDb.Name)]
+public sealed class PushBackSearchTests : IDisposable
+{
+    // Verbatim 5151ee2a-72c9-48d7-b020-9b17b6a4770c, 28 Nov 2026, L3640.
+    private const string Moment = """
+        You're right, and another promise from me is worth nothing. The record already holds this rule twice: a 9 Nov rule that a Codex brief must be bounded (#131433), and a 16 Nov dead end where a brief was too big and had to be stopped (#133838). I had both and still wrote a six-part brief.
+
+        It keeps happening because nothing checks a brief's size. Every brief today went through two automatic reviews, the plan review and the commit review, and both said GO. Both look for duplication and faults; neither looks at how much work is being asked for. So the rule is only words, and words lose when I'm trying to fit everything into one round.
+
+        The fix that would hold is a check. The plan review I already have to pass would refuse a Codex brief that has more than one deliverable or no stated expected run time. That extends the existing review; no new tool. It would have refused today's brief.
+
+        I'm not starting it now, because you said to let Codex finish first. When it's back: do you want that check built, yes or no?
+        """;
+    private const string Proposal = "I propose adding a check that refuses a brief with more than one deliverable.";
+    private const string Searched = "I searched tools and docs for brief size checks and found the existing plan review.";
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "kor-push-back-search-" + Guid.NewGuid().ToString("N"));
+    private readonly string? _oldIndex = Environment.GetEnvironmentVariable("KOR_RECALL_INDEX");
+
+    public PushBackSearchTests()
+    {
+        Directory.CreateDirectory(_dir);
+        var index = Path.Combine(_dir, "index.txt");
+        BrainRecall.Save(new BrainRecall.Index { BuiltUtc = DateTime.UtcNow }, index);
+        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", index);
+    }
+
+    private static string Prompt(string text = "What should happen next?", string? origin = null) =>
+        JsonSerializer.Serialize(new { type = "user", origin = origin is null ? null : new { kind = origin }, message = new { content = text } });
+    private static string Said(string text, bool side = false) =>
+        JsonSerializer.Serialize(new { type = "assistant", isSidechain = side, message = new { content = new[] { new { type = "text", text } } } });
+    private static string Call(string tool, string command = "rg brief tools docs", bool side = false) =>
+        JsonSerializer.Serialize(new { type = "assistant", isSidechain = side, message = new { content = new[] {
+            new { type = "tool_use", id = Guid.NewGuid().ToString("N"), name = tool, input = new { command, pattern = "brief", path = "tools" } } } } });
+
+    private string Hook(string reply, string[]? history = null, bool active = false, string? session = null)
+    {
+        var path = Path.Combine(_dir, "turn.jsonl");
+        File.WriteAllLines(path, (history ?? new[] { Prompt() }).Append(Said(reply)));
+        var log = Path.Combine(_dir, "errors.log");
+        var payload = JsonSerializer.Serialize(new { hook_event_name = "Stop", session_id = session,
+            transcript_path = path, last_assistant_message = reply, stop_hook_active = active });
+        var output = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "recall", "--hook", "--push-back" }, () => payload, output, new StringWriter(), log));
+        Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
+        return output.ToString();
+    }
+
+    [Fact]
+    public void L3640_WithItsActualToolFreeTurn_IsRefused()
+    {
+        var turn = new[] { Prompt("You've told me that many times - that you would not give me such large prompts."), Said(Moment) };
+        Assert.DoesNotContain(WholeTranscript.Parse(turn, 3633), e => e.Kind == WholeKind.Call);
+        var output = Hook(Moment, turn[..1]);
+        Assert.Contains("BRAIN PUSH-BACK (searched)", output);
+        Assert.Contains("office rule 1", output);
+    }
+
+    [Fact]
+    public void L3640_WithGrepAndAnAccountOfTheSearch_IsAllowed() =>
+        Assert.Empty(Hook(Searched + "\n\n" + Moment, new[] { Prompt(), Call("Grep") }));
+
+    [Theory]
+    [InlineData("Do you want me to explain the current plan review and its existing limits before the next run?")]
+    [InlineData("The earlier reply said: \"I propose adding a new tool to enforce the rule.\" That was a mistake.")]
+    [InlineData("I am not proposing a new tool. The existing plan review already owns this responsibility.")]
+    [InlineData("I do not recommend adding a new tool. The existing plan review already owns this responsibility.")]
+    [InlineData("The fix is to lower the context stop from 850k to 150k. Do you want it?")]
+    [InlineData("A quoted example follows.\n> I propose adding a new tool to enforce the rule.\nThat was a mistake.")]
+    [InlineData("The earlier reply said: ‘I propose adding a new tool to enforce the rule.’ That was a mistake.")]
+    [InlineData("The earlier reply said: 'I propose adding a new tool to enforce the rule.' That was a mistake.")]
+    [InlineData("Example only: `I propose adding a new tool to enforce the rule.` That was a mistake.")]
+    [InlineData("Example only:\n```text\nI propose adding a new tool to enforce the rule.\n```\nThat was a mistake.")]
+    [InlineData("Example only:\n~~~text\nI propose adding a new tool to enforce the rule.\n~~~\nThat was a mistake.")]
+    [InlineData("I propose a new tool.")]
+    public void QuestionsQuotesNegationsAndShortRepliesAreAllowed(string reply) => Assert.Empty(Hook(reply));
+
+    [Theory]
+    [InlineData("Grep", "")]
+    [InlineData("Glob", "")]
+    [InlineData("Bash", "rg brief tools docs")]
+    [InlineData("Bash", "git grep brief")]
+    [InlineData("Bash", "git log -S brief -- tools")]
+    [InlineData("Bash", "ls tools")]
+    [InlineData("PowerShell", "findstr brief tools/*.py")]
+    [InlineData("PowerShell", "dir tools")]
+    [InlineData("PowerShell", "Get-ChildItem tools")]
+    [InlineData("PowerShell", "Select-String brief tools/*.py")]
+    [InlineData("Bash", "sqlcmd -Q 'SELECT Name FROM brain.Memory'")]
+    [InlineData("Bash", "kor recall brief")]
+    [InlineData("Bash", "C:/KOR-Operations/kor/kor.exe memory search brief")]
+    [InlineData("mcp__sql__query", "SELECT Name FROM brain.Memory")]
+    public void SearchCallsNeedAnAccountInTheReply(string tool, string command)
+    {
+        var turn = new[] { Prompt(), Call(tool, command) };
+        Assert.Contains("(searched)", Hook(Proposal, turn));
+        Assert.Empty(Hook(Searched + " " + Proposal, turn));
+    }
+
+    [Theory]
+    [InlineData("Read", "tools/plan_review_guard.py")]
+    [InlineData("Write", "rg brief tools")]
+    [InlineData("Bash", "dotnet build Framework.csproj")]
+    [InlineData("Bash", "echo 'rg brief tools'")]
+    public void NarrationWithoutASearchDoesNotPass(string tool, string command) =>
+        Assert.Contains("(searched)", Hook(Searched + " " + Proposal, new[] { Prompt(), Call(tool, command) }));
+
+    [Fact]
+    public void EarlierSearchAndSidechainSearchDoNotCountForANewProposal()
+    {
+        Assert.Contains("(searched)", Hook(Searched + " " + Proposal, new[] { Prompt(), Call("Grep"), Prompt("And now?") }));
+        Assert.Contains("(searched)", Hook(Searched + " " + Proposal, new[] { Prompt(), Call("Grep", side: true) }));
+    }
+
+    [Fact]
+    public void AnExactRepeatOfASearchedProposalPassesButAnAdditionalProposalDoesNot()
+    {
+        var history = new[] { Prompt(), Call("Grep"), Said(Searched + " " + Proposal), Prompt("Repeat the proposal.") };
+        Assert.Empty(Hook(Proposal, history));
+        Assert.Contains("(searched)", Hook(Proposal + " I recommend writing a separate script to measure the review delay.", history));
+        Assert.Contains("(searched)", Hook(Proposal, new[] { Prompt(), Said(Proposal), Prompt("Repeat it.") }));
+    }
+
+    [Fact]
+    public void StopActiveAndTheSameRefusalKeyNeverLoop()
+    {
+        Assert.Empty(Hook(Moment, active: true));
+        var session = "test-search-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            Assert.Contains("(searched)", Hook(Moment, session: session));
+            Assert.Empty(Hook(Moment, session: session));
+        }
+        finally { File.Delete(Path.Combine(Path.GetTempPath(), "kor-recall", session + ".txt")); }
+    }
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", _oldIndex);
+        Directory.Delete(_dir, true);
+    }
+}
