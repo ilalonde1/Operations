@@ -162,8 +162,13 @@ namespace Kor.Operations.PMTools
                 _meetingPriority = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriority)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriorityColorHex)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPrioritySortKey)));
             }
         }
+
+        /// <summary>Row 2436 (Jim 27 Nov): the Priority column sorts P1 first and blanks last
+        /// (ascending), like EmployeeSummaryRow.GradeSortKey; 0 would otherwise sort first.</summary>
+        public int MeetingPrioritySortKey => PmToolsViewModel.IsPrioritised(_meetingPriority) ? _meetingPriority : int.MaxValue;
 
         /// <summary>The row's left stripe, from the one P1-P5 palette; transparent with no priority.</summary>
         public string MeetingPriorityColorHex => PmToolsViewModel.PriorityColorHex(_meetingPriority) ?? "Transparent";

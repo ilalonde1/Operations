@@ -946,7 +946,7 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPriority">
+                                                    <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPrioritySortKey">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
                                                                 <ComboBox SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

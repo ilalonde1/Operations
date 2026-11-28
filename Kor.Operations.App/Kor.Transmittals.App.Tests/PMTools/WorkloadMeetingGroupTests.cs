@@ -186,6 +186,15 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(expected, PmToolsViewModel.IsPrioritised(priority));
     }
 
+    /// <summary>Row 2436: sorting the Priority column ascending gives P1..P5, then the blanks.</summary>
+    [Fact]
+    public void PrioritySortKey_P1First_BlanksLast()
+    {
+        var rows = new[] { 0, 3, 1, 0, 5, 2 }.Select((p, i) => Row("R" + i, "p", "d", 1, 0, p)).ToList();
+        var sorted = rows.OrderBy(r => r.MeetingPrioritySortKey).Select(r => r.MeetingPriority);
+        Assert.Equal(new[] { 1, 2, 3, 5, 0, 0 }, sorted);
+    }
+
     /// <summary>Cleanup 3: one palette. The grid stripe, the top-list chip and the toolbar chip read
     /// PmToolsViewModel.PriorityColorHex; no priority is transparent, never grey.</summary>
     [Fact]
