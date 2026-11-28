@@ -620,6 +620,11 @@ namespace Kor.Operations.PMTools
                 {
                     row.HotlistSyncState = HotlistSyncState.Idle;
                     row.HotlistSyncError = null;
+                    // Row 2439: on the Watchlist scope a job taken off (or put on) the hot list must leave
+                    // (or join) the listings, so reload through the one path; on All Active the row is
+                    // already right in place.
+                    if (_vm.ShowWatchlistOnly)
+                        await ReloadAsync(forceRefresh: true);
                 }
                 else if (result.Status == "Error")
                 {
