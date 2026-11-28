@@ -1,6 +1,6 @@
 # Source tables for the Inspections report (27 Nov 2026)
 
-The report is `docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7-web.pdf`. These two tables are the figures it was written from, read on 27 Nov 2026. The same counts are now produced by the app: KOR Operations > PM Tools > Inspections.
+The report is `docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8-web.pdf`. These two tables are the figures it was written from, read on 27 Nov 2026. The same counts are now produced by the app: KOR Operations > PM Tools > Inspections.
 
 Sources, all read-only:
 - **Bookings**: the inspection booking site's database (KorInspections, table Bookings). Status not Cancelled, by Pacific date, up to 27 Nov 2026.

@@ -4,7 +4,7 @@ namespace Kor.Operations.PMTools.Inspections
     /// <summary>
     /// The style of the Inspections PDF. Block 1 is the BdDocTemplate style block (tools/BdDocTemplate,
     /// README step 1: copied verbatim, not restyled). Block 2 is the page-specific rules of the design
-    /// target, docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7.html (its BdDocTemplate style block), copied verbatim from it.
+    /// target, docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8.html (its BdDocTemplate style block), copied verbatim from it.
     /// </summary>
     internal static class InspectionsPdfStyle
     {

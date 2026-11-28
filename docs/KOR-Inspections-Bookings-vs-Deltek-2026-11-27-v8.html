@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inspections: bookings, time charged and reports issued (v7)</title>
+<title>Inspections: bookings, time charged and reports issued (v8)</title>
 <style>
   :root {
     --ground: #FBFAF9;
@@ -350,7 +350,7 @@
       <p>KOR's <strong>inspection booking site</strong> is our own tool: site contacts book field reviews online and we assign and route them. This report checks its numbers against the other two places an inspection shows up: the time our people charge in Deltek, and the field-review reports we issue.</p>
       <p>From 1 June to 27 November there were <strong>1,117 bookings</strong> against <strong>1,102 days of inspection time charged in Deltek</strong>, within 2%. For June to October, the months with complete figures, the monthly field-review report count agrees too: <strong>945 reports issued</strong>, against 953 bookings and 978 days charged.</p>
       <p>The differences that remain are a handful of projects: US jobs and a few local ones that are never booked, inspection time charged to Vacation, one project with more days charged than bookings, and projects with more bookings than days charged.</p>
-      <p>The new <strong>Inspections card in PM Tools</strong> produces this report at any time, for any dates (last section).</p>
+      <p>The new <strong>Inspections card in PM Tools</strong> produces this report at any time, for any dates, and shows each job's inspections against the number its fee includes (last section).</p>
     </section>
 
     <section id="three-counts">
@@ -480,8 +480,9 @@
         <li><strong>Booking site:</strong> one project's bookings over up to 90 days. No totals across projects or months.</li>
         <li><strong>Operations app (&ldquo;# Insp&rdquo; and &ldquo;Last Mo&rdquo;):</strong> shown in PM Tools Workload Meeting, the Financials list, each project's own page and Historical. It counted inspection timesheet entries since 2019, not inspections.</li>
         <li><strong>Monthly reports list:</strong> one line per report, with no totals by project.</li>
+        <li><strong>Inspections included in the fee:</strong> recorded on each job in Deltek, but no screen showed it.</li>
       </ul>
-      <p>None of them showed the three counts side by side. The Inspections card below does.</p>
+      <p>None of them showed the three counts side by side, or a job's inspections against its fee. The Inspections card below does both.</p>
     </section>
     <section id="card">
       <h2>The Inspections card in PM Tools</h2>
@@ -494,9 +495,11 @@
             <tr><td>Dates</td><td>Pick any start and end date; it opens on 1 June to today</td></tr>
             <tr><td>Totals</td><td>Bookings, days charged and reports issued for the dates chosen, with the month-by-month view</td></tr>
             <tr><td>Projects</td><td>One line per project with the three counts and the difference, biggest differences first</td></tr>
-            <tr><td>Flags</td><td><strong>Never booked</strong>, <strong>Charged to 99999</strong> (Vacation), <strong>More bookings than days</strong> and <strong>More days than bookings</strong>, so the follow-ups are obvious</td></tr>
+            <tr><td>Included in the fee</td><td>For each job: inspections included in the fee (from the job's Deltek record), used to date and left. <strong>Unlimited</strong> or <strong>Not set</strong> where Deltek says so. A line under the totals counts the jobs over their allowance</td></tr>
+            <tr><td>Flags</td><td><strong>Never booked</strong>, <strong>Charged to 99999</strong> (Vacation), <strong>More bookings than days</strong>, <strong>More days than bookings</strong> and <strong>Over allowance</strong> (more inspections used than the fee includes), so the follow-ups are obvious</td></tr>
             <tr><td>Export PDF</td><td>This report, in this format, for the dates chosen</td></tr>
             <tr><td>&ldquo;# Insp&rdquo;</td><td>In Workload Meeting, Financials, each project's page and Historical it now counts days with inspection time charged, not timesheet entries</td></tr>
+            <tr><td>Project page</td><td>Each project's own page shows <strong>Inspections Included</strong> and <strong>Inspections Left</strong> beside Total Inspections and Inspections Last Month</td></tr>
           </tbody>
         </table>
       </div>

@@ -11,7 +11,7 @@ using Kor.Operations.App.BusinessDevelopment.Briefs;
 namespace Kor.Operations.PMTools.Inspections
 {
     /// <summary>
-    /// The Inspections PDF: the document of docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7.html, filled
+    /// The Inspections PDF: the document of docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8.html, filled
     /// for any date range from an <see cref="InspectionsSummary"/>, in the BdDocTemplate style and printed
     /// by headless Edge through the app's existing route (<see cref="HtmlBriefPdfGenerator.TryRenderHtmlPdf"/>,
     /// which renders a fresh, uniquely named copy each time so Edge's file:// cache never serves an old page).

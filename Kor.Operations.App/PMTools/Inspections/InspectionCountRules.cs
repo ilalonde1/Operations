@@ -55,7 +55,7 @@ namespace Kor.Operations.PMTools.Inspections
     /// <summary>
     /// The counting rules for the Inspections page, in one place so the window, the PDF and the tests
     /// all read the same ones. These rules are the source of truth; they reproduce the figures in
-    /// docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7.html (pinned in InspectionCountRulesTests).
+    /// docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8.html (pinned in InspectionCountRulesTests).
     /// The Python analysis scripts behind that report were deleted on 27 Nov (Ian: C#, not scripts).
     /// </summary>
     internal static class InspectionCountRules
