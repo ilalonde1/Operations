@@ -10,7 +10,7 @@ Sources, all read-only:
 Projects are matched on the first five digits of the project number.
 
 ## inspections-bookings-vs-deltek.csv
-One row per project with any booking or inspection time from 9 Feb 2026 to 27 Nov 2026.
+One row per project with a booking or Deltek inspection time from 9 Feb to 27 Nov 2026, or a booking dated after 27 Nov. A row of the second kind is all zeros in the two date ranges (e.g. 30768: one future booking; its Deltek lines are older).
 
 | Column | Meaning |
 | --- | --- |
@@ -29,4 +29,4 @@ One row per project, 1 Jun to 31 Oct 2026: bookings, deltek_visit_days (days cha
 
 These reports counts include two non-PDF files (a .heic and a .jpg), so their total is 947. The report and the app count PDFs only, which gives 945.
 
-The 25 same-day repeat bookings quoted in the report are bookings since 1 June that share a project and date with another booking (1,117 bookings on 1,092 project-days). The tables don't hold that figure directly.
+The 25 same-day repeat bookings quoted in the report are the extra bookings beyond the first on a project-day since 1 June (1,117 bookings on 1,092 project-days, 1,117 - 1,092 = 25). The tables don't hold that figure directly.
