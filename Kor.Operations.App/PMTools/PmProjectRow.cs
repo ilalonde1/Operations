@@ -72,42 +72,32 @@ namespace Kor.Operations.PMTools
         public bool   HasUnpostedBilling => UnpostedFeeBilled > 0.004;
         public string PercentBilledText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilled.ToString("P0");
         public string PercentBilledWithUnpostedText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilledWithUnposted.ToString("P0");
-        public string PercentBilledBarColor => PercentBilled switch
+        /// <summary>D08 (row 2451): the ONE percent-to-colour rule, for the grid bars and the Excel cells
+        /// (PmToolsExportService). Red from 95% billed, or 100% of a budget burned (<paramref name="isBudgetBurn"/>);
+        /// orange from 85%; green from 50%; grey below.</summary>
+        internal static string PercentColorHex(double pct, bool isBudgetBurn) => pct switch
         {
-            >= 0.95 => "#DC2626",
+            _ when pct >= (isBudgetBurn ? 1.0 : 0.95) => "#DC2626",
             >= 0.85 => "#EA580C",
             >= 0.50 => "#16A34A",
             _ => "#6B7280",
         };
-        public string PercentBilledWithUnpostedBarColor => PercentBilledWithUnposted switch
-        {
-            >= 0.95 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double PercentBilledBarValue => System.Math.Min(1.0, System.Math.Max(0.0, PercentBilled));
-        public double PercentBilledWithUnpostedBarValue => System.Math.Min(1.0, System.Math.Max(0.0, PercentBilledWithUnposted));
+
+        /// <summary>A bar's fill, 0 to 1.</summary>
+        internal static double BarValue(double pct) => System.Math.Min(1.0, System.Math.Max(0.0, pct));
+
+        public string PercentBilledBarColor => PercentColorHex(PercentBilled, isBudgetBurn: false);
+        public string PercentBilledWithUnpostedBarColor => PercentColorHex(PercentBilledWithUnposted, isBudgetBurn: false);
+        public double PercentBilledBarValue => BarValue(PercentBilled);
+        public double PercentBilledWithUnpostedBarValue => BarValue(PercentBilledWithUnposted);
 
         public string EngPercentText => EngBudget == 0 ? "—" : EngPercent.ToString("P0");
-        public string EngPercentBarColor => EngPercent switch
-        {
-            >= 1.0 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double EngPercentBarValue => System.Math.Min(1.0, System.Math.Max(0.0, EngPercent));
+        public string EngPercentBarColor => PercentColorHex(EngPercent, isBudgetBurn: true);
+        public double EngPercentBarValue => BarValue(EngPercent);
 
         public string DraftPercentText => DraftBudget == 0 ? "—" : DraftPercent.ToString("P0");
-        public string DraftPercentBarColor => DraftPercent switch
-        {
-            >= 1.0 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double DraftPercentBarValue => System.Math.Min(1.0, System.Math.Max(0.0, DraftPercent));
+        public string DraftPercentBarColor => PercentColorHex(DraftPercent, isBudgetBurn: true);
+        public double DraftPercentBarValue => BarValue(DraftPercent);
 
         public double EngBudget { get; private set; }
         public double EngHrs { get; private set; }
@@ -126,8 +116,8 @@ namespace Kor.Operations.PMTools
 
         public string EngBudgetDisplay => IsEngBudgetEstimated ? $"{EngBudget:N1} *" : $"{EngBudget:N1}";
         public string DraftBudgetDisplay => IsDraftBudgetEstimated ? $"{DraftBudget:N1} *" : $"{DraftBudget:N1}";
-        public string EngBudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
-        public string DraftBudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
+        /// <summary>D08: one tooltip for both estimated budgets (engineering and drafting were two identical copies).</summary>
+        public string BudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
 
         public double InspHrs { get; private set; }
         public int TotalInspections { get; private set; }

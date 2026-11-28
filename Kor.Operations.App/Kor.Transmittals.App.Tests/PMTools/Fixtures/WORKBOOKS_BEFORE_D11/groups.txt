@@ -1,0 +1,140 @@
+## PM Groups
+B1 [] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
+C1 [] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
+D1 [] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
+E1 [] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
+A3 [PM] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+B3 [Project #] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+C3 [Project Name] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+D3 [Phase] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+E3 [Const Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+F3 [Category] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+G3 [Draft Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+H3 [Fee] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+I3 [% Billed] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+J3 [Unbilled] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+K3 [Drafting Mgr] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+L3 [Eng Budget] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+M3 [Eng Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+N3 [Eng %] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+O3 [Eng Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+P3 [Draft Budget] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+Q3 [Draft Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+R3 [Draft %] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+S3 [Draft Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+T3 [Insp] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+U3 [Fee/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+V3 [Billed/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+W3 [Delivery Risk] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+A4 [Conor] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+B4 [2 projects] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+C4 [Prioritised: 1 · Fee $100,000 · Unbilled $3,000] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+D4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+E4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+F4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+G4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+H4 [150000] fmt=$#,##0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+I4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+J4 [9000] fmt=$#,##0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+K4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+L4 [200] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+M4 [206] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+N4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+O4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+P4 [100] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+Q4 [46] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+R4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+S4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+T4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+U4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+V4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+W4 [Healthy] fmt= font=FF166534 b=True i=False fill=FFEFF6FF merged=False
+B5 [31184-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+C5 [Name 31184-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+D5 [CD] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+E5 [Concrete] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+F5 [Res] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+G5 [RV] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+H5 [50000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+I5 [88%] fmt= font=FFFFFFFF b=True i=False fill=FFEA580C merged=False
+J5 [6000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+K5 [DM Conor] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+L5 [100] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+M5 [86] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+N5 [86%] fmt= font=FFFFFFFF b=True i=False fill=FFEA580C merged=False
+O5 [14] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+P5 [50] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+Q5 [26] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+R5 [52%] fmt= font=FFFFFFFF b=True i=False fill=FF16A34A merged=False
+S5 [24] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+T5 [3] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+U5 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+V5 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+W5 [Watch] fmt= font=FFFFFFFF b=True i=False fill=FFD97706 merged=False
+B6 [31251-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+C6 [Name 31251-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+D6 [CD] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+E6 [Concrete] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+F6 [Res] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+G6 [RV] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+H6 [100000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+I6 [97%] fmt= font=FFFFFFFF b=True i=False fill=FFDC2626 merged=False
+J6 [3000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+K6 [DM Conor] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+L6 [100] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+M6 [120] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+N6 [120%] fmt= font=FFFFFFFF b=True i=False fill=FFDC2626 merged=False
+O6 [-20] fmt=0.0 font=FFDC2626 b=True i=False fill=Color Index: 64 merged=False
+P6 [50] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+Q6 [20] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+R6 [40%] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
+S6 [30] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+T6 [3] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+U6 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+V6 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+W6 [Watch] fmt= font=FFFFFFFF b=True i=False fill=FFD97706 merged=False
+A7 [Rory] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+B7 [1 projects] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+C7 [No prioritised jobs] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+D7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+E7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+F7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+G7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+H7 [20000] fmt=$#,##0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+I7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+J7 [15000] fmt=$#,##0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+K7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+L7 [0] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+M7 [10] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+N7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+O7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+P7 [0] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+Q7 [0] fmt=0.0 font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+R7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+S7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+T7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+U7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+V7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
+W7 [Healthy] fmt= font=FF166534 b=True i=False fill=FFEFF6FF merged=False
+B8 [31206-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+C8 [Name 31206-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+D8 [CD] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+E8 [Concrete] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+F8 [Res] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+G8 [RV] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+H8 [20000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+I8 [25%] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
+J8 [15000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+K8 [DM Rory] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+L8 [0] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+M8 [10] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+N8 [—] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
+O8 [-10] fmt=0.0 font=FFDC2626 b=True i=False fill=Color Index: 64 merged=False
+P8 [0] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+Q8 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+R8 [—] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
+S8 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+T8 [3] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+U8 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+V8 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+W8 [Watch] fmt= font=FFFFFFFF b=True i=False fill=FFD97706 merged=False

@@ -1109,7 +1109,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding EngBudgetDisplay}" ToolTip="{Binding EngBudgetTooltip}"
+                                                                <TextBlock Text="{Binding EngBudgetDisplay}" ToolTip="{Binding BudgetTooltip}"
                                                                            Padding="4,0" VerticalAlignment="Center">
                                                                     <TextBlock.Style>
                                                                         <Style TargetType="TextBlock">
@@ -1195,7 +1195,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding DraftBudgetDisplay}" ToolTip="{Binding DraftBudgetTooltip}"
+                                                                <TextBlock Text="{Binding DraftBudgetDisplay}" ToolTip="{Binding BudgetTooltip}"
                                                                            Padding="4,0" VerticalAlignment="Center">
                                                                     <TextBlock.Style>
                                                                         <Style TargetType="TextBlock">
