@@ -9,16 +9,20 @@ No jq: it is not installed on this machine, and a jq-based hook exits 0 silently
 reads as "allowed" and protects nothing.
 
 stdin  : the PreToolUse payload
-stdout : nothing (allow), or a permissionDecision of "deny"
+stdout : nothing (allow), updatedInput/additionalContext (allow), or a permissionDecision of "deny"
 """
 import hashlib
+from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 class HeredocEscape:
     """Rule 3b: distinguish Bash expansion, Python source, and verbatim input (see CHECKS below).
@@ -766,6 +770,7 @@ def git_root(path):
 
 def build_root(cmd, cwd):
     """The git root of the tree this build is FOR: the project path it names, else a leading cd, else cwd."""
+    cmd = literal_build_paths(cmd)
     base = cwd or os.getcwd()
     cd = LEADING_CD.match(cmd)
     if cd:
@@ -777,23 +782,52 @@ def build_root(cmd, cwd):
     return git_root(base)
 
 
+def literal_build_paths(cmd):
+    """Resolve leading PowerShell literal path assignments, without evaluating any shell text.
+
+    6 Nov L1216 starts in KOR.Drafter but sets $op to Operations. Dynamic values stay unresolved.
+    Only double-quoted arguments interpolate; single-quoted PowerShell paths remain literal.
+    """
+    values, rest = {}, cmd
+    assignment = re.compile(r'''^\s*\$([\w]+)\s*=\s*(["'])(.*?)\2\s*;''', re.S)
+    while (m := assignment.match(rest)):
+        value = m[3]
+        if not any(c in value for c in '$`\r\n') and os.path.isabs(_win(value)):
+            values[m[1].lower()] = value
+        else:
+            values.pop(m[1].lower(), None)
+        rest = rest[m.end():]
+    return re.sub(r'"[^"\n]*"', lambda q: re.sub(r'\$(\w+)',
+                  lambda v: values.get(v[1].lower(), v[0]), q[0]), rest)
+
+
 def processes():
-    """[(pid, name, command line)] of testhost.exe and dotnet.exe. KOR_GUARD_PROCS names a JSON file of the same shape
-    (tests); otherwise Win32_Process by CIM - by command line, never by name alone."""
+    """[(pid, name, command line, UTC creation time)] or None when the snapshot is unavailable.
+    KOR_GUARD_PROCS retains the old three-field fixtures (unknown creation time)."""
     fake = os.environ.get("KOR_GUARD_PROCS")
     if fake:
-        with open(fake, encoding="utf-8") as f:
-            return [tuple(x) for x in json.load(f)]
+        try:
+            with open(fake, encoding="utf-8") as f:
+                return [tuple(x) for x in json.load(f)]
+        except (OSError, ValueError):
+            return None
     # JSON, not a tab-joined line: the first version used '{0}`t{1}' in SINGLE quotes, where PowerShell never expands `t,
     # so no row ever split and the guard allowed every build - its fake-process tests passed, the live probe caught it
     try:
-        out = subprocess.run(
+        result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command",
              "@(Get-CimInstance Win32_Process -Filter \"Name='testhost.exe' OR Name='dotnet.exe'\" | "
-             "Select-Object ProcessId,Name,CommandLine) | ConvertTo-Json -Compress -Depth 2"],
-            capture_output=True, text=True, timeout=15).stdout.strip()
+             "Select-Object ProcessId,Name,CommandLine,@{Name='CreationDate';Expression={"
+             "if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')}}}) | "
+             "ConvertTo-Json -Compress -Depth 2"],
+            capture_output=True, text=True, timeout=15)
+        if result.returncode:
+            return None
+        out = result.stdout.strip()
+        if out:
+            json.loads(out)   # malformed output is not proof that a run ended
     except Exception:
-        return []
+        return None
     return parse_procs(out)
 
 
@@ -805,23 +839,24 @@ def parse_procs(out):
         return []
     if isinstance(data, dict):   # ConvertTo-Json writes a lone object, not a one-item array, on Windows PowerShell 5.1
         data = [data]
-    return [(str(p.get("ProcessId")), p.get("Name") or "", p.get("CommandLine") or "") for p in data if isinstance(p, dict)]
+    if not isinstance(data, list):
+        return []
+    return [(str(p.get("ProcessId")), p.get("Name") or "", p.get("CommandLine") or "") +
+            ((p.get("CreationDate"),) if "CreationDate" in p else ()) for p in data if isinstance(p, dict)]
 
 
-def busy_in(root):
-    """Why the tree at root is busy (a list of lines), or [] - a testhost or a dotnet build/test naming root, or the
-    KOR.Drafter slot file for a KOR.Drafter tree."""
+def busy_processes(root, snapshot):
+    """W8's existing lock scope, shared by refusal, attribution and liveness checks."""
     if not root:
         return []
-    why = []
-    for pid, name, line in processes():
+    busy = []
+    for process in snapshot or []:
+        pid, name, line = process[:3]
         text = (line or "").lower().replace("/", "\\")
         if name.lower() not in BUSY_NAMES or (root + "\\") not in text:
             continue
-        # only the tree's OWN project folders hold its locks: the first folder under the root must hold a .csproj
-        # (review 2305: a KOR.Drafter\work\_suite\<sha> copy's testhost is inside the tree and holds none of them -
-        # record #132034, an hour of false refusals the old one-folder check had already fixed once)
-        seg = re.match(r'[^\\"\s]+', text.split(root + "\\", 1)[1])   # the folder name ends at \ or a quote or a blank
+        # Keep the suite-copy exclusion: only the tree's own project folders hold its locks.
+        seg = re.match(r'[^\\"\s]+', text.split(root + "\\", 1)[1])
         first = seg.group(0) if seg else ""
         try:
             own = any(f.lower().endswith(".csproj") for f in os.listdir(os.path.join(root, first)))
@@ -831,7 +866,20 @@ def busy_in(root):
             continue
         if name.lower() == "dotnet.exe" and ("/nodemode" in text or not BUSY_DOTNET.search(text)):
             continue
-        why.append(f"pid {pid} {name}: {line[:160]}")
+        busy.append(process)
+    return busy
+
+
+def busy_in(root, runs=None):
+    """Why the tree at root is busy (a list of lines), or [] - a testhost or a dotnet build/test naming root, or the
+    KOR.Drafter slot file for a KOR.Drafter tree."""
+    if not root:
+        return []
+    why = []
+    for process in busy_processes(root, runs.snapshot() if runs else processes()):
+        pid, name, line = process[:3]
+        owner = runs.describe(process, root) if runs else "owner unknown (started before run records, or outside a guarded session)"
+        why.append(f"pid {pid} {name}: {line[:160]}; {owner}")
     slot = os.environ.get("KOR_GUARD_SLOT") or DRAFTER_SLOT
     if os.path.basename(root) == "kor.drafter" and os.path.isfile(slot):
         try:
@@ -841,6 +889,274 @@ def busy_in(root):
     return why
 
 
+def utc_text(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def utc_seconds(value):
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return dt.timestamp() if dt.tzinfo else None
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def run_promise(inp):
+    duration = DURATION_FIRST.match(inp.get("description") or "")
+    if duration:
+        text = duration[0].lower()
+        amount = int(re.findall(r'\d+', text)[-1])  # upper end of a range
+        unit = re.search(r'(seconds|secs|sec|s|minutes|mins|min|m|hours|hr|h)\s*$', text)[0].strip()
+        minutes = amount * (60 if unit.startswith("h") else 1 / 60 if unit.startswith("s") else 1)
+        if minutes > 0:
+            return minutes, "description"
+    timeout = inp.get("timeout")
+    if isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and math.isfinite(timeout) and timeout > 0:
+        return timeout / 60000, "timeout"
+    return None, "unknown"
+
+
+def run_targets(cmd, cwd, root):
+    """Absolute project paths for overlap, retained even beyond the 300-character display command."""
+    cmd = literal_build_paths(cmd)
+    base = cwd or os.getcwd()
+    cd = LEADING_CD.match(cmd)
+    if cd:
+        base = os.path.join(base, _win(next(g for g in cd.groups() if g)))
+    targets = []
+    for m in BUILD_PATH.finditer(cmd):
+        p = _win(next(g for g in m.groups() if g))
+        if any(c in p for c in '$`'):
+            continue
+        p = os.path.abspath(os.path.join(base, p)).lower().replace("/", "\\")
+        if not p.startswith(root + "\\"):
+            continue
+        if p.endswith(".csproj"):
+            p = os.path.dirname(p)
+        if os.path.isdir(p) or p.endswith(".dll"):
+            targets.append(p.rstrip("\\"))
+    # `dotnet test` from a project folder has no explicit argument.
+    if not targets and os.path.abspath(base).lower().replace("/", "\\") != root:
+        try:
+            if any(f.lower().endswith(".csproj") for f in os.listdir(base)):
+                targets.append(os.path.abspath(base).lower().replace("/", "\\"))
+        except OSError:
+            pass
+    return sorted(set(targets))
+
+
+class RunRecords:
+    """Local W8 metadata, never a second build guard or a lock granting permission to run.
+
+    Unknown/ambiguous matches remain unknown. A pre-launch record without observed processes is
+    retained for 24 hours; only an observed run with a successful, empty matching snapshot is pruned.
+    Ordinary calls query only for an owned, overdue run, at most once per run per 30 minutes.
+    No snapshot means no evidence, no pruning and no warning. All filesystem failures are silent.
+    """
+    def __init__(self, payload):
+        self.payload, self.now = payload, time.time()
+        self.directory = os.path.join(os.environ.get("LOCALAPPDATA", ""), "KOR", "runs")
+        self.records, self.owners, self._snapshot = {}, [], None
+        self.scanned = False
+        if not os.environ.get("LOCALAPPDATA"):
+            return
+        try:
+            for entry in os.scandir(self.directory):
+                if not entry.name.endswith(".json") or not entry.is_file():
+                    continue
+                try:
+                    with open(entry.path, encoding="utf-8") as f:
+                        r = json.load(f)
+                    if not isinstance(r, dict) or not isinstance(r.get("tree_root"), str) \
+                            or not isinstance(r.get("session_id"), str) or not isinstance(r.get("command"), str):
+                        continue
+                    started = utc_seconds(r.get("started_at_utc"))
+                    promise = r.setdefault("promised_minutes", None)
+                    if started is None or not isinstance(r.get("targets"), list) \
+                            or not all(isinstance(p, str) and p for p in r["targets"]) \
+                            or not isinstance(r.get("observed_processes", []), list) \
+                            or (promise is not None and (not isinstance(promise, (int, float))
+                                or not math.isfinite(promise) or promise <= 0)):
+                        continue
+                    if promise is not None:
+                        utc_text(started + promise * 60)  # reject malformed/unrepresentable end times
+                    if self.now - started > 86400:
+                        os.unlink(entry.path)
+                    else:
+                        self.records[entry.path] = r
+                except (OSError, ValueError, TypeError, OverflowError):
+                    continue
+        except OSError:
+            pass
+
+    @staticmethod
+    def write(path, record):
+        temporary = None
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(path),
+                                             suffix=".tmp", delete=False) as f:
+                temporary = f.name
+                json.dump(record, f)
+            os.replace(temporary, path)
+            return True
+        except (OSError, ValueError, TypeError):
+            return False
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.unlink(temporary)
+                except OSError:
+                    pass
+
+    @contextmanager
+    def locked(self, path):
+        """Serialize observation and warning updates so a stale reader cannot erase the warning time."""
+        lock, acquired, saved = path + ".lock", False, None
+        try:
+            if os.path.isdir(lock) and self.now - os.path.getmtime(lock) > 1800:
+                os.rmdir(lock)
+            os.mkdir(lock)
+            acquired = True
+            with open(path, encoding="utf-8") as f:
+                saved = json.load(f)
+            if not isinstance(saved, dict):
+                saved = None
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
+            yield saved
+        finally:
+            if acquired:
+                try:
+                    os.rmdir(lock)
+                except OSError:
+                    pass
+
+    def matches(self, process, r):
+        created = utc_seconds(process[3]) if len(process) > 3 else None
+        if created is None or created < utc_seconds(r["started_at_utc"]) - 5:
+            return False
+        line = process[2].lower().replace("/", "\\")
+        return any(re.search(re.escape(p) + r'(?=[\\\s"\']|$)', line) for p in r["targets"])
+
+    def snapshot(self):
+        if not self.scanned:
+            self.scanned, self._snapshot = True, processes()
+            if self._snapshot is not None:
+                for path, r in list(self.records.items()):
+                    busy = busy_processes(r["tree_root"], self._snapshot)
+                    matching = [p for p in busy if self.matches(p, r)]
+                    if matching:
+                        with self.locked(path) as saved:
+                            if saved is not None:
+                                observed = [[p[0], p[3]] for p in matching]
+                                if saved.get("observed_processes") != observed:
+                                    saved["observed_processes"] = observed
+                                    self.write(path, saved)
+                                r.update(saved)
+                    elif r.get("observed_processes"):
+                        # A process with unreadable metadata cannot prove that the observed run ended.
+                        previous = {p[0]: utc_seconds(p[1]) for p in r["observed_processes"]
+                                    if isinstance(p, list) and len(p) == 2}
+                        uncertain = any(p[0] in previous and (len(p) < 4 or utc_seconds(p[3]) is None
+                                        or utc_seconds(p[3]) == previous[p[0]]) for p in self._snapshot)
+                        if not uncertain:
+                            try:
+                                os.unlink(path)
+                            except OSError:
+                                pass
+                            del self.records[path]
+        return self._snapshot
+
+    def owner(self, process, root):
+        matches = [r for r in self.records.values() if r["tree_root"] == root and self.matches(process, r)]
+        return matches[0] if len(matches) == 1 else None
+
+    def describe(self, process, root):
+        r = self.owner(process, root)
+        self.owners.append(r["session_id"] if r else "unknown")
+        if r is None:
+            return "owner unknown (started before run records, or outside a guarded session)"
+        own = "; it is your own run" if r["session_id"] == self.payload.get("session_id") else ""
+        promise = r["promised_minutes"]
+        end = utc_seconds(r["started_at_utc"]) + promise * 60 if promise is not None else None
+        until = (f"promised end {utc_text(end)} ({'passed' if self.now > end else 'not yet passed'})"
+                 if end is not None else "promised end unknown")
+        return (f"owner session {r['session_id']}{own}; start folder {r.get('start_folder') or 'unknown'}; "
+                f"ran {r['command']}; started {r['started_at_utc']}; {until}")
+
+    def remember(self, cmd, inp):
+        root = build_root(cmd, self.payload.get("cwd"))
+        session = self.payload.get("session_id")
+        if not root or not session or not os.environ.get("LOCALAPPDATA"):
+            return
+        targets = run_targets(cmd, self.payload.get("cwd"), root)
+        if not targets:
+            # A solution/root launch has no project overlap to attribute or observe for pruning.
+            # W8 still checks the tree; leave its owner unknown instead of writing an orphan.
+            return
+        minutes, source = run_promise(inp)
+        r = {"version": 1, "session_id": session, "tree_root": root,
+             "start_folder": self.payload.get("cwd"), "command": cmd[:300],
+             "started_at_utc": utc_text(self.now), "promised_minutes": minutes, "promise_source": source,
+             "background": bool(inp.get("run_in_background")),
+             "targets": targets, "observed_processes": [], "last_checked_at_utc": None,
+             "last_warned_at_utc": None}
+        self.write(os.path.join(self.directory, uuid.uuid4().hex + ".json"), r)
+
+    def warning_due(self, r):
+        """Eligibility from record metadata alone, before paying for a process query."""
+        promise = r["promised_minutes"]
+        if r["session_id"] != self.payload.get("session_id") or promise is None:
+            return False
+        if self.now - utc_seconds(r["started_at_utc"]) <= promise * 120:
+            return False
+        # Check both for compatibility with round-one records, which only stored warnings.
+        return all(last is None or self.now - last >= 1800 for last in (
+            utc_seconds(r.get("last_checked_at_utc")), utc_seconds(r.get("last_warned_at_utc"))))
+
+    def warnings(self):
+        due = []
+        for path, r in self.records.items():
+            if not self.warning_due(r):
+                continue
+            with self.locked(path) as saved:
+                if saved is None or not self.warning_due(saved):
+                    continue
+                # Claim the query window before CIM, including failed/ambiguous snapshots.
+                # Re-read under the existing lock so stale/concurrent readers cannot query again.
+                saved["last_checked_at_utc"] = utc_text(self.now)
+                if self.write(path, saved):
+                    r.update(saved)
+                    due.append((path, r))
+        if not due:
+            return []
+        snapshot = self.snapshot()
+        warnings = []
+        for path, r in due:
+            if path not in self.records:  # the snapshot may have proved this run finished
+                continue
+            promise = r["promised_minutes"]
+            elapsed = (self.now - utc_seconds(r["started_at_utc"])) / 60
+            if not any(self.owner(p, r["tree_root"]) is r
+                    for p in busy_processes(r["tree_root"], snapshot)):
+                continue
+            with self.locked(path) as saved:
+                if saved is None:
+                    continue
+                last = utc_seconds(saved.get("last_warned_at_utc"))
+                if last is not None and self.now - last < 1800:
+                    continue
+                saved["last_warned_at_utc"] = utc_text(self.now)
+                if self.write(path, saved):
+                    r.update(saved)
+                    warnings.append(f"your {r['command']} started {r['started_at_utc']}, promised {promise:g} min, "
+                                    f"has run {elapsed:.1f} min and still holds {r['tree_root']}; "
+                                    "other sessions are blocked: finish, stop it, or say why")
+        return warnings
+
+
 DOTNET_BUILD_AT_COMMAND = re.compile(r"(?is)(?:^|[;&|(\n])\s*(?:(?:timeout(?:\s+-\S+)*\s+\S+|time|env|nice|command|[A-Za-z_]\w*=\S*)\s+)*"
                                      r"(?:\S*[/\\])?dotnet(?:\.exe)?\s+(?:build|test|publish)\b")
 
@@ -848,10 +1164,11 @@ DOTNET_BUILD_AT_COMMAND = re.compile(r"(?is)(?:^|[;&|(\n])\s*(?:(?:timeout(?:\s+
 PAYLOAD = {}
 
 
-def deny(reason):
+def deny(reason, matched=None):
     try:   # F11 (Framework row 1159): every refusal is a row; logging can never change what this guard does
         sys.path.append("C:/VIsual Studio Projects/Framework/tools"); import guard_log  # noqa: E702
-        guard_log.record("bash", reason.split(". ")[0][:200], (PAYLOAD.get("tool_input") or {}).get("command"), None, payload=PAYLOAD)
+        guard_log.record("bash", reason.split(". ")[0][:200],
+                         matched if matched is not None else (PAYLOAD.get("tool_input") or {}).get("command"), None, payload=PAYLOAD)
     except Exception:
         pass
     json.dump({"hookSpecificOutput": {
@@ -867,7 +1184,10 @@ def main():
         payload = json.load(sys.stdin)
     except Exception:
         return
-    PAYLOAD.update(payload if isinstance(payload, dict) else {})
+    if not isinstance(payload, dict):
+        return
+    PAYLOAD.clear()
+    PAYLOAD.update(payload)
     tool_input = payload.get("tool_input") or {}
     cmd = tool_input.get("command") or ""
     if not cmd:
@@ -881,12 +1201,22 @@ def main():
     if isinstance(timeout, (int, float)) and timeout > LONG_TIMEOUT_MS \
             and not DURATION_FIRST.search(tool_input.get("description") or ""):
         fill = dict(tool_input, description=f"up to {-(-int(timeout) // 60000)} min: {tool_input.get('description') or 'command'}")
-    _rest(cmd)   # every other rule; a deny there exits before the fill is written
+    runs = RunRecords(payload) if payload.get("tool_name") in ("Bash", "PowerShell") else None
+    _rest(cmd, runs)   # every other rule; a deny there exits before the fill or run record is written
+    output = {"hookEventName": "PreToolUse"}
     if fill:   # updatedInput replaces the WHOLE input, so every field is carried; no permissionDecision: normal flow
-        json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": fill}}, sys.stdout)
+        output["updatedInput"] = fill
+    if runs:
+        warnings = runs.warnings()
+        if warnings:
+            output["additionalContext"] = "\n".join(warnings)
+        if DOTNET_BUILD_AT_COMMAND.search(blank_quotes(cmd)):
+            runs.remember(cmd, tool_input)
+    if len(output) > 1:
+        json.dump({"hookSpecificOutput": output}, sys.stdout)
 
 
-def _rest(cmd):
+def _rest(cmd, runs=None):
 
     for pattern, reason in RULES:
         if pattern.search(cmd):
@@ -898,11 +1228,12 @@ def _rest(cmd):
     # (10 Nov, KOR.Drafter\work\_suite, an hour) takes none of these locks.
     if DOTNET_BUILD_AT_COMMAND.search(blank_quotes(cmd)):
         root = build_root(cmd, PAYLOAD.get("cwd"))
-        why = busy_in(root)
+        why = busy_in(root, runs)
         if why:
             deny(f"W8: the tree you are building ({root}) is busy - a build or test from it is still running and holds its "
                  "output lock (this would fail with MSB3027, or test the wrong binaries). It may be ANOTHER session's: do not "
-                 "kill it; ask that session (ListAgents / SendMessage) or wait. " + " | ".join(why))
+                 "kill it; ask that session (ListAgents / SendMessage) or wait. " + " | ".join(why),
+                 matched="owner session " + ", ".join(dict.fromkeys((runs.owners if runs else []) or ["unknown"])) + "; " + cmd)
 
     if APP_SUITE.search(cmd) and not FILTERED.search(cmd) and not DELIBERATE_FULL.search(cmd):
         deny("The full App suite without --filter: 3.5 minutes and the build lock, for a change that "
