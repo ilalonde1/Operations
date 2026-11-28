@@ -25,8 +25,9 @@ across `git ls-remote`/the fs01 branches, not only the checked-out one (189 and 
 AddedAtUtc, and the last evaluation: MetAtUtc / CheckedAtUtc / Outcome text). Kinds, each with a CHECK on its Target shape:
 - `row`  - Target = another Commitment Id. Met when that row's State is done or dropped (MetAt = its ClosedAtUtc).
 - `git`  - Target = `<repo leaf>:<sha>@<remote ref>` e.g. `Operations:e90eb62a@origin/develop`. Met when the sha is an ancestor of
-           that ref (`git merge-base --is-ancestor`, read through `Capture/Git.cs` `Git.Exec`, so a timeout is "could not check",
-           never "not met" - board row 1521's class).
+           that ref (`git merge-base --is-ancestor`, read through `Capture/Git.cs` `Git.Exec`). ONLY exit 0 = met and exit 1 =
+           unmet; everything else - a timeout, a missing repo, ref or sha, a failed start, any other exit - is "could not check",
+           never "not met" (board row 1521's class).
 - `ian`  - Target = one exact question for Ian. Never met by a machine; listed in an "ASKED OF IAN" block at session start with
            the row and the days it has waited.
 No free-text or command kind: a wait that is none of these three is written as `ian` or as a `row` that owns the check.
@@ -36,17 +37,25 @@ A2. EVALUATE AT SESSION START (the board part, inside its existing time budget; 
 as Freshness does (`write: false` read phase, `Write` after) - read its header first.
 
 A3. SHOW IT, at the TOP of the board part, before the rows:
-- `UNBLOCKED (n)`: each row whose every wait is met, with the date the last one was met ("row 1793: row 1569 done 19 Nov").
+- `UNBLOCKED (n)`: each row that has AT LEAST ONE wait and every wait met, with the date the last one was met ("row 1793: row
+  1569 done 19 Nov"). A row with no waits is never UNBLOCKED. A row with met waits but BlockedOn prose still set shows in
+  UNBLOCKED with "BlockedOn text still set - clear or convert it", and also in WAIT AS PROSE.
 - `UNTESTED (n)`: each open/blocked/doing row with no UpdatedAtUtc (else RecordedAtUtc) in the last 7 days, oldest first, with its
   idle days. The line tells the session to re-test the row against the live system, not its text.
-- `WAIT AS PROSE (n)`: a row whose BlockedOn is set, or whose What/Budget holds "after row N" / "blocked on" / "starts after" /
-  "once", and that has NO CommitmentWait row. One line each.
+- `WAIT AS PROSE (n)`: a row whose BlockedOn is set, or whose What/Budget holds a wait phrase - "after row N", "next after row
+  N", "blocked on", "starts after", "waits for" (NOT a bare "once" or "after": too common in ordinary text; add a GREEN case
+  "run the suite once") - and that has NO CommitmentWait row. One line each.
 - `ASKED OF IAN (n)`: every open `ian` wait, oldest first.
-Each block keeps its room inside the 9,900-char budget the way the owed block does (BoardRender.Rows' tail): it is never the
-thing cut. COMPACT mode still lists these blocks' row ids.
+Each block keeps its room inside the 9,900-char budget the way the owed block does (BoardRender.Rows' tail), with a cap like
+OwedMax (3000 chars for the four together): past the cap a block lists its first rows, then "... +k more" naming the full-board
+command - it never hides its count. COMPACT mode still lists these blocks' counts and row ids. Size the cap on the biggest real
+board (Operations, 91 open rows on 28 Nov), not Framework's.
+TAG-ONLY BOARD (BoardState.LoadTagged, the confidentiality wall): the blocks list only the tagged rows shown, and a wait's detail
+(a `row` wait's target, an `ian` question) never names or describes a row of another owner that the tagged board does not show.
 
 A4. WRITING A WAIT: extend Framework `tools/lane_row.py report` with `--wait row:N|git:R:SHA@REF|ian:"question"` (repeatable)
-and `--clear-wait <id>`. Framework changes go in a Framework worktree from fs01 main (name it); lane_row's tests beside it.
+and `--clear-wait <id>`. WORKTREES: Framework changes go in a Framework worktree from fs01 main, the migration in a KOR.Drafter
+worktree from fs01 standard-details-rendered-image-store (never the shared KOR.Drafter checkout); name both in the response.
 
 A5. CASES (red first, committed alone as `board freshness A: cases (codex)`; then the change). Build them from these real rows,
 read live (oq.py SELECT only):
@@ -63,8 +72,11 @@ The coordinator HOLDS BACK further real rows (not named here) and checks them on
 
 ## Part B - the budget guard warns on SQL it cannot read (Ian 28 Nov "3 yes", #140666)
 
-`Kor.Operations.Framework/Enforce/SqlWriteCutGuard.Budget.cs` :58 ("SQL input file cannot be inspected") and :64 ("SQL input is
-not literal") REFUSE. Real use since 23 Nov: 5 of 5 real refusals wrong, 0 real catches (GuardRefusal 11705 a brain.Memory lane
+`Kor.Operations.Framework/Enforce/SqlWriteCutGuard.Budget.cs` refuses on four cannot-inspect paths: :52 ("SQL input is
+missing"), :58 ("SQL input file cannot be inspected"), :64 ("SQL input is not literal") and :72 ("SQL inspection failed"). All
+four become WARN. The scan must NOT return early on a warning: it goes on through the rest of the command's inputs, so a later
+READABLE Budget write in the same command is still refused (a case for exactly that: one unreadable input, then a literal Budget
+UPDATE -> refused). Real use since 23 Nov: 5 of 5 real refusals wrong, 0 real catches (GuardRefusal 11705 a brain.Memory lane
 move from a .sql file; 11723 and 11724 read-only Deltek INFORMATION_SCHEMA reads) - read those three rows and their transcripts'
 commands as your cases. Change: an input it cannot inspect is ALLOWED with a warning (additionalContext) that says it could not
 check for a Budget write, names the input, and says how to make it inspectable (a literal path to a readable .sql). Nothing else
