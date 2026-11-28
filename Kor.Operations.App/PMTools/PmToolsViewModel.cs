@@ -720,12 +720,50 @@ namespace Kor.Operations.PMTools
                          .GroupBy(x => x.Key, x => x.Row, StringComparer.OrdinalIgnoreCase)
                 : visible.GroupBy(r => GroupKey(r, byDm), StringComparer.OrdinalIgnoreCase);
 
-            // Row 2437 (Jim 27 Nov): a rebuild (scope, filter, sort, refresh) keeps the sections that were
-            // open open; a section whose key is new (e.g. after switching PM -> drafting manager) starts closed.
-            var expanded = new HashSet<string>(PmGroups.Where(g => g.IsExpanded).Select(g => g.PmName), StringComparer.OrdinalIgnoreCase);
+            // Row 2437 / C02 (row 2451): the open sections are kept PER GROUPING MODE, by group key, apart
+            // from what is shown - so PM -> drafting manager -> PM, or a scope where a PM has no rows and back,
+            // finds them open again, and a drafting manager who shares a PM's name does not inherit it.
+            RememberOpenSections();
+            var mode = GroupingMode;
+            var open = OpenSectionsFor(mode);
             PmGroups.ReplaceAll(OrderGroups(grouped, _pmGroupSortMode)
-                .Select(g => new PmGroupViewModel(g.Key, g) { IsExpanded = expanded.Contains(g.Key.Trim()) }));
+                .Select(g => new PmGroupViewModel(g.Key, g) { IsExpanded = open.Contains(g.Key.Trim()) }));
+            _shownGroupingMode = mode;
             OnPropertyChanged(nameof(CanExportPmGroups));
+        }
+
+        private readonly Dictionary<string, HashSet<string>> _openSections = new(StringComparer.Ordinal);
+        private string? _shownGroupingMode;
+
+        /// <summary>The grouping the sections are keyed under: by PM, by drafting manager or by drafter.</summary>
+        internal string GroupingMode => _groupByDrafter ? "drafter" : _groupByDraftingManager ? "dm" : "pm";
+
+        private HashSet<string> OpenSectionsFor(string mode)
+        {
+            if (!_openSections.TryGetValue(mode, out var set))
+                _openSections[mode] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return set;
+        }
+
+        /// <summary>Fold the shown sections' open/closed state into their mode's set. Groups not shown
+        /// (no rows in this scope or filter) keep whatever they had.</summary>
+        private void RememberOpenSections()
+        {
+            if (_shownGroupingMode is null) return;
+            var set = OpenSectionsFor(_shownGroupingMode);
+            foreach (var g in PmGroups)
+            {
+                var key = g.PmName.Trim();
+                if (g.IsExpanded) set.Add(key); else set.Remove(key);
+            }
+        }
+
+        /// <summary>Row 2437: the window opens with every section closed, in every grouping - including
+        /// when this singleton still holds what a previous window left open.</summary>
+        internal void CollapseAllSections()
+        {
+            _openSections.Clear();
+            foreach (var g in PmGroups) g.IsExpanded = false;
         }
 
         /// <summary>The group order for each sort mode (0 fee, 1 name, 2 at risk, 3 unbilled,

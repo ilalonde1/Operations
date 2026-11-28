@@ -102,8 +102,7 @@ namespace Kor.Operations.PMTools
             LoadRecentDraftersInBackground();
             // Row 2437 (Jim 27 Nov): open with every section closed - including when the singleton VM
             // still holds the groups a previous window left open. Rebuilds keep this state.
-            foreach (var group in _vm.PmGroups)
-                group.IsExpanded = false;
+            _vm.CollapseAllSections();
 
             await _meetingPanel.LoadAsync();
             // Spec R17: start the staff-directory email read now so "Email the report" does not wait on it.

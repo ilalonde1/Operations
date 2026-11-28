@@ -126,6 +126,37 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(new[] { true, false, false }, vm.PmGroups.Select(g => g.IsExpanded));
     }
 
+    /// <summary>C02 (row 2451): the open sections are kept per grouping mode, not rebuilt from the groups
+    /// shown - PM -> drafting manager -> PM, and a filter where an open PM has no rows and back, both find
+    /// the section open again; a drafting manager with an open PM's name does not inherit it.</summary>
+    [Fact]
+    public void OpenSections_SurviveAGroupingRoundTrip_AndAGroupWithNoRows()
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(
+            new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions()));
+        var a1 = Row("A1", "Adam Able", "Zed Zulu", 10_000, 0, 1);
+        var z1 = Row("Z1", "Zed Zulu", "Mark", 20_000, 0, 1);
+        vm.ProjectRows.ReplaceAll(new[] { a1, z1 });
+        vm.RebuildPmGroups();
+        vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded = true;
+
+        vm.GroupByDraftingManager = true;                     // a drafting manager also called Zed Zulu
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+        vm.GroupByDraftingManager = false;                    // back to PM
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+
+        vm.SelectedPhase = "CD";                              // no row has a phase: every group hidden
+        Assert.Empty(vm.PmGroups);
+        vm.SelectedPhase = "All";
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+        Assert.False(vm.PmGroups.Single(g => g.PmName == "Adam Able").IsExpanded);
+
+        vm.CollapseAllSections();                             // a new window opens
+        vm.GroupByDraftingManager = true;
+        vm.GroupByDraftingManager = false;
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+    }
+
     [Fact]
     public void FeeSplit_EarnedAndCost_GiveJimsRatios()
     {
