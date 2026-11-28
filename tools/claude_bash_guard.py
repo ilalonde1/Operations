@@ -821,7 +821,7 @@ def processes():
              "if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')}}}) | "
              "ConvertTo-Json -Compress -Depth 2"],
             capture_output=True, text=True, timeout=15)
-        if result.returncode or result.stderr.strip():
+        if result.returncode:
             return None
         out = result.stdout.strip()
         if out:
@@ -950,6 +950,7 @@ class RunRecords:
 
     Unknown/ambiguous matches remain unknown. A pre-launch record without observed processes is
     retained for 24 hours; only an observed run with a successful, empty matching snapshot is pruned.
+    Ordinary calls query only for an owned, overdue run, at most once per run per 30 minutes.
     No snapshot means no evidence, no pruning and no warning. All filesystem failures are silent.
     """
     def __init__(self, payload):
@@ -1090,26 +1091,55 @@ class RunRecords:
         session = self.payload.get("session_id")
         if not root or not session or not os.environ.get("LOCALAPPDATA"):
             return
+        targets = run_targets(cmd, self.payload.get("cwd"), root)
+        if not targets:
+            # A solution/root launch has no project overlap to attribute or observe for pruning.
+            # W8 still checks the tree; leave its owner unknown instead of writing an orphan.
+            return
         minutes, source = run_promise(inp)
         r = {"version": 1, "session_id": session, "tree_root": root,
              "start_folder": self.payload.get("cwd"), "command": cmd[:300],
              "started_at_utc": utc_text(self.now), "promised_minutes": minutes, "promise_source": source,
              "background": bool(inp.get("run_in_background")),
-             "targets": run_targets(cmd, self.payload.get("cwd"), root), "observed_processes": [],
+             "targets": targets, "observed_processes": [], "last_checked_at_utc": None,
              "last_warned_at_utc": None}
         self.write(os.path.join(self.directory, uuid.uuid4().hex + ".json"), r)
 
+    def warning_due(self, r):
+        """Eligibility from record metadata alone, before paying for a process query."""
+        promise = r["promised_minutes"]
+        if r["session_id"] != self.payload.get("session_id") or promise is None:
+            return False
+        if self.now - utc_seconds(r["started_at_utc"]) <= promise * 120:
+            return False
+        # Check both for compatibility with round-one records, which only stored warnings.
+        return all(last is None or self.now - last >= 1800 for last in (
+            utc_seconds(r.get("last_checked_at_utc")), utc_seconds(r.get("last_warned_at_utc"))))
+
     def warnings(self):
-        if not self.records:
+        due = []
+        for path, r in self.records.items():
+            if not self.warning_due(r):
+                continue
+            with self.locked(path) as saved:
+                if saved is None or not self.warning_due(saved):
+                    continue
+                # Claim the query window before CIM, including failed/ambiguous snapshots.
+                # Re-read under the existing lock so stale/concurrent readers cannot query again.
+                saved["last_checked_at_utc"] = utc_text(self.now)
+                if self.write(path, saved):
+                    r.update(saved)
+                    due.append((path, r))
+        if not due:
             return []
         snapshot = self.snapshot()
         warnings = []
-        for path, r in self.records.items():
-            promise = r["promised_minutes"]
-            if r["session_id"] != self.payload.get("session_id") or promise is None:
+        for path, r in due:
+            if path not in self.records:  # the snapshot may have proved this run finished
                 continue
+            promise = r["promised_minutes"]
             elapsed = (self.now - utc_seconds(r["started_at_utc"])) / 60
-            if elapsed <= promise * 2 or not any(self.owner(p, r["tree_root"]) is r
+            if not any(self.owner(p, r["tree_root"]) is r
                     for p in busy_processes(r["tree_root"], snapshot)):
                 continue
             with self.locked(path) as saved:
