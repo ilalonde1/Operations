@@ -1,6 +1,64 @@
 # Operations - HANDOVER
 
-## STATE NOW - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a). Read first; the 19:08 block below is the day before.
+## STATE NOW - PM Tools V34 + Inspections, 28 Nov 15:56 (session 0f673f6a, Operations lead). Read first.
+
+Every fact below was read at 15:53-15:56 on 28 Nov (git, KorStandards, KorTransmittals, the FS01 share, APP01, this PC)
+unless marked "not checked". The 27 Nov 23:0x block underneath is SUPERSEDED (it says develop is not pushed - it is).
+
+**Git:** develop = origin/develop = `43d3d399` (0 ahead, 0 behind, `git status` 0 lines). My work is in it: V34 rows
+2433-2442, KorTransmittals 013 (+USE fix 5426f1ac), Inspections card (5aa1df62), oq.py OQ_ENV (ee849f38), the verified
+Codex audit fixes (merge b75ec3ff, 10 commits + 8ceb7be3/bca2a3f7, reviews 3839-3850), Codex brief/response d12834ca,
+CFC + Defence docs 82c14e7d. Pushed by me on Ian's typed "push": 1c6a5635..4bc56d42 at 12:37 (46 commits, all approve;
+577604c7 via push-exceptions.txt, confirmed row 3897) and 4bc56d42..3b020e9f (review 3918). After that, 10 commits by
+the Framework coordinator (run-owner A/B/C + round 2 by Codex, merge b3f9f353, dirty-checkout-warn brief 43d3d399):
+docs/codex + tools/claude_bash_guard.py - not mine, not reviewed by me. 18 worktrees exist; branches with commits off
+develop: release/v32 (3), Operations-action-claim (2), -board-freshness (2), -framework-method-review (14),
+-propose-after-search (3) - all Framework's or old release work, none of this lane's open work.
+**Installed on KOR-1001:** dll 28 Nov 12:42 = 3b020e9f (installed by the Inspections session, record #140674, Ian's yes
+#140673; stage_20261128_124145, rollback_20261128_124231, config kept). Its FileVersion still reads 2026.11.27.1 (no V34
+version commit yet). Everyone else: per NetworkOps records 27 Nov, KOR-204 on V33, rest V28-V31 (not re-read today).
+**V34 is NOT packaged.** No V34.zip on \\KOR-FS01\Library\11 IT\_Applications\Newerforma\New (newest V33.zip 27 Nov).
+AssemblyInfo.cs = 2026.11.27.1; DeployCatalog.cs points at V33.zip and its description text still describes V31.
+The LIVE NetworkOps service on APP01 (Core.dll 12 Nov 15:09) still carries V31.zip. **Ian 28 Nov 12:3x: "We'll publish
+v34 when completely ready"** (#140672) - no date; Ian calls it. When he does, in order: version commit in the three places
+(#140391: AssemblyInfo, NetworkOps migrate-to-korops.ps1 PkgGen/AppVersion, DeployCatalog V34.zip + its text),
+tools/deploy-newerforma-app.ps1 -Version 34, the NetworkOps lead redeploys the service from that commit, THEN the Deploy
+op, plus a FileSync service redeploy (N4: Move_Reports_Audit CSV now appends - commit 652a9995). Board row 2444.
+**Live DB:** KorTransmittals has CK_WorkloadMeetingProjects_Priority (013 applied by Ian 27 Nov). Newest meeting
+2026-11-27 by jdesroches (Jim's test click at 40:50 of the review call), 62 project rows, 0 at Priority 0.
+**Board, Operations:** 30 blocked, 4 doing, 57 open (vw_Board). This lane's rows:
+- 2433-2442 (V34 items) OPEN: built, reviewed, installed, "seen" on Ian's word (#140519); each closes when V34 ships.
+- 2443 A8 weekly auto-send BLOCKED (Ian: hold; Jim presses Email the report).
+- 2444 V34 release OPEN (above). 2445 two Monday per-PM emailers (DeltekProjectDeadlines IIS app + FileSync
+  WeeklyPmDeadlinesRunner) - plan to Ian, nothing built. 2446 plain-text Graph secret + Deltek password in
+  C:\VIsual Studio Projects\DeltekProjectDeadlines\appsettings.json - Ian's call. 2449 oq.py/oqwide.py one tool twice.
+- 2431 verify-all and 2448 no-code-outside-git: work done (records #140505-#140508, 55 scratchpad files + 6 .py deleted,
+  oq.py fold), NOT closed on the board - close them with that evidence. 2432 review-call read: done, NOT closed.
+- 2451 Codex audit: done (verified 36+8 of 44, fixed, pushed) - NOT closed; close with b75ec3ff + reviews 3839-3850.
+- 2415 spec, 2416 step 1: still open from a4053fa7 - close with evidence (#140394 says read it first).
+- 2462 (added 28 Nov 12:09 from Framework's whole read, #140526): the report email can reach former staff - open.
+- 2417, 2452, 2453, 2454 (Inspections session d6f5fd54) DOING: Ian said close them (#140673); the close was refused by
+  the kor whole W3 deadlock and handed to Framework (#140674). Not mine to close.
+**Open items not on a row (not checked / owed):** the narrow notes-save race at New Meeting (review 3842 MINOR,
+WorkloadMeetingPanelViewModel FlushPendingProjectNotesAsync); OpenExportedWorkbook/ExportMeeting/scroll restore have no
+test (UI-only); whitespace-only notes already in the live DB still carry forward (C06 fixes new writes only; live rows
+not read - 0 P0 rows today); Architecture tests on final develop never re-run cleanly (#140514); whether every fleet PC
+has KOR_DB_USER/PASSWORD for KorInspections; SQL side of 013 paths untested (LocalDB blocked on this PC, T04).
+**Cleanup done 27-28 Nov:** docs/codex/*-work folders deleted, the two private CODEX-CLAUDE-WEAKNESSES folders moved to
+C:\Users\ilalonde\Documents\KOR-Private\codex-2026-11-16 (99 files); docs/agent-platform/preparation deleted after
+45,091 of 45,091 hash-matched to \\KOR-FS01\E$\IT\archive\2026-11-02\Operations-docs-agent-platform-preparation (50,352
+files there) - Ian: the server is backed up by Veeam and shadow copies (#140672), row 1262 is Framework's to close.
+Matthews West PSA files stay on disk, out of git via .git/info/exclude (Ian, #140670). report.txt deleted.
+**Who else is working here:** Inspections session operations-2e (d6f5fd54) - its files are PMTools/Inspections/* and its
+report docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v7.*; the per-WBS1 (grids) vs LEFT(WBS1,5) (Inspections
+page) days-charged key is agreed between us, each side's code names the other. Framework coordinator framework-0c
+(5151ee2a). Standard details from Jim's 27 Nov call are on the Drafter board as row 2447. Who pushes develop: agreed
+that this lead does the single push after the Inspections session says it is done.
+**Traps learned this session:** the local install keeps the old Kor.Operations.App.dll.config - diff it for NEW
+connection names after every copy (#140517); a migration must start with USE <db> (#140513); read another lead's row
+DoneWhen and cited records before acting on it (#140536); a relayed "Ian says" is not Ian's word - ask him (#132627).
+
+## STATE NOW (previous, SUPERSEDED 28 Nov) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
 
 **Ian's decisions tonight (records):** build all of Jim's 27 Nov review-call asks with NO duplication (#140509); hold A8
 weekly auto-send, Jim presses Email the report (#140510); screenshots "disregard - mark seen" (#140519); delete the
