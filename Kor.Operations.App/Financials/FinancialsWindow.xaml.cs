@@ -27,6 +27,9 @@ namespace Kor.Operations.Financials
     {
         private readonly FinancialsViewModel _vm;
         private CancellationTokenSource? _cts;
+        // N1 (row 2451): a hot-list toggle's 30 s wait ends when the window closes, not when a Refresh
+        // replaces the refresh token.
+        private readonly CancellationTokenSource _closingCts = new();
 
         public FinancialsWindow(FinancialsViewModel vm)
         {
@@ -480,100 +483,20 @@ namespace Kor.Operations.Financials
             contextBuilder.Unregister(_vm);
             contextBuilder.Unregister(_vm.ExecutiveSummary);
             _cts?.Cancel();
+            _closingCts.Cancel();
         }
 
-        // Hotlist checkbox click handler — the TwoWay binding has already flipped IsOnHotlist
-        // by the time this fires, so we capture the new desired state, fire the sync in the
-        // background, and revert on failure. Uses the shared WatchlistSyncClient singleton.
+        // D03 (row 2451): the toggle is HotlistToggle, shared with the Workload Meeting window; this
+        // window only shows its message. The TwoWay binding has already flipped IsOnHotlist.
         private async void HotlistCheckbox_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not CheckBox cb || cb.DataContext is not FinancialsProjectRow row)
                 return;
 
-            var desiredOn = row.IsOnHotlist;
-            var previousState = !desiredOn;
-            var requestedBy = Environment.UserName;
-
-            WatchlistSyncClient syncClient;
-            try
-            {
-                syncClient = Kor.Operations.Services.AppServices.Get<WatchlistSyncClient>();
-            }
-            catch (Exception ex)
-            {
-                // DI resolution failed — revert the click, notify.
-                row.IsOnHotlist = previousState;
-                MessageBox.Show(this,
-                    $"Watchlist sync service is unavailable:\n{ex.Message}",
-                    "Financials — Watchlist Sync Unavailable",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            if (!syncClient.IsConfigured)
-            {
-                row.IsOnHotlist = previousState;
-                MessageBox.Show(this,
-                    "Watchlist sync is not configured in App.config (WatchlistSync.ServiceUrl / Username / Password).",
-                    "Financials — Watchlist Sync Not Configured",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            row.HotlistSyncState = HotlistSyncState.Pending;
-            row.HotlistSyncError = null;
-
-            try
-            {
-                var result = await syncClient.EnqueueAndWaitAsync(
-                    wbs1: row.Wbs1,
-                    desiredOn: desiredOn,
-                    requestedBy: requestedBy,
-                    timeout: TimeSpan.FromSeconds(30),
-                    pollInterval: TimeSpan.FromSeconds(2),
-                    ct: _cts?.Token ?? CancellationToken.None);
-
-                if (result.Status == "Applied")
-                {
-                    row.HotlistSyncState = HotlistSyncState.Idle;
-                    row.HotlistSyncError = null;
-                }
-                else if (result.Status == "Error")
-                {
-                    row.IsOnHotlist = previousState;
-                    row.HotlistSyncState = HotlistSyncState.Error;
-                    row.HotlistSyncError = result.ErrorMessage ?? "Deltek rejected the change.";
-                    MessageBox.Show(this,
-                        $"Failed to update Hotlist on {row.Wbs1}:\n\n{row.HotlistSyncError}",
-                        "Financials — Hotlist Sync Failed",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
-                else
-                {
-                    // Still Pending after timeout — leave optimistic state, show subtle warning.
-                    row.HotlistSyncState = HotlistSyncState.Pending;
-                    row.HotlistSyncError = "Still pending — the next Refresh will reflect the real Deltek state.";
-                }
-            }
-            catch (OperationCanceledException) when (_cts?.Token.IsCancellationRequested == true)
-            {
-                // User cancelled (window closed or refresh triggered) — leave whatever state is there.
-                row.HotlistSyncState = HotlistSyncState.Idle;
-            }
-            catch (Exception ex)
-            {
-                row.IsOnHotlist = previousState;
-                row.HotlistSyncState = HotlistSyncState.Error;
-                row.HotlistSyncError = ex.Message;
-                MessageBox.Show(this,
-                    $"Failed to update Hotlist on {row.Wbs1}:\n\n{ex.Message}",
-                    "Financials — Hotlist Sync Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
+            var result = await HotlistToggle.ToggleAsync(row, _closingCts.Token);
+            if (result.Message is not null)
+                MessageBox.Show(this, result.Message, "Financials — " + result.Caption, MessageBoxButton.OK,
+                    result.Outcome == HotlistToggle.Outcome.Unavailable ? MessageBoxImage.Warning : MessageBoxImage.Error);
         }
     }
 }

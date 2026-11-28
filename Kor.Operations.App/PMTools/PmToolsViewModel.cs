@@ -19,6 +19,16 @@ namespace Kor.Operations.PMTools
     // promoting the VM would cascade through all of them). The PM Tools window
     // ctors take this type via internal-modifier ctors so DI in the same
     // assembly resolves cleanly without leaking these internals.
+    /// <summary>A window taking part in every <see cref="PmToolsViewModel.ReloadAsync"/> (C01/N2).</summary>
+    internal interface IPmToolsReloadParticipant
+    {
+        /// <summary>The rows are in (new or kept); put the window's state on them before the groups are built.</summary>
+        void OnRowsLoaded();
+
+        /// <summary>After the groups are built, once per completed reload (the deadline read).</summary>
+        Task AfterGroupsBuiltAsync(CancellationToken ct);
+    }
+
     internal sealed class PmToolsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
     {
         private readonly FinancialsService _svc;
@@ -420,8 +430,16 @@ namespace Kor.Operations.PMTools
         public bool IsPhaseCA => SelectedPhase == "CA";
 
         public PmToolsViewModel(FinancialsService svc)
+            : this(svc, null)
+        {
+        }
+
+        /// <param name="loadSnapshot">Tests: stands in for FinancialsService.GetSnapshotAsync
+        /// (forceRefresh, watchlistOnly, ct).</param>
+        internal PmToolsViewModel(FinancialsService svc, Func<bool, bool, CancellationToken, Task<FinancialsSnapshot>>? loadSnapshot)
         {
             _svc = svc ?? throw new ArgumentNullException(nameof(svc));
+            _loadSnapshot = loadSnapshot ?? ((force, watchlistOnly, ct) => _svc.GetSnapshotAsync(force, ct, watchlistOnly: watchlistOnly));
             ProjectView = CollectionViewSource.GetDefaultView(ProjectRows);
             ProjectView.Filter = ProjectFilter;
 
@@ -450,11 +468,66 @@ namespace Kor.Operations.PMTools
             OnPropertyChanged(nameof(CanExportPmGroups));
         }
 
-        public async Task RefreshAsync(bool forceRefresh, CancellationToken ct)
-        {
-            if (_isLoading)
-                return;
+        private readonly Func<bool, bool, CancellationToken, Task<FinancialsSnapshot>> _loadSnapshot;
+        private readonly LatestWinsRunner _reloads = new();
+        private readonly List<IPmToolsReloadParticipant> _reloadParticipants = new();
+        private bool _forceOwed;
 
+        /// <summary>A window that must re-apply its own state to the rows after every reload, whichever
+        /// window asked for it (the Workload Meeting's priorities and deadlines; PM Capacity's Refresh
+        /// replaces the same singleton's rows).</summary>
+        internal void AddReloadParticipant(IPmToolsReloadParticipant participant)
+        {
+            if (!_reloadParticipants.Contains(participant)) _reloadParticipants.Add(participant);
+        }
+
+        internal void RemoveReloadParticipant(IPmToolsReloadParticipant participant) => _reloadParticipants.Remove(participant);
+
+        /// <summary>
+        /// C01/N2 (row 2451): the ONE reload, for both PM Tools windows (open, Refresh, both scope buttons,
+        /// a hot-list toggle on the Watchlist scope). The newest request wins (<see cref="LatestWinsRunner"/>):
+        /// an older one is cancelled and finished before the new one starts, so the snapshot is read for
+        /// the scope shown NOW and a cancelled request never publishes. Then, once, for the winner: each
+        /// participant's <see cref="IPmToolsReloadParticipant.OnRowsLoaded"/> (priorities onto the rows),
+        /// the groups built (D10: their one owner on a reload, after the priorities are known, spec R10),
+        /// and each participant's <see cref="IPmToolsReloadParticipant.AfterGroupsBuiltAsync"/> (the one
+        /// deadline read). A force asked for by a request that was superseded is still owed to the winner.
+        /// Returns true when this request was the one that completed.
+        /// </summary>
+        internal Task<bool> ReloadAsync(bool forceRefresh)
+        {
+            _forceOwed |= forceRefresh;
+            return _reloads.RunAsync(async ct =>
+            {
+                var force = _forceOwed;
+                if (force || !HasData || IsDataStale)
+                {
+                    if (await LoadSnapshotAsync(force, ct).ConfigureAwait(true))
+                        _forceOwed = false;
+                }
+                ct.ThrowIfCancellationRequested();
+                foreach (var p in _reloadParticipants.ToList()) p.OnRowsLoaded();
+                BuildPmGroups();
+                foreach (var p in _reloadParticipants.ToList())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await p.AfterGroupsBuiltAsync(ct).ConfigureAwait(true);
+                }
+            });
+        }
+
+        /// <summary>Row 2439 (N1): a toggle that Deltek applied changes which jobs the Watchlist scope
+        /// lists, so reload through the one path; on All Active the row is already right in place.</summary>
+        internal Task OnHotlistAppliedAsync() => _showWatchlistOnly ? ReloadAsync(forceRefresh: true) : Task.CompletedTask;
+
+        /// <summary>Cancel any reload running or queued (a window closing).</summary>
+        internal void CancelReloads() => _reloads.CancelAll();
+
+        /// <summary>The Deltek snapshot onto the rows. Only <see cref="ReloadAsync"/> calls it, so one runs
+        /// at a time; a result that arrives after its request was cancelled is dropped, never shown.
+        /// True when the rows were replaced.</summary>
+        private async Task<bool> LoadSnapshotAsync(bool forceRefresh, CancellationToken ct)
+        {
             _isLoading = true;
             ErrorMessage = "";
             OnPropertyChanged(nameof(CanRefresh));
@@ -464,7 +537,8 @@ namespace Kor.Operations.PMTools
 
             try
             {
-                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: _showWatchlistOnly);
+                var snap = await _loadSnapshot(forceRefresh, _showWatchlistOnly, ct).ConfigureAwait(true);
+                ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it
 
                 // ReplaceAll fires one Reset notification instead of N Add events (Fix 2)
                 // Pass the snapshot's UsdToCadRate so PmTools rollups (PM groups, totals,
@@ -478,7 +552,8 @@ namespace Kor.Operations.PMTools
                 RecalcKpis();
                 BuildUtilizationPmOptions(snap.Rows);
                 BuildConstructionTypeOptions(snap.Rows);
-                BuildPmGroups();
+                // The groups are built by ReloadAsync once the participants have put their state on
+                // the new rows (D10: one owner), not here as well.
                 ProjectView.Refresh();
                 UtilizationView.Refresh();
                 DraftUtilizationView.Refresh();
@@ -489,13 +564,16 @@ namespace Kor.Operations.PMTools
                 OnPropertyChanged(nameof(HasData));
                 OnPropertyChanged(nameof(CanExportUtilization));
                 OnPropertyChanged(nameof(CanExportPmGroups));
+                return true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                throw;   // ReloadAsync's runner ends the superseded request
             }
             catch (Exception ex)
             {
                 ErrorMessage = $"Unable to load data from Deltek. Try Refresh.\n\n{ex.GetType().Name}: {ex.Message}";
+                return false;
             }
             finally
             {

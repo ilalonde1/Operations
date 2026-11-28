@@ -181,18 +181,15 @@ internal static class AppModule
         services.AddTransient<PMTools.PmToolsChooserWindow>();
         // Round 48: WorkloadMeetingWindow now also hosts the KPI strip,
         // Portfolio Health bar, and PM Groups grid (moved from PmCapacityWindow).
-        // Ctor signature matches the pre-split PmToolsWindow exactly:
-        // (PmToolsViewModel, WorkloadMeetingPanelViewModel, DeltekOdbcOptions).
+        // X02 (row 2451): the DeltekOdbcOptions both PM Tools windows took were stored and never read.
         services.AddTransient<PMTools.WorkloadMeetingWindow>(sp => new PMTools.WorkloadMeetingWindow(
             sp.GetRequiredService<PMTools.PmToolsViewModel>(),
-            sp.GetRequiredService<WorkloadMeetingPanelViewModel>(),
-            sp.GetRequiredService<DeltekOdbcOptions>()));
+            sp.GetRequiredService<WorkloadMeetingPanelViewModel>()));
         // Round 48: PmCapacityWindow no longer takes WorkloadMeetingPanelViewModel.
         // The window is now Eng/Draft Capacity Risk tabs only — meeting board +
         // PM Groups moved to WorkloadMeetingWindow per Ian's design intent.
         services.AddTransient<PMTools.PmCapacityWindow>(sp => new PMTools.PmCapacityWindow(
-            sp.GetRequiredService<PMTools.PmToolsViewModel>(),
-            sp.GetRequiredService<DeltekOdbcOptions>()));
+            sp.GetRequiredService<PMTools.PmToolsViewModel>()));
         // PM Tools → Inspections (row 2417): bookings, days charged and reports issued. Reads only.
         services.AddTransient<PMTools.Inspections.InspectionsWindow>(sp => new PMTools.Inspections.InspectionsWindow(
             new PMTools.Inspections.InspectionsViewModel(PMTools.Inspections.InspectionsDataService.FromAppConfig(
