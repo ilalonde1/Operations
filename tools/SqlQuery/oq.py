@@ -11,9 +11,12 @@ import os
 import subprocess
 import sys
 
-RAW = os.environ.get("KOR_OPPORTUNITIES_OPPORTUNITIESDB", "")
+# OQ_ENV names another connection-string variable to read the same way, e.g.
+# OQ_ENV=KOR_FILESYNC_KORTRANSMITTALSDB for KorTransmittals, which the opportunities login cannot open (27 Nov).
+CONN_VAR = os.environ.get("OQ_ENV") or "KOR_OPPORTUNITIES_OPPORTUNITIESDB"
+RAW = os.environ.get(CONN_VAR, "")
 if not RAW:
-    print("KOR_OPPORTUNITIES_OPPORTUNITIESDB is not set", file=sys.stderr)
+    print(f"{CONN_VAR} is not set", file=sys.stderr)
     sys.exit(2)
 
 parts = {}
