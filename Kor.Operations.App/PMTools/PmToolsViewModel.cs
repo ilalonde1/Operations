@@ -390,7 +390,23 @@ namespace Kor.Operations.PMTools
             || string.Equals(key, NoDraftingManagerLabel, StringComparison.OrdinalIgnoreCase)
             || string.Equals(key, NoRecentDrafterLabel, StringComparison.OrdinalIgnoreCase);
 
-        internal static bool IsPrioritised(PmProjectRow r) => r.MeetingPriority >= 1 && r.MeetingPriority <= 5;
+        internal static bool IsPrioritised(PmProjectRow r) => IsPrioritised(r.MeetingPriority);
+
+        /// <summary>The one P1-P5 rule: 0 is "no priority" (a job can carry a note without one).
+        /// The grid, the top list, the chips, the report and the Excel export all ask here.</summary>
+        internal static bool IsPrioritised(int priority) => priority >= 1 && priority <= 5;
+
+        /// <summary>The one source of the P1-P5 colours (row stripe, top-list chip, toolbar chips,
+        /// report chip, Excel cell); null for no priority.</summary>
+        internal static string? PriorityColorHex(int priority) => priority switch
+        {
+            1 => "#DC2626",
+            2 => "#EA580C",
+            3 => "#D97706",
+            4 => "#2563EB",
+            5 => "#6B7280",
+            _ => null,
+        };
 
         public double EngRate { get => _engRate; set { if (SetField(ref _engRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
         public double DraftRate { get => _draftRate; set { if (SetField(ref _draftRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }

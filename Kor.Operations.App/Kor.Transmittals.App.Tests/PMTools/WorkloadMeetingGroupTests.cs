@@ -181,5 +181,26 @@ public sealed class WorkloadMeetingGroupTests
     [InlineData(5, true)]
     [InlineData(6, false)]
     public void IsPrioritised_IsP1ToP5(int priority, bool expected)
-        => Assert.Equal(expected, PmToolsViewModel.IsPrioritised(Row("A", "p", "d", 1, 0, priority)));
+    {
+        Assert.Equal(expected, PmToolsViewModel.IsPrioritised(Row("A", "p", "d", 1, 0, priority)));
+        Assert.Equal(expected, PmToolsViewModel.IsPrioritised(priority));
+    }
+
+    /// <summary>Cleanup 3: one palette. The grid stripe, the top-list chip and the toolbar chip read
+    /// PmToolsViewModel.PriorityColorHex; no priority is transparent, never grey.</summary>
+    [Fact]
+    public void PriorityColours_ComeFromOnePalette()
+    {
+        for (var p = 1; p <= 5; p++)
+        {
+            var hex = PmToolsViewModel.PriorityColorHex(p);
+            Assert.NotNull(hex);
+            Assert.Equal(hex, Row("A", "p", "d", 1, 0, p).MeetingPriorityColorHex);
+            Assert.Equal(hex, new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = p }.PriorityColorHex);
+            Assert.Equal(hex, new Kor.Operations.App.PMTools.WorkloadMeetingPriorityChip { Priority = p, Count = 1 }.ColorHex);
+        }
+        Assert.Null(PmToolsViewModel.PriorityColorHex(0));
+        Assert.Equal("Transparent", Row("A", "p", "d", 1, 0, 0).MeetingPriorityColorHex);
+        Assert.Equal(5, Enumerable.Range(1, 5).Select(PmToolsViewModel.PriorityColorHex).Distinct().Count());
+    }
 }

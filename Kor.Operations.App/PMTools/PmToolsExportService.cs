@@ -180,7 +180,7 @@ namespace Kor.Operations.PMTools
 
                 foreach (var p in group.Projects)
                 {
-                    if (priorityByWbs1.TryGetValue(p.Wbs1, out var mp) && mp.Priority >= 1 && mp.Priority <= 5)
+                    if (priorityByWbs1.TryGetValue(p.Wbs1, out var mp) && PmToolsViewModel.IsPrioritised(mp.Priority))
                     {
                         var pCell = ws.Cell(ri, 1);
                         pCell.Value = mp.PriorityLabel;
@@ -325,14 +325,7 @@ namespace Kor.Operations.PMTools
             _ => XLColor.FromHtml("#16A34A"),
         };
 
-        private static XLColor PriorityBg(int p) => p switch
-        {
-            1 => XLColor.FromHtml("#DC2626"),
-            2 => XLColor.FromHtml("#EA580C"),
-            3 => XLColor.FromHtml("#D97706"),
-            4 => XLColor.FromHtml("#2563EB"),
-            5 => XLColor.FromHtml("#6B7280"),
-            _ => XLColor.NoColor,
-        };
+        private static XLColor PriorityBg(int p)
+            => PmToolsViewModel.PriorityColorHex(p) is { } hex ? XLColor.FromHtml(hex) : XLColor.NoColor;
     }
 }

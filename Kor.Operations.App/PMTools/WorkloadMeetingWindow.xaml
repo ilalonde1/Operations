@@ -485,7 +485,7 @@
                                             <TextBlock Grid.Column="0" Text="{Binding NextDeadline.DateText, FallbackValue='', TargetNullValue=''}" FontWeight="SemiBold"
                                                        FontSize="12" VerticalAlignment="Center"/>
 
-                                            <Border Grid.Column="1" Background="{Binding PriorityBrush}"
+                                            <Border Grid.Column="1" Background="{Binding PriorityColorHex, Converter={StaticResource StringToBrush}}"
                                                     CornerRadius="4" Padding="8,3"
                                                     HorizontalAlignment="Left" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding PriorityLabel}" Foreground="White"
@@ -894,24 +894,10 @@
                                                         <!-- Round 52: left edge stripe in the priority colour so
                                                              prioritized rows pop while scanning. Uniform 3px border
                                                              (transparent when unprioritized) keeps cells aligned. -->
-                                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                                        <!-- The P1-P5 colour from the one palette (PmToolsViewModel.PriorityColorHex). -->
+                                                        <Setter Property="BorderBrush" Value="{Binding MeetingPriorityColorHex, Converter={StaticResource StringToBrush}}"/>
                                                         <Setter Property="BorderThickness" Value="3,0,0,0"/>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="1">
-                                                                <Setter Property="BorderBrush" Value="#DC2626"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="2">
-                                                                <Setter Property="BorderBrush" Value="#EA580C"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="3">
-                                                                <Setter Property="BorderBrush" Value="#D97706"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="4">
-                                                                <Setter Property="BorderBrush" Value="#2563EB"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="5">
-                                                                <Setter Property="BorderBrush" Value="#6B7280"/>
-                                                            </DataTrigger>
                                                             <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                 <Setter Property="Background" Value="{StaticResource Risk.Critical.Background}"/>
                                                             </DataTrigger>

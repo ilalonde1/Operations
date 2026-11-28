@@ -33,7 +33,7 @@ internal static class WorkloadMeetingReport
     internal static string Html(DateTime meetingDate, DateTime today, int weeks, IReadOnlyList<Job> jobs,
                                 string? overallNotes, IReadOnlyList<string>? notAddressed = null)
     {
-        var prioritised = jobs.Where(j => j.Priority >= 1 && j.Priority <= 5).ToList();
+        var prioritised = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority)).ToList();
         var end = today.Date.AddDays(weeks * 7);
         var due = prioritised.Where(j => j.DueDate is { } d && d.Date >= today.Date && d.Date <= end)
                              .OrderBy(j => j.DueDate).ThenBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -116,7 +116,7 @@ internal static class WorkloadMeetingReport
     internal static (IReadOnlyList<string> Emails, IReadOnlyList<string> Unmatched) Recipients(
         IEnumerable<Job> jobs, IReadOnlyDictionary<string, string> emailsByName)
     {
-        var names = jobs.Where(j => j.Priority >= 1 && j.Priority <= 5)
+        var names = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority))
                         .SelectMany(j => new[] { j.Pm, j.DraftingManager })
                         .Select(n => (n ?? "").Trim())
                         .Where(n => n.Length > 0)
@@ -159,7 +159,7 @@ internal static class WorkloadMeetingReport
 
     private static string Chip(int p)
     {
-        var bg = p switch { 1 => "#DC2626", 2 => "#EA580C", 3 => "#D97706", 4 => "#2563EB", _ => "#6B7280" };
+        var bg = Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(p) ?? "#6B7280";   // the report lists P1-P5 only
         return $"<span style=\"background:{bg};color:#FFFFFF;font-weight:700;padding:2px 7px;\">P{p}</span>";
     }
 

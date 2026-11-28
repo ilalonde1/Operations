@@ -149,7 +149,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     {
         PriorityChips.Clear();
         foreach (var chip in CurrentProjects
-                     .Where(p => p.Priority >= 1 && p.Priority <= 5)
+                     .Where(p => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(p.Priority))
                      .GroupBy(p => p.Priority)
                      .OrderBy(g => g.Key)
                      .Select(g => new WorkloadMeetingPriorityChip { Priority = g.Key, Count = g.Count() }))
@@ -279,7 +279,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         SplitByDeadline(System.Collections.Generic.IEnumerable<WorkloadMeetingProjectRow> rows, DateTime today, int weeks)
     {
         var end = today.Date.AddDays(weeks * 7);
-        var prioritised = rows.Where(r => r.Priority >= 1 && r.Priority <= 5).ToList();
+        var prioritised = rows.Where(r => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(r.Priority)).ToList();
         var due = prioritised
             .Where(r => r.NextDeadline is not null && r.NextDeadline.Date.Date <= end)
             .OrderBy(r => r.NextDeadline!.Date)
@@ -1072,20 +1072,13 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 }
 
 /// <summary>
-/// Round 52: one toolbar chip — "P2 ×4" in the priority colour. Colours match
-/// WorkloadMeetingProjectRow.PriorityBrush / PmToolsExportService.PriorityBg.
+/// Round 52: one toolbar chip — "P2 ×4" in the priority colour, from the one palette
+/// (PmToolsViewModel.PriorityColorHex). Chips exist only for P1-P5.
 /// </summary>
 public sealed class WorkloadMeetingPriorityChip
 {
     public int Priority { get; init; }
     public int Count { get; init; }
     public string Label => $"P{Priority} ×{Count}";
-    public string ColorHex => Priority switch
-    {
-        1 => "#DC2626",
-        2 => "#EA580C",
-        3 => "#D97706",
-        4 => "#2563EB",
-        _ => "#6B7280",
-    };
+    public string ColorHex => Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(Priority) ?? "Transparent";
 }

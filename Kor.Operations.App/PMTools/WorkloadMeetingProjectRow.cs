@@ -2,7 +2,6 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Windows.Media;
 
 namespace Kor.Operations.App.PMTools;
 
@@ -45,15 +44,8 @@ public sealed class WorkloadMeetingProjectRow : INotifyPropertyChanged
         1 => "P1", 2 => "P2", 3 => "P3", 4 => "P4", 5 => "P5", _ => ""
     };
 
-    public Brush PriorityBrush => Priority switch
-    {
-        1 => new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26)),
-        2 => new SolidColorBrush(Color.FromRgb(0xEA, 0x58, 0x0C)),
-        3 => new SolidColorBrush(Color.FromRgb(0xD9, 0x77, 0x06)),
-        4 => new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)),
-        5 => new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80)),
-        _ => Brushes.Transparent
-    };
+    /// <summary>The chip colour from the one P1-P5 palette (PmToolsViewModel.PriorityColorHex).</summary>
+    public string PriorityColorHex => Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(Priority) ?? "Transparent";
 
     public event Action<WorkloadMeetingProjectRow>? NotesChanged;
     public event PropertyChangedEventHandler? PropertyChanged;

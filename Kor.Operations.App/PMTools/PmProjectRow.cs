@@ -161,8 +161,12 @@ namespace Kor.Operations.PMTools
                 if (_meetingPriority == value) return;
                 _meetingPriority = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriority)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriorityColorHex)));
             }
         }
+
+        /// <summary>The row's left stripe, from the one P1-P5 palette; transparent with no priority.</summary>
+        public string MeetingPriorityColorHex => PmToolsViewModel.PriorityColorHex(_meetingPriority) ?? "Transparent";
 
         // Round 52: meeting notes surfaced directly in the PM Groups grid via
         // a row-details editor. Synced from the meeting VM's CurrentProjects in
