@@ -30,7 +30,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
     private string _cs = string.Empty;
     private bool _available;
 
-    private SqlWorkloadMeetingStore Store => new(_cs);
+    // T04 (row 2451): ONE store per fixture. EnsureTablesAsync sets AllowsNotesWithoutPriority on the
+    // instance it runs on; a new store per access had it false, so the 0-5 (migration 013) paths never ran.
+    private SqlWorkloadMeetingStore _store = null!;
+    private SqlWorkloadMeetingStore Store => _store;
 
     public async Task InitializeAsync()
     {
@@ -51,6 +54,7 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
 
         _cs = $@"Server=(localdb)\MSSQLLocalDB;Database={_dbName};Integrated Security=True;Connect Timeout=30;Pooling=False";
         _available = true;
+        _store = new SqlWorkloadMeetingStore(_cs);
         await Store.EnsureTablesAsync().ConfigureAwait(false);
         await SweepAbandonedScratchDatabasesAsync().ConfigureAwait(false);
     }
@@ -211,6 +215,37 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         var carried = Assert.Single(await Store.GetProjectsForMeetingAsync(target));
         Assert.Equal(2, carried.Priority);
         Assert.Equal("carried", carried.Notes);
+    }
+
+    /// <summary>T04/C06 (row 2451): a fresh table has the 0-5 CHECK, so this fixture's one store runs the
+    /// migration-013 paths: a note keeps a job at Priority 0, a whitespace-only note (CR/LF, tab) on a
+    /// Priority 0 row deletes it, and carry-forward copies a P0 row only while it has a real note.</summary>
+    [Fact]
+    public async Task OnThe0To5Check_AWhitespaceOnlyNoteRemovesTheP0Row_AndOnlyRealNotesCarryForward()
+    {
+        if (!_available) return;
+        Assert.True(Store.AllowsNotesWithoutPriority);
+
+        var source = await InsertMeetingAsync(new DateTime(2026, 8, 10), createdAt: new DateTime(2026, 8, 10, 16, 5, 0));
+        Assert.True(await Store.SaveProjectNotesAsync(source, "31184-01", "a real note"));
+        Assert.True(await Store.SaveProjectNotesAsync(source, "31251-01", "will be blanked"));
+        Assert.True(await Store.SaveProjectNotesAsync(source, "31300-01", "\r\n\t "));   // never a row
+        Assert.True(await Store.SaveProjectNotesAsync(source, "31251-01", "\r\n"));      // blanked: row removed
+
+        var rows = await Store.GetProjectsForMeetingAsync(source);
+        var kept = Assert.Single(rows);
+        Assert.Equal(("31184-01", 0), (kept.Wbs1, kept.Priority));
+
+        // Clearing a priority with a CR/LF-only latest note removes the row too.
+        Assert.True(await Store.UpsertProjectPriorityAsync(source, "31400-01", 2, null));
+        Assert.True(await Store.SaveProjectNotesAsync(source, "31400-01", "x"));
+        Assert.True(await Store.UpsertProjectPriorityAsync(source, "31400-01", 0, "\r\n"));
+        Assert.DoesNotContain(await Store.GetProjectsForMeetingAsync(source), r => r.Wbs1 == "31400-01");
+
+        var target = await InsertMeetingAsync(new DateTime(2026, 8, 24), createdAt: new DateTime(2026, 8, 24, 16, 45, 0));
+        await Store.CarryForwardProjectsAsync(source, target);
+        var carried = Assert.Single(await Store.GetProjectsForMeetingAsync(target));
+        Assert.Equal(("31184-01", 0, "a real note"), (carried.Wbs1, carried.Priority, carried.Notes));
     }
 
     /// <summary>

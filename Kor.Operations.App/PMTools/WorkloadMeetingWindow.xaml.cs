@@ -16,12 +16,13 @@ using Kor.Operations.Financials;
 
 namespace Kor.Operations.PMTools
 {
-    internal partial class WorkloadMeetingWindow : Window
+    internal partial class WorkloadMeetingWindow : Window, IPmToolsReloadParticipant
     {
         private readonly PmToolsViewModel _vm;
         private readonly WorkloadMeetingPanelViewModel _meetingPanel;
-        private DeltekOdbcOptions? _odbcOptions;
-        private CancellationTokenSource? _cts;
+        // N1 (row 2451): the window's own token, cancelled on close - the hot-list toggle's 30 s wait and
+        // the deadline read use it. Reloads have the view model's coordinator and their own tokens.
+        private readonly CancellationTokenSource _closingCts = new();
         private bool _isSyncingMeetingPriorities;
 
         // Round 52d/52e: both VMs are singletons and this window is transient —
@@ -43,11 +44,10 @@ namespace Kor.Operations.PMTools
         // (its members reference internal types like BulkObservableCollection
         // and PmProjectRow). DI's ActivatorUtilities calls internal ctors in
         // the same assembly without trouble.
-        internal WorkloadMeetingWindow(PmToolsViewModel vm, WorkloadMeetingPanelViewModel meetingPanel, DeltekOdbcOptions odbcOptions)
+        internal WorkloadMeetingWindow(PmToolsViewModel vm, WorkloadMeetingPanelViewModel meetingPanel)
         {
             _vm = vm ?? throw new ArgumentNullException(nameof(vm));
             _meetingPanel = meetingPanel ?? throw new ArgumentNullException(nameof(meetingPanel));
-            _odbcOptions = odbcOptions;
             InitializeComponent();
             DataContext = _vm;
 
@@ -94,13 +94,15 @@ namespace Kor.Operations.PMTools
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            _ = ApplyHeaderAsync();
+            _ = PmToolsWindowHeader.ApplyAsync(HeaderBar, _vm, "Workload Meeting");
+            // C01/N2: every reload of the shared view model - this window's or PM Capacity's Refresh -
+            // puts the meeting's priorities and the deadlines back on the new rows.
+            _vm.AddReloadParticipant(this);
             _meetingPanel.ShowDraftingDetail = _vm.GroupByDraftingManager || _vm.GroupByDrafter;   // both VMs outlive the window
             LoadRecentDraftersInBackground();
             // Row 2437 (Jim 27 Nov): open with every section closed - including when the singleton VM
             // still holds the groups a previous window left open. Rebuilds keep this state.
-            foreach (var group in _vm.PmGroups)
-                group.IsExpanded = false;
+            _vm.CollapseAllSections();
 
             await _meetingPanel.LoadAsync();
             // Spec R17: start the staff-directory email read now so "Email the report" does not wait on it.
@@ -110,57 +112,44 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>
-        /// Row 2437: the ONE reload, for opening the window, Refresh and both scope buttons (it was four
-        /// copies, and the scope ones skipped the re-sort and the deadline read, so their PM order was
-        /// wrong). Deltek projects (only when asked, or when none or stale are held), the meeting's
-        /// priorities onto the rows, the groups re-sorted now that "prioritised unbilled" can be read
-        /// (spec R10), then the deadline read. The open sections survive in BuildPmGroups; the
-        /// listings' scroll position is put back here.
+        /// Row 2437 / C01 (row 2451): opening the window, Refresh and both scope buttons all go through
+        /// the view model's ONE reload (PmToolsViewModel.ReloadAsync), where the newest request wins and
+        /// the priorities, the group build and the one deadline read happen once, for the request that
+        /// completes (this window's <see cref="IPmToolsReloadParticipant"/> steps). The listings' scroll
+        /// position is put back here, only by the request that completed.
         /// </summary>
         private async Task ReloadAsync(bool forceRefresh)
         {
             var scrollOffset = ListingsScroll.VerticalOffset;
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            if (forceRefresh || !_vm.HasData || _vm.IsDataStale)
-                await _vm.RefreshAsync(forceRefresh, _cts.Token);
-            SyncMeetingPrioritiesToRows();
-            _vm.RebuildPmGroups();
-            await LoadDeadlinesAsync();
+            if (!await _vm.ReloadAsync(forceRefresh)) return;   // superseded: the newer one restores
             // After the rebuilt groups have laid out, or the offset is clamped to the old extent.
             _ = Dispatcher.BeginInvoke(new Action(() => ListingsScroll.ScrollToVerticalOffset(scrollOffset)),
                                        System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
-        private async Task ApplyHeaderAsync()
+        void IPmToolsReloadParticipant.OnRowsLoaded() => SyncMeetingPrioritiesToRows();
+
+        async Task IPmToolsReloadParticipant.AfterGroupsBuiltAsync(CancellationToken ct)
         {
-            try
-            {
-                await global::Kor.Operations.HeaderLoader.ApplyAsync(HeaderBar);
-                _vm.CurrentUserName = HeaderBar.UserDisplayName ?? "";
-            }
-            catch (Exception ex)
-            {
-                // Header failure breaks "My Projects" filter silently — log so users can be helped.
-                _vm.CurrentUserName = "";
-                Serilog.Log.Warning(ex, "PM Tools: header load failed; CurrentUserName unavailable — 'My Projects' filter will be empty.");
-            }
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closingCts.Token);
+            await LoadDeadlinesAsync(linked.Token);
         }
 
         private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await ReloadAsync(forceRefresh: true);
 
         // Spec R2/R4: next deadline per project from Deltek Projects_Deadlines, for the top list.
         // A failed read leaves every prioritised project under "No deadline in Deltek" and says why.
-        private async Task LoadDeadlinesAsync()
+        private async Task LoadDeadlinesAsync(CancellationToken ct)
         {
             try
             {
                 var svc = Kor.Operations.Services.AppServices.Get<FinancialsService>();
-                var deadlines = await svc.GetDeadlinesAsync(_cts?.Token ?? CancellationToken.None);
+                var deadlines = await svc.GetDeadlinesAsync(ct);
                 _meetingPanel.SetDeadlines(deadlines);
             }
             catch (OperationCanceledException)
             {
+                return;   // superseded or closing: the newer reload reads and syncs
             }
             catch (Exception ex)
             {
@@ -264,13 +253,13 @@ namespace Kor.Operations.PMTools
 
         private void ProjectGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (sender is not DataGrid { SelectedItem: PmProjectRow row } || !IsDataGridRowDoubleClick(e))
+            if (sender is not DataGrid { SelectedItem: PmProjectRow row } || !Kor.Operations.Shared.DataGridHitTest.IsRowClick(e))
                 return;
 
             // Interactive columns (Hotlist 0, Priority 1, Notes 2) — don't treat
             // their double-click as a row open. Pre-Round-52 this only excluded
             // index 0; the comment claimed Priority but Hotlist holds that slot.
-            if (GetClickedCell(e)?.Column.DisplayIndex is 0 or 1 or 2)
+            if (Kor.Operations.Shared.DataGridHitTest.ClickedCell(e)?.Column.DisplayIndex is 0 or 1 or 2)
                 return;
 
             var win = new Financials.ProjectFinancialDetailWindow(row.Source) { Owner = this };
@@ -483,6 +472,7 @@ namespace Kor.Operations.PMTools
         private async void Window_Closing(object? sender, CancelEventArgs e)
         {
             Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>().Unregister(_vm);
+            _vm.RemoveReloadParticipant(this);
             // Round 52d/52e: detach every handler from the singleton VMs so the
             // closed window isn't kept alive and its handlers stop firing.
             if (_meetingPanelPropertyChangedHandler != null)
@@ -500,7 +490,7 @@ namespace Kor.Operations.PMTools
                 _meetingPanel.ProjectNotesUpdated -= _projectNotesUpdatedHandler;
                 _projectNotesUpdatedHandler = null;
             }
-            _cts?.Cancel();
+            _closingCts.Cancel();
             try
             {
                 // Small yield so any in-flight priority ComboBox SelectionChanged can reach UpsertPriorityFromUiAsync
@@ -562,100 +552,20 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        // D03 (row 2451): the toggle is HotlistToggle, shared with the Financials window. N1: it waits on
+        // this window's own token, so a reload (its own success reload included) never cuts it short.
         private async void HotlistCheckbox_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not CheckBox cb || cb.DataContext is not PmProjectRow pmRow)
                 return;
 
-            var row = pmRow.Source;
-            var desiredOn = row.IsOnHotlist;
-            var previousState = !desiredOn;
-            var requestedBy = Environment.UserName;
-
-            WatchlistSyncClient syncClient;
-            try
-            {
-                syncClient = Kor.Operations.Services.AppServices.Get<WatchlistSyncClient>();
-            }
-            catch (Exception ex)
-            {
-                row.IsOnHotlist = previousState;
-                MessageBox.Show(this,
-                    $"Watchlist sync service is unavailable:\n{ex.Message}",
-                    "PM Tools — Watchlist Sync Unavailable",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            if (!syncClient.IsConfigured)
-            {
-                row.IsOnHotlist = previousState;
-                MessageBox.Show(this,
-                    "Watchlist sync is not configured in App.config (WatchlistSync.ServiceUrl / Username / Password).",
-                    "PM Tools — Watchlist Sync Not Configured",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            row.HotlistSyncState = HotlistSyncState.Pending;
-            row.HotlistSyncError = null;
-
-            try
-            {
-                var result = await syncClient.EnqueueAndWaitAsync(
-                    wbs1: row.Wbs1,
-                    desiredOn: desiredOn,
-                    requestedBy: requestedBy,
-                    timeout: TimeSpan.FromSeconds(30),
-                    pollInterval: TimeSpan.FromSeconds(2),
-                    ct: _cts?.Token ?? CancellationToken.None);
-
-                if (result.Status == "Applied")
-                {
-                    row.HotlistSyncState = HotlistSyncState.Idle;
-                    row.HotlistSyncError = null;
-                    // Row 2439: on the Watchlist scope a job taken off (or put on) the hot list must leave
-                    // (or join) the listings, so reload through the one path; on All Active the row is
-                    // already right in place.
-                    if (_vm.ShowWatchlistOnly)
-                        await ReloadAsync(forceRefresh: true);
-                }
-                else if (result.Status == "Error")
-                {
-                    row.IsOnHotlist = previousState;
-                    row.HotlistSyncState = HotlistSyncState.Error;
-                    row.HotlistSyncError = result.ErrorMessage ?? "Deltek rejected the change.";
-                    MessageBox.Show(this,
-                        $"Failed to update Hotlist on {row.Wbs1}:\n\n{row.HotlistSyncError}",
-                        "PM Tools — Hotlist Sync Failed",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Error);
-                }
-                else
-                {
-                    row.HotlistSyncState = HotlistSyncState.Pending;
-                    row.HotlistSyncError = "Still pending — the next Refresh will reflect the real Deltek state.";
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                row.HotlistSyncState = HotlistSyncState.Idle;
-            }
-            catch (Exception ex)
-            {
-                row.IsOnHotlist = previousState;
-                row.HotlistSyncState = HotlistSyncState.Error;
-                row.HotlistSyncError = ex.Message;
-                MessageBox.Show(this,
-                    $"Failed to update Hotlist on {row.Wbs1}:\n\n{ex.Message}",
-                    "PM Tools — Hotlist Sync Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
+            var result = await HotlistToggle.ToggleAsync(pmRow.Source, _closingCts.Token);
+            if (result.Message is not null)
+                MessageBox.Show(this, result.Message, "PM Tools — " + result.Caption, MessageBoxButton.OK,
+                    result.Outcome == HotlistToggle.Outcome.Unavailable ? MessageBoxImage.Warning : MessageBoxImage.Error);
+            if (result.Outcome == HotlistToggle.Outcome.Applied)
+                await _vm.OnHotlistAppliedAsync();   // row 2439: the Watchlist scope reloads through the one path
         }
-
         private async void PriorityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (sender is not ComboBox cb) return;
@@ -775,10 +685,7 @@ namespace Kor.Operations.PMTools
         private void MeetingNotesToggle_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not Button btn) return;
-            DependencyObject? cur = btn;
-            while (cur != null && cur is not DataGridRow)
-                cur = VisualTreeHelper.GetParent(cur);
-            if (cur is DataGridRow row)
+            if (Kor.Operations.Shared.DataGridHitTest.Ancestor<DataGridRow>(btn) is { } row)
                 row.DetailsVisibility = row.DetailsVisibility == Visibility.Visible
                     ? Visibility.Collapsed
                     : Visibility.Visible;
@@ -798,25 +705,5 @@ namespace Kor.Operations.PMTools
             _meetingPanel.QueueProjectNotesSaveFromUi(row.Wbs1, tb.Text, row.MeetingPriority);
         }
 
-        private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource is not DependencyObject d)
-                return false;
-
-            DependencyObject? cur = d;
-            while (cur != null && cur is not DataGridRow)
-                cur = VisualTreeHelper.GetParent(cur);
-
-            return cur is DataGridRow;
-        }
-
-        private static DataGridCell? GetClickedCell(MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource is not DependencyObject d) return null;
-            DependencyObject? cur = d;
-            while (cur != null && cur is not DataGridCell)
-                cur = VisualTreeHelper.GetParent(cur);
-            return cur as DataGridCell;
-        }
     }
 }

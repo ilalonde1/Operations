@@ -39,10 +39,7 @@ public sealed class WorkloadMeetingProjectRow : INotifyPropertyChanged
         }
     }
 
-    public string PriorityLabel => Priority switch
-    {
-        1 => "P1", 2 => "P2", 3 => "P3", 4 => "P4", 5 => "P5", _ => ""
-    };
+    public string PriorityLabel => PriorityPalette.Label(Priority);   // D07: the one descriptor
 
     /// <summary>The chip colour from the one P1-P5 palette (PmToolsViewModel.PriorityColorHex).</summary>
     public string PriorityColorHex => Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(Priority) ?? "Transparent";

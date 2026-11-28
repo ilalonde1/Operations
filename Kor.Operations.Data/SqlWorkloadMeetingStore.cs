@@ -119,6 +119,14 @@ END
 
         public bool AllowsNotesWithoutPriority => _allowsNotesWithoutPriority;
 
+        /// <summary>C06 (row 2451): the one blank-note rule, applied before any note is written. A note
+        /// that is only whitespace of any kind (spaces, tabs, CR/LF - what string.IsNullOrWhiteSpace and
+        /// the UI call blank) is written as "", so the SQL's NULLIF(LTRIM(RTRIM(..)), N'') sees it as
+        /// blank: LTRIM/RTRIM strip spaces only, and kept a CR/LF-only note as a real one (proven on
+        /// SQL 2022). Null stays null: on a priority clear it means "the stored note".</summary>
+        public static string? NormaliseNote(string? notes)
+            => notes is null ? null : string.IsNullOrWhiteSpace(notes) ? string.Empty : notes;
+
         public async Task EnsureTablesAsync(CancellationToken ct = default)
         {
             _allowsNotesWithoutPriority = await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
@@ -272,6 +280,7 @@ ORDER BY Priority, Wbs1;";
 
         public async Task<bool> UpsertProjectPriorityAsync(Guid meetingId, string wbs1, int priority, string? notes, CancellationToken ct = default)
         {
+            notes = NormaliseNote(notes);
             return await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
             {
                 await using var cn = new SqlConnection(_cs);
@@ -303,8 +312,11 @@ SELECT CAST(1 AS BIT);";
                 }
                 else
                 {
+                    // C05 (row 2451): HOLDLOCK, like the notes MERGE below. Without it a priority MERGE and a
+                    // first-note MERGE for the same (MeetingId, Wbs1) can both take NOT MATCHED and one hits
+                    // UQ_WorkloadMeetingProjects_MeetingWbs1.
                     const string upsertSql = LatestMeetingGuard + @"
-MERGE dbo.WorkloadMeetingProjects AS target
+MERGE dbo.WorkloadMeetingProjects WITH (HOLDLOCK) AS target
 USING (SELECT @MeetingId AS MeetingId, @Wbs1 AS Wbs1) AS source
 ON target.MeetingId = source.MeetingId AND target.Wbs1 = source.Wbs1
 WHEN MATCHED THEN
@@ -326,6 +338,7 @@ SELECT CAST(1 AS BIT);";
 
         public async Task<bool> SaveProjectNotesAsync(Guid meetingId, string wbs1, string? notes, CancellationToken ct = default)
         {
+            notes = NormaliseNote(notes);
             return await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
             {
                 const string updateSql = LatestMeetingGuard + @"

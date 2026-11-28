@@ -34,11 +34,8 @@ internal static class WorkloadMeetingReport
                                 string? overallNotes, IReadOnlyList<string>? notAddressed = null)
     {
         var prioritised = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority)).ToList();
-        var end = today.Date.AddDays(weeks * 7);
-        var due = prioritised.Where(j => j.DueDate is { } d && d.Date >= today.Date && d.Date <= end)
-                             .OrderBy(j => j.DueDate).ThenBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var noDate = prioritised.Where(j => j.DueDate is null)
-                                .OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        // D09 (row 2451): the window's own partition, so the email lists what the screen listed.
+        var (due, noDate, _) = WorkloadMeetingPanelViewModel.SplitByDeadline(prioritised, j => j.Priority, j => j.DueDate, j => j.Name, today, weeks);
 
         var sb = new StringBuilder();
         sb.Append($"<div style=\"{Font}\">");
@@ -160,7 +157,7 @@ internal static class WorkloadMeetingReport
     private static string Chip(int p)
     {
         var bg = Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(p) ?? "#6B7280";   // the report lists P1-P5 only
-        return $"<span style=\"background:{bg};color:#FFFFFF;font-weight:700;padding:2px 7px;\">P{p}</span>";
+        return $"<span style=\"background:{bg};color:#FFFFFF;font-weight:700;padding:2px 7px;\">{E(PriorityPalette.Label(p))}</span>";
     }
 
     private static string E(string? s) => WebUtility.HtmlEncode((s ?? "").Trim());

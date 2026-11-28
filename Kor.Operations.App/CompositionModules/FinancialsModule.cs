@@ -18,11 +18,7 @@ internal static class FinancialsModule
 
         services.AddSingleton(deltekOdbcOptions);
         services.AddSingleton(financialsOptions);
-        services.AddSingleton<VpOdbcDsnFactory>(_ =>
-        {
-            var dsn = string.IsNullOrWhiteSpace(deltekOdbcOptions.Dsn) ? "Deltek" : deltekOdbcOptions.Dsn;
-            return new VpOdbcDsnFactory(dsn, deltekOdbcOptions.User, deltekOdbcOptions.Password, () => new Dictionary<string, string>());
-        });
+        services.AddSingleton<VpOdbcDsnFactory>(_ => DeltekFactory(deltekOdbcOptions));
         services.AddTransient<GlProfitLossService>();
         services.AddTransient<BilledFinancialsService>();
         services.AddTransient(sp => new FinancialsService(
@@ -30,7 +26,8 @@ internal static class FinancialsModule
             sp.GetRequiredService<FinancialsOptions>(),
             // Same delegate used by ExecutiveSummaryService — provider is
             // registered below, both consumers reuse the closure.
-            sp.GetService<ActiveCollectionsInvoiceProvider>()));
+            sp.GetService<ActiveCollectionsInvoiceProvider>(),
+            sp.GetRequiredService<VpOdbcDsnFactory>()));   // D02: the registered factory, not a second one
         services.AddTransient(sp => new ExecutiveSummaryDeltekLoader(sp.GetRequiredService<DeltekOdbcOptions>(), sp.GetRequiredService<FinancialsOptions>()));
         // Phase 12-5a: bridge ExecutiveSummaryService → CollectionsClient via
         // a delegate so the public service stays decoupled from the internal
@@ -54,5 +51,13 @@ internal static class FinancialsModule
         services.AddTransient<FinancialsViewModel>();
 
         return services;
+    }
+
+    /// <summary>D02 (row 2451): the one way the Deltek ODBC factory is built from the options (DSN defaults
+    /// to "Deltek"). The registration above and FinancialsService's fallback both call it.</summary>
+    internal static VpOdbcDsnFactory DeltekFactory(DeltekOdbcOptions options)
+    {
+        var dsn = string.IsNullOrWhiteSpace(options.Dsn) ? "Deltek" : options.Dsn;
+        return new VpOdbcDsnFactory(dsn, options.User ?? "", options.Password ?? "", () => new Dictionary<string, string>());
     }
 }

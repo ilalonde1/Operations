@@ -1142,7 +1142,7 @@
                                 <!-- spacer row 3 -->
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Inspection Hrs" Style="{StaticResource MetricLabel}" ToolTip="Hours charged to inspection labor code (LaborCode 40). Field reviews and site visits."/>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding InspHrs, StringFormat='\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Total Inspections" Style="{StaticResource MetricLabel}" ToolTip="Days with inspection time charged to this project: each date counts once, however many people charged it. No-hour, rejected and future entries are not counted."/>
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Total Inspections" Style="{StaticResource MetricLabel}" ToolTip="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                                 <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding TotalInspections, Mode=OneWay}" Style="{StaticResource MetricValue}"/>
                                 <TextBlock Grid.Row="6" Grid.Column="0" Text="Inspections Last Month" Style="{StaticResource MetricLabel}" ToolTip="Days with inspection time charged in the previous calendar month."/>
                                 <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding LastMonthInspections, Mode=OneWay}" Style="{StaticResource MetricValue}"/>

@@ -126,6 +126,37 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(new[] { true, false, false }, vm.PmGroups.Select(g => g.IsExpanded));
     }
 
+    /// <summary>C02 (row 2451): the open sections are kept per grouping mode, not rebuilt from the groups
+    /// shown - PM -> drafting manager -> PM, and a filter where an open PM has no rows and back, both find
+    /// the section open again; a drafting manager with an open PM's name does not inherit it.</summary>
+    [Fact]
+    public void OpenSections_SurviveAGroupingRoundTrip_AndAGroupWithNoRows()
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(
+            new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions()));
+        var a1 = Row("A1", "Adam Able", "Zed Zulu", 10_000, 0, 1);
+        var z1 = Row("Z1", "Zed Zulu", "Mark", 20_000, 0, 1);
+        vm.ProjectRows.ReplaceAll(new[] { a1, z1 });
+        vm.RebuildPmGroups();
+        vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded = true;
+
+        vm.GroupByDraftingManager = true;                     // a drafting manager also called Zed Zulu
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+        vm.GroupByDraftingManager = false;                    // back to PM
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+
+        vm.SelectedPhase = "CD";                              // no row has a phase: every group hidden
+        Assert.Empty(vm.PmGroups);
+        vm.SelectedPhase = "All";
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+        Assert.False(vm.PmGroups.Single(g => g.PmName == "Adam Able").IsExpanded);
+
+        vm.CollapseAllSections();                             // a new window opens
+        vm.GroupByDraftingManager = true;
+        vm.GroupByDraftingManager = false;
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+    }
+
     [Fact]
     public void FeeSplit_EarnedAndCost_GiveJimsRatios()
     {
@@ -219,5 +250,41 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Null(PmToolsViewModel.PriorityColorHex(0));
         Assert.Equal("Transparent", Row("A", "p", "d", 1, 0, 0).MeetingPriorityColorHex);
         Assert.Equal(5, Enumerable.Range(1, 5).Select(PmToolsViewModel.PriorityColorHex).Distinct().Count());
+    }
+
+    /// <summary>T07 / D07 (row 2451): the Priority dropdown is the same descriptor, not its own copy.
+    /// Its items are PriorityPalette.Choices in SelectedIndex order (0 = none, then P1-P5), the labels
+    /// are the rows' and the report's, and the window's XAML carries no hardcoded P1-P5 item.</summary>
+    [Fact]
+    public void PriorityDropdown_IsThePalette_NotAHardcodedCopy()
+    {
+        var choices = Kor.Operations.App.PMTools.PriorityPalette.Choices;
+        Assert.Equal(Enumerable.Range(0, 6), choices.Select(c => c.Value));
+        for (var p = 1; p <= 5; p++)
+        {
+            Assert.Equal(PmToolsViewModel.PriorityColorHex(p), choices[p].AccentHex);
+            Assert.Equal("P" + p, choices[p].Label);
+            Assert.Equal(choices[p].Label, new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = p }.PriorityLabel);
+        }
+        Assert.Equal("", new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = 0 }.PriorityLabel);
+
+        var xaml = System.IO.File.ReadAllText(System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(),
+            "Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml"));
+        Assert.Contains("ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\"", xaml);
+        for (var p = 1; p <= 5; p++)
+            Assert.DoesNotContain($"Text=\"P{p}\"", xaml);
+
+        // The binding resolves at run time too (x:Static reflects on a public static member).
+        UiThread.Run(_ =>
+        {
+            var combo = (System.Windows.Controls.ComboBox)System.Windows.Markup.XamlReader.Parse(
+                "<ComboBox xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                "xmlns:pmt=\"clr-namespace:Kor.Operations.App.PMTools;assembly=Kor.Operations.App\" " +
+                "ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\" SelectedIndex=\"1\"/>");
+            Assert.Equal(6, combo.Items.Count);
+            Assert.Equal("P1", ((Kor.Operations.App.PMTools.PriorityStyle)combo.SelectedItem).Label);
+            return System.Threading.Tasks.Task.CompletedTask;
+        });
     }
 }

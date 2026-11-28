@@ -177,16 +177,8 @@ public partial class MetricDetailWindow : Window
         }
     }
 
-    private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is not DependencyObject d)
-            return false;
-
-        DependencyObject? cur = d;
-        while (cur != null && cur is not DataGridRow)
-            cur = VisualTreeHelper.GetParent(cur);
-        return cur is DataGridRow;
-    }
+    // D16 (row 2451): the one hit test, shared.
+    private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e) => Kor.Operations.Shared.DataGridHitTest.IsRowClick(e);
 
     private static string GetSelectedWbs1(object? selectedItem)
     {

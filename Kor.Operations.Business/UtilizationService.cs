@@ -86,7 +86,7 @@ namespace Kor.Operations.Financials
             cmd.CommandText = $@"
 SELECT
     SUM(COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0)) AS TotalHours,
-    SUM(CASE WHEN t.LaborCode NOT IN (70, 80) -- 70=Admin, 80=NonBillable per Deltek tkDetail.LaborCode
+    SUM(CASE WHEN t.LaborCode NOT IN ({Kor.Operations.Financials.LaborCodes.Admin}, {Kor.Operations.Financials.LaborCodes.NonBillable})
               AND t.WBS1 NOT LIKE '[A-Z]%'
               AND t.WBS1 NOT LIKE '9[A-Z]%'
               AND t.WBS1 NOT LIKE '99%'
@@ -138,7 +138,7 @@ WHERE t.TransDate >= ?
 SELECT
     t.WBS1,
     SUM(COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0)) AS TotalHours,
-    SUM(CASE WHEN t.LaborCode NOT IN (70, 80) -- 70=Admin, 80=NonBillable per Deltek tkDetail.LaborCode
+    SUM(CASE WHEN t.LaborCode NOT IN ({Kor.Operations.Financials.LaborCodes.Admin}, {Kor.Operations.Financials.LaborCodes.NonBillable})
               AND t.WBS1 NOT LIKE '[A-Z]%'
               AND t.WBS1 NOT LIKE '9[A-Z]%'
               AND t.WBS1 NOT LIKE '99%'

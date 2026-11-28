@@ -426,7 +426,7 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Total Inspections" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Days with inspection time charged to this project: each date counts once, however many people charged it. No-hour, rejected and future entries are not counted."/>
+                                           ToolTip="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                                 <TextBlock Text="{Binding TotalInspections}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
