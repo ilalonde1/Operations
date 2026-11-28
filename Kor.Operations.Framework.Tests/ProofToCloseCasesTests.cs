@@ -7,6 +7,7 @@ namespace Kor.Operations.Framework.Tests;
 // Cases frozen before the implementation. Real citations accepted on 27 Nov, not invented stand-ins.
 // Database access here is read-only; the SQL close cases live beside this file and always roll back.
 [Collection(LiveDb.Name)]
+[Trait("Category", "Live")]
 public sealed class ProofToCloseCasesTests
 {
     private const string Framework = @"C:\VIsual Studio Projects\Framework";
@@ -52,7 +53,7 @@ public sealed class ProofToCloseCasesTests
     {
         var run = Prove("--wiring", "gate:dotnet --version");
         Assert.NotEqual(0, run.Code);
-        Assert.Contains("wiring", run.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("did not FAIL with the mechanism removed", run.Text, StringComparison.Ordinal);
     }
 
     [Fact]

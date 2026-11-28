@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.Proof;
 /// Unknown adapters and development entry points fail closed. This proves the supplied moments, not their completeness.
 /// A separate SQL principal protects the receipt; the developer/board credentials cannot mint one.
 /// </summary>
-public static class CloseProof
+public static partial class CloseProof
 {
     public const string InstalledKor = @"C:\KOR-Operations\kor\kor.exe";
     public const string Schema = "kor-proof/v1";
@@ -25,7 +25,14 @@ public static class CloseProof
         string BeforeSha256, string AfterSha256, string RemovedCommand);
     public sealed record Receipt(string Schema, int Row, string Subject, string Entry, string HookEntry, string Mechanism, string Settings,
         string SettingsSha256, string InstalledPath, string InstalledVersion, string InstalledSha256, IReadOnlyDictionary<string,string> InstalledFiles,
-        IReadOnlyList<Pair> Pairs, Wiring Wiring);
+        IReadOnlyList<Pair> Pairs, Wiring Wiring)
+    {
+        public string? HookSetting { get; init; }
+        public string? Guard { get; init; }
+        public JsonElement? Fixture { get; init; }
+        public object? ReplayDecisions { get; init; }
+        public IReadOnlyDictionary<string,string>? FileHashes { get; init; }
+    }
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -45,7 +52,9 @@ public static class CloseProof
     }
     private static string PayloadHash(IReadOnlyDictionary<string, string> files) =>
         Hash(Encoding.UTF8.GetBytes(string.Join("\n", files.Select(f => f.Key + " " + f.Value))));
-    public static string Subject(string owner, string what, string doneWhen) => Hash(Encoding.Unicode.GetBytes(owner + '\u001f' + what + '\u001f' + doneWhen));
+    public static string Subject(string owner, string what, string doneWhen) => doneWhen is null
+        ? throw new RecordRefusedException("row has no DoneWhen; define its finish line before proving it")
+        : Hash(Encoding.Unicode.GetBytes(owner + '\u001f' + what + '\u001f' + doneWhen));
 
     public static (string Path, int Line) ParseMoment(string text)
     {
@@ -99,14 +108,11 @@ public static class CloseProof
         var module = hookEntryForm ? argv[3] : Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(settingsPath)))!;
         var repo = EnrollCheck.Repos.SingleOrDefault(r => r.Module == module)
             ?? throw new RecordRefusedException("entry module is not enrolled");
-        settingsPath = Path.GetFullPath(settingsPath);
         var productionSettings = Path.GetFullPath(Path.Combine(@"C:\VIsual Studio Projects", repo.Folder, ".claude", "settings.json"));
         if (!string.Equals(settingsPath, productionSettings, StringComparison.OrdinalIgnoreCase))
             throw new RecordRefusedException("--settings must name the enrolled production checkout, not a caller-created copy or worktree");
         var original = File.ReadAllText(settingsPath);
         var sourceDir = Path.GetDirectoryName(Path.GetDirectoryName(settingsPath))!;
-        if (Path.GetFullPath(Path.Combine(sourceDir, ".claude", "settings.json")) != settingsPath)
-            throw new RecordRefusedException("--settings must name the production .claude/settings.json");
         var hookEntry = hookEntryForm ? entry : WiredRoleEntry(original, module);
         var removed = RemoveEntry(original, hookEntry);
         var installedFiles = InstalledFiles();

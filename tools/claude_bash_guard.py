@@ -850,8 +850,9 @@ PAYLOAD = {}
 
 def deny(reason):
     try:   # F11 (Framework row 1159): every refusal is a row; logging can never change what this guard does
-        sys.path.append("C:/VIsual Studio Projects/Framework/tools"); import guard_log  # noqa: E702
-        guard_log.record("bash", reason.split(". ")[0][:200], (PAYLOAD.get("tool_input") or {}).get("command"), None, payload=PAYLOAD)
+        if os.environ.get("KOR_PROOF_REPLAY") != "1":
+            sys.path.append("C:/VIsual Studio Projects/Framework/tools"); import guard_log  # noqa: E702
+            guard_log.record("bash", reason.split(". ")[0][:200], (PAYLOAD.get("tool_input") or {}).get("command"), None, payload=PAYLOAD)
     except Exception:
         pass
     json.dump({"hookSpecificOutput": {

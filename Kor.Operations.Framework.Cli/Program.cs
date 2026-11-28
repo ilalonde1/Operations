@@ -43,9 +43,13 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "prove");
+        var replay = args.Contains("--hook") && Environment.GetEnvironmentVariable("KOR_PROOF_REPLAY") == "1";
+        var hook = !replay && args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "prove");
         try
         {
+            if (args.Contains("--proof-replay-capabilities")) { output.WriteLine(Proof.HookReplay.Protocol); return 0; }
+            if (replay)
+                return ReplayInstalledHook(o, stdin, output);
             return (o.Positional.FirstOrDefault() ?? "") switch
             {
                 "--version" or "version" => Version(output),
@@ -81,6 +85,7 @@ public static partial class Program
                 "start-gate" => StartGateVerb(o, stdin, output, hook, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output),
                 "prove" => Prove(o, output, db, board),
+                "prove-wiring" => ProofWiring(o, output),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "start-proof" => StartProofVerb(o, output, db),

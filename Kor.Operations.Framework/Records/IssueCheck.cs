@@ -211,6 +211,10 @@ public static class IssueCheck
     private static string Tail(string s, int max) => s.Length <= max ? s : "..." + s[^max..];
 
     public static (int Exit, string Output)? RealRunner(string exe, IReadOnlyList<string> args, string dir, TimeSpan timeout)
+        => RunProcess(exe, args, dir, timeout, null, null);
+
+    public static (int Exit, string Output)? RunProcess(string exe, IReadOnlyList<string> args, string dir, TimeSpan timeout,
+        string? input, IReadOnlyDictionary<string,string>? environment)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -218,10 +222,12 @@ public static class IssueCheck
             UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        if (environment is not null) foreach (var pair in environment) psi.Environment[pair.Key] = pair.Value;
         try
         {
             using var p = Process.Start(psi);
             if (p is null) return null;
+            if (input is not null) p.StandardInput.Write(input);
             p.StandardInput.Close();
             var o = p.StandardOutput.ReadToEndAsync();
             var e = p.StandardError.ReadToEndAsync();

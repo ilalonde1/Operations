@@ -5,7 +5,10 @@ namespace Kor.Operations.Framework.Start;
 
 /// <summary>One row of oversight.vw_Board as board_render.py selects it (DueLocal through CONVERT(nvarchar(30), .., 120)).</summary>
 public sealed record BoardRow(int Id, string? Owner, string? State, string? Flag, string? What, string? DoneWhen, string? DueLocal,
-                              string? BlockedOn, string? Budget);
+                              string? BlockedOn, string? Budget)
+{
+    public string? RowKind { get; init; }
+}
 
 /// <summary>One row of oversight.vw_MistakeOwed (HoursOpen decimal(9,1), read as Python's float of its JSON).</summary>
 public sealed record OwedRow(int Id, string? What, string? State, double? HoursOpen, string? Flag);
@@ -18,6 +21,14 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
                                 IReadOnlyList<OwedRow> Owed, string OwedStatus, IReadOnlyList<GuardRow> Guards, string GuardsStatus)
 {
     public const string OwedLead = "Framework";
+
+    private static string KindColumn(BrainDb db)
+    {
+        using var c = db.Command("SELECT COL_LENGTH('oversight.Commitment','RowKind')");
+        return c.ExecuteScalar() is int
+            ? ", (SELECT c.RowKind FROM oversight.Commitment c WHERE c.Id=b.Id) AS RowKind "
+            : ", CAST(NULL AS nvarchar(5)) AS RowKind ";
+    }
 
     /// <summary>The --tag this board was filtered by (null = the whole board), and the owners' open rows before it.</summary>
     public string? Tag { get; init; }
@@ -47,13 +58,13 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
     {
         var rows = new List<BoardRow>();
         using (var c = db.Command(
-                   "SELECT Id, Owner, State, Flag, What, DoneWhen, CONVERT(nvarchar(30), DueLocal, 120) AS DueLocal, BlockedOn, Budget " +
-                   "FROM oversight.vw_Board WHERE CHARINDEX(@t, What) > 0 ORDER BY What, Id", 120))
+                   "SELECT Id, Owner, State, Flag, What, DoneWhen, CONVERT(nvarchar(30), DueLocal, 120) AS DueLocal, BlockedOn, Budget " + KindColumn(db) +
+                   "FROM oversight.vw_Board b WHERE CHARINDEX(@t, What) > 0 ORDER BY What, Id", 120))
         {
             c.Parameters.Add("@t", SqlDbType.NVarChar, 200).Value = tag;
             using var r = c.ExecuteReader();
             while (r.Read())
-                rows.Add(new BoardRow(r.GetInt32(0), S(r, 1), S(r, 2), S(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8)));
+                rows.Add(new BoardRow(r.GetInt32(0), S(r, 1), S(r, 2), S(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8)) { RowKind = S(r, 9) });
         }
         return TagOnly(rows, tag);
     }
@@ -94,12 +105,12 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
         foreach (var o in owners)
         {
             using var c = db.Command(
-                "SELECT Id, Owner, State, Flag, What, DoneWhen, CONVERT(nvarchar(30), DueLocal, 120) AS DueLocal, BlockedOn, Budget " +
-                "FROM oversight.vw_Board WHERE Owner = @o ORDER BY What", 120);
+                "SELECT Id, Owner, State, Flag, What, DoneWhen, CONVERT(nvarchar(30), DueLocal, 120) AS DueLocal, BlockedOn, Budget " + KindColumn(db) +
+                "FROM oversight.vw_Board b WHERE Owner = @o ORDER BY What", 120);
             c.Parameters.Add("@o", SqlDbType.NVarChar, 120).Value = o;
             using var r = c.ExecuteReader();
             while (r.Read())
-                rows.Add(new BoardRow(r.GetInt32(0), S(r, 1), S(r, 2), S(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8)));
+                rows.Add(new BoardRow(r.GetInt32(0), S(r, 1), S(r, 2), S(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8)) { RowKind = S(r, 9) });
         }
         IReadOnlyList<OwedRow> owed = Array.Empty<OwedRow>();
         IReadOnlyList<GuardRow> guards = Array.Empty<GuardRow>();
@@ -201,6 +212,11 @@ public static class BoardRender
             var g = GuardsLine(s.Guards, s.GuardsStatus);
             tail = g is not null ? tail + "\n" + g : tail;
         }
+        var named = s.Rows.Where(r => r.RowKind == "work" && System.Text.RegularExpressions.Regex.IsMatch(
+            r.What + " " + r.DoneWhen, @"(?i)\b(?:guards?|gates?|hooks?|tests?|checks?|refus\w*|wir\w*)\b")).ToList();
+        if (named.Count > 0)
+            tail = (tail is null ? "" : tail + "\n") + "WORK ROWS THAT NAME A CHECK (review scope; this is a flag, not a refusal): " +
+                string.Join(", ", named.Select(r => $"row {r.Id}"));
         return Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag);
     }
 

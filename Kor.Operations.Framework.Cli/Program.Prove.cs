@@ -5,6 +5,18 @@ namespace Kor.Operations.Framework.Cli;
 
 public static partial class Program
 {
+    private static int ProofWiring(Options o, TextWriter output)
+    {
+        try
+        {
+            var wired = HookReplay.Wired(File.ReadAllText(o.Get("--settings") ?? ""), o.Get("--setting") ?? "");
+            if (CloseProof.Hash(System.Text.Encoding.UTF8.GetBytes(wired.Command)) != o.Get("--command-sha"))
+                throw new Records.RecordRefusedException("wiring command changed or missing");
+            output.WriteLine("wiring pass"); return 0;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { output.WriteLine("wiring fail: " + e.Message); return 1; }
+    }
+
     private static int Prove(Options o, TextWriter output, BrainDb? db, BrainDb? board)
     {
         if (o.Positional.ElementAtOrDefault(1) == "replay-lessons")
@@ -16,16 +28,26 @@ public static partial class Program
             if (o.Get("--dry-run") is not null) throw new ArgumentException("approve does not accept --dry-run; no approval recorded");
             // This credential belongs to Ian's separate approval identity, never the normal board/brain login.
             using var approvalDb = db is null ? BrainDb.Open(KorStandardsConnection.Login.ProofApproval) : null;
-            var id = ProofStore.Approve(db ?? approvalDb!, row, o.Get("--action") ?? "", o.Get("--approval") ?? "", Who(session), session);
+            var id = ProofStore.Approve(db ?? approvalDb!, row, o.Get("--action") ?? "", o.Get("--approval") ?? "", Who(session), session,
+                o.Get("--to-kind"), o.Get("--to-mechanism"));
             approvalDb?.Commit();
             output.WriteLine($"approval event {id}");
             return 0;
         }
         var subject = board is not null ? ProofStore.RowSubject(board, row)
             : BrainDb.Read(KorStandardsConnection.Login.Board, b => ProofStore.RowSubject(b, row));
-        var receipt = CloseProof.Run(row, subject, o.Get("--entry") ?? "", o.Get("--settings") ?? Path.Combine(Environment.CurrentDirectory, ".claude", "settings.json"),
+        var receipt = o.Get("--setting") is { } setting
+            ? CloseProof.RunHook(row, subject, o.Get("--settings") ?? Path.Combine(Environment.CurrentDirectory, ".claude", "settings.json"),
+                setting, o.Get("--guard") ?? "", File.ReadAllText(o.Get("--fixture") ?? throw new ArgumentException("hook replay needs --fixture")),
+                o.All("--bad"), o.All("--good"), o.Get("--wiring"), TimeSpan.FromSeconds(o.Int("--timeout") ?? 120))
+            : CloseProof.Run(row, subject, o.Get("--entry") ?? "", o.Get("--settings") ?? Path.Combine(Environment.CurrentDirectory, ".claude", "settings.json"),
             o.Get("--replay") ?? "role", o.All("--bad"), o.All("--good"), o.Get("--wiring"), TimeSpan.FromSeconds(o.Int("--timeout") ?? 120));
         var json = JsonSerializer.Serialize(receipt, CloseProof.Json);
+        if (receipt.Schema == "kor-proof/v2")
+        {
+            if (board is not null) ProofStore.RequireMechanism(board, receipt.Row, receipt.Mechanism);
+            else BrainDb.Read(KorStandardsConnection.Login.Board, b => { ProofStore.RequireMechanism(b, receipt.Row, receipt.Mechanism); return 0; });
+        }
         if (o.Get("--dry-run") is not null)
         {
             output.WriteLine(json);
