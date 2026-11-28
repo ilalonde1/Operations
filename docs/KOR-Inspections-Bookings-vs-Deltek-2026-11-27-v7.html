@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inspections: bookings, time charged and reports issued (v3)</title>
+<title>Inspections: bookings, time charged and reports issued (v7)</title>
 <style>
   :root {
     --ground: #FBFAF9;
@@ -331,7 +331,7 @@
   table.counts td:first-child { width: 20%; }
   .chart { max-width: var(--maxread); margin: .8rem 0; break-inside: avoid; }
   /* Keep the June heading with its chart: measured 27 Nov, the chart otherwise went to page 2 alone. */
-  @media print { #why-june { break-inside: avoid; } }
+  @media print { #why-june, #apps { break-inside: avoid; } }
   @media print { table.diff td, table.diff th { padding: .14rem .5rem; } .chart { max-width: 100%; } table.diff tr.grp { break-after: avoid; } #differences > p:first-of-type { break-after: avoid; } }
 </style>
 </head>
@@ -347,8 +347,9 @@
   <main>
     <section id="in-short">
       <h2>In short</h2>
-      <p>From 1 June to 27 November there were <strong>1,117 bookings</strong> against <strong>1,102 days of inspection time charged in Deltek</strong>, within 2%. For June to October, the months with complete figures, the monthly field-review report count agrees too: <strong>947 reports issued</strong>, against 953 bookings and 978 days charged.</p>
-      <p>The differences that remain are a handful of projects: US jobs and a few local ones that are never booked, inspection time charged to Vacation, and projects with more bookings than days charged.</p>
+      <p>KOR's <strong>inspection booking site</strong> is our own tool: site contacts book field reviews online and we assign and route them. This report checks its numbers against the other two places an inspection shows up: the time our people charge in Deltek, and the field-review reports we issue.</p>
+      <p>From 1 June to 27 November there were <strong>1,117 bookings</strong> against <strong>1,102 days of inspection time charged in Deltek</strong>, within 2%. For June to October, the months with complete figures, the monthly field-review report count agrees too: <strong>945 reports issued</strong>, against 953 bookings and 978 days charged.</p>
+      <p>The differences that remain are a handful of projects: US jobs and a few local ones that are never booked, inspection time charged to Vacation, one project with more days charged than bookings, and projects with more bookings than days charged.</p>
       <p>The new <strong>Inspections card in PM Tools</strong> produces this report at any time, for any dates (last section).</p>
     </section>
 
@@ -358,9 +359,9 @@
         <table class="counts">
           <thead><tr><th>Count</th><th>What one is</th></tr></thead>
           <tbody>
-            <tr><td>Bookings</td><td>One inspection booked through the inspection booking site, not cancelled</td></tr>
-            <tr><td>Days charged</td><td>One project on one day where someone charged inspection time in Deltek. Two inspectors on the same site the same day count as one day</td></tr>
-            <tr><td>Reports issued</td><td>One field-review report in the monthly reports list</td></tr>
+            <tr><td>Bookings</td><td>One inspection booked on KOR's inspection booking site, not cancelled. In use since February and for nearly every inspection since May</td></tr>
+            <tr><td>Days charged</td><td>From Deltek: one project on one day where someone charged inspection time. Two inspectors on the same site the same day count as one day</td></tr>
+            <tr><td>Reports issued</td><td>From our monthly reports list: one field-review report issued</td></tr>
           </tbody>
         </table>
       </div>
@@ -426,14 +427,14 @@
           <tbody>
             <tr><td>June</td><td>198</td><td>220</td><td>205</td></tr>
             <tr><td>July</td><td>193</td><td>204</td><td>206</td></tr>
-            <tr><td>August</td><td>166</td><td>170</td><td>166</td></tr>
-            <tr><td>September</td><td>189</td><td>183</td><td>167</td></tr>
+            <tr><td>August</td><td>166</td><td>170</td><td>165</td></tr>
+            <tr><td>September</td><td>189</td><td>183</td><td>166</td></tr>
             <tr><td>October</td><td>207</td><td>201</td><td>203</td></tr>
-            <tr class="total"><td>June to October</td><td>953</td><td>978</td><td>947</td></tr>
+            <tr class="total"><td>June to October</td><td>953</td><td>978</td><td>945</td></tr>
           </tbody>
         </table>
       </div>
-      <p>The totals are within about 3%; a single month can be up to 10% apart. November's reports are listed on 1 December.</p>
+      <p>The totals are within 4% of each other; a single month can be up to 13% apart. November's reports are listed on 1 December.</p>
     </section>
 
     <section id="differences">
@@ -449,9 +450,10 @@
             <tr><td>31009 Pegasus, San Diego</td><td>0</td><td>4</td><td>&minus;4</td></tr>
             <tr><td>30978 Dilworth Rental Buildings</td><td>0</td><td>6</td><td>&minus;6</td></tr>
             <tr><td>01788 728 Petterson Rd, West Kelowna</td><td>0</td><td>3</td><td>&minus;3</td></tr>
-            <tr><td>31178 3792 W 4th Ave, Vancouver</td><td>27</td><td>30</td><td>&minus;3</td></tr>
             <tr class="grp"><td colspan="4">Inspection time charged to the wrong project</td></tr>
             <tr><td>99999 Vacation</td><td>0</td><td>10</td><td>&minus;10</td></tr>
+            <tr class="grp"><td colspan="4">More days charged than bookings</td></tr>
+            <tr><td>31178 3792 W 4th Ave, Vancouver</td><td>27</td><td>30</td><td>&minus;3</td></tr>
             <tr class="grp"><td colspan="4">More bookings than days charged</td></tr>
             <tr><td>30996 Gardena South Unit 408</td><td>77</td><td>67</td><td>+10</td></tr>
             <tr><td>31039 Sky Living, Surrey</td><td>31</td><td>24</td><td>+7</td></tr>
@@ -476,10 +478,10 @@
       <h2>What the apps showed before the card</h2>
       <ul class="plain">
         <li><strong>Booking site:</strong> one project's bookings over up to 90 days. No totals across projects or months.</li>
-        <li><strong>Operations app (&ldquo;# Insp&rdquo;):</strong> counted inspection timesheet entries since 2019, not inspections.</li>
+        <li><strong>Operations app (&ldquo;# Insp&rdquo; and &ldquo;Last Mo&rdquo;):</strong> shown in PM Tools Workload Meeting, the Financials list, each project's own page and Historical. It counted inspection timesheet entries since 2019, not inspections.</li>
         <li><strong>Monthly reports list:</strong> one line per report, with no totals by project.</li>
       </ul>
-      <p>None of them showed the three counts side by side. The Inspections card on the next page does.</p>
+      <p>None of them showed the three counts side by side. The Inspections card below does.</p>
     </section>
     <section id="card">
       <h2>The Inspections card in PM Tools</h2>
@@ -492,9 +494,9 @@
             <tr><td>Dates</td><td>Pick any start and end date; it opens on 1 June to today</td></tr>
             <tr><td>Totals</td><td>Bookings, days charged and reports issued for the dates chosen, with the month-by-month view</td></tr>
             <tr><td>Projects</td><td>One line per project with the three counts and the difference, biggest differences first</td></tr>
-            <tr><td>Flags</td><td><strong>Never booked</strong>, <strong>Charged to Vacation</strong> and <strong>More bookings than days</strong>, so the follow-ups are obvious</td></tr>
+            <tr><td>Flags</td><td><strong>Never booked</strong>, <strong>Charged to 99999</strong> (Vacation), <strong>More bookings than days</strong> and <strong>More days than bookings</strong>, so the follow-ups are obvious</td></tr>
             <tr><td>Export PDF</td><td>This report, in this format, for the dates chosen</td></tr>
-            <tr><td>&ldquo;# Insp&rdquo;</td><td>In Workload Meeting and Financials it now counts days with inspection time charged, not timesheet entries</td></tr>
+            <tr><td>&ldquo;# Insp&rdquo;</td><td>In Workload Meeting, Financials, each project's page and Historical it now counts days with inspection time charged, not timesheet entries</td></tr>
           </tbody>
         </table>
       </div>
