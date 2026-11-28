@@ -48,15 +48,10 @@ public sealed class ProjectAnalyticsService
 
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        // "# Insp" is DAYS CHARGED (row 2417): distinct dates with inspection time, hours > 0, not
-        // rejected, not in the future — the same rule as FinancialsService.LoadInspectionCountsSync.
-        // The dates are the query's ONLY positional parameters, bound as DateTime (an OdbcType.Date
-        // parameter binds silently empty against Deltek).
-        var inspMonthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-        var inspMonthStart = inspMonthEnd.AddMonths(-1);
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = inspMonthStart });
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = inspMonthEnd });
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
+        // "# Insp" is DAYS CHARGED (row 2417), from the ONE query InspectionDaysSql (D01, row 2451; shared
+        // with FinancialsService; per WBS1 - the Inspections page aggregates per LEFT(WBS1,5) in
+        // InspectionCountRules, on purpose). Its dates are this query's ONLY positional parameters.
+        InspectionDaysSql.AddDateParameters(cmd, DateTime.Now);
         cmd.CommandText = $@"
 SELECT
     pr.WBS1,
@@ -174,15 +169,7 @@ LEFT JOIN (
     GROUP BY WBS1
 ) unposted ON unposted.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT WBS1,
-        COUNT(DISTINCT TransDate) AS TotalInspections,
-        COUNT(DISTINCT CASE WHEN TransDate >= ? AND TransDate < ? THEN TransDate END) AS LastMonthInspections
-    FROM [{_catalog}].dbo.tkDetail
-    WHERE LaborCode = {Inspection}
-      AND COALESCE(LineItemApprovalStatus,'') <> 'R'
-      AND RegHrs + OvtHrs + SpecialOvtHrs > 0
-      AND TransDate < ?
-    GROUP BY WBS1
+{InspectionDaysSql.PerWbs1(_catalog)}
 ) inspCnt ON inspCnt.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue
