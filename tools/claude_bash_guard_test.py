@@ -1518,7 +1518,7 @@ def run_owner_cases():
               and h.get("updatedInput", {}).get("description", "").startswith("up to 10 min"))
         h = hook(session=other, now=start + 5000, processes=[proc()])
         check("other session is not warned as owner", "additionalContext" not in h)
-        hook(now=start + 5001)
+        hook(now=start + 5041)  # next warning/query window after the warning at +3241
         check("observed process now gone: record pruned", not records())
 
         for description, timeout, minutes, source in [(None, 90000, 1.5, "timeout"), (None, None, None, "unknown"),
@@ -1585,13 +1585,13 @@ def run_owner_cases():
             else:
                 check("stale observer cannot reset warning cadence", False)
         with patch.object(g, "processes", return_value=None):
-            h = hook(now=start + 122)
+            h = hook(now=start + 1921)
         check("failed process snapshot preserves observed run and stays silent", len(records()) == 1 and not h)
-        h = hook(now=start + 123, processes=[proc(project="X.Tests")[:3]])
+        h = hook(now=start + 3721, processes=[proc(project="X.Tests")[:3]])
         check("unreadable creation time cannot prove run ended", len(records()) == 1 and not h)
         hidden = proc(project="X.Tests")
         hidden[2] = ""
-        h = hook(now=start + 124, processes=[hidden])
+        h = hook(now=start + 5521, processes=[hidden])
         check("unreadable command cannot prove run ended", len(records()) == 1 and not h)
         clear()
         hook("dotnet test X.Tests", description="~1 min: test")
@@ -1629,6 +1629,185 @@ def run_owner_cases():
         runs.write_text("cannot create directory here", encoding="utf-8")
         h = hook("dotnet build X.Tests")
         check("record I/O failure silently allows", not h)
+    return out
+
+
+def run_owner_round2_cases():
+    """Run metadata must not tax unrelated calls, disable W8 on warnings, or be unmatchable.
+
+    Counts process queries across real main() calls and persisted records, including warning eligibility,
+    cooldown, failed/ambiguous snapshots, and stale readers. Checks production reader result handling,
+    pathless/solution launches, and an absolute PowerShell variable targeting another tree.
+    Not a wall-clock benchmark or a real build; live CIM timing is measured separately.
+    Same-class miss: an unguarded launcher still has no owner metadata.
+    """
+    import contextlib
+    import io
+    import types
+    from unittest.mock import patch
+    sys.path.insert(0, os.path.dirname(GUARD))
+    import claude_bash_guard as g
+    out = []
+
+    def check(label, ok):
+        out.append(("run owner round 2: " + label, "pass", "pass" if ok else "FAIL"))
+
+    with tempfile.TemporaryDirectory(prefix="run-owner-round2-") as folder:
+        tmp = Path(folder)
+        a, b = tmp / "Ops", tmp / "Other"
+        for tree in (a, b):
+            (tree / ".git").mkdir(parents=True)
+            (tree / "Tree.sln").touch()
+            for project in ("X.Tests", "Y.Tests"):
+                (tree / project).mkdir()
+                (tree / project / (project + ".csproj")).touch()
+        local = tmp / "local"
+        runs = local / "KOR/runs"
+        start = 1793995800.0
+        owner, other = "round2-owner", "round2-other"
+        logger = types.SimpleNamespace(record=lambda *args, **kw: None)
+
+        def proc(project="X.Tests"):
+            return ["77" if project == "X.Tests" else "78", "testhost.exe",
+                    f'"{a}\\{project}\\bin\\testhost.exe"', g.utc_text(start + 65)]
+
+        def records():
+            return [json.loads(p.read_text(encoding="utf-8")) for p in runs.glob("*.json")]
+
+        def clear():
+            for p in runs.glob("*.json"):
+                p.unlink()
+
+        def hook(command="git status --short", session=owner, now=start, cwd=a, snapshot=(),
+                 cim_result=None, tool_name="PowerShell", **inp):
+            payload = {"tool_name": tool_name, "session_id": session, "cwd": str(cwd),
+                       "tool_input": dict(command=command, **inp)}
+            buffer = io.StringIO()
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {"LOCALAPPDATA": str(local),
+                    "KOR_GUARD_PROCS": "", "KOR_GUARD_SLOT": str(tmp / "absent-slot")}))
+                stack.enter_context(patch.dict(sys.modules, {"guard_log": logger}))
+                stack.enter_context(patch.object(g.time, "time", return_value=now))
+                if cim_result is None:
+                    query = stack.enter_context(patch.object(g, "processes", return_value=snapshot))
+                else:
+                    query = stack.enter_context(patch.object(g.subprocess, "run", return_value=cim_result))
+                stack.enter_context(patch.object(sys, "stdin", io.StringIO(json.dumps(payload))))
+                stack.enter_context(contextlib.redirect_stdout(buffer))
+                try:
+                    g.main()
+                except SystemExit as e:
+                    if e.code:
+                        raise
+            h = json.loads(buffer.getvalue()).get("hookSpecificOutput", {}) if buffer.getvalue() else {}
+            return h, query.call_count
+
+        def seed(**kwargs):
+            clear()
+            hook("dotnet test X.Tests", **kwargs)
+
+        h, calls = hook()
+        check("ordinary call without records does not query", not h and calls == 0)
+        seed(description="~1 min: test")
+        for tool in ("Bash", "PowerShell"):
+            h, calls = hook(session=other, now=start + 121, snapshot=[proc()], tool_name=tool)
+            check(tool + " ordinary call with another owner's record does not query", not h and calls == 0)
+        h, calls = hook(session=None, now=start + 121, snapshot=[proc()])
+        check("missing session cannot trigger an owner query", not h and calls == 0)
+        for seconds in (119, 120):
+            h, calls = hook(now=start + seconds, snapshot=[proc()])
+            check(f"owner at {seconds}s cannot warn and does not query", not h and calls == 0)
+        h, calls = hook(now=start + 121, snapshot=[proc()])
+        check("overdue owner queries once and warns", calls == 1 and "additionalContext" in h)
+        for seconds in (122, 1920):
+            h, calls = hook(now=start + seconds, snapshot=[proc()])
+            check(f"owner at {seconds}s inside cooldown does not query", not h and calls == 0)
+        h, calls = hook("dotnet build X.Tests", now=start + 123, snapshot=[proc()])
+        check("build still queries and refuses during owner cooldown", calls == 1
+              and h.get("permissionDecision") == "deny" and owner in h.get("permissionDecisionReason", ""))
+        h, calls = hook(now=start + 1921, snapshot=[proc()])
+        check("owner queries and warns at 30-minute boundary", calls == 1 and "additionalContext" in h)
+
+        seed()
+        h, calls = hook(now=start + 10000, snapshot=[proc()])
+        check("unknown promise never triggers a warning query", not h and calls == 0)
+        for label, snapshot in (("failed", None), ("empty before launch", []),
+                                ("unreadable creation time", [proc()[:3]])):
+            seed(description="~1 min: test")
+            first, first_calls = hook(now=start + 121, snapshot=snapshot)
+            second, second_calls = hook(now=start + 122, snapshot=snapshot)
+            third, third_calls = hook(now=start + 1921, snapshot=snapshot)
+            check(label + " snapshot retries only at 30 minutes", not first and not second and not third
+                  and (first_calls, second_calls, third_calls) == (1, 0, 1) and len(records()) == 1)
+
+        seed(description="~1 min: test")
+        duplicate = records()[0]
+        duplicate["session_id"] = other
+        (runs / "duplicate.json").write_text(json.dumps(duplicate), encoding="utf-8")
+        first, first_calls = hook(now=start + 121, snapshot=[proc()])
+        second, second_calls = hook(now=start + 122, snapshot=[proc()])
+        check("ambiguous ownership stays silent and throttles queries", not first and not second
+              and (first_calls, second_calls) == (1, 0))
+
+        seed(description="~1 min: test")
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(local)}), \
+                patch.object(g.time, "time", return_value=start + 121), \
+                patch.object(g, "processes", return_value=[proc()]) as query:
+            first, stale = g.RunRecords({"session_id": owner}), g.RunRecords({"session_id": owner})
+            first_warnings, stale_warnings = first.warnings(), stale.warnings()
+            check("stale reader rechecks cadence before querying", len(first_warnings) == 1
+                  and not stale_warnings and query.call_count == 1)
+
+        seed(description="~1 min: test")
+        hook("dotnet test Y.Tests", now=start + 60, description="~1 min: test")
+        first, first_calls = hook(now=start + 121, snapshot=[proc(), proc("Y.Tests")])
+        second, second_calls = hook(now=start + 181, snapshot=[proc(), proc("Y.Tests")])
+        third, third_calls = hook(now=start + 182, snapshot=[proc(), proc("Y.Tests")])
+        check("query cadence is per run, not per session", (first_calls, second_calls, third_calls) == (1, 1, 0)
+              and "test X.Tests" in first.get("additionalContext", "")
+              and "test Y.Tests" in second.get("additionalContext", "") and not third)
+
+        clear()
+        busy_json = json.dumps(dict(zip(("ProcessId", "Name", "CommandLine", "CreationDate"), proc())))
+        warning_result = subprocess.CompletedProcess([], 0, busy_json, "WARNING: harmless PowerShell warning\n")
+        h, calls = hook("dotnet build X.Tests", cim_result=warning_result)
+        check("zero exit + busy stdout + warning stderr still refuses W8", calls == 1
+              and h.get("permissionDecision") == "deny" and "W8:" in h.get("permissionDecisionReason", ""))
+        with patch.dict(os.environ, {"KOR_GUARD_PROCS": ""}):
+            for label, result in (("nonzero exit", subprocess.CompletedProcess([], 1, busy_json, "")),
+                                  ("malformed stdout", subprocess.CompletedProcess([], 0, "not JSON", ""))):
+                with patch.object(g.subprocess, "run", return_value=result):
+                    check(label + " means unavailable snapshot", g.processes() is None)
+            for label, error in (("timeout", subprocess.TimeoutExpired("powershell", 15)),
+                                 ("exception", OSError("test query failure"))):
+                with patch.object(g.subprocess, "run", side_effect=error):
+                    check(label + " means unavailable snapshot", g.processes() is None)
+            with patch.object(g.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "warning")):
+                check("successful empty stdout with stderr is an empty snapshot", g.processes() == [])
+
+        for command in ("dotnet build", "dotnet test -c Debug", "dotnet publish", "dotnet build Tree.sln"):
+            clear()
+            h, calls = hook(command)
+            check(command + " without a matchable project writes no orphan", not h and calls == 1 and not records())
+            clear()
+            h, calls = hook(command, snapshot=[proc()])
+            check(command + " still checks W8 even without recording", calls == 1
+                  and h.get("permissionDecision") == "deny" and not records())
+        clear()
+        hook("dotnet test", cwd=a / "X.Tests", description="~1 min: test")
+        h, calls = hook(now=start + 121, snapshot=[proc()])
+        check("implicit project-folder build keeps a matchable record", len(records()) == 1
+              and "additionalContext" in h and calls == 1)
+        h, calls = hook(now=start + 1921)
+        check("implicit project record prunes after its observed process exits", not h and calls == 1 and not records())
+
+        # Preservation case: literal_build_paths must stay as it was in round 1.
+        h, calls = hook(f'$projectRoot="{a}"; dotnet build "$projectRoot\\X.Tests"',
+                        cwd=b, session=other, snapshot=[proc()])
+        reason = h.get("permissionDecisionReason", "")
+        check("absolute variable build in another tree checks target tree", calls == 1
+              and h.get("permissionDecision") == "deny" and g.git_root(str(a)) in reason
+              and g.git_root(str(b)) not in reason)
     return out
 
 
@@ -1685,6 +1864,7 @@ def main():
             failed += 1
         print(f"{mark} {expected:5} {got:5} | {command[:90]}")
     rate = sql_rate_cases() + duration_cases() + preflight_cases() + busy_tree_cases() + run_owner_cases()
+    rate += run_owner_round2_cases()
     rate += heredoc_cases()
     for label, expected, got in rate:
         mark = "ok  " if got == expected else "FAIL"
