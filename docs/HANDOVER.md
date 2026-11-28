@@ -2,8 +2,17 @@
 
 ## STATE NOW - PM Tools V34 + Inspections, 28 Nov 15:56 (session 0f673f6a, Operations lead). Read first.
 
-Every fact below was read at 15:53-15:56 on 28 Nov (git, KorStandards, KorTransmittals, the FS01 share, APP01, this PC)
-unless marked "not checked". The 27 Nov 23:0x block underneath is SUPERSEDED (it says develop is not pushed - it is).
+Current-state facts (git, board, live DB, share, APP01, this PC's install) were read 28 Nov 15:53-15:56; history items
+(what was done 27-28 Nov, Ian's words) cite their commit or brain record; anything unread says "not checked". The 27 Nov
+23:0x block underneath is SUPERSEDED (it says develop is not pushed - it is).
+
+**Next, in order:** (1) close the done rows with their evidence: 2451 (b75ec3ff, reviews 3839-3850), 2431 (#140505-#140508),
+2448 (#140516, ee849f38, 9f864de2), 2432 (the review-call list, transcript out of git in Desktop\PM Tools\V2), 2415/2416
+(read #140394 first); (2) row 2462, report email reaching former staff - read it, fix in WorkloadMeetingReport recipients;
+(3) Jim's next workload meeting runs on V33 (KOR-204) unless Ian ships V34 first; Jim presses Email the report (A8
+held); take his feedback as new rows;
+(4) when Ian calls V34: the release steps below (row 2444); (5) then 2445 (one Monday emailer) and 2446 (secrets) for
+Ian's decision; (6) 2449 (oq/oqwide) and the open items not on a row, at the end of this block.
 
 **Git:** develop = origin/develop = `43d3d399` (0 ahead, 0 behind, `git status` 0 lines). My work is in it: V34 rows
 2433-2442, KorTransmittals 013 (+USE fix 5426f1ac), Inspections card (5aa1df62), oq.py OQ_ENV (ee849f38), the verified
