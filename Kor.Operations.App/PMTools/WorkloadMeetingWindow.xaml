@@ -24,6 +24,7 @@
              meeting VM in the window ctor; DataGrid columns bind through it
              because they sit outside the visual tree. -->
         <converters:BindingProxy x:Key="MeetingPanelProxy"/>
+        <converters:BindingProxy x:Key="PmToolsProxy"/>
         <converters:BoolToCollapsedConverter x:Key="BoolToCollapsed"/>
         <fin:PercentToWidthConverter x:Key="PctToWidth"/>
         <fin:PercentToStarGridLengthConverter x:Key="PctToStar"/>
@@ -1159,6 +1160,16 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
+                                                    <!-- Row 2434 (Jim 27 Nov): the PM on every row, except when the lists are already one per PM -->
+                                                    <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="150" IsReadOnly="True"
+                                                                        Visibility="{Binding Data.IsGroupByPm, Source={StaticResource PmToolsProxy}, Converter={StaticResource BoolToCollapsed}}">
+                                                        <DataGridTextColumn.HeaderStyle>
+                                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                                <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Hist_PM}"/>
+                                                                <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
+                                                            </Style>
+                                                        </DataGridTextColumn.HeaderStyle>
+                                                    </DataGridTextColumn>
                                                     <!-- Spec R8: visible in Meeting Mode too (was hidden there) -->
                                                     <DataGridTextColumn Header="Drafting Mgr" Binding="{Binding DraftingManager}" Width="150" IsReadOnly="True">
                                                         <DataGridTextColumn.HeaderStyle>

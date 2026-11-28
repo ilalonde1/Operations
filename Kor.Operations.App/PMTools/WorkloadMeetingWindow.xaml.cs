@@ -57,6 +57,7 @@ namespace Kor.Operations.PMTools
             // bindings reach IsMeetingMode through this Freezable instead of
             // ElementName/RelativeSource.
             ((Kor.Operations.Converters.BindingProxy)Resources["MeetingPanelProxy"]).Data = _meetingPanel;
+            ((Kor.Operations.Converters.BindingProxy)Resources["PmToolsProxy"]).Data = _vm;   // row 2434: PM column hides when grouped by PM
 
             var contextBuilder = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>();
             contextBuilder.Register(_vm);
