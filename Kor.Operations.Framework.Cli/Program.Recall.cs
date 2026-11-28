@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Recall;
+using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Cli;
 
@@ -18,6 +19,7 @@ namespace Kor.Operations.Framework.Cli;
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
+/// Add <c>--push-back</c> to replay SEARCHED alone, without a database/index, printing every refused reply's file, line and proposal.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
@@ -37,7 +39,9 @@ public static partial class Program
     {
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
-        if (o.Get("--replay") is { } replay) return RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
+        if (o.Get("--replay") is { } replay)
+            return o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
+                : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
         if (hook) return RecallHook(o, stdin, output, db, board);
         var text = o.Positional.ElementAtOrDefault(1);
@@ -152,7 +156,7 @@ public static partial class Program
     {
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) return 0;
-        string? ev, session, text, jobText;
+        string? ev, session, text, jobText, transcript;
         bool stopActive;
         try
         {
@@ -162,6 +166,7 @@ public static partial class Program
             string? S(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             ev = S("hook_event_name");
             session = S("session_id");
+            transcript = S("transcript_path");
             stopActive = root.TryGetProperty("stop_hook_active", out var sa) && sa.ValueKind == JsonValueKind.True;
             text = ev switch
             {
@@ -183,7 +188,13 @@ public static partial class Program
             if (o.Get("--push-back") is null || stopActive || text.Length < PushBack.MinReplyChars) return 0;
             var proposal = PushBack.ProposalText(text);
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
-            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "));
+            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
+            // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
+            var history = PushBack.BuildProposals(text).Count > 0 && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+                ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
+            var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
+            if (current >= 0) history.RemoveRange(current, history.Count - current);
+            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history);
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
@@ -235,54 +246,25 @@ public static partial class Program
     private static int RecallReplay(string path, int? last, double floor, TextWriter output, BrainDb? db, BrainDb? board)
     {
         if (!File.Exists(path)) throw new ArgumentException($"no transcript at {path}");
-        var moments = new List<(string Kind, string Text)>();
-        string? reply = null;
-        foreach (var line in File.ReadLines(path))
-        {
-            JsonDocument doc;
-            try { doc = JsonDocument.Parse(line); } catch (JsonException) { continue; }
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) continue;
-                var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
-                if (!msg.TryGetProperty("content", out var content)) continue;
-                if (type == "user" && content.ValueKind == JsonValueKind.String)
-                {
-                    var p = content.GetString() ?? "";
-                    if (p.Length == 0 || p.StartsWith('<')) continue;
-                    if (reply is not null) { moments.Add(("Stop", reply)); reply = null; }
-                    moments.Add(("UserPromptSubmit", p));
-                }
-                else if (type == "assistant" && content.ValueKind == JsonValueKind.Array)
-                    foreach (var c in content.EnumerateArray())
-                    {
-                        var ct = c.TryGetProperty("type", out var x) ? x.GetString() : null;
-                        if (ct == "text") reply = c.GetProperty("text").GetString();
-                        else if (ct == "tool_use" && c.TryGetProperty("input", out var input)
-                                 && BrainRecall.MomentText(c.GetProperty("name").GetString(), input) is { Length: > 0 } mt)
-                            moments.Add(("PreToolUse:" + c.GetProperty("name").GetString(), mt));
-                    }
-            }
-        }
-        if (reply is not null) moments.Add(("Stop", reply));
+        var events = WholeTranscript.ReadAll(path);
+        var moments = RecallMoments(events).ToList();
         if (last is > 0 && moments.Count > last) moments = moments.Skip(moments.Count - last.Value).ToList();
         var ix = WithStores((b, w) => BrainRecall.Build(b, w), db, board, 15);
         int calls = 0, added = 0, bytes = 0, most = 0, replies = 0, refusals = 0;
         long ms = 0, slowest = 0;
         var delivered = new HashSet<string>();
         var refused = new HashSet<string>();
-        foreach (var (kind, text) in moments)
+        foreach (var (kind, text, at) in moments)
         {
             if (kind == "Stop")
             {
                 replies++;
                 var proposal = PushBack.ProposalText(text);
-                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused);
+                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused, events.GetRange(0, at));
                 if (!v.Refuse) continue;
                 refused.Add(v.Key!);
                 refusals++;
-                output.WriteLine($"PUSH-BACK on reply: {BrainRecall.FirstSentence(text, 200)}\n  -> {v.Reason}");
+                output.WriteLine($"PUSH-BACK {path} L{events[at].Line} on reply: {v.ProposalSentence ?? BrainRecall.FirstSentence(text, 200)}\n  -> {v.Reason}");
                 continue;
             }
             calls++;
@@ -307,6 +289,42 @@ public static partial class Program
                          $"{(calls == 0 ? 0 : bytes / calls)} mean per call, {(added == 0 ? 0 : bytes / added)} mean per call that added, {most} most; " +
                          $"rank {(calls == 0 ? 0 : ms / calls)} ms mean, {slowest} ms slowest (in memory; the hook also loads the index file). " +
                          $"Replies: {replies}, push-backs: {refusals}.");
+        return 0;
+    }
+
+    // A reply is the last assistant text before a prompt/end, not the commentary immediately preceding a tool call.
+    // The reader removes sidechains, tool-result pseudo-prompts and Stop feedback. Both replays use the same moments.
+    private static IEnumerable<(string Kind, string Text, int At)> RecallMoments(IReadOnlyList<WholeEv> events)
+    {
+        for (var i = 0; i < events.Count; i++)
+        {
+            var e = events[i];
+            if (e.Kind == WholeKind.Prompt) yield return ("UserPromptSubmit", e.Input, i);
+            else if (e.Kind == WholeKind.Call && e.Tool is "Bash" or "PowerShell" or "Write" or "Agent" or "Task" or "SendMessage")
+                yield return ("PreToolUse:" + e.Tool, e.Input, i);
+            else if (e.Kind == WholeKind.Text && (i + 1 == events.Count || events[i + 1].Kind == WholeKind.Prompt))
+                yield return ("Stop", e.Input, i);
+        }
+    }
+
+    private static int RecallSearchReplay(string path, int? last, TextWriter output)
+    {
+        if (!File.Exists(path)) throw new ArgumentException($"no transcript at {path}");
+        var events = WholeTranscript.ReadAll(path);
+        var replies = RecallMoments(events).Where(m => m.Kind == "Stop").ToList();
+        if (last is > 0) replies = replies.TakeLast(last.Value).ToList();
+        var refused = new HashSet<string>();
+        var count = 0;
+        foreach (var (_, text, at) in replies)
+        {
+            var v = PushBack.SearchRefusal(text, events.GetRange(0, at), refused);
+            if (!v.Refuse) continue;
+            count++;
+            refused.Add(v.Key!);
+            output.WriteLine(JsonSerializer.Serialize(new { rule = "searched", transcript = path, line = events[at].Line,
+                proposal = v.ProposalSentence, reason = v.Reason }, RecallJson));
+        }
+        output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count }, RecallJson));
         return 0;
     }
 
