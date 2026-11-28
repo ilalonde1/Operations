@@ -16,10 +16,13 @@ namespace Kor.Operations.App.Tests.Financials;
 /// Covers: one WBS1's value classified Unlimited (99999 and above) / a number / Not set (0, empty, no row); Left =
 /// Included - Total Inspections, blank for Unlimited / Not set / unread, negative when over; the texts the page
 /// shows; the Inspections page's per-job grouping giving the same answer as the rule over the job's values; the
-/// allowance SELECT existing once (InspectionDaysSql) and both loaders using it; the two tooltips resolving and bound.
+/// allowance SELECT existing once (InspectionDaysSql) and both loaders using it, scanning only the top-level Kor.*
+/// project folders by whole path segment; FinancialsService.AllowanceFor mapping a failed read to n/a and a missing
+/// row to Not set; the two tooltips resolving and bound.
 /// Does NOT cover: the SQL against Deltek (ProjectFinancialDetailWindowRenderTests' live run does), the grid rows
-/// (no column shows the allowance). A same-class fault it would miss: a third reader that classifies the raw value
-/// itself without naming the column (e.g. through a view).
+/// (no column shows the allowance), a second reader placed inside this test project or a MetricDefinitions folder
+/// (both are skipped). A same-class fault it would miss: a third reader that classifies the raw value itself
+/// without naming the column (e.g. through a view).
 /// </summary>
 public sealed class InspectionAllowanceRulesTests
 {
@@ -109,10 +112,12 @@ public sealed class InspectionAllowanceRulesTests
     public void The_allowance_column_is_read_in_one_place_and_the_rule_is_written_once()
     {
         var root = XamlStaticResourceOrderTests.GetRepoRoot();
-        // Skipped by whole path segment, never by substring: build output, this test project (it names the column
-        // in its assertions), and the metric definitions (they name it in their Formula text, for people to read).
+        // Only the repo's own projects (top-level Kor.* folders): never .claude\worktrees (other copies of these
+        // files), docs or other dot-folders. Inside them, skipped by whole path segment: build output, this test
+        // project (it names the column in its assertions) and the metric definitions (Formula text for people).
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "obj", "bin", "Kor.Transmittals.App.Tests", "MetricDefinitions" };
-        var readers = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+        var readers = Directory.EnumerateDirectories(root, "Kor.*", SearchOption.TopDirectoryOnly)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.cs", SearchOption.AllDirectories))
             .Where(f => !Path.GetRelativePath(root, f).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(skip.Contains))
             .Where(f => File.ReadAllText(f).Contains("CustInspectionsIncludedinFee", StringComparison.OrdinalIgnoreCase))
             .Select(f => Path.GetFileName(f))

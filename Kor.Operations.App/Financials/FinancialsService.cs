@@ -1586,7 +1586,8 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                     }
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancel can surface as an OdbcException from cmd.Cancel(), so the token decides, not the exception type.
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
             {
                 Serilog.Log.Warning(ex, "Financials: the inspection allowances could not be read from Deltek.");
                 return null;
