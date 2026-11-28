@@ -1121,7 +1121,7 @@
                             <DataGridTextColumn Header="Insp" Binding="{Binding InspHrs, StringFormat={}{0:N1}}" Width="70"
                                                 ToolTipService.ToolTip="Inspection hours spent (LaborCode 40)"/>
                             <DataGridTextColumn Header="# Insp" Binding="{Binding TotalInspections}" Width="55"
-                                                ToolTipService.ToolTip="Days with inspection time charged: each date counts once, however many people charged it. No-hour, rejected and future entries are not counted."/>
+                                                ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                             <DataGridTextColumn Header="# Last Mo" Binding="{Binding LastMonthInspections}" Width="65"
                                                 ToolTipService.ToolTip="Days with inspection time charged in the previous calendar month"/>
 
