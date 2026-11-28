@@ -595,7 +595,7 @@
                           ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
                           ToolTip="Drag to resize the priorities list vs. the project listings"/>
 
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="ListingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>

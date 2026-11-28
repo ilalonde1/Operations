@@ -100,6 +100,31 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(new[] { false, false, true, true, true }, keys.Select(PmToolsViewModel.IsPlaceholderKey));
     }
 
+    /// <summary>Row 2437: BuildPmGroups (every scope/filter/sort/refresh) keeps the sections that were
+    /// open open and leaves the rest closed; here through a sort change on the real view model, which
+    /// also shows the no-PM group last end to end.</summary>
+    [Fact]
+    public void Rebuild_KeepsOpenSectionsOpen_AndPutsNoPmLast()
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(
+            new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions()));
+        vm.ProjectRows.ReplaceAll(new[]
+        {
+            Row("A1", "Adam Able", "", 10_000, 0, 1),
+            Row("Z1", "Zed Zulu", "", 20_000, 0, 1),
+            Row("N1", "", "", 900_000, 0, 1),
+        });
+        vm.RebuildPmGroups();
+        Assert.Equal(new[] { "Zed Zulu", "Adam Able", PmToolsViewModel.NoPmLabel }, vm.PmGroups.Select(g => g.PmName));
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+
+        vm.PmGroups.Single(g => g.PmName == "Adam Able").IsExpanded = true;
+        vm.PmGroupSortMode = 1;   // by name: a rebuild
+
+        Assert.Equal(new[] { "Adam Able", "Zed Zulu", PmToolsViewModel.NoPmLabel }, vm.PmGroups.Select(g => g.PmName));
+        Assert.Equal(new[] { true, false, false }, vm.PmGroups.Select(g => g.IsExpanded));
+    }
+
     [Fact]
     public void FeeSplit_EarnedAndCost_GiveJimsRatios()
     {

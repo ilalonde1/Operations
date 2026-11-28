@@ -411,8 +411,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     /// <summary>
     /// Round 52: Meeting Mode reshapes the PM Groups grid for running the
-    /// meeting in the room \u2014 deep-dive financial columns hide, PM groups
-    /// auto-expand. The window owns the visual reactions; this is just the
+    /// meeting in the room \u2014 deep-dive financial columns hide (the sections
+    /// keep whichever are open, row 2437). The window owns the visual reactions; this is just the
     /// switch (lives here so the grid's column bindings, the toolbar button,
     /// and the window code-behind all observe one source of truth).
     /// </summary>

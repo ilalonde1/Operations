@@ -642,7 +642,11 @@ namespace Kor.Operations.PMTools
                          .GroupBy(x => x.Key, x => x.Row, StringComparer.OrdinalIgnoreCase)
                 : visible.GroupBy(r => GroupKey(r, byDm), StringComparer.OrdinalIgnoreCase);
 
-            PmGroups.ReplaceAll(OrderGroups(grouped, _pmGroupSortMode).Select(g => new PmGroupViewModel(g.Key, g)));
+            // Row 2437 (Jim 27 Nov): a rebuild (scope, filter, sort, refresh) keeps the sections that were
+            // open open; a section whose key is new (e.g. after switching PM -> drafting manager) starts closed.
+            var expanded = new HashSet<string>(PmGroups.Where(g => g.IsExpanded).Select(g => g.PmName), StringComparer.OrdinalIgnoreCase);
+            PmGroups.ReplaceAll(OrderGroups(grouped, _pmGroupSortMode)
+                .Select(g => new PmGroupViewModel(g.Key, g) { IsExpanded = expanded.Contains(g.Key.Trim()) }));
             OnPropertyChanged(nameof(CanExportPmGroups));
         }
 

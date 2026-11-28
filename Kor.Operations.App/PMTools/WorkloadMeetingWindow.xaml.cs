@@ -34,7 +34,6 @@ namespace Kor.Operations.PMTools
         // UpsertPriorityFromUiAsync calls.
         private PropertyChangedEventHandler? _meetingPanelPropertyChangedHandler;
         private System.Collections.Specialized.NotifyCollectionChangedEventHandler? _currentProjectsChangedHandler;
-        private System.Collections.Specialized.NotifyCollectionChangedEventHandler? _pmGroupsChangedHandler;
         private Action<string, string>? _projectNotesUpdatedHandler;
 
         // Round 38a: both VMs now arrive from DI as singletons so the upcoming
@@ -63,25 +62,17 @@ namespace Kor.Operations.PMTools
             contextBuilder.Register(_vm);
             AiPanel.Initialize(Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiService>(), _vm);
 
+            // Row 2437 (Jim 27 Nov): switching Meeting view / $ Detail no longer opens or closes the
+            // sections; BuildPmGroups keeps whichever were open across every rebuild.
             _meetingPanelPropertyChangedHandler = (_, e) =>
             {
                 if (e.PropertyName is nameof(WorkloadMeetingPanelViewModel.CurrentProjects)
                                     or nameof(WorkloadMeetingPanelViewModel.SelectedMeeting))
                     SyncMeetingPrioritiesToRows();
-                else if (e.PropertyName is nameof(WorkloadMeetingPanelViewModel.IsMeetingMode))
-                    SetAllPmGroupsExpanded(_meetingPanel.IsMeetingMode);
             };
             _meetingPanel.PropertyChanged += _meetingPanelPropertyChangedHandler;
             _currentProjectsChangedHandler = (_, _) => SyncMeetingPrioritiesToRows();
             _meetingPanel.CurrentProjects.CollectionChanged += _currentProjectsChangedHandler;
-            // BuildPmGroups() recreates the group VMs (default collapsed) on
-            // every filter/sort/refresh — re-expand them while Meeting Mode is on.
-            _pmGroupsChangedHandler = (_, _) =>
-            {
-                if (_meetingPanel.IsMeetingMode)
-                    SetAllPmGroupsExpanded(true);
-            };
-            _vm.PmGroups.CollectionChanged += _pmGroupsChangedHandler;
 
             // Round 52f (review finding 4): mirror notes edits from any surface
             // (board, grid, orphan panel) onto the matching grid row. The
@@ -99,14 +90,6 @@ namespace Kor.Operations.PMTools
             _meetingPanel.ProjectNotesUpdated += _projectNotesUpdatedHandler;
         }
 
-        // Round 52: Meeting Mode wants every PM's list open so the room can
-        // scan top to bottom; exiting returns to the compact default.
-        private void SetAllPmGroupsExpanded(bool expanded)
-        {
-            foreach (var group in _vm.PmGroups)
-                group.IsExpanded = expanded;
-        }
-
         public WorkloadMeetingPanelViewModel MeetingPanel => _meetingPanel;
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -114,28 +97,39 @@ namespace Kor.Operations.PMTools
             _ = ApplyHeaderAsync();
             _meetingPanel.ShowDraftingDetail = _vm.GroupByDraftingManager || _vm.GroupByDrafter;   // both VMs outlive the window
             LoadRecentDraftersInBackground();
-            if (!_vm.HasData || _vm.IsDataStale)
-            {
-                _cts = new CancellationTokenSource();
-                await _vm.RefreshAsync(forceRefresh: false, _cts.Token);
-            }
+            // Row 2437 (Jim 27 Nov): open with every section closed - including when the singleton VM
+            // still holds the groups a previous window left open. Rebuilds keep this state.
+            foreach (var group in _vm.PmGroups)
+                group.IsExpanded = false;
 
             await _meetingPanel.LoadAsync();
-            SyncMeetingPrioritiesToRows();
-            // Spec R17: start the Deltek email read now so "Email the report" does not wait on it.
+            // Spec R17: start the staff-directory email read now so "Email the report" does not wait on it.
             _ = EmployeeEmails().ContinueWith(t => Serilog.Log.Warning(t.Exception, "Workload Meeting: background email read failed."),
                                               TaskContinuationOptions.OnlyOnFaulted);
-            // Spec R10: the groups were built before the meeting's priorities reached the rows;
-            // sort them again now that "prioritised unbilled" can be read.
+            await ReloadAsync(forceRefresh: false);
+        }
+
+        /// <summary>
+        /// Row 2437: the ONE reload, for opening the window, Refresh and both scope buttons (it was four
+        /// copies, and the scope ones skipped the re-sort and the deadline read, so their PM order was
+        /// wrong). Deltek projects (only when asked, or when none or stale are held), the meeting's
+        /// priorities onto the rows, the groups re-sorted now that "prioritised unbilled" can be read
+        /// (spec R10), then the deadline read. The open sections survive in BuildPmGroups; the
+        /// listings' scroll position is put back here.
+        /// </summary>
+        private async Task ReloadAsync(bool forceRefresh)
+        {
+            var scrollOffset = ListingsScroll.VerticalOffset;
+            _cts?.Cancel();
+            _cts = new CancellationTokenSource();
+            if (forceRefresh || !_vm.HasData || _vm.IsDataStale)
+                await _vm.RefreshAsync(forceRefresh, _cts.Token);
+            SyncMeetingPrioritiesToRows();
             _vm.RebuildPmGroups();
             await LoadDeadlinesAsync();
-
-            // Round 52i: open in the simple meeting view with every PM expanded.
-            // The PmGroups.CollectionChanged handler covers the fresh-load path;
-            // this also covers reopening with the singleton VM's cached groups,
-            // where no collection-changed fires.
-            if (_meetingPanel.IsMeetingMode)
-                SetAllPmGroupsExpanded(true);
+            // After the rebuilt groups have laid out, or the offset is clamped to the old extent.
+            _ = Dispatcher.BeginInvoke(new Action(() => ListingsScroll.ScrollToVerticalOffset(scrollOffset)),
+                                       System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private async Task ApplyHeaderAsync()
@@ -153,15 +147,7 @@ namespace Kor.Operations.PMTools
             }
         }
 
-        private async void RefreshBtn_Click(object sender, RoutedEventArgs e)
-        {
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
-            SyncMeetingPrioritiesToRows();
-            _vm.RebuildPmGroups();
-            await LoadDeadlinesAsync();
-        }
+        private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await ReloadAsync(forceRefresh: true);
 
         // Spec R2/R4: next deadline per project from Deltek Projects_Deadlines, for the top list.
         // A failed read leaves every prioritised project under "No deadline in Deltek" and says why.
@@ -214,20 +200,14 @@ namespace Kor.Operations.PMTools
         {
             if (_vm.ShowWatchlistOnly) return;
             _vm.ShowWatchlistOnly = true;
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
-            SyncMeetingPrioritiesToRows();
+            await ReloadAsync(forceRefresh: true);
         }
 
         private async void ScopeAllActive_Click(object sender, RoutedEventArgs e)
         {
             if (!_vm.ShowWatchlistOnly) return;
             _vm.ShowWatchlistOnly = false;
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
-            SyncMeetingPrioritiesToRows();
+            await ReloadAsync(forceRefresh: true);
         }
 
         private void PhaseAll_Click(object sender, RoutedEventArgs e) => _vm.SelectedPhase = "All";
@@ -500,11 +480,6 @@ namespace Kor.Operations.PMTools
             {
                 _meetingPanel.CurrentProjects.CollectionChanged -= _currentProjectsChangedHandler;
                 _currentProjectsChangedHandler = null;
-            }
-            if (_pmGroupsChangedHandler != null)
-            {
-                _vm.PmGroups.CollectionChanged -= _pmGroupsChangedHandler;
-                _pmGroupsChangedHandler = null;
             }
             if (_projectNotesUpdatedHandler != null)
             {
