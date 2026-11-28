@@ -14,12 +14,14 @@ namespace Kor.Operations.Framework;
 /// </summary>
 public static class KorStandardsConnection
 {
-    public enum Login { Brain, Board }
+    public enum Login { Brain, Board, Proof, ProofApproval }
 
     public static string VariableFor(Login login) => login switch
     {
         Login.Brain => "KORBRAIN_SQL",
         Login.Board => "KOR_ENGINEERINGTOOLS_STANDARDSDB",
+        Login.Proof => "KOR_PROOF_SQL",
+        Login.ProofApproval => "KOR_PROOF_APPROVAL_SQL",
         _ => throw new ArgumentOutOfRangeException(nameof(login)),
     };
 

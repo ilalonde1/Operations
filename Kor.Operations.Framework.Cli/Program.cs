@@ -43,7 +43,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() != "budget";
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "prove");
         try
         {
             return (o.Positional.FirstOrDefault() ?? "") switch
@@ -80,6 +80,7 @@ public static partial class Program
                 "repeat" => RepeatVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "start-gate" => StartGateVerb(o, stdin, output, hook, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output),
+                "prove" => Prove(o, output, db, board),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "start-proof" => StartProofVerb(o, output, db),
@@ -143,10 +144,11 @@ public static partial class Program
             "--replay", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
             "--pages-wired", "--subject", "--model", "--claude", "--wire", "--out", "--temp-dir", "--budget", "--top", "--as-of", "--floor", "--job",
             "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
+            "--entry", "--settings", "--action", "--approval",
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };
+        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--bad", "--good" };
 
         private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--control", "--wiring", "--baseline", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run" };
 
@@ -166,6 +168,8 @@ public static partial class Program
             var many = new Dictionary<string, List<string>>();
             for (var i = 0; i < args.Length; i++)
             {
+                // start-proof has a --wiring FLAG; prove has a --wiring CHECK. Preserve the existing verb's syntax.
+                if (args[0] == "prove" && args[i] == "--wiring" && i + 1 < args.Length) { named[args[i]] = args[++i]; continue; }
                 if (args[i] == "--owner" && i + 1 < args.Length) { owners.Add(args[++i]); continue; }
                 if (Repeated.Contains(args[i]) && i + 1 < args.Length)
                 {
@@ -562,7 +566,7 @@ public static partial class Program
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
-        error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson also --check row:N|check:N|<path of its hook, guard, gate or test> (row 1997)");
+        error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson needs --check proof:<event id> or row:<done row with passing proof>");
         error.WriteLine("       kor memory --module M [--last N]");
         error.WriteLine("       kor capture-start|capture-check [--module M] [--hook]   (SessionStart / Stop JSON on stdin)");
         error.WriteLine("       kor capture-check --replay <transcript.jsonl|list.txt> [--since ISO-UTC]   (row 1393 dry run: every turn through the Stop rules; reads only)");
@@ -583,6 +587,9 @@ public static partial class Program
         error.WriteLine("       kor start-docs --doc P [--doc P ...] --hook   (W1/W6, PreToolUse every tool: refused until each named doc - or for path#Heading, that section - is delivered by the Read tool; relative paths from CLAUDE_PROJECT_DIR; KOR_START_GATE=off lifts it)");
         error.WriteLine("       kor launch [--root R] [--list] [--pick N --dry-run]   (row 2188: the KOR repo menu - description, lead, open board rows read live - starting claude in the chosen folder; refused when elevated)");
         error.WriteLine("       kor testdiff <base.trx> <new.trx> [--base-sequence <Sequence.xml>] [--new-sequence <Sequence.xml>]   (W2: compares two test runs by name; INCOMPLETE on an abort or an unfinished case; exit 0 only for NO NEW FAILURES)");
+        error.WriteLine("       kor prove --row N --entry <installed hook command> --bad transcript.jsonl:line --good transcript.jsonl:line [--bad/--good ...] [--settings <production settings.json>] [--replay role] [--wiring gate:kor enroll-check --dir {copy}] [--dry-run] (installed coordinator-role adapter; no replayed tool is executed; protected proof login required to record)");
+        error.WriteLine("       kor prove approve --row N --action drop|scope --approval transcript.jsonl:line (separate trusted Ian identity; exact typed IAN-APPROVED-DROP N or IAN-APPROVED-PROOF-EXEMPT N)");
+        error.WriteLine("       kor prove replay-lessons [--since UTC] (read-only replay through the lesson proof predicate; prints every recent lesson and the live pass count)");
         error.WriteLine("       kor start-gate --module M --hook   (row 1569, PreToolUse every tool: refused until every memory page is held and the subject's bodies are read; KOR_START_GATE=off lifts it)");
         error.WriteLine("       kor start-proof --module M --dir D [--control] [--baseline] [--wiring] [--model M] [--wire N] [--claude path] [--out F] [--temp-dir D]   (row 1569: one no-tools cold test, graded from its own transcript; --wiring prints the settings lines)");
         error.WriteLine("       kor stall --hook   (PreToolUse JSON on stdin; Bash|PowerShell|WebFetch|mcp__.*: G1 stall guard, board row 1308)");
