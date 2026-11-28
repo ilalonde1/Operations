@@ -869,19 +869,12 @@
                                                                          HorizontalAlignment="Stretch"
                                                                          TextChanged="MeetingNotesTextBox_TextChanged"
                                                                          ToolTip="Notes for this project — saved automatically">
+                                                                    <!-- Row 2440: any job can carry a note (one with no priority joins the
+                                                                         meeting at P0; refused with a message until migration 013 is applied). -->
                                                                     <TextBox.Style>
                                                                         <Style TargetType="TextBox">
                                                                             <Setter Property="IsEnabled"
                                                                                     Value="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                                                            <Style.Triggers>
-                                                                                <!-- Notes attach to the meeting's priority row; without one the
-                                                                                     store UPDATE would silently hit zero rows. HasMeetingRow (not
-                                                                                     MeetingPriority) because the ComboBox sets priority optimistically
-                                                                                     before the upsert lands — typing in that window dropped keystrokes. -->
-                                                                                <DataTrigger Binding="{Binding HasMeetingRow}" Value="False">
-                                                                                    <Setter Property="IsEnabled" Value="False"/>
-                                                                                </DataTrigger>
-                                                                            </Style.Triggers>
                                                                         </Style>
                                                                     </TextBox.Style>
                                                                 </TextBox>
@@ -997,16 +990,8 @@
                                                                         Click="MeetingNotesToggle_Click">
                                                                     <Button.Style>
                                                                         <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                                                                            <Setter Property="ToolTip" Value="Show/hide notes for this project (also editable in the priorities list at the top)"/>
-                                                                            <Style.Triggers>
-                                                                                <!-- Round 52L: hide (don't disable) on non-prioritized
-                                                                                     rows — a disabled pencil read as 'clicking does
-                                                                                     nothing'. Notes attach to a priority row; set one
-                                                                                     first and the pencil appears. -->
-                                                                                <DataTrigger Binding="{Binding HasMeetingRow}" Value="False">
-                                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                                </DataTrigger>
-                                                                            </Style.Triggers>
+                                                                            <!-- Row 2440: the pencil is on every row; a job needs no priority to carry a note. -->
+                                                                            <Setter Property="ToolTip" Value="Show/hide notes for this project (a prioritised job's note is also editable in the list at the top)"/>
                                                                         </Style>
                                                                     </Button.Style>
                                                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12">

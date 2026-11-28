@@ -355,8 +355,7 @@ namespace Kor.Operations.PMTools
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                var projects = new System.Collections.Generic.Dictionary<string, PmProjectRow>(StringComparer.OrdinalIgnoreCase);
-                foreach (var r in _vm.ProjectRows) projects.TryAdd(r.Wbs1, r);
+                var projects = ProjectsByWbs1();
 
                 var jobs = _meetingPanel.PriorityProjects.ToList().Select(p =>
                 {
@@ -517,6 +516,15 @@ namespace Kor.Operations.PMTools
             // PM Capacity windows) that still wants to use it.
         }
 
+        // The grid's rows by WBS1, for the top list's names and the report. Round 52g: a duplicate
+        // WBS1 in the Deltek snapshot must not crash the window; first occurrence wins.
+        private System.Collections.Generic.Dictionary<string, PmProjectRow> ProjectsByWbs1()
+        {
+            var projects = new System.Collections.Generic.Dictionary<string, PmProjectRow>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in _vm.ProjectRows) projects.TryAdd(r.Wbs1, r);
+            return projects;
+        }
+
         private void SyncMeetingPrioritiesToRows()
         {
             _isSyncingMeetingPriorities = true;
@@ -534,42 +542,15 @@ namespace Kor.Operations.PMTools
                     // Row 2433: the next deliverable, from the deadline map read once per window.
                     row.NextDeadline = _meetingPanel.NextDeadlineFor(row.Wbs1);
                     row.PastNotCompletedCount = _meetingPanel.PastNotCompletedFor(row.Wbs1);
-                    if (lookup.TryGetValue(row.Wbs1, out var m))
-                    {
-                        row.MeetingPriority = m.Priority;
-                        row.MeetingNotes = m.Notes;
-                        row.HasMeetingRow = true;
-                    }
-                    else
-                    {
-                        row.MeetingPriority = 0;
-                        row.MeetingNotes = string.Empty;
-                        row.HasMeetingRow = false;
-                    }
+                    var hasMeetingRow = lookup.TryGetValue(row.Wbs1, out var m);
+                    row.MeetingPriority = hasMeetingRow ? m.Priority : 0;
+                    row.MeetingNotes = hasMeetingRow ? m.Notes : string.Empty;
                 }
 
-                var projectLookup = new System.Collections.Generic.Dictionary<string, PmProjectRow>(StringComparer.OrdinalIgnoreCase);
-                foreach (var r in _vm.ProjectRows)
-                    projectLookup.TryAdd(r.Wbs1, r);
-
-                var enrichedRows = _meetingPanel.CurrentProjects
-                    .Select(p =>
-                    {
-                        projectLookup.TryGetValue(p.Wbs1, out var proj);
-                        return new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow
-                        {
-                            MeetingId = p.MeetingId,
-                            Wbs1 = p.Wbs1,
-                            Priority = p.Priority,
-                            Notes = p.Notes ?? string.Empty,
-                            ProjectName = proj?.Name ?? p.Wbs1,
-                            PmName = proj?.Pm ?? string.Empty,
-                        };
-                    })
-                    .OrderBy(r => r.Priority)
-                    .ThenBy(r => r.ProjectName);
-
-                _meetingPanel.SetPriorityProjectRows(enrichedRows);
+                // The top list's rows are built in ONE place, the meeting VM, named from the grid rows.
+                var projects = ProjectsByWbs1();
+                _meetingPanel.RefreshPriorityProjects(wbs1 =>
+                    projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm) : (null, null));
 
                 // Spec R9: refresh each group's prioritised totals in place (no rebuild, no jump).
                 foreach (var group in _vm.PmGroups)
@@ -707,13 +688,15 @@ namespace Kor.Operations.PMTools
             var previousPriority = previous?.Priority ?? 0;
             var attemptedPriority = priority;
 
-            // Spec R16 fault: a job's meeting note is stored on its priority row, and the
-            // table only holds P1-P5 (CHECK Priority BETWEEN 1 AND 5), so clearing the
-            // priority deletes the row and the note with it. Ask before that happens.
+            // Spec R16 fault: a job's meeting note is stored on its priority row. On the old
+            // 1-5 CHECK clearing the priority deletes the row and the note with it, so ask
+            // first. With migration 013 (row 2440) the job keeps its note at Priority 0 and
+            // there is nothing to ask.
             // Read the live row first: a note typed in the last moments may not have reached
             // CurrentProjects yet (notes save on a debounce), and must still be protected.
             var noteAtRisk = !string.IsNullOrWhiteSpace(row.MeetingNotes) ? row.MeetingNotes : previous?.Notes;
-            if (priority == 0 && previousPriority > 0 && !string.IsNullOrWhiteSpace(noteAtRisk))
+            if (priority == 0 && previousPriority > 0 && !string.IsNullOrWhiteSpace(noteAtRisk)
+                && !_meetingPanel.AllowsNotesWithoutPriority)
             {
                 var answer = MessageBox.Show(this,
                     $"{row.Wbs1} has a meeting note:\n\n\"{noteAtRisk!.Trim()}\"\n\n" +

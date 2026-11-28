@@ -138,7 +138,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public ObservableCollection<WorkloadMeetingProjectRow> PriorityProjects { get; }
 
-    public bool HasPriorityProjects => PriorityProjects.Count > 0;
+    /// <summary>Any P1-P5 job in the meeting (row 2440: PriorityProjects also holds P0 jobs kept for their note).</summary>
+    public bool HasPriorityProjects => PriorityProjects.Any(p => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(p.Priority));
 
     /// <summary>Round 52: per-priority counts for the toolbar chips (P1 ×3 …),
     /// rebuilt whenever CurrentProjects changes. Clicking a chip jumps the
@@ -405,6 +406,14 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public bool HasMeetingError => _meetingError != null;
 
+    /// <summary>Row 2440: true once the database allows a note on a job with no priority (migration 013).
+    /// The window asks before a priority clear only while this is false (the clear deletes the note).</summary>
+    public bool AllowsNotesWithoutPriority => _store.AllowsNotesWithoutPriority;
+
+    internal const string NotesNeedPriorityMessage =
+        "This job has no priority, and a note on a job with no priority needs a database update (KorTransmittals migration 013) "
+        + "that has not been applied yet. Give the job a priority to keep a note on it.";
+
     public ICommand NewMeetingCommand { get; }
 
     public ICommand SaveMeetingCommand { get; }
@@ -470,15 +479,22 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         // can persist a priority into a past meeting.
         if (selection == null || !IsCurrentMeeting || string.IsNullOrWhiteSpace(wbs1)) return false;
 
-        // Round 52j (review finding 3): unsetting priority (0) DELETEs the
-        // WorkloadMeetingProjects row, and notes live ON that row. Any note the
-        // user typed in the last 600ms is still in the per-Wbs1 debounce queue;
-        // if it fired it would UPDATE zero rows — a silent no-op that misleads
-        // the user into thinking the note saved. Invalidate that pending save
-        // now (bump the version so the queued closure drops itself), which
-        // matches the store semantics: no priority row ⇒ no note.
+        // Row 2440: with the 0-5 CHECK (migration 013) clearing keeps the job at Priority 0 when
+        // it has a note; the store is handed the in-memory note (canonical: every edit path writes
+        // CurrentProjects.Notes synchronously) so a note still in the debounce queue counts, and the
+        // queued save then lands on the kept row.
+        // Round 52j (review finding 3), still true on the old 1-5 CHECK: unsetting priority (0)
+        // DELETEs the row and the note on it. A note typed in the last 600ms would UPDATE zero
+        // rows — a silent no-op that misleads the user into thinking it saved — so invalidate that
+        // pending save (bump the version so the queued closure drops itself).
+        string? keepNotes = null;
         if (priority == 0)
-            _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+        {
+            if (_store.AllowsNotesWithoutPriority)
+                keepNotes = CurrentProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase))?.Notes;
+            else
+                _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+        }
 
         // Snapshot the current meeting selection generation so we can detect if the user switched meetings
         // while our async work was in flight.
@@ -491,7 +507,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             MeetingError = null;
             try
             {
-                if (!await _store.UpsertProjectPriorityAsync(selection.Id, wbs1, priority, notes: null).ConfigureAwait(false))
+                if (!await _store.UpsertProjectPriorityAsync(selection.Id, wbs1, priority, notes: keepNotes).ConfigureAwait(false))
                 {
                     // Refused: somebody created a newer meeting after this window loaded its
                     // list. Handled outside the busy block so the reload isn't nested here.
@@ -825,10 +841,11 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     /// Round 52: write path for the PM Groups grid's row-details notes editor.
     /// Routes through the same per-Wbs1 debounce as the meeting board, and
     /// mirrors the text into the matching board row so both surfaces show the
-    /// same note while the window is open. Only projects that already have a
-    /// WorkloadMeetingProjects row (i.e. a priority) can carry notes — the
-    /// store's SaveProjectNotesAsync is an UPDATE and would silently hit zero
-    /// rows otherwise; the grid disables the editor for unprioritized rows.
+    /// same note while the window is open. Row 2440: any job can carry a note.
+    /// A job with no meeting row joins the meeting at Priority 0 (CurrentProjects
+    /// gets the row now; the store's MERGE inserts it). While the database is
+    /// still on the 1-5 CHECK (migration 013 not applied) that is refused with a
+    /// message instead, because the store has nowhere to keep the note.
     /// </summary>
     public void QueueProjectNotesSaveFromUi(string wbs1, string notes)
     {
@@ -836,7 +853,16 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         if (selection == null || !IsCurrentMeeting || string.IsNullOrWhiteSpace(wbs1)) return;
 
         var hasMeetingRow = CurrentProjects.Any(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));
-        if (!hasMeetingRow) return;
+        if (!hasMeetingRow)
+        {
+            if (!_store.AllowsNotesWithoutPriority)
+            {
+                MeetingError = NotesNeedPriorityMessage;
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(notes)) return;   // nothing to keep yet
+            CurrentProjects.Add(new WorkloadMeetingProject { MeetingId = selection.Id, Wbs1 = wbs1, Priority = 0, Notes = notes });
+        }
 
         var boardRow = PriorityProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));
         if (boardRow != null)
