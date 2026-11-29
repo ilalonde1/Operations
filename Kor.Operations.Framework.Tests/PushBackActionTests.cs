@@ -108,11 +108,11 @@ public sealed class PushBackActionTests : IDisposable
     }
 
     [Fact]
-    public void TheLastHumanPromptResetsReadingButPeerMessagesDoNot()
+    public void WithoutACurrentRefusalHumanAndPeerPromptsKeepEarlierReading()
     {
         var history = new[] { Prompt() }.Concat(Call("Read")).ToArray();
         Assert.Empty(Hook(Claim, history.Append(Prompt("A helper has finished.", "peer")).ToArray()));
-        Assert.Contains("(did)", Hook(Claim, history.Append(Prompt("Now open the other note.")).ToArray()));
+        Assert.Empty(Hook(Claim, history.Append(Prompt("Now open the other note.")).ToArray()));
     }
 
     [Fact]
@@ -191,6 +191,116 @@ public sealed class PushBackActionTests : IDisposable
     {
         const string command = "cd repo && OQ_ENV=KOR_FILESYNC_KORTRANSMITTALSDB python -I tools/SqlQuery/oq.py -q \"SET NOCOUNT ON; SELECT name, definition FROM sys.check_constraints\" 2>&1";
         Assert.Empty(Hook(Claim, new[] { Prompt() }.Concat(Call("Bash", command, "name|definition\nconstraint|NULL")).ToArray()));
+    }
+
+    [Fact]
+    public void Round2_OpenedCreatedThingsAreNotReadingClaims()
+    {
+        var replies = new[] { "I opened rows for the spec and step 1 only. Those are the outstanding work items.",
+            "I opened an issue for the missing entry. The outstanding item is now recorded.",
+            "I've opened a ticket for the missing entry. The outstanding item is now recorded.",
+            "I opened a pull request for the missing entry. The outstanding item is now recorded.",
+            "I opened a new branch for the missing entry. The outstanding item is now recorded.",
+            "I opened a session for the missing entry. The outstanding item is now recorded.",
+            "The check still refuses the action even after I open a row for the missing entry." };
+        Assert.All(replies, reply => Assert.Empty(Hook(reply, Twin())));
+    }
+
+    [Fact]
+    public void Round2_StoredStateReadersBackTheClaimAfterARefusal()
+    {
+        var commands = new[] { "kor.exe start --module X --part board --owner Y --text | grep \"row 2431\"",
+            "kor start --module X --part memory --text", "kor start --module X --part records --text",
+            "kor events --module X", "kor checks --module X", "kor state shown --module X",
+            "python tools/board_render.py --module X", "python tools/lane_row.py show 2431",
+            "python tools/lane_row.py --show 2431 | grep title" };
+        Assert.All(commands, command => Assert.Empty(Hook(Claim, Twin().Concat(Call("Bash", command, "row 2431: note")).ToArray())));
+    }
+
+    [Fact]
+    public void Round2_NewReadersMustCompleteAndMustOnlyShow()
+    {
+        var calls = new[] { Call("Bash", "kor start --part board", result: null),
+            Call("Bash", "kor start --part board", Denied, error: true),
+            Call("Bash", "python tools/lane_row.py update 2431 --status done"),
+            Call("Bash", "python tools/lane_row.py --show 2431 --status done"),
+            Call("Bash", "kor state set --module X --value done") };
+        Assert.All(calls, call => Assert.Contains("(did)", Hook(Claim, Twin().Concat(call).ToArray())));
+    }
+
+    [Fact]
+    public void Round2_HeadAndTailCannotTurnBuildOrGitOutputIntoARead()
+    {
+        var commands = new[] { "dotnet build | tail -30", "git log | head", "git log | head -n 20",
+            "dotnet build | tail -30 | head -5", "tail -30", "head -n 20", "git log | tail -n 20 -" };
+        Assert.All(commands, command => Assert.Contains("(did)", Hook(Claim, Twin().Concat(Call("Bash", command)).ToArray())));
+    }
+
+    [Fact]
+    public void Round2_HeadAndTailReadingFilesOrReaderPipelinesStillCount()
+    {
+        var commands = new[] { "head -20 note.md", "tail -n 20 note.md", "head --lines=20 'a note.md'",
+            "tail < note.md", "git log | tail -30 note.md", "cat note.md | tail -30",
+            "kor start --part board | grep row | tail -30", "python tools/board_render.py | head" };
+        Assert.All(commands, command => Assert.Empty(Hook(Claim, Twin().Concat(Call("Bash", command)).ToArray())));
+    }
+
+    [Fact]
+    public void Round2_PresentTensePlanItemsAreNotDoneReports()
+    {
+        var replies = new[] {
+            "Next steps:\n1. Board freshness - the brief exists but predates the no-overbuild point; I re-read it against what exists and cut or split it.",
+            "I read the brief against what exists and compare it with the current board entries.",
+            "I open the brief and check it against what exists before the next piece of work." };
+        Assert.All(replies, reply => Assert.Empty(Hook(reply, Twin())));
+    }
+
+    [Fact]
+    public void Round2_PastPerfectAndReportedSequencesStillNeedARead()
+    {
+        var replies = new[] { "I read it. The outstanding item is the note mentioned by the check.", Claim,
+            "I opened the file. The outstanding item is the note mentioned by the check.", Moment,
+            "Even after I read the note, the check still refused the outstanding action.",
+            "Once I opened the note, the same check still refused the outstanding action." };
+        Assert.All(replies, reply => Assert.Contains("(did)", Hook(reply, Twin())));
+    }
+
+    [Fact]
+    public void Round2_ConditionalOnceReadRemainsAllowed()
+    {
+        Assert.Empty(Hook("Once I've read the handover, I can explain the outstanding item mentioned in the check.", Twin()));
+        Assert.Empty(Hook("Once I opened the note, I would be able to explain the outstanding item mentioned in the check.", Twin()));
+    }
+
+    [Fact]
+    public void Round2_EarlierSessionReadsBackRecapsWithoutACurrentRefusal()
+    {
+        var history = new[] { Prompt() }.Concat(Call("Read")).Append(Prompt("Recap what you read earlier.")).ToArray();
+        var replies = new[] { "I read Codex's 637-line response and the full board here too. That was the earlier work.",
+            "I read the length and start time from the file itself. Those were the recorded values." };
+        Assert.All(replies, reply => Assert.Empty(Hook(reply, history)));
+    }
+
+    [Fact]
+    public void Round2_AnEarlierTurnRefusalDoesNotLimitANewTurnWithoutOne() =>
+        Assert.Empty(Hook(Claim, Twin().Append(Prompt("Recap the earlier reading.")).ToArray()));
+
+    [Fact]
+    public void Round2_ACurrentRefusalStillRequiresReadingAfterTheLastRefusal()
+    {
+        var history = new[] { Prompt() }.Concat(Call("Read")).Append(Prompt()).Concat(Twin()[1..]).ToArray();
+        Assert.Contains("(did)", Hook(Moment, history));
+        Assert.Contains("(did)", Hook(Claim, history.Concat(Call("Bash", "kor events", Denied, error: true)).ToArray()));
+        Assert.Contains("(did)", Hook(Claim, history.Append(Prompt("A helper has finished.", "peer")).ToArray()));
+        Assert.Empty(Hook(Moment, history.Concat(Call("Read")).ToArray()));
+    }
+
+    [Fact]
+    public void Round2_NoCompletedSessionReadStillRefusesARecap()
+    {
+        var history = new[] { Prompt() }.Concat(Call("Read", result: null)).Append(Prompt("Recap the work.")).ToArray();
+        Assert.Contains("(did)", Hook("I read the length and start time from the file itself. Those were the recorded values.", history));
+        Assert.Contains("(did)", Hook(Claim, new[] { Prompt(), Prompt("Recap the work.") }));
     }
 
     public void Dispose()
