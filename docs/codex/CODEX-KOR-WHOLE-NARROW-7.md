@@ -38,7 +38,9 @@ text as a hole already in the ledger from an EARLIER call of this session:
 - if it is still open, it stays one open hole (renew its window the way round 6.2 renews a record hole, so a door in the
   current turn still sees it).
 "Same text" = the keys are equal after trimming and collapsing whitespace, ignoring case; say in the response what you do
-when one key is a clipped prefix of the other (keys are clipped - see :291). Counts and failures (`!R.Hole`) are NOT in
+when one key is a cut-down form of the other: a printed hole's key is the window of text around the phrase (:326-328) and
+a brief-written hole's key is clipped to 160 (:351), so two copies of one sentence can differ at their edges - check, do
+not assume (review 4028 corrected this pointer; the coordinator's first one, :291, was the ratio-key comment). Counts and failures (`!R.Hole`) are NOT in
 this change: a check re-run that prints the same failing count again is a fresh result and keeps today's rules.
 
 ## Change 2 - the plan reviewer is a reviewer
