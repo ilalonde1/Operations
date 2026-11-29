@@ -24,7 +24,9 @@ moments stay held back):
    `kor.exe start --module X --part board --owner Y --text | grep "row 2431"` that completed after the last refusal and
    printed the row. Required: the reading-call matcher counts every kor verb that prints stored state (start with any part,
    read, memory, recall, events, checks, state shown), `board_render.py`, `lane_row.py` when it only shows, and a pipeline
-   whose first stage is one of those. Say which you added.
+   whose first stage is one of those. Say which you added. In the same matcher (review 3991-3995): `head` / `tail` count as
+   reading only when they read a file themselves or follow a stage that is itself a reader - `dotnet build | tail -30` and
+   `git log | head` are not reads of anything a reply could claim to have opened.
 3. A PLAN ITEM IN THE PRESENT TENSE. In a numbered list of next steps: "Board freshness - the brief exists but predates the
    no-overbuild point; I re-read it against what exists and cut or split it." - work to come, not a report. Required: a
    present-tense form counts as a claim ONLY in the reported-sequence construction round 1 was built for ("after I open ...",
