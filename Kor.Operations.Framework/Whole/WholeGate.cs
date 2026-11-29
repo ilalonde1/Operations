@@ -69,6 +69,11 @@ namespace Kor.Operations.Framework.Whole;
 /// a later uncut read of that record discharges it; KeptWhole head/tail reads are uncut. NOT OPENED /
 /// NOT CHECKED naming the record accounts for it, but cannot lift W3. Stored prose adds no findings;
 /// unnamed readers and multi-record listings retain their existing treatment.
+/// Round 7 CHECKS: a printed hole with the same whitespace-collapsed, case-insensitive key as a hole
+/// from an earlier call reuses that flag and renews its window while undischarged. ALLOWS: accounting
+/// and discharge survive reprinting; counts/failures remain fresh results. plan_review_guard.py gets
+/// review handling, including its SETTLED BY THE GUARD quotation about the answer's own search;
+/// the reviewer's own exclusions and findings outside that quotation still count.
 ///
 /// THE RULES (<see cref="WholeLedger.Decide"/>), every one naming the flag, its transcript line and the exact line that lifts it:
 ///   W1 ACCOUNT  - at Stop, SendMessage and a board write: every flag of this turn, every hole a check printed in the
@@ -128,6 +133,8 @@ namespace Kor.Operations.Framework.Whole;
 /// Round 6.2 DOES NOT CATCH: other record-reader wrappers, unresolved record names, mixed commands
 /// reading several records, or truncation outside IsCut's vocabulary (including partially read files
 /// of records). Record identity is literal lane/name, not a content hash; omitted lanes are not inferred.
+/// Round 7 DOES NOT CATCH: reworded holes or unequal keys with clipped/changed edges (no prefix or
+/// substring merging); duplicate lines first printed within one call; unrecognised settle wording.
 /// For a whole FOLDER or package, the file ledger is Framework tools/blind_look_check.py --package (one row per file, X of Y).
 ///
 /// MEASURED (20 Nov 2026, kor whole --replay over the 173 main transcripts written 16-20 Nov in Framework, KOR.Drafter and
@@ -654,7 +661,7 @@ public static class WholeGate
     }
 
     internal static bool IsReview(WholeEv e) => e.Tool is "Agent" or "Task" ||
-        Regex.IsMatch(e.Input, @"\b(?:kor_review|plan_review)\.py[""']?(?:\s|$)", Ci);
+        Regex.IsMatch(e.Input, @"\b(?:kor_review|plan_review(?:_guard)?)\.py[""']?(?:\s|$)", Ci);
 
     internal static string? AuditSourceOf(WholeEv e)
     {
@@ -675,6 +682,10 @@ public static class WholeGate
         return string.Join("\n", output.Split('\n').Select(raw =>
         {
             var line = raw;
+            // The guard quotes the answer to explain its verdict. Only that attributed quotation
+            // is removed; a current finding later on the same line still belongs to the review.
+            line = Regex.Replace(line,
+                @"^(\s*SETTLED BY THE GUARD: the answer says )'[^'\r\n]*'(?= about its own search,)", "$1", Ci);
             // File-attributed examples are quotations, even when they illustrate a failing count.
             // Never blanket-ignore a review: an unquoted current finding remains in the same line.
             if (Regex.IsMatch(line, @"\b[\w/.-]+\.(?:md|txt|cs|py)\b.*?\s-\s+", Ci))
@@ -1190,8 +1201,17 @@ public sealed class WholeLedger
                     { f.Accounted = true; f.Opened = true; }
             var review = WholeGate.IsReview(e);
             var auditSource = WholeGate.AuditSourceOf(e);
+            // Snapshot earlier calls: renewing a hole below must not make another copy in this
+            // same output look new. Different/clipped keys and first-call repeats are not merged.
+            var earlierHoles = _flags.Where(f => f.R.Hole && f.CallNo < _calls).ToList();
             foreach (var r in WholeGate.Readings(WholeGate.ResultText(e), review))
             {
+                if (r.Hole && earlierHoles.FirstOrDefault(f => WholeGate.Squash(f.R.Key)
+                        .Equals(WholeGate.Squash(r.Key), StringComparison.OrdinalIgnoreCase)) is { } hole)
+                {
+                    if (!hole.Discharged) hole.CallNo = _calls;
+                    continue; // Preserve the original key/line and its accounting/discharge state.
+                }
                 // A named item's latest state (and an audit's latest total) replaces its previous
                 // state; REVIEW REQUIRED still creates a live one-item finding. Other labels retain
                 // the existing clean-rerun rule rather than conflating unrelated numeric populations.
