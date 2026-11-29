@@ -23,9 +23,9 @@ public static class DeployCatalog
     public static readonly IReadOnlyList<DeployOp> All =
     [
         new(MigrateToKorOps, "Migrate / update to KOR Operations",
-            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V31 (2026-10-28, app 2026.10.28.1): V30 plus Home → Contracts, the Positions screen over the contract clause library (every client agreement on file, clause by clause; Rory and Ian see the card), the NetworkOps sign-in early warning, and the engineering steps 170-185; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
+            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V34 (2026-11-29, app 2026.11.29.1): the PM Tools Workload Meeting screen as redesigned in V33, plus the 27 Nov changes (next deliverable and PM on every job, the Hotlist tick in the meeting, Priority sorting P1 first, sections that open closed and stay as left, a note on a job with no priority, Excel exports that open on save, no Underwater column) and the PM Tools Inspections card; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
             Disruptive: true, TimeoutSeconds: 900,
-            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V33.zip"),
+            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V34.zip"),
     ];
 
     public static DeployOp? Get(string key) => All.FirstOrDefault(o => o.Key == key);
