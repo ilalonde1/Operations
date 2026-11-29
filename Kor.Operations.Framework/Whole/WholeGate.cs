@@ -60,6 +60,10 @@ namespace Kor.Operations.Framework.Whole;
 /// classification is separate from output provenance: a read of this session's own log still supplies findings.
 /// CHECKS: recovery is stage-local for commits and task returns too, across ;, && and |. Inline awk system()
 /// and pipe-getline, and GNU sed e/substitution-e, are executable forms, not read-only recovery.
+/// Round 6 CHECKS: named record readers accept bare, double-quoted and single-quoted paths, including
+/// redirected output read later. ALLOWS: a bounded SELECT/FROM board read despite Python sys.path.insert;
+/// every board reference must belong to a SELECT, with no other SQL operation. Uncertain text retains
+/// the existing Board/close classification, including MERGE, alias writes and mixed read/write batches.
 ///
 /// THE RULES (<see cref="WholeLedger.Decide"/>), every one naming the flag, its transcript line and the exact line that lifts it:
 ///   W1 ACCOUNT  - at Stop, SendMessage and a board write: every flag of this turn, every hole a check printed in the
@@ -113,6 +117,9 @@ namespace Kor.Operations.Framework.Whole;
 /// independently measured, so a dishonest PASS header can conceal a contradictory deficit in its detail.
 /// Item/bundle identity is lexical, not a file-content hash. A partial list of bare numeric FAIL rows can
 /// resemble item labels; no syntax recognizer can distinguish that from independently printed counts.
+/// Round 6 DOES NOT CATCH: unknown record-reader wrappers; SQL writes hidden in computed strings or
+/// scripts; bare DELETE without UPDATE/INSERT (the existing door boundary). Board read recognition is
+/// conservative: quoted write vocabulary, complex SELECT projections and unrecognised SQL stay writes.
 /// For a whole FOLDER or package, the file ledger is Framework tools/blind_look_check.py --package (one row per file, X of Y).
 ///
 /// MEASURED (20 Nov 2026, kor whole --replay over the 173 main transcripts written 16-20 Nov in Framework, KOR.Drafter and
@@ -351,7 +358,7 @@ public static class WholeGate
     };
     // a dry run or a transcript search prints OTHER sessions' results: the row-2139 close itself was refused on 141 such flags
     // (kor whole --replay listings, .jsonl searches) - any lead who replays a guard would block itself the same way
-    private static readonly Regex RecordReader = new(@"\bkor(?:\.exe)?""?\s+(?:recall|memory|start|read|events|checks|start-docs)\b|kor_brain\.py\s+(?:show|render)|guard_log\.py|board_render\.py|brain\.(?:Memory|Event|LaneState)|oversight\.(?:Commitment|GuardRefusal|vw_Board|Review)|--replay\b|\.jsonl\b", Ci);
+    private static readonly Regex RecordReader = new(@"\bkor(?:\.exe)?[""']?\s+(?:recall|memory|start|read|events|checks|start-docs)\b|kor_brain\.py[""']?\s+(?:show|render)|guard_log\.py|board_render\.py|brain\.(?:Memory|Event|LaneState)|oversight\.(?:Commitment|GuardRefusal|vw_Board|Review)|--replay\b|\.jsonl\b", Ci);
     // A bounded source-documentation read observed at b6568d08 L715. Match the complete Python expression, not
     // a marker anywhere in an arbitrary program. Every remaining shell stage must still be a reader.
     private static readonly Regex PythonDocstring = new(@"\bpython(?:\.exe)?\s+(?:-I\s+)?-c\s+""\s*import ast\s*;\s*print\(\s*ast\.get_docstring\(\s*ast\.parse\(\s*open\('[^'\r\n]+',\s*encoding='utf-8'\)\.read\(\)\s*\)\s*\)\s*\)\s*""", Ci);
@@ -951,6 +958,14 @@ public static class WholeGate
 
     private static readonly Regex StepRe = new(@"\\\\KOR-210\b|//KOR-210\b|\bKOR-210[\\/]|run-on-210|kor-runner|--deliver\b", Ci);
     private static readonly Regex BoardRe = new(@"oversight\.Commitment", Ci);
+    // A subtractive exception to the legacy door, not a new write detector. Each table reference must
+    // be consumed by SELECT ... FROM; every other SQL operation remains conservative, even through
+    // an alias or in a mixed batch. Only the literal Python path setup may supply the word INSERT.
+    private const string BoardOperation = @"\b(?:UPDATE|INSERT|DELETE|MERGE|EXEC(?:UTE)?|INTO|ALTER|CREATE|DROP|TRUNCATE|GRANT|DENY|REVOKE|SET|DECLARE|WITH|BULK|DBCC)\b";
+    private static readonly Regex BoardRead = new(
+        @"\A(?:\bSELECT\s+(?:(?!" + BoardOperation + @"|oversight\.Commitment)[\w\s.*,\[\]()])+?\bFROM\s+(?:KorStandards\.)?(?<read>oversight\.Commitment)\b" +
+        @"|\bsys\.path\.insert\s*\(\s*0\s*,\s*r?(?:'[^'\r\n]*'|""[^""\r\n]*"")\s*\)" +
+        @"|(?!(?:" + BoardOperation + @"|oversight\.Commitment))[\s\S])*\z", Ci);
     private static readonly Regex CloseRe = new(@"\bState\s*=\s*N?'(?:done|dropped)'|kor_task\.py""?\s+accept\b", Ci);
     private static readonly Regex CommitRe = new(@"\bgit\b[^|;&\n]*\bcommit\b", Ci);
     private static readonly Regex SqlFileArg = new(@"oq(?:wide)?\.py""?\s+(?:-\w+\s+)*?-i\s+(""[^""]+""|'[^']+'|\S+)", Ci);
@@ -1003,7 +1018,8 @@ public static class WholeGate
                 if (stages is { Count: > 0 } && stages.All(s => RecoveryStage(s.Text))) return Door.None;
                 var sql = SqlFileArg.Match(input) is { Success: true } f ? readFile(f.Groups[1].Value.Trim('"', '\'')) : null;
                 var both = input + (sql is null ? "" : "\n" + sql);
-                var board = BoardRe.IsMatch(both) && Regex.IsMatch(both, @"\b(?:UPDATE|INSERT)\b", Ci);
+                var board = BoardRe.IsMatch(both) && Regex.IsMatch(both, @"\b(?:UPDATE|INSERT)\b", Ci) &&
+                    !(BoardRead.Match(both) is { Success: true } read && read.Groups["read"].Success);
                 var close = (board && CloseRe.IsMatch(both)) || Regex.IsMatch(input, @"kor_task\.py""?\s+accept\b", Ci);
                 var step = stages is null ? !CommitRe.IsMatch(blanked) && StepRe.IsMatch(blanked) :
                     stages.Any(s => !RecoveryStage(s.Text) && !CommitRe.IsMatch(s.Text) &&
