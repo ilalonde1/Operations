@@ -19,7 +19,7 @@ SHORTCUTS", "Especially the Board entries", "There is staleness that I need remo
   $AppVersion, DeployCatalog V34.zip and its Explain text, which had described V31).
 - Reviews: 90 of 90 commits 26fd271f..7a33dd0e carry an approve in oversight.Review. Tests: PM Tools filter 188 of 188,
   NetworkOps Deploy filter 15 of 15, FileSync.Service.Tests 56 of 56.
-- Rows 2433-2442 each verified against the code at e14dbf36 (file and line in the close script below). Migration 013 is
+- Rows 2433-2442 each verified against the code at e14dbf36 (file and line in the close script named in step 1, and in brain record v34-rows-2433-2442-verified-29-nov). Migration 013 is
   live: CK_WorkloadMeetingProjects_Priority is the one CHECK on dbo.WorkloadMeetingProjects (definition not readable by
   the app login). V34 runs without 013 too; the note on an unprioritised job is then disabled.
 - Guide: `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2.*` (the Underwater / "10% of fee" row is gone, the 26 Nov
@@ -29,8 +29,8 @@ SHORTCUTS", "Especially the Board entries", "There is staleness that I need remo
 
 **NOT done - next, in order:**
 1. **Close rows 2433-2442 and 1981.** The script is written
-   (`C:\Users\ilalonde\AppData\Local\Temp\claude\5c0058bb26fe32db\b29f5df2-ed21-42c4-ad03-502eef4071fc\scratchpad\close-v34-rows.sql`; if the scratchpad is gone, the evidence
-   is in the provenance file and this block). kor whole W3/W1 refused it twice in the turn that opened the flagged items
+   (`C:\Users\ilalonde\AppData\Local\Temp\claude\5c0058bb26fe32db\b29f5df2-ed21-42c4-ad03-502eef4071fc\scratchpad\close-v34-rows.sql`; if the scratchpad is gone, the per-row
+   evidence is brain record v34-rows-2433-2442-verified-29-nov; row 1981 closes on "read at session start 29 Nov"). kor whole W3/W1 refused it twice in the turn that opened the flagged items
    (reported to framework-15 for judging; #138100 says the accounting counts from the next turn). Do not route round it.
 2. **FileSync redeploy (N4, 652a9995).** Published and ready: `_Publish\_Ops\FileSync\20261129_140708`
    (1.0.12+e14dbf36). Live on APP01 is 1.0.12+e769f92d (30 Sep), running. Read 14:08: the live folder equals the 30 Sep
@@ -55,9 +55,11 @@ SHORTCUTS", "Especially the Board entries", "There is staleness that I need remo
   IsActive (an app release), and the Worker sync deactivates emmain rows missing from the active read (a Worker deploy).
 - KOR-1001's own install is still the 28 Nov 12:42 copy of 3b020e9f (FileVersion 2026.11.27.1), not V34.zip.
 - Not on a row: the notes-save race at New Meeting (review 3842 MINOR); no UI test for OpenExportedWorkbook, ExportMeeting
-  or the scroll restore; 40 inline UseShellExecute sites in 34 app files not folded into ShellOpen.Path; whitespace-only
+  or the scroll restore; 38 inline UseShellExecute sites in 33 app files not folded into ShellOpen.Path; whitespace-only
   notes already live; Architecture tests not re-run (#140514); whether every fleet PC has KOR_DB_USER/PASSWORD for
-  KorInspections (the Inspections card needs it - check on the first PC that gets V34).
+  KorInspections (the Inspections card needs it - check on the first PC that gets V34); the SQL side of 013 untested
+  (LocalDB blocked on this PC); the Demos folder has two empty subfolders; the spec's section 4 Status column still shows
+  pre-build NO/PART (carried from the 28 Nov block, not re-read 29 Nov).
 - Row 2443 (Monday auto-send) stays BLOCKED on Ian's hold: read at e14dbf36, the report's only caller is the "Email the
   report" button. Row 2431 still open (Ian's call, 28 Nov).
 
@@ -70,7 +72,7 @@ budget guard cannot read it; the local install keeps the old dll.config - diff i
 never run `tools/release-kor-ops-app-local.ps1` as-is (its /MIR deletes `kor\` and push-exceptions.txt); raw call
 transcripts stay out of git; a relayed "Ian says" is not Ian's word (#132627).
 
-## STATE NOW (older, SUPERSEDED 28 Nov) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
+## STATE NOW (older, SUPERSEDED 28 Nov by a block now in git history at c17be6f6) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
 
 **Ian's decisions tonight (records):** build all of Jim's 27 Nov review-call asks with NO duplication (#140509); hold A8
 weekly auto-send, Jim presses Email the report (#140510); screenshots "disregard - mark seen" (#140519); delete the
@@ -109,7 +111,7 @@ summary) and #140389 (lesson: a Deltek column was named without reading the tabl
 
 **Shipped (origin/develop `26fd271f`, every commit reviewed APPROVE):** Jim's workload-meeting redesign. Spec
 `docs/KOR-PMTools-Redesign-Spec-2026-11-26.md`, sources and Deltek fee findings in its `-sources/` folder, Jim's one-page
-guide `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2-web.pdf (v2 since 29 Nov, 7bdccbf5)` (copy in Ian's Desktop\PM Tools). What it does: top list of
+guide `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2-web.pdf` (v2 since 29 Nov, 7bdccbf5) (copy in Ian's Desktop\PM Tools). What it does: top list of
 prioritised jobs due in 2/3/4/6 weeks from Deltek Projects_Deadlines; CAD/Revit + Drafting Mgr in Meeting Mode; PM order
 and totals over prioritised jobs; Group PMs | Drafting Mgrs | Drafters (drafters = drafting hours, labour 20, last 28
 days); "Email the report" (HTML Outlook draft, pwsh first, recipients from opportunities.BdStaff); Show $ Detail money
