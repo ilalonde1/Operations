@@ -1,6 +1,11 @@
 # Operations - HANDOVER
 
-## STATE NOW - V34 packaged, not yet on the fleet, 29 Nov 14:09 (session b29f5df2, Operations lead). Read first.
+## STATE NOW - V34 is on 27 PCs (read back 14:34); 5 reachable PCs wait for Ian's word - 29 Nov 14:36 (session b29f5df2, Operations lead). Read first.
+
+READ THE TWO UPDATE PARAGRAPHS FIRST: they are newer than the rest of this block, which was written at 14:09. In the
+"Next, in order" list below, steps 1-4 are now all done except the five PCs named in the 14:35 update; step 5 (close row
+2444) waits for Ian's word on those five. The guide v2 can now go to Jim: KOR-204 is on V34. The 27 are the PCs with the
+app and an agent, other than KOR-1001 (Ian's own, which has the app and is still on its 28 Nov copy).
 
 Every fact here was read in this session on 29 Nov between 13:49 and 14:09 (git, board, live DB, the share, APP01), or cites
 its commit or record. The 28 Nov block this replaces is in git history (c17be6f6).
