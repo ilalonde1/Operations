@@ -5,13 +5,9 @@
 Every fact here was read in this session on 29 Nov between 13:49 and 14:09 (git, board, live DB, the share, APP01), or cites
 its commit or record. The 28 Nov block this replaces is in git history (c17be6f6).
 
-**Update 29 Nov 14:21 (same session):** steps 1 and 2 of the NOT-done list below are DONE. Rows 2433-2442 and 1981 are
-closed on the board (read back done, 14:19; evidence also in record #141697). FileSync is redeployed on Ian's typed
-"deploy FileSync": live exe 1.0.12+e14dbf36 (was +e769f92d), stopped in 2 s, 8 files copied, service RUNNING, heartbeat
-StartedAt 14:20:40, 0 ERR/FTL lines in the 28 log lines after the restart; log `_Publish\_Ops34-filesync-deploy.log`,
-rollback `_Publish\_Ops\FileSync60930_154929`. develop = origin = 4780d768 plus this commit (17 Framework commits
-by framework-15 at 14:19, 7 files, all under Kor.Operations.Framework* or docs/codex). Still waiting: step 3 (NetworkOps
-service redeploy, row 8514) and step 4 (fleet deploy - Ian says who).
+**Update 29 Nov 14:21 (same session):** steps 1 and 2 below are DONE; steps 3 and 4 wait. At 14:19 framework-15 pushed
+17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
+4780d768 before this was written.
 
 **Ian's go, 29 Nov:** "PUBLISH V34 ... This is my go for the release and for the app package going out", with "Stop and ask
 me before the fleet deploy step - I will confirm who gets it", then "Look at all of this and then VERIFY it ALL. No
@@ -35,17 +31,16 @@ SHORTCUTS", "Especially the Board entries", "There is staleness that I need remo
   old PDF kept beside it as `.old-27Nov1048.pdf`. It describes V34, so it goes to Jim only once KOR-204 has V34.
 - NetworkOps board row 8514 asks its lead to redeploy the service from e14dbf36.
 
-**NOT done - next, in order:**
-1. **Close rows 2433-2442 and 1981.** The script is written
-   (`C:\Users\ilalonde\AppData\Local\Temp\claude\5c0058bb26fe32db\b29f5df2-ed21-42c4-ad03-502eef4071fc\scratchpad\close-v34-rows.sql`; if the scratchpad is gone, the per-row
-   evidence is brain record v34-rows-2433-2442-verified-29-nov; row 1981 closes on "read at session start 29 Nov"). kor whole W3/W1 refused it twice in the turn that opened the flagged items
-   (reported to framework-15 for judging; #138100 says the accounting counts from the next turn). Do not route round it.
-2. **FileSync redeploy (N4, 652a9995).** Published and ready: `_Publish\_Ops\FileSync\20261129_140708`
-   (1.0.12+e14dbf36). Live on APP01 is 1.0.12+e769f92d (30 Sep), running. Read 14:08: the live folder equals the 30 Sep
-   publish except the 3 files the runbook excludes; the new publish changes 5 of 100 files (Core, FileSync.Service and
-   Graph dlls, the exe, publish-info.json). Rollback = `_Publish\_Ops\FileSync\20260930_154929`. The remote-service
-   guard refused the stop: Ian's message must itself say deploy. Runbook: record reference_filesync_deploy_runbook; poll
-   for STOPPED before robocopy.
+**Next, in order (1 and 2 done):**
+1. DONE 14:19 - rows 2433-2442 and 1981 are closed on the board (read back done). Per-row evidence: record #141697
+   (v34-rows-2433-2442-verified-29-nov). kor whole refused the close twice in the turn that opened the flagged items
+   and passed it in the next turn, once each key had its OPENED / NOT CHECKED line in the reply (GuardRefusal
+   12412-12416, judged by framework-15).
+2. DONE 14:20 - FileSync redeployed (N4, 652a9995) on Ian's typed "deploy FileSync". Live exe on APP01 is
+   1.0.12+e14dbf36 (was +e769f92d, the 30 Sep build); stopped in 2 s, 8 files copied, service RUNNING, heartbeat
+   StartedAt 14:20:40, 0 ERR/FTL lines in the 28 log lines after the restart. Log:
+   `_Publish\_Ops\v34-filesync-deploy.log`. Rollback: `_Publish\_Ops\FileSync\20260930_154929`. Runbook: record
+   reference_filesync_deploy_runbook. Not checked: the next MoveReportsToEor run appending to the month's CSV.
 3. **NetworkOps service redeploy** (their lead, row 8514). Read 14:05: the live service's Core.dll (12 Nov 15:09) still
    names V31.zip and carries $PkgGen 31. No NetworkOps session was running at 14:05. NEVER run the Deploy op before
    this: it would put PCs on V31.
