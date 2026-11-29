@@ -171,17 +171,17 @@ public static class PushBack
         @"(?i)\b(?:if|once|when|until|unless|before|whether|have|had|did)\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex HookRefused = new(
         @"(?i)^\s*(?:PreToolUse:|PostToolUse:|kor\s+whole\b[^\r\n]*(?:refus|block|denied))", RegexOptions.CultureInvariant);
-    private const string ShellCommandStart = @"(?:^|[;&|\n])\s*(?:&\s*)?";
+    private const string ShellCommandStart = @"(?:^|[;&|\n])\s*(?:&\s*)?(?:\w+=[^\s;&|]+\s+)*";
     private const string ShellProgramPath = @"[""']?(?:[^\s""';|]*[/\\])?";
     private static readonly Regex ShellRead = new(
         @"(?im)" + ShellCommandStart + ShellProgramPath +
         @"(?:cat|head|tail|Get-Content|type)(?:\.exe)?[""']?\s+(?!\s*[><])[^\r\n]+|" +
         ShellCommandStart + ShellProgramPath + @"sed(?:\.exe)?[""']?\s+-n\b[^\r\n]+|" +
         ShellCommandStart + ShellProgramPath + @"kor(?:\.exe)?[""']?\s+(?:read|memory|recall)\b|" +
-        ShellCommandStart + @"(?:" + ShellProgramPath + @"python(?:3|\.exe)?[""']?\s+)?" + ShellProgramPath +
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
         @"kor_brain\.py[""']?\s+show\b|" +
-        ShellCommandStart + @"(?:" + ShellProgramPath + @"python(?:3|\.exe)?[""']?\s+)?" + ShellProgramPath +
-        @"(?:oq\.py|kor_review(?:\.py|\.exe)?)[""']?\s+[^;\r\n]*\bSELECT\s+.+?\s+FROM\b",
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
+        @"(?:oq\.py|kor_review(?:\.py|\.exe)?)[""']?\s+[^\r\n]*\bSELECT\s+.+?\s+FROM\b",
         RegexOptions.CultureInvariant);
 
     /// <summary>Rule 3 only: done reports, including "even after I open/read". Quotes, code, questions, negations,
@@ -189,13 +189,19 @@ public static class PushBack
     public static IReadOnlyList<string> ReadClaims(string reply)
     {
         var claims = new List<string>();
-        foreach (var sentence in Regex.Split(Prose(reply), @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s => s.Length > 0))
+        // A quoted contraction ('I've read ...') needs its outer quotes removed together. Keep Prose unchanged for rules 1/2/4.
+        var prose = Prose(Regex.Replace(reply, @"(?<!\w)'(?:[^'\r\n]|(?<=\w)'(?=\w))*'(?!\w)", " "));
+        foreach (var sentence in Regex.Split(prose, @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s => s.Length > 0))
         {
             if (sentence.EndsWith('?')) continue;
             foreach (Match match in ReadReport.Matches(sentence))
             {
                 var before = sentence[..match.Index];
                 if (ReadCondition.IsMatch(before)) continue;
+                // Bare "I read" has identical past/present spelling. Keep direct reports and after/and/but clauses;
+                // omit embedded retrospectives ("what I read", "PDF (I read the .md)") and purposes ("so I read").
+                if (Regex.IsMatch(match.Value, @"(?i)^I\s+read$") &&
+                    !Regex.IsMatch(before, @"(?i)^\W*$|\b(?:after|and|but)\s*$")) continue;
                 var after = Regex.IsMatch(before, @"(?i)\bafter\s*$");
                 if (Regex.IsMatch(match.Groups["verb"].Value, @"(?i)^(?:open|look\s+at)$") && !after) continue;
                 if (after && Regex.IsMatch(sentence, @"(?i)\b(?:I|we)(?:['’]ll|\s+(?:will|would|can|could))\b")) continue;

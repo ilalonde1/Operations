@@ -77,6 +77,7 @@ public sealed class PushBackActionTests : IDisposable
     [Theory]
     [InlineData("The example said: \"I've read the handover and opened the note.\" That was the earlier reply.")]
     [InlineData("The example said: ‘I opened the note and read the handover.’ That was the earlier reply.")]
+    [InlineData("The example said: 'I've read the handover and opened the note.' That was the earlier reply.")]
     [InlineData("An example only:\n> I opened the note and read the handover.\nThat was the earlier reply.")]
     [InlineData("An example only: `I've read the handover and opened the note.` That was the earlier reply.")]
     [InlineData("An example only:\n```text\nI opened the note and read the handover.\n```\nThat was the earlier reply.")]
