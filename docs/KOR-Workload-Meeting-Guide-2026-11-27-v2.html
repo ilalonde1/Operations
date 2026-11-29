@@ -382,12 +382,11 @@
             <tr><td><strong>Due in the next N weeks</strong></td><td>Prioritised jobs in date order: due date, priority, job, PM, the deliverable (e.g. "BP - BP review") and notes</td><td>The job's next deadline in Deltek (Projects &gt; Deadlines)</td></tr>
             <tr><td><strong>No deadline in Deltek</strong></td><td>Prioritised jobs with no future date entered - listed in amber so the gap shows</td><td>Same; the PM enters the date in Deltek to move the job up</td></tr>
             <tr><td><strong>PM lists</strong></td><td>One list per PM, highest <strong>prioritised unbilled fee</strong> first. Under each name: "Prioritised: N - Fee - Unbilled"</td><td>Prioritised jobs only, so long unprioritised lists do not distort the order</td></tr>
-            <tr><td><strong>Each job</strong></td><td>Phase, <strong>CAD or Revit</strong>, % billed, <strong>drafting manager</strong>, engineering and drafting % used, delivery risk</td><td>Deltek project fields and timesheets</td></tr>
+            <tr><td><strong>Each job</strong></td><td><strong>Hotlist</strong> tick, priority, notes, <strong>Next Due</strong> (date and deliverable, "N past" = earlier ones never marked completed), phase, <strong>CAD or Revit</strong>, % billed, <strong>PM</strong>, <strong>drafting manager</strong>, engineering and drafting % used, delivery risk</td><td>Deltek project fields, the Deadlines grid and timesheets</td></tr>
             <tr><td><strong>Group switch</strong></td><td><strong>PMs</strong> / <strong>Drafting Mgrs</strong> / <strong>Drafters</strong> - the same jobs regrouped</td><td>Drafters = whoever booked drafting hours to the job in the last 4 weeks, so it works even where Deltek has no drafting manager</td></tr>
-            <tr><td><strong>Underwater</strong></td><td>A quiet amber "under" beside a job whose cost has passed what has been billed</td><td>Hours at salary rate vs. fee billed; a job not yet invoiced is flagged only once cost passes 10% of fee</td></tr>
             <tr><td><strong>Show $ Detail</strong></td><td>Adds Fee, <strong>Original fee</strong>, <strong>Extra fee</strong>, <strong>% of original billed</strong>, <strong>Earned</strong> (hours x charge-out), <strong>Cost</strong> (hours x salary), <strong>Billed/Earned</strong>, <strong>Billed/Cost</strong></td><td>Extras = Deltek's "X - Extra" phases. Billed/Earned at 1.00 or more: making money. Billed/Cost under 1.00: working for free</td></tr>
             <tr><td><strong>Email the report</strong></td><td>One Outlook draft: due list, no-deadline list, every prioritised job by PM with drafting lead, next due date and notes, plus meeting notes</td><td>Addressed from the staff directory; nothing is sent until you press Send</td></tr>
-            <tr><td><strong>Export to Excel</strong></td><td>The meeting or the PM lists as a spreadsheet</td><td>Same data as the screen</td></tr>
+            <tr><td><strong>Export to Excel</strong></td><td>The meeting or the PM lists as a spreadsheet; opens on save</td><td>Same data as the screen</td></tr>
             <tr><td><strong>Demos</strong> (PM Tools home)</td><td>Opens the shared folder of recorded demos, one folder per topic</td><td><code>\\KOR-FS01\Library\11 IT\KOR Operations Demos</code></td></tr>
           </tbody>
         </table>
@@ -397,9 +396,9 @@
     <section id="make-it-work">
       <h2>Three things that make it work</h2>
       <ul class="plain">
-        <li><strong>PMs keep Deltek current.</strong> Today 48 of 63 prioritised jobs have no future deadline and 21 hot-list jobs have no drafting manager. The screen is only as good as those two fields.</li>
+        <li><strong>PMs keep Deltek current.</strong> The screen is only as good as each job's next deadline and drafting manager in Deltek.</li>
         <li><strong>Set priorities before the meeting.</strong> Only P1-P5 jobs feed the top list and the totals.</li>
-        <li><strong>Press + New Meeting each time.</strong> The last meeting saved in the app is 19 October.</li>
+        <li><strong>Press + New Meeting each time.</strong> It carries the last meeting's priorities and notes forward.</li>
       </ul>
     </section>
     <section id="decisions">
