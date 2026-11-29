@@ -6,6 +6,7 @@ using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 using Kor.Operations.FileSync.Service.Jobs.RenameReportsUploads;
 using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
+using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
 
@@ -78,6 +79,10 @@ internal static class QuartzInstaller
         else if (schedule.JobType == typeof(ProjectFolderWatchJob))
         {
             AddScheduledJob<ProjectFolderWatchJob>(q, schedule);
+        }
+        else if (schedule.JobType == typeof(WorkloadFridayReminderJob))
+        {
+            AddScheduledJob<WorkloadFridayReminderJob>(q, schedule);
         }
         else
         {

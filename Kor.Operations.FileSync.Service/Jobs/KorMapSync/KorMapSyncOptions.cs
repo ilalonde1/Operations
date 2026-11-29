@@ -1,4 +1,6 @@
 #nullable enable
+using Kor.Operations.FileSync.Service.Jobs.Shared;
+
 namespace Kor.Operations.FileSync.Service.Jobs.KorMapSync;
 
 // Resolved per-run from FileSync.JobKnobs. Defaults match what was proven by
@@ -16,8 +18,8 @@ internal sealed record KorMapSyncOptions(
     int RegionChangeAbortThreshold,
     string ShadowOutputDir)
 {
-    public const string DefaultDeltekDsn = "Deltek";
-    public const string DefaultDeltekCatalog = "C0000052267P_1_KOR00000000";
+    public const string DefaultDeltekDsn = DeltekOdbc.DefaultDsn;
+    public const string DefaultDeltekCatalog = DeltekOdbc.DefaultCatalog;
     public const string DefaultWordPressBaseUrl = "https://www.korstructural.com";
 
     // Cap per run so a bad address batch can't burn the geocoding quota in one go.
@@ -59,5 +61,5 @@ internal sealed record KorMapSyncOptions(
     // Deltek's ODBC DSN is installed on KOR-APP01 (System, 64-bit, DataDirect HDP 4.6).
     // Credentials come from FileSyncOptions (env vars), not from here.
     public string BuildOdbcConnectionString(string user, string password)
-        => $"DSN={DeltekDsn};UID={user};PWD={password};";
+        => DeltekOdbc.BuildConnectionString(DeltekDsn, user, password);
 }

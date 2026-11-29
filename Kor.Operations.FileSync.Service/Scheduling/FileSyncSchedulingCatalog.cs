@@ -8,6 +8,7 @@ using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 using Kor.Operations.FileSync.Service.Jobs.RenameReportsUploads;
 using Kor.Operations.FileSync.Service.Jobs.Watcher;
 using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
+using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 
 namespace Kor.Operations.FileSync.Service.Scheduling;
 
@@ -66,6 +67,12 @@ internal static class FileSyncSchedulingCatalog
             typeof(ProjectFolderWatchJob),
             ProjectFolderWatchRunner.Name + "-trigger",
             "0 0 6 * * ?"),
+        new(
+            typeof(WorkloadFridayReminderRunner),
+            WorkloadFridayReminderRunner.Name,
+            typeof(WorkloadFridayReminderJob),
+            WorkloadFridayReminderRunner.Name + "-trigger",
+            "0 0 7 ? * FRI"),
     ];
 
     internal static IReadOnlyList<JobRunnerSchedulingExemption> SchedulingExemptions { get; } =
