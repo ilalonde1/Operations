@@ -58,10 +58,10 @@ public class WholeGateRound6Tests
         const string setup = "import sys; sys.path.insert(0, r'C:/Framework/tools'); import kor_review; ";
         return carrier switch
         {
-            "inline" => ("python -I -X utf8 -c \"" + setup + "rows=kor_review.rows('" + sql.Replace("'", "\\'", StringComparison.Ordinal) + "')\"", null),
+            "inline" => ("python -I -X utf8 -c \"" + setup + "rows=kor_review.rows(\\\"\\\"\\\"" + sql + "\\\"\\\"\\\")\"", null),
             "heredoc" => ("python -I -X utf8 - <<'PY'\n" + setup + "rows=kor_review.rows(\"\"\"" + sql + "\"\"\")\nPY", null),
             "file" => ("python -c \"" + setup + "\"; python -I tools/SqlQuery/oq.py -i C:/run/board.sql", sql),
-            _ => ("python -I -X utf8 -c \"" + setup + "rows=kor_review.rows('" + (sql + "; " + sql).Replace("'", "\\'", StringComparison.Ordinal) + "')\"", null),
+            _ => ("python -I -X utf8 -c \"" + setup + "rows=kor_review.rows(\\\"\\\"\\\"" + sql + "; " + sql + "\\\"\\\"\\\")\"", null),
         };
     }
 
