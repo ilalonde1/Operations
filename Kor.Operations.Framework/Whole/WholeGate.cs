@@ -60,6 +60,15 @@ namespace Kor.Operations.Framework.Whole;
 /// classification is separate from output provenance: a read of this session's own log still supplies findings.
 /// CHECKS: recovery is stage-local for commits and task returns too, across ;, && and |. Inline awk system()
 /// and pipe-getline, and GNU sed e/substitution-e, are executable forms, not read-only recovery.
+/// Round 6 CHECKS: named record readers accept bare, double-quoted and single-quoted paths, including
+/// redirected output read later. ALLOWS: a bounded SELECT/FROM board read despite Python sys.path.insert;
+/// every board reference must belong to a SELECT, with no other SQL operation. Uncertain text retains
+/// the existing Board/close classification, including MERGE, alias writes and mixed read/write batches.
+/// Round 6.2 CHECKS: a completed kor_brain.py show/render --name read cut by IsCut creates one hole
+/// keyed on that record. Repeated cuts of the same literal lane/name keep one open hole. ALLOWS:
+/// a later uncut read of that record discharges it; KeptWhole head/tail reads are uncut. NOT OPENED /
+/// NOT CHECKED naming the record accounts for it, but cannot lift W3. Stored prose adds no findings;
+/// unnamed readers and multi-record listings retain their existing treatment.
 ///
 /// THE RULES (<see cref="WholeLedger.Decide"/>), every one naming the flag, its transcript line and the exact line that lifts it:
 ///   W1 ACCOUNT  - at Stop, SendMessage and a board write: every flag of this turn, every hole a check printed in the
@@ -113,6 +122,12 @@ namespace Kor.Operations.Framework.Whole;
 /// independently measured, so a dishonest PASS header can conceal a contradictory deficit in its detail.
 /// Item/bundle identity is lexical, not a file-content hash. A partial list of bare numeric FAIL rows can
 /// resemble item labels; no syntax recognizer can distinguish that from independently printed counts.
+/// Round 6 DOES NOT CATCH: unknown record-reader wrappers; SQL writes hidden in computed strings or
+/// scripts; bare DELETE without UPDATE/INSERT (the existing door boundary). Board read recognition is
+/// conservative: quoted write vocabulary, complex SELECT projections and unrecognised SQL stay writes.
+/// Round 6.2 DOES NOT CATCH: other record-reader wrappers, unresolved record names, mixed commands
+/// reading several records, or truncation outside IsCut's vocabulary (including partially read files
+/// of records). Record identity is literal lane/name, not a content hash; omitted lanes are not inferred.
 /// For a whole FOLDER or package, the file ledger is Framework tools/blind_look_check.py --package (one row per file, X of Y).
 ///
 /// MEASURED (20 Nov 2026, kor whole --replay over the 173 main transcripts written 16-20 Nov in Framework, KOR.Drafter and
@@ -351,7 +366,7 @@ public static class WholeGate
     };
     // a dry run or a transcript search prints OTHER sessions' results: the row-2139 close itself was refused on 141 such flags
     // (kor whole --replay listings, .jsonl searches) - any lead who replays a guard would block itself the same way
-    private static readonly Regex RecordReader = new(@"\bkor(?:\.exe)?""?\s+(?:recall|memory|start|read|events|checks|start-docs)\b|kor_brain\.py\s+(?:show|render)|guard_log\.py|board_render\.py|brain\.(?:Memory|Event|LaneState)|oversight\.(?:Commitment|GuardRefusal|vw_Board|Review)|--replay\b|\.jsonl\b", Ci);
+    private static readonly Regex RecordReader = new(@"\bkor(?:\.exe)?[""']?\s+(?:recall|memory|start|read|events|checks|start-docs)\b|kor_brain\.py[""']?\s+(?:show|render)|guard_log\.py|board_render\.py|brain\.(?:Memory|Event|LaneState)|oversight\.(?:Commitment|GuardRefusal|vw_Board|Review)|--replay\b|\.jsonl\b", Ci);
     // A bounded source-documentation read observed at b6568d08 L715. Match the complete Python expression, not
     // a marker anywhere in an arbitrary program. Every remaining shell stage must still be a reader.
     private static readonly Regex PythonDocstring = new(@"\bpython(?:\.exe)?\s+(?:-I\s+)?-c\s+""\s*import ast\s*;\s*print\(\s*ast\.get_docstring\(\s*ast\.parse\(\s*open\('[^'\r\n]+',\s*encoding='utf-8'\)\.read\(\)\s*\)\s*\)\s*\)\s*""", Ci);
@@ -910,6 +925,48 @@ public static class WholeGate
         return printed < n;
     }
 
+    internal sealed record StoredRecord(string Name, string Lane);
+
+    // Recognise an invocation, not a script name quoted in documentation or an arbitrary wrapper.
+    // More than one record invocation is ambiguous: the combined output cannot identify which was cut.
+    internal static StoredRecord? StoredRecordOf(WholeEv e)
+    {
+        if (e.Tool is not ("Bash" or "PowerShell") || ResolvedStages(e.Input, e.Cwd) is not { } stages) return null;
+        StoredRecord? found = null;
+        foreach (var (text, _) in stages)
+        {
+            var args = ShellSplit(text.StartsWith("& ", StringComparison.Ordinal) ? text[2..] : text, words: true);
+            if (args is null || args.Count == 0) continue;
+            string ProgramName(string arg) => Path.GetFileName(arg.Trim('"', '\'').Replace('\\', '/'));
+            var script = args.FindIndex(a => ProgramName(a).Equals("kor_brain.py", StringComparison.OrdinalIgnoreCase));
+            if (script < 0 || script + 1 >= args.Count || !Regex.IsMatch(args[script + 1], @"^(?:show|render)$", Ci)) continue;
+            if (script > 0 && (!Regex.IsMatch(ProgramName(args[0]), @"^(?:python(?:3)?|py)(?:\.exe)?$", Ci) ||
+                args.Take(script).Any(a => a is "-c" or "-m"))) continue;
+            string? Option(string option)
+            {
+                var values = new List<string>();
+                for (var i = script + 2; i < args.Count; i++)
+                    if (args[i] == option && i + 1 < args.Count) values.Add(args[++i].Trim('"', '\''));
+                    else if (args[i].StartsWith(option + "=", StringComparison.Ordinal)) values.Add(args[i][(option.Length + 1)..].Trim('"', '\''));
+                return values.Count == 1 && values[0].Length > 0 && !values[0].StartsWith('-') &&
+                    values[0].IndexOfAny(new[] { '$', '`', '\r', '\n' }) < 0 ? values[0] : null;
+            }
+            var name = Option("--name");
+            var lane = Option("--lane");
+            if (found is not null || name is null || lane is null && args.Any(a => a == "--lane" || a.StartsWith("--lane=", StringComparison.Ordinal))) return null;
+            found = new StoredRecord(name, lane ?? "");
+        }
+        return found;
+    }
+
+    internal static string CutDescription(WholeEv e)
+    {
+        var lines = (e.Output ?? "").Split('\n').Length;
+        return string.Join(", ", Cuts.SelectMany(c => c.Re.Matches(e.Input)
+            .Where(m => !KeptWhole(e.Input, m.Index, lines)).Select(m => (m.Index, c.How)))
+            .OrderBy(c => c.Index).Select(c => c.How).Distinct(StringComparer.Ordinal));
+    }
+
     private static readonly Regex SourceFile = new(@"[\w\-.]+\.(?:txt|csv|tsv|md|json|jsonl|log|e2k|f2k|xml|html|py|cs|sql|dxf|pdf|ps1|trx|out|output)\b", Ci);
 
     /// <summary>The file names (basenames) a call reads - the "same source" test of W4.</summary>
@@ -951,6 +1008,14 @@ public static class WholeGate
 
     private static readonly Regex StepRe = new(@"\\\\KOR-210\b|//KOR-210\b|\bKOR-210[\\/]|run-on-210|kor-runner|--deliver\b", Ci);
     private static readonly Regex BoardRe = new(@"oversight\.Commitment", Ci);
+    // A subtractive exception to the legacy door, not a new write detector. Each table reference must
+    // be consumed by SELECT ... FROM; every other SQL operation remains conservative, even through
+    // an alias or in a mixed batch. Only the literal Python path setup may supply the word INSERT.
+    private const string BoardOperation = @"\b(?:UPDATE|INSERT|DELETE|MERGE|EXEC(?:UTE)?|INTO|ALTER|CREATE|DROP|TRUNCATE|GRANT|DENY|REVOKE|SET|DECLARE|WITH|BULK|DBCC)\b";
+    private static readonly Regex BoardRead = new(
+        @"\A(?:\bSELECT\s+(?:(?!" + BoardOperation + @"|oversight\.Commitment)[\w\s.*,\[\]()])+?\bFROM\s+(?:KorStandards\.)?(?<read>oversight\.Commitment)\b" +
+        @"|\bsys\.path\.insert\s*\(\s*0\s*,\s*r?(?:'[^'\r\n]*'|""[^""\r\n]*"")\s*\)" +
+        @"|(?!(?:" + BoardOperation + @"|oversight\.Commitment))[\s\S])*\z", Ci);
     private static readonly Regex CloseRe = new(@"\bState\s*=\s*N?'(?:done|dropped)'|kor_task\.py""?\s+accept\b", Ci);
     private static readonly Regex CommitRe = new(@"\bgit\b[^|;&\n]*\bcommit\b", Ci);
     private static readonly Regex SqlFileArg = new(@"oq(?:wide)?\.py""?\s+(?:-\w+\s+)*?-i\s+(""[^""]+""|'[^']+'|\S+)", Ci);
@@ -1003,7 +1068,8 @@ public static class WholeGate
                 if (stages is { Count: > 0 } && stages.All(s => RecoveryStage(s.Text))) return Door.None;
                 var sql = SqlFileArg.Match(input) is { Success: true } f ? readFile(f.Groups[1].Value.Trim('"', '\'')) : null;
                 var both = input + (sql is null ? "" : "\n" + sql);
-                var board = BoardRe.IsMatch(both) && Regex.IsMatch(both, @"\b(?:UPDATE|INSERT)\b", Ci);
+                var board = BoardRe.IsMatch(both) && Regex.IsMatch(both, @"\b(?:UPDATE|INSERT)\b", Ci) &&
+                    !(BoardRead.Match(both) is { Success: true } read && read.Groups["read"].Success);
                 var close = (board && CloseRe.IsMatch(both)) || Regex.IsMatch(input, @"kor_task\.py""?\s+accept\b", Ci);
                 var step = stages is null ? !CommitRe.IsMatch(blanked) && StepRe.IsMatch(blanked) :
                     stages.Any(s => !RecoveryStage(s.Text) && !CommitRe.IsMatch(s.Text) &&
@@ -1034,11 +1100,12 @@ public sealed class WholeLedger
     public sealed class Flag
     {
         public required int Line { get; init; }
-        public required int CallNo { get; init; }
+        public required int CallNo { get; set; }
         public required WholeGate.Reading R { get; init; }
         public HashSet<string> Sources { get; init; } = new(StringComparer.Ordinal);
         public HashSet<string> TrxSources { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public string? AuditSource { get; init; }
+        internal WholeGate.StoredRecord? Record { get; init; }
         public bool Brief { get; init; }   // a hole this session WROTE into its own brief: it holds for the whole session under W1
         public bool Accounted, Opened, Superseded, NotListable;
         public bool Forgiven;  // replay only: the session is taken to have complied after its first refusal (see Comply)
@@ -1091,9 +1158,19 @@ public sealed class WholeLedger
         if (e.Output is not null && (e.Output.StartsWith("PreToolUse:", StringComparison.Ordinal) || e.Output.StartsWith("PostToolUse:", StringComparison.Ordinal))) return;
         foreach (var h in WholeGate.BriefHoles(e)) _flags.Add(new Flag { Line = e.Line, CallNo = _calls, R = h, Brief = true });
         if (e.Output is null) { Account(e.Input, e.Line); return; }
+        var cut = WholeGate.IsCut(e);
+        if (WholeGate.StoredRecordOf(e) is { } record)
+        {
+            var open = _flags.Where(f => f.Record == record && !f.Discharged).ToList();
+            if (cut && open.Count == 0)
+                _flags.Add(new Flag { Line = e.Line, CallNo = _calls, Record = record,
+                    R = new WholeGate.Reading($"record {record.Name} read cut ({WholeGate.CutDescription(e)})", 1, 0, "record read cut", true) });
+            foreach (var f in open)
+                if (cut) f.CallNo = _calls; // Renew the existing hole's window, without adding a second hole.
+                else { f.Accounted = true; f.Opened = true; }
+        }
         // an output that carries this gate's own refusal (a proof run, a dry run, a self-check) quotes ledgers, it reports no check
         if (e.Output.Contains("kor whole (board row 2139", StringComparison.Ordinal)) return;
-        var cut = WholeGate.IsCut(e);
         if (!cut && e.Tool is "Bash" or "PowerShell" or "Read")
         {
             var lines = e.Output.Split('\n').Count(l => l.Trim().Length > 0);
@@ -1203,6 +1280,14 @@ public sealed class WholeLedger
                         (SameSubject(f.R, r) || f.R.AuditSummary && Regex.IsMatch(l, @"\b(?:NOT ACCEPTED|items PASS|model-audit|ACCEPTANCE RESULT)\b", AccountOptions)))) f.Accounted = true;
                 if (f.R.Hole)
                 {
+                    if (f.Record is { } record)
+                    {
+                        // Generic words such as "record" or "head" cannot account for another record.
+                        // Only the matching completed uncut reader above opens this kind of hole.
+                        if ((notChecked || notOpened) && Regex.IsMatch(l, $@"(?<![\w.-]){Regex.Escape(record.Name)}(?![\w.-])", AccountOptions))
+                            f.Accounted = true;
+                        continue;
+                    }
                     var words = HoleWords(f.R.Key);
                     // a key with no distinctive word is accounted by naming the key itself
                     if (words.Count == 0 ? !l.Contains(f.R.Key, StringComparison.OrdinalIgnoreCase)

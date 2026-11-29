@@ -7,6 +7,7 @@
         xmlns:fin="clr-namespace:Kor.Operations.Financials"
         xmlns:bus="clr-namespace:Kor.Operations.Financials;assembly=Kor.Operations.Business"
         xmlns:converters="clr-namespace:Kor.Operations.Converters"
+        xmlns:pmt="clr-namespace:Kor.Operations.App.PMTools"
         Title="KOR Operations - Workload Meeting"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
@@ -24,48 +25,10 @@
              meeting VM in the window ctor; DataGrid columns bind through it
              because they sit outside the visual tree. -->
         <converters:BindingProxy x:Key="MeetingPanelProxy"/>
+        <converters:BindingProxy x:Key="PmToolsProxy"/>
         <converters:BoolToCollapsedConverter x:Key="BoolToCollapsed"/>
         <fin:PercentToWidthConverter x:Key="PctToWidth"/>
-        <fin:PercentToStarGridLengthConverter x:Key="PctToStar"/>
         <fin:StringToBrushConverter x:Key="StringToBrush"/>
-        <Style x:Key="InfoIconBorder" TargetType="Border">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="16"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="BorderBrush" Value="{StaticResource Text.Secondary}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Opacity" Value="0.9"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
-            <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
-        </Style>
-        <Style x:Key="InfoIconText" TargetType="TextBlock">
-            <Setter Property="Text" Value="i"/>
-            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-        <Style x:Key="SectionTabButton" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Foreground" Value="#FF334155"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="16,6"/>
-            <Setter Property="MinHeight" Value="32"/>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#FFF8FAFC"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#FFF1F5F9"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
         <Style x:Key="Button.Accent" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
             <Setter Property="Background" Value="#EFF6FF"/>
             <Setter Property="BorderBrush" Value="#93C5FD"/>
@@ -102,12 +65,6 @@
             <Setter Property="Margin" Value="0,0,4,0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="{StaticResource Panel.Border}"/>
-        </Style>
-        <Style x:Key="RiskCell" TargetType="TextBlock">
-            <Setter Property="Padding" Value="6,2"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="FontSize" Value="11"/>
         </Style>
     </Window.Resources>
     <Grid>
@@ -481,10 +438,10 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
 
-                                            <TextBlock Grid.Column="0" Text="{Binding NextDeadlineDateText}" FontWeight="SemiBold"
+                                            <TextBlock Grid.Column="0" Text="{Binding NextDeadline.DateText, FallbackValue='', TargetNullValue=''}" FontWeight="SemiBold"
                                                        FontSize="12" VerticalAlignment="Center"/>
 
-                                            <Border Grid.Column="1" Background="{Binding PriorityBrush}"
+                                            <Border Grid.Column="1" Background="{Binding PriorityColorHex, Converter={StaticResource StringToBrush}}"
                                                     CornerRadius="4" Padding="8,3"
                                                     HorizontalAlignment="Left" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding PriorityLabel}" Foreground="White"
@@ -501,9 +458,24 @@
                                                        Foreground="#374151" VerticalAlignment="Center"
                                                        Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
 
-                                            <TextBlock Grid.Column="4" Text="{Binding NextDeadlineWhat}" FontSize="12"
-                                                       Foreground="#374151" VerticalAlignment="Center"
-                                                       Margin="0,0,8,0" TextWrapping="Wrap"/>
+                                            <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding NextDeadline.What, FallbackValue='', TargetNullValue=''}" FontSize="12"
+                                                           Foreground="#374151" TextWrapping="Wrap"/>
+                                                <!-- Row 2442 (Jim 27 Nov): dated deliverables nobody marked completed in Deltek -->
+                                                <TextBlock Text="{Binding PastNotCompletedText}" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="#92400E" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                           ToolTip="Deliverables dated in the last 12 months that have no completed date in the project's Deltek Deadlines grid. Mark them completed in Deltek.">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding PastNotCompletedCount}" Value="0">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
 
                                             <TextBox Grid.Column="5"
                                                      Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
@@ -579,7 +551,7 @@
                           ResizeBehavior="PreviousAndNext" ResizeDirection="Rows"
                           ToolTip="Drag to resize the priorities list vs. the project listings"/>
 
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ScrollViewer x:Name="ListingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -853,18 +825,21 @@
                                                                          HorizontalAlignment="Stretch"
                                                                          TextChanged="MeetingNotesTextBox_TextChanged"
                                                                          ToolTip="Notes for this project — saved automatically">
+                                                                    <!-- Row 2440: any job can carry a note (one with no priority joins the
+                                                                         meeting at P0). Until migration 013 is applied a job with no priority
+                                                                         cannot keep one, so its editor is disabled rather than typed into. -->
                                                                     <TextBox.Style>
                                                                         <Style TargetType="TextBox">
                                                                             <Setter Property="IsEnabled"
                                                                                     Value="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}"/>
                                                                             <Style.Triggers>
-                                                                                <!-- Notes attach to the meeting's priority row; without one the
-                                                                                     store UPDATE would silently hit zero rows. HasMeetingRow (not
-                                                                                     MeetingPriority) because the ComboBox sets priority optimistically
-                                                                                     before the upsert lands — typing in that window dropped keystrokes. -->
-                                                                                <DataTrigger Binding="{Binding HasMeetingRow}" Value="False">
+                                                                                <MultiDataTrigger>
+                                                                                    <MultiDataTrigger.Conditions>
+                                                                                        <Condition Binding="{Binding MeetingPriority}" Value="0"/>
+                                                                                        <Condition Binding="{Binding MeetingPanel.AllowsNotesWithoutPriority, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                                                                                    </MultiDataTrigger.Conditions>
                                                                                     <Setter Property="IsEnabled" Value="False"/>
-                                                                                </DataTrigger>
+                                                                                </MultiDataTrigger>
                                                                             </Style.Triggers>
                                                                         </Style>
                                                                     </TextBox.Style>
@@ -878,24 +853,10 @@
                                                         <!-- Round 52: left edge stripe in the priority colour so
                                                              prioritized rows pop while scanning. Uniform 3px border
                                                              (transparent when unprioritized) keeps cells aligned. -->
-                                                        <Setter Property="BorderBrush" Value="Transparent"/>
+                                                        <!-- The P1-P5 colour from the one palette (PmToolsViewModel.PriorityColorHex). -->
+                                                        <Setter Property="BorderBrush" Value="{Binding MeetingPriorityColorHex, Converter={StaticResource StringToBrush}}"/>
                                                         <Setter Property="BorderThickness" Value="3,0,0,0"/>
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="1">
-                                                                <Setter Property="BorderBrush" Value="#DC2626"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="2">
-                                                                <Setter Property="BorderBrush" Value="#EA580C"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="3">
-                                                                <Setter Property="BorderBrush" Value="#D97706"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="4">
-                                                                <Setter Property="BorderBrush" Value="#2563EB"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding MeetingPriority}" Value="5">
-                                                                <Setter Property="BorderBrush" Value="#6B7280"/>
-                                                            </DataTrigger>
                                                             <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                 <Setter Property="Background" Value="{StaticResource Risk.Critical.Background}"/>
                                                             </DataTrigger>
@@ -912,8 +873,8 @@
                                                     </Style>
                                                 </DataGrid.RowStyle>
                                                 <DataGrid.Columns>
-                                                    <DataGridTemplateColumn Header="Hotlist" Width="60" SortMemberPath="Source.IsOnHotlist"
-                                                                            Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
+                                                    <!-- Row 2439 (Jim 27 Nov): in the Meeting view too, so a job can come off the hot list in the room -->
+                                                    <DataGridTemplateColumn Header="Hotlist" Width="60" SortMemberPath="Source.IsOnHotlist">
                                                         <DataGridTemplateColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                                 <Setter Property="ToolTip" Value="Toggle Deltek Hotlist (CustWatchlist) — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
@@ -944,39 +905,23 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPriority">
+                                                    <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPrioritySortKey">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <ComboBox SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                <!-- D07 (row 2451): the items are PriorityPalette.Choices (index 0 = no priority), the
+                                                                     one priority descriptor, not a hardcoded copy of its labels and colours. -->
+                                                                <ComboBox ItemsSource="{x:Static pmt:PriorityPalette.Choices}"
+                                                                          SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                                           Height="24" Margin="2,0"
                                                                           SelectionChanged="PriorityComboBox_SelectionChanged"
                                                                           IsEnabled="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                                    <ComboBoxItem Content=""/>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FEE2E2" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P1" Foreground="#B91C1C" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FFEDD5" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P2" Foreground="#C2410C" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#FEF9C3" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P3" Foreground="#A16207" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#DBEAFE" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P4" Foreground="#1D4ED8" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
-                                                                    <ComboBoxItem>
-                                                                        <Border Background="#F1F5F9" CornerRadius="3" Padding="6,1">
-                                                                            <TextBlock Text="P5" Foreground="#475569" FontWeight="SemiBold" FontSize="11"/>
-                                                                        </Border>
-                                                                    </ComboBoxItem>
+                                                                    <ComboBox.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Border Background="{Binding BackgroundHex, Converter={StaticResource StringToBrush}}" CornerRadius="3" Padding="6,1" MinHeight="16">
+                                                                                <TextBlock Text="{Binding Label}" Foreground="{Binding TextHex, Converter={StaticResource StringToBrush}}" FontWeight="SemiBold" FontSize="11"/>
+                                                                            </Border>
+                                                                        </DataTemplate>
+                                                                    </ComboBox.ItemTemplate>
                                                                 </ComboBox>
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
@@ -995,15 +940,17 @@
                                                                         Click="MeetingNotesToggle_Click">
                                                                     <Button.Style>
                                                                         <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                                                                            <Setter Property="ToolTip" Value="Show/hide notes for this project (also editable in the priorities list at the top)"/>
+                                                                            <!-- Row 2440: the pencil is on every row once migration 013 is applied; before
+                                                                                 that, as before, only on P1-P5 rows (a note elsewhere would be thrown away). -->
+                                                                            <Setter Property="ToolTip" Value="Show/hide notes for this project (a prioritised job's note is also editable in the list at the top)"/>
                                                                             <Style.Triggers>
-                                                                                <!-- Round 52L: hide (don't disable) on non-prioritized
-                                                                                     rows — a disabled pencil read as 'clicking does
-                                                                                     nothing'. Notes attach to a priority row; set one
-                                                                                     first and the pencil appears. -->
-                                                                                <DataTrigger Binding="{Binding HasMeetingRow}" Value="False">
+                                                                                <MultiDataTrigger>
+                                                                                    <MultiDataTrigger.Conditions>
+                                                                                        <Condition Binding="{Binding MeetingPriority}" Value="0"/>
+                                                                                        <Condition Binding="{Binding MeetingPanel.AllowsNotesWithoutPriority, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                                                                                    </MultiDataTrigger.Conditions>
                                                                                     <Setter Property="Visibility" Value="Collapsed"/>
-                                                                                </DataTrigger>
+                                                                                </MultiDataTrigger>
                                                                             </Style.Triggers>
                                                                         </Style>
                                                                     </Button.Style>
@@ -1027,6 +974,29 @@
                                                     </DataGridTemplateColumn>
                                                     <DataGridTextColumn Header="Project #" Binding="{Binding Wbs1}" Width="100" IsReadOnly="True"/>
                                                     <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="260" IsReadOnly="True"/>
+                                                    <!-- Row 2433 (Jim 27 Nov): next deliverable on every job, from the one Deltek deadline read. Sorts on the date. -->
+                                                    <DataGridTemplateColumn Header="Next Due" Width="210" SortMemberPath="NextDeadlineSortKey" IsReadOnly="True">
+                                                        <DataGridTemplateColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="The next deliverable in the project's Deltek Deadlines grid: the earliest dated today or later and not marked completed."/></Style></DataGridTemplateColumn.HeaderStyle>
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <Grid ToolTip="{Binding NextDeadlineTooltip}" Background="Transparent">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*"/>
+                                                                        <ColumnDefinition Width="Auto"/>
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock VerticalAlignment="Center" FontSize="11" TextTrimming="CharacterEllipsis">
+                                                                        <Run Text="{Binding NextDeadline.DateText, Mode=OneWay, FallbackValue='', TargetNullValue=''}" FontWeight="SemiBold"/>
+                                                                        <Run Text="{Binding NextDeadline.What, Mode=OneWay, FallbackValue='', TargetNullValue=''}" Foreground="#374151"/>
+                                                                    </TextBlock>
+                                                                    <!-- Row 2442: deliverables dated in the past, never marked completed in Deltek -->
+                                                                    <Border Grid.Column="1" Background="#FEF3C7" CornerRadius="3" Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
+                                                                            Visibility="{Binding HasPastNotCompleted, Converter={StaticResource BoolToVisibility}}">
+                                                                        <TextBlock Text="{Binding PastNotCompletedCount, StringFormat={}{0} past}" FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                                                                    </Border>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
                                                     <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="60" IsReadOnly="True"/>
                                                     <!-- Spec R7: CAD or Revit, shown in Meeting Mode too -->
                                                     <DataGridTextColumn Header="CAD/Revit" Binding="{Binding DraftingSoftware, Mode=OneWay}" Width="75" IsReadOnly="True"/>
@@ -1066,28 +1036,8 @@
                                                     </DataGridTextColumn>
                                                     <DataGridTextColumn Header="Billed/Cost" Binding="{Binding BilledToCostText, Mode=OneWay}" Width="85" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
-                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="Billed / cost. Below 1.00 the job is underwater: working for free."/></Style></DataGridTextColumn.HeaderStyle>
+                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="Billed / cost. Below 1.00 the job is working for free."/></Style></DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
-                                                    <!-- Spec R30 (Jim 13 Mar 58:50, "a little more subtly"): a quiet marker, shown in Meeting Mode too -->
-                                                    <DataGridTemplateColumn Header="Underwater" Width="80" SortMemberPath="IsUnderwater" IsReadOnly="True">
-                                                        <DataGridTemplateColumn.CellTemplate>
-                                                            <DataTemplate>
-                                                                <TextBlock Text="under" Foreground="#B45309" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
-                                                                           ToolTip="Underwater: the cost of the hours is above what has been billed.">
-                                                                    <TextBlock.Style>
-                                                                        <Style TargetType="TextBlock">
-                                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                                            <Style.Triggers>
-                                                                                <DataTrigger Binding="{Binding IsUnderwater}" Value="True">
-                                                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                                                </DataTrigger>
-                                                                            </Style.Triggers>
-                                                                        </Style>
-                                                                    </TextBlock.Style>
-                                                                </TextBlock>
-                                                            </DataTemplate>
-                                                        </DataGridTemplateColumn.CellTemplate>
-                                                    </DataGridTemplateColumn>
                                                     <DataGridTemplateColumn Header="% Billed" Width="80" SortMemberPath="PercentBilledWithUnposted" IsReadOnly="True">
                                                         <DataGridTemplateColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
@@ -1121,6 +1071,16 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
+                                                    <!-- Row 2434 (Jim 27 Nov): the PM on every row, except when the lists are already one per PM -->
+                                                    <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="150" IsReadOnly="True"
+                                                                        Visibility="{Binding Data.IsGroupByPm, Source={StaticResource PmToolsProxy}, Converter={StaticResource BoolToCollapsed}}">
+                                                        <DataGridTextColumn.HeaderStyle>
+                                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                                <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Hist_PM}"/>
+                                                                <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
+                                                            </Style>
+                                                        </DataGridTextColumn.HeaderStyle>
+                                                    </DataGridTextColumn>
                                                     <!-- Spec R8: visible in Meeting Mode too (was hidden there) -->
                                                     <DataGridTextColumn Header="Drafting Mgr" Binding="{Binding DraftingManager}" Width="150" IsReadOnly="True">
                                                         <DataGridTextColumn.HeaderStyle>
@@ -1149,7 +1109,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding EngBudgetDisplay}" ToolTip="{Binding EngBudgetTooltip}"
+                                                                <TextBlock Text="{Binding EngBudgetDisplay}" ToolTip="{Binding BudgetTooltip}"
                                                                            Padding="4,0" VerticalAlignment="Center">
                                                                     <TextBlock.Style>
                                                                         <Style TargetType="TextBlock">
@@ -1235,7 +1195,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding DraftBudgetDisplay}" ToolTip="{Binding DraftBudgetTooltip}"
+                                                                <TextBlock Text="{Binding DraftBudgetDisplay}" ToolTip="{Binding BudgetTooltip}"
                                                                            Padding="4,0" VerticalAlignment="Center">
                                                                     <TextBlock.Style>
                                                                         <Style TargetType="TextBlock">
@@ -1315,7 +1275,7 @@
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                                <Setter Property="ToolTip" Value="Total number of inspection entries logged to this project."/>
+                                                                <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
@@ -1323,7 +1283,7 @@
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                                <Setter Property="ToolTip" Value="Inspection entries logged in the previous calendar month."/>
+                                                                <Setter Property="ToolTip" Value="Days with inspection time charged in the previous calendar month."/>
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>

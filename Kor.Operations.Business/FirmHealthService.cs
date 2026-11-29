@@ -179,7 +179,7 @@ LEFT JOIN [{_catalog}].dbo.PR pr
        ON pr.WBS1 = t.WBS1
       AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 WHERE t.TransDate >= ?
-  AND t.LaborCode NOT IN (70, 80) -- 70=Admin, 80=NonBillable per Deltek tkDetail.LaborCode
+  AND t.LaborCode NOT IN ({Kor.Operations.Financials.LaborCodes.Admin}, {Kor.Operations.Financials.LaborCodes.NonBillable})
   AND t.WBS1 NOT LIKE '[A-Z]%'
   AND t.WBS1 NOT LIKE '9[A-Z]%'
   AND t.WBS1 NOT LIKE '99%'

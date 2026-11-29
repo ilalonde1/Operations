@@ -47,14 +47,27 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         IWorkloadMeetingStore store,
         string currentUserUpn,
         ILogger<WorkloadMeetingPanelViewModel> logger)
+        : this(store, currentUserUpn, logger, null)
+    {
+    }
+
+    /// <param name="dispatcher">Tests: the UI thread's dispatcher (UiThread); else the app's.</param>
+    internal WorkloadMeetingPanelViewModel(
+        IWorkloadMeetingStore store,
+        string currentUserUpn,
+        ILogger<WorkloadMeetingPanelViewModel> logger,
+        Dispatcher? dispatcher)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _currentUserUpn = currentUserUpn ?? string.Empty;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _dispatcher = dispatcher ?? Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
         Meetings = new ObservableCollection<WorkloadMeeting>();
-        CurrentProjects = new ObservableCollection<WorkloadMeetingProject>();
+        // D10 (row 2451): replaced in one Reset (ReplaceCurrentProjects), not a Clear and an Add per
+        // row - each of those ran the window's whole grid sync and the chips rebuild.
+        _currentProjects = new Kor.Operations.PMTools.BulkObservableCollection<WorkloadMeetingProject>();
+        CurrentProjects = _currentProjects;
         NewMeetingCommand = new AsyncRelayCommand(_ => NewMeetingAsync());
         SaveMeetingCommand = new AsyncRelayCommand(_ => SaveMeetingAsync());
         ToggleMeetingModeCommand = new AsyncRelayCommand(_ => { IsMeetingMode = !IsMeetingMode; return Task.CompletedTask; });
@@ -136,9 +149,91 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public ObservableCollection<WorkloadMeetingProject> CurrentProjects { get; }
 
+    private readonly Kor.Operations.PMTools.BulkObservableCollection<WorkloadMeetingProject> _currentProjects;
+
+    /// <summary>D10: the meeting's rows replaced in one notification.</summary>
+    private void ReplaceCurrentProjects(System.Collections.Generic.IEnumerable<WorkloadMeetingProject> projects)
+        => _currentProjects.ReplaceAll(projects);
+
+    // ── C03 / C04 (row 2451): project notes not yet in the database ──
+    // A note's save waits 600 ms (ScheduleProjectNotesSave). Until it lands, the latest text exists
+    // only here, so anything that copies or re-reads the meeting must see it: New Meeting flushes it
+    // into the old meeting BEFORE creating the new one (C03 - after, the latest-meeting guard refuses
+    // it and carry-forward never copies it), and a priority save's re-read keeps a row that is only
+    // in memory so far (C04 - the first note on a job with no meeting row).
+    private readonly ConcurrentDictionary<string, (Guid MeetingId, string Notes, int Version)> _pendingProjectNotes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Task, byte> _projectNoteSavesInFlight = new();
+    private readonly ConcurrentDictionary<string, Guid> _rowsNotYetRead = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>C04: the rows a priority save re-read, with this client's newer in-memory state kept:
+    /// each re-read row takes the in-memory note (Round 52f - the in-memory copy is never older than the
+    /// database for this client), and a row that is only in memory so far (<paramref name="notYetRead"/>:
+    /// added here, its first note still on the debounce) is kept when it has a note, instead of
+    /// disappearing until the next meeting load.</summary>
+    internal static System.Collections.Generic.List<WorkloadMeetingProject> MergeReadback(
+        System.Collections.Generic.IReadOnlyList<WorkloadMeetingProject> readback,
+        System.Collections.Generic.IReadOnlyList<WorkloadMeetingProject> inMemory,
+        System.Collections.Generic.ICollection<string> notYetRead)
+    {
+        var memory = new System.Collections.Generic.Dictionary<string, WorkloadMeetingProject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in inMemory) memory.TryAdd(m.Wbs1, m);
+
+        var merged = new System.Collections.Generic.List<WorkloadMeetingProject>();
+        var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in readback)
+        {
+            if (memory.TryGetValue(p.Wbs1, out var live)) p.Notes = live.Notes;
+            merged.Add(p);
+            seen.Add(p.Wbs1);
+        }
+        foreach (var m in inMemory)
+        {
+            if (!seen.Contains(m.Wbs1) && notYetRead.Contains(m.Wbs1) && !string.IsNullOrWhiteSpace(m.Notes))
+                merged.Add(m);
+        }
+        return merged;
+    }
+
+    /// <summary>C03: save every project note still waiting on its debounce for <paramref name="meetingId"/>
+    /// now, and wait for saves already on their way, so the database holds the latest text before the
+    /// caller copies or leaves the meeting. Returns false when the store refused a write (stale meeting).</summary>
+    internal async Task<bool> FlushPendingProjectNotesAsync(Guid? meetingId, CancellationToken ct = default)
+    {
+        if (meetingId is null) return true;
+        var ok = true;
+        foreach (var (wbs1, pending) in _pendingProjectNotes.ToArray())
+        {
+            if (pending.MeetingId != meetingId.Value) continue;
+            // Invalidate the queued timer so it does not write the same text again afterwards.
+            _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+            ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
+        }
+        await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+        return ok;
+    }
+
+    /// <summary>The one project-note write; tracked while in flight so a flush can wait for it, and the
+    /// pending entry for this version cleared once it has been sent.</summary>
+    private async Task<bool> SaveProjectNoteNowAsync(Guid meetingId, string wbs1, string notes, int version, CancellationToken ct)
+    {
+        var save = _store.SaveProjectNotesAsync(meetingId, wbs1, notes, ct);
+        _projectNoteSavesInFlight.TryAdd(save, 0);
+        try
+        {
+            return await save.ConfigureAwait(false);
+        }
+        finally
+        {
+            _projectNoteSavesInFlight.TryRemove(save, out _);
+            if (_pendingProjectNotes.TryGetValue(wbs1, out var p) && p.Version == version)
+                _pendingProjectNotes.TryRemove(new System.Collections.Generic.KeyValuePair<string, (Guid, string, int)>(wbs1, p));
+        }
+    }
+
     public ObservableCollection<WorkloadMeetingProjectRow> PriorityProjects { get; }
 
-    public bool HasPriorityProjects => PriorityProjects.Count > 0;
+    /// <summary>Any P1-P5 job in the meeting (row 2440: PriorityProjects also holds P0 jobs kept for their note).</summary>
+    public bool HasPriorityProjects => PriorityProjects.Any(p => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(p.Priority));
 
     /// <summary>Round 52: per-priority counts for the toolbar chips (P1 ×3 …),
     /// rebuilt whenever CurrentProjects changes. Clicking a chip jumps the
@@ -149,7 +244,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     {
         PriorityChips.Clear();
         foreach (var chip in CurrentProjects
-                     .Where(p => p.Priority >= 1 && p.Priority <= 5)
+                     .Where(p => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(p.Priority))
                      .GroupBy(p => p.Priority)
                      .OrderBy(g => g.Key)
                      .Select(g => new WorkloadMeetingPriorityChip { Priority = g.Key, Count = g.Count() }))
@@ -170,7 +265,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
         foreach (var row in list)
         {
-            row.NextDeadline = _deadlines.TryGetValue(row.Wbs1, out var d) ? d : null;
+            row.NextDeadline = NextDeadlineFor(row.Wbs1);
+            row.PastNotCompletedCount = PastNotCompletedFor(row.Wbs1);
         }
 
         foreach (var row in ApplySortOrder(list))
@@ -188,8 +284,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     // DueProjects and NoDeadlineProjects hold the SAME row instances as PriorityProjects,
     // so notes typed in either list save through the existing NotesChanged path.
 
-    private System.Collections.Generic.IReadOnlyDictionary<string, Kor.Operations.Financials.ProjectDeadline> _deadlines
-        = new System.Collections.Generic.Dictionary<string, Kor.Operations.Financials.ProjectDeadline>(StringComparer.OrdinalIgnoreCase);
+    private Kor.Operations.Financials.ProjectDeadlines _deadlines = Kor.Operations.Financials.ProjectDeadlines.None;
     private int _lookAheadWeeks = 2;
     private int _laterThanWindowCount;
     private string? _deadlinesError;
@@ -206,12 +301,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             if (value <= 0 || _lookAheadWeeks == value) return;
             _lookAheadWeeks = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(DueListTitle));
             RebuildDueLists();
         }
     }
-
-    public string DueListTitle => $"Due in the next {LookAheadWeeks} weeks";
 
     public ObservableCollection<WorkloadMeetingProjectRow> DueProjects { get; } = new();
 
@@ -222,8 +314,6 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     public bool HasNoDeadlineProjects => NoDeadlineProjects.Count > 0;
 
     public string NoDeadlineTitle => $"No deadline in Deltek ({NoDeadlineProjects.Count})";
-
-    public int LaterThanWindowCount => _laterThanWindowCount;
 
     public string LaterThanWindowText => _laterThanWindowCount == 0
         ? ""
@@ -239,14 +329,20 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public bool HasDeadlinesError => !string.IsNullOrEmpty(_deadlinesError);
 
-    /// <summary>Install the next-deadline lookup (WBS1 -> deadline) read from Deltek, and
-    /// re-split the current rows. Call on the UI thread.</summary>
-    public void SetDeadlines(System.Collections.Generic.IReadOnlyDictionary<string, Kor.Operations.Financials.ProjectDeadline>? deadlines, string? error = null)
+    /// <summary>The project's next deadline from the map read once per window (SetDeadlines), for
+    /// the top list and the grid rows alike; null when none.</summary>
+    public Kor.Operations.Financials.ProjectDeadline? NextDeadlineFor(string wbs1) => _deadlines.NextFor(wbs1);
+
+    /// <summary>Row 2442: the project's deliverables dated in the past and never marked completed in Deltek.</summary>
+    public int PastNotCompletedFor(string wbs1) => _deadlines.PastNotCompletedFor(wbs1);
+
+    /// <summary>Install the deadline lookup read from Deltek. The window then re-syncs
+    /// (SyncMeetingPrioritiesToRows), which re-splits the top list through SetPriorityProjectRows
+    /// and sets the grid rows. Call on the UI thread.</summary>
+    public void SetDeadlines(Kor.Operations.Financials.ProjectDeadlines? deadlines, string? error = null)
     {
-        _deadlines = deadlines
-            ?? new System.Collections.Generic.Dictionary<string, Kor.Operations.Financials.ProjectDeadline>(StringComparer.OrdinalIgnoreCase);
+        _deadlines = deadlines ?? Kor.Operations.Financials.ProjectDeadlines.None;
         DeadlinesError = error;
-        SetPriorityProjectRows(PriorityProjects.ToList());
     }
 
     private void RebuildDueLists()
@@ -260,7 +356,6 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         OnPropertyChanged(nameof(HasDueProjects));
         OnPropertyChanged(nameof(HasNoDeadlineProjects));
         OnPropertyChanged(nameof(NoDeadlineTitle));
-        OnPropertyChanged(nameof(LaterThanWindowCount));
         OnPropertyChanged(nameof(LaterThanWindowText));
     }
 
@@ -271,22 +366,33 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                      System.Collections.Generic.List<WorkloadMeetingProjectRow> NoDeadline,
                      int LaterCount)
         SplitByDeadline(System.Collections.Generic.IEnumerable<WorkloadMeetingProjectRow> rows, DateTime today, int weeks)
+        => SplitByDeadline(rows, r => r.Priority, r => r.NextDeadline?.Date, r => r.ProjectName, today, weeks);
+
+    /// <summary>D09 (row 2451): the ONE dated partition, for the window's top list and the emailed report
+    /// (WorkloadMeetingReport), which had their own copies and disagreed. Only P1-P5 count. Due: a next
+    /// deadline on or before today + weeks*7 days, by date, priority, name - INCLUDING one dated before
+    /// today, which only a deadline map read on an earlier day can hold (the window left open overnight):
+    /// it is overdue and still not done, so it stays on the list rather than vanishing from both. No
+    /// deadline: none, by priority then name. Later: counted, not listed.</summary>
+    internal static (System.Collections.Generic.List<T> Due, System.Collections.Generic.List<T> NoDeadline, int LaterCount)
+        SplitByDeadline<T>(System.Collections.Generic.IEnumerable<T> rows, Func<T, int> priority, Func<T, DateTime?> due,
+                           Func<T, string> name, DateTime today, int weeks)
     {
         var end = today.Date.AddDays(weeks * 7);
-        var prioritised = rows.Where(r => r.Priority >= 1 && r.Priority <= 5).ToList();
-        var due = prioritised
-            .Where(r => r.NextDeadline is not null && r.NextDeadline.Date.Date <= end)
-            .OrderBy(r => r.NextDeadline!.Date)
-            .ThenBy(r => r.Priority)
-            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+        var prioritised = rows.Where(r => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(priority(r))).ToList();
+        var dueList = prioritised
+            .Where(r => due(r) is { } d && d.Date <= end)
+            .OrderBy(r => due(r)!.Value)
+            .ThenBy(priority)
+            .ThenBy(name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var none = prioritised
-            .Where(r => r.NextDeadline is null)
-            .OrderBy(r => r.Priority)
-            .ThenBy(r => r.ProjectName, StringComparer.OrdinalIgnoreCase)
+            .Where(r => due(r) is null)
+            .OrderBy(priority)
+            .ThenBy(name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var later = prioritised.Count(r => r.NextDeadline is not null && r.NextDeadline.Date.Date > end);
-        return (due, none, later);
+        var later = prioritised.Count(r => due(r) is { } d && d.Date > end);
+        return (dueList, none, later);
     }
 
     /// <summary>
@@ -399,14 +505,24 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public bool HasMeetingError => _meetingError != null;
 
+    /// <summary>Row 2440: true once the database allows a note on a job with no priority (migration 013).
+    /// The window asks before a priority clear only while this is false (the clear deletes the note).</summary>
+    public bool AllowsNotesWithoutPriority => _store.AllowsNotesWithoutPriority;
+
+    internal const string NotesNeedPriorityMessage =
+        "This job has no priority, and a note on a job with no priority needs a database update (KorTransmittals migration 013) "
+        + "that has not been applied yet. Give the job a priority to keep a note on it. "
+        // M03 (row 2451): the window checks for 013 when it opens (EnsureTablesAsync); Refresh does not.
+        + "Once the update is applied, close and reopen this window.";
+
     public ICommand NewMeetingCommand { get; }
 
     public ICommand SaveMeetingCommand { get; }
 
     /// <summary>
     /// Round 52: Meeting Mode reshapes the PM Groups grid for running the
-    /// meeting in the room \u2014 deep-dive financial columns hide, PM groups
-    /// auto-expand. The window owns the visual reactions; this is just the
+    /// meeting in the room \u2014 deep-dive financial columns hide (the sections
+    /// keep whichever are open, row 2437). The window owns the visual reactions; this is just the
     /// switch (lives here so the grid's column bindings, the toolbar button,
     /// and the window code-behind all observe one source of truth).
     /// </summary>
@@ -464,15 +580,27 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         // can persist a priority into a past meeting.
         if (selection == null || !IsCurrentMeeting || string.IsNullOrWhiteSpace(wbs1)) return false;
 
-        // Round 52j (review finding 3): unsetting priority (0) DELETEs the
-        // WorkloadMeetingProjects row, and notes live ON that row. Any note the
-        // user typed in the last 600ms is still in the per-Wbs1 debounce queue;
-        // if it fired it would UPDATE zero rows — a silent no-op that misleads
-        // the user into thinking the note saved. Invalidate that pending save
-        // now (bump the version so the queued closure drops itself), which
-        // matches the store semantics: no priority row ⇒ no note.
+        // Row 2440: with the 0-5 CHECK (migration 013) clearing keeps the job at Priority 0 when
+        // it has a note; the store is handed the in-memory note (canonical: every edit path writes
+        // CurrentProjects.Notes synchronously) so a note still in the debounce queue counts, and the
+        // queued save then lands on the kept row.
+        // Round 52j (review finding 3), still true on the old 1-5 CHECK: unsetting priority (0)
+        // DELETEs the row and the note on it. A note typed in the last 600ms would UPDATE zero
+        // rows — a silent no-op that misleads the user into thinking it saved — so invalidate that
+        // pending save (bump the version so the queued closure drops itself).
+        string? keepNotes = null;
         if (priority == 0)
-            _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+        {
+            if (_store.AllowsNotesWithoutPriority)
+                keepNotes = CurrentProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase))?.Notes;
+            else
+            {
+                _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+                _pendingProjectNotes.TryRemove(wbs1, out _);   // the clear deletes the row; nothing to flush
+            }
+        }
+        // C04: this upsert writes (or deletes) the job's row itself, so the re-read is the truth for it.
+        _rowsNotYetRead.TryRemove(wbs1, out _);
 
         // Snapshot the current meeting selection generation so we can detect if the user switched meetings
         // while our async work was in flight.
@@ -485,7 +613,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             MeetingError = null;
             try
             {
-                if (!await _store.UpsertProjectPriorityAsync(selection.Id, wbs1, priority, notes: null).ConfigureAwait(false))
+                if (!await _store.UpsertProjectPriorityAsync(selection.Id, wbs1, priority, notes: keepNotes).ConfigureAwait(false))
                 {
                     // Refused: somebody created a newer meeting after this window loaded its
                     // list. Handled outside the busy block so the reload isn't nested here.
@@ -509,14 +637,12 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                     // save (permanent loss). Every edit path updates
                     // CurrentProjects.Notes synchronously, so in-memory is
                     // never older than the DB for this client; overlay it.
-                    var inMemoryNotes = CurrentProjects.ToDictionary(p => p.Wbs1, p => p.Notes, StringComparer.OrdinalIgnoreCase);
-                    CurrentProjects.Clear();
-                    foreach (var project in projects)
-                    {
-                        if (inMemoryNotes.TryGetValue(project.Wbs1, out var liveNotes))
-                            project.Notes = liveNotes;
-                        CurrentProjects.Add(project);
-                    }
+                    // C04 (row 2451): and keep a row that is only in memory so far (a first note on
+                    // another job, still on its debounce) - the re-read does not have it yet.
+                    var notYetRead = _rowsNotYetRead.Where(kv => kv.Value == selection.Id).Select(kv => kv.Key)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var p in projects) _rowsNotYetRead.TryRemove(p.Wbs1, out _);
+                    ReplaceCurrentProjects(MergeReadback(projects, CurrentProjects.ToList(), notYetRead));
                     // Round 39b (T2.001): own the projection so the meeting
                     // window shows priorities without help from the capacity
                     // window. Basic enrichment only; the capacity window will
@@ -575,6 +701,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
 
                 await _store.EnsureTablesAsync().ConfigureAwait(false);
+                // The grid's notes gate binds this; it is known only once EnsureTablesAsync has looked.
+                await _dispatcher.InvokeAsync(() => OnPropertyChanged(nameof(AllowsNotesWithoutPriority)));
                 var meetings = await _store.GetAllMeetingsAsync().ConfigureAwait(false);
 
                 await _dispatcher.InvokeAsync(() =>
@@ -612,6 +740,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             if (previousMeeting != null)
             {
                 await FlushPendingNotesSaveAsync(previousMeeting.Id).ConfigureAwait(false);
+                await FlushPendingProjectNotesAsync(previousMeeting.Id).ConfigureAwait(false);
             }
 
             if (currentMeeting == null)
@@ -644,7 +773,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         }
     }
 
-    private async Task NewMeetingAsync()
+    internal async Task NewMeetingAsync()
     {
         await RunBusyAsync(async () =>
         {
@@ -653,6 +782,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             try
             {
                 await FlushPendingNotesSaveAsync(SelectedMeeting?.Id).ConfigureAwait(false);
+                // C03 (row 2451): the project notes too, while the old meeting is still the latest, so the
+                // carry-forward below copies their newest text and none is refused after the create.
+                await FlushPendingProjectNotesAsync(SelectedMeeting?.Id).ConfigureAwait(false);
 
                 // Fresh user action — advance the generation so any in-flight async loads are dropped.
                 var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
@@ -819,18 +951,36 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     /// Round 52: write path for the PM Groups grid's row-details notes editor.
     /// Routes through the same per-Wbs1 debounce as the meeting board, and
     /// mirrors the text into the matching board row so both surfaces show the
-    /// same note while the window is open. Only projects that already have a
-    /// WorkloadMeetingProjects row (i.e. a priority) can carry notes — the
-    /// store's SaveProjectNotesAsync is an UPDATE and would silently hit zero
-    /// rows otherwise; the grid disables the editor for unprioritized rows.
+    /// same note while the window is open. Row 2440: any job can carry a note.
+    /// A job with no meeting row joins the meeting at Priority 0 (CurrentProjects
+    /// gets the row now; the store's MERGE inserts it). While the database is
+    /// still on the 1-5 CHECK (migration 013 not applied) that is refused with a
+    /// message instead, because the store has nowhere to keep the note.
     /// </summary>
-    public void QueueProjectNotesSaveFromUi(string wbs1, string notes)
+    /// <param name="uiPriority">The grid row's priority as shown. In the gap after a priority pick and
+    /// before its upsert lands the row has P1-P5 but no meeting row yet: that note is kept, on an entry at
+    /// the shown priority (the upsert's reload then overlays it, Round 52f), never refused.</param>
+    public void QueueProjectNotesSaveFromUi(string wbs1, string notes, int uiPriority = 0)
     {
         var selection = SelectedMeeting;
         if (selection == null || !IsCurrentMeeting || string.IsNullOrWhiteSpace(wbs1)) return;
 
         var hasMeetingRow = CurrentProjects.Any(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));
-        if (!hasMeetingRow) return;
+        if (!hasMeetingRow)
+        {
+            var prioritised = Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(uiPriority);
+            if (!prioritised && !_store.AllowsNotesWithoutPriority)
+            {
+                MeetingError = NotesNeedPriorityMessage;
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(notes)) return;   // nothing to keep yet
+            _rowsNotYetRead[wbs1] = selection.Id;          // C04: kept through a re-read until the store has it
+            CurrentProjects.Add(new WorkloadMeetingProject
+            {
+                MeetingId = selection.Id, Wbs1 = wbs1, Priority = prioritised ? uiPriority : 0, Notes = notes,
+            });
+        }
 
         var boardRow = PriorityProjects.FirstOrDefault(p => string.Equals(p.Wbs1, wbs1, StringComparison.OrdinalIgnoreCase));
         if (boardRow != null)
@@ -857,6 +1007,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         ProjectNotesUpdated?.Invoke(wbs1, notes);
 
         var version = _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+        _pendingProjectNotes[wbs1] = (meetingId, notes, version);   // C03: a flush can send it early
 
         _ = Task.Run(async () =>
         {
@@ -870,9 +1021,11 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 if (!meetingExists)
                 {
                     _logger.LogWarning("Skipping project notes save — meeting {MeetingId} no longer exists.", meetingId);
+                    _pendingProjectNotes.TryRemove(new System.Collections.Generic.KeyValuePair<string, (Guid, string, int)>(wbs1, (meetingId, notes, version)));
                     return;
                 }
-                if (!await _store.SaveProjectNotesAsync(meetingId, wbs1, notes, _disposeCts.Token).ConfigureAwait(false))
+                if (!_projectNotesVersions.TryGetValue(wbs1, out currentVersion) || currentVersion != version) return;   // flushed meanwhile
+                if (!await SaveProjectNoteNowAsync(meetingId, wbs1, notes, version, _disposeCts.Token).ConfigureAwait(false))
                 {
                     await HandleStaleMeetingRejectionAsync($"notes on {wbs1}").ConfigureAwait(false);
                 }
@@ -1005,11 +1158,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                     OnPropertyChanged(nameof(SelectedMeeting));
                 }
 
-                CurrentProjects.Clear();
-                foreach (var project in projects)
-                {
-                    CurrentProjects.Add(project);
-                }
+                ReplaceCurrentProjects(projects);
 
                 // Round 39b (T2.001): refresh PriorityProjects so the meeting
                 // window has data on first open without the capacity window's
@@ -1066,20 +1215,13 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 }
 
 /// <summary>
-/// Round 52: one toolbar chip — "P2 ×4" in the priority colour. Colours match
-/// WorkloadMeetingProjectRow.PriorityBrush / PmToolsExportService.PriorityBg.
+/// Round 52: one toolbar chip — "P2 ×4" in the priority colour, from the one palette
+/// (PmToolsViewModel.PriorityColorHex). Chips exist only for P1-P5.
 /// </summary>
 public sealed class WorkloadMeetingPriorityChip
 {
     public int Priority { get; init; }
     public int Count { get; init; }
     public string Label => $"P{Priority} ×{Count}";
-    public string ColorHex => Priority switch
-    {
-        1 => "#DC2626",
-        2 => "#EA580C",
-        3 => "#D97706",
-        4 => "#2563EB",
-        _ => "#6B7280",
-    };
+    public string ColorHex => Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(Priority) ?? "Transparent";
 }

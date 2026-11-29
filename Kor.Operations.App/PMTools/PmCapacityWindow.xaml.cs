@@ -27,13 +27,10 @@ namespace Kor.Operations.PMTools
     internal partial class PmCapacityWindow : Window
     {
         private readonly PmToolsViewModel _vm;
-        private DeltekOdbcOptions? _odbcOptions;
-        private CancellationTokenSource? _cts;
 
-        internal PmCapacityWindow(PmToolsViewModel vm, DeltekOdbcOptions odbcOptions)
+        internal PmCapacityWindow(PmToolsViewModel vm)
         {
             _vm = vm ?? throw new ArgumentNullException(nameof(vm));
-            _odbcOptions = odbcOptions;
             InitializeComponent();
             DataContext = _vm;
 
@@ -44,34 +41,14 @@ namespace Kor.Operations.PMTools
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            _ = ApplyHeaderAsync();
-            if (!_vm.HasData || _vm.IsDataStale)
-            {
-                _cts = new CancellationTokenSource();
-                await _vm.RefreshAsync(forceRefresh: false, _cts.Token);
-            }
+            _ = PmToolsWindowHeader.ApplyAsync(HeaderBar, _vm, "PM Capacity & Risk");
+            // N2 (row 2451): the same one reload as the Workload Meeting window, on the shared singleton
+            // view model - a load already running there is superseded, not raced. It loads only when no
+            // rows are held or they are stale.
+            await _vm.ReloadAsync(forceRefresh: false);
         }
 
-        private async Task ApplyHeaderAsync()
-        {
-            try
-            {
-                await global::Kor.Operations.HeaderLoader.ApplyAsync(HeaderBar);
-                _vm.CurrentUserName = HeaderBar.UserDisplayName ?? "";
-            }
-            catch (Exception ex)
-            {
-                _vm.CurrentUserName = "";
-                Serilog.Log.Warning(ex, "PM Capacity & Risk: header load failed; CurrentUserName unavailable.");
-            }
-        }
-
-        private async void RefreshBtn_Click(object sender, RoutedEventArgs e)
-        {
-            _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
-        }
+        private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await _vm.ReloadAsync(forceRefresh: true);
 
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
 
@@ -86,7 +63,7 @@ namespace Kor.Operations.PMTools
 
         private void UtilizationGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (UtilizationGrid.SelectedItem is not UtilizationRow row || !IsDataGridRowDoubleClick(e))
+            if (UtilizationGrid.SelectedItem is not UtilizationRow row || !Kor.Operations.Shared.DataGridHitTest.IsRowClick(e))
                 return;
             var win = new Financials.ProjectFinancialDetailWindow(row.Project) { Owner = this };
             win.Show();
@@ -94,7 +71,7 @@ namespace Kor.Operations.PMTools
 
         private void DraftUtilizationGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (DraftUtilizationGrid.SelectedItem is not DraftUtilizationRow row || !IsDataGridRowDoubleClick(e))
+            if (DraftUtilizationGrid.SelectedItem is not DraftUtilizationRow row || !Kor.Operations.Shared.DataGridHitTest.IsRowClick(e))
                 return;
             var win = new Financials.ProjectFinancialDetailWindow(row.Project) { Owner = this };
             win.Show();
@@ -138,19 +115,9 @@ namespace Kor.Operations.PMTools
 
         private void Window_Closing(object? sender, CancelEventArgs e)
         {
+            // A reload this window started is left to finish: the view model is shared with the
+            // Workload Meeting window, which may be waiting on the same reload.
             Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>().Unregister(_vm);
-            _cts?.Cancel();
-            _cts?.Dispose();
-            _cts = null;
-        }
-
-        private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource is not DependencyObject d) return false;
-            DependencyObject? cur = d;
-            while (cur != null && cur is not DataGridRow)
-                cur = VisualTreeHelper.GetParent(cur);
-            return cur is DataGridRow;
         }
     }
 }

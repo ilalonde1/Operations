@@ -208,7 +208,9 @@
                     <StackPanel>
                         <TextBlock Text="Summary" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
-                        <StackPanel Orientation="Horizontal">
+                        <!-- A WrapPanel (row 2454): as a horizontal StackPanel, under HorizontalScrollBarVisibility="Disabled",
+                             every figure past the window's width was cut off (at the default 1400 px, from "Inspections Last Month" on). -->
+                        <WrapPanel Orientation="Horizontal">
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="PM" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
                                 <TextBlock Text="{Binding Pm}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
@@ -426,15 +428,25 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Total Inspections" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Total number of inspection time entries (LaborCode 40) logged to this project."/>
+                                           ToolTip="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                                 <TextBlock Text="{Binding TotalInspections}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Inspections Last Month" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Number of inspection entries logged in the previous calendar month."/>
+                                           ToolTip="Days with inspection time charged in the previous calendar month."/>
                                 <TextBlock Text="{Binding LastMonthInspections}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
-                        </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="Inspections Included" Foreground="{StaticResource Text.Secondary}" FontSize="11"
+                                           ToolTip="{fin:FinancialMetricTooltip Key=Hist_InspectionsIncluded}"/>
+                                <TextBlock x:Name="InspectionsIncludedValue" Text="{Binding InspectionsIncludedText}" FontWeight="SemiBold" FontSize="15"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="Inspections Left" Foreground="{StaticResource Text.Secondary}" FontSize="11"
+                                           ToolTip="{fin:FinancialMetricTooltip Key=Hist_InspectionsLeft}"/>
+                                <TextBlock x:Name="InspectionsLeftValue" Text="{Binding InspectionsLeftText}" FontWeight="SemiBold" FontSize="15"/>
+                            </StackPanel>
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 

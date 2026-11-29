@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Kor.Operations.App.PMTools;
 using Xunit;
 
@@ -12,7 +13,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 ///
 /// Covers: due / no-deadline / by-PM sections, P0 rows left out, the window edge, notes carried,
 /// recipients as PM + drafting manager emails with unknown names returned apart.
-/// Does NOT cover: the Deltek EMMain read, the Outlook draft itself (OutlookDraft only displays,
+/// Does NOT cover: the staff-directory read (opportunities.BdStaff), the Outlook draft itself (OutlookDraft only displays,
 /// never sends), or the window wiring. A same-class fault it would miss: a name formatted
 /// differently in EMMain than in the project rows, because the email map here is hand-built.
 /// </summary>
@@ -40,17 +41,70 @@ public sealed class WorkloadMeetingReportTests
 
         Assert.Contains("4 prioritised jobs &middot; 2 due in the next 2 weeks &middot; 1 with no deadline in Deltek", html);
         var dueStart = html.IndexOf("Due in the next 2 weeks</p>", StringComparison.Ordinal);
+        var byPmStart = html.IndexOf("By project manager</p>", StringComparison.Ordinal);
         var noneStart = html.IndexOf("No deadline in Deltek (1)", StringComparison.Ordinal);
-        Assert.True(dueStart > 0 && noneStart > dueStart);
-        var dueSection = html[dueStart..noneStart];
-        Assert.True(dueSection.IndexOf("31251-01", StringComparison.Ordinal) < dueSection.IndexOf("31184-01", StringComparison.Ordinal),
-            "due list must be in date order");
+        // Row 2435: the entered-data sections (due, by PM) come before "No deadline in Deltek".
+        Assert.True(dueStart > 0 && byPmStart > dueStart && noneStart > byPmStart, $"section order: due {dueStart}, by PM {byPmStart}, none {noneStart}");
+        var dueSection = html[dueStart..byPmStart];
+        // T01 (row 2451): both present first - an absent one is -1 and would pass the order check.
+        var first = dueSection.IndexOf("31251-01", StringComparison.Ordinal);
+        var second = dueSection.IndexOf("31184-01", StringComparison.Ordinal);
+        Assert.True(first >= 0 && second >= 0, $"both due jobs listed: {first}, {second}");
+        Assert.True(first < second, "due list must be in date order");
         Assert.DoesNotContain("31206-01", dueSection);          // beyond the window: not in the due table
         Assert.Contains("JB only this week", html);
         Assert.Contains("Rory Beirne <span", html);             // still listed under its PM
         Assert.DoesNotContain("30000-01", html);                 // P0 never in the report
-        Assert.Contains("Not addressed (no email in Deltek): John Bryson", html);
+        Assert.Contains("Not addressed (no email in the staff directory): John Bryson", html);
         Assert.Contains("Next meeting: 14 Dec &amp; &lt;later&gt;", html);   // notes are HTML-encoded
+    }
+
+    /// <summary>Row 2435: in "By project manager" the no-PM group is the grid's label and comes after
+    /// every named PM, even one whose name sorts after "(".</summary>
+    [Fact]
+    public void Html_ByPm_TheNoPmGroupComesLast()
+    {
+        var jobs = new List<WorkloadMeetingReport.Job>
+        {
+            Job("31000-01", 1, "", "", Today.AddDays(1)),
+            Job("31001-01", 2, "Adam Able", "", Today.AddDays(2)),
+            Job("31002-01", 3, "Zed Zulu", "", null),
+        };
+        var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null);
+        var byPm = html[html.IndexOf("By project manager</p>", StringComparison.Ordinal)..];
+        var noPm = byPm.IndexOf(Kor.Operations.PMTools.PmToolsViewModel.NoPmLabel + " <span", StringComparison.Ordinal);
+        var adam = byPm.IndexOf("Adam Able <span", StringComparison.Ordinal);
+        var zed = byPm.IndexOf("Zed Zulu <span", StringComparison.Ordinal);
+        // T01 (row 2451): all three groups present first - a missing one is -1 and passes "noPm > -1".
+        Assert.True(noPm >= 0 && adam >= 0 && zed >= 0, $"groups listed: noPm {noPm}, Adam {adam}, Zed {zed}");
+        Assert.True(noPm > adam, "no-PM group must follow Adam Able");
+        Assert.True(noPm > zed, "no-PM group must follow Zed Zulu");
+    }
+
+    /// <summary>D09 (row 2451): the report and the window's top list use ONE dated partition. A next
+    /// deadline dated before today (the window's deadline map was read on an earlier day) stays in the due
+    /// table on both, first; the report used to drop it from every table but By PM.</summary>
+    [Fact]
+    public void Html_UsesTheWindowsPartition_AnOverdueCachedDeadlineStaysDue()
+    {
+        var jobs = new List<WorkloadMeetingReport.Job>
+        {
+            Job("31251-01", 1, "Conor Murtagh", "", Today.AddDays(3)),
+            Job("31184-01", 2, "Jason Stuart", "", Today.AddDays(-1)),   // read yesterday as tomorrow
+        };
+        var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null);
+        var due = html[html.IndexOf("Due in the next 2 weeks</p>", StringComparison.Ordinal)..html.IndexOf("By project manager</p>", StringComparison.Ordinal)];
+        var overdue = due.IndexOf("31184-01", StringComparison.Ordinal);
+        var later = due.IndexOf("31251-01", StringComparison.Ordinal);
+        Assert.True(overdue >= 0 && later > overdue, $"overdue {overdue}, later {later}");
+
+        var rows = jobs.Select(j => new WorkloadMeetingProjectRow
+        {
+            Wbs1 = j.Wbs1, ProjectName = j.Name, Priority = j.Priority,
+            NextDeadline = new Kor.Operations.Financials.ProjectDeadline(j.Wbs1, j.DueDate!.Value, j.DueWhat, ""),
+        });
+        var window = WorkloadMeetingPanelViewModel.SplitByDeadline(rows, Today, 2);
+        Assert.Equal(new[] { "31184-01", "31251-01" }, window.Due.Select(r => r.Wbs1));
     }
 
     [Fact]

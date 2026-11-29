@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Recall;
 
 /// <summary>
-/// Board row 1893 part 3, the push-back (BRAIN lane, 10 Nov): a Stop check on the reply about to go to Ian. Narrow on purpose; two rules.
+/// Board row 1893 part 3, the push-back (BRAIN lane, 10 Nov): a Stop check on the reply about to go to Ian.
 ///
 /// RULE 1, DECIDED. The reply proposes or asks (<see cref="IsProposal"/>), and one of its <see cref="Nearest"/> nearest records
 /// (<see cref="BrainRecall.Rank"/>) is a DECISION or DEAD END that carries Ian's own quoted words, scored at least
@@ -15,10 +16,15 @@ namespace Kor.Operations.Framework.Recall;
 /// records what Ian has seen, so no claim of it can be checked: the turn is refused once, asking for the evidence (his message, a file
 /// opened on his screen) or the claim out. From 10 Nov: "the sheets you've seen" - Ian: "I HAVEN"T SEEN ANY THING YET?!?!?!".
 ///
-/// Each refusal fires once per session per key (a record id, or rule 2's sentence), and never when Claude Code says a Stop hook is
+/// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
+/// of what was searched (including named existing files/verbs). Writing a handover, note or commit is not a build.
+/// An exact normalised repeat of an earlier searched, explained proposal is exempt; a new sentence still needs its own turn's search.
+/// Quoted/code text and negated proposals are excluded. This checks observable calls and words, not relevance or search quality.
+///
+/// Each refusal fires once per session per key (a record id, or rule 2/4's sentence), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
-/// measurements: only Ian's decisions and dead ends); look at tool calls (Stop only).
+/// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
 /// FALSE ALARMS, measured 10 Nov with kor recall --replay: OverLORD cde1e168, 44 replies - first version 6 refusals, 5 false (3 "you
 /// approved" claims naming their record or date, 1 the phrase quoted back, 1 the bare word "proposal"), so those were cut; after, 2
 /// refusals: the trap-e claim, and #131858 (Ian: "I dont want this delaying the packages for omar and jm") on a reply proposing a new lane,
@@ -34,6 +40,126 @@ public static class PushBack
     private static readonly Regex Proposal = new(
         @"(?i)\b(should I|shall I|do you want( me)?|want me to|would you like|I propose|I'd propose|I recommend|my recommendation|the fix is|the plan is|my plan|your call|options? (are|is)\b|option [a-c1-3]\b)",
         RegexOptions.CultureInvariant);
+
+    // Rule 4's extra forms deliberately do not broaden rule 1's ranking trigger.
+    private static readonly Regex BuildProposal = new(
+        @"(?i)\b(the fix that would hold|I(?:'ll|’ll| will)|we (?:should|could|can)|let(?:'s|’s| us)|I (?:can|could))\b(?!['’]t\b)",
+        RegexOptions.CultureInvariant);
+    private const string BuiltThingPattern = @"\b(?:check|guard|hook|gate|rule|tool|verb|script|table|migration|test|brief|column|command|adapter|feature|screen|page|report generator)s?\b";
+    private static readonly Regex BuiltThing = new(BuiltThingPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex BuildWord = new(
+        @"(?i)\b(?:build(?:ing)?|add(?:ing)?|writ(?:e(?!-up\b)|ing)|creat(?:e|ing)|extend(?:ing)?|wir(?:e|ing))\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ImpliedBuild = new(
+        // Keep the original shorthand vocabulary; "put the new column into your installed app" is deployment.
+        @"(?i)\bnew (?:check|guard|hook|rule|tool|verb|script|table|brief)\b|\bthe fix(?: that would hold)? is (?:a |the )?" + BuiltThingPattern +
+        @"|\b(?:want|like)\b[^.!?\n]*" + BuiltThingPattern + @"\s+built\b",
+        RegexOptions.CultureInvariant);
+    // "Start the test build", "check against the build", "install today's build" propose using an existing binary.
+    private static readonly Regex BuildNoun = new(
+        @"(?i)\b(?:the|a|this|that|test|new|clean|today['’]s|current|installed)(?:\s+(?:test|new|current|installed))*\s+build\b(?!\s+(?:(?:or|and)\s+change\s+)?(?:a|an|the)\b)",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex NegatedProposal = new(
+        @"(?i)\b(?:not|never|don't|don’t|won't|won’t|cannot|can't|can’t)\s+(?:\w+\s+){0,2}(?:propos\w*|recommend\w*|build\w*|add\w*|writ\w*|creat\w*|extend\w*|wir\w*)\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex SearchAccount = new(
+        @"(?i)\b(?:searched|looked|grep|found|checked)\s+(?:at\s+|for\s+|in\s+|through\s+)?[\w/\\][^.!?\n]*",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex PriorArtName = new(
+        @"(?i)\b[\w.-]+(?:[/\\][\w.-]+)*\.(?:cs|csproj|py|ps1|sql|sh|cmd|bat|js|ts|tsx|jsx|xaml|md)\b|\bkor\s+[\w-]+\b|\b(?:verb|command)\s+[\w-]+\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ShellSearch = new(
+        @"(?im)(?:^|[;&|\n]\s*|\b(?:then|do)\s+)[ \t]*(?:&\s*)?(?:(?:[^\s'"";|]+[/\\])?)(?:grep|rg|findstr|ls|dir|Get-ChildItem|Select-String)(?:\.exe)?(?=\s|$)|(?:^|[;&|\n])\s*(?:[^\s'"";|]+[/\\])?git(?:\.exe)?\s+(?:grep\b|log\b[^;\r\n]*\s-S)|(?:^|[;&|\n])\s*[""']?(?:[^\r\n""']*[/\\])?kor(?:\.exe)?[""']?\s+(?:recall|memory)\b",
+        RegexOptions.CultureInvariant);
+
+    private static string Prose(string reply, bool keepNames = false)
+    {
+        var text = Regex.Replace(reply, @"(?ms)^\s*(`{3,}|~{3,})[^\n]*\n.*?(?:^\s*\1[^\n]*(?:\n|$)|\z)", " ");
+        text = Regex.Replace(text, @"(?m)^\s*>.*$", " ");
+        // Names in inline code are useful prior-art evidence; quoted sentences and fences are not.
+        text = Regex.Replace(text, @"(`+)([^`]*?)\1", m => keepNames &&
+            Regex.IsMatch(m.Groups[2].Value, @"^(?:[\w./\\:-]+|kor\s+[\w-]+)$") ? m.Groups[2].Value : " ");
+        return Regex.Replace(text, "\"[^\"]*\"|“[^”]*”|‘[^’]*’|(?<!\\w)'[^'\\n]*'(?!\\w)", " ");
+    }
+
+    /// <summary>Rule 4 only: proposal sentences outside quotes and code. Rule 1's IsProposal/ProposalText stay unchanged.</summary>
+    public static IReadOnlyList<string> BuildProposals(string reply)
+    {
+        var sentences = Regex.Split(Prose(reply), @"(?<=[.!?])\s+|\n+|;\s+|\bbut\s+(?=I\b)")
+            .Select(s => s.Trim()).Where(s => s.Length > 0).ToArray();
+        return sentences.Where((s, i) => (IsProposal(s) || BuildProposal.IsMatch(s)) && !NegatedProposal.IsMatch(s) &&
+            ProposesArtifact(s, i > 0 ? sentences[i - 1] : "")).ToArray();
+    }
+
+    private static bool ProposesArtifact(string sentence, string previous)
+    {
+        // "I'll confirm ... when I build the columns" proposes confirmation, not the conditional build.
+        var action = Regex.Replace(sentence, @"(?i)\b(?:when|while|after|before|once|until)\s+(?:I|we)\s+(?:build|add|write|create|extend|wire)\b.*$", " ");
+        action = BuildNoun.Replace(action, " ");
+        var verbs = BuildWord.Matches(action);
+        foreach (Match verb in verbs)
+        {
+            var target = action[(verb.Index + verb.Length)..];
+            // A note ABOUT a check is still a note. A later, separate build verb is checked independently.
+            if (Regex.IsMatch(target, @"(?i)^\s+(?:(?:a|an|the|that|this|my|our|new)\s+)*(?:handover|write-up|summary|note|message|record|commit|reply)s?\b")) continue;
+            if (BuiltThing.IsMatch(target)) return true;
+            if (BuiltThing.IsMatch(previous) && Regex.IsMatch(target, @"(?i)^\s+(?:(?:the|some|that|this|new)\s+)?(?:code|it)\b")) return true;
+        }
+        return verbs.Count == 0 && ImpliedBuild.IsMatch(action);
+    }
+
+    public static bool IsSearchCall(WholeEv call)
+    {
+        if (call.Kind != WholeKind.Call) return false;
+        if (call.Tool is "Grep" or "Glob") return true;
+        if (call.Tool is "Bash" or "PowerShell")
+            return ShellSearch.IsMatch(call.Input) ||
+                   // SQL in a shell must have a query runner, not an echo of SELECT or a file write.
+                   (Regex.IsMatch(call.Input, @"(?i)\b(sqlcmd|Invoke-Sqlcmd|ExecuteReader|ExecuteScalar|\.execute)\b") &&
+                    Regex.IsMatch(call.Input, @"(?i)\bSELECT\s+.+?\s+FROM\b"));
+        return Regex.IsMatch(call.Tool, @"(?i)(sql|query)") && Regex.IsMatch(call.Input, @"(?i)\bSELECT\s+.+?\s+FROM\b");
+    }
+
+    private static bool SaysWhatWasSearched(string reply) => Regex.Split(Prose(reply, keepNames: true), @"(?<=[.!?])\s+|\n+")
+        .Any(s => (SearchAccount.IsMatch(s) && !Regex.IsMatch(s, @"(?i)\b(not|never|haven't|haven’t|didn't|didn’t)\b[^.!?]*\b(searched|looked|grep|found|checked)\b")) ||
+                  (PriorArtName.IsMatch(s) && Regex.IsMatch(s, @"(?i)\b(?:already|existing|prior art|currently|reus(?:e|es|ing)|extends?)\b") &&
+                   !Regex.IsMatch(s, @"(?i)\b(?:no|not)\s+(?:existing|prior art)\b")));
+
+    private static string ProposalKey(string sentence) => Regex.Replace(sentence.ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ").Trim();
+
+    /// <summary>Events BEFORE this reply, parsed by WholeTranscript. Only a human prompt resets the search; peer messages do not.
+    /// Repeat exemption requires the same normalised proposal sentence in an earlier reply which itself had both search and narration.
+    /// It is not a session-wide search credit, fuzzy topic match, or an exemption for merely claiming to repeat.</summary>
+    public static Verdict SearchRefusal(string reply, IReadOnlyList<WholeEv> history, ISet<string> alreadyRefused)
+    {
+        if (reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
+        var proposals = BuildProposals(reply);
+        if (proposals.Count == 0) return new Verdict(false, null, "no build/add proposal");
+        var searched = false;
+        var prior = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in history)
+        {
+            if (e.Kind == WholeKind.Prompt && e.Tool == "human") searched = false;
+            else if (IsSearchCall(e)) searched = true;
+            else if (e.Kind == WholeKind.Text && searched && SaysWhatWasSearched(e.Input))
+                prior.UnionWith(BuildProposals(e.Input).Select(ProposalKey));
+        }
+        if (searched && SaysWhatWasSearched(reply)) return new Verdict(false, null, "search call and account in this turn");
+        var pending = proposals.Where(s => !prior.Contains(ProposalKey(s))).ToArray();
+        if (pending.Length > 0)
+        {
+            // One key for the proposal set, so a second Stop cannot refuse the next sentence of the identical reply.
+            var normal = string.Join("\n", pending.Select(ProposalKey).Distinct().Order(StringComparer.Ordinal));
+            var key = "searched:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normal)))[..16];
+            if (alreadyRefused.Contains(key)) return new Verdict(false, null, "already refused this proposal set");
+            var sentence = pending[0];
+            return new Verdict(true, key,
+                $"BRAIN PUSH-BACK (searched): this reply proposes building or adding something - \"{Cut(sentence, 300)}\". " +
+                "Search for what already exists, then say what you searched and found (office rule 1). " +
+                (searched ? "This turn has a search call, but the reply does not say what was searched." : "No search call is visible since the last human prompt."), sentence);
+        }
+        return new Verdict(false, null, "only searched repeats or already refused proposals");
+    }
 
     // Seen, saw, looked at only: "approved" claims were 3 of the 5 false alarms in the 10 Nov replay (cde1e168, 44 replies), each already
     // naming its evidence. A claim inside quotation marks is a quote, not a claim.
@@ -91,9 +217,10 @@ public static class PushBack
         return m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim() : null;
     }
 
-    public sealed record Verdict(bool Refuse, string? Key, string Reason);
+    public sealed record Verdict(bool Refuse, string? Key, string Reason, string? ProposalSentence = null);
 
-    public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused)
+    public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused,
+        IReadOnlyList<WholeEv>? history = null)
     {
         if (string.IsNullOrWhiteSpace(reply) || reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
         var seen = SeenClaim(reply);
@@ -107,8 +234,7 @@ public static class PushBack
                     "what Ian has seen. Name the evidence (his own message, or the file opened on his screen and when) or take the claim out. " +
                     "10 Nov, after \"the sheets you've seen\", Ian: \"I HAVEN'T SEEN ANY THING YET?!?!?!\"");
         }
-        if (!IsProposal(reply)) return new Verdict(false, null, "not a proposal or question to Ian");
-        foreach (var r in ranked.Take(Nearest))
+        foreach (var r in IsProposal(reply) ? ranked.Take(Nearest) : Enumerable.Empty<BrainRecall.Ranked>())
         {
             var d = r.Doc;
             if (d.Board || (d.Kind != "decision" && d.Kind != "dead-end")) continue;
@@ -123,7 +249,7 @@ public static class PushBack
                 $"{d.Kind} {d.Ref} [{d.Where}] {d.Name}: Ian: \"{Cut(words, 300)}\". Read it (brain.Memory Id {d.Id}). If the proposal agrees with it, " +
                 $"cite {d.Ref}; if it goes against it, tell Ian so in plain words with his own words above. A word match is not proof it applies.");
         }
-        return new Verdict(false, null, "no decision of Ian's near enough");
+        return SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
     }
 
     private static string Cut(string s, int most) => s.Length <= most ? s : s[..(most - 3)] + "...";

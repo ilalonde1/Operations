@@ -33,12 +33,9 @@ internal static class WorkloadMeetingReport
     internal static string Html(DateTime meetingDate, DateTime today, int weeks, IReadOnlyList<Job> jobs,
                                 string? overallNotes, IReadOnlyList<string>? notAddressed = null)
     {
-        var prioritised = jobs.Where(j => j.Priority >= 1 && j.Priority <= 5).ToList();
-        var end = today.Date.AddDays(weeks * 7);
-        var due = prioritised.Where(j => j.DueDate is { } d && d.Date >= today.Date && d.Date <= end)
-                             .OrderBy(j => j.DueDate).ThenBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var noDate = prioritised.Where(j => j.DueDate is null)
-                                .OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var prioritised = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority)).ToList();
+        // D09 (row 2451): the window's own partition, so the email lists what the screen listed.
+        var (due, noDate, _) = WorkloadMeetingPanelViewModel.SplitByDeadline(prioritised, j => j.Priority, j => j.DueDate, j => j.Name, today, weeks);
 
         var sb = new StringBuilder();
         sb.Append($"<div style=\"{Font}\">");
@@ -46,7 +43,7 @@ internal static class WorkloadMeetingReport
         sb.Append($"<p style=\"margin:0 0 16px 0;color:#4B5563;\">{prioritised.Count} prioritised jobs &middot; {due.Count} due in the next {weeks} weeks &middot; {noDate.Count} with no deadline in Deltek</p>");
 
         if (notAddressed is { Count: > 0 })
-            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed (no email in Deltek): {E(string.Join(", ", notAddressed))}</p>");
+            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed (no email in the staff directory): {E(string.Join(", ", notAddressed))}</p>");
 
         Heading(sb, $"Due in the next {weeks} weeks");
         if (due.Count == 0)
@@ -55,7 +52,22 @@ internal static class WorkloadMeetingReport
         {
             Open(sb, "Due", "", "Project", "PM", "Drafting", "Deliverable", "Notes");
             foreach (var j in due)
-                Row(sb, Bold(j.DueDate!.Value.ToString("ddd d MMM")), Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.DueWhat), E(j.Notes));
+                Row(sb, Bold(Kor.Operations.Financials.ProjectDeadline.FormatDate(j.DueDate!.Value)), Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.DueWhat), E(j.Notes));
+            sb.Append("</table>");
+        }
+
+        // Row 2435 (Jim 27 Nov): the entered-data sections first; the "nobody entered it" list last,
+        // and inside "By project manager" the no-PM group after every named PM.
+        Heading(sb, "By project manager");
+        foreach (var g in prioritised.GroupBy(j => Blank(j.Pm, Kor.Operations.PMTools.PmToolsViewModel.NoPmLabel), StringComparer.OrdinalIgnoreCase)
+                                     .OrderBy(g => Kor.Operations.PMTools.PmToolsViewModel.IsPlaceholderKey(g.Key))
+                                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            sb.Append($"<p style=\"margin:10px 0 2px 0;font-weight:600;\">{E(g.Key)} <span style=\"color:#6B7280;font-weight:400;\">({g.Count()})</span></p>");
+            Open(sb, "", "Project", "Drafting", "Next due", "Notes");
+            foreach (var j in g.OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
+                Row(sb, Chip(j.Priority), Project(j), E(Blank(j.DraftingManager, "-")),
+                    j.DueDate is { } d ? E(Kor.Operations.Financials.ProjectDeadline.FormatDate(d)) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
             sb.Append("</table>");
         }
 
@@ -66,18 +78,6 @@ internal static class WorkloadMeetingReport
             Open(sb, "", "Project", "PM", "Drafting", "Notes");
             foreach (var j in noDate)
                 Row(sb, Chip(j.Priority), Project(j), E(j.Pm), E(j.DraftingManager), E(j.Notes));
-            sb.Append("</table>");
-        }
-
-        Heading(sb, "By project manager");
-        foreach (var g in prioritised.GroupBy(j => Blank(j.Pm, "(No PM)"), StringComparer.OrdinalIgnoreCase)
-                                     .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
-        {
-            sb.Append($"<p style=\"margin:10px 0 2px 0;font-weight:600;\">{E(g.Key)} <span style=\"color:#6B7280;font-weight:400;\">({g.Count()})</span></p>");
-            Open(sb, "", "Project", "Drafting", "Next due", "Notes");
-            foreach (var j in g.OrderBy(j => j.Priority).ThenBy(j => j.Name, StringComparer.OrdinalIgnoreCase))
-                Row(sb, Chip(j.Priority), Project(j), E(Blank(j.DraftingManager, "-")),
-                    j.DueDate is { } d ? E(d.ToString("ddd d MMM")) : "<span style=\"color:#B45309;\">none</span>", E(j.Notes));
             sb.Append("</table>");
         }
 
@@ -109,11 +109,11 @@ internal static class WorkloadMeetingReport
     }
 
     /// <summary>The PMs and drafting managers of the prioritised jobs, as email addresses, in a
-    /// stable order. Names with no address in Deltek are returned apart so the report can say so.</summary>
+    /// stable order. Names with no address in the staff directory are returned apart so the report can say so.</summary>
     internal static (IReadOnlyList<string> Emails, IReadOnlyList<string> Unmatched) Recipients(
         IEnumerable<Job> jobs, IReadOnlyDictionary<string, string> emailsByName)
     {
-        var names = jobs.Where(j => j.Priority >= 1 && j.Priority <= 5)
+        var names = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority))
                         .SelectMany(j => new[] { j.Pm, j.DraftingManager })
                         .Select(n => (n ?? "").Trim())
                         .Where(n => n.Length > 0)
@@ -156,8 +156,8 @@ internal static class WorkloadMeetingReport
 
     private static string Chip(int p)
     {
-        var bg = p switch { 1 => "#DC2626", 2 => "#EA580C", 3 => "#D97706", 4 => "#2563EB", _ => "#6B7280" };
-        return $"<span style=\"background:{bg};color:#FFFFFF;font-weight:700;padding:2px 7px;\">P{p}</span>";
+        var bg = Kor.Operations.PMTools.PmToolsViewModel.PriorityColorHex(p) ?? "#6B7280";   // the report lists P1-P5 only
+        return $"<span style=\"background:{bg};color:#FFFFFF;font-weight:700;padding:2px 7px;\">{E(PriorityPalette.Label(p))}</span>";
     }
 
     private static string E(string? s) => WebUtility.HtmlEncode((s ?? "").Trim());

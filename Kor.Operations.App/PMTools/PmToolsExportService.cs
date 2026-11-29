@@ -10,6 +10,11 @@ namespace Kor.Operations.PMTools
 {
     internal static class PmToolsExportService
     {
+        // D11 (row 2451): the row writers are shared. The engineering and drafting utilization sheets
+        // write one row shape (WriteUtilizationRow); the PM-group and meeting sheets write a job's
+        // columns through ONE writer per column (ProjectColumns), each sheet choosing which columns and
+        // where by its header list. Pinned against the workbooks the copies wrote: PmToolsExportTests.
+
         internal static void ExportUtilization(string path, string label, bool isEngineering,
             IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows)
         {
@@ -29,50 +34,39 @@ namespace Kor.Operations.PMTools
             if (isEngineering && engRows is not null)
             {
                 foreach (var r in engRows)
-                {
-                    ws.Cell(ri, 1).Value = r.ProjectName;
-                    ws.Cell(ri, 2).Value = r.Wbs1;
-                    ws.Cell(ri, 3).Value = r.Pm;
-                    ws.Cell(ri, 4).Value = r.Phase;
-                    ws.Cell(ri, 5).Value = r.ConstructionType;
-                    ws.Cell(ri, 6).Value = r.Fee;              ws.Cell(ri, 6).Style.NumberFormat.Format = "$#,##0";
-                    WritePctCell(ws.Cell(ri, 7), r.PercentBilled, r.PercentBilled.ToString("P0"));
-                    WriteBudgetCell(ws.Cell(ri, 8), r.EngBudget, true);
-                    ws.Cell(ri, 9).Value = r.EngHours;         ws.Cell(ri, 9).Style.NumberFormat.Format = "0.0";
-                    ws.Cell(ri, 10).Value = r.RemainingEngHours; ws.Cell(ri, 10).Style.NumberFormat.Format = "0.0";
-                    if (r.RemainingEngHours < 0) { ws.Cell(ri, 10).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 10).Style.Font.Bold = true; }
-                    WritePctCell(ws.Cell(ri, 11), r.PercentEngUsed, r.PercentEngUsed.ToString("P0"), isBudgetBurn: true);
-                    ws.Cell(ri, 12).Value = r.Project.FeePerHours;    ws.Cell(ri, 12).Style.NumberFormat.Format = "$#,##0";
-                    ws.Cell(ri, 13).Value = r.Project.BilledPerHours; ws.Cell(ri, 13).Style.NumberFormat.Format = "$#,##0";
-                    WriteRiskCell(ws.Cell(ri, 14), r.DeliveryConfidence);
-                    ri++;
-                }
+                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilled,
+                        r.EngBudget, r.EngHours, r.RemainingEngHours, r.PercentEngUsed, r.Project, r.DeliveryConfidence);
             }
             else if (draftRows is not null)
             {
                 foreach (var r in draftRows)
-                {
-                    ws.Cell(ri, 1).Value = r.ProjectName;
-                    ws.Cell(ri, 2).Value = r.Wbs1;
-                    ws.Cell(ri, 3).Value = r.Pm;
-                    ws.Cell(ri, 4).Value = r.Phase;
-                    ws.Cell(ri, 5).Value = r.ConstructionType;
-                    ws.Cell(ri, 6).Value = r.Fee;                ws.Cell(ri, 6).Style.NumberFormat.Format = "$#,##0";
-                    WritePctCell(ws.Cell(ri, 7), r.PercentBilled, r.PercentBilled.ToString("P0"));
-                    WriteBudgetCell(ws.Cell(ri, 8), r.DraftBudget, true);
-                    ws.Cell(ri, 9).Value = r.DraftHours;         ws.Cell(ri, 9).Style.NumberFormat.Format = "0.0";
-                    ws.Cell(ri, 10).Value = r.RemainingDraftHours; ws.Cell(ri, 10).Style.NumberFormat.Format = "0.0";
-                    if (r.RemainingDraftHours < 0) { ws.Cell(ri, 10).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 10).Style.Font.Bold = true; }
-                    WritePctCell(ws.Cell(ri, 11), r.PercentDraftUsed, r.PercentDraftUsed.ToString("P0"), isBudgetBurn: true);
-                    ws.Cell(ri, 12).Value = r.Project.FeePerHours;    ws.Cell(ri, 12).Style.NumberFormat.Format = "$#,##0";
-                    ws.Cell(ri, 13).Value = r.Project.BilledPerHours; ws.Cell(ri, 13).Style.NumberFormat.Format = "$#,##0";
-                    WriteRiskCell(ws.Cell(ri, 14), r.DeliveryConfidence);
-                    ri++;
-                }
+                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilled,
+                        r.DraftBudget, r.DraftHours, r.RemainingDraftHours, r.PercentDraftUsed, r.Project, r.DeliveryConfidence);
             }
 
             Finalize(ws, 3, headers.Length);
             wb.SaveAs(path);
+        }
+
+        /// <summary>One utilization row; engineering and drafting differ only in which budget, hours,
+        /// remaining and burn they pass.</summary>
+        private static void WriteUtilizationRow(IXLWorksheet ws, int ri, string name, string wbs1, string pm, string phase, string constructionType,
+            double fee, double pctBilled, double budget, double hours, double remaining, double pctUsed, FinancialsProjectRow project, string risk)
+        {
+            ws.Cell(ri, 1).Value = name;
+            ws.Cell(ri, 2).Value = wbs1;
+            ws.Cell(ri, 3).Value = pm;
+            ws.Cell(ri, 4).Value = phase;
+            ws.Cell(ri, 5).Value = constructionType;
+            WriteNumber(ws.Cell(ri, 6), fee, Money);
+            WritePctCell(ws.Cell(ri, 7), pctBilled, pctBilled.ToString("P0"));
+            WriteBudgetCell(ws.Cell(ri, 8), budget, true);
+            WriteNumber(ws.Cell(ri, 9), hours, Hours);
+            WriteNumber(ws.Cell(ri, 10), remaining, Hours, redWhenNegative: true);
+            WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
+            WriteNumber(ws.Cell(ri, 12), project.FeePerHours, Money);
+            WriteNumber(ws.Cell(ri, 13), project.BilledPerHours, Money);
+            WriteRiskCell(ws.Cell(ri, 14), risk);
         }
 
         internal static void ExportPmGroups(string path, IReadOnlyList<PmGroupViewModel> groups, bool byDraftingManager = false, bool byDrafter = false)
@@ -97,49 +91,23 @@ namespace Kor.Operations.PMTools
             var ri = 4;
             foreach (var group in groups)
             {
-                var sumRow = ws.Range(ri, 1, ri, headers.Length);
-                sumRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#EFF6FF");
-                sumRow.Style.Font.Bold = true;
+                GroupRow(ws, ri, headers.Length);
                 ws.Cell(ri, 1).Value = group.PmName;
                 ws.Cell(ri, 2).Value = $"{group.ProjectCount} projects";
                 ws.Cell(ri, 3).Value = group.PrioritisedSummary;
-                ws.Cell(ri, 8).Value = group.TotalFee;         ws.Cell(ri, 8).Style.NumberFormat.Format = "$#,##0";
-                ws.Cell(ri, 10).Value = group.TotalUnbilled;   ws.Cell(ri, 10).Style.NumberFormat.Format = "$#,##0";
-                ws.Cell(ri, 12).Value = group.TotalEngBudget;  ws.Cell(ri, 12).Style.NumberFormat.Format = "0.0";
-                ws.Cell(ri, 13).Value = group.TotalEngHrs;     ws.Cell(ri, 13).Style.NumberFormat.Format = "0.0";
-                ws.Cell(ri, 16).Value = group.TotalDraftBudget; ws.Cell(ri, 16).Style.NumberFormat.Format = "0.0";
-                ws.Cell(ri, 17).Value = group.TotalDraftHrs;   ws.Cell(ri, 17).Style.NumberFormat.Format = "0.0";
+                WriteNumber(ws.Cell(ri, 8), group.TotalFee, Money);
+                WriteNumber(ws.Cell(ri, 10), group.TotalUnbilled, Money);
+                WriteNumber(ws.Cell(ri, 12), group.TotalEngBudget, Hours);
+                WriteNumber(ws.Cell(ri, 13), group.TotalEngHrs, Hours);
+                WriteNumber(ws.Cell(ri, 16), group.TotalDraftBudget, Hours);
+                WriteNumber(ws.Cell(ri, 17), group.TotalDraftHrs, Hours);
                 WriteGroupRisk(ws.Cell(ri, 23), group.AtRiskOrCriticalCount);
                 ri++;
 
                 foreach (var p in group.Projects)
                 {
-                    ws.Cell(ri, 1).Value = "";
-                    ws.Cell(ri, 2).Value = p.Wbs1;
-                    ws.Cell(ri, 3).Value = p.Name;
-                    ws.Cell(ri, 4).Value = p.Phase;
-                    ws.Cell(ri, 5).Value = p.ConstructionType;
-                    ws.Cell(ri, 6).Value = p.ProjectCategory;
-                    ws.Cell(ri, 7).Value = p.DraftingType;
-                    ws.Cell(ri, 8).Value = p.Fee;              ws.Cell(ri, 8).Style.NumberFormat.Format = "$#,##0";
-                    WritePctCell(ws.Cell(ri, 9), p.PercentBilled, p.PercentBilledText);
-                    ws.Cell(ri, 10).Value = p.FeeRemaining;    ws.Cell(ri, 10).Style.NumberFormat.Format = "$#,##0";
-                    if (p.FeeRemaining < 0) { ws.Cell(ri, 10).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 10).Style.Font.Bold = true; }
-                    ws.Cell(ri, 11).Value = p.DraftingManager;
-                    WriteBudgetCell(ws.Cell(ri, 12), p.EngBudget, p.IsEngBudgetEstimated);
-                    ws.Cell(ri, 13).Value = p.EngHrs;          ws.Cell(ri, 13).Style.NumberFormat.Format = "0.0";
-                    WritePctCell(ws.Cell(ri, 14), p.EngPercent, p.EngPercentText, isBudgetBurn: true);
-                    ws.Cell(ri, 15).Value = p.RemainingEngHours; ws.Cell(ri, 15).Style.NumberFormat.Format = "0.0";
-                    if (p.IsEngOverBudget) { ws.Cell(ri, 15).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 15).Style.Font.Bold = true; }
-                    WriteBudgetCell(ws.Cell(ri, 16), p.DraftBudget, p.IsDraftBudgetEstimated);
-                    ws.Cell(ri, 17).Value = p.DraftHrs;        ws.Cell(ri, 17).Style.NumberFormat.Format = "0.0";
-                    WritePctCell(ws.Cell(ri, 18), p.DraftPercent, p.DraftPercentText, isBudgetBurn: true);
-                    ws.Cell(ri, 19).Value = p.RemainingDraftHours; ws.Cell(ri, 19).Style.NumberFormat.Format = "0.0";
-                    if (p.IsDraftOverBudget) { ws.Cell(ri, 19).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 19).Style.Font.Bold = true; }
-                    ws.Cell(ri, 20).Value = p.InspHrs;        ws.Cell(ri, 20).Style.NumberFormat.Format = "0.0";
-                    ws.Cell(ri, 21).Value = p.FeePerHours;    ws.Cell(ri, 21).Style.NumberFormat.Format = "$#,##0";
-                    ws.Cell(ri, 22).Value = p.BilledPerHours; ws.Cell(ri, 22).Style.NumberFormat.Format = "$#,##0";
-                    WriteRiskCell(ws.Cell(ri, 23), p.DeliveryRisk);
+                    ws.Cell(ri, 1).Value = "";   // column 1 is the group's, blank on its jobs
+                    WriteProjectColumns(ws, ri, headers, p, fromColumn: 2);
                     ri++;
                 }
             }
@@ -168,19 +136,18 @@ namespace Kor.Operations.PMTools
             var ri = 4;
             foreach (var group in groups)
             {
-                var sumRow = ws.Range(ri, 1, ri, headers.Length);
-                sumRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#EFF6FF");
-                sumRow.Style.Font.Bold = true;
+                GroupRow(ws, ri, headers.Length);
                 ws.Cell(ri, 4).Value = group.PmName;
                 ws.Cell(ri, 2).Value = $"{group.ProjectCount} projects";
-                ws.Cell(ri, 7).Value = group.TotalFee;       ws.Cell(ri, 7).Style.NumberFormat.Format = "$#,##0";
-                ws.Cell(ri, 9).Value = group.TotalUnbilled;  ws.Cell(ri, 9).Style.NumberFormat.Format = "$#,##0";
+                WriteNumber(ws.Cell(ri, 7), group.TotalFee, Money);
+                WriteNumber(ws.Cell(ri, 9), group.TotalUnbilled, Money);
                 WriteGroupRisk(ws.Cell(ri, 17), group.AtRiskOrCriticalCount);
                 ri++;
 
                 foreach (var p in group.Projects)
                 {
-                    if (priorityByWbs1.TryGetValue(p.Wbs1, out var mp) && mp.Priority >= 1 && mp.Priority <= 5)
+                    priorityByWbs1.TryGetValue(p.Wbs1, out var mp);
+                    if (mp is not null && PmToolsViewModel.IsPrioritised(mp.Priority))
                     {
                         var pCell = ws.Cell(ri, 1);
                         pCell.Value = mp.PriorityLabel;
@@ -190,30 +157,13 @@ namespace Kor.Operations.PMTools
                         pCell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
                     }
 
-                    ws.Cell(ri, 2).Value = p.Wbs1;
-                    ws.Cell(ri, 3).Value = p.Name;
-                    ws.Cell(ri, 4).Value = p.Pm;
-                    ws.Cell(ri, 5).Value = p.Phase;
-                    ws.Cell(ri, 6).Value = p.ConstructionType;
-                    ws.Cell(ri, 7).Value = p.Fee;              ws.Cell(ri, 7).Style.NumberFormat.Format = "$#,##0";
-                    WritePctCell(ws.Cell(ri, 8), p.PercentBilled, p.PercentBilledText);
-                    ws.Cell(ri, 9).Value = p.FeeRemaining;     ws.Cell(ri, 9).Style.NumberFormat.Format = "$#,##0";
-                    if (p.FeeRemaining < 0) { ws.Cell(ri, 9).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 9).Style.Font.Bold = true; }
-                    ws.Cell(ri, 10).Value = p.DraftingManager;
-                    WritePctCell(ws.Cell(ri, 11), p.EngPercent, p.EngPercentText, isBudgetBurn: true);
-                    ws.Cell(ri, 12).Value = p.RemainingEngHours; ws.Cell(ri, 12).Style.NumberFormat.Format = "0.0";
-                    if (p.IsEngOverBudget) { ws.Cell(ri, 12).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 12).Style.Font.Bold = true; }
-                    WritePctCell(ws.Cell(ri, 13), p.DraftPercent, p.DraftPercentText, isBudgetBurn: true);
-                    ws.Cell(ri, 14).Value = p.RemainingDraftHours; ws.Cell(ri, 14).Style.NumberFormat.Format = "0.0";
-                    if (p.IsDraftOverBudget) { ws.Cell(ri, 14).Style.Font.FontColor = XLColor.FromHtml("#DC2626"); ws.Cell(ri, 14).Style.Font.Bold = true; }
-                    ws.Cell(ri, 15).Value = p.FeePerHours;     ws.Cell(ri, 15).Style.NumberFormat.Format = "$#,##0";
-                    ws.Cell(ri, 16).Value = p.BilledPerHours;  ws.Cell(ri, 16).Style.NumberFormat.Format = "$#,##0";
-                    WriteRiskCell(ws.Cell(ri, 17), p.DeliveryRisk);
+                    WriteProjectColumns(ws, ri, headers, p, fromColumn: 2);
 
-                    if (priorityByWbs1.TryGetValue(p.Wbs1, out var mn) && !string.IsNullOrWhiteSpace(mn.Notes))
+                    // A P0 job (row 2440) keeps its note here, with no priority cell.
+                    if (mp is not null && !string.IsNullOrWhiteSpace(mp.Notes))
                     {
                         var notesCell = ws.Cell(ri, 18);
-                        notesCell.Value = mn.Notes;
+                        notesCell.Value = mp.Notes;
                         notesCell.Style.Alignment.WrapText = true;
                     }
 
@@ -239,6 +189,64 @@ namespace Kor.Operations.PMTools
             Finalize(ws, 3, headers.Length);
             ws.Column(18).Width = 50;
             wb.SaveAs(path);
+        }
+
+        /// <summary>D11: each job column written by ONE writer, found by its header. A sheet lists the
+        /// headers it has; headers with no writer here (Priority, Notes, the group column) are the sheet's own.</summary>
+        private static readonly Dictionary<string, Action<IXLCell, PmProjectRow>> ProjectColumns = new(StringComparer.Ordinal)
+        {
+            ["Project #"] = (c, p) => c.Value = p.Wbs1,
+            ["Project Name"] = (c, p) => c.Value = p.Name,
+            ["PM"] = (c, p) => c.Value = p.Pm,
+            ["Phase"] = (c, p) => c.Value = p.Phase,
+            ["Const Type"] = (c, p) => c.Value = p.ConstructionType,
+            ["Category"] = (c, p) => c.Value = p.ProjectCategory,
+            ["Draft Type"] = (c, p) => c.Value = p.DraftingType,
+            ["Fee"] = (c, p) => WriteNumber(c, p.Fee, Money),
+            ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilled, p.PercentBilledText),
+            ["Unbilled"] = (c, p) => WriteNumber(c, p.FeeRemaining, Money, redWhenNegative: true),
+            ["Drafting Mgr"] = (c, p) => c.Value = p.DraftingManager,
+            ["Eng Budget"] = (c, p) => WriteBudgetCell(c, p.EngBudget, p.IsEngBudgetEstimated),
+            ["Eng Hrs"] = (c, p) => WriteNumber(c, p.EngHrs, Hours),
+            ["Eng %"] = (c, p) => WritePctCell(c, p.EngPercent, p.EngPercentText, isBudgetBurn: true),
+            ["Eng Remaining"] = (c, p) => WriteNumber(c, p.RemainingEngHours, Hours, redWhenNegative: true),
+            ["Draft Budget"] = (c, p) => WriteBudgetCell(c, p.DraftBudget, p.IsDraftBudgetEstimated),
+            ["Draft Hrs"] = (c, p) => WriteNumber(c, p.DraftHrs, Hours),
+            ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftPercentText, isBudgetBurn: true),
+            ["Draft Remaining"] = (c, p) => WriteNumber(c, p.RemainingDraftHours, Hours, redWhenNegative: true),
+            ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
+            ["Fee/Hrs"] = (c, p) => WriteNumber(c, p.FeePerHours, Money),
+            ["Billed/Hrs"] = (c, p) => WriteNumber(c, p.BilledPerHours, Money),
+            ["Delivery Risk"] = (c, p) => WriteRiskCell(c, p.DeliveryRisk),
+        };
+
+        private static void WriteProjectColumns(IXLWorksheet ws, int row, string[] headers, PmProjectRow p, int fromColumn)
+        {
+            for (var col = fromColumn; col <= headers.Length; col++)
+                if (ProjectColumns.TryGetValue(headers[col - 1], out var write))
+                    write(ws.Cell(row, col), p);
+        }
+
+        private const string Money = "$#,##0";
+        private const string Hours = "0.0";
+
+        private static void WriteNumber(IXLCell cell, double value, string format, bool redWhenNegative = false)
+        {
+            cell.Value = value;
+            cell.Style.NumberFormat.Format = format;
+            if (redWhenNegative && value < 0)
+            {
+                cell.Style.Font.FontColor = XLColor.FromHtml("#DC2626");
+                cell.Style.Font.Bold = true;
+            }
+        }
+
+        private static IXLRange GroupRow(IXLWorksheet ws, int row, int columns)
+        {
+            var sumRow = ws.Range(row, 1, row, columns);
+            sumRow.Style.Fill.BackgroundColor = XLColor.FromHtml("#EFF6FF");
+            sumRow.Style.Font.Bold = true;
+            return sumRow;
         }
 
         private static void WriteTitle(IXLWorksheet ws, string title, int mergeColumns)
@@ -273,7 +281,7 @@ namespace Kor.Operations.PMTools
         private static void WriteBudgetCell(IXLCell cell, double budget, bool isEstimated)
         {
             cell.Value = budget;
-            cell.Style.NumberFormat.Format = "0.0";
+            cell.Style.NumberFormat.Format = Hours;
             if (isEstimated)
             {
                 cell.Style.Font.FontColor = XLColor.FromHtml("#7C3AED");
@@ -286,7 +294,8 @@ namespace Kor.Operations.PMTools
             cell.Value = text;
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontColor = XLColor.White;
-            cell.Style.Fill.BackgroundColor = PctBarColor(pct, isBudgetBurn);
+            // D08: the grid bars' rule (PmProjectRow.PercentColorHex), not a copy of its thresholds.
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml(PmProjectRow.PercentColorHex(pct, isBudgetBurn));
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         }
 
@@ -310,13 +319,6 @@ namespace Kor.Operations.PMTools
             }
         }
 
-        private static XLColor PctBarColor(double pct, bool isBudgetBurn = false)
-        {
-            if (isBudgetBurn)
-                return pct >= 1.0 ? XLColor.FromHtml("#DC2626") : pct >= 0.85 ? XLColor.FromHtml("#EA580C") : pct >= 0.50 ? XLColor.FromHtml("#16A34A") : XLColor.FromHtml("#6B7280");
-            return pct >= 0.95 ? XLColor.FromHtml("#DC2626") : pct >= 0.85 ? XLColor.FromHtml("#EA580C") : pct >= 0.50 ? XLColor.FromHtml("#16A34A") : XLColor.FromHtml("#6B7280");
-        }
-
         private static XLColor RiskColor(string risk) => risk switch
         {
             "Critical" => XLColor.FromHtml("#DC2626"),
@@ -325,14 +327,7 @@ namespace Kor.Operations.PMTools
             _ => XLColor.FromHtml("#16A34A"),
         };
 
-        private static XLColor PriorityBg(int p) => p switch
-        {
-            1 => XLColor.FromHtml("#DC2626"),
-            2 => XLColor.FromHtml("#EA580C"),
-            3 => XLColor.FromHtml("#D97706"),
-            4 => XLColor.FromHtml("#2563EB"),
-            5 => XLColor.FromHtml("#6B7280"),
-            _ => XLColor.NoColor,
-        };
+        private static XLColor PriorityBg(int p)
+            => PmToolsViewModel.PriorityColorHex(p) is { } hex ? XLColor.FromHtml(hex) : XLColor.NoColor;
     }
 }

@@ -19,6 +19,16 @@ namespace Kor.Operations.PMTools
     // promoting the VM would cascade through all of them). The PM Tools window
     // ctors take this type via internal-modifier ctors so DI in the same
     // assembly resolves cleanly without leaking these internals.
+    /// <summary>A window taking part in every <see cref="PmToolsViewModel.ReloadAsync"/> (C01/N2).</summary>
+    internal interface IPmToolsReloadParticipant
+    {
+        /// <summary>The rows are in (new or kept); put the window's state on them before the groups are built.</summary>
+        void OnRowsLoaded();
+
+        /// <summary>After the groups are built, once per completed reload (the deadline read).</summary>
+        Task AfterGroupsBuiltAsync(CancellationToken ct);
+    }
+
     internal sealed class PmToolsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
     {
         private readonly FinancialsService _svc;
@@ -373,14 +383,32 @@ namespace Kor.Operations.PMTools
 
         internal const string NoDraftingManagerLabel = "(No drafting manager)";
 
+        /// <summary>The group for jobs with no PM in Deltek, in the grid and in the emailed report.</summary>
+        internal const string NoPmLabel = "(No PM)";
+
         internal static string GroupKey(PmProjectRow r, bool byDraftingManager)
         {
-            if (!byDraftingManager) return (r.Pm ?? string.Empty).Trim();
-            var dm = (r.DraftingManager ?? string.Empty).Trim();
-            return dm.Length == 0 ? NoDraftingManagerLabel : dm;
+            var key = ((byDraftingManager ? r.DraftingManager : r.Pm) ?? string.Empty).Trim();
+            if (key.Length > 0) return key;
+            return byDraftingManager ? NoDraftingManagerLabel : NoPmLabel;
         }
 
-        internal static bool IsPrioritised(PmProjectRow r) => r.MeetingPriority >= 1 && r.MeetingPriority <= 5;
+        /// <summary>Rows 2435 (Jim 27 Nov): the "nobody" groups - no PM, no drafting manager, no drafting
+        /// hours in 4 weeks - are not people, so they go after every named group whatever the sort.</summary>
+        internal static bool IsPlaceholderKey(string? key)
+            => string.Equals(key, NoPmLabel, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, NoDraftingManagerLabel, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, NoRecentDrafterLabel, StringComparison.OrdinalIgnoreCase);
+
+        internal static bool IsPrioritised(PmProjectRow r) => IsPrioritised(r.MeetingPriority);
+
+        /// <summary>The one P1-P5 rule: 0 is "no priority" (a job can carry a note without one).
+        /// The grid, the top list, the chips, the report and the Excel export all ask here.</summary>
+        internal static bool IsPrioritised(int priority) => priority >= 1 && priority <= 5;
+
+        /// <summary>The P1-P5 accent (row stripe, top-list chip, toolbar chips, report chip, Excel cell),
+        /// from the one descriptor (PriorityPalette, D07); null for no priority.</summary>
+        internal static string? PriorityColorHex(int priority) => Kor.Operations.App.PMTools.PriorityPalette.For(priority)?.AccentHex;
 
         public double EngRate { get => _engRate; set { if (SetField(ref _engRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
         public double DraftRate { get => _draftRate; set { if (SetField(ref _draftRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
@@ -394,8 +422,16 @@ namespace Kor.Operations.PMTools
         public bool IsPhaseCA => SelectedPhase == "CA";
 
         public PmToolsViewModel(FinancialsService svc)
+            : this(svc, null)
+        {
+        }
+
+        /// <param name="loadSnapshot">Tests: stands in for FinancialsService.GetSnapshotAsync
+        /// (forceRefresh, watchlistOnly, ct).</param>
+        internal PmToolsViewModel(FinancialsService svc, Func<bool, bool, CancellationToken, Task<FinancialsSnapshot>>? loadSnapshot)
         {
             _svc = svc ?? throw new ArgumentNullException(nameof(svc));
+            _loadSnapshot = loadSnapshot ?? ((force, watchlistOnly, ct) => _svc.GetSnapshotAsync(force, ct, watchlistOnly: watchlistOnly));
             ProjectView = CollectionViewSource.GetDefaultView(ProjectRows);
             ProjectView.Filter = ProjectFilter;
 
@@ -424,11 +460,63 @@ namespace Kor.Operations.PMTools
             OnPropertyChanged(nameof(CanExportPmGroups));
         }
 
-        public async Task RefreshAsync(bool forceRefresh, CancellationToken ct)
-        {
-            if (_isLoading)
-                return;
+        private readonly Func<bool, bool, CancellationToken, Task<FinancialsSnapshot>> _loadSnapshot;
+        private readonly LatestWinsRunner _reloads = new();
+        private readonly List<IPmToolsReloadParticipant> _reloadParticipants = new();
+        private bool _forceOwed;
 
+        /// <summary>A window that must re-apply its own state to the rows after every reload, whichever
+        /// window asked for it (the Workload Meeting's priorities and deadlines; PM Capacity's Refresh
+        /// replaces the same singleton's rows).</summary>
+        internal void AddReloadParticipant(IPmToolsReloadParticipant participant)
+        {
+            if (!_reloadParticipants.Contains(participant)) _reloadParticipants.Add(participant);
+        }
+
+        internal void RemoveReloadParticipant(IPmToolsReloadParticipant participant) => _reloadParticipants.Remove(participant);
+
+        /// <summary>
+        /// C01/N2 (row 2451): the ONE reload, for both PM Tools windows (open, Refresh, both scope buttons,
+        /// a hot-list toggle on the Watchlist scope). The newest request wins (<see cref="LatestWinsRunner"/>):
+        /// an older one is cancelled and finished before the new one starts, so the snapshot is read for
+        /// the scope shown NOW and a cancelled request never publishes. Then, once, for the winner: each
+        /// participant's <see cref="IPmToolsReloadParticipant.OnRowsLoaded"/> (priorities onto the rows),
+        /// the groups built (D10: their one owner on a reload, after the priorities are known, spec R10),
+        /// and each participant's <see cref="IPmToolsReloadParticipant.AfterGroupsBuiltAsync"/> (the one
+        /// deadline read). A force asked for by a request that was superseded is still owed to the winner.
+        /// Returns true when this request was the one that completed.
+        /// </summary>
+        internal Task<bool> ReloadAsync(bool forceRefresh)
+        {
+            _forceOwed |= forceRefresh;
+            return _reloads.RunAsync(async ct =>
+            {
+                var force = _forceOwed;
+                if (force || !HasData || IsDataStale)
+                {
+                    if (await LoadSnapshotAsync(force, ct).ConfigureAwait(true))
+                        _forceOwed = false;
+                }
+                ct.ThrowIfCancellationRequested();
+                foreach (var p in _reloadParticipants.ToList()) p.OnRowsLoaded();
+                BuildPmGroups();
+                foreach (var p in _reloadParticipants.ToList())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await p.AfterGroupsBuiltAsync(ct).ConfigureAwait(true);
+                }
+            });
+        }
+
+        /// <summary>Row 2439 (N1): a toggle that Deltek applied changes which jobs the Watchlist scope
+        /// lists, so reload through the one path; on All Active the row is already right in place.</summary>
+        internal Task OnHotlistAppliedAsync() => _showWatchlistOnly ? ReloadAsync(forceRefresh: true) : Task.CompletedTask;
+
+        /// <summary>The Deltek snapshot onto the rows. Only <see cref="ReloadAsync"/> calls it, so one runs
+        /// at a time; a result that arrives after its request was cancelled is dropped, never shown.
+        /// True when the rows were replaced.</summary>
+        private async Task<bool> LoadSnapshotAsync(bool forceRefresh, CancellationToken ct)
+        {
             _isLoading = true;
             ErrorMessage = "";
             OnPropertyChanged(nameof(CanRefresh));
@@ -438,7 +526,8 @@ namespace Kor.Operations.PMTools
 
             try
             {
-                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: _showWatchlistOnly);
+                var snap = await _loadSnapshot(forceRefresh, _showWatchlistOnly, ct).ConfigureAwait(true);
+                ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it
 
                 // ReplaceAll fires one Reset notification instead of N Add events (Fix 2)
                 // Pass the snapshot's UsdToCadRate so PmTools rollups (PM groups, totals,
@@ -452,7 +541,8 @@ namespace Kor.Operations.PMTools
                 RecalcKpis();
                 BuildUtilizationPmOptions(snap.Rows);
                 BuildConstructionTypeOptions(snap.Rows);
-                BuildPmGroups();
+                // The groups are built by ReloadAsync once the participants have put their state on
+                // the new rows (D10: one owner), not here as well.
                 ProjectView.Refresh();
                 UtilizationView.Refresh();
                 DraftUtilizationView.Refresh();
@@ -463,13 +553,16 @@ namespace Kor.Operations.PMTools
                 OnPropertyChanged(nameof(HasData));
                 OnPropertyChanged(nameof(CanExportUtilization));
                 OnPropertyChanged(nameof(CanExportPmGroups));
+                return true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                throw;   // ReloadAsync's runner ends the superseded request
             }
             catch (Exception ex)
             {
                 ErrorMessage = $"Unable to load data from Deltek. Try Refresh.\n\n{ex.GetType().Name}: {ex.Message}";
+                return false;
             }
             finally
             {
@@ -616,26 +709,76 @@ namespace Kor.Operations.PMTools
                          .GroupBy(x => x.Key, x => x.Row, StringComparer.OrdinalIgnoreCase)
                 : visible.GroupBy(r => GroupKey(r, byDm), StringComparer.OrdinalIgnoreCase);
 
-            var ordered = _pmGroupSortMode switch
+            // Row 2437 / C02 (row 2451): the open sections are kept PER GROUPING MODE, by group key, apart
+            // from what is shown - so PM -> drafting manager -> PM, or a scope where a PM has no rows and back,
+            // finds them open again, and a drafting manager who shares a PM's name does not inherit it.
+            RememberOpenSections();
+            var mode = GroupingMode;
+            var open = OpenSectionsFor(mode);
+            PmGroups.ReplaceAll(OrderGroups(grouped, _pmGroupSortMode)
+                .Select(g => new PmGroupViewModel(g.Key, g) { IsExpanded = open.Contains(g.Key.Trim()) }));
+            _shownGroupingMode = mode;
+            OnPropertyChanged(nameof(CanExportPmGroups));
+        }
+
+        private readonly Dictionary<string, HashSet<string>> _openSections = new(StringComparer.Ordinal);
+        private string? _shownGroupingMode;
+
+        /// <summary>The grouping the sections are keyed under: by PM, by drafting manager or by drafter.</summary>
+        internal string GroupingMode => _groupByDrafter ? "drafter" : _groupByDraftingManager ? "dm" : "pm";
+
+        private HashSet<string> OpenSectionsFor(string mode)
+        {
+            if (!_openSections.TryGetValue(mode, out var set))
+                _openSections[mode] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return set;
+        }
+
+        /// <summary>Fold the shown sections' open/closed state into their mode's set. Groups not shown
+        /// (no rows in this scope or filter) keep whatever they had.</summary>
+        private void RememberOpenSections()
+        {
+            if (_shownGroupingMode is null) return;
+            var set = OpenSectionsFor(_shownGroupingMode);
+            foreach (var g in PmGroups)
             {
-                4 => grouped
-                    .OrderByDescending(g => g.Where(IsPrioritised).Sum(r => r.FeeRemaining))
+                var key = g.PmName.Trim();
+                if (g.IsExpanded) set.Add(key); else set.Remove(key);
+            }
+        }
+
+        /// <summary>Row 2437: the window opens with every section closed, in every grouping - including
+        /// when this singleton still holds what a previous window left open.</summary>
+        internal void CollapseAllSections()
+        {
+            _openSections.Clear();
+            foreach (var g in PmGroups) g.IsExpanded = false;
+        }
+
+        /// <summary>The group order for each sort mode (0 fee, 1 name, 2 at risk, 3 unbilled,
+        /// 4 prioritised unbilled). Placeholder groups (<see cref="IsPlaceholderKey"/>) come last in
+        /// every mode (row 2435); the mode orders the named groups and, among themselves, the placeholders.</summary>
+        internal static IEnumerable<IGrouping<string, PmProjectRow>> OrderGroups(
+            IEnumerable<IGrouping<string, PmProjectRow>> grouped, int sortMode)
+        {
+            var named = grouped.OrderBy(g => IsPlaceholderKey(g.Key));
+            return sortMode switch
+            {
+                4 => named
+                    .ThenByDescending(g => g.Where(IsPrioritised).Sum(r => r.FeeRemaining))
                     .ThenByDescending(g => g.Sum(r => r.FeeRemaining))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                1 => grouped.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                2 => grouped
-                    .OrderByDescending(g => g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.Critical || r.ConfidenceLevel == DeliveryConfidenceLevel.AtRisk))
+                1 => named.ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
+                2 => named
+                    .ThenByDescending(g => g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.Critical || r.ConfidenceLevel == DeliveryConfidenceLevel.AtRisk))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                3 => grouped
-                    .OrderByDescending(g => g.Sum(r => r.FeeRemaining))
+                3 => named
+                    .ThenByDescending(g => g.Sum(r => r.FeeRemaining))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
-                _ => grouped
-                    .OrderByDescending(g => g.Sum(r => r.Fee))
+                _ => named
+                    .ThenByDescending(g => g.Sum(r => r.Fee))
                     .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase),
             };
-
-            PmGroups.ReplaceAll(ordered.Select(g => new PmGroupViewModel(g.Key, g)));
-            OnPropertyChanged(nameof(CanExportPmGroups));
         }
 
         private bool ProjectFilter(object obj)

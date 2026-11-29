@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defence Infrastructure Industry Days &mdash; Synopsis, 9 November 2026</title>
+<style>
+  :root {
+    --ground: #FBFAF9;
+    --surface: #FFFFFF;
+    --surface-2: #F4F2F0;
+    --ink: #1C2530;
+    --ink-soft: #55636F;
+    --ink-faint: #8A97A2;
+    --line: #E5E4E1;
+    --line-strong: #D3D2CE;
+    --slate: #3F5364;
+    --slate-deep: #2C3A47;
+    --accent: #FF5B35;
+    --accent-ink: #C6360F;
+    --good: #1E7D3A;   --good-bg: #E7F3EB;
+    --warn: #A9741A;   --warn-bg: #FBF1DE;
+    --crit: #C0392B;   --crit-bg: #FBE9E7;
+    --blue: #3E7CB1;   --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+    --radius: 10px;
+    --maxread: 44rem;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #13171C;
+      --surface: #1A2027;
+      --surface-2: #212A33;
+      --ink: #E9ECEF;
+      --ink-soft: #A6B2BC;
+      --ink-faint: #6E7C87;
+      --line: #29323B;
+      --line-strong: #38434E;
+      --slate: #7E97AC;
+      --slate-deep: #C4D3DF;
+      --accent: #FF7150;
+      --accent-ink: #FF9276;
+      --good: #6BD08A;   --good-bg: #16281C;
+      --warn: #E3B25A;   --warn-bg: #2C2413;
+      --crit: #F0938A;   --crit-bg: #2E1815;
+      --blue: #7FB1D9;   --blue-bg: #14212C;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #FBFAF9; --surface: #FFFFFF; --surface-2: #F4F2F0;
+    --ink: #1C2530; --ink-soft: #55636F; --ink-faint: #8A97A2;
+    --line: #E5E4E1; --line-strong: #D3D2CE; --slate: #3F5364; --slate-deep: #2C3A47;
+    --accent: #FF5B35; --accent-ink: #C6360F;
+    --good: #1E7D3A; --good-bg: #E7F3EB; --warn: #A9741A; --warn-bg: #FBF1DE;
+    --crit: #C0392B; --crit-bg: #FBE9E7; --blue: #3E7CB1; --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+  }
+  :root[data-theme="dark"] {
+    --ground: #13171C; --surface: #1A2027; --surface-2: #212A33;
+    --ink: #E9ECEF; --ink-soft: #A6B2BC; --ink-faint: #6E7C87;
+    --line: #29323B; --line-strong: #38434E; --slate: #7E97AC; --slate-deep: #C4D3DF;
+    --accent: #FF7150; --accent-ink: #FF9276;
+    --good: #6BD08A; --good-bg: #16281C; --warn: #E3B25A; --warn-bg: #2C2413;
+    --crit: #F0938A; --crit-bg: #2E1815; --blue: #7FB1D9; --blue-bg: #14212C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.68;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    background:
+      radial-gradient(120% 140% at 88% -20%, rgba(255,91,53,.20), transparent 55%),
+      linear-gradient(180deg, var(--slate-deep), var(--slate));
+    color: #EAF0F5; padding: clamp(2.4rem, 6vw, 4.2rem) 1.5rem clamp(2rem, 5vw, 3.4rem);
+    border-bottom: 3px solid var(--accent);
+  }
+  .hero__wrap { max-width: 62rem; margin: 0 auto; }
+  .hero__eyebrow {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .22em;
+    text-transform: uppercase; color: #FFB59F; margin: 0 0 .9rem;
+  }
+  .hero h1 {
+    font-size: clamp(2rem, 5.2vw, 3.35rem); line-height: 1.05; margin: 0 0 .8rem;
+    font-weight: 700; letter-spacing: -.02em; text-wrap: balance; color: #FFFFFF;
+  }
+  .hero__lede {
+    font-size: clamp(1.05rem, 2.2vw, 1.3rem); max-width: 34rem; margin: 0;
+    color: #CBD8E2; line-height: 1.5;
+  }
+  .hero__meta {
+    margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: .5rem .7rem;
+    font-family: var(--mono); font-size: .74rem; color: #9FB3C4;
+  }
+  .hero__meta span { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    padding: .28rem .6rem; border-radius: 999px; }
+  /* Bold text inside the hero, on the dark ground. Without this it inherits the
+     accent colour and prints as dim amber on navy — barely legible, and the
+     emphasised words are usually the numbers the page exists to carry. Lives
+     OUTSIDE @media print on purpose so screen and print agree. Documented in
+     this directory's CLAUDE.md; it had gone missing from the style block and
+     was caught by looking at a rendered PDF page on 2026-09-04. */
+  .hero strong, .hero b { color: #FFFFFF; font-weight: 700; }
+
+  /* ---------- Shell ---------- */
+  .shell { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem;
+    display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.6rem; }
+  @media (max-width: 940px) { .shell { grid-template-columns: 1fr; gap: 0; } }
+
+  /* ---------- Table of contents ---------- */
+  .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+    padding: 2.2rem 0; }
+  @media (max-width: 940px) { .toc { position: static; max-height: none; padding: 1.4rem 0 0; } }
+  .toc__title { font-family: var(--mono); font-size: .68rem; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 .8rem; }
+  .toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  .toc li { margin: 0; }
+  .toc a { display: flex; gap: .6rem; align-items: baseline; text-decoration: none;
+    color: var(--ink-soft); padding: .32rem 0; font-size: .93rem; line-height: 1.3;
+    border-left: 2px solid transparent; padding-left: .7rem; transition: color .15s, border-color .15s; }
+  .toc a::before { counter-increment: toc; content: counter(toc, decimal-leading-zero);
+    font-family: var(--mono); font-size: .7rem; color: var(--ink-faint); }
+  .toc a:hover { color: var(--accent-ink); }
+  .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  /* ---------- Content ---------- */
+  main { padding: 2.2rem 0 5rem; min-width: 0; }
+  section { scroll-margin-top: 1.2rem; padding: 2.2rem 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; padding-top: 1.4rem; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent-ink); margin: 0 0 .5rem; font-weight: 600; }
+  h2 { font-size: clamp(1.45rem, 3.4vw, 1.95rem); line-height: 1.15; margin: 0 0 .9rem;
+    letter-spacing: -.015em; font-weight: 700; text-wrap: balance; }
+  h3 { font-size: 1.14rem; margin: 1.8rem 0 .5rem; font-weight: 650; letter-spacing: -.01em; }
+  p { max-width: var(--maxread); margin: 0 0 1rem; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: var(--maxread); }
+  strong { font-weight: 650; color: var(--ink); }
+  a.inline { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
+    text-decoration-thickness: 1px; }
+
+  ul.plain { max-width: var(--maxread); margin: 0 0 1rem; padding-left: 0; list-style: none; }
+  ul.plain li { position: relative; padding-left: 1.5rem; margin: 0 0 .55rem; }
+  ul.plain li::before { content: ""; position: absolute; left: .25rem; top: .62em;
+    width: .42rem; height: .42rem; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+
+  /* keycap + click chips */
+  kbd { font-family: var(--mono); font-size: .82em; background: var(--surface);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px;
+    padding: .08em .5em; color: var(--ink); box-shadow: 0 1px 0 rgba(0,0,0,.04); white-space: nowrap; }
+  .btn { font-family: var(--mono); font-size: .82em; background: var(--slate); color: #fff;
+    border-radius: 6px; padding: .12em .55em; white-space: nowrap; }
+  :root[data-theme="dark"] .btn, .btn { }
+  @media (prefers-color-scheme: dark) { .btn { color: #0f141a; background: var(--slate); } }
+  :root[data-theme="dark"] .btn { color: #0f141a; }
+  :root[data-theme="light"] .btn { color: #fff; }
+  .path { font-family: var(--mono); font-size: .84em; color: var(--ink-soft); white-space: nowrap; }
+  .path b { color: var(--accent-ink); font-weight: 600; }
+
+  /* status pills that mirror the app */
+  .pill { display: inline-flex; align-items: center; gap: .35em; font-family: var(--mono);
+    font-size: .72rem; font-weight: 600; padding: .18em .6em; border-radius: 999px; color: #fff;
+    letter-spacing: .01em; vertical-align: middle; }
+  .pill--won { background: #228B22; } .pill--sub { background: #E5A800; }
+  .pill--draft { background: #609BD1; } .pill--lost { background: #808080; }
+  .pill--fresh { background: #228B22; } .pill--watch { background: #E5A800; } .pill--cold { background: #C11E1E; }
+  .pill--live { background: var(--slate); }
+
+  /* callout boxes */
+  .box { border-radius: var(--radius); padding: 1.05rem 1.15rem; margin: 1.2rem 0;
+    max-width: var(--maxread); border: 1px solid var(--line); background: var(--surface);
+    box-shadow: var(--shadow); }
+  .box__label { font-family: var(--mono); font-size: .68rem; letter-spacing: .14em;
+    text-transform: uppercase; margin: 0 0 .5rem; font-weight: 700; display: flex; align-items: center; gap: .45rem; }
+  .box p, .box ul.plain { margin-bottom: .5rem; }
+  .box p:last-child, .box ul.plain:last-child { margin-bottom: 0; }
+  .box--screen { border-left: 3px solid var(--slate); background: var(--surface-2); }
+  .box--screen .box__label { color: var(--slate); }
+  .box--tip { border-left: 3px solid var(--good); background: var(--good-bg); }
+  .box--tip .box__label { color: var(--good); }
+  .box--dont { border-left: 3px solid var(--crit); background: var(--crit-bg); }
+  .box--dont .box__label { color: var(--crit); }
+  .box--auto { border-left: 3px solid var(--accent); }
+  .box--auto .box__label { color: var(--accent-ink); }
+
+  /* lifecycle sequence */
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: 1.4rem 0 .5rem;
+    max-width: var(--maxread); }
+  @media (max-width: 620px) { .flow { grid-template-columns: 1fr; } }
+  .flow__step { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1rem; box-shadow: var(--shadow); }
+  .flow__n { font-family: var(--mono); font-size: .72rem; color: #fff; background: var(--accent);
+    width: 1.5rem; height: 1.5rem; border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
+  .flow__step h4 { margin: .6rem 0 .3rem; font-size: 1rem; }
+  .flow__step p { font-size: .9rem; color: var(--ink-soft); margin: 0; }
+
+  /* map grid */
+  .map { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55rem .9rem;
+    max-width: var(--maxread); margin: 1rem 0; }
+  @media (max-width: 620px) { .map { grid-template-columns: 1fr; } }
+  .map div { display: flex; gap: .6rem; align-items: baseline; padding: .5rem .2rem;
+    border-bottom: 1px solid var(--line); }
+  .map dt { font-family: var(--mono); font-size: .82rem; color: var(--accent-ink);
+    font-weight: 600; min-width: 6.6rem; }
+  .map dd { margin: 0; font-size: .92rem; color: var(--ink-soft); }
+
+  /* cheat table */
+  .table-wrap { max-width: var(--maxread); overflow-x: auto; margin: 1rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { text-align: left; padding: .6rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-faint); font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+  footer { border-top: 1px solid var(--line); padding: 1.8rem 0 3rem; color: var(--ink-faint);
+    font-size: .86rem; max-width: var(--maxread); }
+  footer .path { font-size: .8em; }
+  .fade { opacity: 0; transform: translateY(8px); animation: rise .6s ease forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .fade { opacity: 1; transform: none; animation: none; } }
+
+  /* ---------- Print / PDF ---------- */
+  /* Side margins ZERO so a hero can bleed to the paper edge; top/bottom real so
+     pages 2..n never jam (container padding does NOT repeat per page). */
+  @page { size: Letter; margin: 11mm 0 13mm; }
+  @media print {
+    :root {
+      /* Force the light palette regardless of viewer theme. */
+      --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+      --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+      --accent:#FF5B35; --accent-ink:#C6360F;
+      --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --warn-bg:#FBF1DE;
+      --crit:#C0392B; --crit-bg:#FBE9E7; --blue:#3E7CB1; --blue-bg:#E8F0F7;
+      --shadow: none;
+    }
+    /* --maxread is a SCREEN reading measure; left as-is it leaves a dead band
+       down the right of every printed page. */
+    :root { --maxread: 100%; }
+    html { font-size: 16.5px; }
+    body { background:#fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; }
+    .fade { opacity:1 !important; transform:none !important; animation:none !important; }
+
+    .hero { margin: -11mm 0 0; padding: 13mm 13mm 10mm; border-bottom-width: 2px; }
+    .hero h1 { font-size: 30pt; }
+    .hero__lede { font-size: 12.5pt; color:#D4E0EA; }
+    .hero__meta { display:none; }
+
+    /* Single reading column; contents becomes a printed page-1 index. */
+    .shell { display:block; max-width: none; padding: 0 13mm; }
+    .toc { position: static; max-height: none; padding: 5mm 0 1mm; break-after: auto; }
+    .toc a { color: var(--ink-soft) !important; border-left-color: var(--line-strong); }
+    main { padding: 6mm 0 0; }
+    section:first-of-type { padding-top: 4mm; }
+
+    /* Keep blocks whole across page breaks. */
+    h2, h3, h4 { break-after: avoid; }
+    section { break-inside: auto; }
+    .box, .flow, .flow__step, .chip-row, .map { break-inside: avoid; }
+    tr, li { break-inside: avoid; }
+    /* Tables MAY break across pages, and their header repeats when they do.
+       `break-inside: avoid` on a table taller than a page does not keep it
+       whole — the renderer bumps the whole block to the next page and leaves
+       the current one two-thirds empty. That cost six wasted pages in the
+       Island who's-who v4 (a 15-row door list and a 13-row permit register),
+       and it is the same class as the wide-table column loss above: the print
+       CSS assumed every block fits on one page. Rows and list items still
+       stay whole, which is the part that actually matters to a reader. */
+    .table-wrap { break-inside: auto; }
+    table { break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    a.inline, .toc a { text-decoration: none; }
+    footer { break-inside: avoid; }
+  }
+</style>
+<style>
+  /* Page-specific layout (README step 1): no table of contents, so the
+     reference's two-column TOC grid becomes a single reading column on screen. */
+  @media screen { .shell { grid-template-columns: minmax(0, 1fr); max-width: 50rem; } }
+  /* Page-specific print density only — no brand changes. This is a briefing
+     document read in one sitting, not a handbook, so it prints tighter than
+     the reference and keeps the hero key-figures the reference hides. */
+  /* Measured 9 Nov 2026 on Edge Skia/PDF m157: the reference's .hero{margin:-11mm 0 0}
+     does NOT escape the @page top margin. The hero's top 11mm (its padding) was clipped
+     away, leaving a white band above it and the eyebrow jammed against its top edge.
+     Page 1 alone gets a zero top margin, so the hero starts at the paper edge; pages
+     2..n keep the reference's 11mm. */
+  @page :first { margin-top: 0; }
+  @media print {
+    .hero { margin-top: 0; }
+    html { font-size: 12.4px; }
+    /* The reference sets body{font-size:17px} in absolute px, so its own
+       html{font-size:15px} print rule never reaches the body text. */
+    body { font-size: 10.4pt; line-height: 1.48; }
+    .hero { padding: 11mm 14mm 8mm; }
+    .hero h1 { font-size: 21pt; }
+    .hero__lede { font-size: 10.5pt; }
+    .hero__meta { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: 8.4pt; }
+    .shell { padding: 0 14mm; }
+    main { padding: 4mm 0 0; }
+    section { margin-bottom: 0; }
+    h2 { margin-top: 1.1rem; }
+    .box { padding: .7rem .9rem; margin: .7rem 0; }
+    .table-wrap { margin: .6rem 0; }
+    table { font-size: 8.6pt; }
+    th { font-size: 7.8pt; }
+    .flow__step p { font-size: 8.8pt; }
+    /* The reference keeps h2 with what follows but lets the kicker above it
+       orphan at a page foot. Bind the kicker to its heading. */
+    .kicker { break-after: avoid; }
+    footer { margin-top: 1rem; break-before: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero__wrap fade">
+    <p class="hero__eyebrow">KOR Structural &middot; Business Development &middot; Event synopsis</p>
+    <h1>Defence Infrastructure Industry Days &mdash; what was said</h1>
+    <p class="hero__lede">National Defence and Defence Construction Canada industry days, recorded 9 November 2026. Three sessions, synopsis from full transcripts. English only; one session presented in French is given in English translation.</p>
+    <div class="hero__meta">
+      <span>~$90B major-infra demand, 10 yrs</span>
+      <span>~$40B in the North</span>
+      <span>First Inuvik RFP: end of November</span>
+      <span>~$6B over 3 yrs to keep bases running</span>
+    </div>
+  </div>
+</header>
+<div class="shell">
+  <main>
+    <section id="overview">
+      <p class="kicker">The day in brief</p>
+      <h2>Three sessions, one message</h2>
+      <p class="lede">Infrastructure is now treated as an operational capability, not an afterthought. Investment is at historic levels; the pressure now is what that money buys &mdash; affordability &mdash; and whether industry has the capacity to deliver it.</p>
+      <ul class="plain">
+        <li><strong><a class="inline" href="#s1">The services&rsquo; requirements.</a></strong> New fleets, aircraft and vehicles do not fit the buildings the services have; the Navy stressed that infrastructure has to arrive before the ships and aircraft.</li>
+        <li><strong><a class="inline" href="#s2">The named pipeline.</a></strong> Projects, sites, sizes and dates across air, land, sea and the North &mdash; plus a large volume of smaller maintenance and renewal projects, each below $25 million.</li>
+        <li id="ov-s3"><strong><a class="inline" href="#s3">Doing procurement differently.</a></strong> Modified design-build remains DCC&rsquo;s go-to for major projects, collaborative models are growing, every APN is on MERX, and no prior Defence experience is needed &mdash; while industry pressed for value over lowest price.</li>
+      </ul>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ Where KOR should look first</p>
+        <ul class="plain">
+          <li><strong>Inuvik NNBI RFP: &ldquo;end of November.&rdquo;</strong> Each of the four northern NORAD sites (Inuvik, Yellowknife, Iqaluit, Goose Bay) is planned to go to a single construction consortium to build everything at that site; the others follow one at a time.</li>
+          <li><strong>Submarine facilities design APN &ldquo;in the coming weeks&rdquo;.</strong> Halifax ready for the first boat by late 2033; Esquimalt 2036.</li>
+          <li><strong>Large hangars:</strong> fighter squadron facilities of 51,000 m&sup2; at Cold Lake and 35,000 m&sup2; at Bagotville; a ~32,000 m&sup2; replacement hangar for 427 Special Operations Aviation Squadron (not yet dated).</li>
+          <li><strong>Base maintenance and renewal:</strong> modified design-build now used below $25M (~$1.4 billion over 23 sites); ~$4.6 billion of technical services and construction management opportunities tracked across six regions.</li>
+          <li><strong>Watch DCC&rsquo;s tab on MERX:</strong> a base programme APN for every base and wing, plus project APNs that name the delivery model. No prior Defence experience is required; 15&ndash;20% of DCC&rsquo;s winners each year are new to it.</li>
+          <li><strong>Seismic on the West Coast</strong> named as a design constraint for naval work.</li>
+        </ul>
+      </div>
+    </section>
+    <section id="s1">
+      <p class="kicker">Session 1 &middot; Panel &middot; recording 1h 36m</p>
+      <h2>Defence requirements and infrastructure planning</h2>
+      <p class="lede">The services, each in turn, on how an operational need becomes a building, a jetty or a runway &mdash; and the repeated message that infrastructure is no longer an afterthought but the thing that limits capability.</p>
+      <p><strong>On the panel</strong> (names as heard): moderator Sarah Evans, ADM(IE); RAdm Jason Armstrong, Chief of Naval Capability, RCN; Col Marc Comeau, Director Air and Space Support, RCAF; BGen Eric Landry, Commander Canadian Army Support Division; Cmdre Matthew Coates, DG Readiness, Canadian Joint Operations Command; Neil O&rsquo;Rourke, DG Fleet and Maritime Services, Canadian Coast Guard. Followed by a short address from Selena Wilson, Treasurer of ACEC (the event&rsquo;s gold sponsor).</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>Infrastructure is now treated as an operational enabler, and the new fleets, aircraft and vehicles do not fit the buildings the services have; the Navy added that infrastructure has to arrive <em>before</em> the ships, aircraft and submarines.</strong> Armstrong, to industry: <em>&ldquo;it&rsquo;s all about time and investment, like when do you need this&hellip; those are two critical pieces for you to take away.&rdquo;</em> (0:59&ndash;1:00)</p>
+      </div>
+
+      <h3>What each service said it needs</h3>
+      <ul class="plain">
+        <li><strong>Navy &mdash; ~70 projects mapped to 2050.</strong> An infrastructure engagement plan built on the Commander&rsquo;s three priorities (people, purpose, platforms), ranging from <strong>schools to jetties, warehousing and ammunition depots</strong>, mainly at <strong>Esquimalt and Halifax</strong>, plus Naval Reserve HQ in Quebec City and the reserve divisions. The submarine project (announced April 2021, as heard) brought ADM(IE) in from the start. Larger future destroyers and new submarines drive jetty, maintenance and training facilities; the Navy is studying Norwegian and German submarine sustainment facilities. The list also named accommodation, gyms and arenas, warehousing, ammunition, data centres and force protection, with &ldquo;rent, buy, build&rdquo; options weighed for each. Building in downtown Halifax and Victoria is its own constraint. (0:13&ndash;0:15, 0:39&ndash;0:43)</li>
+        <li><strong>Coast Guard &mdash; 16 ships in design or build, all bigger and more complex.</strong> They need <strong>more wharf space, more marine infrastructure and new shore-power connections</strong> on every coast. Named locations: St. John&rsquo;s, Bedford Basin and Dartmouth in the east, a <strong>possible polar maintenance facility at Sydney, Nova Scotia</strong> (&ldquo;a new area for investment&rdquo;), and Victoria and &ldquo;Sydney&rdquo; in the west (as heard; probably Sidney, BC). Shore planning also weighs laydown area for modules and whether space can be leased. The first two polar icebreakers are expected to operate from <strong>2031</strong>. A new security mandate (Bill C-12, as heard) funds <strong>up to 19 radars in the Arctic and Northwest Passage and up to 15 on the Great Lakes</strong>. The Coast Guard joined National Defence just over a year ago. (0:23&ndash;0:27, 0:44&ndash;0:48)</li>
+        <li><strong>Army &mdash; the Forces&rsquo; growth is limited by buildings, not recruits.</strong> At Saint-Jean, where all recruits are trained, <em>&ldquo;what limits the growth&hellip; is not the number of recruits, not the number of instructors, it&rsquo;s infrastructure&rdquo;</em> &mdash; beds, kitchens, space. The new eight-wheeled ACSV does not fit existing <strong>maintenance bays</strong> (needs heavier cranes, more space, Wi-Fi), and <strong>bridges on base and range areas</strong> must be adapted for it. Today&rsquo;s vehicle ammunition is &ldquo;much more sensitive to the elements&rdquo; than it was. Bases need redundancy so they keep running if the local grid fails &mdash; &ldquo;little cities&hellip; able to operate autonomously&rdquo; &mdash; with protection against drones. (0:17&ndash;0:19, 0:35&ndash;0:38, 0:50&ndash;0:52)</li>
+        <li><strong>Army reserves &mdash; 169 armouries, some from the late 1800s.</strong> They need modernising and building where the population now is, in the suburbs; one unit has sat above a grocery store for two decades. Armouries are already dual-use (flood staging; one shared with local police). (0:18, 1:15&ndash;1:16)</li>
+        <li><strong>Air Force &mdash; &ldquo;80% of the Air Force is going to be new in 10 years&rdquo;</strong> (platforms, training, people). <em>&ldquo;I can&rsquo;t park an F-35 in Canada yet because I don&rsquo;t have the security infrastructure for it.&rdquo;</em> &ldquo;Air Force infrastructure&rdquo; means the flight line: hangars, squadron operations buildings, runways, security, ammunition depots and bulk fuel. Not all runways are equal &mdash; an F-35 cannot use a gravel strip, and a fuelled A330 tanker cannot land at many Canadian airports. A hangar that once held a squadron of Hurricanes &ldquo;may not fit the tail of one airplane&rdquo; today; maintenance bays must become clean rooms; hangar costs are &ldquo;ballooning&rdquo;. Bases are remote (Cold Lake, Bagotville, Greenwood), so <strong>expect mobilisation costs, and local contractors often lack capacity</strong> for major projects. Wings &ldquo;can no longer be thought of as secure sanctuaries&rdquo;, so critical infrastructure must be hardened. (0:16&ndash;0:17, 0:52&ndash;0:59)</li>
+        <li><strong>Joint Operations / the North &mdash; seven Northern Operational Support Hubs.</strong> <em>&ldquo;Not a single one&hellip; is a cookie-cutter model.&rdquo;</em> Iqaluit was the example of a site where local industry&rsquo;s knowledge matters. Coates framed the planning problem with the room itself: how would you fly, feed, house and resupply 1,200 people at Resolute Bay? (0:22, 0:30&ndash;0:33, 1:05&ndash;1:06)</li>
+      </ul>
+
+      <h3>The messages to industry</h3>
+      <ul class="plain">
+        <li><strong>Partner with Indigenous communities from day one.</strong> O&rsquo;Rourke: <em>&ldquo;if you&rsquo;re asking yourself [when to reach out to Inuit]&hellip; you&rsquo;re already too late.&rdquo;</em> Coates: done by pushing the community aside, <em>&ldquo;we will fail miserably.&rdquo;</em> (1:12, 1:18)</li>
+        <li><strong>Bring northern construction knowledge.</strong> The military admits it is not the expert on how welding, concrete and curing behave in the North and wants industry&rsquo;s. (1:02)</li>
+        <li><strong>Navy and Coast Guard plan shared infrastructure</strong> through a joint committee co-chaired by Armstrong and O&rsquo;Rourke &mdash; Bedford Basin (scarce waterfront) and the Arctic are the two named candidates. (1:07&ndash;1:10)</li>
+        <li><strong>Remote sites are open to firms outside Ottawa and Toronto:</strong> &ldquo;everything is on the table, no location untouched.&rdquo; (1:14)</li>
+        <li><strong>&ldquo;It&rsquo;s always the people at the end of the day&rdquo;</strong> &mdash; O&rsquo;Rourke: more people are needed to crew the ships and to build and maintain the ships and infrastructure. (1:19)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ ACEC&rsquo;s address (1:21&ndash;1:27)</p>
+        <p>Selena Wilson asked government to <strong>lead by example on progressive design-build, alliance and integrated project delivery</strong> &mdash; models that &ldquo;reduce risk rather than simply moving it from one party to another&rdquo; &mdash; and named capacity as the second issue: <strong>streamline security requirements</strong>, remove barriers for firms, and create opportunities for companies of all sizes. ACEC: 400+ member firms; the sector contributes over $70 billion a year and employs over 60,000 (her figures).</p>
+      </div>
+    </section>
+    <section id="s2">
+      <p class="kicker">Session 2 &middot; Presentations &middot; recording 1h 57m</p>
+      <h2>Update on major and minor capital programs</h2>
+      <p class="lede">The richest session for a structural firm: named projects, sites, sizes and dates across air, land and sea &mdash; then the large volume of smaller projects, below $25 million each, that keep existing bases running.</p>
+      <p><strong>Speakers</strong> (names as heard): Salim Sattar, DG Engineering Services, National Defence, with senior directors Genevi&egrave;ve Lehoux (NORAD modernization infrastructure), Lina Trenholm (construction project delivery) and Paul Schwarty (naval infrastructure); then BGen &Eacute;ric Fortin, Commander, Canadian Forces Real Property Operations Group. Fortin presented mostly in French; it is given here in English.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>About $90 billion of major defence infrastructure demand over ten years, ~$40 billion of planned investment tracked in the North, plus ~$6 billion over three years to maintain and renew existing bases &mdash; and affordability is now the constraint, not funding.</strong> Sattar: <em>&ldquo;Is every project going to move forward? No. Are some projects experiencing serious affordability issues? Yes.&rdquo;</em> (0:21)</p>
+      </div>
+
+      <h3>The big picture &mdash; Salim Sattar (0:10&ndash;1:10)</h3>
+      <ul class="plain">
+        <li><strong>~$90 billion of 10-year demand for projects over $25 million</strong> &mdash; and the slide is already short of recent additions. &ldquo;This is not a temporary surge. This is a long-term demand signal.&rdquo; (0:16&ndash;0:17)</li>
+        <li><strong>Pipeline since last year:</strong> 15 projects moved into active procurement, about 21 newly added, about 58 still on their stated schedule. Projects over $25 million are listed on the <strong>Major Infrastructure Projects website</strong> (updates delayed a few days by the budget blackout); procurement then runs through DCC. <em>&ldquo;If you want to be a friend to Defence Infra, you need to be friendly with DCC.&rdquo;</em> (0:20&ndash;0:21)</li>
+        <li><strong>Already under way:</strong> the Eastern Ontario campus in Ottawa (&ldquo;in live construction&rdquo;) and the remotely piloted aircraft building at Ottawa Airport (&ldquo;going up&rdquo;); also shown as in flight: the Air Defence Regiment at Gagetown, the Quick Response Area at Bagotville, and Hangar 14 for aeronautics testing at Ottawa Airport. (0:18)</li>
+        <li><strong>Defence is only ~3% of the construction sector</strong> &mdash; &ldquo;we aren&rsquo;t your biggest customer, but we want to be your favourite.&rdquo; (0:19)</li>
+        <li><strong>Price shocks have changed live projects.</strong> Budgets set early become an &ldquo;anchor&rdquo; far below eventual cost; he wants earlier cost certainty and industry&rsquo;s help to separate the cost drivers Defence controls from those it does not. (0:21, 0:57)</li>
+        <li><strong>Infrastructure is the long-lead item</strong> &mdash; equipment arrives faster than buildings, so design and development time must shrink, but <em>&ldquo;I have no tolerance for project increases in construction&rdquo;</em>: design must be mature before a shovel goes in. (0:56, 1:07&ndash;1:09)</li>
+        <li><strong>Going big in the North:</strong> the plan is to award each of the four northern NORAD sites to <strong>a single construction consortium to build everything at that site</strong>, sharing designs and equipment across sites. Fire halls, accommodation and maintenance facilities are being standardised and possibly modularised. (1:02&ndash;1:04)</li>
+        <li><strong>Capital Assistance Program</strong> &mdash; recently expanded &mdash; lets Defence invest in infrastructure owned by municipalities, Indigenous governments, airport authorities, provinces, territories and utilities, <strong>including new builds</strong>, where there is a defence use (roads, shared runways or hangars). (0:53&ndash;0:54, 1:05)</li>
+        <li><strong>Prefab and modular:</strong> wanted, especially for the North and housing &mdash; &ldquo;talk to my people&rdquo; before APNs go out. (1:06&ndash;1:07) Asked about the Northwest Passage, Schwarty said he has had no direction to develop naval infrastructure anywhere beyond Halifax and Victoria. (1:04&ndash;1:05)</li>
+      </ul>
+
+      <h3>The North &mdash; ~$40 billion tracked (0:22&ndash;0:25)</h3>
+      <ul class="plain">
+        <li><strong>Northern Operational Support Hubs (NOSH):</strong> seven sites announced, four co-located with NORAD sites; hubs and nodes; requirements still being defined with CJOC.</li>
+        <li><strong>NORAD Northern Basing Infrastructure (NNBI):</strong> major upgrades at the forward operating locations <strong>Inuvik, Yellowknife and Iqaluit</strong> and the deployed operating base <strong>Goose Bay</strong>, <strong>roughly $5&ndash;8 billion per site</strong> (air operations, fuel, accommodation, logistics). APNs out earlier this year. Once awarded, Sattar wants a framework for the four teams to share design, logistics, people and equipment.</li>
+        <li>⭐ <strong>First RFP, Inuvik: &ldquo;end of November, so you can hold me to that.&rdquo;</strong> The others follow one at a time, not together, with lessons applied between them. Proposals must address remote logistics, short seasons, environmental review and workforce limits, and show meaningful Indigenous participation.</li>
+      </ul>
+
+      <h3>Air and NORAD &mdash; Genevi&egrave;ve Lehoux (0:25&ndash;0:35)</h3>
+      <ul class="plain">
+        <li><strong>Strategic Tanker Transport (STTC)</strong> &mdash; Trenton, Edmonton, Inuvik: hangars, aprons, airfield, training, passenger and cargo facilities. <strong>Two RFPs issued in September</strong> (Trenton passenger and cargo facility; Edmonton hangar and apron). Trenton hangar design is well advanced and airfield phase 1 is under way; phases 2&ndash;3 tender expected <strong>summer 2027</strong>; all STTC built by the early 2030s.</li>
+        <li><strong>Arctic Over-the-Horizon Radar</strong> &mdash; sites are in <strong>southern Ontario</strong>; mostly horizontal construction: two transmit and two receive sites, ~10 space-weather stations, one operations centre. Stage 1 (full transmit site, interim receive site, interim operations centre) already awarded as <strong>IPD</strong>; target to have the stage 1 infrastructure built is <strong>2029</strong>, with the radar installation following; later stages depend on siting and funding approvals.</li>
+        <li><strong>Future Fighter (FFCP)</strong> &mdash; fighter squadron facilities: <strong>51,000 m&sup2; at Cold Lake</strong> (three squadrons) and <strong>35,000 m&sup2; at Bagotville</strong> (two). First F-35 in Canada <strong>December 2028</strong>, at Cold Lake.</li>
+        <li><strong>Defence of Canada Fighter Infrastructure (DCFI)</strong> &mdash; warehousing, small hangars, power-grid modernisation, IT and quick-reaction-alert facilities at Cold Lake and Bagotville. Originally ~32 elements; <strong>being cut back because the portfolio is no longer affordable</strong>. The first DCFI element is at Cold Lake, for the F-35&rsquo;s arrival.</li>
+        <li><strong>Next five, in development:</strong> Challenger replacement hangar (tender hoped for summer 2027); Future Fighter Lead-in Training and the &ldquo;Ragnar&rdquo; range modernisation, both at Cold Lake (more hangars, schools, admin, an auditorium); a new NORAD Canadian command centre (site undecided; current one in Winnipeg; activity possible within two years); hangars for the new airborne early-warning aircraft.</li>
+      </ul>
+
+      <h3>Land, training and air bases &mdash; Lina Trenholm (0:35&ndash;0:43)</h3>
+      <ul class="plain">
+        <li><strong>Fire halls on a repeatable design-build model</strong> &mdash; Bagotville, Shearwater, Gagetown first, procurement over the next few months into 2027.</li>
+        <li><strong>National Defence Secure Campus</strong> &mdash; IPD, for command and intelligence; trade-offs made early.</li>
+        <li><strong>Mega Accommodation Program, Saint-Jean-sur-Richelieu</strong> &mdash; near term; training, support, accommodation and campus to raise recruit throughput.</li>
+        <li><strong>Eastern Ontario campus</strong> &mdash; CM awarded; work packages released over coming years.</li>
+        <li><strong>~32,000 m&sup2; replacement hangar for 427 Special Operations Aviation Squadron</strong> &mdash; helicopter storage, maintenance, logistics and unit operations; the current hangar dates from the 1970s. Not yet on the slides or dated.</li>
+        <li><strong>Future Aircrew Training, Moose Jaw and Winnipeg</strong> &mdash; modified design-build teams in place, construction from 2027, <strong>75,000+ m&sup2;</strong>; large downstream subcontract market.</li>
+        <li><strong>Land Equipment Capability Accommodation (LECA)</strong> &mdash; Edmonton, Petawawa, Valcartier, Gagetown, construction from 2027; three sites each have <strong>maintenance facilities over 15,000 m&sup2;</strong>.</li>
+        <li><strong>Gagetown range and training area</strong> &mdash; <strong>14 contracts over 15 years</strong> (roads, civil, ranges, facilities, UXO).</li>
+        <li><strong>P-8A (replacing Aurora) at Greenwood and Comox</strong> &mdash; hangars, simulators, airfield; opportunities coming through the next decade. <strong>Remotely piloted aircraft</strong> &mdash; $500M+, under construction at Ottawa, Greenwood and Comox with more packages to follow.</li>
+        <li>Her ask: <em>&ldquo;If our requirements are driving unnecessary costs, we need to know&rdquo;</em> &mdash; and ideas to standardise, modularise, package or sequence differently. (0:43)</li>
+      </ul>
+
+      <h3>Naval &mdash; Paul Schwarty (0:43&ndash;0:53)</h3>
+      <ul class="plain">
+        <li><strong>Defence of Canada Naval Infrastructure</strong> &mdash; redeveloping the <strong>Halifax and Esquimalt dockyards</strong> for the River-class destroyers: by the end, <strong>over 60&ndash;70% of both dockyards</strong> new, recapitalised or renovated, in constrained century-old yards that must stay operational. Under way: land-based test facility (Halifax), combat training, A/B jetty (Esquimalt); <strong>November Bravo jetty, Halifax, into construction 2027</strong>. Coming: fleet training, maintenance facilities, <strong>secure (secret-level) warehousing</strong>, ammunition storage and maintenance, first dedicated Navy/Coast Guard fuelling on the East Coast, marine ranges, and <strong>utility corridor and power upgrades</strong> on both coasts.</li>
+        <li><strong>Submarines (TKMS 212CD, with Germany and Norway)</strong> &mdash; construction APNs for maintenance facilities on both coasts already out; <strong>a design APN &ldquo;in the coming weeks&rdquo;</strong>. Large civil works, jetties and lift, then storage, maintenance and office buildings. <strong>Halifax ready for the first boat by late 2033; Esquimalt 2036.</strong> Infrastructure follows the supplier&rsquo;s design largely as-is. The submarine sites also need ammunition maintenance and storage, ranges, fuelling, training facilities and warehousing.</li>
+        <li>Design constraints he named: <strong>seismic on the West Coast, sea-level change on the East Coast</strong>; plus labour, supply chain and long-lead items.</li>
+      </ul>
+
+      <h3>Keeping existing bases running &mdash; BGen &Eacute;ric Fortin (1:12&ndash;1:56, in French)</h3>
+      <ul class="plain">
+        <li><strong>~$6 billion over three years</strong> for operations, maintenance and renewal, on top of Sattar&rsquo;s major projects: ~$2 billion maintenance and repair, ~$4 billion minor capital (projects under $25M). For scale: <strong>~$800M a year over the last 7&ndash;8 years; ~$2 billion planned next year, $1 billion already committed.</strong> (1:27&ndash;1:29)</li>
+        <li><strong>Priorities:</strong> municipal systems (water, wastewater, power, heat) are &ldquo;one of our biggest priorities&rdquo; &mdash; when they fail, nothing new can be added; also accommodation, naval wharves, army ranges and training-area bridges and roads, air bases, and ammunition facilities. Typical work: building envelopes, roofs, windows, mechanical and fire-alarm upgrades, <strong>bridge and road replacement</strong>, utilities and central heating plants. (1:25&ndash;1:31)</li>
+        <li><strong>How it will be bought &mdash; moving to 10-year programmes of work:</strong> technical services contracts come first (studies, needs, life-cycle plans), then construction management. <strong>~$4.6 billion</strong> of these tracked across six regions. <strong>Modified design-build now used below $25M: ~$1.4 billion over 23 sites</strong> &mdash; not available to this group in the last decade. Facility maintenance contracts: ~$272M renewing in three years (from Alberta in 2027; ~$145M of it in 2028&ndash;29), plus northern ones. Technical services contracts are also the route to influence design early. (1:32&ndash;1:41)</li>
+        <li><strong>The North needs &ldquo;a lot of catching up&rdquo;</strong>; his team will roughly double in two years to take on the new hubs and forward operating locations, and wants ideas on maintaining remote sites. (1:45&ndash;1:46)</li>
+        <li><strong>No minor-capital project has been cancelled</strong>; funding is predictable and multi-year. The minor-capital threshold rose from $10M to $25M in the last two years and he argued for more room above it. New arenas, gyms and pools over $25M are major capital; repairs to existing ones are his. Indigenous benefits running well above the 5% target (he cited 11&ndash;17%). Energy performance contracts are being looked at for central heating plants. Packaging several smaller CM contracts into a larger programme: <strong>&ldquo;absolutely&rdquo;</strong>. (1:44&ndash;1:52)</li>
+      </ul>
+    </section>
+    <section id="s3">
+      <p class="kicker">Session 3 &middot; Panel &middot; recording 1h 12m</p>
+      <h2>Doing procurement differently</h2>
+      <p class="lede">DCC and the industry associations on how the work will be bought: earlier engagement, collaborative delivery models, and what it takes for new and smaller firms to win.</p>
+      <p><strong>On the panel</strong> (names as heard): moderator Glenn Ackerley, construction lawyer; M&eacute;lanie Pouliot, National Director of Contract Services, Defence Construction Canada; Rodrigue Gilbert, President, Canadian Construction Association; John Gamble, President and CEO, ACEC; Philippe [surname unclear], VP Entrepreneurship and Procurement, Canadian Council for Indigenous Business; Aaron Devereaux, Deputy Minister of Infrastructure and Transportation, Government of Nunavut.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>DCC picks the delivery model project by project, modified design-build is its &ldquo;go-to&rdquo; for major projects, and collaborative models are growing; the industry, Indigenous-business and Nunavut voices all argued for buying on value rather than lowest price.</strong> Gamble: <em>&ldquo;you don&rsquo;t want the lowest price, you want the right price.&rdquo;</em> (0:57)</p>
+      </div>
+
+      <h3>How DND and DCC split the work (0:04&ndash;0:08)</h3>
+      <ul class="plain">
+        <li><strong>DND is the project and technical authority;</strong> it gets project approval and funding, and engages communities. <strong>DCC is the procurement authority</strong> (a Crown corporation, 75 years old) and engages industry: it buys A&amp;E services, construction, maintenance and environmental work. Because it holds its own authorities, it does not go back to Treasury Board to award, which makes it faster.</li>
+        <li><strong>Where this is heading:</strong> asked how DND, PSPC, DCC and the new Defence Investment Agency fit together, Pouliot said there is no definitive answer yet. Using submarines as the example, equipment buying is shifting from PSPC to the DIA; <strong>DCC keeps infrastructure</strong>, though some infrastructure could sit with the DIA. (0:59&ndash;1:01)</li>
+      </ul>
+
+      <h3>How DCC chooses a delivery model (0:36&ndash;0:43)</h3>
+      <ul class="plain">
+        <li><strong>&ldquo;An art&rdquo;, set in a procurement plan</strong> before the APN, weighing: DND&rsquo;s funding gates (design money approved separately from construction), complexity, schedule (&ldquo;equipment like subs will come in and we have no choice but to have a place to park the subs&rdquo;), industry capacity and DND/DCC&rsquo;s own staffing, security requirements, and who is best placed to hold each risk.</li>
+        <li><strong>Design-bid-build</strong> stays for less complex work; <strong>below about $10 million</strong> typically design-bid-build or traditional design-build.</li>
+        <li><strong>Modified design-build is DCC&rsquo;s &ldquo;go-to&rdquo; model for major projects</strong>: one contract with a design-builder, design first, then construction negotiated open-book. Developed with DND from 2007, used since 2009, <strong>50+ contracts, and not one has ended in court</strong>.</li>
+        <li><strong>IPD:</strong> one completed &mdash; for the Royal Canadian Dragoons at Petawawa, <strong>&ldquo;under budget and under time&rdquo;, during COVID</strong> &mdash; and more under way. IPD&rsquo;s validation phase is resource-heavy, so some good candidates go another way.</li>
+        <li><strong>Construction management for portfolios</strong> of minor-capital work at a base: one designer to plan and design the group, then a construction manager to sequence and build.</li>
+        <li>DCC uses <strong>CCDC contracts</strong> where it can (Pouliot sits on the CCDC committee; CCDC has now issued a design-build contract). It will switch model if needed &mdash; one project announced as modified design-build was moved to IPD &mdash; and its practice is then to issue a revised APN as soon as possible.</li>
+      </ul>
+
+      <h3>What industry said it needs</h3>
+      <ul class="plain">
+        <li><strong>Clarity, sequencing and alignment.</strong> Gilbert (CCA): contractors walk away from unclear scope; DND and DCC must sequence projects and align with PSPC and other departments, because Defence is competing with every other sector for the same firms. (0:24&ndash;0:26)</li>
+        <li><strong>Policy costs add up.</strong> Gilbert supported Buy Canadian as long-term right but said it costs more today given integration with the US, and <strong>security clearances that take nine months</strong> also add cost. (0:26&ndash;0:27)</li>
+        <li><strong>It is a sellers&rsquo; market for consultants.</strong> Gamble (ACEC): critical minerals, transportation corridors, housing and other owners all want the same people &mdash; whoever gives the best market intelligence gets industry&rsquo;s attention. (0:17&ndash;0:18)</li>
+        <li><strong>Collaborative models.</strong> Gilbert: facing risks early removes them at almost no cost &mdash; &ldquo;we want to be efficient, we want to be responsible, but please, we don&rsquo;t want to be cheap&rdquo; (0:28&ndash;0:29) &mdash; and these models open <em>more</em> room for small firms and sub-trades, not less (0:32). Gamble: they bring owner, designer and builder together on scope, materials and operations, which is where life-cycle value is won, but only with collaborative attitudes. (0:30&ndash;0:31)</li>
+        <li><strong>Score price differently.</strong> Gamble: ~90% of an asset&rsquo;s cost is operation and maintenance; many owners weight price at only 10&ndash;20%, but scoring against the median price rather than the lowest changes how bidders read scope, and qualifications-based selection is better still. Firms should also practise client selection. (0:44&ndash;0:47)</li>
+        <li><strong>Nunavut&rsquo;s experience.</strong> Devereaux: public owners lean on design-bid-build for price certainty, but bringing contractors in late means risk is priced in; Nunavut is &ldquo;definitely looking at&rdquo; design-build and construction management. Nunavut gives <strong>bid adjustments for Inuit-owned firms (50%+ ownership, more at 100%)</strong> and sets minimum Inuit labour on construction, which can be 70&ndash;80% in some communities; one firm at the event is building $10&ndash;20M housing projects with 100% Inuit crews. His message: partner with experienced northern and Inuit-owned firms at the front end. (0:12&ndash;0:15, 0:33&ndash;0:36, 0:53&ndash;0:54)</li>
+        <li><strong>Indigenous business barriers.</strong> Philippe (CCIB): engagement must come before the RFP, because firms cannot scale after it. He asked for enforced Indigenous participation plans flowing down from primes, and named lowest-price awards, slow security clearances, subcontractor payment terms and bonding as barriers. CCIB ran a Defence Accelerator in which primes mentored Indigenous businesses for a year, and wants it funded again. (0:09&ndash;0:10, 0:54&ndash;0:56)</li>
+      </ul>
+
+      <h3>How to get in &mdash; DCC&rsquo;s practical advice</h3>
+      <ul class="plain">
+        <li><strong>Advance procurement notices are all on MERX</strong>, in a dedicated DCC tab: <strong>a base programme APN for every base and wing</strong> listing upcoming work and timing, plus project-specific APNs for big projects that also announce the delivery model &mdash; because forming the right team &ldquo;can take weeks and months&rdquo;. DCC will help firms start security clearances early. (0:49&ndash;0:50)</li>
+        <li><strong>No prior DND experience is required.</strong> RFPs never ask for past work with National Defence; <strong>15&ndash;20% of contract winners each year are new to DCC</strong>. DCC also tries not to overburden bidders with evaluation criteria. For unusual projects &mdash; the land-based test facility, &ldquo;designing and building a boat on shore&rdquo; &mdash; criteria are split so ordinary experience can combine to qualify. (0:51&ndash;0:52)</li>
+        <li><strong>Answer what is asked:</strong> &ldquo;we&rsquo;ll see proposals that have 50 pages but they&rsquo;re not getting to the point.&rdquo; Smaller contracts are mostly design-bid-build and come down to price. (1:04&ndash;1:05)</li>
+        <li><strong>Self-performance:</strong> modified design-build and CM normally limit a contractor&rsquo;s own forces to Division 1, for open-book value. <strong>NNBI is the exception</strong> &mdash; the $5&ndash;8 billion northern contracts allow self-performing so joint ventures (including civil contractors) can form; DCC calls it &ldquo;an exception, not the norm&rdquo;. (1:02&ndash;1:04)</li>
+        <li><strong>Business-to-business events</strong> run across the country (including the residential programme), with DCC staff at every base and wing, in regional offices and nationally. Pouliot noted DCC&rsquo;s contract documents are now changing almost monthly. (0:20&ndash;0:22)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Close of day 1 (1:06&ndash;1:12)</p>
+        <p>CCA, the event&rsquo;s executive sponsor, gave closing remarks: &ldquo;Canada&rsquo;s construction industry is ready to build.&rdquo; The event continues tomorrow morning; all three recordings summarised here are from the first day.</p>
+      </div>
+    </section>
+    <footer>
+      <p>KOR Structural &mdash; internal BD record. Synopsis of three recorded sessions of the National Defence / Defence Construction Canada industry days, 9 November 2026: (1) Panel: Defence requirements and infrastructure planning, 1h 36m; (2) Update on major and minor capital programs, 1h 57m; (3) Panel: Doing procurement differently, 1h 12m.</p>
+      <p class="muted">Source: full transcripts of the session recordings. Names are as heard and may be misspelt; times in brackets are positions in each recording. French passages translated to English.</p>
+    </footer>
+  </main>
+</div>
+</body>
+</html>

@@ -42,7 +42,7 @@ namespace Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 // the file-server audit dir; everything lands locally under ShadowOutputDir.
 internal sealed class MoveReportsToEorRunner : IJobRunner
 {
-    public const string Name = "MoveReportsToEor";
+    public const string Name = Kor.Operations.Core.ReportListsLocation.WriterJobName;
 
     private readonly IControlPlaneStore _store;
     private readonly IGraphFacade _facade;
@@ -467,10 +467,18 @@ internal sealed class MoveReportsToEorRunner : IJobRunner
         }
     }
 
-    private static void WriteAuditCsv(string path, IReadOnlyList<ReportMoveResult> rows, bool isShadow)
+    internal const string AuditCsvHeader = "Project,FileName,Destination,Time,Status,Note,Simulated";
+
+    /// <summary>N4 (row 2451): APPENDS this run's rows to the month's list, writing the header only when
+    /// the file is new or empty. The name is fixed per month (Move_Reports_Audit_MM-yyyy.csv), so the old
+    /// overwrite lost every earlier run's rows that month - files already moved, so never listed again.
+    /// The format is the one the Inspections page reads (InspectionCountRules: the first record is the
+    /// header, columns found by name): one header, then rows. Each row's Time is its own run's.</summary>
+    internal static void WriteAuditCsv(string path, IReadOnlyList<ReportMoveResult> rows, bool isShadow)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Project,FileName,Destination,Time,Status,Note,Simulated");
+        var exists = File.Exists(path) && new FileInfo(path).Length > 0;
+        if (!exists) sb.AppendLine(AuditCsvHeader);
         var stamp = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         foreach (var r in rows)
         {
@@ -484,7 +492,8 @@ internal sealed class MoveReportsToEorRunner : IJobRunner
               .AppendLine();
         }
 
-        File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        // AppendAllText writes the UTF-8 preamble only at the start of a new file, not mid-file.
+        File.AppendAllText(path, sb.ToString(), Encoding.UTF8);
     }
 
     private static string CsvEsc(string? s)

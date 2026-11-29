@@ -16,18 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Windows;
 namespace Kor.Operations.Financials
 {
-    // Labor code constants — match Deltek Vantagepoint tkDetail.LaborCode values
-    internal static class LaborCodes
-    {
-        public const int Engineering = 10;
-        public const int Drafting    = 20;
-        public const int Checking    = 30;
-        public const int Inspection  = 40;
-        public const int DocPrep     = 50;
-        public const int General     = 60;
-        public const int Admin       = 70;
-        public const int NonBillable = 80;
-    }
+    // Labor codes: Kor.Operations.Business/Analytics/LaborCodes.cs (one copy for the app and the analytics services)
 
     internal static class FinancialsOverheadRate
     {
@@ -56,24 +45,34 @@ namespace Kor.Operations.Financials
         private readonly DeltekOdbcOptions _odbcOptions;
         private readonly FinancialsOptions _financialsOptions;
         private readonly ActiveCollectionsInvoiceProvider? _activeCollectionsProvider;
+        private readonly VpOdbcDsnFactory _deltekFactory;
 
         public FinancialsService(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
             : this(odbcOptions, financialsOptions, activeCollectionsProvider: null)
         {
         }
 
+        /// <param name="deltekFactory">D02 (row 2451): the factory DI registers (FinancialsModule); null builds
+        /// the same one from <paramref name="odbcOptions"/> through the same function (tests, ad-hoc use).</param>
         public FinancialsService(
             DeltekOdbcOptions odbcOptions,
             FinancialsOptions financialsOptions,
-            ActiveCollectionsInvoiceProvider? activeCollectionsProvider)
+            ActiveCollectionsInvoiceProvider? activeCollectionsProvider,
+            VpOdbcDsnFactory? deltekFactory = null)
         {
             _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
+            _deltekFactory = deltekFactory ?? Kor.Operations.FinancialsModule.DeltekFactory(odbcOptions);
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
             // Phase 12-5b: optional. When wired, the Clients-view rollups split
             // Outstanding into Regular vs InCollections; otherwise the new
             // fields stay at zero and the legacy total carries through.
             _activeCollectionsProvider = activeCollectionsProvider;
         }
+
+        /// <summary>The Deltek ODBC connection factory and catalog every read in this service uses: the
+        /// registered factory (D02), not a second one built here.</summary>
+        private (VpOdbcDsnFactory Factory, string Catalog) Deltek()
+            => (_deltekFactory, DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog));
 
         // USD→CAD rate used to roll USA-org rows into firmwide CAD-equivalent KPIs.
         // Reads Financials.Billed.UsdToCadRate (defaults to 1.36 — same as Cash + AR).
@@ -103,10 +102,7 @@ namespace Kor.Operations.Financials
         {
             ct.ThrowIfCancellationRequested();
 
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
 
             return await Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct).ConfigureAwait(false);
         }
@@ -116,20 +112,24 @@ namespace Kor.Operations.Financials
         /// next deadline, read from Deltek's Projects_Deadlines grid (the same table the Monday
         /// "Weekly Project Deadlines" email reads). Next = the earliest row dated today or later
         /// that is not marked completed, across all of the project's WBS2/WBS3 rows. Keyed on WBS1.
+        /// The same read also counts, per project, the deliverables dated in the past
+        /// <see cref="PastNotCompletedLookbackDays"/> days that were never marked completed (row 2442).
         /// </summary>
-        public async Task<IReadOnlyDictionary<string, ProjectDeadline>> GetNextDeadlinesAsync(CancellationToken ct)
+        public async Task<ProjectDeadlines> GetDeadlinesAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
 
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
 
-            return await Task.Run(() => LoadNextDeadlinesSync(factory, catalog, DateTime.Today, ct), ct).ConfigureAwait(false);
+            return await Task.Run(() => LoadDeadlinesSync(factory, catalog, DateTime.Today, ct), ct).ConfigureAwait(false);
         }
 
-        private static IReadOnlyDictionary<string, ProjectDeadline> LoadNextDeadlinesSync(
+        /// <summary>Row 2442: how far back a dated, never-completed deliverable still counts. Read 27 Nov
+        /// for the 62 jobs prioritised in that day's meeting: 74 such rows, 31 of them more than a year old
+        /// (21 at 1-2 years, 10 older, back to Jan 2023); 5 jobs were flagged only by those old rows.</summary>
+        internal const int PastNotCompletedLookbackDays = 365;
+
+        private static ProjectDeadlines LoadDeadlinesSync(
             VpOdbcDsnFactory factory, string catalog, DateTime today, CancellationToken ct)
         {
             var rows = new List<ProjectDeadline>();
@@ -145,7 +145,7 @@ FROM [{catalog}].dbo.Projects_Deadlines d
 WHERE d.CustDateExpected >= ?
   AND d.CustDateCompleted IS NULL";
             var p = cmd.CreateParameter();
-            p.Value = today.Date;
+            p.Value = today.Date.AddDays(-PastNotCompletedLookbackDays);
             cmd.Parameters.Add(p);
 
             using var r = cmd.ExecuteReader();
@@ -159,7 +159,20 @@ WHERE d.CustDateExpected >= ?
                     r.IsDBNull(2) ? "" : r.GetString(2).Trim(),
                     r.IsDBNull(3) ? "" : r.GetString(3).Trim()));
             }
-            return PickNextDeadlines(rows);
+            return SplitDeadlines(rows, today);
+        }
+
+        /// <summary>Row 2442: the open (not completed) rows of one read, split. Dated today or later:
+        /// the next deadline per WBS1, picked exactly as before (<see cref="PickNextDeadlines"/>).
+        /// Dated before today but inside the look-back: counted per WBS1.</summary>
+        internal static ProjectDeadlines SplitDeadlines(IEnumerable<ProjectDeadline> openRows, DateTime today)
+        {
+            var rows = openRows.Where(d => !string.IsNullOrWhiteSpace(d.Wbs1)).ToList();
+            var from = today.Date.AddDays(-PastNotCompletedLookbackDays);
+            var past = rows.Where(d => d.Date.Date < today.Date && d.Date.Date >= from)
+                           .GroupBy(d => d.Wbs1, StringComparer.OrdinalIgnoreCase)
+                           .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+            return new ProjectDeadlines(PickNextDeadlines(rows.Where(d => d.Date.Date >= today.Date)), past);
         }
 
         /// <summary>
@@ -171,10 +184,7 @@ WHERE d.CustDateExpected >= ?
         public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> GetRecentDraftersAsync(int days, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
             var since = DateTime.Today.AddDays(-Math.Max(1, days));
 
             return await Task.Run<IReadOnlyDictionary<string, IReadOnlyList<string>>>(() =>
@@ -233,10 +243,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
         {
             var refreshedAt = DateTimeOffset.Now;
 
-            var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                              () => new Dictionary<string, string>());
+            var (factory, catalog) = Deltek();
             var overheadRate = FinancialsOverheadRate.ParseOrDefault(_financialsOptions.PnLOverheadRate);
 
             // Phase 12-5b: kick off the active-collections-case lookup in
@@ -343,7 +350,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var hrsByWbs1AndLabor  = t3.Result;
             var costByWbs1AndLabor = t3b.Result;
             var apByWbs1           = t5.Result;
-            var inspectionsByWbs1  = t6.Result;
+            var inspectionsByWbs1  = t6.Result.Counts;
+            var allowanceByWbs1    = t6.Result.Allowances;
             var clientByWbs1       = t7.Result;
             var clientRollups      = t8.Result;
             var revenueHistory     = t9.Result;
@@ -476,6 +484,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     row.TotalInspections = inspCounts.Total;
                     row.LastMonthInspections = inspCounts.LastMonth;
                 }
+                row.InspectionAllowance = AllowanceFor(allowanceByWbs1, p.Wbs1);
                 if (clientByWbs1.TryGetValue(p.Wbs1, out var client))
                 {
                     row.ClientId = client.ClientId;
@@ -1491,11 +1500,32 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         internal static FinancialsHeadlineKpis ComputeHeadline(List<FinancialsProjectRow> rows)
             => FinancialsHeadlineCalculator.Compute(rows);
 
-        private static Dictionary<string, (int Total, int LastMonth)> LoadInspectionCountsSync(
+        /// <summary>The days charged per WBS1 and, read beside them (row 2454), each WBS1's inspection allowance.
+        /// <see cref="Allowances"/> is null when the allowance could not be read (shown "n/a", never "Not set").</summary>
+        internal sealed record InspectionLoad(
+            Dictionary<string, (int Total, int LastMonth)> Counts,
+            Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? Allowances);
+
+        /// <summary>Row 2454: one row's allowance from the load. Null (shown "n/a") when the allowance read failed
+        /// (<paramref name="allowances"/> null); Not set when it was read and this WBS1 has no project-level row.</summary>
+        internal static Kor.Operations.PMTools.InspectionAllowance? AllowanceFor(
+            Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? allowances, string wbs1)
+        {
+            if (allowances is null) return null;
+            return allowances.TryGetValue(wbs1, out var allowance)
+                ? allowance
+                : Kor.Operations.PMTools.InspectionAllowanceRules.Classify(Array.Empty<decimal?>());
+        }
+
+        internal static InspectionLoad LoadInspectionCountsSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
-            var monthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-            var monthStart = monthEnd.AddMonths(-1);
+            // "# Insp" is DAYS CHARGED (row 2417, 27 Nov 2026): distinct dates with inspection time on
+            // the project, hours > 0, not rejected, not in the future. It used to count timesheet LINES,
+            // which counted two inspectors on one visit, zero-hour lines and future-dated lines as visits.
+            // D01 (row 2451): the query is InspectionDaysSql, shared with ProjectAnalyticsService (per WBS1;
+            // the Inspections page aggregates per LEFT(WBS1,5) in InspectionCountRules, on purpose).
+            var now = DateTime.Now;
             var result = new Dictionary<string, (int Total, int LastMonth)>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
@@ -1504,17 +1534,10 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                cmd.CommandText = $@"
-SELECT WBS1,
-    COUNT(*) AS TotalInspections,
-    SUM(CASE WHEN TransDate >= ? AND TransDate < ? THEN 1 ELSE 0 END) AS LastMonthInspections
-FROM [{catalog}].dbo.tkDetail
-WHERE LaborCode = {LaborCodes.Inspection}
-  AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-  AND COALESCE(LineItemApprovalStatus,'') <> 'R'
-GROUP BY WBS1;";
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Date, Value = monthStart });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Date, Value = monthEnd });
+                cmd.CommandText = Kor.Operations.PMTools.InspectionDaysSql.PerWbs1(catalog,
+                    $"AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})") + ";";
+                // Positional: the two month bounds, then tomorrow, then the WBS1 list, in the order they appear.
+                Kor.Operations.PMTools.InspectionDaysSql.AddDateParameters(cmd, now);
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
@@ -1526,7 +1549,52 @@ GROUP BY WBS1;";
                         result[wbs1] = ((int)GetDouble(r, 1), (int)GetDouble(r, 2));
                 }
             }
-            return result;
+            return new InspectionLoad(result, LoadInspectionAllowancesSync(cn, catalog, wbs1List, ct));
+        }
+
+        /// <summary>
+        /// Row 2454: "Inspections included in fee" per WBS1, on the same connection and the same chunked WBS1 list
+        /// as the days charged, classified by the one rule (InspectionAllowanceRules: 99999+ Unlimited, 0/none Not
+        /// set, else the number). Per WBS1, like the counts beside it. A failed read returns null and is logged; it
+        /// does not fail the Financials load.
+        /// </summary>
+        private static Dictionary<string, Kor.Operations.PMTools.InspectionAllowance>? LoadInspectionAllowancesSync(
+            OdbcConnection cn, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var values = new Dictionary<string, List<decimal?>>(StringComparer.OrdinalIgnoreCase);
+            var limits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+                {
+                    using var cmd = cn.CreateCommand();
+                    cmd.CommandTimeout = SqlTimeouts.Batch;
+                    cmd.CommandText = Kor.Operations.PMTools.InspectionDaysSql.AllowancePerWbs1(catalog,
+                        $"AND WBS1 IN ({MakeInListPlaceholders(chunk.Count)})") + ";";
+                    AddInListParameters(cmd, chunk);
+                    using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                    using var r = cmd.ExecuteReader();
+                    while (r.Read())
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var wbs1 = GetTrimmed(r, 0);
+                        if (string.IsNullOrWhiteSpace(wbs1)) continue;
+                        if (!values.TryGetValue(wbs1, out var list)) values[wbs1] = list = new List<decimal?>();
+                        list.Add(r.IsDBNull(1) ? null : Convert.ToDecimal(r.GetValue(1), CultureInfo.InvariantCulture));
+                        if (!r.IsDBNull(2) && Kor.Operations.PMTools.InspectionAllowanceRules.IsVisitLimit(Convert.ToString(r.GetValue(2), CultureInfo.InvariantCulture)))
+                            limits.Add(wbs1);
+                    }
+                }
+            }
+            // A cancel can surface as an OdbcException from cmd.Cancel(), so the token decides, not the exception type.
+            catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                Serilog.Log.Warning(ex, "Financials: the inspection allowances could not be read from Deltek.");
+                return null;
+            }
+            return values.ToDictionary(kv => kv.Key,
+                kv => Kor.Operations.PMTools.InspectionAllowanceRules.Classify(kv.Value, limits.Contains(kv.Key)),
+                StringComparer.OrdinalIgnoreCase);
         }
 
         private double CalcBudget(double fee, double rate, double u3)
@@ -1975,6 +2043,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
         /// </summary>
         public int TotalInspections { get; set; }
         public int LastMonthInspections { get; set; }
+
+        /// <summary>Row 2454: this WBS1's "Inspections included in fee", by InspectionAllowanceRules; null when it
+        /// could not be read. Carried for the project detail page; no grid column shows it.</summary>
+        public Kor.Operations.PMTools.InspectionAllowance? InspectionAllowance { get; set; }
 
         /// <summary>Number of peer projects used for budget estimate (0 = formula fallback).</summary>
         public int BudgetPeerCount { get; set; }

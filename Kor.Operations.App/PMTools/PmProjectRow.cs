@@ -9,7 +9,6 @@ namespace Kor.Operations.PMTools
     {
         private int _meetingPriority;
         private string _meetingNotes = "";
-        private bool _hasMeetingRow;
 
         public string Wbs1 { get; private set; } = "";
         public string Name { get; private set; } = "";
@@ -64,14 +63,6 @@ namespace Kor.Operations.PMTools
         /// <summary>R25: billed / cost. Below 1, "you're just working for free" (Jim 57:04).</summary>
         public double BilledToCost => LaborCost > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / LaborCost : 0;
 
-        /// <summary>R30: underwater = the cost of the hours is above what has been billed. A job that
-        /// has not billed yet counts only once its cost passes 10% of its fee: every new job has cost
-        /// before its first invoice, and flagging all of them was noise (Ian 26 Nov, 31247-01 at SD).</summary>
-        public bool IsUnderwater => LaborCost > AnalyticsThresholds.RoundingDollarFloor
-            && FeeBilledWithUnposted < LaborCost
-            && (FeeBilledWithUnposted > AnalyticsThresholds.RoundingDollarFloor
-                || (Fee > AnalyticsThresholds.RoundingDollarFloor && LaborCost > 0.10 * Fee));   // a no-fee (hourly) job waits for its first invoice
-
         public string BilledToEarnedText => BilledToEarned > 0 ? BilledToEarned.ToString("0.00") : "-";
         public string BilledToCostText => BilledToCost > 0 ? BilledToCost.ToString("0.00") : "-";
         public string PercentBilledOfOriginalText => OriginalFee > AnalyticsThresholds.RoundingDollarFloor ? PercentBilledOfOriginal.ToString("0%") : "-";
@@ -81,42 +72,32 @@ namespace Kor.Operations.PMTools
         public bool   HasUnpostedBilling => UnpostedFeeBilled > 0.004;
         public string PercentBilledText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilled.ToString("P0");
         public string PercentBilledWithUnpostedText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilledWithUnposted.ToString("P0");
-        public string PercentBilledBarColor => PercentBilled switch
+        /// <summary>D08 (row 2451): the ONE percent-to-colour rule, for the grid bars and the Excel cells
+        /// (PmToolsExportService). Red from 95% billed, or 100% of a budget burned (<paramref name="isBudgetBurn"/>);
+        /// orange from 85%; green from 50%; grey below.</summary>
+        internal static string PercentColorHex(double pct, bool isBudgetBurn) => pct switch
         {
-            >= 0.95 => "#DC2626",
+            _ when pct >= (isBudgetBurn ? 1.0 : 0.95) => "#DC2626",
             >= 0.85 => "#EA580C",
             >= 0.50 => "#16A34A",
             _ => "#6B7280",
         };
-        public string PercentBilledWithUnpostedBarColor => PercentBilledWithUnposted switch
-        {
-            >= 0.95 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double PercentBilledBarValue => System.Math.Min(1.0, System.Math.Max(0.0, PercentBilled));
-        public double PercentBilledWithUnpostedBarValue => System.Math.Min(1.0, System.Math.Max(0.0, PercentBilledWithUnposted));
+
+        /// <summary>A bar's fill, 0 to 1.</summary>
+        internal static double BarValue(double pct) => System.Math.Min(1.0, System.Math.Max(0.0, pct));
+
+        public string PercentBilledBarColor => PercentColorHex(PercentBilled, isBudgetBurn: false);
+        public string PercentBilledWithUnpostedBarColor => PercentColorHex(PercentBilledWithUnposted, isBudgetBurn: false);
+        public double PercentBilledBarValue => BarValue(PercentBilled);
+        public double PercentBilledWithUnpostedBarValue => BarValue(PercentBilledWithUnposted);
 
         public string EngPercentText => EngBudget == 0 ? "—" : EngPercent.ToString("P0");
-        public string EngPercentBarColor => EngPercent switch
-        {
-            >= 1.0 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double EngPercentBarValue => System.Math.Min(1.0, System.Math.Max(0.0, EngPercent));
+        public string EngPercentBarColor => PercentColorHex(EngPercent, isBudgetBurn: true);
+        public double EngPercentBarValue => BarValue(EngPercent);
 
         public string DraftPercentText => DraftBudget == 0 ? "—" : DraftPercent.ToString("P0");
-        public string DraftPercentBarColor => DraftPercent switch
-        {
-            >= 1.0 => "#DC2626",
-            >= 0.85 => "#EA580C",
-            >= 0.50 => "#16A34A",
-            _ => "#6B7280",
-        };
-        public double DraftPercentBarValue => System.Math.Min(1.0, System.Math.Max(0.0, DraftPercent));
+        public string DraftPercentBarColor => PercentColorHex(DraftPercent, isBudgetBurn: true);
+        public double DraftPercentBarValue => BarValue(DraftPercent);
 
         public double EngBudget { get; private set; }
         public double EngHrs { get; private set; }
@@ -135,8 +116,8 @@ namespace Kor.Operations.PMTools
 
         public string EngBudgetDisplay => IsEngBudgetEstimated ? $"{EngBudget:N1} *" : $"{EngBudget:N1}";
         public string DraftBudgetDisplay => IsDraftBudgetEstimated ? $"{DraftBudget:N1} *" : $"{DraftBudget:N1}";
-        public string EngBudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
-        public string DraftBudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
+        /// <summary>D08: one tooltip for both estimated budgets (engineering and drafting were two identical copies).</summary>
+        public string BudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
 
         public double InspHrs { get; private set; }
         public int TotalInspections { get; private set; }
@@ -161,8 +142,17 @@ namespace Kor.Operations.PMTools
                 if (_meetingPriority == value) return;
                 _meetingPriority = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriority)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPriorityColorHex)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MeetingPrioritySortKey)));
             }
         }
+
+        /// <summary>Row 2436 (Jim 27 Nov): the Priority column sorts P1 first and blanks last
+        /// (ascending), like EmployeeSummaryRow.GradeSortKey; 0 would otherwise sort first.</summary>
+        public int MeetingPrioritySortKey => PmToolsViewModel.IsPrioritised(_meetingPriority) ? _meetingPriority : int.MaxValue;
+
+        /// <summary>The row's left stripe, from the one P1-P5 palette; transparent with no priority.</summary>
+        public string MeetingPriorityColorHex => PmToolsViewModel.PriorityColorHex(_meetingPriority) ?? "Transparent";
 
         // Round 52: meeting notes surfaced directly in the PM Groups grid via
         // a row-details editor. Synced from the meeting VM's CurrentProjects in
@@ -183,23 +173,62 @@ namespace Kor.Operations.PMTools
 
         public bool HasMeetingNotes => !string.IsNullOrWhiteSpace(_meetingNotes);
 
-        // Round 52f (review finding 5): true only once the meeting's
-        // WorkloadMeetingProjects row actually exists in CurrentProjects — set
-        // exclusively by SyncMeetingPrioritiesToRows. MeetingPriority is
-        // written optimistically by the ComboBox binding BEFORE the upsert
-        // round-trips, so gating the notes editor on it let users type into a
-        // row whose store UPDATE would hit nothing; those keystrokes were
-        // dropped and then visibly wiped by the post-upsert sync.
-        public bool HasMeetingRow
+        private ProjectDeadline? _nextDeadline;
+
+        /// <summary>Jim 27 Nov (row 2433): the next deliverable on every job row, from the deadline
+        /// map the window reads once from Deltek (WorkloadMeetingPanelViewModel.Deadlines). Set in
+        /// SyncMeetingPrioritiesToRows; null when Deltek has nothing dated today or later.</summary>
+        public ProjectDeadline? NextDeadline
         {
-            get => _hasMeetingRow;
+            get => _nextDeadline;
             set
             {
-                if (_hasMeetingRow == value) return;
-                _hasMeetingRow = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasMeetingRow)));
+                if (Equals(_nextDeadline, value)) return;
+                _nextDeadline = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadline)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineSortKey)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineTooltip)));
             }
         }
+
+        private int _pastNotCompletedCount;
+
+        /// <summary>Row 2442: deliverables dated in the past and never marked completed in Deltek,
+        /// from the same read as <see cref="NextDeadline"/>. A marker in the Next Due cell.</summary>
+        public int PastNotCompletedCount
+        {
+            get => _pastNotCompletedCount;
+            set
+            {
+                if (_pastNotCompletedCount == value) return;
+                _pastNotCompletedCount = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PastNotCompletedCount)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPastNotCompleted)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextDeadlineTooltip)));
+            }
+        }
+
+        public bool HasPastNotCompleted => _pastNotCompletedCount > 0;
+
+        /// <summary>"Fri 27 Nov  Progress - 60%", worded by ProjectDeadline.</summary>
+        public string NextDeadlineText => _nextDeadline is null ? "" : _nextDeadline.DateText + "  " + _nextDeadline.What;
+
+        /// <summary>The Next Due cell's tooltip; null (no tooltip) when there is nothing to say.</summary>
+        public string? NextDeadlineTooltip
+        {
+            get
+            {
+                var past = ProjectDeadlines.PastNotCompletedText(_pastNotCompletedCount);
+                var text = NextDeadlineText;
+                if (text.Length == 0 && past.Length == 0) return null;
+                if (past.Length == 0) return text;
+                return (text.Length == 0 ? "No deadline dated today or later" : text) + "\n" + past + " in Deltek";
+            }
+        }
+
+        /// <summary>The column sorts on the date, not the text; a job with no deadline sorts last.</summary>
+        public DateTime NextDeadlineSortKey => _nextDeadline?.Date ?? DateTime.MaxValue;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 

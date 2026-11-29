@@ -6,17 +6,12 @@ using Kor.Operations.App.Options;
 using Kor.Operations.Data;
 using Kor.Operations.Financials;
 using static Kor.Operations.Data.DataReaderHelpers;
+using static Kor.Operations.Financials.LaborCodes;
 
 namespace Kor.Operations.PMTools;
 
 public sealed class EmployeeAnalyticsService
 {
-    private const int Engineering = 10;
-    private const int Drafting = 20;
-    private const int Checking = 30;
-    private const int Admin = 70;
-    private const int NonBillable = 80;
-
     private readonly DeltekOdbcOptions _opts;
     private readonly string _catalog;
 

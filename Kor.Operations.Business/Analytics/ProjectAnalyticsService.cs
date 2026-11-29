@@ -6,20 +6,12 @@ using Kor.Operations.App.Options;
 using Kor.Operations.Data;
 using Kor.Operations.Financials;
 using static Kor.Operations.Data.DataReaderHelpers;
+using static Kor.Operations.Financials.LaborCodes;
 
 namespace Kor.Operations.PMTools;
 
 public sealed class ProjectAnalyticsService
 {
-    private const int Engineering = 10;
-    private const int Drafting = 20;
-    private const int Checking = 30;
-    private const int Inspection = 40;
-    private const int DocPrep = 50;
-    private const int General = 60;
-    private const int Admin = 70;
-    private const int NonBillable = 80;
-
     private readonly DeltekOdbcOptions _opts;
     private readonly string _catalog;
     private readonly double _usdToCadRate;
@@ -48,10 +40,10 @@ public sealed class ProjectAnalyticsService
 
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        var inspMonthEnd = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
-        var inspMonthStart = inspMonthEnd.AddMonths(-1);
-        var inspMonthStartStr = inspMonthStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var inspMonthEndStr = inspMonthEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // "# Insp" is DAYS CHARGED (row 2417), from the ONE query InspectionDaysSql (D01, row 2451; shared
+        // with FinancialsService; per WBS1 - the Inspections page aggregates per LEFT(WBS1,5) in
+        // InspectionCountRules, on purpose). Its dates are this query's ONLY positional parameters.
+        InspectionDaysSql.AddDateParameters(cmd, DateTime.Now);
         cmd.CommandText = $@"
 SELECT
     pr.WBS1,
@@ -169,13 +161,7 @@ LEFT JOIN (
     GROUP BY WBS1
 ) unposted ON unposted.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT WBS1,
-        COUNT(*) AS TotalInspections,
-        SUM(CASE WHEN TransDate >= '{inspMonthStartStr}' AND TransDate < '{inspMonthEndStr}' THEN 1 ELSE 0 END) AS LastMonthInspections
-    FROM [{_catalog}].dbo.tkDetail
-    WHERE LaborCode = {Inspection}
-      AND COALESCE(LineItemApprovalStatus,'') <> 'R'
-    GROUP BY WBS1
+{InspectionDaysSql.PerWbs1(_catalog)}
 ) inspCnt ON inspCnt.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue

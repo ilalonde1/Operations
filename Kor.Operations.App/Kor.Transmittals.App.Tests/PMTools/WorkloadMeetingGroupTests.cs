@@ -13,11 +13,12 @@ namespace Kor.Operations.App.Tests.PMTools;
 ///
 /// Covers: which rows count as prioritised; the per-group prioritised fee / unbilled and their
 /// in-place recompute after a priority changes; the group key for PM and drafting-manager
-/// grouping, including a blank drafting manager.
-/// Does NOT cover: PmToolsViewModel.BuildPmGroups end to end (it reads a WPF ICollectionView with
-/// the window's filters), the button wiring, or the re-sort after load. A same-class fault it
-/// would miss: BuildPmGroups ordering by total unbilled instead of prioritised unbilled, because
-/// the ordering expression itself is not exercised here.
+/// grouping, including a blank drafting manager; placeholder groups last in all five sort modes
+/// (OrderGroups); the priority sort key and palette; one BuildPmGroups rebuild on the real view
+/// model keeping the open sections open (row 2437).
+/// Does NOT cover: the window's filters, the button wiring, the re-sort after load, or the scroll
+/// offset WorkloadMeetingWindow.ReloadAsync puts back (UI only). A same-class fault it would miss:
+/// a future rebuild path that replaces PmGroups without going through BuildPmGroups.
 /// </summary>
 public sealed class WorkloadMeetingGroupTests
 {
@@ -72,6 +73,90 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(PmToolsViewModel.NoDraftingManagerLabel, PmToolsViewModel.GroupKey(noDm, byDraftingManager: true));
     }
 
+    /// <summary>Row 2435: whatever the sort, the "nobody" groups (no PM, no drafting manager, no
+    /// drafting hours) follow every named group, even when they carry the most fee, risk or unbilled
+    /// or sort first by name ("(" before letters).</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void OrderGroups_PlaceholderGroupsLast_InEverySortMode(int sortMode)
+    {
+        var big = Row("BIG", "", "", fee: 900_000, billed: 0, priority: 1);
+        var rows = new[]
+        {
+            (PmToolsViewModel.GroupKey(big, byDraftingManager: false), big),
+            (PmToolsViewModel.NoDraftingManagerLabel, Row("DM0", "", "", 800_000, 0, 1)),
+            (PmToolsViewModel.NoRecentDrafterLabel, Row("DR0", "", "", 700_000, 0, 1)),
+            ("Adam Able", Row("A1", "Adam Able", "", 10_000, 0, 1)),
+            ("Zed Zulu", Row("Z1", "Zed Zulu", "", 20_000, 0, 1)),
+        };
+        var grouped = rows.GroupBy(x => x.Item1, x => x.Item2, System.StringComparer.OrdinalIgnoreCase).ToList();
+
+        var keys = PmToolsViewModel.OrderGroups(grouped, sortMode).Select(g => g.Key).ToList();
+
+        Assert.Equal(PmToolsViewModel.NoPmLabel, PmToolsViewModel.GroupKey(big, byDraftingManager: false));
+        Assert.Equal(new[] { false, false, true, true, true }, keys.Select(PmToolsViewModel.IsPlaceholderKey));
+    }
+
+    /// <summary>Row 2437: BuildPmGroups (every scope/filter/sort/refresh) keeps the sections that were
+    /// open open and leaves the rest closed; here through a sort change on the real view model, which
+    /// also shows the no-PM group last end to end.</summary>
+    [Fact]
+    public void Rebuild_KeepsOpenSectionsOpen_AndPutsNoPmLast()
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(
+            new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions()));
+        vm.ProjectRows.ReplaceAll(new[]
+        {
+            Row("A1", "Adam Able", "", 10_000, 0, 1),
+            Row("Z1", "Zed Zulu", "", 20_000, 0, 1),
+            Row("N1", "", "", 900_000, 0, 1),
+        });
+        vm.RebuildPmGroups();
+        Assert.Equal(new[] { "Zed Zulu", "Adam Able", PmToolsViewModel.NoPmLabel }, vm.PmGroups.Select(g => g.PmName));
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+
+        vm.PmGroups.Single(g => g.PmName == "Adam Able").IsExpanded = true;
+        vm.PmGroupSortMode = 1;   // by name: a rebuild
+
+        Assert.Equal(new[] { "Adam Able", "Zed Zulu", PmToolsViewModel.NoPmLabel }, vm.PmGroups.Select(g => g.PmName));
+        Assert.Equal(new[] { true, false, false }, vm.PmGroups.Select(g => g.IsExpanded));
+    }
+
+    /// <summary>C02 (row 2451): the open sections are kept per grouping mode, not rebuilt from the groups
+    /// shown - PM -> drafting manager -> PM, and a filter where an open PM has no rows and back, both find
+    /// the section open again; a drafting manager with an open PM's name does not inherit it.</summary>
+    [Fact]
+    public void OpenSections_SurviveAGroupingRoundTrip_AndAGroupWithNoRows()
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(
+            new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions()));
+        var a1 = Row("A1", "Adam Able", "Zed Zulu", 10_000, 0, 1);
+        var z1 = Row("Z1", "Zed Zulu", "Mark", 20_000, 0, 1);
+        vm.ProjectRows.ReplaceAll(new[] { a1, z1 });
+        vm.RebuildPmGroups();
+        vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded = true;
+
+        vm.GroupByDraftingManager = true;                     // a drafting manager also called Zed Zulu
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+        vm.GroupByDraftingManager = false;                    // back to PM
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+
+        vm.SelectedPhase = "CD";                              // no row has a phase: every group hidden
+        Assert.Empty(vm.PmGroups);
+        vm.SelectedPhase = "All";
+        Assert.True(vm.PmGroups.Single(g => g.PmName == "Zed Zulu").IsExpanded);
+        Assert.False(vm.PmGroups.Single(g => g.PmName == "Adam Able").IsExpanded);
+
+        vm.CollapseAllSections();                             // a new window opens
+        vm.GroupByDraftingManager = true;
+        vm.GroupByDraftingManager = false;
+        Assert.All(vm.PmGroups, g => Assert.False(g.IsExpanded));
+    }
+
     [Fact]
     public void FeeSplit_EarnedAndCost_GiveJimsRatios()
     {
@@ -87,34 +172,16 @@ public sealed class WorkloadMeetingGroupTests
         Assert.Equal(44_000, r.LaborCost);
         Assert.Equal(126_540 / 140_000.0, r.BilledToEarned, 6);
         Assert.Equal(126_540 / 44_000.0, r.BilledToCost, 6);
-        Assert.False(r.IsUnderwater);
     }
 
     [Fact]
-    public void Underwater_WhenCostIsAboveBilled()
+    public void BilledToEarnedText_IsADash_WhenNothingIsEarned()
     {
         var r = PmProjectRow.FromProject(new FinancialsProjectRow
         {
             Wbs1 = "X1", Fee = 50_000, FeeBilled = 10_000, EngLaborCost = 12_000,
         }, 1.36);
-        Assert.True(r.IsUnderwater);
         Assert.Equal("-", r.BilledToEarnedText);   // no earned recorded
-    }
-
-    [Fact]
-    public void NotUnderwater_WhenNothingBilledYetAndCostIsSmall()
-    {
-        // 31247-01 on 26 Nov: SD, $390k fee, $0 billed, $530 cost - not a warning.
-        var early = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "31247-01", Fee = 390_000, EngLaborCost = 530 }, 1.36);
-        Assert.False(early.IsUnderwater);
-
-        // Same job, nothing billed but cost past 10% of fee - now it is.
-        var late = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "31247-01", Fee = 390_000, EngLaborCost = 40_000 }, 1.36);
-        Assert.True(late.IsUnderwater);
-
-        // A no-fee hourly job with cost and no invoice yet is not flagged (review row 3803).
-        var hourly = PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "60058-24", Fee = 0, EngLaborCost = 5_000 }, 1.36);
-        Assert.False(hourly.IsUnderwater);
     }
 
     [Fact]
@@ -153,5 +220,71 @@ public sealed class WorkloadMeetingGroupTests
     [InlineData(5, true)]
     [InlineData(6, false)]
     public void IsPrioritised_IsP1ToP5(int priority, bool expected)
-        => Assert.Equal(expected, PmToolsViewModel.IsPrioritised(Row("A", "p", "d", 1, 0, priority)));
+    {
+        Assert.Equal(expected, PmToolsViewModel.IsPrioritised(Row("A", "p", "d", 1, 0, priority)));
+        Assert.Equal(expected, PmToolsViewModel.IsPrioritised(priority));
+    }
+
+    /// <summary>Row 2436: sorting the Priority column ascending gives P1..P5, then the blanks.</summary>
+    [Fact]
+    public void PrioritySortKey_P1First_BlanksLast()
+    {
+        var rows = new[] { 0, 3, 1, 0, 5, 2 }.Select((p, i) => Row("R" + i, "p", "d", 1, 0, p)).ToList();
+        var sorted = rows.OrderBy(r => r.MeetingPrioritySortKey).Select(r => r.MeetingPriority);
+        Assert.Equal(new[] { 1, 2, 3, 5, 0, 0 }, sorted);
+    }
+
+    /// <summary>Cleanup 3: one palette. The grid stripe, the top-list chip and the toolbar chip read
+    /// PmToolsViewModel.PriorityColorHex; no priority is transparent, never grey.</summary>
+    [Fact]
+    public void PriorityColours_ComeFromOnePalette()
+    {
+        for (var p = 1; p <= 5; p++)
+        {
+            var hex = PmToolsViewModel.PriorityColorHex(p);
+            Assert.NotNull(hex);
+            Assert.Equal(hex, Row("A", "p", "d", 1, 0, p).MeetingPriorityColorHex);
+            Assert.Equal(hex, new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = p }.PriorityColorHex);
+            Assert.Equal(hex, new Kor.Operations.App.PMTools.WorkloadMeetingPriorityChip { Priority = p, Count = 1 }.ColorHex);
+        }
+        Assert.Null(PmToolsViewModel.PriorityColorHex(0));
+        Assert.Equal("Transparent", Row("A", "p", "d", 1, 0, 0).MeetingPriorityColorHex);
+        Assert.Equal(5, Enumerable.Range(1, 5).Select(PmToolsViewModel.PriorityColorHex).Distinct().Count());
+    }
+
+    /// <summary>T07 / D07 (row 2451): the Priority dropdown is the same descriptor, not its own copy.
+    /// Its items are PriorityPalette.Choices in SelectedIndex order (0 = none, then P1-P5), the labels
+    /// are the rows' and the report's, and the window's XAML carries no hardcoded P1-P5 item.</summary>
+    [Fact]
+    public void PriorityDropdown_IsThePalette_NotAHardcodedCopy()
+    {
+        var choices = Kor.Operations.App.PMTools.PriorityPalette.Choices;
+        Assert.Equal(Enumerable.Range(0, 6), choices.Select(c => c.Value));
+        for (var p = 1; p <= 5; p++)
+        {
+            Assert.Equal(PmToolsViewModel.PriorityColorHex(p), choices[p].AccentHex);
+            Assert.Equal("P" + p, choices[p].Label);
+            Assert.Equal(choices[p].Label, new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = p }.PriorityLabel);
+        }
+        Assert.Equal("", new Kor.Operations.App.PMTools.WorkloadMeetingProjectRow { Priority = 0 }.PriorityLabel);
+
+        var xaml = System.IO.File.ReadAllText(System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(),
+            "Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml"));
+        Assert.Contains("ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\"", xaml);
+        for (var p = 1; p <= 5; p++)
+            Assert.DoesNotContain($"Text=\"P{p}\"", xaml);
+
+        // The binding resolves at run time too (x:Static reflects on a public static member).
+        UiThread.Run(_ =>
+        {
+            var combo = (System.Windows.Controls.ComboBox)System.Windows.Markup.XamlReader.Parse(
+                "<ComboBox xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                "xmlns:pmt=\"clr-namespace:Kor.Operations.App.PMTools;assembly=Kor.Operations.App\" " +
+                "ItemsSource=\"{x:Static pmt:PriorityPalette.Choices}\" SelectedIndex=\"1\"/>");
+            Assert.Equal(6, combo.Items.Count);
+            Assert.Equal("P1", ((Kor.Operations.App.PMTools.PriorityStyle)combo.SelectedItem).Label);
+            return System.Threading.Tasks.Task.CompletedTask;
+        });
+    }
 }

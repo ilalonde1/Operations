@@ -57,6 +57,8 @@ namespace Kor.Operations.Services
         internal static class ConnectionStrings
         {
             public const string KorEmailIndex = "KorEmailIndex";
+            /// <summary>The inspection booking site's database, read-only (PM Tools → Inspections). User and password come from KOR_DB_USER / KOR_DB_PASSWORD.</summary>
+            public const string KorInspections = "KorInspections";
             public const string KorOpportunitiesDb = "KorOpportunitiesDb";
             public const string KorStandardsDb = "KorStandardsDb";
             public const string KorStandardsPromoterDb = "KorStandardsPromoterDb";

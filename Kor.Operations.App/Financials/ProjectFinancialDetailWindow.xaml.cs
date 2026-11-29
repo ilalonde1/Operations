@@ -652,6 +652,10 @@ ORDER BY TotalHours DESC";
 
             public int TotalInspections { get; }
             public int LastMonthInspections { get; }
+            /// <summary>Row 2454: the number, "Unlimited", "Not set", or "n/a" when Deltek could not be read.</summary>
+            public string InspectionsIncludedText { get; }
+            /// <summary>Included minus <see cref="TotalInspections"/>; blank when Unlimited, Not set or unread.</summary>
+            public string InspectionsLeftText { get; }
 
             public ObservableCollection<DisciplineRow> Disciplines { get; } = new();
 
@@ -665,6 +669,10 @@ ORDER BY TotalHours DESC";
                 Phase = (p?.Phase ?? string.Empty).Trim();
                 TotalInspections = p?.TotalInspections ?? 0;
                 LastMonthInspections = p?.LastMonthInspections ?? 0;
+                var allowance = p?.InspectionAllowance;
+                InspectionsIncludedText = Kor.Operations.PMTools.InspectionAllowanceRules.IncludedText(allowance);
+                InspectionsLeftText = Kor.Operations.PMTools.InspectionAllowanceRules.LeftText(
+                    allowance is { } a ? Kor.Operations.PMTools.InspectionAllowanceRules.Left(a, TotalInspections) : null);
 
                 FixedFee = p?.Fee ?? 0.0;
                 Fee = p?.TotalFee ?? 0.0;
