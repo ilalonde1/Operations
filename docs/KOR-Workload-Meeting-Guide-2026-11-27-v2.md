@@ -27,22 +27,20 @@ re-typing.
 | **Due in the next N weeks** | Prioritised jobs in date order: due date, priority, job, PM, the deliverable (e.g. "BP - BP review") and notes | The job's next deadline in Deltek (Projects > Deadlines) |
 | **No deadline in Deltek** | Prioritised jobs with no future date entered - listed in amber so the gap shows | Same; the PM enters the date in Deltek to move the job up |
 | **PM lists** | One list per PM, highest **prioritised unbilled fee** first. Under each name: "Prioritised: N - Fee - Unbilled" | Prioritised jobs only, so long unprioritised lists do not distort the order |
-| **Each job** | Phase, **CAD or Revit**, % billed, **drafting manager**, engineering and drafting % used, delivery risk | Deltek project fields and timesheets |
+| **Each job** | **Hotlist** tick, priority, notes, **Next Due** (date and deliverable, "N past" = earlier ones never marked completed), phase, **CAD or Revit**, % billed, **PM**, **drafting manager**, engineering and drafting % used, delivery risk | Deltek project fields, the Deadlines grid and timesheets |
 | **Group switch** | **PMs** / **Drafting Mgrs** / **Drafters** - the same jobs regrouped | Drafters = whoever booked drafting hours to the job in the last 4 weeks, so it works even where Deltek has no drafting manager |
-| **Underwater** | A quiet amber "under" beside a job whose cost has passed what has been billed | Hours at salary rate vs. fee billed; a job not yet invoiced is flagged only once cost passes 10% of fee |
 | **Show $ Detail** | Adds Fee, **Original fee**, **Extra fee**, **% of original billed**, **Earned** (hours x charge-out), **Cost** (hours x salary), **Billed/Earned**, **Billed/Cost** | Extras = Deltek's "X - Extra" phases. Billed/Earned at 1.00 or more: making money. Billed/Cost under 1.00: working for free |
 | **Email the report** | One Outlook draft: due list, no-deadline list, every prioritised job by PM with drafting lead, next due date and notes, plus meeting notes | Addressed from the staff directory; nothing is sent until you press Send |
-| **Export to Excel** | The meeting or the PM lists as a spreadsheet | Same data as the screen |
+| **Export to Excel** | The meeting or the PM lists as a spreadsheet; opens on save | Same data as the screen |
 | **Demos** (PM Tools home) | Opens the shared folder of recorded demos, one folder per topic | `\\KOR-FS01\Library\11 IT\KOR Operations Demos` |
 
 Hover any column heading for its definition.
 
 ## Three things that make it work
 
-- **PMs keep Deltek current.** Today 48 of 63 prioritised jobs have no future deadline and 21 hot-list jobs have no
-  drafting manager. The screen is only as good as those two fields.
+- **PMs keep Deltek current.** The screen is only as good as each job's next deadline and drafting manager in Deltek.
 - **Set priorities before the meeting.** Only P1-P5 jobs feed the top list and the totals.
-- **Press + New Meeting each time.** The last meeting saved in the app is 19 October.
+- **Press + New Meeting each time.** It carries the last meeting's priorities and notes forward.
 
 ## Your decisions still open
 
