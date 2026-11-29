@@ -5,6 +5,14 @@
 Every fact here was read in this session on 29 Nov between 13:49 and 14:09 (git, board, live DB, the share, APP01), or cites
 its commit or record. The 28 Nov block this replaces is in git history (c17be6f6).
 
+**Update 29 Nov 14:21 (same session):** steps 1 and 2 of the NOT-done list below are DONE. Rows 2433-2442 and 1981 are
+closed on the board (read back done, 14:19; evidence also in record #141697). FileSync is redeployed on Ian's typed
+"deploy FileSync": live exe 1.0.12+e14dbf36 (was +e769f92d), stopped in 2 s, 8 files copied, service RUNNING, heartbeat
+StartedAt 14:20:40, 0 ERR/FTL lines in the 28 log lines after the restart; log `_Publish\_Ops34-filesync-deploy.log`,
+rollback `_Publish\_Ops\FileSync60930_154929`. develop = origin = 4780d768 plus this commit (17 Framework commits
+by framework-15 at 14:19, 7 files, all under Kor.Operations.Framework* or docs/codex). Still waiting: step 3 (NetworkOps
+service redeploy, row 8514) and step 4 (fleet deploy - Ian says who).
+
 **Ian's go, 29 Nov:** "PUBLISH V34 ... This is my go for the release and for the app package going out", with "Stop and ask
 me before the fleet deploy step - I will confirm who gets it", then "Look at all of this and then VERIFY it ALL. No
 SHORTCUTS", "Especially the Board entries", "There is staleness that I need removed".
