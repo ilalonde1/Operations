@@ -16,12 +16,15 @@ namespace Kor.Operations.Framework.Recall;
 /// records what Ian has seen, so no claim of it can be checked: the turn is refused once, asking for the evidence (his message, a file
 /// opened on his screen) or the claim out. From 10 Nov: "the sheets you've seen" - Ian: "I HAVEN"T SEEN ANY THING YET?!?!?!".
 ///
+/// RULE 3, DID. A first-person opened/read/re-read/looked-at report needs a completed reading call since the later of the
+/// last human prompt and last hook-refused call. Does NOT match the claimed object to the input or judge whether the read was whole.
+///
 /// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
 /// of what was searched (including named existing files/verbs). Writing a handover, note or commit is not a build.
 /// An exact normalised repeat of an earlier searched, explained proposal is exempt; a new sentence still needs its own turn's search.
 /// Quoted/code text and negated proposals are excluded. This checks observable calls and words, not relevance or search quality.
 ///
-/// Each refusal fires once per session per key (a record id, or rule 2/4's sentence), and never when Claude Code says a Stop hook is
+/// Each refusal fires once per session per key (a record id, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
 /// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
@@ -161,6 +164,80 @@ public static class PushBack
         return new Verdict(false, null, "only searched repeats or already refused proposals");
     }
 
+    private static readonly Regex ReadReport = new(
+        @"(?i)\bI(?:['’]ve| have)?\s+(?:(?:just|already|now)\s+)?(?<verb>opened|read|re-?read|looked\s+at|open|look\s+at)\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ReadCondition = new(
+        @"(?i)\b(?:if|once|when|until|unless|before|whether|have|had|did)\s*$", RegexOptions.CultureInvariant);
+    private static readonly Regex HookRefused = new(
+        @"(?i)^\s*(?:PreToolUse:|PostToolUse:|kor\s+whole\b[^\r\n]*(?:refus|block|denied))", RegexOptions.CultureInvariant);
+    private const string ShellCommandStart = @"(?:^|[;&|\n])\s*(?:&\s*)?";
+    private const string ShellProgramPath = @"[""']?(?:[^\s""';|]*[/\\])?";
+    private static readonly Regex ShellRead = new(
+        @"(?im)" + ShellCommandStart + ShellProgramPath +
+        @"(?:cat|head|tail|Get-Content|type)(?:\.exe)?[""']?\s+(?!\s*[><])[^\r\n]+|" +
+        ShellCommandStart + ShellProgramPath + @"sed(?:\.exe)?[""']?\s+-n\b[^\r\n]+|" +
+        ShellCommandStart + ShellProgramPath + @"kor(?:\.exe)?[""']?\s+(?:read|memory|recall)\b|" +
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python(?:3|\.exe)?[""']?\s+)?" + ShellProgramPath +
+        @"kor_brain\.py[""']?\s+show\b|" +
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python(?:3|\.exe)?[""']?\s+)?" + ShellProgramPath +
+        @"(?:oq\.py|kor_review(?:\.py|\.exe)?)[""']?\s+[^;\r\n]*\bSELECT\s+.+?\s+FROM\b",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>Rule 3 only: done reports, including "even after I open/read". Quotes, code, questions, negations,
+    /// future/conditional clauses and third-person reports are excluded. Other action families are deliberately not recognised.</summary>
+    public static IReadOnlyList<string> ReadClaims(string reply)
+    {
+        var claims = new List<string>();
+        foreach (var sentence in Regex.Split(Prose(reply), @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s => s.Length > 0))
+        {
+            if (sentence.EndsWith('?')) continue;
+            foreach (Match match in ReadReport.Matches(sentence))
+            {
+                var before = sentence[..match.Index];
+                if (ReadCondition.IsMatch(before)) continue;
+                var after = Regex.IsMatch(before, @"(?i)\bafter\s*$");
+                if (Regex.IsMatch(match.Groups["verb"].Value, @"(?i)^(?:open|look\s+at)$") && !after) continue;
+                if (after && Regex.IsMatch(sentence, @"(?i)\b(?:I|we)(?:['’]ll|\s+(?:will|would|can|could))\b")) continue;
+                claims.Add(sentence);
+                break;
+            }
+        }
+        return claims;
+    }
+
+    private static bool IsReadingCall(WholeEv call) => call.Kind == WholeKind.Call && call.Answered &&
+        !HookRefused.IsMatch(call.Output!) && (call.Tool is "Read" or "Grep" ||
+            (call.Tool is "Bash" or "PowerShell" && ShellRead.IsMatch(call.Input)));
+
+    /// <summary>The whole history before the reply, in transcript call order. A refusal resets reading credit just like a
+    /// human prompt; peers do not. This checks call completion and kind, not object identity, completeness or output truth.</summary>
+    public static Verdict ReadRefusal(string reply, IReadOnlyList<WholeEv> history, ISet<string> alreadyRefused)
+    {
+        if (reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
+        var claims = ReadClaims(reply);
+        if (claims.Count == 0) return new Verdict(false, null, "no opened/read claim");
+        var read = false;
+        foreach (var e in history)
+        {
+            if ((e.Kind == WholeKind.Prompt && e.Tool == "human") ||
+                (e.Kind == WholeKind.Call && e.Output is not null && HookRefused.IsMatch(e.Output))) read = false;
+            else if (IsReadingCall(e)) read = true;
+        }
+        if (read) return new Verdict(false, null, "completed reading call since the last human prompt or hook refusal");
+        foreach (var sentence in claims)
+        {
+            var key = "did:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(ProposalKey(sentence))))[..16];
+            if (alreadyRefused.Contains(key)) continue;
+            return new Verdict(true, key,
+                $"BRAIN PUSH-BACK (did): this reply claims an opened/read action - \"{Cut(sentence, 300)}\". " +
+                "No completed, not-refused reading call is visible since the last human prompt or hook refusal, whichever is later. " +
+                "Read the thing now, or say plainly that it was not opened.", sentence);
+        }
+        return new Verdict(false, null, "already refused these opened/read claims");
+    }
+
     // Seen, saw, looked at only: "approved" claims were 3 of the 5 false alarms in the 10 Nov replay (cde1e168, 44 replies), each already
     // naming its evidence. A claim inside quotation marks is a quote, not a claim.
     private static readonly Regex Seen = new(
@@ -249,7 +326,8 @@ public static class PushBack
                 $"{d.Kind} {d.Ref} [{d.Where}] {d.Name}: Ian: \"{Cut(words, 300)}\". Read it (brain.Memory Id {d.Id}). If the proposal agrees with it, " +
                 $"cite {d.Ref}; if it goes against it, tell Ian so in plain words with his own words above. A word match is not proof it applies.");
         }
-        return SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
+        var did = ReadRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
+        return did.Refuse ? did : SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
     }
 
     private static string Cut(string s, int most) => s.Length <= most ? s : s[..(most - 3)] + "...";

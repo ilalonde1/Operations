@@ -190,7 +190,7 @@ public static partial class Program
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
             // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
             // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            var history = PushBack.BuildProposals(text).Count > 0 && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            var history = (PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
                 ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
             if (current >= 0) history.RemoveRange(current, history.Count - current);
@@ -317,12 +317,16 @@ public static partial class Program
         var count = 0;
         foreach (var (_, text, at) in replies)
         {
-            var v = PushBack.SearchRefusal(text, events.GetRange(0, at), refused);
-            if (!v.Refuse) continue;
-            count++;
-            refused.Add(v.Key!);
-            output.WriteLine(JsonSerializer.Serialize(new { rule = "searched", transcript = path, line = events[at].Line,
-                proposal = v.ProposalSentence, reason = v.Reason }, RecallJson));
+            var history = events.GetRange(0, at);
+            foreach (var (rule, v) in new[] { ("did", PushBack.ReadRefusal(text, history, refused)),
+                         ("searched", PushBack.SearchRefusal(text, history, refused)) })
+            {
+                if (!v.Refuse) continue;
+                count++;
+                refused.Add(v.Key!);
+                output.WriteLine(JsonSerializer.Serialize(new { rule, transcript = path, line = events[at].Line,
+                    proposal = v.ProposalSentence, reason = v.Reason }, RecallJson));
+            }
         }
         output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count }, RecallJson));
         return 0;
