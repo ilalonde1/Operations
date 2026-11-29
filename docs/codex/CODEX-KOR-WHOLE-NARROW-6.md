@@ -41,8 +41,10 @@ call becomes a Board door (refused W1 "not accounted for in this board write"). 
 same read would also become a close (:1007).
 - Given case: construct it from the command above (the real moment is held back).
 - Required: a command or .sql text whose only SQL statement on oversight.Commitment is a SELECT is not a Board door and not
-  a close. UPDATE / INSERT / DELETE / MERGE statements against oversight.Commitment stay Board doors exactly as now -
-  inline, in a heredoc, and in an `oq.py -i` file - and a close stays a close. If you cannot tell, it is a write.
+  a close. UPDATE and INSERT statements against oversight.Commitment stay Board doors exactly as now - inline, in a
+  heredoc, and in an `oq.py -i` file - and a close stays a close. If you cannot tell, it is a write. DELETE and MERGE are
+  NOT Board doors today (:1006 matches only UPDATE|INSERT): leave that as it is, add no case that changes it, and name it
+  in the response's rule-11 list as a same-class miss.
 
 ## Must still refuse (judged right - do not lose them)
 GuardRefusal 11740 (d6f5fd54 L261, W1 at Reply: disagreements described from a top-15 print) - in your transcript, replay it.
