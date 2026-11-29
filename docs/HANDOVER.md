@@ -9,6 +9,20 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
 17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
 4780d768 before this was written.
 
+**Update 29 Nov 14:35 (same session): V34 is on 27 of 27 PCs that had the app and an agent connected.** Ian 14:2x:
+"Everyone gets V34" (#141704). Step 3 below is DONE: the NetworkOps lead redeployed the service at 14:26 from e14dbf36
+(row 8514 closed by them; I read the live Core.dll and the service's own GET /api/deploy/ops: V34.zip, app 2026.11.29.1).
+Step 4 is DONE for those 27: one PC first (KOR-204, action 12369, 18 s, 2026.11.27.1 -> 2026.11.29.1), then the other 26
+(actions 12371-12396, all Done by 14:34). Read back by me at 14:34 through netops run: 27 of 27 exe 2026.11.29.1, 27 of
+27 dll sha256 32D32A94...5222F46 (the staged build), 27 of 27 with 1,519 files. The route, with no app window: POST
+/api/deploy/run on the service with a `netops token` bearer and the certificate pinned as the CLI pins it (scratchpad
+Invoke-V34Deploy.ps1; pass the device list as an array - a comma string is refused as one unknown name).
+NOT on V34, each waiting for Ian's word: KOR-1001 (his PC; the op replaces C:\KOR-Operations, where kor\ lives - do it
+by the local no-purge copy), KOR-302N (protected, not read), BOARDROOM, KOR-BK01, KOR-PERFORM2 (no app installed).
+No agent connected, not reachable: KOR-100, KOR-1000, KOR-315, KOR-EDMONTON-01, KOR-LAPTOP01, KOR-SPARE100.
+Found: KOR-101 has no machine-level KOR_DB_USER (26 of 27 have it), so the Inspections card may not read there - not
+tried on screen. The op closes Outlook and does not reopen it. Row 2444 is still OPEN until Ian rules on the five above.
+
 **Ian's go, 29 Nov:** "PUBLISH V34 ... This is my go for the release and for the app package going out", with "Stop and ask
 me before the fleet deploy step - I will confirm who gets it", then "Look at all of this and then VERIFY it ALL. No
 SHORTCUTS", "Especially the Board entries", "There is staleness that I need removed".
