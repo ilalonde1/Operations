@@ -62,6 +62,7 @@ public sealed class PushBackActionTests : IDisposable
     [InlineData(Claim)]
     [InlineData("I have re-read the note and the outstanding item is the one mentioned by the check.")]
     [InlineData("I reread the note and the outstanding item is the one mentioned by the check.")]
+    [InlineData("I read the note and the outstanding item is the one mentioned by the check.")]
     [InlineData("I just looked at the note and the outstanding item is the one mentioned by the check.")]
     [InlineData("The check still refuses the action even after I read it as the message asks.")]
     [InlineData(Moment)]
@@ -175,6 +176,20 @@ public sealed class PushBackActionTests : IDisposable
         using var summary = JsonDocument.Parse(rows[1]);
         Assert.Equal(3, summary.RootElement.GetProperty("replies").GetInt32());
         Assert.Equal(1, summary.RootElement.GetProperty("refused").GetInt32());
+    }
+
+    // One bounded replay narrowing: these are retrospective or prospective, not a current done report.
+    [Theory]
+    [InlineData("# The five questions, from what I read this session\nThe current status follows in the reply.")] // 0f673f6a L471
+    [InlineData("The spec's `-sources/` folder, the guide PDF itself (I read the .md), your `Desktop/PM Tools` folder, and the 67-point read of the 9 Nov call.")] // L498
+    [InlineData("Take them in order and send \"SS\" after each one, so I read them one at a time.")] // L2865
+    public void ReplayRetrospectiveAndProspectiveReadWordingIsAllowed(string reply) => Assert.Empty(Hook(reply));
+
+    [Fact]
+    public void ReplaySqlReaderWithEnvironmentAndPythonFlagsBacksAClaim()
+    {
+        const string command = "cd repo && OQ_ENV=KOR_FILESYNC_KORTRANSMITTALSDB python -I tools/SqlQuery/oq.py -q \"SET NOCOUNT ON; SELECT name, definition FROM sys.check_constraints\" 2>&1";
+        Assert.Empty(Hook(Claim, new[] { Prompt() }.Concat(Call("Bash", command, "name|definition\nconstraint|NULL")).ToArray()));
     }
 
     public void Dispose()
