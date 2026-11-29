@@ -14,6 +14,25 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
 17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
 4780d768 before this was written.
 
+**Update 29 Nov 16:52 (same session): two new asks from Jim (by text, through Ian), both built.**
+- Row 8516, Drafting Mgr column beside PM in the "Due in the next N weeks" list: `bebbe464` on origin/develop (review
+  4021, PM Tools tests 190 of 190), copied into Ian's install 16:31 on his "2 yes" (through the Framework coordinator;
+  rollback `_Publish\_Ops\App\rollback_20261129_163103`). KOR-1001 is therefore one change ahead of the fleet under the
+  same 2026.11.29.1 stamp. Ian has not said he has looked. Closes with the next app release (V35).
+- Row 8517, Friday reminder email: job WorkloadFridayReminder, `6b8ce89f` on origin/develop (review 4027, FileSync tests
+  75 of 75), built by a worktree helper and checked by the lead. Ian applied `db/KorTransmittals/014` as sa and typed
+  "deploy filesync": FileSync 1.0.13+6b8ce89f is live on APP01 since 16:49 (0 ERR/FTL after restart; rollback
+  `_Publish\_Ops\FileSync\20261129_140708`). One manual SHADOW run at 16:50 (trigger 26, run 44515) read back: would
+  send 1 email from jdesroches@ to 16 people, the PMs and drafting managers of 61 hot-list jobs, 0 left out; the log shows
+  1 WOULD SEND line and 0 sent. The job is still in SHADOW. To go Live: Ian's word, then set Mode to Live in
+  FileSync.Jobs (the Command Center does it); the first Friday is 4 Dec 07:00. Not checked: whether the service may
+  send as Jim's mailbox - only a live send shows it; read the 4 Dec run.
+- Row 2462 is WIDER than its first text (now on the row, record #141727): the staff directory marks about 40 terminated
+  Deltek employees active; the right test is EMCompany.Status = 'A'. My 14:2x line that no leaver sat among the 64 was
+  wrong. Row 2445 corrected: only one Monday emailer runs. Row 8519 (new): seven private SendMail copies in FileSync.
+- Ian 29 Nov: questions go to the Framework coordinator (framework-15) first; to Ian directly only for what needs his
+  hands or when he is talking in this window.
+
 **Update 29 Nov 16:10 (same session): THE V34 RELEASE IS CLOSED.** Ian typed "leave them" (#141710) for KOR-302N,
 BOARDROOM, KOR-BK01 and KOR-PERFORM2; row 2444 is done on the board (read back 16:10). 28 PCs are on V34. What is left
 is on rows, not here: row 8515 (see the report-move job append on its first run on the new FileSync build, expected
