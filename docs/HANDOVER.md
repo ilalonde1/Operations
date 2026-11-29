@@ -24,9 +24,12 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
   "deploy filesync": FileSync 1.0.13+6b8ce89f is live on APP01 since 16:49 (0 ERR/FTL after restart; rollback
   `_Publish\_Ops\FileSync\20261129_140708`). One manual SHADOW run at 16:50 (trigger 26, run 44515) read back: would
   send 1 email from jdesroches@ to 16 people, the PMs and drafting managers of 61 hot-list jobs, 0 left out; the log shows
-  1 WOULD SEND line and 0 sent. The job is still in SHADOW. To go Live: Ian's word, then set Mode to Live in
-  FileSync.Jobs (the Command Center does it); the first Friday is 4 Dec 07:00. Not checked: whether the service may
-  send as Jim's mailbox - only a live send shows it; read the 4 Dec run.
+  1 WOULD SEND line and 0 sent. **LIVE since 16:53** on Ian's typed "go live" (Mode Live in FileSync.Jobs, read back;
+  set with the Command Center's own statement). The first send is Friday 4 Dec 07:00 - READ THAT RUN BACK
+  (FileSync.JobRuns and the service log). Not checked: whether the service may send as Jim's mailbox. Read 16:53: the
+  service is configured to send from two other mailboxes (app-admin@ for ConcreteTestReports, ilalonde@ for the report
+  moves), and no "Sent From=" line survives in the logs on APP01, so there is no proof either way for jdesroches@ until
+  a real send or an Exchange read (Test-ApplicationAccessPolicy for the FileSync Graph app).
 - Row 2462 is WIDER than its first text (now on the row, record #141727): the staff directory marks about 40 terminated
   Deltek employees active; the right test is EMCompany.Status = 'A'. My 14:2x line that no leaver sat among the 64 was
   wrong. Row 2445 corrected: only one Monday emailer runs. Row 8519 (new): seven private SendMail copies in FileSync.
