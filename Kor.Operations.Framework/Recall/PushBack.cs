@@ -16,8 +16,9 @@ namespace Kor.Operations.Framework.Recall;
 /// records what Ian has seen, so no claim of it can be checked: the turn is refused once, asking for the evidence (his message, a file
 /// opened on his screen) or the claim out. From 10 Nov: "the sheets you've seen" - Ian: "I HAVEN"T SEEN ANY THING YET?!?!?!".
 ///
-/// RULE 3, DID. A first-person opened/read/re-read/looked-at report needs a completed reading call since the later of the
-/// last human prompt and last hook-refused call. Does NOT match the claimed object to the input or judge whether the read was whole.
+/// RULE 3, DID. A first-person opened/read/re-read/looked-at report needs a completed reading call AFTER the last hook refusal
+/// in this turn. With no refusal in this turn, any earlier session read suffices: deliberate looseness for recaps, without
+/// checking that the earlier read was of the thing named. Does NOT match objects or judge whether a read was whole.
 ///
 /// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
 /// of what was searched (including named existing files/verbs). Writing a handover, note or commit is not a build.
@@ -169,20 +170,55 @@ public static class PushBack
         RegexOptions.CultureInvariant);
     private static readonly Regex ReadCondition = new(
         @"(?i)\b(?:if|once|when|until|unless|before|whether|have|had|did)\s*$", RegexOptions.CultureInvariant);
+    private static readonly Regex OpenedCreatedThing = new(
+        @"(?i)^\s+(?:(?:a|an|the|this|that|these|those|my|our|new|board|\d+)\s+)*(?:issues?|tickets?|pull\s+requests?|branch(?:es)?|sessions?|rows?)\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex PresentReadPlan = new(
+        @"(?i)\band\s+(?:then\s+)?(?:I\s+)?(?:read|re-?read|open|look|cut|split|compare|check|review|edit|update|write|send|summarize|summarise)\b",
+        RegexOptions.CultureInvariant);
     private static readonly Regex HookRefused = new(
         @"(?i)^\s*(?:PreToolUse:|PostToolUse:|kor\s+whole\b[^\r\n]*(?:refus|block|denied))", RegexOptions.CultureInvariant);
     private const string ShellCommandStart = @"(?:^|[;&|\n])\s*(?:&\s*)?(?:\w+=[^\s;&|]+\s+)*";
     private const string ShellProgramPath = @"[""']?(?:[^\s""';|]*[/\\])?";
     private static readonly Regex ShellRead = new(
         @"(?im)" + ShellCommandStart + ShellProgramPath +
-        @"(?:cat|head|tail|Get-Content|type)(?:\.exe)?[""']?\s+(?!\s*[><])[^\r\n]+|" +
+        @"(?:cat|Get-Content|type)(?:\.exe)?[""']?\s+(?!\s*[><])[^\r\n]+|" +
         ShellCommandStart + ShellProgramPath + @"sed(?:\.exe)?[""']?\s+-n\b[^\r\n]+|" +
-        ShellCommandStart + ShellProgramPath + @"kor(?:\.exe)?[""']?\s+(?:read|memory|recall)\b|" +
+        ShellCommandStart + ShellProgramPath + @"kor(?:\.exe)?[""']?\s+(?:start|read|memory|recall|events|checks|state\s+shown)\b|" +
         ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
         @"kor_brain\.py[""']?\s+show\b|" +
         ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
+        @"board_render\.py[""']?(?=\s|$)|" +
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
+        @"lane_row\.py[""']?\s+(?:show|--show)\s+\d+(?:\s+--(?:text|json))*\s*(?=$|[|;&\r\n])|" +
+        ShellCommandStart + @"(?:" + ShellProgramPath + @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*)?" + ShellProgramPath +
         @"(?:oq\.py|kor_review(?:\.py|\.exe)?)[""']?\s+[^\r\n]*\bSELECT\s+.+?\s+FROM\b",
         RegexOptions.CultureInvariant);
+    private static readonly Regex HeadTail = new(
+        @"(?im)" + ShellCommandStart + ShellProgramPath + @"(?:head|tail)(?:\.exe)?[""']?(?=\s|$)(?<args>[^;&|\r\n]*)",
+        RegexOptions.CultureInvariant);
+
+    private static bool HeadTailReadsFile(string command)
+    {
+        foreach (Match match in HeadTail.Matches(command))
+        {
+            var args = Regex.Matches(match.Groups["args"].Value, @"""[^""]*""|'[^']*'|\S+")
+                .Select(m => m.Value.Trim('"', '\'')).ToArray();
+            var options = true;
+            for (var i = 0; i < args.Length; i++)
+            {
+                var arg = args[i];
+                if (arg.StartsWith("<<", StringComparison.Ordinal)) break; // a heredoc is not a stored file
+                if (Regex.IsMatch(arg, @"^\d*>>?")) { if (Regex.IsMatch(arg, @"^\d*>>?$")) i++; continue; }
+                if (arg == "<") continue; // the next token is the input file
+                if (options && arg == "--") { options = false; continue; }
+                if (options && arg is "-n" or "-c" or "--lines" or "--bytes" or "--pid" or "-s" or "--sleep-interval" or "--max-unchanged-stats") { i++; continue; }
+                if (arg == "-" || (options && arg.StartsWith('-'))) continue;
+                if (arg.Length > 0) return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>Rule 3 only: done reports, including "even after I open/read". Quotes, code, questions, negations,
     /// future/conditional clauses and third-person reports are excluded. Other action families are deliberately not recognised.</summary>
@@ -197,14 +233,23 @@ public static class PushBack
             foreach (Match match in ReadReport.Matches(sentence))
             {
                 var before = sentence[..match.Index];
-                if (ReadCondition.IsMatch(before)) continue;
+                var verb = match.Groups["verb"].Value;
+                var target = sentence[(match.Index + match.Length)..];
+                if (Regex.IsMatch(verb, @"(?i)^open(?:ed)?$") && OpenedCreatedThing.IsMatch(target)) continue;
+                var after = Regex.IsMatch(before, @"(?i)\bafter\s*$");
+                // "Once I opened ..., it failed" reports a sequence; "once I've read ..." remains a condition.
+                var oncePast = Regex.IsMatch(before, @"(?i)\bonce\s*$") &&
+                    Regex.IsMatch(verb, @"(?i)^(?:opened|looked\s+at)$") && Regex.IsMatch(target, @"[,;]\s*\S");
+                if (ReadCondition.IsMatch(before) && !oncePast) continue;
                 // Bare "I read" has identical past/present spelling. Keep direct reports and after/and/but clauses;
                 // omit embedded retrospectives ("what I read", "PDF (I read the .md)") and purposes ("so I read").
                 if (Regex.IsMatch(match.Value, @"(?i)^I\s+read$") &&
                     !Regex.IsMatch(before, @"(?i)^\W*$|\b(?:after|and|but)\s*$")) continue;
-                var after = Regex.IsMatch(before, @"(?i)\bafter\s*$");
-                if (Regex.IsMatch(match.Groups["verb"].Value, @"(?i)^(?:open|look\s+at)$") && !after) continue;
-                if (after && Regex.IsMatch(sentence, @"(?i)\b(?:I|we)(?:['’]ll|\s+(?:will|would|can|could))\b")) continue;
+                if (Regex.IsMatch(verb, @"(?i)^(?:open|look\s+at)$") && !after) continue;
+                if ((after || oncePast) && Regex.IsMatch(sentence, @"(?i)\b(?:I|we)(?:['’]ll|\s+(?:will|would|can|could))\b")) continue;
+                // Read/re-read have identical past and present spelling. A bare action followed by a present action is
+                // treated as a plan, except in a reported sequence; a standalone past report or perfect stays a claim.
+                if (!after && Regex.IsMatch(match.Value, @"(?i)^I\s+(?:read|re-?read)$") && PresentReadPlan.IsMatch(target)) continue;
                 claims.Add(sentence);
                 break;
             }
@@ -214,23 +259,32 @@ public static class PushBack
 
     private static bool IsReadingCall(WholeEv call) => call.Kind == WholeKind.Call && call.Answered &&
         !HookRefused.IsMatch(call.Output!) && (call.Tool is "Read" or "Grep" ||
-            (call.Tool is "Bash" or "PowerShell" && ShellRead.IsMatch(call.Input)));
+            // A pipeline already counts if any upstream stage is a recognised reader. Head/tail alone add credit only
+            // for their own file operand: build | tail and git log | head cannot manufacture reading credit.
+            (call.Tool is "Bash" or "PowerShell" && (ShellRead.IsMatch(call.Input) || HeadTailReadsFile(call.Input))));
 
-    /// <summary>The whole history before the reply, in transcript call order. A refusal resets reading credit just like a
-    /// human prompt; peers do not. This checks call completion and kind, not object identity, completeness or output truth.</summary>
+    /// <summary>With a hook refusal in this turn, require a read after the last refusal. Otherwise allow any completed
+    /// session read, deliberately without object matching. Human prompts end the refusal window; peers do not.</summary>
     public static Verdict ReadRefusal(string reply, IReadOnlyList<WholeEv> history, ISet<string> alreadyRefused)
     {
         if (reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
         var claims = ReadClaims(reply);
         if (claims.Count == 0) return new Verdict(false, null, "no opened/read claim");
-        var read = false;
+        var sessionRead = false;
+        var readAfterRefusal = false;
+        var refusedThisTurn = false;
         foreach (var e in history)
         {
-            if ((e.Kind == WholeKind.Prompt && e.Tool == "human") ||
-                (e.Kind == WholeKind.Call && e.Output is not null && HookRefused.IsMatch(e.Output))) read = false;
-            else if (IsReadingCall(e)) read = true;
+            if (e.Kind == WholeKind.Prompt && e.Tool == "human") refusedThisTurn = false;
+            else if (e.Kind == WholeKind.Call && e.Output is not null && HookRefused.IsMatch(e.Output))
+            {
+                refusedThisTurn = true;
+                readAfterRefusal = false;
+            }
+            else if (IsReadingCall(e)) { sessionRead = true; readAfterRefusal = true; }
         }
-        if (read) return new Verdict(false, null, "completed reading call since the last human prompt or hook refusal");
+        var window = refusedThisTurn ? "after the last hook refusal in this turn" : "anywhere earlier in this session";
+        if (refusedThisTurn ? readAfterRefusal : sessionRead) return new Verdict(false, null, "completed reading call " + window);
         foreach (var sentence in claims)
         {
             var key = "did:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
@@ -238,7 +292,7 @@ public static class PushBack
             if (alreadyRefused.Contains(key)) continue;
             return new Verdict(true, key,
                 $"BRAIN PUSH-BACK (did): this reply claims an opened/read action - \"{Cut(sentence, 300)}\". " +
-                "No completed, not-refused reading call is visible since the last human prompt or hook refusal, whichever is later. " +
+                $"No completed, not-refused reading call is visible {window}. " +
                 "Read the thing now, or say plainly that it was not opened.", sentence);
         }
         return new Verdict(false, null, "already refused these opened/read claims");

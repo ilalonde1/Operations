@@ -19,7 +19,7 @@ namespace Kor.Operations.Framework.Cli;
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
-/// Add <c>--push-back</c> to replay SEARCHED alone, without a database/index, printing every refused reply's file, line and proposal.
+/// Add <c>--push-back</c> to replay DID and SEARCHED without a database/index, printing each refusal's rule, file, line and sentence.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
