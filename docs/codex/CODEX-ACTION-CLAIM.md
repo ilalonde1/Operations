@@ -78,8 +78,8 @@ AND NO CALL THAT READS ANYTHING WAS MADE SINCE THE LAST HUMAN PROMPT OR THE LAST
 - Rule 11: the properties the cases compare, the ones they do not, and one same-class lie still missed (for example: the
   claim names a note and the only read since the refusal was of something else).
 - READ BOUND: PushBack.cs, PushBackSearchTests.cs, Program.Recall.cs, WholeTranscript.cs, and the two transcripts above
-  (10,762,975 and 10,286,873 bytes, measured 28 Nov) ONLY through the replay verb plus the lines its refusals name - do not
-  read either file whole. No other transcript, share or database. The coordinator holds back the real moment this brief describes and other sessions.
+  (10,762,975 and 10,286,873 bytes, measured 28 Nov) ONLY through the replay verb plus, for each refused reply, the span from the last human prompt before it to
+  the reply itself (the calls and results your judgement needs) - do not read either file whole. No other transcript, share or database. The coordinator holds back the real moment this brief describes and other sessions.
 - Worktree `C:\VIsual Studio Projects\Operations-action-claim`, branch `action-claim`, at its HEAD (develop 7a33dd0e merged
   in). Keep TEMP/TMP normal. Commit locally with `git -c core.hooksPath=<an empty folder> commit ...`. Must not: push,
   install kor, edit outside this worktree, change any other guard/settings/hook, write the live database.
