@@ -14,6 +14,13 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
 17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
 4780d768 before this was written.
 
+**Update 29 Nov 16:10 (same session): THE V34 RELEASE IS CLOSED.** Ian typed "leave them" (#141710) for KOR-302N,
+BOARDROOM, KOR-BK01 and KOR-PERFORM2; row 2444 is done on the board (read back 16:10). 28 PCs are on V34. What is left
+is on rows, not here: row 8515 (see the report-move job append on its first run on the new FileSync build, expected
+about 1 Dec - read 16:10: it has not run since the 14:20 restart, the November list still has 204 lines and 1 header;
+and KOR-101's missing Inspections setting), row 2462 (report email to a leaver, deeper than its text - #141702), then
+2445, 2446, 2449, 2431. The "Still waiting for Ian's word" lines in the updates below are answered by this one.
+
 **Update 29 Nov 14:46 (same session): KOR-1001 is on V34 too**, on Ian's typed "update my PC": V34.zip (hash checked)
 extracted to `_Publish\_Ops\App\stage_20261129_144604` and copied over C:\KOR-Operations with no purge; exe 2026.11.29.1,
 dll hash equal to the staged build; kor\, cli\ and push-exceptions.txt still there; the installed dll.config kept, 6 of 6
