@@ -412,24 +412,26 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     /// THEN the VM calls this method with no enricher. Without the preserve
     /// step that final call clobbered the enriched names back to Wbs1.
     /// </summary>
-    public void RefreshPriorityProjects(Func<string, (string? Name, string? Pm)>? enrich = null)
+    public void RefreshPriorityProjects(Func<string, (string? Name, string? Pm, string? DraftingManager)>? enrich = null)
     {
-        // Snapshot existing enrichment (Wbs1 -> ProjectName/PmName) when we're
+        // Snapshot existing enrichment (Wbs1 -> ProjectName/PmName/DraftingManagerName) when we're
         // running without an enricher, so we keep what the capacity window
         // already wrote.
         var preserved = enrich is null
-            ? PriorityProjects.ToDictionary(p => p.Wbs1, p => (p.ProjectName, p.PmName), StringComparer.OrdinalIgnoreCase)
+            ? PriorityProjects.ToDictionary(p => p.Wbs1, p => (p.ProjectName, p.PmName, p.DraftingManagerName), StringComparer.OrdinalIgnoreCase)
             : null;
 
         var projected = CurrentProjects.Select(p =>
         {
             string? name = null;
             string? pm = null;
+            string? draftingManager = null;   // row 8516: carried exactly as the PM name is
             if (enrich is not null)
             {
                 var hit = enrich(p.Wbs1);
                 name = hit.Name;
                 pm = hit.Pm;
+                draftingManager = hit.DraftingManager;
             }
             else if (preserved is not null && preserved.TryGetValue(p.Wbs1, out var prior))
             {
@@ -444,6 +446,10 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 {
                     pm = prior.PmName;
                 }
+                if (!string.IsNullOrWhiteSpace(prior.DraftingManagerName))
+                {
+                    draftingManager = prior.DraftingManagerName;
+                }
             }
 
             return new WorkloadMeetingProjectRow
@@ -454,6 +460,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 Notes = p.Notes ?? string.Empty,
                 ProjectName = !string.IsNullOrWhiteSpace(name) ? name! : p.Wbs1,
                 PmName = pm ?? string.Empty,
+                DraftingManagerName = draftingManager ?? string.Empty,
             };
         });
         SetPriorityProjectRows(projected);

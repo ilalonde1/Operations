@@ -15,6 +15,10 @@ public sealed class WorkloadMeetingProjectRow : INotifyPropertyChanged
     public string ProjectName { get; set; } = string.Empty;
     public string PmName { get; set; } = string.Empty;
 
+    /// <summary>Row 8516 (Jim 29 Nov): the job's drafting manager, beside the PM in the top list.
+    /// Named from the same grid row as <see cref="PmName"/>; empty when Deltek has none.</summary>
+    public string DraftingManagerName { get; set; } = string.Empty;
+
     /// <summary>Spec R2/R4: the project's next deadline from Deltek Projects_Deadlines, or null
     /// when none is dated today or later. Set by WorkloadMeetingPanelViewModel.
     /// The XAML binds NextDeadline.DateText / NextDeadline.What, the record's own wording.</summary>

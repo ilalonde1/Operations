@@ -351,7 +351,7 @@ namespace Kor.Operations.PMTools
                     projects.TryGetValue(p.Wbs1, out var proj);
                     return new WorkloadMeetingReport.Job(
                         p.Wbs1, proj?.Name ?? p.ProjectName, p.Priority,
-                        proj?.Pm ?? p.PmName, proj?.DraftingManager ?? "",
+                        proj?.Pm ?? p.PmName, proj?.DraftingManager ?? p.DraftingManagerName,
                         p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes);
                 }).ToList();
 
@@ -540,7 +540,7 @@ namespace Kor.Operations.PMTools
                 // The top list's rows are built in ONE place, the meeting VM, named from the grid rows.
                 var projects = ProjectsByWbs1();
                 _meetingPanel.RefreshPriorityProjects(wbs1 =>
-                    projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm) : (null, null));
+                    projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm, proj.DraftingManager) : (null, null, null));
 
                 // Spec R9: refresh each group's prioritised totals in place (no rebuild, no jump).
                 foreach (var group in _vm.PmGroups)

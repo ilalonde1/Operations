@@ -434,6 +434,7 @@
                                                 <ColumnDefinition Width="52"/>
                                                 <ColumnDefinition Width="230"/>
                                                 <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="140"/>
                                                 <ColumnDefinition Width="210"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
@@ -458,7 +459,12 @@
                                                        Foreground="#374151" VerticalAlignment="Center"
                                                        Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
 
-                                            <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,8,0">
+                                            <!-- Row 8516 (Jim 29 Nov): the drafting manager beside the PM -->
+                                            <TextBlock Grid.Column="4" Text="{Binding DraftingManagerName}" FontSize="12"
+                                                       Foreground="#374151" VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
+
+                                            <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="0,0,8,0">
                                                 <TextBlock Text="{Binding NextDeadline.What, FallbackValue='', TargetNullValue=''}" FontSize="12"
                                                            Foreground="#374151" TextWrapping="Wrap"/>
                                                 <!-- Row 2442 (Jim 27 Nov): dated deliverables nobody marked completed in Deltek -->
@@ -477,7 +483,7 @@
                                                 </TextBlock>
                                             </StackPanel>
 
-                                            <TextBox Grid.Column="5"
+                                            <TextBox Grid.Column="6"
                                                      Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
                                                      FontSize="12" MinHeight="56"
                                                      TextWrapping="Wrap" AcceptsReturn="True"
@@ -498,6 +504,7 @@
                                     <ColumnDefinition Width="52"/>
                                     <ColumnDefinition Width="230"/>
                                     <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="140"/>
                                     <ColumnDefinition Width="210"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
@@ -505,8 +512,9 @@
                                 <TextBlock Grid.Column="1" Text="Priority" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Grid.Column="2" Text="Project" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}" Margin="8,0,0,0"/>
                                 <TextBlock Grid.Column="3" Text="PM" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Grid.Column="4" Text="Deliverable (Deltek)" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Grid.Column="5" Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                <TextBlock Grid.Column="4" Text="Drafting Mgr" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                <TextBlock Grid.Column="5" Text="Deliverable (Deltek)" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                <TextBlock Grid.Column="6" Text="Notes" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                             </Grid>
 
                             <TextBlock Text="No prioritised project has a Deltek deadline in this window."
