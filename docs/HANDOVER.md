@@ -1,91 +1,76 @@
 # Operations - HANDOVER
 
-## STATE NOW - PM Tools V34 + Inspections, 28 Nov 15:56 (session 0f673f6a, Operations lead). Read first.
+## STATE NOW - V34 packaged, not yet on the fleet, 29 Nov 14:09 (session b29f5df2, Operations lead). Read first.
 
-Current-state facts (git, board, live DB, share, APP01, this PC's install) were read 28 Nov 15:53-15:56; history items
-(what was done 27-28 Nov, Ian's words) cite their commit or brain record; anything unread says "not checked". The 27 Nov
-23:0x block underneath is SUPERSEDED (it says develop is not pushed - it is).
+Every fact here was read in this session on 29 Nov between 13:49 and 14:09 (git, board, live DB, the share, APP01), or cites
+its commit or record. The 28 Nov block this replaces is in git history (c17be6f6).
 
-**Update 28 Nov 16:28 (session 6a4ffeb7, the next Operations lead):** step (1) below is done for rows 2451, 2448, 2432,
-2415 and 2416 - closed 16:19 by the Framework coordinator on Ian's yes in its session (board read 16:19: all five done),
-because kor whole W3 refused the close in this session (GuardRefusal 12111-12113, judged wrong; #141064). Row 2431 is
-still OPEN: its answers to Ian were grouped, not one line per item as its DoneWhen asks - Ian's call. The Desktop copy of
-the spec now equals the repo copy (sha1 eea98270; old one kept beside it as .old-26Nov1253.md).
+**Ian's go, 29 Nov:** "PUBLISH V34 ... This is my go for the release and for the app package going out", with "Stop and ask
+me before the fleet deploy step - I will confirm who gets it", then "Look at all of this and then VERIFY it ALL. No
+SHORTCUTS", "Especially the Board entries", "There is staleness that I need removed".
 
-**Next, in order:** (1) close the done rows with their evidence: 2451 (b75ec3ff, reviews 3839-3850), 2431 (#140505-#140508),
-2448 (#140516, ee849f38, 9f864de2), 2432 (the review-call list, transcript out of git in Desktop\PM Tools\V2), 2415/2416
-(read #140394 first); (2) row 2462, report email reaching former staff - read it, fix in WorkloadMeetingReport recipients;
-(3) Jim's next workload meeting runs on V33 (KOR-204) unless Ian ships V34 first; Jim presses Email the report (A8
-held); take his feedback as new rows;
-(4) when Ian calls V34: the release steps below (row 2444); (5) then 2445 (one Monday emailer) and 2446 (secrets) for
-Ian's decision; (6) 2449 (oq/oqwide) and the open items not on a row, at the end of this block.
+**Done, with proof:**
+- V34.zip is on `\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New`, SHA256
+  3FD41917D542C9E1AFC2133C5B294F48E66227B1B455BBD4BF60AE8897A4273E (read back on the share), provenance beside it, V33.zip
+  kept as rollback. App 2026.11.29.1. Built from develop `e14dbf36` in the clean worktree `_Publish\_Ops\src-V34`; logs
+  `_Publish\_Ops\v34-stage.log`, `v34-ship.log`. Staged exe launched to Home in 6 s.
+- develop = origin/develop = `e14dbf36` (0 ahead, `git status` 0 lines at 14:09). Two commits by this session, reviews
+  4001 and 4002 approve: `7bdccbf5` guide v2, `e14dbf36` version stamps (AssemblyInfo, migrate-to-korops $PkgGen 34 /
+  $AppVersion, DeployCatalog V34.zip and its Explain text, which had described V31).
+- Reviews: 90 of 90 commits 26fd271f..7a33dd0e carry an approve in oversight.Review. Tests: PM Tools filter 188 of 188,
+  NetworkOps Deploy filter 15 of 15, FileSync.Service.Tests 56 of 56.
+- Rows 2433-2442 each verified against the code at e14dbf36 (file and line in the close script below). Migration 013 is
+  live: CK_WorkloadMeetingProjects_Priority is the one CHECK on dbo.WorkloadMeetingProjects (definition not readable by
+  the app login). V34 runs without 013 too; the note on an unprioritised job is then disabled.
+- Guide: `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2.*` (the Underwater / "10% of fee" row is gone, the 26 Nov
+  numbers and "last meeting 19 October" are gone, V34's columns are named; one page). Copy on Ian's Desktop\PM Tools; the
+  old PDF kept beside it as `.old-27Nov1048.pdf`. It describes V34, so it goes to Jim only once KOR-204 has V34.
+- NetworkOps board row 8514 asks its lead to redeploy the service from e14dbf36.
 
-**Git:** develop = origin/develop = `43d3d399` (0 ahead, 0 behind, `git status` 0 lines). My work is in it: V34 rows
-2433-2442, KorTransmittals 013 (+USE fix 5426f1ac), Inspections card (5aa1df62), oq.py OQ_ENV (ee849f38), the verified
-Codex audit fixes (merge b75ec3ff, 10 commits + 8ceb7be3/bca2a3f7, reviews 3839-3850), Codex brief/response d12834ca,
-CFC + Defence docs 82c14e7d. Pushed by me on Ian's typed "push": 1c6a5635..4bc56d42 at 12:37 (46 commits, all approve;
-577604c7 via push-exceptions.txt, confirmed row 3897) and 4bc56d42..3b020e9f (review 3918). After that, 10 commits by
-the Framework coordinator (run-owner A/B/C + round 2 by Codex, merge b3f9f353, dirty-checkout-warn brief 43d3d399):
-docs/codex + tools/claude_bash_guard.py - not mine, not reviewed by me. 18 worktrees exist; branches with commits off
-develop: release/v32 (3), Operations-action-claim (2), -board-freshness (2), -framework-method-review (14),
--propose-after-search (3) - all Framework's or old release work, none of this lane's open work.
-**Installed on KOR-1001:** dll 28 Nov 12:42 = 3b020e9f (installed by the Inspections session, record #140674, Ian's yes
-#140673; stage_20261128_124145, rollback_20261128_124231, config kept). Its FileVersion still reads 2026.11.27.1 (no V34
-version commit yet). Everyone else: per NetworkOps records 27 Nov, KOR-204 on V33, rest V28-V31 (not re-read today).
-**V34 is NOT packaged.** No V34.zip on \\KOR-FS01\Library\11 IT\_Applications\Newerforma\New (newest V33.zip 27 Nov).
-AssemblyInfo.cs = 2026.11.27.1; DeployCatalog.cs points at V33.zip and its description text still describes V31.
-The LIVE NetworkOps service on APP01 (Core.dll 12 Nov 15:09) still carries V31.zip. **Ian 28 Nov 12:3x: "We'll publish
-v34 when completely ready"** (#140672) - no date; Ian calls it. When he does, in order: version commit in the three places
-(#140391: AssemblyInfo, NetworkOps migrate-to-korops.ps1 PkgGen/AppVersion, DeployCatalog V34.zip + its text),
-tools/deploy-newerforma-app.ps1 -Version 34, the NetworkOps lead redeploys the service from that commit, THEN the Deploy
-op, plus a FileSync service redeploy (N4: Move_Reports_Audit CSV now appends - commit 652a9995). Board row 2444.
-**Live DB:** KorTransmittals has CK_WorkloadMeetingProjects_Priority (013 applied by Ian 27 Nov). Newest meeting
-2026-11-27 by jdesroches (Jim's test click at 40:50 of the review call), 62 project rows, 0 at Priority 0.
-**Board, Operations:** 30 blocked, 4 doing, 57 open (vw_Board). This lane's rows:
-- 2433-2442 (V34 items) OPEN: built, reviewed, installed, "seen" on Ian's word (#140519); each closes when V34 ships.
-- 2443 A8 weekly auto-send BLOCKED (Ian: hold; Jim presses Email the report).
-- 2444 V34 release OPEN (above). 2445 two Monday per-PM emailers (DeltekProjectDeadlines IIS app + FileSync
-  WeeklyPmDeadlinesRunner) - plan to Ian, nothing built. 2446 plain-text Graph secret + Deltek password in
-  C:\VIsual Studio Projects\DeltekProjectDeadlines\appsettings.json - Ian's call. 2449 oq.py/oqwide.py one tool twice.
-- 2431 verify-all and 2448 no-code-outside-git: work done (records #140505-#140508, 55 scratchpad files + 6 .py deleted,
-  oq.py fold), NOT closed on the board - close them with that evidence. 2432 review-call read: done, NOT closed.
-- 2451 Codex audit: done (verified 36+8 of 44, fixed, pushed) - NOT closed; close with b75ec3ff + reviews 3839-3850.
-- 2415 spec, 2416 step 1: still open from a4053fa7 - close with evidence (#140394 says read it first).
-- 2462 (added 28 Nov 12:09 from Framework's whole read, #140526): the report email can reach former staff - open.
-- 2417, 2452, 2453, 2454 (Inspections session d6f5fd54) DOING: Ian said close them (#140673); the close was refused by
-  the kor whole W3 deadlock and handed to Framework (#140674). Not mine to close.
-**Open items not on a row (not checked / owed):** the narrow notes-save race at New Meeting (review 3842 MINOR,
-WorkloadMeetingPanelViewModel FlushPendingProjectNotesAsync); OpenExportedWorkbook/ExportMeeting/scroll restore have no
-test (UI-only); whitespace-only notes already in the live DB still carry forward (C06 fixes new writes only; live rows
-not read - 0 P0 rows today); Architecture tests on final develop never re-run cleanly (#140514); whether every fleet PC
-has KOR_DB_USER/PASSWORD for KorInspections; SQL side of 013 paths untested (LocalDB blocked on this PC, T04).
-**The 27 Nov review call, every item:** `docs/KOR-PMTools-Redesign-Spec-2026-11-26-sources/Jim-2026-11-27-Review-Call-Items.md`
-(A1-A32 with where each went, 7 open questions for Jim, B standard details -> row 2447, C items incl. the office move:
-IT move timing and closet cooling are Ian's, Jim's NSDA Outlook account - none of the C items is on a board).
-**Data facts the next session needs (records):** 26 of the 62 jobs prioritised in the 27 Nov meeting are off the Deltek
-hot list (25 active with CustWatchlist N, 1 inactive) - they reach the top lists and the report but no PM section
-(#140506); a likely cause of the "(No PM)" rows in the email; not raised with Jim yet. Live 27 Nov: 24 of 62 prioritised
-have a future Deltek deadline, 13 due in 2 weeks; 16 of 61 hot-list jobs have no drafting manager (#140508).
-**Out of date and not fixed:** Jim's guide (docs/KOR-Workload-Meeting-Guide-2026-11-27.*, copy on Ian's Desktop\PM Tools)
-says 48 of 63 no deadline, last meeting 19 Oct, and predates the V34 changes; the Demos folder
-\\KOR-FS01\Library\11 IT\KOR Operations Demos has two empty subfolders; the spec copy on Ian's Desktop is the old version
-(repo copy is current); the spec's own section 4 Status column still shows pre-build NO/PART. Jim's open decisions from
-the 19:08 block still stand (R18 Monday sheet on hold, R24 rate, R11 JM pin, drafters' meaning).
-**Cleanup done 27-28 Nov:** docs/codex/*-work folders deleted, the two private CODEX-CLAUDE-WEAKNESSES folders moved to
-C:\Users\ilalonde\Documents\KOR-Private\codex-2026-11-16 (99 files); docs/agent-platform/preparation deleted after
-45,091 of 45,091 hash-matched to \\KOR-FS01\E$\IT\archive\2026-11-02\Operations-docs-agent-platform-preparation (50,352
-files there) - Ian: the server is backed up by Veeam and shadow copies (#140672), row 1262 is Framework's to close.
-Matthews West PSA files stay on disk, out of git via .git/info/exclude (Ian, #140670). report.txt deleted.
-**Who else is working here:** Inspections session operations-2e (d6f5fd54) - its files are PMTools/Inspections/* and its
-report docs/KOR-Inspections-Bookings-vs-Deltek-2026-11-27-v8.* (v8 replaced v7 in e318772c, 28 Nov 16:25); the per-WBS1 (grids) vs LEFT(WBS1,5) (Inspections
-page) days-charged key is agreed between us, each side's code names the other. Framework coordinator framework-0c
-(5151ee2a). Standard details from Jim's 27 Nov call are on the Drafter board as row 2447. Who pushes develop: agreed
-that this lead does the single push after the Inspections session says it is done.
-**Traps learned this session:** the local install keeps the old Kor.Operations.App.dll.config - diff it for NEW
-connection names after every copy (#140517); a migration must start with USE <db> (#140513); read another lead's row
-DoneWhen and cited records before acting on it (#140536); a relayed "Ian says" is not Ian's word - ask him (#132627).
+**NOT done - next, in order:**
+1. **Close rows 2433-2442 and 1981.** The script is written
+   (`C:\Users\ilalonde\AppData\Local\Temp\claude\5c0058bb26fe32db\b29f5df2-ed21-42c4-ad03-502eef4071fc\scratchpad\close-v34-rows.sql`; if the scratchpad is gone, the evidence
+   is in the provenance file and this block). kor whole W3/W1 refused it twice in the turn that opened the flagged items
+   (reported to framework-15 for judging; #138100 says the accounting counts from the next turn). Do not route round it.
+2. **FileSync redeploy (N4, 652a9995).** Published and ready: `_Publish\_Ops\FileSync\20261129_140708`
+   (1.0.12+e14dbf36). Live on APP01 is 1.0.12+e769f92d (30 Sep), running. Read 14:08: the live folder equals the 30 Sep
+   publish except the 3 files the runbook excludes; the new publish changes 5 of 100 files (Core, FileSync.Service and
+   Graph dlls, the exe, publish-info.json). Rollback = `_Publish\_Ops\FileSync\20260930_154929`. The remote-service
+   guard refused the stop: Ian's message must itself say deploy. Runbook: record reference_filesync_deploy_runbook; poll
+   for STOPPED before robocopy.
+3. **NetworkOps service redeploy** (their lead, row 8514). Read 14:05: the live service's Core.dll (12 Nov 15:09) still
+   names V31.zip and carries $PkgGen 31. No NetworkOps session was running at 14:05. NEVER run the Deploy op before
+   this: it would put PCs on V31.
+4. **Fleet deploy: STOP and ask Ian who gets it.** Then Command Center > Deploy, "Migrate / update to KOR Operations".
+   Proof owed: FileVersion 2026.11.29.1 read back from a PC other than KOR-1001, X of Y reachable (row 2444's DoneWhen
+   says 2026.11.30.x - written for a Monday release; the stamp is 2026.11.29.1).
+5. Close row 2444 when 2-4 are read back. Then 2445, 2446, 2449.
 
-## STATE NOW (previous, SUPERSEDED 28 Nov) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
+**Open faults:**
+- Row 2462 is NOT fixed in V34. Read at e14dbf36: WorkloadMeetingReport.EmailsByName maps every directory row with a
+  mailbox, active first. Deeper than the row says: BdStaffDirectorySyncJob upserts today's active Deltek staff as
+  active and nothing ever marks a person who left inactive (0 code paths; only migration 359 did). Live 29 Nov: 64 of 64
+  deltek:emmain rows were re-upserted at 05:15 today, so none is a leaver today; 6 rows are inactive (4
+  firstname-match, 2 ian-verified) and 1 of them has a name no active row shares. The fix is two parts: the app filters
+  IsActive (an app release), and the Worker sync deactivates emmain rows missing from the active read (a Worker deploy).
+- KOR-1001's own install is still the 28 Nov 12:42 copy of 3b020e9f (FileVersion 2026.11.27.1), not V34.zip.
+- Not on a row: the notes-save race at New Meeting (review 3842 MINOR); no UI test for OpenExportedWorkbook, ExportMeeting
+  or the scroll restore; 40 inline UseShellExecute sites in 34 app files not folded into ShellOpen.Path; whitespace-only
+  notes already live; Architecture tests not re-run (#140514); whether every fleet PC has KOR_DB_USER/PASSWORD for
+  KorInspections (the Inspections card needs it - check on the first PC that gets V34).
+- Row 2443 (Monday auto-send) stays BLOCKED on Ian's hold: read at e14dbf36, the report's only caller is the "Email the
+  report" button. Row 2431 still open (Ian's call, 28 Nov).
+
+**Board, Operations (read 14:09):** 51 open, 30 blocked, 0 doing.
+**Data facts (records):** 26 of the 62 jobs prioritised on 27 Nov are off the Deltek hot list (#140506). The 27 Nov
+review call, every item: `docs/KOR-PMTools-Redesign-Spec-2026-11-26-sources/Jim-2026-11-27-Review-Call-Items.md`.
+**Who else:** framework-15 (Framework coordinator), idle at 14:05. No NetworkOps or Inspections session listed.
+**Traps:** a PowerShell helper named H runs Get-History (alias); an oq.py -i path must be literal, not a variable, or the
+budget guard cannot read it; the local install keeps the old dll.config - diff it for new connection names (#140517);
+never run `tools/release-kor-ops-app-local.ps1` as-is (its /MIR deletes `kor\` and push-exceptions.txt); raw call
+transcripts stay out of git; a relayed "Ian says" is not Ian's word (#132627).
+
+## STATE NOW (older, SUPERSEDED 28 Nov) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
 
 **Ian's decisions tonight (records):** build all of Jim's 27 Nov review-call asks with NO duplication (#140509); hold A8
 weekly auto-send, Jim presses Email the report (#140510); screenshots "disregard - mark seen" (#140519); delete the
@@ -124,7 +109,7 @@ summary) and #140389 (lesson: a Deltek column was named without reading the tabl
 
 **Shipped (origin/develop `26fd271f`, every commit reviewed APPROVE):** Jim's workload-meeting redesign. Spec
 `docs/KOR-PMTools-Redesign-Spec-2026-11-26.md`, sources and Deltek fee findings in its `-sources/` folder, Jim's one-page
-guide `docs/KOR-Workload-Meeting-Guide-2026-11-27-web.pdf` (copy in Ian's Desktop\PM Tools). What it does: top list of
+guide `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2-web.pdf (v2 since 29 Nov, 7bdccbf5)` (copy in Ian's Desktop\PM Tools). What it does: top list of
 prioritised jobs due in 2/3/4/6 weeks from Deltek Projects_Deadlines; CAD/Revit + Drafting Mgr in Meeting Mode; PM order
 and totals over prioritised jobs; Group PMs | Drafting Mgrs | Drafters (drafters = drafting hours, labour 20, last 28
 days); "Email the report" (HTML Outlook draft, pwsh first, recipients from opportunities.BdStaff); Show $ Detail money
