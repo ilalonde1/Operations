@@ -14,6 +14,14 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
 17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
 4780d768 before this was written.
 
+**Update 29 Nov 14:46 (same session): KOR-1001 is on V34 too**, on Ian's typed "update my PC": V34.zip (hash checked)
+extracted to `_Publish\_Ops\App\stage_20261129_144604` and copied over C:\KOR-Operations with no purge; exe 2026.11.29.1,
+dll hash equal to the staged build; kor\, cli\ and push-exceptions.txt still there; the installed dll.config kept, 6 of 6
+connection names present; rollback `_Publish\_Ops\App\rollback_20261129_144604`. Not launched after the copy. So 28 PCs
+are on V34. No server has it: the 27 fleet targets were all kind Workstation in the NetworkOps fleet reading, and none of
+KOR-APP01, KOR-DC01, KOR-FS01, KOR-MESH01, KOR-RDS01 or KOR-BK01 was sent the op. Still waiting for Ian's word: KOR-302N,
+BOARDROOM, KOR-BK01, KOR-PERFORM2.
+
 **Update 29 Nov 14:35 (same session): V34 is on 27 of 27 PCs that had the app and an agent connected.** Ian 14:2x:
 "Everyone gets V34" (#141704). Step 3 below is DONE: the NetworkOps lead redeployed the service at 14:26 from e14dbf36
 (row 8514 closed by them; I read the live Core.dll and the service's own GET /api/deploy/ops: V34.zip, app 2026.11.29.1).
