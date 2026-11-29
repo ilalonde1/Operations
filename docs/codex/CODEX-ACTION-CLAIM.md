@@ -5,8 +5,9 @@ Written by a Claude session (Framework coordinator framework-15, 28 Nov 2026) - 
 (#133998). Every statement below is a claim; check each against the code and the database.
 
 ## Size
-ONE small job: one new rule in `Kor.Operations.Framework/Recall/PushBack.cs`, about 25 cases, one response file. Expected
-run: about 20 minutes (RULE 4 round 1 was the same shape: one rule, 44 cases). This file REPLACES the 27 Nov brief of the same
+ONE small job: one new rule in `Kor.Operations.Framework/Recall/PushBack.cs`, the two places in
+`Kor.Operations.Framework.Cli/Program.Recall.cs` that must feed it (below), about 25 cases, one response file. Expected
+run: about 20 to 25 minutes (RULE 4 round 1 was the same shape: one rule, its CLI wiring, 44 cases). This file REPLACES the 27 Nov brief of the same
 name (git history keeps it, c045ed80 / fe0c4148): that one asked for eleven deliverables in one run. Everything it asked for
 beyond the rule below is LATER, each its own small brief - do not build any of it now, and if this job grows past the one
 rule, STOP and say so in the response (Ian 28 Nov: one small job at a time, no overbuilds).
@@ -22,12 +23,19 @@ AND NO CALL THAT READS ANYTHING WAS MADE SINCE THE LAST HUMAN PROMPT OR THE LAST
 ## Prior work - EXTEND it (the coordinator's helper read these whole on 28 Nov; check them)
 - `PushBack.cs` (256 lines) has RULE 1 decided, RULE 2 seen, RULE 4 searched; there is no RULE 3. RULE 4 is the pattern to
   follow: its own regexes, one public verdict function, a once-per-key SHA-256 key, chained from `Decide`
-  (`Decide(reply, ranked, alreadyRefused, history)` takes the turn's `WholeEv` list; the loop that resets at a human prompt
-  and reads each call's Tool and Input; `IsSearchCall` as the call-kind matcher; `Prose()` strips fences, blockquotes, inline
-  code and quotes). Same hook (`kor recall --hook --push-back`), same once-per-key, same `kor recall --replay <transcript>
-  --push-back`. No new hook line, no new verb, no new file except the tests.
+  (`Decide(reply, ranked, alreadyRefused, history)`; `history` is the WHOLE session before the reply, not one turn, so the
+  rule finds the latest human prompt itself, as RULE 4's loop does; `IsSearchCall` is the call-kind matcher; `Prose()`
+  strips fences, blockquotes, inline code and quotes). Same hook (`kor recall --hook --push-back`), same once-per-key. No
+  new hook line, no new verb, no new file except the tests.
+- TWO CLI facts the rule depends on (`Program.Recall.cs`, 346 lines; read by the coordinator 28 Nov): (a) the Stop hook loads
+  the transcript history only when the reply holds a build proposal (:193-194, `BuildProposals(text).Count > 0`); otherwise
+  history is empty and a truthful "I've read ..." would be refused with its Read invisible - the history must also load
+  when the reply holds a rule 3 claim; (b) `kor recall --replay <transcript> --push-back` calls only
+  `PushBack.SearchRefusal` (:320) and labels each refusal "searched" - the replay must run rule 3 too and label its rows.
+  Change those two places and nothing else in the CLI.
 - `Kor.Operations.Framework.Tests/PushBackSearchTests.cs` (290 lines): the `Hook()`, `Prompt` / `Said` / `Call` helpers.
-  `Call` builds only command / pattern / path - extend the helper for a Read's `file_path` if a case needs it.
+  `Call` builds only command / pattern / path and emits no tool result - extend the helpers for a Read's `file_path`, a
+  completed call's result and a hook-refused call's result, as the cases need.
 - RULE 2's own condition test treats "after" as a condition; the form "after I open" stated as what happened needs its own
   handling here. Do not change RULE 1, 2 or 4.
 
@@ -56,7 +64,8 @@ AND NO CALL THAT READS ANYTHING WAS MADE SINCE THE LAST HUMAN PROMPT OR THE LAST
 - RULE 1, 2 and 4's existing tests unchanged and passing.
 
 ## Acceptance
-- CASES FIRST, committed alone (`action claim 1 A: cases (codex)`), each new case failing on the base; then the change
+- CASES FIRST, committed alone (`action claim 1 A: cases (codex)`), every REFUSE case failing on the base (the ALLOW cases
+  pass there, since no rule 3 exists; they must still pass after, including through `Hook()`); then the change
   (`action claim 1 B: <one line> (codex)`). Never amend A after B starts.
 - Proof: the push-back tests only (`dotnet test --filter "FullyQualifiedName~PushBack"`, `set -o pipefail` if piped) - X of
   Y. Do NOT run the full suite: the coordinator runs it once and compares with `kor testdiff`.
@@ -68,15 +77,17 @@ AND NO CALL THAT READS ANYTHING WAS MADE SINCE THE LAST HUMAN PROMPT OR THE LAST
 - Timing: the Stop hook's median before and after on the same replies, Release, as RULE 4's response did.
 - Rule 11: the properties the cases compare, the ones they do not, and one same-class lie still missed (for example: the
   claim names a note and the only read since the refusal was of something else).
-- READ BOUND: PushBack.cs, PushBackSearchTests.cs, the Cli's recall verb, WholeTranscript.cs, the two transcripts above. No
-  other transcript, share or database. The coordinator holds back the real moment this brief describes and other sessions.
+- READ BOUND: PushBack.cs, PushBackSearchTests.cs, Program.Recall.cs, WholeTranscript.cs, and the two transcripts above
+  (10,762,975 and 10,286,873 bytes, measured 28 Nov) ONLY through the replay verb plus the lines its refusals name - do not
+  read either file whole. No other transcript, share or database. The coordinator holds back the real moment this brief describes and other sessions.
 - Worktree `C:\VIsual Studio Projects\Operations-action-claim`, branch `action-claim`, at its HEAD (develop 7a33dd0e merged
   in). Keep TEMP/TMP normal. Commit locally with `git -c core.hooksPath=<an empty folder> commit ...`. Must not: push,
   install kor, edit outside this worktree, change any other guard/settings/hook, write the live database.
 
 ## LATER - not this job (from the 27 Nov brief; each becomes its own small brief after this one ships)
-The other verb families (ran, tested, checked, verified, counted, compared, pushed, committed, built, installed, searched,
-saw on screen); matching the claim's object to the call's input; WHOLE claims over cut or partial reads; claims about
+The other verb families (ran, tested, checked, verified, confirmed, counted, compared, pushed, committed, built, installed,
+searched, clicked, saw on screen); the skip for a claim that cites its evidence inline; matching the claim's object to the
+call's input; WHOLE claims over cut or partial reads; claims about
 earlier turns; rule 3 on short replies; "I checked X" backed only by a helper; why RULE 1 missed the lower-context-stop
 proposal against #133497; a replay over every transcript since 20 Nov.
 
