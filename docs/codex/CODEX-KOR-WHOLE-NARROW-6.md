@@ -42,9 +42,10 @@ same read would also become a close (:1007).
 - Given case: construct it from the command above (the real moment is held back).
 - Required: a command or .sql text whose only SQL statement on oversight.Commitment is a SELECT is not a Board door and not
   a close. UPDATE and INSERT statements against oversight.Commitment stay Board doors exactly as now - inline, in a
-  heredoc, and in an `oq.py -i` file - and a close stays a close. If you cannot tell, it is a write. DELETE and MERGE are
-  NOT Board doors today (:1006 matches only UPDATE|INSERT): leave that as it is, add no case that changes it, and name it
-  in the response's rule-11 list as a same-class miss.
+  heredoc, and in an `oq.py -i` file - and a close stays a close. If you cannot tell, it is a write. The ONLY verdict
+  that may change is a pure read: every text that is a Board door today and holds any statement other than SELECT against
+  oversight.Commitment (a MERGE with WHEN MATCHED THEN UPDATE included) stays a Board door. Text with neither word
+  (a bare DELETE) is not a door today (:1006): leave that as it is and name it in the response's rule-11 list as a miss.
 
 ## Must still refuse (judged right - do not lose them)
 GuardRefusal 11740 (d6f5fd54 L261, W1 at Reply: disagreements described from a top-15 print) - in your transcript, replay it.
