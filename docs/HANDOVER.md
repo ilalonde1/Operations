@@ -26,7 +26,10 @@ its commit or record. The 28 Nov block this replaces is in git history (c17be6f6
   send 1 email from jdesroches@ to 16 people, the PMs and drafting managers of 61 hot-list jobs, 0 left out; the log shows
   1 WOULD SEND line and 0 sent. **LIVE since 16:53** on Ian's typed "go live" (Mode Live in FileSync.Jobs, read back;
   set with the Command Center's own statement). The first send is Friday 4 Dec 07:00 - READ THAT RUN BACK
-  (FileSync.JobRuns and the service log). Not checked: whether the service may send as Jim's mailbox. Read 16:53: the
+  (FileSync.JobRuns and the service log). SEND-AS TESTED 16:55 on Ian's choice: one test email sent from
+  jdesroches@ to Ian alone with the service's own Graph app, in place on APP01 (netops action 12424): Graph answered 202
+  Accepted, and the app's token carries the Mail.Send role. Not checked: that it reached Ian's inbox (his to say). Before
+  the test, read 16:53: the
   service is configured to send from two other mailboxes (app-admin@ for ConcreteTestReports, ilalonde@ for the report
   moves), and no "Sent From=" line survives in the logs on APP01, so there is no proof either way for jdesroches@ until
   a real send or an Exchange read (Test-ApplicationAccessPolicy for the FileSync Graph app).
