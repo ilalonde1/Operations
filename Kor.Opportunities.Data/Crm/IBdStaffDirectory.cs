@@ -40,6 +40,16 @@ public interface IBdStaffDirectory
     /// a legacy first-name owner to a mailbox on an unambiguous EMMain match.
     /// </summary>
     Task<bool> FillMailboxIfEmptyAsync(string staffKey, string mailbox, string? displayName, string source, CancellationToken ct);
+
+    /// <summary>
+    /// Set IsActive = 0 on the row keyed <paramref name="staffKey"/>, ONLY while its Source is
+    /// <paramref name="source"/> and it is currently active. Returns true if a row changed. Used by
+    /// the sync to retire a 'deltek:emmain' row whose person is no longer an active employee (board
+    /// row 2462); a row from any other source is never touched, whatever key is passed. The row
+    /// stays in the table (IsKnownAsync stays true, so a leaver's UPN does not self-route), and
+    /// UpsertAsync sets it active again if the person returns.
+    /// </summary>
+    Task<bool> DeactivateAsync(string staffKey, string source, CancellationToken ct);
 }
 
 public sealed record BdStaffRow(

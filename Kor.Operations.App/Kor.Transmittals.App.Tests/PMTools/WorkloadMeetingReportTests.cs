@@ -12,10 +12,14 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// section, and who it is addressed to.
 ///
 /// Covers: due / no-deadline / by-PM sections, P0 rows left out, the window edge, notes carried,
-/// recipients as PM + drafting manager emails with unknown names returned apart.
-/// Does NOT cover: the staff-directory read (opportunities.BdStaff), the Outlook draft itself (OutlookDraft only displays,
+/// recipients as PM + drafting manager emails with unknown names returned apart; the name -> mailbox
+/// map taking ACTIVE staff-directory rows only, so a former employee is not addressed and is named
+/// in the "Not addressed" line (row 2462).
+/// Does NOT cover: the staff-directory read (opportunities.BdStaff) or whether its IsActive is true
+/// to Deltek (BdStaffDirectorySyncJobTests), the Outlook draft itself (OutlookDraft only displays,
 /// never sends), or the window wiring. A same-class fault it would miss: a name formatted
-/// differently in EMMain than in the project rows, because the email map here is hand-built.
+/// differently in EMMain than in the project rows, because the email map here is hand-built; and a
+/// leaver whose directory row is still active because the morning sync has not run since they left.
 /// </summary>
 public sealed class WorkloadMeetingReportTests
 {
@@ -107,6 +111,8 @@ public sealed class WorkloadMeetingReportTests
         Assert.Equal(new[] { "31184-01", "31251-01" }, window.Due.Select(r => r.Wbs1));
     }
 
+    /// <summary>Row 2462: only ACTIVE directory rows are mapped. The inactive row is listed FIRST here, so
+    /// a map that merely let the first row win would return old@ and fail.</summary>
     [Fact]
     public void EmailsByName_FromStaffDirectory_ActiveRowWins()
     {
@@ -120,6 +126,37 @@ public sealed class WorkloadMeetingReportTests
         var map = WorkloadMeetingReport.EmailsByName(staff);
         Assert.Equal("omara@example.test", map["omar alcazar pastrana"]);
         Assert.False(map.ContainsKey("No Mailbox"));
+        Assert.Single(map);
+    }
+
+    /// <summary>Row 2462 (29 Nov 2026): a former employee whose name NOBODY else carries - so no active
+    /// row can "win" - is not in the map, is not addressed, and is named in the report's "Not addressed"
+    /// line. Before, every row with a mailbox was mapped and the draft was addressed to the leaver.
+    /// Does not cover: whether the directory's IsActive is right (BdStaffDirectorySyncJob sets it), or a
+    /// leaver whose row is still active because the sync has not run since they left.</summary>
+    [Fact]
+    public void EmailsByName_AFormerEmployeeWithAUniqueName_IsExcluded_AndReportedAsNotAddressed()
+    {
+        var staff = new[]
+        {
+            new Kor.Opportunities.Data.Crm.BdStaffRow(1, "pleaver@example.test", "pleaver@example.test", "Pat Leaver", false, "deltek:emmain"),
+            new Kor.Opportunities.Data.Crm.BdStaffRow(2, "conor@example.test", "conor@example.test", "Conor Murtagh", true, "deltek:emmain"),
+        };
+        var map = WorkloadMeetingReport.EmailsByName(staff);
+        Assert.False(map.ContainsKey("Pat Leaver"));
+        Assert.DoesNotContain("pleaver@example.test", map.Values);
+
+        var jobs = new List<WorkloadMeetingReport.Job>
+        {
+            Job("31251-01", 1, "Conor Murtagh", "Pat Leaver", Today.AddDays(1)),   // the leaver is still drafting manager
+            Job("31184-01", 2, "Pat Leaver", "", Today.AddDays(5)),                // and still PM on another
+        };
+        var (to, unmatched) = WorkloadMeetingReport.Recipients(jobs, map);
+        Assert.Equal(new[] { "conor@example.test" }, to);
+        Assert.Equal(new[] { "Pat Leaver" }, unmatched);
+
+        var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null, unmatched);
+        Assert.Contains("Not addressed (no email in the staff directory): Pat Leaver", html);
     }
 
     [Fact]

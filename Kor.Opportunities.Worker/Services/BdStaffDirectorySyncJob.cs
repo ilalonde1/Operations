@@ -16,9 +16,12 @@ namespace Kor.Opportunities.Worker.Services;
 
 /// <summary>
 /// Keeps opportunities.BdStaff (the BD owner-identity directory, plan D2)
-/// current from the authoritative Deltek EMMain employee list. Two passes:
+/// current from the authoritative Deltek employee list (EMMain, active by
+/// EMCompany.Status 'A'). Passes:
 ///   1. Register every active employee's email as a routable identity (so a
 ///      grabbed pursuit's UPN owner carries a DisplayName and self-routes).
+///   1b. Set IsActive = 0 on every 'deltek:emmain' row whose person is no longer
+///      in the active read (DeactivateLeaversAsync, board row 2462).
 ///   2. Bridge a legacy first-name owner ("Conor", "Jim") to a mailbox ONLY on
 ///      an unambiguous single first-name match — never a guess; ambiguous or
 ///      unmatched names are left unrouted and logged.
@@ -85,7 +88,7 @@ public sealed class BdStaffDirectorySyncJob : IJob
             try
             {
                 await _directory.UpsertAsync(email, email, string.IsNullOrWhiteSpace(display) ? null : display,
-                    isActive: true, source: "deltek:emmain", ct).ConfigureAwait(false);
+                    isActive: true, source: EmMainSource, ct).ConfigureAwait(false);
                 registered++;
             }
             catch (Exception ex)
@@ -93,6 +96,8 @@ public sealed class BdStaffDirectorySyncJob : IJob
                 _logger.LogWarning(ex, "{Job}: upsert failed for {Email}.", nameof(BdStaffDirectorySyncJob), email);
             }
         }
+
+        var deactivated = await DeactivateLeaversAsync(staff, ct).ConfigureAwait(false);
 
         // Pass 2: bridge legacy first-name owners on an UNAMBIGUOUS match only.
         // Group active staff by first name; a name owned by exactly one employee
@@ -156,7 +161,84 @@ public sealed class BdStaffDirectorySyncJob : IJob
         }
 
         _logger.LogInformation(
-            "{Job}: staff={Staff} registered={Registered} firstNameBridged={Bridged} ambiguousNames={Ambiguous} elapsedMs={Ms}.",
-            nameof(BdStaffDirectorySyncJob), staff.Count, registered, bridged, ambiguous, sw.ElapsedMilliseconds);
+            "{Job}: staff={Staff} registered={Registered} deactivated={Deactivated} firstNameBridged={Bridged} ambiguousNames={Ambiguous} elapsedMs={Ms}.",
+            nameof(BdStaffDirectorySyncJob), staff.Count, registered, deactivated, bridged, ambiguous, sw.ElapsedMilliseconds);
+    }
+
+    /// <summary>The Source this job writes in pass 1, and the only Source it may deactivate.</summary>
+    internal const string EmMainSource = "deltek:emmain";
+
+    /// <summary>
+    /// Board row 2462 (29 Nov 2026): a person who has left is no longer in the active read, and
+    /// nothing used to mark their row, so the directory kept every leaver active and addressable.
+    /// After a SUCCESSFUL, NON-EMPTY active read, every ACTIVE 'deltek:emmain' row whose StaffKey
+    /// and Mailbox are both absent from today's active emails is set IsActive = 0. Pass 1's upsert
+    /// sets it back to 1 if the person returns.
+    /// Never touched: a row with any other Source ('ian-verified', 'deltek:firstname-match', seeds),
+    /// and anybody at all when the read came back empty (an empty list is a broken read, not a firm
+    /// with no staff) - a failed read never reaches here, Execute returns first.
+    /// Returns how many rows were deactivated.
+    /// </summary>
+    private async Task<int> DeactivateLeaversAsync(IReadOnlyList<DeltekStaffRow> staff, CancellationToken ct)
+    {
+        var activeEmails = new HashSet<string>(
+            staff.Select(s => (s.Email ?? string.Empty).Trim()).Where(e => e.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+        if (activeEmails.Count == 0)
+        {
+            _logger.LogWarning(
+                "{Job}: the active-staff read returned nobody; no directory row deactivated.",
+                nameof(BdStaffDirectorySyncJob));
+            return 0;
+        }
+
+        IReadOnlyList<BdStaffRow> rows;
+        try
+        {
+            rows = await _directory.GetAllAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "{Job}: directory read failed; no row deactivated.", nameof(BdStaffDirectorySyncJob));
+            return 0;
+        }
+
+        var leavers = rows
+            .Where(r => r.IsActive
+                && string.Equals((r.Source ?? string.Empty).Trim(), EmMainSource, StringComparison.OrdinalIgnoreCase)
+                && !activeEmails.Contains(r.StaffKey.Trim())
+                && !activeEmails.Contains((r.Mailbox ?? string.Empty).Trim()))
+            .Select(r => r.StaffKey)
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var done = new List<string>();
+        foreach (var key in leavers)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (await _directory.DeactivateAsync(key, EmMainSource, ct).ConfigureAwait(false)) done.Add(key);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "{Job}: deactivate failed for {Key}.", nameof(BdStaffDirectorySyncJob), key);
+            }
+        }
+
+        if (done.Count > 0)
+        {
+            _logger.LogInformation(
+                "{Job}: deactivated {Count} directory row(s) no longer active in Deltek (EMCompany.Status): {Keys}.",
+                nameof(BdStaffDirectorySyncJob), done.Count, string.Join(", ", done));
+        }
+        else
+        {
+            _logger.LogInformation("{Job}: deactivated 0 directory rows.", nameof(BdStaffDirectorySyncJob));
+        }
+
+        return done.Count;
     }
 }
