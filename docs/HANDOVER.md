@@ -17,8 +17,9 @@ next FileSync deploy.**
   logic in WorkloadMeetingWindowFlow with tests; 37 inline shell-opens through Shared/ShellOpen with a guard test;
   oq.py holds the one parser and oqwide.py is a shim; the PM Tools spec's section 4 re-read, 30 of 30; the Architecture
   tool no longer walks `.claude/worktrees` (it failed 9 of 25 on develop from that one cause).
-- Live data, on Ian's yes: 560 of 990 blank job notes in KorTransmittals set to NULL at 19:18 (0 blank left, 428 with
-  text). Migration 013 read as applied on live.
+- Live data, on Ian's yes: of the 990 job-note rows in KorTransmittals, 560 held only blank space and were set to NULL
+  at 19:18. Read back: 0 blank, 428 with text, 562 NULL (the 560 plus 2 that were NULL already). Migration 013 read as
+  applied on live.
 - The FileSync Monday deadline emailer copy is deleted from code (869d90e2, row 2445, Ian's yes). The live Monday email
   is the IIS app's (4 sent on 23 Nov). The disabled FileSync.Jobs row stays, inert.
 
@@ -45,14 +46,7 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   untouched (79 bytes, 4 Sep), 0 errors in 393 log lines after the restart, 0 failed and 0 unfinished ingestion runs.
   It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
 
-**Owed, in order**
-0. **FileSync redeploy, AFTER item 3 has been read - do not ask Ian for the deploy word before then (the outgoing
-   lead's recommendation, given to Ian 29 Nov):** on his typed "deploy FileSync". It carries the one mail sender (row
-   8519: 9e3123b4, reviews 4046-4047) and the removal of the dead Monday emailer (row 2445: 869d90e2), so the mail
-   sender now has six callers, not seven; FileSync tests 104 of 104. Not on the server. After the deploy, read that
-   Quartz registers one job fewer, then: set WorkloadFridayReminder to Shadow (no script was left for that step), fire one
-   manual run (scratchpad fire-shadow.sql is the Command Center's own INSERT into FileSync.JobTriggers, with SET
-   QUOTED_IDENTIFIER ON), read the shadow folder, set it back to Live. It MUST be Live again before Fri 4 Dec 07:00.
+**Owed, in date order**
 1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
    (`\\KOR-APP01\C$\ProgramData\KorOperations\Opportunities\logs\opportunities-20261130.log`) a line with `deactivated=`
    and the keys; expect opportunities.BdStaff to go from 64 active deltek:emmain rows to 25 (39 deactivated - the list
@@ -61,13 +55,21 @@ hands or when he is talking in this window. Anything he must paste or run is giv
    firstname-match row for a leaver is not deactivated; no floor on how many one run may deactivate.
 2. **Tue 1 Dec - read the first MoveReportsToEor run on the new FileSync build (row 8515):** the month's
    Move_Reports_Audit CSV has exactly 1 header and that run's rows; cron is midnight on the 1st.
-3. **Fri 4 Dec after 07:00 - read the first real Friday reminder (row 8517):** FileSync.JobRuns and the service log,
-   recipient count, 0 left out; then close 8517.
-4. **Tue 1 Dec - the junk alert rows (row 1573), Ian's yes given 29 Nov:** 35 of 135 BDALERTS rows are not dismissed
+3. **Tue 1 Dec - the junk alert rows (row 1573), Ian's yes given 29 Nov:** 35 of 135 BDALERTS rows are not dismissed
    (not 10), all APC system emails, 0 with a CRM engagement, the newest created 27 Nov 00:00 UTC, before the new Worker.
    Read that none was created after Monday's digest (about 00:00 UTC 1 Dec), then dismiss the 35 by the WHERE of
    `Kor.Opportunities.Data/Schema/380_DismissPortalNoticeEmails.sql`, read back StillShown 0, close.
-5. Then row 8533 (the seven review minors), and the rest of the board: 40 open, 32 blocked (read 19:59).
+4. **Fri 4 Dec after 07:00 - read the first real Friday reminder (row 8517):** FileSync.JobRuns and the service log,
+   recipient count, 0 left out; then close 8517.
+5. **After item 4 has been read, and not before - the FileSync redeploy, on Ian's typed "deploy FileSync"** (the
+   outgoing lead's recommendation, given to Ian 29 Nov: do not ask him for the deploy word before then). It carries the
+   one mail sender (row 8519: 9e3123b4, reviews 4046-4047) and the removal of the dead Monday emailer (row 2445:
+   869d90e2), so the mail sender has six callers, not seven; FileSync tests 104 of 104. Not on the server. After the
+   deploy, read that Quartz registers one job fewer, then: set WorkloadFridayReminder to Shadow (no script was left for
+   that step), fire one manual run (scratchpad fire-shadow.sql is the Command Center's own INSERT into
+   FileSync.JobTriggers, with SET QUOTED_IDENTIFIER ON), read the shadow folder, set it back to Live. It MUST be Live
+   again before the next Friday run after the deploy (Fri 11 Dec 07:00 if the deploy is in the week of 7 Dec).
+6. Any time: row 8533 (the seven review minors), and the rest of the board: 40 open, 32 blocked (read 19:59).
 
 **Handed to others:** NetworkOps row 8527 - KOR-101 has none of the four machine settings the app needs to start.
 
