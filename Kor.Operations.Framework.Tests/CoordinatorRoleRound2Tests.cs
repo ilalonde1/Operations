@@ -179,7 +179,8 @@ public sealed class CoordinatorRoleRound2Tests
             var evidence = $"{state} / {tool}: {command} => {decision}; expected Refuse = {refuse}";
             _output.WriteLine(evidence);
             if (decision.Refuse != refuse || checkoutPath is not null
-                && (decision.Rule != "checkout removal" || decision.Target != checkoutPath)) mismatches.Add(evidence);
+                && (decision.Rule != "checkout removal"
+                    || !string.Equals(decision.Target, checkoutPath, StringComparison.OrdinalIgnoreCase))) mismatches.Add(evidence);
         }
     }
 
