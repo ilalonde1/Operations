@@ -168,13 +168,16 @@ public sealed class CoordinatorRoleRound3Sandbox : IDisposable
     private readonly string _hooks;
     private bool _variants;
 
-    public CoordinatorRoleRound3Sandbox()
+    public CoordinatorRoleRound3Sandbox() : this(systemTemp: false) { }
+
+    internal CoordinatorRoleRound3Sandbox(bool systemTemp)
     {
         var parent = new DirectoryInfo(AppContext.BaseDirectory);
         while (parent is not null && !File.Exists(Path.Combine(parent.FullName, ".git")) && !Directory.Exists(Path.Combine(parent.FullName, ".git")))
             parent = parent.Parent;
         if (parent is null) throw new InvalidOperationException("Test checkout root not found");
-        Root = Path.Combine(parent.FullName, ".codex_role", "round3", "temp", Guid.NewGuid().ToString("N")).Replace('\\', '/');
+        var tempParent = systemTemp ? Path.GetTempPath() : Path.Combine(parent.FullName, ".codex_role", "round3", "temp");
+        Root = Path.Combine(tempParent, "kor-role-" + Guid.NewGuid().ToString("N")).Replace('\\', '/');
         _hooks = Root + "/no-hooks";
         Directory.CreateDirectory(_hooks);
         Directory.CreateDirectory(Repo + "/src");

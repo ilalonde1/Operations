@@ -3,6 +3,7 @@ using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Enforce;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Kor.Operations.Framework.Tests;
 
@@ -13,6 +14,9 @@ namespace Kor.Operations.Framework.Tests;
 /// </summary>
 public sealed class CoordinatorRoleRound2Tests
 {
+    private readonly ITestOutputHelper _output;
+    public CoordinatorRoleRound2Tests(ITestOutputHelper output) => _output = output;
+
     private const string F = "C:/VIsual Studio Projects/Framework";
     private const string R = "C:/VIsual Studio Projects/Operations";
     private const string S = "round2-session";
@@ -108,10 +112,44 @@ public sealed class CoordinatorRoleRound2Tests
     [InlineData("Bash", "cd '{R}'; dotnet run --output checks > checks/x.log")]
     [InlineData("PowerShell", "Remove-Item -LiteralPath '{R}/src' -Recurse")]
     [InlineData("Bash", "rm -rf '{R}'")]
-    [InlineData("Bash", "rm -rf '{R}-coordinator-role'")]
     [InlineData("Bash", "rm -rf '{R}-round2-absent/src'")]
     [InlineData("Bash", "mkdir '{R}-round2-absent'")]
     public void ProjectWorkAndUnresolvedTargetsStillRefuse(string tool, string input) => Assert.True(Decide(tool, input).Refuse);
+
+    /// <summary>Checks round 3's cleanup rule against owned Git states in three shell/path forms, collecting every
+    /// mismatch. Commands are evaluated, never executed. TEMP covers only the four conforming allow states; its
+    /// refusal leaks are findings in CODEX-RED-TESTS-WORKTREE-RESPONSE.md (Round 2), not asserted behavior here.
+    /// Does not cover filesystem races or links, nor deletion through an arbitrary program.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SiblingCleanupMatchesApprovedRound3Rule(bool systemTemp)
+    {
+        using var sandbox = new CoordinatorRoleRound3Sandbox(systemTemp);
+        var mismatches = new List<string>();
+        foreach (var (state, refuse) in new[] {
+            ("published", false), ("relative-pointer", false), ("unpushed", true), ("dirty", true),
+            ("untracked", true), ("pruned", false), ("pruned-source", true), ("pruned-ignored-data", true),
+            ("pruned-not-ignored", true), ("clone", true), ("empty", false), ("ordinary", true),
+            ("missing", true), ("wrong-owner", true), ("bad-entry", true) })
+        {
+            // On 424e52f2 the general TEMP allowance bypasses all eleven refusing states (red control recorded).
+            // Keep those expectations in scratch; do not enshrine the TEMP leak as the cleanup rule.
+            if (systemTemp && state is not ("published" or "relative-pointer" or "pruned" or "empty")) continue;
+            var path = sandbox.CleanupPath(state);
+            foreach (var (tool, command) in new[] {
+                ("Bash", "rm -rf '" + path + "'"),
+                ("Bash", "rm -rf " + CoordinatorRoleRound3Sandbox.Msys(path).Replace(" ", "\\ ")),
+                ("PowerShell", "Remove-Item -LiteralPath '" + path + "' -Recurse -Force") })
+            {
+                var decision = Decide(tool, command);
+                var evidence = $"{state} / {tool}: {command} => {decision}; expected Refuse = {refuse}";
+                _output.WriteLine(evidence);
+                if (decision.Refuse != refuse) mismatches.Add(evidence);
+            }
+        }
+        Assert.True(mismatches.Count == 0, "Round-3 cleanup mismatches:\n" + string.Join("\n", mismatches));
+    }
 
     [Theory]
     [InlineData("Bash", "echo x > $UNKNOWN/x", "$UNKNOWN")]

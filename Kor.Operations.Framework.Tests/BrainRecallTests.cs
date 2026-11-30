@@ -8,7 +8,8 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// Board row 1893 rolled out (BRAIN lane, 10 Nov): <see cref="BrainRecall"/>, the <c>kor recall --hook</c> moment-of-action hook and the
-/// <see cref="PushBack"/> Stop check, tested against the REAL KorStandards (#1244), read-only.
+/// <see cref="PushBack"/> Stop check, tested against the REAL KorStandards (#1244), read-only, except the worked-job hook
+/// contract, which uses a local index fixture so closing a live board row cannot invalidate it.
 ///
 /// THE TRAP TESTS ARE THE DONE-WHEN. Each replays one of 10 Nov's five misses as the moment it happened - the verbatim text the hook would
 /// have seen, from the transcripts named on each - ranked against the brain AS OF that moment (records and board rows written later are
@@ -25,6 +26,7 @@ namespace Kor.Operations.Framework.Tests;
 /// change after today's records are written (the as-of pool cannot undo an edit to an older row), and a new record outranking the target
 /// in the live pool (the hook's real case; only (d) is also asserted live).
 /// </summary>
+[Collection(LiveDb.Name)] // KOR_RECALL_INDEX is process-wide; local-index tests must not overlap other users of it.
 public class BrainRecallTests
 {
     private static List<BrainRecall.Ranked> RankAsOf(string text, DateTime asOfUtc) =>
@@ -134,21 +136,53 @@ public class BrainRecallTests
 
     /// <summary>Row 2042: the hook prints only the rows NAMING the job; Ian's standing asks are one line (count + the command that lists
     /// them), once per session; the job's list once per session; a second job in the same session gets its naming rows and no standing line.
-    /// RED BEFORE (57b9ee0e): the same call printed every standing ask (22 at 31218, row 1647 among them, ~4k tokens).</summary>
+    /// Uses a fixture through the real index-file/hook path, not live row ids. Does not test SQL index construction: a missing open row
+    /// in BrainRecall.Build would be missed. RED BEFORE (57b9ee0e): every standing ask was printed (~4k tokens).</summary>
     [Fact]
     public void TheHookBringsAWorkedJobsNamingRowsAndTheStandingAsksAsOneLine()
     {
-        var (first, session) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "Read the job config", command = Works31218 } });
-        Assert.Contains("JOB FIX LIST", first);
-        Assert.Contains("job 31218", first);
-        Assert.Contains("board row 1934 [", first);                       // Ian on 31218-01, names the job
-        Assert.DoesNotContain("board row 1647 [", first);                 // a standing ask: counted, not listed
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(first, "IAN'S STANDING ASKS: \\d+ open row"));
-        Assert.Contains("kor recall --job 31218", first);
-        var (second, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "Read the job config", command = Works31218 } }, session);
-        Assert.DoesNotContain("JOB FIX LIST", second);
-        var (other, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "List the job", command = "ls jobs/31180-01-halifax-v6/" } }, session);
-        Assert.DoesNotContain("IAN'S STANDING ASKS", other);
+        var dir = Path.Combine(Path.GetTempPath(), "kor-recall-job-fixture-" + Guid.NewGuid().ToString("N"));
+        var index = Path.Combine(dir, "index.txt");
+        // Only job/Ian postings are needed: word-ranking must not supply the row that the job listing owes us.
+        BrainRecall.Save(new BrainRecall.Index
+        {
+            BuiltUtc = DateTime.UtcNow,
+            Docs = new()
+            {
+                new("board row 1", 1, true, "open", "Virtual Drafter", "", "Ian asks for 31218-01 sheets", "", null),
+                new("board row 2", 2, true, "open", "Virtual Drafter", "", "Ian asks for 31180-01 sheets", "", null),
+                new("board row 3", 3, true, "open", "Virtual Drafter", "", "Ian asks for readable covers", "", null),
+            },
+            Len = new[] { 3, 3, 3 }, AvgLen = 3,
+            Postings = new() { ["31218"] = new() { (0, 1) }, ["31180"] = new() { (1, 1) }, ["ian"] = new() { (0, 1), (1, 1), (2, 1) } },
+        }, index);
+        var before = Environment.GetEnvironmentVariable("KOR_RECALL_INDEX");
+        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", index);
+        try
+        {
+            var (first, session) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "Read the job config", command = Works31218 } }, fromLocalIndex: true);
+            Assert.Contains("JOB FIX LIST", first);
+            Assert.Contains("job 31218", first);
+            Assert.Contains("board row 1 [", first);
+            Assert.DoesNotContain("board row 2 [", first);
+            Assert.DoesNotContain("board row 3 [", first); // standing ask: counted, not listed
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(first, "IAN'S STANDING ASKS: 1 open row"));
+            Assert.Contains("kor recall --job 31218", first);
+            var (second, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "Read the job config", command = Works31218 } }, session, fromLocalIndex: true);
+            Assert.DoesNotContain("JOB FIX LIST", second);
+            Assert.DoesNotContain("IAN'S STANDING ASKS", second);
+            var (other, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { description = "List the job", command = "ls jobs/31180-01-halifax-v6/" } }, session, fromLocalIndex: true);
+            Assert.Contains("job 31180", other);
+            Assert.Contains("board row 2 [", other);
+            Assert.DoesNotContain("board row 1 [", other);
+            Assert.DoesNotContain("board row 3 [", other);
+            Assert.DoesNotContain("IAN'S STANDING ASKS", other);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", before);
+            Directory.Delete(dir, true);
+        }
     }
 
     /// <summary>Row 2042: a 5-digit number in text is not a job the session works. 10 Nov the list fired for 31097 because a census note
@@ -211,7 +245,7 @@ public class BrainRecallTests
     // ---- the hook, end to end on the real database ----
 
     /// <summary>The hook's output. The hook fails open, so its error log is asserted empty, or a crash would read as "nothing to add" (review row 1246).</summary>
-    private static (string Out, string Session) Hook(string ev, object payload, string? session = null)
+    private static (string Out, string Session) Hook(string ev, object payload, string? session = null, bool fromLocalIndex = false)
     {
         var log = Path.Combine(Path.GetTempPath(), "kor-test-recall-" + Guid.NewGuid().ToString("N") + ".log");
         session ??= "test-brain-" + Guid.NewGuid().ToString("N");
@@ -220,9 +254,9 @@ public class BrainRecallTests
         node["session_id"] = session;
         var json = node.ToJsonString();
         var o = new StringWriter();
-        // the database passed in: the hook builds its index from it, never touching the machine's index file or starting a rebuild (review row 1240)
-        using var b = BrainDb.OpenRead(KorStandardsConnection.Login.Brain, true, 15);
-        using var w = BrainDb.OpenRead(KorStandardsConnection.Login.Board, true, 15);
+        // Live calls use the supplied read-only stores (review row 1240); fixture calls use the test's KOR_RECALL_INDEX.
+        using var b = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Brain, true, 15);
+        using var w = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Board, true, 15);
         Program.Run(new[] { "recall", "--hook", "--push-back" }, () => json, o, new StringWriter(), log, b, w);
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         return (o.ToString(), session);
