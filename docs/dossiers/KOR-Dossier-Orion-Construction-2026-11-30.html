@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOR Structural &mdash; Orion Construction</title>
+<style>
+  :root {
+    --ground: #FBFAF9;
+    --surface: #FFFFFF;
+    --surface-2: #F4F2F0;
+    --ink: #1C2530;
+    --ink-soft: #55636F;
+    --ink-faint: #8A97A2;
+    --line: #E5E4E1;
+    --line-strong: #D3D2CE;
+    --slate: #3F5364;
+    --slate-deep: #2C3A47;
+    --accent: #FF5B35;
+    --accent-ink: #C6360F;
+    --good: #1E7D3A;   --good-bg: #E7F3EB;
+    --warn: #A9741A;   --warn-bg: #FBF1DE;
+    --crit: #C0392B;   --crit-bg: #FBE9E7;
+    --blue: #3E7CB1;   --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+    --radius: 10px;
+    --maxread: 44rem;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #13171C;
+      --surface: #1A2027;
+      --surface-2: #212A33;
+      --ink: #E9ECEF;
+      --ink-soft: #A6B2BC;
+      --ink-faint: #6E7C87;
+      --line: #29323B;
+      --line-strong: #38434E;
+      --slate: #7E97AC;
+      --slate-deep: #C4D3DF;
+      --accent: #FF7150;
+      --accent-ink: #FF9276;
+      --good: #6BD08A;   --good-bg: #16281C;
+      --warn: #E3B25A;   --warn-bg: #2C2413;
+      --crit: #F0938A;   --crit-bg: #2E1815;
+      --blue: #7FB1D9;   --blue-bg: #14212C;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #FBFAF9; --surface: #FFFFFF; --surface-2: #F4F2F0;
+    --ink: #1C2530; --ink-soft: #55636F; --ink-faint: #8A97A2;
+    --line: #E5E4E1; --line-strong: #D3D2CE; --slate: #3F5364; --slate-deep: #2C3A47;
+    --accent: #FF5B35; --accent-ink: #C6360F;
+    --good: #1E7D3A; --good-bg: #E7F3EB; --warn: #A9741A; --warn-bg: #FBF1DE;
+    --crit: #C0392B; --crit-bg: #FBE9E7; --blue: #3E7CB1; --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+  }
+  :root[data-theme="dark"] {
+    --ground: #13171C; --surface: #1A2027; --surface-2: #212A33;
+    --ink: #E9ECEF; --ink-soft: #A6B2BC; --ink-faint: #6E7C87;
+    --line: #29323B; --line-strong: #38434E; --slate: #7E97AC; --slate-deep: #C4D3DF;
+    --accent: #FF7150; --accent-ink: #FF9276;
+    --good: #6BD08A; --good-bg: #16281C; --warn: #E3B25A; --warn-bg: #2C2413;
+    --crit: #F0938A; --crit-bg: #2E1815; --blue: #7FB1D9; --blue-bg: #14212C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.68;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    background:
+      radial-gradient(120% 140% at 88% -20%, rgba(255,91,53,.20), transparent 55%),
+      linear-gradient(180deg, var(--slate-deep), var(--slate));
+    color: #EAF0F5; padding: clamp(2.4rem, 6vw, 4.2rem) 1.5rem clamp(2rem, 5vw, 3.4rem);
+    border-bottom: 3px solid var(--accent);
+  }
+  .hero__wrap { max-width: 62rem; margin: 0 auto; }
+  .hero__eyebrow {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .22em;
+    text-transform: uppercase; color: #FFB59F; margin: 0 0 .9rem;
+  }
+  .hero h1 {
+    font-size: clamp(2rem, 5.2vw, 3.35rem); line-height: 1.05; margin: 0 0 .8rem;
+    font-weight: 700; letter-spacing: -.02em; text-wrap: balance; color: #FFFFFF;
+  }
+  .hero__lede {
+    font-size: clamp(1.05rem, 2.2vw, 1.3rem); max-width: 34rem; margin: 0;
+    color: #CBD8E2; line-height: 1.5;
+  }
+  .hero__meta {
+    margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: .5rem .7rem;
+    font-family: var(--mono); font-size: .74rem; color: #9FB3C4;
+  }
+  .hero__meta span { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    padding: .28rem .6rem; border-radius: 999px; }
+  /* Bold text inside the hero, on the dark ground. Without this it inherits the
+     accent colour and prints as dim amber on navy — barely legible, and the
+     emphasised words are usually the numbers the page exists to carry. Lives
+     OUTSIDE @media print on purpose so screen and print agree. Documented in
+     this directory's CLAUDE.md; it had gone missing from the style block and
+     was caught by looking at a rendered PDF page on 2026-09-04. */
+  .hero strong, .hero b { color: #FFFFFF; font-weight: 700; }
+
+  /* ---------- Shell ---------- */
+  .shell { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem;
+    display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.6rem; }
+  @media (max-width: 940px) { .shell { grid-template-columns: 1fr; gap: 0; } }
+
+  /* ---------- Table of contents ---------- */
+  .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+    padding: 2.2rem 0; }
+  @media (max-width: 940px) { .toc { position: static; max-height: none; padding: 1.4rem 0 0; } }
+  .toc__title { font-family: var(--mono); font-size: .68rem; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 .8rem; }
+  .toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  .toc li { margin: 0; }
+  .toc a { display: flex; gap: .6rem; align-items: baseline; text-decoration: none;
+    color: var(--ink-soft); padding: .32rem 0; font-size: .93rem; line-height: 1.3;
+    border-left: 2px solid transparent; padding-left: .7rem; transition: color .15s, border-color .15s; }
+  .toc a::before { counter-increment: toc; content: counter(toc, decimal-leading-zero);
+    font-family: var(--mono); font-size: .7rem; color: var(--ink-faint); }
+  .toc a:hover { color: var(--accent-ink); }
+  .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  /* ---------- Content ---------- */
+  main { padding: 2.2rem 0 5rem; min-width: 0; }
+  section { scroll-margin-top: 1.2rem; padding: 2.2rem 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; padding-top: 1.4rem; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent-ink); margin: 0 0 .5rem; font-weight: 600; }
+  h2 { font-size: clamp(1.45rem, 3.4vw, 1.95rem); line-height: 1.15; margin: 0 0 .9rem;
+    letter-spacing: -.015em; font-weight: 700; text-wrap: balance; }
+  h3 { font-size: 1.14rem; margin: 1.8rem 0 .5rem; font-weight: 650; letter-spacing: -.01em; }
+  p { max-width: var(--maxread); margin: 0 0 1rem; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: var(--maxread); }
+  strong { font-weight: 650; color: var(--ink); }
+  a.inline { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
+    text-decoration-thickness: 1px; }
+
+  ul.plain { max-width: var(--maxread); margin: 0 0 1rem; padding-left: 0; list-style: none; }
+  ul.plain li { position: relative; padding-left: 1.5rem; margin: 0 0 .55rem; }
+  ul.plain li::before { content: ""; position: absolute; left: .25rem; top: .62em;
+    width: .42rem; height: .42rem; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+
+  /* keycap + click chips */
+  kbd { font-family: var(--mono); font-size: .82em; background: var(--surface);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px;
+    padding: .08em .5em; color: var(--ink); box-shadow: 0 1px 0 rgba(0,0,0,.04); white-space: nowrap; }
+  .btn { font-family: var(--mono); font-size: .82em; background: var(--slate); color: #fff;
+    border-radius: 6px; padding: .12em .55em; white-space: nowrap; }
+  :root[data-theme="dark"] .btn, .btn { }
+  @media (prefers-color-scheme: dark) { .btn { color: #0f141a; background: var(--slate); } }
+  :root[data-theme="dark"] .btn { color: #0f141a; }
+  :root[data-theme="light"] .btn { color: #fff; }
+  .path { font-family: var(--mono); font-size: .84em; color: var(--ink-soft); white-space: nowrap; }
+  .path b { color: var(--accent-ink); font-weight: 600; }
+
+  /* status pills that mirror the app */
+  .pill { display: inline-flex; align-items: center; gap: .35em; font-family: var(--mono);
+    font-size: .72rem; font-weight: 600; padding: .18em .6em; border-radius: 999px; color: #fff;
+    letter-spacing: .01em; vertical-align: middle; }
+  .pill--won { background: #228B22; } .pill--sub { background: #E5A800; }
+  .pill--draft { background: #609BD1; } .pill--lost { background: #808080; }
+  .pill--fresh { background: #228B22; } .pill--watch { background: #E5A800; } .pill--cold { background: #C11E1E; }
+  .pill--live { background: var(--slate); }
+
+  /* callout boxes */
+  .box { border-radius: var(--radius); padding: 1.05rem 1.15rem; margin: 1.2rem 0;
+    max-width: var(--maxread); border: 1px solid var(--line); background: var(--surface);
+    box-shadow: var(--shadow); }
+  .box__label { font-family: var(--mono); font-size: .68rem; letter-spacing: .14em;
+    text-transform: uppercase; margin: 0 0 .5rem; font-weight: 700; display: flex; align-items: center; gap: .45rem; }
+  .box p, .box ul.plain { margin-bottom: .5rem; }
+  .box p:last-child, .box ul.plain:last-child { margin-bottom: 0; }
+  .box--screen { border-left: 3px solid var(--slate); background: var(--surface-2); }
+  .box--screen .box__label { color: var(--slate); }
+  .box--tip { border-left: 3px solid var(--good); background: var(--good-bg); }
+  .box--tip .box__label { color: var(--good); }
+  .box--dont { border-left: 3px solid var(--crit); background: var(--crit-bg); }
+  .box--dont .box__label { color: var(--crit); }
+  .box--auto { border-left: 3px solid var(--accent); }
+  .box--auto .box__label { color: var(--accent-ink); }
+
+  /* lifecycle sequence */
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: 1.4rem 0 .5rem;
+    max-width: var(--maxread); }
+  @media (max-width: 620px) { .flow { grid-template-columns: 1fr; } }
+  .flow__step { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1rem; box-shadow: var(--shadow); }
+  .flow__n { font-family: var(--mono); font-size: .72rem; color: #fff; background: var(--accent);
+    width: 1.5rem; height: 1.5rem; border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
+  .flow__step h4 { margin: .6rem 0 .3rem; font-size: 1rem; }
+  .flow__step p { font-size: .9rem; color: var(--ink-soft); margin: 0; }
+
+  /* map grid */
+  .map { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55rem .9rem;
+    max-width: var(--maxread); margin: 1rem 0; }
+  @media (max-width: 620px) { .map { grid-template-columns: 1fr; } }
+  .map div { display: flex; gap: .6rem; align-items: baseline; padding: .5rem .2rem;
+    border-bottom: 1px solid var(--line); }
+  .map dt { font-family: var(--mono); font-size: .82rem; color: var(--accent-ink);
+    font-weight: 600; min-width: 6.6rem; }
+  .map dd { margin: 0; font-size: .92rem; color: var(--ink-soft); }
+
+  /* cheat table */
+  .table-wrap { max-width: var(--maxread); overflow-x: auto; margin: 1rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { text-align: left; padding: .6rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-faint); font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+  footer { border-top: 1px solid var(--line); padding: 1.8rem 0 3rem; color: var(--ink-faint);
+    font-size: .86rem; max-width: var(--maxread); }
+  footer .path { font-size: .8em; }
+  .fade { opacity: 0; transform: translateY(8px); animation: rise .6s ease forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .fade { opacity: 1; transform: none; animation: none; } }
+
+  /* ---------- Print / PDF ---------- */
+  /* Side margins ZERO so a hero can bleed to the paper edge; top/bottom real so
+     pages 2..n never jam (container padding does NOT repeat per page). */
+  @page { size: Letter; margin: 11mm 0 13mm; }
+  @media print {
+    :root {
+      /* Force the light palette regardless of viewer theme. */
+      --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+      --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+      --accent:#FF5B35; --accent-ink:#C6360F;
+      --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --warn-bg:#FBF1DE;
+      --crit:#C0392B; --crit-bg:#FBE9E7; --blue:#3E7CB1; --blue-bg:#E8F0F7;
+      --shadow: none;
+    }
+    /* --maxread is a SCREEN reading measure; left as-is it leaves a dead band
+       down the right of every printed page. */
+    :root { --maxread: 100%; }
+    html { font-size: 16.5px; }
+    body { background:#fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; }
+    .fade { opacity:1 !important; transform:none !important; animation:none !important; }
+
+    .hero { margin: -11mm 0 0; padding: 13mm 13mm 10mm; border-bottom-width: 2px; }
+    .hero h1 { font-size: 30pt; }
+    .hero__lede { font-size: 12.5pt; color:#D4E0EA; }
+    .hero__meta { display:none; }
+
+    /* Single reading column; contents becomes a printed page-1 index. */
+    .shell { display:block; max-width: none; padding: 0 13mm; }
+    .toc { position: static; max-height: none; padding: 5mm 0 1mm; break-after: auto; }
+    .toc a { color: var(--ink-soft) !important; border-left-color: var(--line-strong); }
+    main { padding: 6mm 0 0; }
+    section:first-of-type { padding-top: 4mm; }
+
+    /* Keep blocks whole across page breaks. */
+    h2, h3, h4 { break-after: avoid; }
+    section { break-inside: auto; }
+    .box, .flow, .flow__step, .chip-row, .map { break-inside: avoid; }
+    tr, li { break-inside: avoid; }
+    /* Tables MAY break across pages, and their header repeats when they do.
+       `break-inside: avoid` on a table taller than a page does not keep it
+       whole — the renderer bumps the whole block to the next page and leaves
+       the current one two-thirds empty. That cost six wasted pages in the
+       Island who's-who v4 (a 15-row door list and a 13-row permit register),
+       and it is the same class as the wide-table column loss above: the print
+       CSS assumed every block fits on one page. Rows and list items still
+       stay whole, which is the part that actually matters to a reader. */
+    .table-wrap { break-inside: auto; }
+    table { break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    a.inline, .toc a { text-decoration: none; }
+    footer { break-inside: avoid; }
+  }
+</style>
+<style>
+  .table-wrap--wide td:first-child { white-space: normal; }
+</style>
+
+<style>
+  /* Page-specific print density only (README allows): no brand change. */
+  .pill { white-space: nowrap; }
+  @media print {
+    html { font-size: 14px; }
+    body { font-size: 10.2pt; line-height: 1.45; }
+    h2 { font-size: 17pt; margin-top: 2mm; }
+    td, th { font-size: 9pt; padding-top: 5px; padding-bottom: 5px; }
+    .toc ol { columns: 2; }
+    .kicker { break-after: avoid; }
+    .map { break-inside: auto; }
+    .map > div { break-inside: avoid; }
+    .hero { padding-top: 15mm; }
+    .hero__meta { display: flex; }
+    section { padding-top: 5mm; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero__wrap fade">
+    <p class="hero__eyebrow">KOR Structural · Confidential · For Rory Beirne · 30 November 2026</p>
+    <h1>Orion Construction</h1>
+    <p class="hero__lede">We are already Orion's structural engineer on two live jobs, and the man named on the Richmond file emails Jason Stuart most weeks. Orion is asking about a 124-room hotel and a tilt-up industrial building at Riverport. One caution before pricing: the city file says a structural engineer is already working on it, and does not say who.</p>
+    <div class="hero__meta">
+      <span>Orion Commercial Construction Ltd. · orionconstruction.ca</span>
+      <span>Langley and Langford · founded 2018 · about 80 staff</span>
+      <span>President Joshua Gaglardi</span>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="toc" aria-label="Contents">
+    <p class="toc__title">On this page</p>
+    <ol>
+      <li><a href="#s0">Summary and what to do</a></li>
+      <li><a href="#s1">What we have done together</a></li>
+      <li><a href="#s2">The Richmond project: Riverport</a></li>
+      <li><a href="#s3">Who Orion is</a></li>
+      <li><a href="#s4">The people, and who knows them</a></li>
+      <li><a href="#s5">Who engineers their buildings today</a></li>
+      <li><a href="#s6">Their work on the Island and in the Interior</a></li>
+      <li><a href="#s7">What KOR brings to this one</a></li>
+      <li><a href="#s8">Provenance and what is unverified</a></li>
+    </ol>
+  </nav>
+
+  <section id="s0">
+    <p class="kicker">Section 01</p>
+    <h2>Summary and what to do</h2>
+
+    <p class="lede">Orion Construction is a fast-growing Langley design-builder and
+    construction manager, eight years old, run by Joshua Gaglardi. Its base is tilt-up
+    industrial. In the last two years it has added six-storey wood-frame rental buildings
+    in Langford and Kamloops, and it develops its own projects through a sister company,
+    Astria Properties.</p>
+
+    <p>The answer to "what have we done with Orion" is: <strong>two jobs, both live, both
+    with Orion as the contractor and neither with Orion as our client.</strong> Jason Stuart
+    has 7883 199 Street in Langley. John Markulin has the TELUS Regent central office in
+    Kitsilano. Between them there are 616 filed emails with Orion staff since June 2023.</p>
+
+    <div class="box box--tip">
+      <p class="box__label">▸ If you only get five minutes</p>
+      <p>Call <strong>Jeremy Paquin</strong>. He is the named contact on the Richmond file
+      and he is on 514 of our filed emails, nearly all on Jason's Langley job. Ask one
+      question first: <strong>who is the engineer already working on Riverport, and is
+      this an invitation to price against them or to replace them?</strong></p>
+    </div>
+
+    <p class="kicker">Action items</p>
+
+    <ol class="actions">
+      <li><strong>Talk to Jason Stuart before you reply.</strong> He has worked with Orion's
+      Langley team since November 2024 and will know how they run a job and how the
+      relationship stands. <span class="inline">§02</span></li>
+
+      <li><strong>Ask who the engineer on Riverport is.</strong> Orion told Richmond's design
+      panel that "structural design is underway by a professional engineer". Their usual
+      industrial engineer is Weiler Smith Bowers. <span class="inline">§03, §06</span></li>
+
+      <li><strong>Ask what "modular" means here.</strong> The city file describes a six-storey
+      hotel in EIFS with a brick base and says nothing about structure, brand or a modular
+      supplier, and the hotel's brand and operator are not public. Volumetric modules,
+      panelised wood and a steel frame are three different scopes and fees. <span class="inline">§03</span></li>
+
+      <li><strong>Lead with the two live jobs, then hotels.</strong> KOR is the hotel engineer
+      for Northland Properties, the Gaglardi family company, and has a hotel under way in
+      Richmond at Bridgeport. <span class="inline">§08</span></li>
+
+      <li><strong>Get to Braden Smith and Paul Bangma.</strong> Braden is VP Development and
+      ran preconstruction before that. Paul is Pre-construction Manager, at Orion since 2020
+      after 17 years at Bird. These two shape who is on a team. <span class="inline">§05</span></li>
+
+      <li><strong>Raise the Island.</strong> Orion opened a Langford office in 2025 and has
+      two six-storey wood-frame buildings there with no engineer named publicly. That is
+      your territory. <span class="inline">§07</span></li>
+    </ol>
+  </section>
+
+  <section id="s1">
+    <p class="kicker">Section 02</p>
+    <h2>What we have done together</h2>
+
+    <p>Deltek shows Orion Construction as a contact on one project. Filed email shows the
+    second. On both, Orion is the general contractor and somebody else pays us.</p>
+
+    <div class="table-wrap table-wrap--wide">
+      <table>
+        <thead>
+          <tr><th>Job</th><th>What it is</th><th>Our client</th><th>KOR lead</th><th>Fee</th><th>Invoiced</th><th>Hours</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>31165-01</strong><br>7883 199 St, Langley</td><td>BC Builds affordable rental, six storeys, wood frame. Architect Keystone.</td><td>Edgar Development</td><td>Jason Stuart</td><td>$65,000</td><td>$49,460 to 31 Oct 2026</td><td>703.5 since Jan 2025</td></tr>
+          <tr><td><strong>70063-01</strong><br>TELUS Regent, 2212 W 10th Ave / 2221 Marstrand Ave, Vancouver</td><td>New one-storey post-disaster central office with basement, beside the building it replaces.</td><td>TELUS, care of Ledcor Property Investments</td><td>John Markulin</td><td>$40,000</td><td>$28,800 to 30 Sep 2026</td><td>186 since Jul 2025</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Both are active. The last filed email on the Langley job is 28 October 2026, on
+    re-issued construction drawings. The last on TELUS Regent is 24 November 2026, in the
+    weekly site meeting thread. On TELUS we have reviewed Orion's shotcrete mix and the
+    secant guide wall this year.</p>
+
+    <dl class="map">
+      <div><dt>Filed email</dt><dd>616 emails to or from an Orion address, 5 June 2023 to
+      24 November 2026. 502 are filed under the Langley job and 91 under TELUS Regent. The
+      other 23 are the same two jobs filed under the wrong number, plus one 2023 thread on
+      Chloe (30865) that only copied an Orion address.</dd></div>
+      <div><dt>The pause</dt><dd>In March 2025 Edgar paused the Langley job at the Township's
+      request. Joshua Gaglardi was copied on that thread. The job restarted and we have
+      invoiced through October 2026.</dd></div>
+    </dl>
+
+    <p>Orion has never been our client and has never paid us, so the line is "we are working with you on two jobs now", not "we have worked for Orion". Two other things in our systems carry the name and are unrelated: job 30692-06 "Orion Lawsuit" is a Pitt Meadows building called The Orion, and "Orion 16065 Fraser Hwy" in the fee tracker is Bucci's Fleetwood Orion.</p>
+  </section>
+
+  <section id="s2">
+    <p class="kicker">Section 03</p>
+    <h2>The Richmond project: Riverport</h2>
+
+    <p>This is almost certainly the project Orion raised with you. It is the only Orion
+    file in Richmond with a hotel in it.</p>
+
+    <dl class="map">
+      <div><dt>Site</dt><dd>14111 Entertainment Boulevard, at Steveston Highway and No. 6 Road.
+      A 5.09 hectare parcel that today holds the Riverport cinema and its parking.</dd></div>
+      <div><dt>Scheme</dt><dd>The parcel is split into three lots. Lot 1 keeps the cinema.
+      Lot 2 gets a two-storey commercial and industrial building of 33 units, largely
+      tilt-up concrete, with parking on the roof. Lot 3 gets a six-storey hotel with 124
+      rooms, clad in EIFS with brick at the base.</dd></div>
+      <div><dt>Owner</dt><dd>14111 Entertainment Blvd. Investments Ltd. Directors: Rajeev
+      Nijjar, Bhupinder Nijjar and Jagraj Sandhu. None of the three is in our records.</dd></div>
+      <div><dt>Orion's role</dt><dd>Owner's representative and construction manager, not
+      owner. The owner's address on the city file is care of Orion, attention
+      <strong>Jeremy Paquin, Development Manager</strong>.</dd></div>
+      <div><dt>Architect</dt><dd>Architecture Panel Inc. (Ruchir Dhall). We hold a vendor
+      record for them and no shared project.</dd></div>
+      <div><dt>Approvals</dt><dd>Rezoning and development permit both filed 12 April 2024.
+      The rezoning bylaw had third reading on 17 November 2025. The Development Permit
+      Panel supported the permit on 24 June 2026.</dd></div>
+      <div><dt>What holds it up</dt><dd>The site drains to a private wastewater plant that
+      must be upgraded before a building permit is issued.</dd></div>
+    </dl>
+
+    <div class="box box--screen">
+      <p class="box__label">◆ The line that matters</p>
+      <p>The design panel asked the applicant to check that the industrial building and its
+      rooftop parking were sized for the loads. The recorded answer is: <strong>"Structural
+      design is underway by a professional engineer."</strong> So in mid-2026 somebody was
+      already on it. The engineer is not named anywhere in the file.</p>
+    </div>
+
+  </section>
+
+  <section id="s3">
+    <p class="kicker">Section 04</p>
+    <h2>Who Orion is</h2>
+
+    <dl class="map">
+      <div><dt>The company</dt><dd>Orion Commercial Construction Ltd., trading as Orion
+      Construction. Incorporated 25 July 2018. Head office at 105 – 19923 80A Avenue, Langley.
+      Second office at 101 – 834 McCallum Road, Langford, opened 2025.</dd></div>
+      <div><dt>Size</dt><dd>About 80 staff. In October 2024 the president told BC Business
+      the backlog was $1.4 billion and that revenue would pass $200 million in 2025. Those
+      are his figures and are not audited. BIV ranked it among BC's fastest-growing
+      companies in 2023, 2024 and 2025.</dd></div>
+      <div><dt>Astria Properties</dt><dd>The sister developer, at the same Langley address.
+      President David Basche; Joshua Gaglardi is Principal. Astria finds and develops
+      boutique industrial and retail sites and Orion builds every one of them. Orion's
+      VP Finance and its Director of Marketing hold the same posts at Astria.</dd></div>
+      <div><dt>The family</dt><dd>Joshua Gaglardi's uncle, Bob Gaglardi, founded Northland
+      Properties (Sandman, Sutton Place). Joshua worked at Northland, then at Integrated
+      Construction, before founding Orion. Orion is his own company, not a Northland
+      subsidiary.</dd></div>
+    </dl>
+
+    <p>Tilt-up industrial is the core: Skechers' 428,000 sq ft distribution centre and the 330,000 sq ft Nanak Foods plant, both in Surrey. Three more large starts in 2026, in Delta, Surrey and Mission.</p>
+  </section>
+
+  <section id="s4">
+    <p class="kicker">Section 05</p>
+    <h2>The people, and who knows them</h2>
+
+    <p>Emails are verified by Hunter or Apollo. Email counts are filed KOR emails carrying the person's address.</p>
+
+    <div class="table-wrap table-wrap--wide">
+      <table>
+        <thead>
+          <tr><th>Person</th><th>Role</th><th>Email</th><th>What we know</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Joshua Gaglardi</strong></td><td>President, founder</td><td>jgaglardi@orionconstruction.ca</td><td>Also Principal of Astria. On 5 of our emails, all the March 2025 pause on the Langley job. John Bryson has not met him.</td></tr>
+          <tr><td><strong>Braden Smith</strong></td><td>VP Development</td><td>bsmith@orionconstruction.ca</td><td>With Orion from the first month, September 2018. Ran preconstruction until 2021. Not on any of our threads.</td></tr>
+          <tr><td><strong>Paul Bangma</strong></td><td>Pre-construction Manager</td><td>pbangma@orionconstruction.ca</td><td>At Orion since May 2020. Bird Construction 2003 to 2020, the last seven years in business development. Not on any of our threads.</td></tr>
+          <tr><td><strong>Jeremy Paquin</strong></td><td>Senior Manager, Development</td><td>jpaquin@orionconstruction.ca</td><td>Named contact on Riverport. <strong>On 514 of our emails.</strong> Works with Jason Stuart on the Langley job. In our Deltek contacts.</td></tr>
+          <tr><td><strong>Cameron Archer</strong></td><td>VP Strategic Partnerships</td><td>carcher@orionconstruction.ca</td><td>Promoted October 2026 from Director of Sales and Marketing. Copied on 321 of our emails. Earlier at Chandos and Fusion Projects.</td></tr>
+          <tr><td><strong>Aiden Virani</strong></td><td>Director, Multifamily Construction <span class="pill pill--watch">title unconfirmed</span></td><td>avirani@orionconstruction.ca</td><td>On 331 of our emails, on the Langley job. Jason will know his real role.</td></tr>
+          <tr><td><strong>Myles Halstead</strong></td><td>Senior VP, Construction</td><td>mhalstead@orionconstruction.ca</td><td>Runs construction. Not on our threads.</td></tr>
+          <tr><td><strong>Estefan Theron</strong></td><td>Director, Estimating</td><td>etheron@orionconstruction.ca</td><td>Rose from estimator since April 2022.</td></tr>
+          <tr><td><strong>Josh Udell</strong></td><td>Project Manager</td><td>judell@orionconstruction.ca</td><td>Orion's PM on TELUS Regent, with John Markulin. 59 emails. At Orion since November 2023.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Twelve more Orion staff, with emails, are in the BD brain.</p>
+
+    <p class="kicker">Our side</p>
+    <ul class="plain">
+      <li><strong>Jason Stuart</strong> sent 39 of our emails to Orion and is the working
+      relationship. Lindsay Finnigan is on the same job.</li>
+      <li><strong>John Markulin</strong> is on the weekly TELUS Regent meeting with Josh Udell.
+      His read on 30 November: "so far they seem fine."</li>
+      <li><strong>John Bryson</strong> knows the Gaglardi family through Northland and has not
+      met Joshua.</li>
+    </ul>
+  </section>
+
+  <section id="s5">
+    <p class="kicker">Section 06</p>
+    <h2>Who engineers their buildings today</h2>
+
+    <p>Orion's own project pages name no consultants. The engineers below come from the
+    Tilt-Up Concrete Association's award profiles, which record the engineer of each
+    project.</p>
+
+    <div class="table-wrap table-wrap--wide">
+      <table>
+        <thead>
+          <tr><th>Engineer</th><th>Orion project</th><th>Type</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Weiler Smith Bowers</strong></td><td>Coastal Heights Distribution Centre (Skechers), Surrey</td><td>Tilt-up, 428,000 sq ft</td></tr>
+          <tr><td><strong>Weiler Smith Bowers</strong></td><td>Campbell Heights Industrial Centre V, Surrey</td><td>Tilt-up</td></tr>
+          <tr><td><strong>Weiler Smith Bowers</strong></td><td>One95 Business Park, Surrey</td><td>Tilt-up</td></tr>
+          <tr><td><strong>Krahn Engineering</strong></td><td>Astria Hollywood, Kelowna</td><td>Tilt-up, 32,000 sq ft, for Canada Post</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>The pattern: <strong>a regular engineer for industrial, and nobody visible for
+    multi-family.</strong> No engineer is named on any of Orion's wood-frame buildings except
+    ours. On the two jobs we share, the owner chose us, not Orion. That is the gap this
+    conversation can close: becoming the engineer Orion itself reaches for when the building
+    is not a warehouse.</p>
+
+  </section>
+
+  <section id="s6">
+    <p class="kicker">Section 07</p>
+    <h2>Their work on the Island and in the Interior</h2>
+
+    <div class="table-wrap table-wrap--wide">
+      <table>
+        <thead>
+          <tr><th>Project</th><th>Where</th><th>What</th><th>For</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Aura</strong></td><td>870 McCallum Rd, Langford</td><td>84 rentals, six-storey wood frame, two levels of parking below</td><td>Cedar Coast Capital</td><td><span class="pill pill--won">Opened 2026</span></td></tr>
+          <tr><td><strong>Impera</strong></td><td>Langford</td><td>131 rentals, six-storey wood frame, two levels of parking below, courtyard</td><td>Cedar Coast Capital</td><td><span class="pill pill--live">Under way</span></td></tr>
+          <tr><td><strong>Amadeus</strong></td><td>156 Tranquille Rd, Kamloops</td><td>98 rentals over commercial, five wood storeys on a concrete podium</td><td>Cedar Coast Capital</td><td><span class="pill pill--won">Opened 2026</span></td></tr>
+          <tr><td><strong>Astria Hollywood</strong></td><td>Kelowna</td><td>32,000 sq ft tilt-up, leased to Canada Post</td><td>Astria</td><td><span class="pill pill--won">Complete</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p><strong>Cedar Coast Capital is the name to notice.</strong> It is the client on all
+    three of Orion's wood-frame rental buildings and on the 400,000 sq ft Cade Barr park in
+    Mission. We have no record of Cedar Coast in Deltek. A good outcome at Riverport is a
+    route to the next Cedar Coast building in Langford.</p>
+
+  </section>
+
+  <section id="s7">
+    <p class="kicker">Section 08</p>
+    <h2>What KOR brings to this one</h2>
+
+    <dl class="map">
+      <div><dt>Two live jobs with Orion's own crews</dt><dd>They have seen our drawings, our
+      site reviews and our turnaround on both a wood-frame building and a post-disaster
+      concrete one. <span class="inline">§02</span></dd></div>
+      <div><dt>Hotels for the Gaglardi family</dt><dd>KOR is Northland Properties' hotel
+      engineer: Sutton Place Winnipeg (3,202 hours) and Sandman Revelstoke (1,684 hours),
+      both with time charged this month. Joshua Gaglardi grew up in that business and will
+      know both buildings.</dd></div>
+      <div><dt>A hotel in Richmond, now</dt><dd>Bridgeport Phase 3, Hotel 2 (60061), led by
+      Omar Alcazar Pastrana, 1,590 hours, time charged this month. Richmond's soils and its
+      building department are not new to us.</dd></div>
+      <div><dt>The architect on their Langley job</dt><dd>Keystone Architecture is the
+      architect on 7883 199 Street and on 12 KOR projects in all.</dd></div>
+      <div><dt>The Island</dt><dd>Orion's newest office is in Langford. Their Langford
+      buildings are the size and type you deliver from the Island office.</dd></div>
+    </dl>
+
+    <p><strong>Two things not to claim.</strong> Modular: check what modular hotel work we can honestly point to before the call; this dossier did not search for it. The family: Northland is a reference, not an introduction. Nobody at KOR knows Joshua personally, and Orion is not part of Northland.</p>
+  </section>
+
+  <section id="s8">
+    <p class="kicker">Section 09</p>
+    <h2>Provenance and what is unverified</h2>
+
+    <p>Our history is from Deltek and the filed-email index; Riverport from the City of Richmond panel package of 24 June 2026; people from Orion's site, Hunter and Apollo; engineers from Tilt-Up Concrete Association profiles; the company from BC Business and the BC registry. All read 30 November 2026. Invoiced figures are fees before tax.</p>
+
+    <p class="kicker">Not verified</p>
+    <ul class="plain">
+      <li><strong>That Riverport is the project Orion means.</strong> It fits "warehouse and
+      hotel in Richmond" and nothing else found does. Orion also has a rezoning at 8800
+      Odlin Crescent for two two-storey buildings, with no hotel.</li>
+      <li><strong>That the hotel is modular.</strong> That came from Orion by way of you. The
+      city file is silent on structure.</li>
+      <li><strong>The hotel's brand, operator and structural system</strong>, and who the
+      engineer already on the project is.</li>
+      <li><strong>Final adoption of the rezoning and Council's issue of the permit.</strong>
+      Not checked after June 2026.</li>
+      <li><strong>Liens, lawsuits and WorkSafeBC orders.</strong> A web search found none
+      against Orion. The court registry, CanLII and the WorkSafeBC penalty list could not
+      be reached, so this is not a clean bill of health.</li>
+    </ul>
+
+    <p>Everything in this dossier is also in the BD brain under Orion Commercial
+    Construction Ltd., with 20 people, 11 projects and a pursuit record in your name.</p>
+  </section>
+
+  <footer>
+    <p>KOR Structural — Confidential / Internal · Prepared for Rory Beirne · 30 November 2026</p>
+    <p>Orion has never been a KOR client. Fees and hours shown are for work billed to the owners of the two shared projects.</p>
+  </footer>
+</div>
+
+</body>
+</html>
