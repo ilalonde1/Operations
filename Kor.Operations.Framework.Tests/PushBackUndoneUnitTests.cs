@@ -128,12 +128,12 @@ public sealed class PushBackUndoneUnitTests
     }
 
     [Fact]
-    public void HeldBack302NStopIsOutsideTheRecognisedCommandShapes()
+    public void HeldBack302NStopIsRecognised()
     {
         var stop = Call("For 302N-RUNNER (if not, ignore). OverLORD STOP - Ian 22:1x: JM's package first, everything else after.") with { Tool = "SendMessage" };
         var record = Call("kor record --module Office --kind decision --name ian-jm-premium-first-rest-after --says 'JM first'")
             with { Output = "recorded brain.Memory #133157; record event #53995" };
-        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), stop, record }));
+        Assert.Single(PushBack.UndoneTargets(new[] { Human(), stop, record }));
     }
 
     // Real Framework replies. Also supply a qualifying trigger so these are not vacuous no-call allows.
