@@ -343,10 +343,13 @@ public static partial class Program
 
     internal static Func<string, string, bool> TrackedIn(string dir) => (rev, path) =>
     {
-        var top = Git.TopLevel(dir);
+        var top = Git.TopLevelChecked(dir, path, rev);
         if (top is null) return false;
-        try { return RecordStore.BlobAt(top, rev, RecordStore.Relative(top, path)) is not null; }
+        string relative;
+        try { relative = RecordStore.Relative(top, path); }
         catch (RecordRefusedException) { return false; }   // not a path inside the repo
+        // SHA=true, confirmed non-file=false, unknown=refusal. Never swallow a git failure during suffix parsing.
+        return RecordStore.BlobAt(top, rev, relative) is not null;
     };
 
     /// <summary>FileChanged hook: a terminal message when an edited file is the source of a live record. Writes nothing.</summary>
