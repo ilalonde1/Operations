@@ -50,6 +50,21 @@ his own 21:4x yes (#133131) - and nobody told him. Per #131857 a lesson ships wi
   KOR.Drafter transcripts of the last 30 days (not subagents): RULE 6 refusals X, each judged right/wrong with a reason
   of under 15 words, in a git-ignored tsv; RULE 3/4 counts before and after unchanged. If wrong > 0, narrow once.
 
+## Known traps (review 4228 - each is real; handle it and say how)
+1. RULE 3 does NOT use a since-last-human-prompt window (PushBack.ReadRefusal ~276-287: any earlier read counts unless
+   a hook refused this turn); the since-last-human-prompt window is RULE 4's. RULE 6 needs THIS turn - copy RULE 4's.
+2. The recall index (BrainRecall.Build ~149-169) leaves out retired/superseded records and keeps only open, doing and
+   blocked rows - exactly what RULE 6 touches. Read the touched row/record by id from the database (SELECT), not from
+   the index.
+3. The live hook loads transcript history only when BuildProposals or ReadClaims finds something (Program.Recall.cs
+   ~193) and skips replies under MinReplyChars (~188). Extend the history condition so a turn with a RULE 6 trigger
+   loads it, and add ONE hook-path case (through the live entry) that refuses.
+4. The replay (RecallSearchReplay ~310-333) runs only rules 3 and 4, with no database. RULE 6 in the replay reads the
+   row/record text by id from the database as it is TODAY (it may differ from the text at the time) - say this in the
+   header and the response.
+5. The mechanical test is: the reply names the touched row id, record id, or the Ian decision id it carries. "Says what
+   it undoes and its cost" is asked in the refusal text but NOT checked - list it under "does not cover".
+
 ## Hand-back
 `docs/codex/CODEX-SAY-WHAT-IT-UNDOES-RESPONSE.md`: commits; red-then-green totals; the held-back result with its
 transcript line; the replay table and every wrong refusal; the header text. If a tool output shows a credential, do not
