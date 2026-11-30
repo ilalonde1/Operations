@@ -17,8 +17,12 @@ public static class Git
     /// (could not start, threw, or ran out of time); <paramref name="Expired"/> = its time ran out, process or output.</summary>
     public sealed record Result(int? ExitCode, string? Stdout, bool Expired)
     {
+        public string? Stderr { get; init; }
         public bool Ok => ExitCode == 0 && !Expired && Stdout is not null;
     }
+
+    // Test-only, execution-context-local fault injection. Null delegates/results use the real process runner.
+    internal static readonly AsyncLocal<Func<string, TimeSpan, string[], Result?>?> TestRunner = new();
 
     public static string? Run(string dir, TimeSpan timeout, params string[] args) =>
         Exec(dir, timeout, args) is { Ok: true } r ? r.Stdout : null;
@@ -32,6 +36,7 @@ public static class Git
     /// </summary>
     public static Result Exec(string dir, TimeSpan timeout, params string[] args)
     {
+        if (TestRunner.Value?.Invoke(dir, timeout, args) is { } injected) return injected;
         var sw = Stopwatch.StartNew();
         var psi = new ProcessStartInfo("git")
         {
@@ -65,7 +70,7 @@ public static class Git
             var left = timeout - sw.Elapsed;
             if (!Task.WaitAll(new Task[] { stdout, stderr }, Ms(left < StreamGrace ? StreamGrace : left)))
                 return new Result(null, null, true);
-            return new Result(p.ExitCode, stdout.Result, false);
+            return new Result(p.ExitCode, stdout.Result, false) { Stderr = stderr.Result };
         }
         catch
         {
