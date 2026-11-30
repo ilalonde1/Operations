@@ -73,7 +73,11 @@ public static class TurnCapture
     public sealed record Prompt(int Line, DateTimeOffset? At, string Origin, string? PeerName, string Text, string? Entrypoint = null);
 
     public sealed record ToolCall(int Line, string Id, string Name, string? Command, string? Cwd, bool Background, string? Output,
-                                  bool IsError, string? BackgroundTaskId);
+                                  bool IsError, string? BackgroundTaskId)
+    {
+        public DateTimeOffset? CompletedAt { get; init; }
+        public int? ResultLine { get; init; }
+    }
 
     public sealed record Notification(int Line, string TaskId, string? ToolUseId, string Status, int? ExitCode, string? OutputFile,
                                       string Summary);
@@ -81,6 +85,9 @@ public static class TurnCapture
     public sealed record Turn(Prompt Start, string? PreviousReply, IReadOnlyList<ToolCall> Tools,
                               IReadOnlyList<Notification> Notifications, string FinalReply, int FinalReplyLine, int EndLine)
     {
+        /// <summary>Transcript clock only, for the offline freshness estimate.</summary>
+        public DateTimeOffset? EndAt { get; init; }
+        public DateTimeOffset? FirstStopAt { get; init; }
         /// <summary>The pipeline failure lines (<see cref="GateFailSeen"/>) already in a tool result of an EARLIER turn of
         /// what was read - a re-read of one is history, not news (the lead, 3 Nov; dry run: 24 of 70 such asks).</summary>
         public IReadOnlySet<string> SeenBefore { get; init; } = new HashSet<string>();
@@ -101,6 +108,8 @@ public static class TurnCapture
             Tools = Tools.Where(c => c.Line < at).ToList(),
             Notifications = Notifications.Where(n => n.Line < at).ToList(),
             FinalReply = FirstStopReply ?? "",
+            EndLine = at - 1,
+            EndAt = FirstStopAt,
             FirstStopLine = null,
         };
     }
@@ -188,7 +197,9 @@ public static class TurnCapture
         public readonly StringBuilder Reply = new();
         public int ReplyLine;
         public int End;
+        public DateTimeOffset? EndAt;
         public int? FirstStop;
+        public DateTimeOffset? FirstStopAt;
         public string? FirstStopReply;
     }
 
@@ -209,7 +220,7 @@ public static class TurnCapture
             {
                 var reply = p.Reply.ToString().Trim();
                 turns.Add(new Turn(p.Start, p.PrevReply, p.Tools.ToList(), p.Notes.ToList(), reply, p.ReplyLine, p.End)
-                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply });
+                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply, EndAt = p.EndAt, FirstStopAt = p.FirstStopAt });
                 if (reply.Length > 0) lastReply = reply;
             }
         }
@@ -256,6 +267,7 @@ public static class TurnCapture
                         }
                     }
                     p.End = no;
+                    p.EndAt = at;
                     continue;
                 }
                 // user
@@ -273,9 +285,11 @@ public static class TurnCapture
                             Output = Text(b.TryGetProperty("content", out var c) ? c : default),
                             IsError = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True,
                             BackgroundTaskId = bgTask ?? p.Tools[k].BackgroundTaskId,
+                            CompletedAt = at, ResultLine = no,
                         };
                     }
                     p.End = no;
+                    p.EndAt = at;
                     continue;
                 }
                 var text = Text(content);
@@ -289,17 +303,18 @@ public static class TurnCapture
                 if (kind is null)
                 {
                     p.End = no;
+                    p.EndAt = at;
                     // Claude Code's own text inside the turn (Stop hook feedback, images, reminders). After Stop-hook feedback
                     // the reply that follows is the turn's reply, not the one the hook answered.
                     if (text.TrimStart().StartsWith("Stop hook feedback", StringComparison.Ordinal))
                     {
-                        if (p.FirstStop is null) { p.FirstStop = no; p.FirstStopReply = p.Reply.ToString().Trim(); }
+                        if (p.FirstStop is null) { p.FirstStop = no; p.FirstStopReply = p.Reply.ToString().Trim(); p.FirstStopAt = at; }
                         p.Reply.Clear();
                     }
                     continue;
                 }
                 Close();
-                p = new Pending { PrevReply = lastReply, End = no };
+                p = new Pending { PrevReply = lastReply, End = no, EndAt = at };
                 var peer = kind == "peer" && o.ValueKind == JsonValueKind.Object ? S(o, "name") : null;
                 p.Start = new Prompt(no, at, kind, peer, text, S(d, "entrypoint"));
                 if (kind == "task-notification")
@@ -651,6 +666,29 @@ public static class TurnCapture
     private static string Clip(string s, int n) => s.Length <= n ? s : s[..(n - 3)] + "...";
 
     // ---- was something recorded in the turn (replay) -------------------------------------------------------------------
+    // Offline estimate only. Anchor the executable at a shell command boundary, so echo/grep/quoted prose is not a save.
+    // A non-failing result is required, but NOT "brain.LaneState" in its output: kor_brain.py does not print that.
+    private static readonly Regex ResumeCommand = new(
+        """(?:^|[;&|\n])\s*&?\s*(?:(?:"[^"\r\n]*[/\\]kor(?:\.exe)?"|'[^'\r\n]*[/\\]kor(?:\.exe)?'|(?:[^\s"';&|]*[/\\])?kor(?:\.exe)?)|(?:python(?:3|\.exe)?|py(?:\.exe)?)(?:\s+-[\w]+)*\s+(?:"[^"\r\n]*kor_brain\.py"|'[^'\r\n]*kor_brain\.py'|[^\s"';&|]*kor_brain\.py))\s+state\b(?<args>[^;&|\r\n]*)""", I);
+    private static readonly Regex TestResumeOption = new(@"(?:^|\s)--test(?:\s|$)", I);
+
+    /// <summary>Replay only: last completed save command seen by this Stop on the transcript's clock. This is not
+    /// evidence of a database row, and is never used by SessionCapture.Check.</summary>
+    public static DateTimeOffset? ReplayResumeSavedAt(Turn t, DateTimeOffset? previous)
+    {
+        foreach (var c in t.Tools)
+        {
+            if (c.Name is not ("Bash" or "PowerShell") || c.Command is null || c.Output is null || c.IsError
+                || c.Background || c.BackgroundTaskId is not null || c.CompletedAt is not { } at
+                || c.ResultLine is not { } line || line > t.EndLine || ToolClassifier.ExitCodeOf(c.Output) is > 0 or < 0) continue;
+            var scan = ToolClassifier.Scan(c.Command);
+            if (scan.Unproved is not null) continue;
+            if (ResumeCommand.Matches(scan.Neutral).Any(m => !TestResumeOption.IsMatch(m.Groups["args"].Value)))
+                previous = previous is { } old && old > at ? old : at;
+        }
+        return previous;
+    }
+
     private static readonly Regex RecordCommand = new(@"(?:^|[;&|(\n]|\s)(?:[^\s""';&|]*[\\/])?[""']?kor(?:\.exe)?[""']?\s+(?:record|issue)\b|kor_brain\.py[""']?\s+note\b", I);
 
     /// <summary>Replay only: the turn ran a `kor record` / `kor issue` (or the older kor_brain.py note) that did not fail.</summary>
