@@ -204,3 +204,135 @@ or close gate, and does not inspect decision records or compare done-when text w
 
 A step can name a valid but unrelated row. This check will hide that step from the missing-row list even though
 its actual deliverable is unassigned. Row existence is the entire check; semantic coverage is outside this cut.
+
+## Round 2
+
+**PASS: the one-plan increment is 0.03984400 s, below the 0.15 s gate.** Plans now read the working-tree
+file as UTF-8, after a 1,048,576-byte size check. Plan reads start no Git process. This section supersedes
+round one's HEAD-reading rule and failed timing result; the earlier evidence above remains historical.
+
+Goal: remove the per-plan Git process without changing the board or step rules. Done when the changed
+cases are red before the fix and green after, the existing selected cases pass, and the one-plan increment
+is at most 0.15 s. Budget: this one fix round, scoped Debug tests and 20 fresh processes per timing group;
+database access is SELECT only.
+
+### Commits and scope
+
+| Commit | Content |
+|---|---|
+| A2 — `d3169991` | Working-tree, zero-Git-call, file-size and diagnostic cases, committed before the fix. |
+| B2 — `eb3e024e` | Replace `ReadHead` with a bounded working-tree read; expose the existing filesystem repo lookup internally. |
+| C2 — this response commit (`docs: record working-tree plan proof and passing timing gate (C2)`) | Round 2 hand-back. |
+
+All work stayed in `C:\VIsual Studio Projects\Operations-plan-steps`, branch `plan-steps`. Starting HEAD
+was `305fd0c4`; `git diff --stat c2b40c11 HEAD` showed only the new round-two brief. Thus the baseline
+ran the exact production code and tests from `c2b40c11`, with that documentation-only addition.
+
+Searched the existing Framework reader, Git runner, Start/Board tests, tools and codex documentation;
+reused `Git.RepositoryFiles`, `Git.TestRunner`, and the round-one stopwatch script in
+`obj/plan-steps-proof/measure.ps1`. `RepositoryFiles` was private, so B2 changes its visibility to internal
+without changing its implementation. `PlanSteps` calls it directly, with no `TopLevelFast` fallback.
+The original path-check expression is unchanged. No second path rule was added.
+
+No push, installation, settings or hook-file edit, or database write was made. As in round one, commits
+used invocation-local `git -c core.hooksPath=NUL commit ...` because the existing post-commit hook calls
+`capture-git` and would write a database event. No Git configuration was changed.
+
+### Cases and scoped tests
+
+Used the exact round-one class-prefix selection and exclusions printed above, in Debug, without piping
+dotnet. Only the Framework test project and its referenced projects were built. No full suite ran.
+
+| Run | Passed | Failed | Skipped | Total | Reported test duration |
+|---|---:|---:|---:|---:|---:|
+| Unchanged `c2b40c11` production/tests, plus brief only | 267 | 0 | 0 | 267 | 52 s |
+| A2 cases against unchanged production | 267 | 8 | 0 | 275 | 50 s |
+| After B2 | 275 | 0 | 0 | 275 | 51 s |
+
+The eight cases below failed before the fix and passed after. Names are prefixed with
+`Kor.Operations.Framework.Tests.StartPlanStepsTests.`.
+
+| Case | Count | Red-to-green proof |
+|---|---:|---|
+| `ReadsEditedWorkingTreePlanFromStartSubfolder` | 1 | Actual throwaway Git repo: commit the plan, edit without committing, read the edited text from a subfolder. |
+| `PlanReadsStartNoGitProcessEvenOutsideARepo(true/false)` | 2 | The existing `Git.TestRunner` seam counted one Git call before and zero after, both with a repo marker and outside a repo. The latter now says `start folder is not in a repo`. |
+| `WorkingTreeFileReadsHaveAOneMegabyteLimit(-1/1048577/1048576)` | 3 | Missing file says `file missing`; 1,048,577 bytes says `file too large`; exactly 1,048,576 bytes reads successfully, including the UTF-8 title `Café`. |
+| `FailureIsOneShortLineAndLeavesTheBoardIntact(heading/empty)` | 2 | Reasons no longer contain `at HEAD`; the rest of the board remains intact. |
+
+Round-one cases touched, with reasons:
+
+- Renamed and reversed `GitReadsCommittedPlanNotWorkingTreeFromStartSubfolder` for the deliberately changed
+  working-tree contract; its missing-file assertion now expects the exact `(file missing)` line.
+- Replaced `RealGitTimeoutBecomesAnUnreadLine` with the two zero-Git-call cases. Git timeout is no longer
+  an outcome of reading a plan, and the non-repo case also catches an accidental process fallback.
+- In `FailureIsOneShortLineAndLeavesTheBoardIntact`, removed `at HEAD` from the missing-file fixture,
+  replaced the obsolete timeout fixture with file-too-large, and added the no-`at HEAD` assertion for
+  all five diagnostic cases. Heading, empty-section and query fixtures otherwise stay the same.
+
+The other 23 round-one plan cases are unchanged and green, including the complete no-plan board golden,
+step/section grammar, row-ID query aggregation, cache name/order/punctuation, compact tails and option
+refusals. The other 237 selected Start/Board cases are also unchanged and green. The plan class now has
+38 cases. The four rooted/parent-path refusal cases are additional green-before/green-after coverage:
+the search found no existing round-one test for those refusals, although the production check was there.
+They pin `/docs/sample.md`, `C:/docs/sample.md`, `../sample.md` and `docs/../sample.md` before any file read.
+
+The scoped selection still excludes database-writing and live test classes as documented in round one.
+In particular, this is not a rerun or repair of the known base failure
+`StartLiveTests.LiveFrameworksStartIsWithinTwiceItsStepZeroBudget`.
+
+Local raw evidence remains untracked in `obj/plan-steps-proof/`: `round2-base.trx`, `round2-a-red.trx`,
+`round2-after.trx`, `measure-round2.ps1`, the three `round2-*-plan*.json` timing files and captured board
+text. The built CLI's Framework DLL was checked for the new UTF-16 diagnostic strings and absence of
+the old `git could not read file at HEAD` string before timing it.
+
+### Timing and the two real lines
+
+Measured 30 November 2026 using this worktree's Debug `kor.exe`, the same board command and stopwatch
+boundaries as round one. Each group ran 20 fresh processes, each with a fresh cache directory; no warm-up
+was discarded. Median is the mean of sorted samples 10 and 11. All 60 commands completed without late,
+unreadable or plan-not-read diagnostics. The one- and two-plan groups supplied
+`--dir "C:/VIsual Studio Projects/Framework"`; the first plan was `docs/RESET-PLAN.md#Steps, in order`,
+and the second added `docs/HANDOVER.md#IAN'S PLAN`.
+
+| Plans | Median, seconds | Increment over no plan | Increment over preceding group |
+|---|---:|---:|---:|
+| None | 1.06635445 | — | — |
+| Reset plan | 1.10619845 | **0.03984400** | 0.03984400 |
+| Reset + handover | 1.14975235 | 0.08339790 | 0.04355390 |
+
+The 0.15 s one-plan gate passes. These are end-to-end process timings, not isolated attribution to the
+query or file read; the conditional query-only measurement for a failed gate was not needed. This does
+not establish that the whole session-start budget passes. Text lengths were 15,871 / 16,233 / 16,580
+characters excluding the terminal newline; none of these `--text` runs was COMPACT.
+
+Exact lines captured from the two-plan run, in option order:
+
+```text
+PLAN STEPS WITH NO BOARD ROW - docs/RESET-PLAN.md "Steps, in order": 2 "Lanes report on their own board rows", 3 "The pre-check as a gate", 5 "The sheet self-check, against THE MASTER", 8 "Drive the Ian-approved rows that stalled (1308, 1309, 1392, " (4 of 8 steps). A step with no row is worked by nobody: add its row to the board, or name the row in the step.
+PLAN STEPS WITH NO BOARD ROW - docs/HANDOVER.md "IAN'S PLAN - READ THIS FIRST, EVERY SESSION (refreshed 21 Nov 2026 11:3x BCDT, `date` read 11:32:50, session b6568d08)": 2 "Issue 3 whole-view - kor whole round 5 (list in STATE NOW UP" (1 of 18 steps). A step with no row is worked by nobody: add its row to the board, or name the row in the step.
+```
+
+### Covers / does not cover / still misses
+
+**Covers:** explicit named plans in the start folder's repo; working-tree UTF-8 reads bounded by a size
+check; no plan-triggered Git runner calls, including the non-repo path; unchanged lexical path refusal;
+missing/oversize/heading/empty diagnostics; and the unchanged round-one parser, single row query inside
+the existing board read transaction, rendering, cache names and option restrictions. The no-plan golden
+remains byte-identical. The real one-plan performance gate now passes.
+
+**Does not cover:** an edited and not yet committed plan is now what start lists; it is deliberately not
+a committed snapshot. A junction or symlink inside the repo can point outside it and is followed. The
+size check precedes the read and does not lock the file against concurrent edits. Filesystem errors or
+unsupported repo metadata can still prevent a read. No whole-session budget, installation, hook activation,
+live writing command, or excluded test class is proved. The other round-one limitations still apply:
+unwired/unnumbered steps, bare bracketed row numbers, closed/dropped rows counting as represented, literal
+Markdown/year grammar, long number-only lines, cache aging and cache keys that do not distinguish repo
+identity or file-content revisions.
+
+**Still misses:** a step naming an existing but unrelated board row is hidden from the missing-row list.
+Row existence does not establish that the row delivers the step. The zero-Git-call test observes the
+existing `Git.Exec` seam; it would not detect a future direct process launch that bypassed that runner.
+
+Process scorecard: one session; three scoped test runs; zero full-suite runs; 60 timing processes;
+eight expected failures caught by the A2 checks and all eight green after B2; no decision or approval
+round-trip required. No token/dollar cost was measured.
