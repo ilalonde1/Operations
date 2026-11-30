@@ -1,10 +1,29 @@
 # Operations - HANDOVER
 
-## STATE NOW - 29 Nov 18:25 (session b29f5df2, Operations lead). Read first.
+## STATE NOW - 29 Nov 19:59 (session 1df6ab77, Operations lead, took over from b29f5df2 at 19:00). Read first.
 
-Every fact here was read in this session on 29 Nov (git, board, live DB, the share, APP01, the fleet through NetworkOps),
-or cites its commit or record. The day's longer account is in git history of this file (c76e7d55) and in the records.
-Ian, 29 Nov: questions go to the Framework coordinator (framework-15) FIRST; to Ian directly only for what needs his
+Every fact here was read on 29 Nov by one of those two sessions (git, board, live DB, the share, APP01, the fleet
+through NetworkOps), or cites its commit or record. The day's longer account is in git history of this file (c76e7d55)
+and in the records.
+
+**Closed 19:00-19:59 on Ian's "get this stuff closed up" (origin/develop = 77b0fb37, 13 commits, reviews 4073-4077,
+4083-4087, 4100, 4101, 4103 approve; app tests 1403 passed, 2 opt-in skips, 0 failed of 1405; FileSync 104 of 104;
+Architecture 28 of 28). NOTHING here is deployed: the app changes ride the next app release, the FileSync change the
+next FileSync deploy.**
+- Board: 8530 (V35 release), 8516 (Drafting Mgr column), 8528 (nine PM Tools leftovers), 2449 (one SQL helper parser)
+  and 2446 (plain-text secrets: Ian "leave it") are done. New: 8532 (26 of 62 prioritised jobs are off the Deltek hot
+  list - Ian raises it with Jim) and 8533 (seven review minors left open tonight).
+- Code: New Meeting's notes-save race and its write-order twin (15033dc3, 0423df42, 77b0fb37); export/open/scroll
+  logic in WorkloadMeetingWindowFlow with tests; 37 inline shell-opens through Shared/ShellOpen with a guard test;
+  oq.py holds the one parser and oqwide.py is a shim; the PM Tools spec's section 4 re-read, 30 of 30; the Architecture
+  tool no longer walks `.claude/worktrees` (it failed 9 of 25 on develop from that one cause).
+- Live data, on Ian's yes: 560 of 990 blank job notes in KorTransmittals set to NULL at 19:18 (0 blank left, 428 with
+  text). Migration 013 read as applied on live.
+- The FileSync Monday deadline emailer copy is deleted from code (869d90e2, row 2445, Ian's yes). The live Monday email
+  is the IIS app's (4 sent on 23 Nov). The disabled FileSync.Jobs row stays, inert.
+
+Ian, 29 Nov: questions go to the Framework coordinator (session framework-62 at 19:01, when a message to it was
+delivered; the name changes with its session) FIRST; to Ian directly only for what needs his
 hands or when he is talking in this window. Anything he must paste or run is given in full where it is asked (#141703).
 
 **Live now**
@@ -17,9 +36,6 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   does not reopen it. NetworkOps service redeployed by its lead from 772ae786 (their row 8529).
 - **KOR-1001** is on V35 too, from the shipped zip, 18:37, no purge, config kept; rollback
   `_Publish\_Ops\App\rollback_20261129_183656`.
-- **Board closes owed (the script is written, kor whole refused it in the turn that opened its flagged item):** rows 8530
-  (V35 release) and 8516 (Drafting Mgr column) are DONE in fact and still open on the board; the evidence is in record
-  v35-on-27-pcs-29-nov. Close them first thing.
 - **FileSync 1.0.13+6b8ce89f** on APP01 since 16:49 (rollback `_Publish\_Ops\FileSync\20261129_140708`). It carries the
   report-list append (N4) and the new job WorkloadFridayReminder, which is LIVE (Mode Live since 16:53): Fridays 07:00,
   one email from jdesroches@ to the PMs and drafting managers of the Deltek hot list (16 people, 61 jobs on 29 Nov).
@@ -30,9 +46,11 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
 
 **Owed, in order**
-0. **FileSync redeploy for the one mail sender (row 8519), on Ian's typed "deploy FileSync":** 9e3123b4 on
-   origin/develop (reviews 4046-4047, FileSync tests 108 of 108) replaces seven private send-mail copies with
-   Jobs/Shared/GraphMailSender.cs. Not on the server. After the deploy: set WorkloadFridayReminder to Shadow, fire one
+0. **FileSync redeploy, AFTER item 3 has been read - do not ask Ian for the deploy word before then (the outgoing
+   lead's recommendation, given to Ian 29 Nov):** on his typed "deploy FileSync". It carries the one mail sender (row
+   8519: 9e3123b4, reviews 4046-4047) and the removal of the dead Monday emailer (row 2445: 869d90e2), so the mail
+   sender now has six callers, not seven; FileSync tests 104 of 104. Not on the server. After the deploy, read that
+   Quartz registers one job fewer, then: set WorkloadFridayReminder to Shadow (no script was left for that step), fire one
    manual run (scratchpad fire-shadow.sql is the Command Center's own INSERT into FileSync.JobTriggers, with SET
    QUOTED_IDENTIFIER ON), read the shadow folder, set it back to Live. It MUST be Live again before Fri 4 Dec 07:00.
 1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
@@ -45,8 +63,11 @@ hands or when he is talking in this window. Anything he must paste or run is giv
    Move_Reports_Audit CSV has exactly 1 header and that run's rows; cron is midnight on the 1st.
 3. **Fri 4 Dec after 07:00 - read the first real Friday reminder (row 8517):** FileSync.JobRuns and the service log,
    recipient count, 0 left out; then close 8517.
-4. Then rows 1573 (dismiss the 10 BDALERTS rows; no new one after the next digest), 2445 (only one Monday emailer runs;
-   the disabled FileSync one and its hard-coded PmDirectory remain; the live IIS sender is outside git), 2446, 2449, 2431.
+4. **Tue 1 Dec - the junk alert rows (row 1573), Ian's yes given 29 Nov:** 35 of 135 BDALERTS rows are not dismissed
+   (not 10), all APC system emails, 0 with a CRM engagement, the newest created 27 Nov 00:00 UTC, before the new Worker.
+   Read that none was created after Monday's digest (about 00:00 UTC 1 Dec), then dismiss the 35 by the WHERE of
+   `Kor.Opportunities.Data/Schema/380_DismissPortalNoticeEmails.sql`, read back StillShown 0, close.
+5. Then row 8533 (the seven review minors), and the rest of the board: 40 open, 32 blocked (read 19:59).
 
 **Handed to others:** NetworkOps row 8527 - KOR-101 has none of the four machine settings the app needs to start.
 
@@ -57,6 +78,12 @@ from the reply text and only from the NEXT turn - do not re-read the flagged out
 comma list as one string; the staff directory's old "active" meant "has an email" - a count that only says "re-upserted
 today" proves nothing about who left; the local install keeps the old dll.config - diff connection names (#140517);
 never run tools/release-kor-ops-app-local.ps1 as-is; raw call transcripts stay out of git.
+From 19:00-19:59: a helper cannot commit (the commit scope guard reads the lead's transcript) - have it leave its work
+staged and commit it yourself by path; a helper worktree is cut from main, 1,131 commits behind develop - tell it to
+fast-forward first; hold every merge into develop while a long test run is reading the main checkout; board column
+BlockedOn holds 400 characters; `kor record --says` holds 400 and a `query:` source is re-run under a login that cannot
+read the board - cite a commit or a run; the Architecture tests need the main checkout, not a worktree, to prove
+anything about worktrees.
 
 ## STATE NOW (older, SUPERSEDED 28 Nov by a block now in git history at c17be6f6) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
 
