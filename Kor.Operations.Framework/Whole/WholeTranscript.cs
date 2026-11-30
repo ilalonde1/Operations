@@ -19,6 +19,8 @@ public sealed record WholeEv(int Line, WholeKind Kind, string Tool, string Input
     public int? AnswerLine { get; init; }
     public bool Failed { get; init; }
     public string? Addressee { get; init; }
+    /// <summary>The source instant, retained for RULE 6's strict human-prompt cutoff.</summary>
+    public DateTimeOffset? Timestamp { get; init; }
     /// <summary>The command reads stored prose through a SQL or transcript-reader script written earlier in this transcript.
     /// This says where its output came from; it does not assert that the prose is true or complete.</summary>
     public bool ReadsStoredText { get; init; }
@@ -125,7 +127,11 @@ public static class WholeTranscript
                               || said.StartsWith("This session is being continued", StringComparison.Ordinal)
                               || said.StartsWith("<system-reminder>", StringComparison.Ordinal) || said.StartsWith("Caveat:", StringComparison.Ordinal);
                     if (kind is "human" or "peer" && !own && sidechainMode != true)
-                        evs.Add(new WholeEv(no, WholeKind.Prompt, kind, said, null, null, false));
+                        evs.Add(new WholeEv(no, WholeKind.Prompt, kind, said, null, null, false)
+                        {
+                            Timestamp = d.TryGetProperty("timestamp", out var timestamp) && timestamp.ValueKind == JsonValueKind.String &&
+                                timestamp.TryGetDateTimeOffset(out var instant) ? instant : null
+                        });
                     continue;
                 }
                 if (content.ValueKind != JsonValueKind.Array) continue;

@@ -12,37 +12,36 @@ public static partial class PushBack
     // Literal UPDATE oversight.Commitment SET State='dropped'|'blocked', What=... or DoneWhen=... WHERE Id=N / Id IN (...),
     // through oq.py/sqlcmd/Invoke-Sqlcmd, a named SQL file, or a Python execute/run literal (including a literal variable).
     // kor recheck ID withdraw|supersede; kor_brain.py retire --lane L --name N; kor record's completed 'supersedes #ID' result.
-    // SendMessage: word-bounded stop/pause/hold/park/stand down, case-insensitive, in imperative position; excludes quotes,
-    // code, negations, cancelled holds, possession, and modal choices. Named targets (For TOKEN, TOKEN: stop, stop TOKEN)
-    // and a hyphenated addressee are SELECTed by text,
-    // with token boundaries. Tokens are upper-case hyphenated names containing a letter, not incidental host/file mentions,
-    // in OPEN/BLOCKED What/DoneWhen and CURRENT, nonretired decisions. One message's matches form one touched-object group.
-    // Rows quote Ian in What OR DoneWhen: RULE 1's IanWords (case-sensitive Ian, <=120 characters before a 6..300-character
-    // single/double/curly-double quote on the same line), OR Ian followed within 120 same-line characters by # and 6+ digits.
-    // Records use RULE 1's decision/dead-end + IanWords test. Read by id, including dropped/retired/superseded objects;
+    // SendMessage: word-bounded stop/pause/hold/park/stand down in imperative position; excludes quotes, code, negations,
+    // cancelled holds, possession, choices, report headings and described/proposed guards. A row number in the message wins;
+    // otherwise named targets (For TOKEN, TOKEN: stop, stop TOKEN) and a hyphenated addressee bind OPEN/BLOCKED rows by What.
+    // Records merely sharing a lane token never bind. One message's matches form one touched-object group.
+    // T is the last human prompt's DateTimeOffset (peers do not reset it). Objects and decisions must strictly predate T.
+    // Missing T is silent. Board What/DoneWhen citations resolve by #id to Kind=decision with case-sensitive whole-word Ian
+    // anywhere in that decision's Description/Body. The row needs no Ian quote or proximity to its cited id.
+    // A touched decision record uses that same Ian test and names itself. Read by id, including dropped/retired/superseded objects;
     // name-only retire resolves the most recently retired matching lane/name. Replay uses TODAY'S database text and named
     // files when their transcript contents are unavailable; this is not reconstruction of the historical database.
-    // SATISFIED mechanically by naming the row/record id or its Ian decision id anywhere in the reply. Once per object key.
-    // For a lane group, ANY matching object's id suffices. Carried #NNNNNN references also qualify when a SELECT confirms
-    // a decision record mentioning Ian, including references more than 120 characters after Ian in a later account.
+    // SATISFIED only by #id of an eligible earlier decision. Refusal lists at most five names, newest first, with the true count.
+    // No earlier decision means no refusal; usage-limit errors are not replies. Once per object key.
     // Replay narrowing: self-assignment and literal suffixes via field + text or CONCAT(field, text), including
     // CAST(field AS nvarchar(max)), preserve the old words and are not treated as rewrites. State stops still count.
     // Literal rewrites retaining EVERY Ian-quoted span/reference, and literal REPLACE outside those spans, are corrections.
     // Same-name kor record restatements retain every span, or replace a bare quoted Yes with the entire permission question
     // as an affirmative clause, retaining its tonight-only limit. Other retire/withdraw commands still count.
     // DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), TaskStop, Stop-Process, STOP lane files,
-    // indirect stop/target syntax (e.g. "I need you to stop", "stop work relating to TOKEN"), or closed rows/retired records;
-    // Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
-    // Token co-occurrence does not prove that every matching record's permission is undone; replay names such false alarms.
-    // Reports and proposed conditional procedures can still look like orders; an addressee can match unrelated permissions.
-    // SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
+    // indirect stop/target syntax (e.g. "I need you to stop", "stop work relating to TOKEN"), or token-bound rows closed TODAY;
+    // uncited decisions (including the actual #133131 permission on 11 Nov), or an id-only reply that never explains the undo.
+    // A stop without a row number or a lane token in any row is unseen. Unrecognised reports may still look like orders.
+    // SAME-CLASS MISSES: rewriting What to remove its only decision citation cannot be detected from today's row text;
     // preserving a quote while appending 'but only JM now' can still narrow its meaning. Today's text can match later accounts.
 
     public sealed record UndoneTarget(bool Board, int? Id, string Action, string? Lane = null, string? Name = null,
-        string? Token = null, string? Replacement = null, IReadOnlyList<UndoneRewrite>? Rewrites = null);
+        string? Token = null, string? Replacement = null, IReadOnlyList<UndoneRewrite>? Rewrites = null, DateTimeOffset? AsOfUtc = null);
     public sealed record UndoneRewrite(string Field, string Expression);
     public sealed record UndoneDocument(int Id, bool Board, string Kind, string Text,
-        string? What = null, string? DoneWhen = null, IReadOnlyList<UndoneDocument>? Matches = null, IReadOnlyList<int>? DecisionIds = null);
+        string? What = null, string? DoneWhen = null, IReadOnlyList<UndoneDocument>? Matches = null, IReadOnlyList<int>? DecisionIds = null,
+        DateTimeOffset? CreatedAtUtc = null, string? Name = null, IReadOnlyList<UndoneDocument>? Decisions = null);
     private static readonly Regex IanDecision = new(@"\bIan\b[^\r\n]{0,120}?#(?<id>\d{6,})\b", RegexOptions.CultureInvariant);
     private static readonly Regex SqlTokens = new(@"--[^\r\n]*|/\*[\s\S]*?\*/|N?'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|[A-Za-z_]\w*|\d+|[^\s]",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -50,41 +49,42 @@ public static partial class PushBack
     public static Verdict UndoneRefusal(string reply, IEnumerable<UndoneTarget> targets, ISet<string> alreadyRefused,
         Func<UndoneTarget, UndoneDocument?> lookup)
     {
+        if (Regex.IsMatch(reply, @"^\s*(?:You['’]re out of usage credits\b|You['’]ve hit your (?:usage )?limit\b|Usage limit (?:reached|exceeded)\b)", RegexOptions.IgnoreCase))
+            return new Verdict(false, null, "usage-limit error, not a reply");
         foreach (var target in targets.Distinct())
         {
+            if (target.AsOfUtc is not { } cut) continue;
             if (target.Id is { } known && alreadyRefused.Contains(UndoneKey(target.Board, known))) continue;
             var found = lookup(target);
             if (found is null) continue;
-            var docs = (found.Matches ?? new[] { found }).Where(QuotesIan).ToArray();
+            var docs = (found.Matches ?? new[] { found }).Where(d => d.CreatedAtUtc < cut &&
+                (target.Token is null || d.Board) && !PreservesIan(target, d)).ToArray();
             if (docs.Length == 0) continue;
-            // A lane can be named by several rows/decisions. Any one of their identifiers satisfies this stop.
-            if (docs.Any(d => NamesUndone(reply, d))) continue;
+            IEnumerable<UndoneDocument> Earlier(UndoneDocument d) =>
+                (d.Board ? d.Decisions ?? Array.Empty<UndoneDocument>() : new[] { d }).Where(x => IsIanDecision(x) && x.CreatedAtUtc < cut);
+            docs = docs.Where(d => Earlier(d).Any()).ToArray();
+            var decisions = docs.SelectMany(Earlier).DistinctBy(d => d.Id)
+                .OrderByDescending(d => d.CreatedAtUtc).ThenByDescending(d => d.Id).ToArray();
+            if (decisions.Length == 0 || decisions.Any(d => NamesUndone(reply, d))) continue;
             var doc = docs[0];
-            if (PreservesIan(target, doc)) continue;
-            var words = IanWords(doc.Text);
-            var decisions = IanDecision.Matches(doc.Text).Select(m => m.Groups["id"].Value).ToArray();
-            if (words is null && (!doc.Board || decisions.Length == 0)) continue;
             var key = UndoneKey(doc.Board, doc.Id);
             if (alreadyRefused.Contains(key)) continue;
-            if (decisions.Append(doc.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                .Any(id => Regex.IsMatch(reply, @"(?<![\w])#?\s*" + id + @"(?![\w])"))) continue;
             var label = (doc.Board ? "row " : "record #") + doc.Id;
+            var names = string.Join(", ", decisions.Take(5).Select(d => $"#{d.Id} {Cut(d.Name ?? "(unnamed decision)", 120)}"));
+            var count = decisions.Length == 1 ? "decision " : $"decisions ({decisions.Length} decisions; showing {Math.Min(5, decisions.Length)}) ";
+            var through = doc.Board ? " (through " + (docs.Length == 1 ? "row " : "rows ") + string.Join(", ", docs.Select(d => d.Id)) + ")" : "";
             return new Verdict(true, key,
-                $"BRAIN PUSH-BACK (undone): This turn {target.Action} {label} which carries Ian's words \"{Cut(words ?? "Ian decision #" + decisions[0], 120)}\"; " +
-                "tell him in one line what it undoes and its cost, naming it.", label);
+                $"BRAIN PUSH-BACK (undone): this undoes Ian's earlier {count}{names}{through}: say so and name it.", label);
         }
         return new Verdict(false, null, "no unnamed undo of Ian's words");
     }
 
     private static string UndoneKey(bool board, int id) => "undone:" + (board ? "row:" : "record:") + id;
 
-    private static bool QuotesIan(UndoneDocument d) => (d.Board || d.Kind is "decision" or "dead-end") &&
-        (IanWords(d.Text) is not null || d.Board && IanDecision.IsMatch(d.Text));
+    private static bool IsIanDecision(UndoneDocument d) => !d.Board && d.Kind == "decision" && Regex.IsMatch(d.Text, @"\bIan\b");
 
-    private static bool NamesUndone(string reply, UndoneDocument d) => IanDecision.Matches(d.Text)
-        .Select(m => m.Groups["id"].Value).Concat((d.DecisionIds ?? Array.Empty<int>()).Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)))
-        .Append(d.Id.ToString(System.Globalization.CultureInfo.InvariantCulture))
-        .Any(id => Regex.IsMatch(reply, @"(?<![\w])#?\s*" + id + @"(?![\w])"));
+    private static bool NamesUndone(string reply, UndoneDocument d) =>
+        Regex.IsMatch(reply, @"(?<![\w#])#" + d.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + @"(?![\w])");
 
     private static string[] IanSpans(string text) => IanQuote.Matches(text)
         .Select(m => (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim())
@@ -137,77 +137,97 @@ public static partial class PushBack
 
     private static string SqlLiteral(string text) => text[(text.StartsWith("N", StringComparison.OrdinalIgnoreCase) ? 2 : 1)..^1].Replace("''", "'", StringComparison.Ordinal);
 
-    /// <summary>SELECT only, no live-status/index filter. Evidence is deliberately absent.</summary>
+    /// <summary>SELECT only. By-id includes closed/retired objects; tokens bind open/blocked rows. Evidence is absent.</summary>
     public static UndoneDocument? ReadUndone(UndoneTarget target, BrainDb brain, BrainDb board)
     {
+        if (target.AsOfUtc is not { } cut) return null;
         if (target.Token is { } tokens)
         {
             var matches = new List<UndoneDocument>();
             foreach (var token in tokens.Split('\n'))
-            foreach (var isBoard in new[] { false, true })
             {
-                using var query = (isBoard ? board : brain).Command(isBoard
-                    ? "SELECT Id, State, What, DoneWhen FROM oversight.Commitment WHERE State IN (N'open',N'blocked') AND " +
-                      "(CHARINDEX(@token,What)>0 OR CHARINDEX(@token,DoneWhen)>0) ORDER BY Id"
-                    : "SELECT Id, Kind, Description, Body FROM brain.Memory WHERE Kind=N'decision' AND Status=N'current' AND RetiredAtUtc IS NULL AND " +
-                      "(CHARINDEX(@token,Description)>0 OR CHARINDEX(@token,Body)>0) ORDER BY Id", 3);
+                using var query = board.Command(
+                    "SELECT Id, State, What, DoneWhen, RecordedAtUtc FROM oversight.Commitment " +
+                    "WHERE State IN (N'open',N'blocked') AND RecordedAtUtc < @asOf AND CHARINDEX(@token,What)>0 ORDER BY Id", 3);
                 query.Parameters.Add("@token", SqlDbType.NVarChar, 120).Value = token;
+                query.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = cut.UtcDateTime;
                 using var reader = query.ExecuteReader();
                 while (reader.Read())
                 {
                     string Cell(int i) => reader.IsDBNull(i) ? "" : reader.GetString(i);
-                    var d = new UndoneDocument(reader.GetInt32(0), isBoard, Cell(1), Cell(2) + "\n" + Cell(3), Cell(2), Cell(3));
-                    if (Regex.IsMatch(d.Text, @"(?<![\w-])" + Regex.Escape(token) + @"(?![\w-])", RegexOptions.IgnoreCase) && QuotesIan(d)) matches.Add(d);
+                    var d = new UndoneDocument(reader.GetInt32(0), true, Cell(1), Cell(2) + "\n" + Cell(3), Cell(2), Cell(3), CreatedAtUtc: UndoneInstant(reader, 4));
+                    if (Regex.IsMatch(Cell(2), @"(?<![\w-])" + Regex.Escape(token) + @"(?![\w-])", RegexOptions.IgnoreCase)) matches.Add(d);
                 }
             }
             if (matches.Count == 0) return null;
-            var docs = CarriedDecisions(matches.DistinctBy(d => (d.Board, d.Id)).ToArray(), brain);
+            var docs = CarriedDecisions(matches.DistinctBy(d => d.Id).ToArray(), brain, cut);
             return docs[0] with { Matches = docs };
         }
         using var c = (target.Board ? board : brain).Command(target.Board
-            ? "SELECT Id, State, What, DoneWhen FROM oversight.Commitment WHERE Id=@id"
+            ? "SELECT Id, State, What, DoneWhen, RecordedAtUtc, NULL FROM oversight.Commitment WHERE Id=@id AND RecordedAtUtc < @asOf"
             : target.Id is not null
-                ? "SELECT Id, Kind, Description, Body FROM brain.Memory WHERE Id=@id"
-                : "SELECT TOP (1) Id, Kind, Description, Body FROM brain.Memory WHERE Lane=@lane AND Name=@name " +
-                  "AND RetiredAtUtc IS NOT NULL ORDER BY RetiredAtUtc DESC, Id DESC", 3);
+                ? "SELECT Id, Kind, Description, Body, CreatedAtUtc, Name FROM brain.Memory WHERE Id=@id AND CreatedAtUtc < @asOf"
+                : "SELECT TOP (1) Id, Kind, Description, Body, CreatedAtUtc, Name FROM brain.Memory WHERE Lane=@lane AND Name=@name " +
+                  "AND CreatedAtUtc < @asOf AND RetiredAtUtc IS NOT NULL ORDER BY RetiredAtUtc DESC, Id DESC", 3);
         c.Parameters.Add("@id", SqlDbType.Int).Value = (object?)target.Id ?? DBNull.Value;
+        c.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = cut.UtcDateTime;
         if (!target.Board && target.Id is null)
         {
             c.Parameters.Add("@lane", SqlDbType.NVarChar, 60).Value = target.Lane!;
             c.Parameters.Add("@name", SqlDbType.NVarChar, 120).Value = target.Name!;
         }
-        using var r = c.ExecuteReader();
-        if (!r.Read()) return null;
-        string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
-        return new UndoneDocument(r.GetInt32(0), target.Board, S(1), S(2) + "\n" + S(3), S(2), S(3));
+        UndoneDocument found;
+        using (var r = c.ExecuteReader())
+        {
+            if (!r.Read()) return null;
+            string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+            found = new UndoneDocument(r.GetInt32(0), target.Board, S(1), S(2) + "\n" + S(3), S(2), S(3),
+                CreatedAtUtc: UndoneInstant(r, 4), Name: S(5));
+        }
+        // Close the first reader before resolving citations on this same connection (MARS is not required).
+        return CarriedDecisions(new[] { found }, brain, cut)[0];
     }
 
-    // The lane lookup can match a later account of the stop. Its earlier Ian decision ids still satisfy the rule:
-    // do not require the literal word Ian to occur within 120 characters of every reference in that account.
-    private static UndoneDocument[] CarriedDecisions(UndoneDocument[] docs, BrainDb brain)
+    private static DateTimeOffset UndoneInstant(IDataRecord reader, int column) => reader.GetValue(column) switch
     {
-        int[] Refs(string text) => Regex.Matches(text, @"#(\d{6,})\b").Select(m => int.TryParse(m.Groups[1].Value, out var id) ? id : 0)
+        DateTimeOffset offset => offset,
+        DateTime utc => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)),
+        _ => throw new InvalidOperationException("Undone object has no creation instant")
+    };
+
+    // Citations are ids, not proximity to Ian's name in the row. Both lookup paths use the same strict prompt cut.
+    private static UndoneDocument[] CarriedDecisions(UndoneDocument[] docs, BrainDb brain, DateTimeOffset cut)
+    {
+        int[] Refs(string text) => Regex.Matches(text, @"#(\d+)\b").Select(m => int.TryParse(m.Groups[1].Value, out var id) ? id : 0)
             .Where(id => id > 0).Distinct().ToArray();
-        var ids = docs.SelectMany(d => Refs(d.Text)).Distinct().ToArray();
+        var ids = docs.Where(d => d.Board).SelectMany(d => Refs(d.Text)).Distinct().ToArray();
         if (ids.Length == 0) return docs;
         // Numeric ids only, parsed above; parameters keep historical text entirely out of the SQL syntax.
-        using var c = brain.Command("SELECT Id, Description, Body FROM brain.Memory WHERE Kind=N'decision' AND Id IN (" +
+        using var c = brain.Command("SELECT Id, Description, Body, Name, CreatedAtUtc FROM brain.Memory WHERE Kind=N'decision' AND CreatedAtUtc < @asOf AND Id IN (" +
             string.Join(",", ids.Select((_, i) => "@d" + i)) + ")", 3);
+        c.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = cut.UtcDateTime;
         for (var i = 0; i < ids.Length; i++) c.Parameters.Add("@d" + i, SqlDbType.Int).Value = ids[i];
-        var decisions = new HashSet<int>();
+        var decisions = new Dictionary<int, UndoneDocument>();
         using var r = c.ExecuteReader();
         while (r.Read())
-            if (Regex.IsMatch((r.IsDBNull(1) ? "" : r.GetString(1)) + "\n" + (r.IsDBNull(2) ? "" : r.GetString(2)), @"\bIan\b"))
-                decisions.Add(r.GetInt32(0));
-        return docs.Select(d => d with { DecisionIds = Refs(d.Text).Where(decisions.Contains).ToArray() }).ToArray();
+        {
+            string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+            var decision = new UndoneDocument(r.GetInt32(0), false, "decision", S(1) + "\n" + S(2),
+                CreatedAtUtc: UndoneInstant(r, 4), Name: S(3));
+            if (IsIanDecision(decision)) decisions.Add(decision.Id, decision);
+        }
+        return docs.Select(d => d with { Decisions = Refs(d.Text).Where(decisions.ContainsKey).Select(id => decisions[id]).ToArray(),
+            DecisionIds = Refs(d.Text).Where(decisions.ContainsKey).ToArray() }).ToArray();
     }
 
     public static IReadOnlyList<UndoneTarget> UndoneTargets(IReadOnlyList<WholeEv> history, int beforeLine = int.MaxValue,
         Func<string, string?>? readFile = null, IDictionary<WholeEv, IReadOnlyList<UndoneTarget>>? callCache = null)
     {
         var start = 0;
+        DateTimeOffset? cut = null;
         for (var i = history.Count - 1; i >= 0; i--)
-            if (history[i].Kind == WholeKind.Prompt && history[i].Tool == "human") { start = i + 1; break; }
+            if (history[i].Line < beforeLine && history[i].Kind == WholeKind.Prompt && history[i].Tool == "human")
+            { start = i + 1; cut = history[i].Timestamp; break; }
         var targets = new List<UndoneTarget>();
         for (var i = start; i < history.Count; i++)
         {
@@ -221,8 +241,12 @@ public static partial class PushBack
             if (call.Tool == "SendMessage")
             {
                 var tokens = LaneStops(call).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                var stops = tokens.Length == 0 ? Array.Empty<UndoneTarget>() :
-                    new[] { new UndoneTarget(false, null, "stopped", Token: string.Join("\n", tokens)) };
+                var text = StopProse(call.Input);
+                var hasOrder = Regex.Matches(text, StopVerb, RegexOptions.IgnoreCase).Any(m => IsStopOrder(text, m));
+                var rows = hasOrder ? Regex.Matches(text, @"\b(?:board\s+)?row\s+#?(?<id>\d+)\b", RegexOptions.IgnoreCase)
+                    .Select(m => int.TryParse(m.Groups["id"].Value, out var id) ? id : 0).Where(id => id > 0).Distinct().ToArray() : Array.Empty<int>();
+                var stops = rows.Length > 0 ? rows.Select(id => new UndoneTarget(true, id, "stopped")).ToArray() :
+                    tokens.Length == 0 ? Array.Empty<UndoneTarget>() : new[] { new UndoneTarget(true, null, "stopped", Token: string.Join("\n", tokens)) };
                 targets.AddRange(stops);
                 if (callCache is not null) callCache[call] = stops;
                 continue;
@@ -298,16 +322,20 @@ public static partial class PushBack
             }
             if (callCache is not null) callCache[call] = targets.Skip(targetStart).ToArray();
         }
-        return targets.Distinct().ToArray();
+        return targets.Select(t => t with { AsOfUtc = cut }).Distinct().ToArray();
     }
 
     private static string Unquote(string value) => value.Length >= 2 && value[0] is '\'' or '"' && value[^1] == value[0] ? value[1..^1] : value;
 
+    private const string StopVerb = @"(?<![\w-])(?:stop|pause|hold|park|stand[ -]down)(?![\w-])";
+    // Mask quoted prose and code before looking for a directive. Apostrophes within words are not quote delimiters.
+    private static string StopProse(string text) => Regex.Replace(text,
+        "```[\\s\\S]*?```|~~~[\\s\\S]*?~~~|`[^`]*`|\"[^\"]*\"|“[^”]*”|‘[^’]*’|(?<!\\w)'[^'\\r\\n]*'(?!\\w)", " ");
+
     private static IEnumerable<string> LaneStops(WholeEv call)
     {
-        // Mask quoted prose and code before looking for a directive. Apostrophes within words are not quote delimiters.
-        var text = Regex.Replace(call.Input, "```[\\s\\S]*?```|~~~[\\s\\S]*?~~~|`[^`]*`|\"[^\"]*\"|“[^”]*”|‘[^’]*’|(?<!\\w)'[^'\\r\\n]*'(?!\\w)", " ");
-        var orders = Regex.Matches(text, @"(?<![\w-])(?:stop|pause|hold|park|stand[ -]down)(?![\w-])", RegexOptions.IgnoreCase)
+        var text = StopProse(call.Input);
+        var orders = Regex.Matches(text, StopVerb, RegexOptions.IgnoreCase)
             .Where(m => IsStopOrder(text, m)).ToArray();
         if (orders.Length == 0) yield break;
         const string token = @"(?<![\w-])(?=[A-Z0-9-]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+)+(?![\w-])";
@@ -329,6 +357,11 @@ public static partial class PushBack
     {
         var before = text[..verb.Index];
         var after = text[(verb.Index + verb.Length)..];
+        // A clock-qualified stop in a past report, a numbered execution report, and procedure branches are not orders.
+        if (Regex.IsMatch(before, @"\b\d{1,2}:\d{2}\s*$") ||
+            Regex.IsMatch(after, @"^\s*:\s*\S+(?:\s+\S+)?\s+\d{1,2}:\d{2}:\d{2}\b") ||
+            Regex.IsMatch(before, @"\b(?:briefed|described)\b[^\r\n]*\borders?\s*:\s*$", RegexOptions.IgnoreCase) ||
+            Regex.IsMatch(before, @"\bExit\s+\d+\s*\([^)]*\)\s*:\s*$", RegexOptions.IgnoreCase)) return false;
         if (Regex.IsMatch(before, @"\b(?:do\s+not|don['’]t|never|not|no\s+need\s+to)(?:[,\s]+(?:ever|please|now|yet))*\s*$", RegexOptions.IgnoreCase)) return false;
         if (Regex.IsMatch(after, @"^\s+(?:no|nothing|cancelled|canceled|lifted|released|script|input|hook|timeout|refusing)\b", RegexOptions.IgnoreCase)) return false;
         if (Regex.IsMatch(before, @"\b(?:your call|options?|choice)\s*:\s*$", RegexOptions.IgnoreCase)) return false;
