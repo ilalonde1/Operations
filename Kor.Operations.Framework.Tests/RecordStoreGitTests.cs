@@ -99,7 +99,7 @@ public class RecordStoreGitTests(ITestOutputHelper output)
     public void MissingWorkingDirectoryIsUnknown()
     {
         using var repo = TempRepo.Create();
-        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevel(Path.Combine(repo.Dir, "never-created"))));
+        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevelChecked(Path.Combine(repo.Dir, "never-created"), "work tree", "HEAD")));
     }
 
     [Theory]
@@ -124,8 +124,9 @@ public class RecordStoreGitTests(ITestOutputHelper output)
         {
             var result = Git.Exec(empty, Git.DefaultTimeout, "rev-parse", "--show-toplevel");
             Assert.Equal((128, "", false), (result.ExitCode, result.Stdout, result.Expired));
-            Assert.Equal("fatal: not a git repository (or any of the parent directories): .git", result.Stderr?.Trim());
+            Assert.Contains("not a git repository", result.Stderr, StringComparison.OrdinalIgnoreCase);
             Assert.Null(Git.TopLevel(empty));
+            Assert.Null(Git.TopLevelChecked(empty, "work tree", "HEAD"));
         }
         finally { Directory.Delete(empty); }
         using var repo = TempRepo.Create();
@@ -135,6 +136,7 @@ public class RecordStoreGitTests(ITestOutputHelper output)
         Assert.Equal((128, "", false), (noTree.ExitCode, noTree.Stdout, noTree.Expired));
         Assert.Equal("fatal: this operation must be run in a work tree", noTree.Stderr?.Trim());
         Assert.Null(Git.TopLevel(bare));
+        Assert.Null(Git.TopLevelChecked(bare, "work tree", "HEAD"));
     }
 }
 

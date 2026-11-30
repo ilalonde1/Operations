@@ -342,7 +342,7 @@ public static partial class Program
 
     internal static Func<string, string, bool> TrackedIn(string dir) => (rev, path) =>
     {
-        var top = Git.TopLevel(dir, path, rev);
+        var top = Git.TopLevelChecked(dir, path, rev);
         if (top is null) return false;
         string relative;
         try { relative = RecordStore.Relative(top, path); }

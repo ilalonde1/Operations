@@ -39,7 +39,7 @@ public class GitTopLevelTests
     {
         using var folder = new NonRepoFolder();
         using var fault = new GitFault(a => a.Contains("--show-toplevel"));
-        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevel(folder.Dir, "a.md", "HEAD")));
+        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevelChecked(folder.Dir, "a.md", "HEAD")));
         Assert.True(fault.Hits > 0);
     }
 
@@ -51,7 +51,7 @@ public class GitTopLevelTests
     {
         using var folder = new NonRepoFolder();
         using var fault = new GitFault(a => a.Contains("--show-toplevel"), new Git.Result(128, "", false) { Stderr = stderr });
-        Assert.Null(Git.TopLevel(folder.Dir, "a.md", "HEAD"));
+        Assert.Null(Git.TopLevelChecked(folder.Dir, "a.md", "HEAD"));
         Assert.True(fault.Hits > 0);
     }
 
@@ -63,7 +63,7 @@ public class GitTopLevelTests
         using var folder = new NonRepoFolder();
         using var fault = new GitFault(a => a.Contains("--show-toplevel"),
             new Git.Result(exit, "", expired) { Stderr = "fatal: not a git repository" });
-        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevel(folder.Dir, "a.md", "HEAD")));
+        GitFault.AssertUnknown(Record.Exception(() => Git.TopLevelChecked(folder.Dir, "a.md", "HEAD")));
         Assert.True(fault.Hits > 0);
     }
 

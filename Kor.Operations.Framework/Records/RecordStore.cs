@@ -79,7 +79,7 @@ public static class RecordStore
     /// <summary>The source at a revision. Throws <see cref="RecordRefusedException"/> when the path is not in that tree.</summary>
     public static GitSource At(string dirOrRepo, string path, string rev)
     {
-        var top = Git.TopLevel(dirOrRepo, path, rev) ?? throw new RecordRefusedException($"{dirOrRepo} is not inside a git work tree");
+        var top = Git.TopLevelChecked(dirOrRepo, path, rev) ?? throw new RecordRefusedException($"{dirOrRepo} is not inside a git work tree");
         var rel = Relative(top, path);
         var commit = Git.VerifiedSha(top, rev + "^{commit}", rel, rev, Git.DefaultTimeout)
             ?? throw new RecordRefusedException($"'{rev}' is not a commit in {Git.Leaf(top)}");
@@ -132,7 +132,7 @@ public static class RecordStore
     {
         if (BrainStore.Sha(g.Commit) is null) throw new RecordRefusedException($"commit '{g.Commit}' is not 40 lowercase hex");
         if (BrainStore.Sha(g.Blob) is null) throw new RecordRefusedException($"blob '{g.Blob}' is not 40 lowercase hex");
-        var top = Git.TopLevel(g.RepoDir, g.Path, g.Commit) ?? throw new RecordRefusedException($"{g.RepoDir} is not inside a git work tree");
+        var top = Git.TopLevelChecked(g.RepoDir, g.Path, g.Commit) ?? throw new RecordRefusedException($"{g.RepoDir} is not inside a git work tree");
         if (!string.Equals(Git.Leaf(top), g.Repo, StringComparison.Ordinal))
             throw new RecordRefusedException($"{g.RepoDir} is repo {Git.Leaf(top)}, not {g.Repo}");
         var commit = Git.VerifiedSha(top, g.Commit + "^{commit}", g.Path, g.Commit, Git.DefaultTimeout);

@@ -5,8 +5,9 @@ namespace Kor.Operations.Framework.Records;
 /// <summary>
 /// Finds a KOR repo on this machine by the leaf name a record cites (brain.Memory.SourceRepo): the folder itself when
 /// <c>fromDir</c> is inside it, else the sibling folder <c>&lt;parent of the current top level&gt;\&lt;leaf&gt;</c> - accepted
-/// only if git reports that folder's own top level with the same leaf. Anything else is null, which the caller reads as
-/// "unverifiable", never "current" (KNOWLEDGE-IDE-SPEC-K5-K6.md, shared plumbing).
+/// only if best-effort TopLevelFast finds that folder's own top level with the same leaf. A mismatch, non-repo or git
+/// failure returns null: the repo could not be located, not proof of absence. Freshness reads it as "unverifiable",
+/// never "current" (KNOWLEDGE-IDE-SPEC-K5-K6.md, shared plumbing).
 /// Not covered: a repo checked out anywhere but beside the current one (a worktree elsewhere is not found).
 /// </summary>
 public static class RepoLocator

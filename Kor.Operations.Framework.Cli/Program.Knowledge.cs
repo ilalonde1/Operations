@@ -229,7 +229,7 @@ public static partial class Program
             throw new RecordRefusedException($"--check {c} is not a file ({full}): name the hook, guard, gate or test that enforces the lesson, " +
                                              "row:<board row> that builds it, or check:<brain.Check id>");
         var dir = Path.GetDirectoryName(full)!;
-        var top = Git.TopLevel(dir) ?? throw new RecordRefusedException($"--check {c} is not in a git repo: a check is code the office keeps");
+        var top = Git.TopLevelChecked(dir, c, "index") ?? throw new RecordRefusedException($"--check {c} is not in a git repo: a check is code the office keeps");
         var rel = Path.GetRelativePath(top, full).Replace('\\', '/');
         var tracked = Git.Exec(top, Git.DefaultTimeout, "ls-files", "--error-unmatch", "--", rel);
         if (!tracked.Ok)

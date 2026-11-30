@@ -179,7 +179,7 @@ public static class IssueCheck
 
     // ---- plumbing ---------------------------------------------------------------------------------------------------
     private static string? ModuleDir(StoredRecord issue, string? fromDir) =>
-        RepoLocator.Find(issue.Lane, fromDir) ?? Git.TopLevel(fromDir ?? Environment.CurrentDirectory);
+        RepoLocator.Find(issue.Lane, fromDir) ?? Git.TopLevelChecked(fromDir ?? Environment.CurrentDirectory, "working tree", "HEAD");
 
     /// <summary>HEAD (lowercase) and the first dirty tracked path, or null when clean.</summary>
     public static (string? Commit, string? Dirty) HeadAndDirty(string dir)

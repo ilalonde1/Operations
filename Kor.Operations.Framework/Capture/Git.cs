@@ -54,7 +54,7 @@ public static class Git
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        // Absence diagnostics below are exact, command-specific English signatures, independent of the user's locale.
+        // Keep command-specific absence diagnostics in English, independent of the user's locale.
         psi.Environment["LC_ALL"] = "C";
         foreach (var a in args) psi.ArgumentList.Add(a);
         Process? p = null;
@@ -117,18 +117,27 @@ public static class Git
     // a negative TimeSpan would be -1 ms = wait forever to WaitForExit; clamp it, and cap at int.MaxValue
     private static int Ms(TimeSpan t) => t <= TimeSpan.Zero ? 0 : (int)Math.Min(t.TotalMilliseconds, int.MaxValue);
 
-    /// <summary>The repo's top-level folder; null only on a proven non-worktree, refusal when git could not check.</summary>
-    public static string? TopLevel(string dir) => TopLevel(dir, "work tree", "HEAD");
+    /// <summary>Best-effort repo discovery: the top-level folder, or null on any git failure. Null is not proof of absence.</summary>
+    public static string? TopLevel(string dir)
+    {
+        var top = Run(dir, "rev-parse", "--show-toplevel")?.Trim();
+        return string.IsNullOrEmpty(top) ? null : top;
+    }
 
-    public static string? TopLevel(string dir, string path, string rev)
+    /// <summary>For absence decisions: top-level folder, null for a proven non-worktree, or refusal when git could not check.</summary>
+    public static string? TopLevelChecked(string dir, string path, string rev)
     {
         var r = Exec(dir, DefaultTimeout, "rev-parse", "--show-toplevel");
-        if (r is { Expired: false, ExitCode: 128, Stdout: "" } && r.Stderr?.Trim() is
-            "fatal: not a git repository (or any of the parent directories): .git" or
-            "fatal: this operation must be run in a work tree") return null;
+        if (NotARepository(r) || r is { Expired: false, ExitCode: 128, Stdout: "" } &&
+            r.Stderr?.Contains("this operation must be run in a work tree", StringComparison.OrdinalIgnoreCase) == true) return null;
         if (r.Ok && r.Stdout!.Trim() is { Length: > 0 } top && Path.IsPathFullyQualified(top)) return top;
         throw CouldNotCheck(dir, path, rev, r, DefaultTimeout);
     }
+
+    // Shared only by rev-parse's --show-toplevel and --git-path queries. Other fatal exits remain unknown.
+    internal static bool NotARepository(Result result) =>
+        result is { Expired: false, ExitCode: 128, Stdout: "" } &&
+        result.Stderr?.Contains("not a git repository", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Quiet rev-parse's three outcomes: SHA, null for its exact negative answer, or a refusal on unknown.</summary>
     public static string? VerifiedSha(string dir, string spec, string path, string rev, TimeSpan timeout)
@@ -161,7 +170,7 @@ public static class Git
     /// The repo's top-level folder without starting git (~120 ms a process on this machine, 3 Nov - K6's start budget): the
     /// nearest folder at or above <paramref name="dir"/> holding a <c>.git</c> directory or valid gitdir file,
     /// with forward slashes as git prints it. Keeps the WORKTREE location, including when git would refuse ownership.
-    /// Unreadable or unsupported layouts still ask git (<see cref="TopLevel"/>).
+    /// Unreadable or unsupported layouts still ask git (<see cref="TopLevel"/>); any git failure returns null, not a refusal.
     /// </summary>
     public static string? TopLevelFast(string dir)
     {
