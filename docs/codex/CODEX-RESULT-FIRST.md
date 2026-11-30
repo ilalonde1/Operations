@@ -21,7 +21,9 @@ first-person "opened/read/looked at" and any earlier read clears it.
 - `Kor.Operations.Framework.Cli/Program.Recall.cs`: `kor recall --replay <transcript.jsonl> --push-back [--last N]`,
   `RecallSearchReplay` (~line 310-321) - in-memory, prints to stdout, writes nothing. This is the dry-run tool: use it,
   do not build another.
-- Capture/TurnCapture.cs (`LastTurn`, ~line 126) if the turn's tool calls are needed in another shape.
+- Capture/TurnCapture.cs (`LastTurn`, ~line 138) if the turn's tool calls are needed in another shape.
+- The LIVE hook loads the transcript history only when `BuildProposals` or `ReadClaims` finds something
+  (Program.Recall.cs ~line 193), and returns before judging when `stop_hook_active` is set (~line 188).
 - Wiring: the Stop hook `recall --hook --push-back` is already required in every KOR repo by `kor enroll-check`
   (EnrollCheckTests enumerates it). No settings change is needed or allowed.
 
@@ -38,19 +40,24 @@ first-person "opened/read/looked at" and any earlier read clears it.
    file listing (`ls`, `dir`, Get-ChildItem), a `git log` or a process list is NOT a result read. Earlier turns do not
    count (unlike RULE 3) - the rule is "this turn".
 3. Refusal text: name the run and the outcome sentence, say which result to read (gate file / exit line / console log)
-   and to lead the reply with it as X of Y. The SAME claim refused a second time (Stop hook active, or the same key
-   again) is not refused again (no loop), but the second refusal text - if the first was ignored - names the check
-   still owed; follow PushBack's existing once-per-key ledger, do not add a new store.
-4. Header (office rule 11): extend the PushBack summary with RULE 5 - what it covers, what it does not (at least: a
+   and to lead the reply with it as X of Y, and name the check owed. One behaviour only: the existing once-per-key
+   ledger and the `stop_hook_active` early return stay as they are, so a claim is refused at most once per session
+   (no loop, no second text). Do not add a new store.
+4. The live hook path: extend the history-load condition (Program.Recall.cs ~193) so an outcome-only reply loads the
+   turn's history too - otherwise `Decide` sees an empty history and refuses even when the result was read.
+5. Header (office rule 11): extend the PushBack summary with RULE 5 - what it covers, what it does not (at least: a
    result read in an earlier turn and recapped; a status relayed from another session's message; "run 23 started"
-   backed by a process check), and one same-class fault it would still miss.
+   backed by a process check; the result read is NOT tied to the named run - reading another run's gate or any
+   unrelated log clears the claim), and one same-class fault it would still miss.
 
 ## Cases first (commit A, red at base), then the change (B), then the dry run (C), then the response (D)
 Unit cases in the existing PushBack test style (find them: `Kor.Operations.Framework.Tests/*PushBack*Tests.cs` or
 the recall tests): outcome claim with no result read this turn -> refuse; with a gate-file Read this turn -> allow;
 with a `dotnet test` whose output carried the result line -> allow; with only a PDF/PNG read -> refuse; with only an
 `ls` -> refuse; result read in the PREVIOUS turn only -> refuse; "I don't have run N's gate count" -> allow; quoted or
-code text -> allow; the same claim twice -> second Stop not refused.
+code text -> allow; the same claim twice -> second Stop not refused; and one HOOK-PATH case (through the live
+`recall --hook --push-back` entry, not `Decide` with supplied history): an outcome-only reply whose turn read the gate
+file -> allow, and the same reply without the read -> refuse.
 
 ## The dry run (the bar: Framework docs/GUARDS-BAR.md point 2 - every refusal of legitimate work named)
 Run `kor recall --replay <t> --push-back` (the built kor from this worktree, not the installed one) over every
@@ -58,8 +65,9 @@ top-level transcript `C:\Users\ilalonde\.claude\projects\*\*.jsonl` modified in 
 folders; about 3,400 files - measure the time on 20 first and say the total). Write ONE local file (git-ignored, e.g.
 `obj/result-first-dryrun.tsv`): transcript, line, rule, the refused sentence (cut to 200 chars), the turn's tool
 calls in short, and YOUR judgment `right` / `wrong` with a reason of under 15 words. Report: RULE 5 refusals X, judged
-right R, wrong W, each wrong one by transcript:line in the response, and RULE 1-4 counts before and after (they must
-not change). If W > 0, narrow the trigger and run again, at most twice; say what you narrowed. If RULE 5 refuses more
+right R, wrong W, each wrong one by transcript:line in the response, and the RULE 3 and RULE 4 counts before and
+after (they must not change; the replay path runs only rules 3 and 4 today, so add RULE 5 to it and say so - rules 1-2
+are not counted by this dry run). If W > 0, narrow the trigger and run again, at most twice; say what you narrowed. If RULE 5 refuses more
 than 60 replies in 30 days, say so - that is too many to judge and the trigger is too wide.
 
 ## Proof and hand-back
