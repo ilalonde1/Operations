@@ -1,7 +1,13 @@
-"""Transcribe each .mp4 in a folder with faster-whisper on CPU, writing <name>.txt beside it with
-[h:mm:ss] timestamped lines. A file whose .txt already exists is skipped, so a stopped run resumes.
+"""Transcribe each recording (.mp4, .mkv, .mov, .m4a, .mp3, .wav) in a folder with faster-whisper on CPU,
+writing <name>.txt beside it with [h:mm:ss] timestamped lines. A file whose .txt already exists is
+skipped, so a stopped run resumes.
 
-Usage:  python -I tools/transcribe_recordings.py <folder> [model]     model default: small.en
+Usage:  python -I tools/transcribe_recordings.py <folder> [model] [name-prefix]
+        model default: small.en. For a long, many-speaker or partly French recording use
+        mobiuslabsgmbh/faster-whisper-large-v3-turbo (2.3-2.9x real time on 12 threads, measured
+        30 Nov 2026 on 5.3 hours of conference audio). name-prefix limits the run to files whose
+        name starts with it. Set HF_HUB_OFFLINE=1 to use the cached model without a network call.
+        tools/regroup_transcript.py turns the result into one paragraph per minute.
 
 Needs faster-whisper and ffmpeg (both installed on KOR-1001; models cached in ~/.cache/huggingface/hub).
 OneDrive Recordings are cloud placeholders: copy them into a local folder first (OneDrive must be running).
@@ -24,9 +30,11 @@ def main(argv):
 
     threads = max(1, (os.cpu_count() or 2) - 2)
     model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=threads)
-    files = sorted(f for f in os.listdir(folder) if f.lower().endswith(".mp4"))
+    prefix = argv[3] if len(argv) > 3 else ""
+    kinds = (".mp4", ".mkv", ".mov", ".m4a", ".mp3", ".wav")
+    files = sorted(f for f in os.listdir(folder) if f.lower().endswith(kinds) and f.startswith(prefix))
     for f in files:
-        out = os.path.join(folder, f[:-4] + ".txt")
+        out = os.path.join(folder, os.path.splitext(f)[0] + ".txt")
         if os.path.exists(out):
             print("skip", f, flush=True)
             continue
