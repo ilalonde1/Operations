@@ -40,7 +40,25 @@ from their commands.
    IAN-APPROVED-BUDGET line; a new-row INSERT with a Budget is still allowed; the non-hook CLI form prints
    `warn: <text>` where it printed `deny: <text>`, and still exits as an allow.
 
+7. A WARNING NEVER SHORT-CUTS THE OTHER GUARDS. Today `SqlBudgetRefusal` returning true makes `EnforceVerb` return at
+   `Program.Enforce.cs:53`, skipping `SqlWriteCutRefusal` (line 54), the coordinator-role check and the brain.Check
+   loop. A warning must FALL THROUGH: every later guard runs exactly as if the budget guard had said nothing, and a
+   later deny still denies.
+8. ONE JSON object on stdout per hook call. If a later guard denies, the output is that deny (the budget warning
+   text may be appended to its reason, or dropped - say which). If nothing denies, the output is one object carrying
+   the budget warning as `additionalContext`, merged with any other additionalContext the call already emits. The
+   non-hook form prints the `warn:` line, then the usual final `deny:` / `allow:` line.
+9. Keep-scanning also holds after a THROW: the try/catch (lines 24-72) wraps the whole segment loop, so move the
+   handling to per-input (and keep an outer catch for `CommandSegments.Of` itself, which warns). An input that throws,
+   followed by a literal Budget UPDATE, is still refused.
+
 ## Cases first (commit A), then the change (commit B), then the response (commit C)
+Also in commit A: (i) the CLI/enforce-level case - an unreadable input plus a command another guard denies (pick one
+the existing Enforce tests already use) -> denied, one JSON object; (ii) an unreadable input alone at that level ->
+allowed, one JSON object with `additionalContext`; (iii) a throwing input, then a literal Budget UPDATE -> refused.
+The existing Budget tests provoke NO inspection exception (a search of Budget*.cs for IOException /
+UnauthorizedAccess / FileShare finds none): provoke one by holding the `-i` file open with `FileShare.None` while
+`DecideBudget` runs.
 Commit A alone, red at cbca5420 (say how many are red), in the existing Budget test style:
 - each of the four paths -> allowed, with a warning naming the input: a `-i` with no value; a `-i` file that does not
   exist; a `-i` file over `CommandSegments.MaxScriptBytes`; a `-Q $var` and a `-Q @x`; an input that makes inspection
