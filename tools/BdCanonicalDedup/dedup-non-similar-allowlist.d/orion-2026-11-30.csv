@@ -1,0 +1,17 @@
+# Orion Construction: one firm, two canonical rows (2026-11-30, board row 8944).
+#
+# 271670 "Orion Construction" (BC registry ORION CONSTRUCTION, SP, topic 1196398) and
+# 28030 "ORION COMMERCIAL CONSTRUCTION LTD." (BC registry, BC company, topic 1196380) carry the
+# same business number, 742287717, and the same registration date, 25 Jul 2018: the SP row is
+# the trade name the company builds under (orionconstruction.ca, Langley, Joshua Gaglardi).
+# Read live 30 Nov 2026: neither row has a Deltek client id.
+#
+# Direction: 28030 survives because it holds the intel (signal 17717, two narratives, the
+# FirmNarrative and BcRegistry enrichments, two City of Vancouver permits as contractor). A
+# merge deletes the loser's narratives, signals and works; 271670 has none of these (0 each,
+# read 30 Nov). Its MPI GC link, BcRegistry enrichment and alias rows are repointed.
+#
+# The fuzzy gate rejects the pair ('orionconstruction' vs 'orioncommercialconstruction'),
+# correctly for a strict superset, so it is allowlisted here after reading both rows.
+# LoserId,SurvivorId,Reason
+271670,28030,"Orion Construction = trade name (SP) of ORION COMMERCIAL CONSTRUCTION LTD.; same BN 742287717, both registered 2018-07-25"
