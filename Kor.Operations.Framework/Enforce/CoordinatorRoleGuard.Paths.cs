@@ -85,13 +85,9 @@ public static partial class CoordinatorRoleGuard
                 return false; // it must name a direct worktree entry belonging to this main sibling
             if (!Path.Exists(entry)) return PrunedBuildOutput(path, main);
 
-            // Override configs that could hide untracked files or dirty submodules. Every failed query refuses.
-            var status = Git.Run(path, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
-            if (status is null || status.Length != 0) return false;
-            var head = Git.Run(path, "rev-parse", "--verify", "HEAD")?.Trim();
-            if (string.IsNullOrEmpty(head)) return false;
-            var remotes = Git.Run(main, "branch", "-r", "--contains", head);
-            return !string.IsNullOrWhiteSpace(remotes);
+            // An existing worktree is another checkout, even when clean and published. Removing it is project work;
+            // the coordinator's cleanup exception is only for empty folders or already-pruned build remnants.
+            return false;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

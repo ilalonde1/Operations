@@ -113,6 +113,29 @@ public sealed class CoordinatorRoleRound2Tests
     [InlineData("Bash", "mkdir '{R}-round2-absent'")]
     public void ProjectWorkAndUnresolvedTargetsStillRefuse(string tool, string input) => Assert.True(Decide(tool, input).Refuse);
 
+    /// <summary>Existing sibling checkouts remain project work even with a clean, published HEAD. The temporary
+    /// sandbox owns real worktrees; commands are evaluated, never executed. Empty/pruned cleanup still passes.
+    /// Does not cover filesystem races or links, nor deletion through an arbitrary program.</summary>
+    [Fact]
+    public void ExistingSiblingWorktreesRefuseWhileEmptyAndPrunedCleanupPasses()
+    {
+        using var sandbox = new CoordinatorRoleRound3Sandbox();
+        foreach (var state in new[] { "published", "relative-pointer", "unpushed", "dirty", "untracked", "pruned",
+            "pruned-source", "pruned-ignored-data", "pruned-not-ignored", "clone", "empty", "ordinary", "missing", "wrong-owner", "bad-entry" })
+        {
+            var path = sandbox.CleanupPath(state);
+            var refuse = state is not ("empty" or "pruned");
+            foreach (var (tool, command) in new[] {
+                ("Bash", "rm -rf '" + path + "'"),
+                ("Bash", "rm -rf " + CoordinatorRoleRound3Sandbox.Msys(path).Replace(" ", "\\ ")),
+                ("PowerShell", "Remove-Item -LiteralPath '" + path + "' -Recurse -Force") })
+            {
+                var decision = Decide(tool, command);
+                Assert.True(decision.Refuse == refuse, $"{state} / {tool}: {decision}");
+            }
+        }
+    }
+
     [Theory]
     [InlineData("Bash", "echo x > $UNKNOWN/x", "$UNKNOWN")]
     [InlineData("PowerShell", "Set-Content ${UNKNOWN}/x x", "${UNKNOWN}")]
