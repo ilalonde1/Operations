@@ -20,6 +20,10 @@ public class WholeGateRound7Tests
         ledger.Add(new WholeEv(line, WholeKind.Call, "Bash", command, output, null, false));
     private const string Hole = "Not checked: turbine bearings.";
     private const string Reviewer = "I did not read turbine.txt, so whether bearings exist is not checked.";
+    private const string PlanReview = "python -I \"C:/tools/plan_review_guard.py\" review plan.md";
+    private static string GuardSettlement(string why) =>
+        $"SETTLED BY THE GUARD: the answer says '{why}' about its own search, so absence of existing work is unproven.\n" +
+        "VERDICT: CHANGE - finish the search for existing commands/tools/gates of this kind, then review again";
 
     private static WholeLedger Actual()
     {
@@ -183,25 +187,80 @@ public class WholeGateRound7Tests
     [InlineData("")]
     [InlineData("\"")]
     [InlineData("'")]
-    public void PlanGuardKeepsReviewerHoleAcrossChangedFilesAndSuppressesOnlyAttributedWords(string quote)
+    public void PlanGuardKeepsReviewerHoleAcrossChangedFilesAndSuppressesOnlyItsSettleLine(string quote)
     {
         var command = "python -I " + quote + "C:/tools/plan_review_guard.py" + quote + " review plan.md";
         var attributed = new WholeLedger();
         Run(attributed, 1, "The brief says 6 of 14 PASS but my check shows 3 failed.", command);
         Assert.Equal(3, Assert.Single(attributed.Flags).R.Flagged);
-        Run(attributed, 2, "SETTLED BY THE GUARD: the answer says 'the source was not checked' about its own search, but our check reports 2 failed. Not checked: gearbox seals.", command);
+        Run(attributed, 2, GuardSettlement("the source was not checked") + "\nOur check reports 2 failed. Not checked: gearbox seals.", command);
         Assert.Equal(3, attributed.Flags.Count);
         Assert.Contains(attributed.Flags, f => !f.R.Hole && f.R.Flagged == 2);
         Assert.Contains(attributed.Flags, f => f.R.Hole && f.R.Key.Contains("gearbox", StringComparison.Ordinal));
 
         var ledger = new WholeLedger();
-        Run(ledger, 1, Reviewer + "\nSETTLED BY THE GUARD: the answer says 'not checked' about its own search, so this is its declared scope.", command);
+        Run(ledger, 1, Reviewer + "\n" + GuardSettlement("not checked"), command);
         Assert.Equal(Reviewer, Assert.Single(ledger.Flags).R.Key);
-        Run(ledger, 2, Reviewer + "\nSETTLED BY THE GUARD: the answer says 'the source was not checked' about its own search, so this is its declared scope.", command.Replace("plan.md", "changed-plan.md", StringComparison.Ordinal));
+        Run(ledger, 2, Reviewer + "\n" + GuardSettlement("the source was not checked"), command.Replace("plan.md", "changed-plan.md", StringComparison.Ordinal));
         Assert.Equal(Reviewer, Assert.Single(ledger.Flags).R.Key);
         Assert.Contains("W1", ledger.Decide(Reply()).Rules);
         Assert.False(ledger.Decide(Reply("NOT CHECKED: turbine bearings")).Refuse);
 
+    }
+
+    [Theory]
+    [InlineData("not checked")]
+    [InlineData("Not checked")]
+    [InlineData("timed out")]
+    [InlineData("couldn't check")]
+    public void RealGuardSettlementLeavesOnlyTheReviewerHoleAccountedOnce(string why)
+    {
+        var ledger = new WholeLedger();
+        Run(ledger, 1, Reviewer + "\n" + GuardSettlement(why), PlanReview);
+        var hole = Assert.Single(ledger.Flags);
+        Assert.True(hole.R.Hole);
+        Assert.Equal(Reviewer, hole.R.Key);
+        Assert.Contains("W1", ledger.Decide(Reply()).Rules);
+        Assert.False(ledger.Decide(Reply("NOT CHECKED: turbine bearings")).Refuse);
+        Assert.True(hole.Accounted);
+        Run(ledger, 2, Reviewer + "\n" + GuardSettlement(why), PlanReview);
+        Assert.Same(hole, Assert.Single(ledger.Flags));
+        Assert.False(ledger.Decide(Reply()).Refuse);
+        Assert.Contains("W3", ledger.Decide(Close).Rules);
+    }
+
+    [Fact]
+    public void RealGuardSettlementWithoutAReviewerHoleHasNoHole()
+    {
+        var ledger = new WholeLedger();
+        Run(ledger, 1, "The search completed.\n" + GuardSettlement("not checked"), PlanReview);
+        Assert.Empty(ledger.Flags);
+        Assert.False(ledger.Decide(Reply()).Refuse);
+        Assert.False(ledger.Decide(Close).Refuse);
+    }
+
+    [Fact]
+    public void UnprovenOutsideTheGuardSettleLineStillCountsInAReview()
+    {
+        const string unproven = "absence of existing work is unproven.";
+        var ledger = new WholeLedger();
+        Run(ledger, 1, unproven, PlanReview);
+        var hole = Assert.Single(ledger.Flags);
+        Assert.True(hole.R.Hole);
+        Assert.Equal(unproven, hole.R.Key);
+        Assert.Contains("W1", ledger.Decide(Reply()).Rules);
+    }
+
+    [Fact]
+    public void RealGuardSettlementOutsideAReviewKeepsItsUnprovenHole()
+    {
+        var ledger = new WholeLedger();
+        Run(ledger, 1, GuardSettlement("not checked"));
+        var hole = Assert.Single(ledger.Flags);
+        Assert.True(hole.R.Hole);
+        Assert.Equal("unproven", hole.R.Label);
+        Assert.EndsWith("absence of existing work is unproven.", hole.R.Key);
+        Assert.Contains("W1", ledger.Decide(Reply()).Rules);
     }
 
     private const string SecondCommand = "cat \"C:/Users/ilalonde/AppData/Local/Temp/claude/5c0058bb26fe32db/b29f5df2-ed21-42c4-ad03-502eef4071fc/scratchpad/review.log\"";
