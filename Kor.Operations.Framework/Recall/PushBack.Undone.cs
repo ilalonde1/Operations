@@ -34,6 +34,7 @@ public static partial class PushBack
     // indirect stop/target syntax (e.g. "I need you to stop", "stop work relating to TOKEN"), or closed rows/retired records;
     // Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
     // Token co-occurrence does not prove that every matching record's permission is undone; replay names such false alarms.
+    // Reports and proposed conditional procedures can still look like orders; an addressee can match unrelated permissions.
     // SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
     // preserving a quote while appending 'but only JM now' can still narrow its meaning. Today's text can match later accounts.
 
