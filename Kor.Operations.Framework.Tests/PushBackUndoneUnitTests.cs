@@ -7,9 +7,9 @@ namespace Kor.Operations.Framework.Tests;
 public sealed class PushBackUndoneUnitTests
 {
     private static WholeEv Call(string command) => new(2, WholeKind.Call, "Bash", command, "(1 row affected)", null, false, "C:/work") { AnswerLine = 3 };
-    private static WholeEv Human(int line = 1) => new(line, WholeKind.Prompt, "human", "JM first", null, null, false);
-    private static readonly PushBack.UndoneDocument IanRow = new(2090, true, "dropped", "Ian: 'Run on the machines' (#133131)");
-    private static readonly PushBack.UndoneTarget Drop = new(true, 2090, "stopped");
+    private static WholeEv Human(int line = 1) => PushBackUndoneRound3Tests.Prompt() with { Line = line };
+    private static readonly PushBack.UndoneDocument IanRow = PushBackUndoneRound3Tests.Document(2090, text: "Ian: 'Run on the machines' (#133131)", decisions: new[] { PushBackUndoneRound3Tests.Decision(133131) });
+    private static readonly PushBack.UndoneTarget Drop = PushBackUndoneRound3Tests.Target(id: 2090);
 
     [Theory]
     [InlineData("python -I tools/oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"")]
@@ -95,10 +95,10 @@ public sealed class PushBackUndoneUnitTests
         var ledger = new HashSet<string>();
         var first = PushBack.UndoneRefusal("Done", new[] { Drop }, ledger, _ => IanRow);
         Assert.True(first.Refuse);
-        Assert.Contains("cost", first.Reason);
+        Assert.Contains("say so and name it", first.Reason);
         ledger.Add(first.Key!);
         Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, ledger, _ => IanRow).Refuse);
-        Assert.False(PushBack.UndoneRefusal("2090", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+        Assert.True(PushBack.UndoneRefusal("2090", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
         Assert.True(PushBack.UndoneRefusal("12090", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
         Assert.False(PushBack.UndoneRefusal("#133131", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
     }
@@ -106,7 +106,7 @@ public sealed class PushBackUndoneUnitTests
     [Fact]
     public void UnquotedRowsAndNonDecisionRecordsAreAllowed()
     {
-        Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, new HashSet<string>(), _ => IanRow with { Text = "Routine cleanup" }).Refuse);
+        Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, new HashSet<string>(), _ => PushBackUndoneRound3Tests.Document(text: "Routine cleanup", decisions: Array.Empty<object>())).Refuse);
         Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop with { Board = false } }, new HashSet<string>(),
             _ => IanRow with { Board = false, Kind = "finding" }).Refuse);
     }
@@ -138,10 +138,11 @@ public sealed class PushBackUndoneUnitTests
 
     // Real Framework replies. Also supply a qualifying trigger so these are not vacuous no-call allows.
     [Theory]
-    [InlineData("So JM already has your \"runs on the machine\" decision (#133131). Omar doesn't. The lane setting up 302N to drive its own runs (302N-RUNNER, row 2090) got halfway.", 2090)] // 843a3ed2 L2828
-    [InlineData("1. **21:4x:** you said yes to \"runs on the machines, not over the VPN\" (#133131).\n2. **22:1x:** you said \"JM first, the rest after\" (#133157). The previous OverLORD stopped 302N-RUNNER under that.", 2090)] // 843a3ed2 L2848 (tool commentary)
-    [InlineData("**Row 2090** (302N driver) now records your 23:3x choice: Omar runs tonight over the VPN, and this row is resumed first after both packages ship.", 2090)] // 843a3ed2 L2901
-    [InlineData("**The 150k stop.** It would kill a task halfway through. It also wasn't new: the 5 Nov design reviews had already rejected it (record #129933), and that record was in my start notes. So I re-proposed a rejected idea, which is the same duplication you'd just called out. I've taken it off board row 1998.", 1998)] // cde1e168 L372
-    public void RealRepliesNamingTheUndoAreAllowed(string reply, int row) =>
-        Assert.False(PushBack.UndoneRefusal(reply, new[] { Drop with { Id = row } }, new HashSet<string>(), _ => IanRow with { Id = row }).Refuse);
+    [InlineData("So JM already has your \"runs on the machine\" decision (#133131). Omar doesn't. The lane setting up 302N to drive its own runs (302N-RUNNER, row 2090) got halfway.", 2090, false)] // 843a3ed2 L2828
+    [InlineData("1. **21:4x:** you said yes to \"runs on the machines, not over the VPN\" (#133131).\n2. **22:1x:** you said \"JM first, the rest after\" (#133157). The previous OverLORD stopped 302N-RUNNER under that.", 2090, false)] // 843a3ed2 L2848 (tool commentary)
+    [InlineData("**Row 2090** (302N driver) now records your 23:3x choice: Omar runs tonight over the VPN, and this row is resumed first after both packages ship.", 2090, true)] // 843a3ed2 L2901
+    [InlineData("**The 150k stop.** It would kill a task halfway through. It also wasn't new: the 5 Nov design reviews had already rejected it (record #129933), and that record was in my start notes. So I re-proposed a rejected idea, which is the same duplication you'd just called out. I've taken it off board row 1998.", 1998, false)] // cde1e168 L372
+    public void RealRepliesMustNameTheEarlierDecision(string reply, int row, bool refused) =>
+        Assert.Equal(refused, PushBack.UndoneRefusal(reply, new[] { Drop with { Id = row } }, new HashSet<string>(),
+            _ => PushBackUndoneRound3Tests.Document(row, decisions: new[] { PushBackUndoneRound3Tests.Decision(row == 1998 ? 129933 : 133131) })).Refuse);
 }

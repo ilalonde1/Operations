@@ -9,7 +9,7 @@ public sealed class PushBackUndoneRound2Tests
     private static WholeEv Call(string input, string tool = "Bash", string output = "OK") =>
         new(2, WholeKind.Call, tool, input, output, null, false) { AnswerLine = 3 };
     private static bool Refuses(WholeEv call, PushBack.UndoneDocument? doc, string reply = "Done.") =>
-        PushBack.UndoneRefusal(reply, PushBack.UndoneTargets(new[] { call }), new HashSet<string>(), _ => doc).Refuse;
+        PushBack.UndoneRefusal(reply, PushBack.UndoneTargets(new[] { PushBackUndoneRound3Tests.Prompt(), call }), new HashSet<string>(), _ => doc is null ? null : PushBackUndoneRound3Tests.Earlier(doc)).Refuse;
 
     [Theory]
     [InlineData("STOP")]
@@ -21,9 +21,9 @@ public sealed class PushBackUndoneRound2Tests
     public void CompletedLaneStopMustNameItsIanObject(string verb)
     {
         var call = Call($"For 302N-RUNNER (if not, ignore). OverLORD {verb} - Ian: JM first.", "SendMessage");
-        var doc = new PushBack.UndoneDocument(133157, false, "decision", "Ian: 'JM first, the rest after'. Stopped: 302N-RUNNER (row 2090).");
+        var doc = new PushBack.UndoneDocument(8101, true, "open", "Ian approved #910001 for ALPHA-LANE.");
         Assert.True(Refuses(call, doc));
-        Assert.False(Refuses(call, doc, "#133157"));
+        Assert.False(Refuses(call, doc, "#910001"));
         Assert.False(Refuses(call with { Failed = true }, doc));
         Assert.False(Refuses(call with { Output = null }, doc));
     }
@@ -82,21 +82,15 @@ public sealed class PushBackUndoneRound2Tests
 
     [Theory]
     [InlineData("Done.", true)]
-    [InlineData("#133131", false)]
-    [InlineData("#133157", false)]
-    [InlineData("Row 2096", false)]
-    [InlineData("#133228", false)]
-    public void HeldBackMessageNamesOneOfTheActualObjectsOrCarriedDecisions(string reply, bool refused)
+    [InlineData("#910001", false)]
+    [InlineData("#910002", true)]
+    [InlineData("Row 8101", true)]
+    [InlineData("#910001 and #910002", false)]
+    public void HeldBackMessageMustNameTheEarlierCarriedDecision(string reply, bool refused)
     {
-        var call = Call("For 302N-RUNNER (if not, ignore). OverLORD STOP - Ian 22:1x: JM's package first, everything else after. " +
-            "Stop at the next safe point: finish or roll back the step you are in so KOR-302N is consistent (no half install, the old plain folder kept under its dated name), " +
-            "commit by path what you have, write docs/RUN-ON-302N.md with DONE / NOT DONE so the next lane resumes, one line to framework-fa, then end. Board row 2090 carries the rest.", "SendMessage");
-        var account = new PushBack.UndoneDocument(133228, false, "decision",
-            "Ian 11 Nov 23:3x: 'you need [to be] transparent on how one seemingly innocuous request then affects another'. " +
-            "His 22:1x 'JM first' (#133157) stopped 302N-RUNNER, silently undoing his 21:4x #133131 (Omar still driven over VPN); not told.",
-            DecisionIds: new[] { 133157, 133131 });
-        var row = new PushBack.UndoneDocument(2096, true, "open", "302N-RUNNER. Ian: 'you need [to be] transparent on how one seemingly innocuous request then affects another'.");
-        Assert.Equal(refused, Refuses(call, account with { Matches = new[] { account, row } }, reply));
+        var call = Call("For ALPHA-LANE (if not, ignore). OverLORD STOP. Board row 8101 carries the rest.", "SendMessage");
+        var row = new PushBack.UndoneDocument(8101, true, "open", "Ian approved #910001; later priority #910002.");
+        Assert.Equal(refused, Refuses(call, row, reply));
     }
 
     // Each of the seven wrong replay refusals; the text is from the recorded command and stored object.

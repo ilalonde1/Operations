@@ -15,11 +15,16 @@ public sealed class PushBackUndoneTests : IDisposable
     private readonly string _session = "test-undone-" + Guid.NewGuid().ToString("N");
     private const string Quiet = "The priorities are updated and the remaining work is ready for the next run.";
 
-    private int Row(string what = "Ian: 'Run the other lane as well' (#133131)", string done = "Finish the run", string evidence = "Rolled-back fixture")
+    private int? _decision;
+    private int DecisionId => _decision ??= RecordStore.Insert(_brain, new NewRecord("Framework", "alpha-" + _session,
+        "decision", "Run the other lane as well", "Ian approved the alpha work", "PushBackUndoneTests",
+        SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
+
+    private int Row(string? what = null, string done = "Finish the run", string evidence = "Rolled-back fixture")
     {
         using var c = _board.Command("INSERT INTO oversight.Commitment (Owner, What, DoneWhen, Evidence, State, RecordedBy, Budget) " +
             "VALUES (N'Framework', @w, @d, @e, N'dropped', N'PushBackUndoneTests', N'1 minute, rolled back'); SELECT CAST(SCOPE_IDENTITY() AS int)");
-        c.Parameters.AddWithValue("@w", what);
+        c.Parameters.AddWithValue("@w", what ?? $"Ian approved #{DecisionId}");
         c.Parameters.AddWithValue("@d", done);
         c.Parameters.AddWithValue("@e", evidence);
         return (int)c.ExecuteScalar()!;
@@ -38,7 +43,7 @@ public sealed class PushBackUndoneTests : IDisposable
     }
 
     private static string Prompt(string origin = "human") => JsonSerializer.Serialize(new
-        { type = "user", origin = new { kind = origin }, message = new { content = "JM first" } });
+        { type = "user", timestamp = DateTimeOffset.UtcNow.AddSeconds(1), origin = new { kind = origin }, message = new { content = "JM first" } });
     private static string Said(string text) => JsonSerializer.Serialize(new
         { type = "assistant", message = new { content = new[] { new { type = "text", text } } } });
     private static string[] Call(string command, string? result = "(1 row affected)", bool error = false)
@@ -83,7 +88,7 @@ public sealed class PushBackUndoneTests : IDisposable
     public void LaneStopThroughLiveHookResolvesOnlyOpenOrBlockedIanRows()
     {
         var token = "ROUND2-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
-        var id = Row("Ian: 'Run both lanes together' " + token);
+        var id = Row($"Earlier decision #{DecisionId}; " + token);
         var send = Send($"For {token}. OverLORD STOP: JM first.", "test-lane");
         Assert.Empty(Hook("Done.", send)); // dropped rows are excluded from token lookup
         using (var c = _board.Command("UPDATE oversight.Commitment SET State=N'open' WHERE Id=@id"))
@@ -93,20 +98,20 @@ public sealed class PushBackUndoneTests : IDisposable
         }
         Assert.Empty(Hook("Done.", Send($"Do not stop {token}", "test-lane")));
         Assert.Empty(Hook("Done.", Send($"STOP {token}", "test-lane", error: true)));
-        Assert.Empty(Hook($"Row {id} pauses the other lane.", send));
+        Assert.Empty(Hook($"#{DecisionId} is the earlier permission.", send));
         Assert.Contains($"row {id}", Hook("Done.", send));
         Assert.Empty(Hook("Done.", send));
     }
 
     [Fact]
-    public void LaneStopThroughLiveHookResolvesCurrentDecisionsAndAddressee()
+    public void LaneStopDoesNotBindAnUnrelatedCurrentDecisionThroughAddressee()
     {
         var token = "round2-" + Guid.NewGuid().ToString("N");
         var id = RecordStore.Insert(_brain, new NewRecord("Framework", token, "decision", "Ian: 'Keep both lanes running' " + token,
             "Ian: 'Keep both lanes running' " + token, "PushBackUndoneTests", SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
         var send = Send("Please stop now.", token);
         Assert.Empty(Hook($"#{id} is paused.", send));
-        Assert.Contains($"record #{id}", Hook("Done.", send));
+        Assert.Empty(Hook("Done.", send));
     }
 
     [Fact]
@@ -138,7 +143,7 @@ public sealed class PushBackUndoneTests : IDisposable
         var output = Hook(Quiet, Call(Update(id, set)));
         Assert.Contains("(undone)", output);
         Assert.Contains($"row {id}", output);
-        Assert.Contains("Run the other lane as well", output);
+        Assert.Contains("alpha-" + _session, output);
     }
 
     [Theory]
@@ -155,10 +160,11 @@ public sealed class PushBackUndoneTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NamingTheRowOrItsIanDecisionAllowsEvenWithoutCost(bool decision)
+    public void NamingOnlyTheRowNoLongerAllows(bool decision)
     {
         var id = Row();
-        Assert.Empty(Hook(Quiet + (decision ? " #133131" : $" Row {id}."), Call(Update(id))));
+        var output = Hook(Quiet + (decision ? $" #{DecisionId}" : $" Row {id}."), Call(Update(id)));
+        if (decision) Assert.Empty(output); else Assert.Contains("(undone)", output);
     }
 
     [Fact]
@@ -169,12 +175,13 @@ public sealed class PushBackUndoneTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Ian approved #133131")]
-    [InlineData("Ian: 'Keep both lanes running'")]
-    public void DoneWhenAloneCanCarryIansWords(string done)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DoneWhenMustCiteAnEarlierDecision(bool citation)
     {
-        var id = Row("Routine housekeeping", done);
-        Assert.Contains("(undone)", Hook(Quiet, Call(Update(id))));
+        var id = Row("Routine housekeeping", citation ? $"Approved #{DecisionId}" : "Ian: 'Keep both lanes running'");
+        var output = Hook(Quiet, Call(Update(id)));
+        if (citation) Assert.Contains("(undone)", output); else Assert.Empty(output);
     }
 
     [Fact]
