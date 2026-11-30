@@ -13,7 +13,8 @@ public static partial class PushBack
     // through oq.py/sqlcmd/Invoke-Sqlcmd, a named SQL file, or a Python execute/run literal (including a literal variable).
     // kor recheck ID withdraw|supersede; kor_brain.py retire --lane L --name N; kor record's completed 'supersedes #ID' result.
     // SendMessage: word-bounded stop/pause/hold/park/stand down, case-insensitive, in imperative position; excludes quotes,
-    // code and negations. Named targets (For TOKEN, TOKEN: stop, stop TOKEN) and a hyphenated addressee are SELECTed by text,
+    // code, negations, cancelled holds, possession, and modal choices. Named targets (For TOKEN, TOKEN: stop, stop TOKEN)
+    // and a hyphenated addressee are SELECTed by text,
     // with token boundaries. Tokens are upper-case hyphenated names containing a letter, not incidental host/file mentions,
     // in OPEN/BLOCKED What/DoneWhen and CURRENT, nonretired decisions. One message's matches form one touched-object group.
     // Rows quote Ian in What OR DoneWhen: RULE 1's IanWords (case-sensitive Ian, <=120 characters before a 6..300-character
@@ -326,10 +327,15 @@ public static partial class PushBack
     private static bool IsStopOrder(string text, Match verb)
     {
         var before = text[..verb.Index];
+        var after = text[(verb.Index + verb.Length)..];
         if (Regex.IsMatch(before, @"\b(?:do\s+not|don['’]t|never|not|no\s+need\s+to)(?:[,\s]+(?:ever|please|now|yet))*\s*$", RegexOptions.IgnoreCase)) return false;
+        if (Regex.IsMatch(after, @"^\s+(?:no|nothing|cancelled|canceled|lifted|released|script|input|hook|timeout|refusing)\b", RegexOptions.IgnoreCase)) return false;
+        if (Regex.IsMatch(before, @"\b(?:your call|options?|choice)\s*:\s*$", RegexOptions.IgnoreCase)) return false;
+        var clause = before[(before.LastIndexOfAny(new[] { '.', '!', '?', ';', '\n' }) + 1)..];
+        if (Regex.IsMatch(clause, @"\b(?:would|could|may|might)\b", RegexOptions.IgnoreCase)) return false;
         // Imperative position, not "the rules hold", "you hold the role", or "a stop was reported".
         return Regex.IsMatch(before, @"(?:^|[.!?;:\n])\s*(?:[-*\d.)]+\s*)?(?:(?:OverLORD|please)\s+)*$", RegexOptions.IgnoreCase) ||
-            Regex.IsMatch(before, @"\b(?:OverLORD|then|and|must|should)\s+(?:please\s+)?$", RegexOptions.IgnoreCase);
+            Regex.IsMatch(before, @"\b(?:OverLORD|then|and|you must)\s+(?:please\s+)?$", RegexOptions.IgnoreCase);
     }
 
     // Only literal SQL passed to an execute/run call, directly or through a literal variable. No eval/import or execution.

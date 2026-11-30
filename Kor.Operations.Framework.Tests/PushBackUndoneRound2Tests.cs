@@ -70,6 +70,17 @@ public sealed class PushBackUndoneRound2Tests
         Assert.Equal("JM-FIX-6", Assert.Single(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") })).Token);
 
     [Theory]
+    [InlineData("Stop script read back at 13:38: both processes already gone.")]
+    [InlineData("I am stopped and hold no process.")]
+    [InlineData("May I change it (I would then hold job.json for that commit)?")]
+    [InlineData("The correction you should hold: the staff directory is wider.")]
+    [InlineData("CONDUCTOR-6: hold cancelled; both lanes continue.")]
+    [InlineData("Your call: hold run 12, or run it now?")]
+    [InlineData("Stop refusing when the gate is disconnected; this describes the new guard.")]
+    public void ReportsPossessionAndChoicesDoNotStopTheAddressee(string message) =>
+        Assert.Empty(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") with { Addressee = "framework-96" } }));
+
+    [Theory]
     [InlineData("Done.", true)]
     [InlineData("#133131", false)]
     [InlineData("#133157", false)]
