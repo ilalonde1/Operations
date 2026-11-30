@@ -52,3 +52,10 @@ the hook timing again (the walk now goes back to the full warning - give the med
 since it). Append to docs/codex/CODEX-CONTEXT-REWARN-RESPONSE.md a "Round 2" section: commits, each case
 red-then-green, suite and testdiff lines, timing, and what it still would not catch (start from: output that prints
 the exact line with this session's id without being a save - a `cat` of an old kor state log).
+
+## Two clarifications (review 4121; they bind)
+- Line endings: `kor state` prints with WriteLine (Program.cs:466), so a result may hold CRLF. The whole-line match
+  must accept `\r?` before the end (or trim each line). Add a CRLF case.
+- The save-call silence (round-1 point 4) is NOT extended: the command detector stays exactly as it is. A save call
+  written through a shell variable is not recognised as a save call, so it may get one repeat before it runs; that is
+  accepted - state it in the response as a limit. Do not add variable forms to the command regex.
