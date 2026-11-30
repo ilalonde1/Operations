@@ -24,6 +24,8 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 
     public int OpenBeforeTag { get; init; }
 
+    public IReadOnlyList<string> PlanLines { get; init; } = Array.Empty<string>();
+
     /// <summary>
     /// The lead, 3 Nov (ONE owner for the product: Revit Tools' rows re-owned to 'Virtual Drafter' with "[was Revit Tools] "
     /// before What; a new RevitTools row carries "[Revit Tools]"): a row is TAGGED T when its What starts with "[was T]"
@@ -178,8 +180,14 @@ public static class BoardRender
     /// shows, so a tag-only board keeps a cache of its own - one keyed on "board" alone would serve the last owner-filtered
     /// render, owner names and all, through the confidentiality wall. The untagged board keeps "board" (unchanged).
     /// </summary>
-    public static string CachePart(string? tag, bool tagOnly) =>
-        tag is null ? "board" : tagOnly ? $"board-tagonly-{tag}" : $"board-owners-tag-{tag}";
+    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans = null)
+    {
+        var part = tag is null ? "board" : tagOnly ? $"board-tagonly-{tag}" : $"board-owners-tag-{tag}";
+        if (plans is not { Count: > 0 }) return part;
+        // JSON preserves order and boundaries; the digest survives StartCache's filename sanitizing intact.
+        var bytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plans));
+        return part + "-plans-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
 
     /// <summary>
     /// What a late or unreadable board tells the session to do by hand. Tag-only (review row 311): the TAGGED rows only -
@@ -201,6 +209,8 @@ public static class BoardRender
             var g = GuardsLine(s.Guards, s.GuardsStatus);
             tail = g is not null ? tail + "\n" + g : tail;
         }
+        if (s.PlanLines.Count > 0)
+            tail = (tail is null ? "" : tail + "\n") + string.Join("\n", s.PlanLines);
         return Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag);
     }
 

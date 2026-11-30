@@ -44,6 +44,52 @@ public class FileMemoryTests
         Regex.Matches(text, @"(?<![\w.-])" + Regex.Escape(name) + @"(?![\w-])").Count;
 
     [Fact]
+    public void MemoryIndexWithOnlyTheImportedIndexKeepsTheNoImportedRowsLine()
+    {
+        var text = StartSplitTests.MemoryIndex(Side(Row(94000, ModuleState.IndexName, "file", Dir + "MEMORY.md", body: "hidden curated index")));
+        Assert.Contains("LEGACY MEMORY: none - this lane has no imported file memory.", text);
+        Assert.DoesNotContain("94000", text);
+        Assert.DoesNotContain("hidden curated index", text);
+    }
+
+    /// <summary>Pure seam: a permission error or a partial enumeration must leave every flag unknown, while every
+    /// pre-existing row field and the old memory render are unchanged. Does not simulate SQL batch compilation or
+    /// reader disposal; a failed batch that prevents the earlier result sets reaching the seam would be missed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MemoryIndexFailedCheckReadIsUnknownAndChangesNoOtherContent(bool partial)
+    {
+        var apply = typeof(ModuleState).GetMethod("ReadOfficeChecks", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(apply);
+        var property = typeof(StartRecord).GetProperty("HasLiveCheck");
+        Assert.NotNull(property);
+        Assert.Equal(typeof(bool?), property!.PropertyType);
+        var side = StartSplitTests.IndexSide();
+        var before = StartRender.Memory(side, 1, 1, null, "kor");
+        IEnumerable<int> Failing()
+        {
+            if (partial) yield return 91002;
+            throw new UnauthorizedAccessException("synthetic check read denied");
+        }
+        var rows = (IReadOnlyList<StartRecord>)apply!.Invoke(null, new object[] { side.Office, (Func<IEnumerable<int>?>)Failing })!;
+        Assert.All(rows, row => Assert.Null(property.GetValue(row)));
+        for (var i = 0; i < rows.Count; i++)
+            Assert.Equal(StartSplitTests.WithLiveCheck(side.Office[i] with { }, null), rows[i]);
+        var after = side with { Office = rows };
+        Assert.Equal(before, StartRender.Memory(after, 1, 1, null, "kor"));
+        var index = StartSplitTests.MemoryIndex(after);
+        Assert.Contains("OFFICE LESSONS (4, checks not read, newest first):", index);
+        var unknown = side with { Office = side.Office.Select(row => StartSplitTests.WithLiveCheck(row with { }, null)).ToList() };
+        Assert.Equal(StartSplitTests.MemoryIndex(unknown), index);
+        // The successful read uses MemoryId membership, never a description's check citation or a hook path.
+        var known = (IReadOnlyList<StartRecord>)apply.Invoke(null, new object[] { side.Office, (Func<IEnumerable<int>?>)(() => new[] { 91002, 91009 }) })!;
+        Assert.All(known, row => Assert.Equal(row.Id is 91002 or 91009, property.GetValue(row)));
+        var absent = (IReadOnlyList<StartRecord>)apply.Invoke(null, new object[] { side.Office, (Func<IEnumerable<int>?>)(() => Array.Empty<int>()) })!;
+        Assert.All(absent, row => Assert.Equal(false, property.GetValue(row)));
+    }
+
+    [Fact]
     public void TheMemoryPartNamesEveryImportedRowOnceTheIndexFirst()
     {
         var index = "# Memory Index\n- [one](feedback_one.md) - the first\n- [two](project_two.md) - the second\n";

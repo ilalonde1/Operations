@@ -209,7 +209,7 @@ public static class Git
         return Leaf(repo.Value.Top);
     }
 
-    private static (string Top, string GitDir)? RepositoryFiles(string dir)
+    internal static (string Top, string GitDir)? RepositoryFiles(string dir)
     {
         try
         {
