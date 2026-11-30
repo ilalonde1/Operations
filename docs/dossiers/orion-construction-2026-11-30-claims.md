@@ -49,6 +49,9 @@ How the KOR-side numbers were produced: Deltek through the `DELTEK_VP` linked se
 | Per-person email counts: Paquin 357, Virani 220, Archer 216, Udell 62, Baloc 26, Gaglardi 3; Smith, Bangma, Halstead, Theron 0 | KorEmailIndex | V |
 | Jason Stuart sent 27; Lindsay Finnigan on the same job | KorEmailIndex | V |
 | Jeremy Paquin is in Deltek contacts under Orion Construction | Deltek Contacts | V |
+| Jeremy Paquin's title "Senior Manager, Development" | Deltek Contacts; Apollo agrees; the city file says "Development Manager" | V |
+| The two shared jobs carry 459 of the 461 emails (367 + 92), 5 Nov 2024 to 24 Nov 2026 | KorEmailIndex | V |
+| The BD brain holds 20 current people and 11 projects for Orion; 9 are in the dossier table, 11 are not | read-back of migrations 386 and 387 | V |
 | Modular: 31017-02 Langford Central "Modular Construction Above L4", Evantra, Rory Beirne, 608.5 h, $146,200, last time 26 Aug 2024 | Deltek | V |
 | Modular: 31166 3584 East Blvd (316.5 h, last 13 Nov 2026), 31142 3663 W 48th Ave, 31029 Saanich prefabricated homes; client Emerge Modular; PM Rory Beirne | Deltek | V |
 | No Deltek job is both modular and a hotel | 19 jobs named modular read; none a hotel | V |
