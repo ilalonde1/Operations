@@ -1,6 +1,6 @@
-# Orion Construction dossier, version 2: claims ledger
+# Orion Construction dossier, version 3: claims ledger
 
-Every factual statement in `KOR-Dossier-Orion-Construction-2026-11-30-v2-web.pdf`, with the source it was read
+Every factual statement in `KOR-Dossier-Orion-Construction-2026-11-30-v3-web.pdf`, with the source it was read
 from on 30 November 2026 and a verdict. Verdicts: **V** verified at the source by the lead; **V2** verified by a
 fact-check helper who fetched the page and quoted it; **A** single-source (Apollo, a LinkedIn-derived database);
 **S** said to us by a person; **OPEN** not verifiable from here. Board row 8959.
@@ -118,3 +118,14 @@ How the KOR-side numbers were produced: Deltek through the `DELTEK_VP` linked se
   penalty list were not reachable. This is not a clean result.
 - Council minutes of 23 Nov 2026 (not posted) and anything later.
 - Whether Orion's ownership has any tie to Northland.
+
+## Version 3: the six items version 2 listed as not verified (board row 8988)
+
+| Item | What was read on 30 Nov 2026 | Result |
+|---|---|---|
+| That Riverport is the project Orion means | Richmond list of current applications (3 Orion entries, one with a hotel); tenant compliance search, counts only (`Orion-to-KOR-20261130-161806`): mail with an orionconstruction.ca address since 30 Sep in jmarkulin 97, jstuart 44, lfinnigan 20, rbeirne 0; Rory's mailbox 0 from Astria or the architect, 0 naming Riverport / Entertainment Blvd / 14111; `M:\Project Opportunities` Pending 40, Submitted 415, Rejected 695 folders, no Orion pursuit | Not in any KOR record. The request reached Rory off email. A question for Orion. |
+| That the hotel is modular; its brand, operator and structure | Rezoning report 15 Aug 2025 (Planning Committee package 3 Sep 2025, pp.8-58); permit report 1 Jun 2026 (DPP package pp.47-70); applicant's project brief (DPP minutes Schedule 1, pp.3-5); drawing text in both DPP packages; press searches (Richmond News, Storeys, Daily Hive, RENX) | Not stated anywhere. "Holiday Inn" on the drawings (p.83) labels the existing building to the north. Hotel is 6,760 m2, 124 rooms, covenant against kitchens and stratification, built with Lot 2. |
+| The engineer already engaged | Drawing cover sheet, DPP package p.70: architect, developer (Orion, contact Braden Smith), civil Centras Engineering, geotechnical GeoPacific Consultants, landscape AMR Systems, arborist Greenwood Tree | No structural engineer listed in any city document. |
+| Titles and histories resting on Apollo alone | Own email signatures in KorEmailIndex: Udell "Project Manager" 40 of 40; Paquin "Senior Manager, Development" 16 of 20; Virani "Director, Multifamily Construction" 2 of 2; Baloc "Site Superintendent" 17 of 17; Kandola "Project Coordinator" 10 of 10; Teller "General Superintendent" 3 of 3. Virani also Castanet Kamloops 14 Jun 2026 and Orion team page (Wayback 10 Jan 2026). Bangma: Orion post "our Pre-Construction Manager", Surrey lobbyist registry 2021. Smith: Surrey land-use minutes 1 Oct 2018 (Integrated Construction), Surrey lobbyist registry 2 Jul 2019 (Orion), Orion team page Jan 2026 (Director, Development). Archer: ReNew Canada 28 Oct 2025 and team page Jan 2026 (Director of Sales and Marketing) | Titles confirmed. Removed from the dossier because no second source was found: Bangma at Bird Construction, Archer at Chandos and Fusion, Udell's start date, Theron's start date, Smith "since September 2018". Theron's title rests on Hunter and Apollo. |
+| Council action after 9 Nov 2026 | Council minutes 13 Jul to 9 Nov 2026; council agenda 23 Nov 2026; DPP agenda 25 Nov; Planning agenda 8 Dec; hearing 16 Nov; DP report condition (p.55) that the bylaw be adopted first | Bylaw 10693 not adopted and DP 24-012108 not issued in any posted document. First reading was 8 Sep 2025. |
+| Liens, lawsuits, WorkSafeBC orders | bccourts.ca judgment search, both courts, six queries, with a control that returned 137; news searches | No published BC Supreme Court or Court of Appeal judgment names Orion Commercial Construction, Orion Construction or Astria Properties; no news of a lien, lawsuit, stop-work order or incident. WorkSafeBC penalty summaries, Court Services Online and CanLII each require a CAPTCHA and were not searched by this session. |
