@@ -208,4 +208,40 @@ public class StartDocsTests : IDisposable
         var d = Decide(new[] { ReadResult(Handover, 4, 2, 7) }, "docs/HANDOVER.md#STATE");
         Assert.True(d.Allow, d.Reason);
     }
+
+    private static string GateInput(string transcript, string tool, string command) =>
+        System.Text.Json.JsonSerializer.Serialize(new { session_id = "gate-test", transcript_path = transcript, tool_name = tool, tool_input = new { command } });
+
+    [Fact]
+    public void AStartDocsRefusalIsOneGuardRefusalRow()   // W7 (Framework handover 19 Nov): live refusals can be cited
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-docs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var transcript = Path.Combine(dir, "t.jsonl");
+            File.WriteAllLines(transcript, new[] { "nothing read yet" });
+            var handover = Path.Combine(dir, "HANDOVER.md");
+            File.WriteAllLines(handover, new[] { "# H", "", "## STATE NOW", "one", "two" });
+            using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+            int Logged()
+            {
+                using var c = board.Command("SELECT COUNT(*) FROM oversight.GuardRefusal WHERE Guard = N'kor start-docs' AND [Rule] = N'start docs unread' AND [Session] = N'gate-test'");
+                return Convert.ToInt32(c.ExecuteScalar());
+            }
+            string Docs(string tool)
+            {
+                var o = new StringWriter();
+                Assert.Equal(0, Program.Run(new[] { "start-docs", "--doc", handover + "#STATE NOW", "--cache-dir", dir, "--hook" },
+                                            () => GateInput(transcript, tool, "git status"), o, new StringWriter(), Path.Combine(dir, "log.txt"), board: board));
+                return o.ToString();
+            }
+            var before = Logged();
+            Assert.Contains("\"permissionDecision\":\"deny\"", Docs("Bash"));
+            Assert.Equal(before + 1, Logged());
+            Assert.DoesNotContain("deny", Docs("Read"));   // a reading tool is never refused, so never logged
+            Assert.Equal(before + 1, Logged());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

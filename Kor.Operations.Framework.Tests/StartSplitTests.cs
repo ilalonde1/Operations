@@ -58,7 +58,7 @@ public class StartSplitTests
     {
         var section = LongSection(100);
         var s = State(Handover(section), new[] { Legacy(7, ModuleState.IndexName, Index(150)) });
-        var split = StartRender.Record(s, StartRender.HookBudget, split: true, null, "kor");
+        var split = StartRender.Record(s, StartRender.HookBudget, split: true, "kor");
         Assert.Equal(StartRender.NotReadLine, split.Split('\n')[0]);
         Assert.Contains(StartRender.PartsLine("zz"), split);
         Assert.DoesNotContain("state line 000", split);
@@ -163,7 +163,7 @@ public class StartSplitTests
     public void TheSplitRecordPartNamesTheRecordsPagesInsteadOfListingThem()
     {
         var s = State(Handover(LongSection(5)), ManySourced(40)) ;
-        var split = StartRender.Record(s, StartRender.HookBudget, split: true, null, "kor");
+        var split = StartRender.Record(s, StartRender.HookBudget, split: true, "kor");
         Assert.Contains("RECORDS (current): 8 decisions, 8 lessons, 8 findings, 8 dead ends, 8 other - on the session-start parts " +
                         "'KNOWN AT START - RECORDS, page N of M' beside this one", split);
         Assert.DoesNotContain(EntryIds(split), id => id >= 200_000);
@@ -345,7 +345,6 @@ public class StartSplitTests
     [InlineData("state")]
     [InlineData("record")]
     [InlineData("board")]
-    [InlineData("pages")]
     [InlineData("all")]
     public void MemoryIndexFlagIsRefusedOnEveryOtherPartBeforeAnyRead(string part)
     {

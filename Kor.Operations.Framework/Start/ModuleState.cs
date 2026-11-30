@@ -370,40 +370,6 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         return office.Select(row => row with { HasLiveCheck = ids is null ? null : ids.Contains(row.Id) }).ToList();
     }
 
-    /// <summary>
-    /// Row 1569: what THE PAGES render, read once for a start: the lane's records and Office (<see cref="ReadSide"/>, with the
-    /// handover), the resume chosen as the record part chooses it, and the last session-end. Writes nothing.
-    /// </summary>
-    public static (StartSide Side, ResumeChoice Resume, StoredEvent? LastEnd) ReadPages(BrainDb db, string module, Start start, string? fromDir)
-    {
-        var side = ReadSide(db, module, fromDir, handover: true);
-        using var c = db.Command(ResumeSql + $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Module = @m AND Kind = N'session-end' ORDER BY Id DESC;", 30);
-        c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
-        c.Parameters.Add("@me", SqlDbType.NVarChar, 64).Value = (object?)start.SessionId ?? DBNull.Value;
-        using var r = c.ExecuteReader();
-        var resumes = new List<ResumeRow>();
-        while (r.Read())
-            resumes.Add(new ResumeRow(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDateTimeOffset(3), S(r, 4),
-                                      r.GetInt32(5) == 1, r.GetInt32(6) == 1));
-        r.NextResult();
-        var end = ReadEvents(r).FirstOrDefault();
-        var transcript = start.Source == "compact" ? NewestCompactSummary(start.TranscriptPath) : null;
-        return (side, ChooseResume(resumes, start, transcript), end);
-    }
-
-    /// <summary>Row 1569: every live row of the lane and of Office with its body (kor read).</summary>
-    public static List<BodyRead.Row> ReadBodies(BrainDb db, string module)
-    {
-        using var c = db.Command("SELECT Id, Module, Name, Kind, Description, Body FROM brain.vw_ModuleState " +
-                                 "WHERE Module IN (@m, @office) AND Kind <> N'issue' AND Name NOT IN (N'_five-questions', N'_index');", 60);
-        c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
-        c.Parameters.Add("@office", SqlDbType.NVarChar, 60).Value = OfficeLane;
-        using var r = c.ExecuteReader();
-        var rows = new List<BodyRead.Row>();
-        while (r.Read()) rows.Add(new BodyRead.Row(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), S(r, 5)));
-        return rows;
-    }
-
     /// <summary>The resume candidates: the 12 newest of the lane, and this session's newest, each with its session and whether
     /// that session did work here (a commit, record or push event under it in this module). @m, @me. A TEST state (WrittenBy
     /// ending <see cref="BrainStore.TestStateWrittenBy"/>) is never a candidate, nor listed among the others (row 2059).</summary>

@@ -52,7 +52,7 @@ public class StartAgeTests
     {
         "state" => StartRender.State(side, null),
         "record" => StartRender.Record(State(side), null, "kor"),
-        _ => StartRender.PagesBody(side, Resume, null, "kor"),
+        _ => throw new ArgumentException(renderer),
     };
 
     private static string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
@@ -71,14 +71,12 @@ public class StartAgeTests
     [Theory]
     [InlineData("state")]
     [InlineData("record")]
-    [InlineData("pages")]
     public void NewerDecisionIsNamedDirectlyUnderTheHeadingInEveryRenderer(string renderer) =>
         UnderHeading(Render(Side(Handover(), Decision()), renderer), Expected());
 
     [Theory]
     [InlineData("state")]
     [InlineData("record")]
-    [InlineData("pages")]
     public void NewerStaleDecisionStillGivesTheAgeLine(string renderer) =>
         UnderHeading(Render(Side(Handover(), Decision(status: "stale")), renderer), Expected());
 
@@ -128,7 +126,6 @@ public class StartAgeTests
     [Theory]
     [InlineData("state")]
     [InlineData("record")]
-    [InlineData("pages")]
     public void OfficeListAndAnotherLaneAreExcluded(string renderer)
     {
         // Even a misfiled same-lane row in Office is excluded: list membership matters too.
@@ -162,7 +159,7 @@ public class StartAgeTests
     [InlineData("unparseable")]
     public void UnreadableCommitTimeSaysWhyInEveryRenderer(string why)
     {
-        foreach (var renderer in new[] { "state", "record", "pages" })
+        foreach (var renderer in new[] { "state", "record" })
         {
             var text = Render(Side(Handover(why: why), Decision()), renderer);
             UnderHeading(text, $"{Unknown} ({why}): a newer decision in this lane may overrule it.");
@@ -174,7 +171,6 @@ public class StartAgeTests
     [Theory]
     [InlineData("state")]
     [InlineData("record")]
-    [InlineData("pages")]
     public void NotAskedOrNoSectionHasNoAgeLine(string renderer)
     {
         foreach (var h in new[] { Handover(asked: false), Handover() with { Section = null }, Handover(why: "failed") with { Section = null }, null })
@@ -215,17 +211,6 @@ public class StartAgeTests
         Assert.Contains(Expected(), text);
         Assert.Contains("[STATE NOW cut at the session-start limit", text);
         Assert.EndsWith("... [cut at the session-start limit: every section is at its floor - kor start --text for all]", text);
-    }
-
-    [Fact]
-    public void PageOneKeepsTheAgeLineAsLineTwoOfTheFirstBlock()
-    {
-        var side = Side(Handover() with { Section = LongSection }, Decision());
-        var pages = StartRender.BuildPages(side, Resume, null, "kor");
-        Assert.True(pages.Pages.Count > 1);
-        UnderHeading(pages.Pages[0], Expected());
-        Assert.Equal(Expected(), pages.Pages[0].Split('\n')[1]);
-        Assert.True(pages.Pages[0].Length <= StartRender.PageRoom);
     }
 
     [Theory]

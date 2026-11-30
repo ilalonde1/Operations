@@ -75,14 +75,11 @@ public static partial class Program
                 "state" => State(o, output, db),
                 "migration-lint" => MigrationLintVerb(o, stdin, output),
                 "enroll-check" => EnrollCheckVerb(o, output, hook, db, hookErrorLog),
-                "read" => ReadVerb(o, output, db),
                 "recall" => RecallVerb(o, stdin, output, hook, db, board),
                 "repeat" => RepeatVerb(o, stdin, output, hook, db, board, hookErrorLog),
-                "start-gate" => StartGateVerb(o, stdin, output, hook, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
-                "start-proof" => StartProofVerb(o, output, db),
                 "stall" => StallVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "context" => ContextVerb(o, stdin, output, hook, board, hookErrorLog),
                 "whole" => WholeVerb(o, stdin, output, hook, board, hookErrorLog),
@@ -142,14 +139,14 @@ public static partial class Program
             "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
             "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
             "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
-            "--pages-wired", "--subject", "--model", "--claude", "--wire", "--out", "--temp-dir", "--budget", "--top", "--as-of", "--floor", "--job",
+            "--budget", "--top", "--as-of", "--floor", "--job",
             "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
         private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--control", "--wiring", "--baseline", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 
         /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();
@@ -581,14 +578,11 @@ public static partial class Program
         error.WriteLine("       kor secret-scan --text - [--what W]   (the text on stdin: 'clean' exit 0, or one refusal line exit 1 - never the value)");
         error.WriteLine("       kor state --module M (--file F | --text T) [--test]   (a resume block -> brain.LaneState; a credential value is MASKED and said in one line; --test: never a session-start resume)");
         error.WriteLine("       kor migration-lint <file.sql> | - --name NNN_x.sql [--cutoff N (177)]   (a migration above the cut-off: L1 a 'PROBES:' header line, L2 no hand-written probe handling without migration.usp_MigrationProbe; one line per finding, exit 1)");
-        error.WriteLine("       kor read --module M --subject \"words\" [--page N] [--all]   (row 1569: the bodies for a subject, whole, X of Y)");
         error.WriteLine("       kor recall --module M \"task\" [--budget tokens (12600)]   (row 1893 pilot: ranked whole sections by SQL Full-Text, with terms found nowhere; read-only)");
         error.WriteLine("       kor recall --job NNNNN   (row 2031: the job's fix list - the open rows on every board that quote Ian for that job; the recall hook adds it once per session when a moment names a job)");
         error.WriteLine("       kor start-docs --doc P [--doc P ...] --hook   (W1/W6, PreToolUse every tool: refused until each named doc - or for path#Heading, that section - is delivered by the Read tool; relative paths from CLAUDE_PROJECT_DIR; KOR_START_GATE=off lifts it)");
         error.WriteLine("       kor launch [--root R] [--list] [--pick N --dry-run]   (row 2188: the KOR repo menu - description, lead, open board rows read live - starting claude in the chosen folder; refused when elevated)");
         error.WriteLine("       kor testdiff <base.trx> <new.trx> [--base-sequence <Sequence.xml>] [--new-sequence <Sequence.xml>]   (W2: compares two test runs by name; INCOMPLETE on an abort or an unfinished case; exit 0 only for NO NEW FAILURES)");
-        error.WriteLine("       kor start-gate --module M --hook   (row 1569, PreToolUse every tool: refused until every memory page is held and the subject's bodies are read; KOR_START_GATE=off lifts it)");
-        error.WriteLine("       kor start-proof --module M --dir D [--control] [--baseline] [--wiring] [--model M] [--wire N] [--claude path] [--out F] [--temp-dir D]   (row 1569: one no-tools cold test, graded from its own transcript; --wiring prints the settings lines)");
         error.WriteLine("       kor stall --hook   (PreToolUse JSON on stdin; Bash|PowerShell|WebFetch|mcp__.*: G1 stall guard, board row 1308)");
         error.WriteLine("       kor stall --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--window-hours H] [--never-records]   (row 1308 dry run: every judged call through G1; reads only)");
         error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");
@@ -600,7 +594,7 @@ public static partial class Program
         error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");
         error.WriteLine("       " + BoardAddUsage);
         error.WriteLine("       kor enroll-check [--all] [--dir D] [--days N (7)] [--hook]   (every framework hook in .claude/settings.json and .git/hooks, and a session-start in brain.Event where sessions ran; one verdict line, exit 1 on a finding - 0 with --hook)");
-        error.WriteLine("       kor start --module M [--owner O]... [--no-helpers] [--part record|state|memory|records|pages|board|all] [--plan path#heading]... (board/all; tagged board needs --owner) [--index (memory)] [--pages-wired W (record)] [--tag T (board: only rows tagged [T] or [was T]; with no --owner, any owner's, no owner named)] [--page N --pages M (memory, records)] [--hook | --text] [--dir D] [--session S] [--start-source S]   (SessionStart JSON on stdin with --hook)");
+        error.WriteLine("       kor start --module M [--owner O]... [--no-helpers] [--part record|state|memory|records|board|all] [--plan path#heading]... (board/all; tagged board needs --owner) [--index (memory)] [--tag T (board: only rows tagged [T] or [was T]; with no --owner, any owner's, no owner named)] [--page N --pages M (memory, records)] [--hook | --text] [--dir D] [--session S] [--start-source S]   (SessionStart JSON on stdin with --hook)");
         return 2;
     }
 }

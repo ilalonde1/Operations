@@ -35,7 +35,7 @@ public class StartRetirementTests
         { Handover = side.Handover };
         var actual = part switch
         {
-            "record" => StartRender.Record(state, StartRender.HookBudget, split: true, null, "kor"),
+            "record" => StartRender.Record(state, StartRender.HookBudget, split: true, "kor"),
             "state" => StartRender.State(side, StartRender.HookBudget),
             "memory-index" => StartRender.Memory(side, 1, 1, StartRender.HookBudget, "kor", index: true),
             "records" => StartRender.RecordsPage(side, 1, 1, StartRender.HookBudget, "kor"),

@@ -250,7 +250,6 @@ public class StartPlanStepsTests
     [InlineData("state")]
     [InlineData("memory")]
     [InlineData("records")]
-    [InlineData("pages")]
     public void OtherPartsRefusePlansBeforeAnyReadAndPrintNothing(string part)
     {
         var args = new[] { "start", "--module", "Sample", "--part", part, "--plan", Spec };

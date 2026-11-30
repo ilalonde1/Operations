@@ -17,7 +17,7 @@ namespace Kor.Operations.Framework.Start;
 /// exclude superseded rows; a resolution is history and is only counted).
 /// THE HOOK SPLITS IT (board row 1198, 3 Nov): Claude Code caps each hook's additionalContext at 10,000 chars on its own,
 /// and one 9,900 page cut KOR.Drafter's STATE NOW at 3,000 of 7,330 and four modules' legacy index to a fraction. So
-/// the hook's record part (<see cref="Record(ModuleState, int?, bool)"/> split) carries everything but STATE NOW, the
+/// the hook's record part (<see cref="Record(ModuleState, int?, bool, string)"/> split) carries everything but STATE NOW, the
 /// RECORDS, OFFICE LESSONS and LEGACY MEMORY, and names them (the records with their counts); <see cref="State"/> carries
 /// STATE NOW whole (to 9,900), <see cref="RecordsPage"/> the records across pages of 9,900 (3 Nov: KOR.Drafter's 153 were
 /// one count line) and <see cref="Memory"/> office + legacy whole across pages of 9,900. --text and --part all stay one page.
@@ -37,7 +37,7 @@ public static partial class StartRender
 
     private sealed record Section(string Name, int MaxLevel, Func<int, string> Render);
 
-    public static string Record(ModuleState s, int? budget, string exe) => Record(s, budget, split: false, null, exe);
+    public static string Record(ModuleState s, int? budget, string exe) => Record(s, budget, split: false, exe);
 
     /// <summary>
     /// The record part. <paramref name="split"/> (the SessionStart hook, board row 1198): STATE NOW, the RECORDS, OFFICE
@@ -47,7 +47,7 @@ public static partial class StartRender
     /// those parts (<see cref="PartsLine"/>) and one line with the records' counts per group (RecordsLine). Without it, one
     /// page with every section (--text, --part all).
     /// </summary>
-    public static string Record(ModuleState s, int? budget, bool split, PagesWiring? pages, string exe, string? session = null)
+    public static string Record(ModuleState s, int? budget, bool split, string exe)
     {
         // mistake 138: every credential value in what was read is masked BEFORE any section clips it (a clipped value
         // could fall under the classifier's length rule), and each rendered section is masked again below
@@ -64,16 +64,14 @@ public static partial class StartRender
         {
             new("header", 0, _ => Header(s, exe)),
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
-            pages is not null ? new("state", 0, _ => PagesLine(m, pages, exe, session))
-            : split ? new("state", 0, _ => PartsLine(m))
+            split ? new("state", 0, _ => PartsLine(m))
                   : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
-            new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l, whole: false, onPages: pages is not null)),
+            new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
             // the hook's record part (split): the records are on the RECORDS pages beside it (board row: 107 harvested
             // KOR.Drafter records were a count line at 4,783 of 9,900) - here one line with their counts and where they are
-            pages is not null ? new("records", 0, _ => "RECORDS (current): " + string.Join(", ", RecordGroups(sourced).Select(g => $"{g.Rows.Count} {Label(g.Title)}")) + " - each with its full description on THE PAGES.")
-            : split ? new("records", 0, _ => RecordsLine(m, sourced))
+            split ? new("records", 0, _ => RecordsLine(m, sourced))
                   : new("records", 4, l => Records(m, sourced, l)),
             new("events", 3, l => Events(m, s.Events, l)),
         };
@@ -486,9 +484,7 @@ public static partial class StartRender
         };
     }
 
-    /// <summary>The resume. Row 1569: <paramref name="whole"/> (THE PAGES) never cuts it and <paramref name="onPages"/> (the record part when the
-    /// pages are wired) leaves it to them; only the old wiring's record part still cuts it at <see cref="ResumeCap"/>.</summary>
-    private static string ResumeText(ResumeChoice c, StoredEvent? end, string module, int level, bool whole, bool onPages)
+    private static string ResumeText(ResumeChoice c, StoredEvent? end, string module, int level)
     {
         var lines = new List<string>();
         if (c.Chosen is { } r)
@@ -496,13 +492,11 @@ public static partial class StartRender
             var block = r.ResumeBlock.Trim();
             lines.Add((r.Id == 0 ? $"RESUME - not yet a LaneState: {r.WrittenBy}, written {Stamp(r.WrittenAtUtc)}"
                                  : $"RESUME - LaneState #{r.Id}, written {Stamp(r.WrittenAtUtc)} by {r.WrittenBy}") +
-                      (r.Session is null ? "" : $" (session {r.Session})") + $"; chosen: {c.Why}" +
-                      (onPages ? $" - {block.Length} chars, whole on THE PAGES." : ":"));
+                      (r.Session is null ? "" : $" (session {r.Session})") + $"; chosen: {c.Why}:");
             // the first ResumeKeep characters are a floor: kept whole, the note goes AFTER them
             var keep = level == 0 ? ResumeCap : ResumeKeep;
-            if (!onPages)
-                lines.Add(whole || block.Length <= keep ? block
-                    : block[..keep] + $" ... [resume cut at {keep} of {block.Length} chars - kor start --module \"{module}\" --text]");
+            lines.Add(block.Length <= keep ? block
+                : block[..keep] + $" ... [resume cut at {keep} of {block.Length} chars - kor start --module \"{module}\" --text]");
         }
         else lines.Add($"RESUME: {c.Why}.");
         if (end is { } e)

@@ -191,12 +191,4 @@ public class StatusLineTests : IDisposable
         Assert.Contains("REAL", SpendMeter.Line(Count, screen, real: new UsageReading(80, Now.AddHours(-1), null), now: Now));
     }
 
-    [Theory]
-    [InlineData(null, "opus")]
-    [InlineData("haiku", "haiku")]
-    public void StartProofNamesItsModel(string? asked, string expected)
-    {
-        var args = Program.StartProofArgs(asked);
-        Assert.Equal(expected, args[args.IndexOf("--model") + 1]);
-    }
 }
