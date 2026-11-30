@@ -44,6 +44,16 @@ kor state newer than the crossed line is read off the transcript."
    saved BEFORE the newest warning does not silence it. A reply or tool result that merely QUOTES the marker or the
    words "kor state" changes nothing (the marker test and the tool_use test already guard this - keep them).
 
+7. Corrections to the line references above (review 4113): the successful-`kor state` test is ContextTranscript.cs
+   line 177 (178 is the SendMessage check). Only Program.Context.cs:144 calls `ShouldWarn` directly; the replay calls
+   `ContextGuard.Decide` at :304. Today's reader at WARN skips tool results and never looks at tool uses (`wantResult`
+   at :111 and the tool-use scan at :172 apply only before the reading is found or at STOP; :102-106 and :180 end or
+   skip the walk) - those gates must open at WARN for the lines newer than the marker, and only those.
+8. `ShouldWarn`'s new parameter has NO default: every caller, the existing direct call in ContextTests.cs:146
+   included, passes it explicitly (that one test edit is allowed). A caller must not be able to leave the fact out.
+9. Update ContextGuard.cs's header where it becomes wrong: lines 76-77 ("said once per line crossed") and 100-101
+   ("does not check that its state was saved"), with what it now checks, what it does not, and the same-class miss.
+
 ## Cases first (commit A), then the change (commit B), then the response (commit C)
 Commit A alone, red at 7713e44b (say how many are red), in ContextTests' existing style (its transcript-line
 builders): the six sequences of point 6; the repeat's text starts with `WarnMarker` and is the short form; the first
