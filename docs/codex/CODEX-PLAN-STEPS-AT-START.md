@@ -1,6 +1,6 @@
 # CODEX-PLAN-STEPS-AT-START - the session start lists a plan's steps that have no board row (board row 2072, small half)
 
-Worktree: `C:\VIsual Studio Projects\Operations-plan-steps`, branch `plan-steps` at Operations develop 00bc8115.
+Worktree: `C:\VIsual Studio Projects\Operations-plan-steps`, branch `plan-steps` at Operations develop 4dd413dd.
 Work ONLY in this worktree. Commit there; do not push, do not install kor, do not change settings or hooks, do not
 write any database (SELECT only). Expected size: one option, one small reader, one tail line on the board part, one
 test file. About 30 minutes. Do NOT run the full test suite (the coordinator runs it alone).
@@ -65,7 +65,7 @@ It does not look at decision records or compare a row's done-when to his words.
      `--plan "docs/RESET-PLAN.md#Steps, in order" --plan "docs/HANDOVER.md#IAN'S PLAN"`.
 
 ## Cases first (commit A), then the change (commit B), then the response (commit C)
-Commit A alone, red at 00bc8115 (say how many are red), pure where it can be, made-up plan text, ids and names only:
+Commit A alone, red at 4dd413dd (say how many are red), pure where it can be, made-up plan text, ids and names only:
 - a section of 6 steps: one naming an existing row, one naming two rows of which one exists, one naming a row that
   does not exist, one naming none, one naming none but DONE on its first line, one `4a.` step naming none -> the line
   lists exactly the third, fourth and sixth, with their titles and `3 of 6 steps`;
@@ -78,7 +78,7 @@ Commit A alone, red at 00bc8115 (say how many are red), pure where it can be, ma
 - a line over 700 characters -> numbers kept, titles dropped from the end, the count of dropped titles stated;
 - the COMPACT board form keeps the line; two `--plan` options give two lines in the order given;
 - DIFFERENTIAL (office rule 11): with no `--plan`, the board part equals, byte for byte, the text the code at
-  00bc8115 gives for the same rows - pin it in commit A before the renderer is touched;
+  4dd413dd gives for the same rows - pin it in commit A before the renderer is touched;
 - `--plan` with `--part record`, `state`, `memory`, `records`, `pages` -> refused, nothing on stdout;
 - one throwaway-repo case (as `StartTests.cs` 392-409 builds one): the plan committed, then edited in the working
   tree without a commit -> the committed text is what is read.
