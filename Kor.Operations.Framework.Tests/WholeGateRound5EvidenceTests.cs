@@ -16,7 +16,7 @@ public class WholeGateRound5EvidenceTests
     [Fact]
     public void TheWorkersFinalReviewRequiredListAccountsEachNamedItem()
     {
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         Run(l, 1, "takeoff model-audit bundle", "ACCEPTANCE 0 REVIEW REQUIRED: sample\nACCEPTANCE 8 REVIEW REQUIRED: CAD\nACCEPTANCE R REVIEW REQUIRED: release");
         var reply = new WholeGate.Door(WholeGate.DoorKind.Reply, "0, 8 and R still need review.", true, false, false);
         Assert.False(l.Decide(reply).Refuse);
@@ -27,7 +27,7 @@ public class WholeGateRound5EvidenceTests
     [Fact]
     public void AuditIdentityUsesTheBundleNotTheChangingLogDestination()
     {
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         Run(l, 1, "cd C:/job && takeoff model-audit bundle > audit-9.txt", "ACCEPTANCE G FAIL: 2 of 2 component(s) not a measured success:");
         Run(l, 2, "cd C:/elsewhere && takeoff model-audit bundle > audit-10.txt", "ACCEPTANCE G PASS: 1 of 1 component(s) a measured success:");
         Assert.Contains("W3", l.Decide(Step()).Rules);
@@ -43,7 +43,7 @@ public class WholeGateRound5EvidenceTests
         const string verdict = "failures in both: 2; only in new: 0; failing in base, passing in new: 0\nVERDICT: NO NEW FAILURES - 2 of 20 test names failing in new, every one also failing in base (2 of 20)";
         const string run = "dotnet test tests.csproj --logger 'trx;LogFileName=C:/run/new.trx'";
         const string diff = "kor testdiff C:/run/base.trx C:/run/new.trx";
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         if (next) { Run(l, 1, run, "Failed: 2"); Run(l, 2, diff, verdict); }
         else Run(l, 1, run + "; " + diff, "Failed: 2\n" + verdict);
         Assert.False(l.Decide(Step()).Refuse);
@@ -57,7 +57,7 @@ public class WholeGateRound5EvidenceTests
         const string verdict = "failures in both: 2; only in new: 0; failing in base, passing in new: 0\nVERDICT: NO NEW FAILURES - 2 of 20 test names failing in new, every one also failing in base (2 of 20)";
         foreach (var same in new[] { true, false })
         {
-            var l = new WholeLedger();
+            var l = new WholeLedger(WholeEnforcement.All);
             Run(l, 1, "dotnet test tests.csproj --logger 'trx;LogFileName=C:/" + (same ? "run" : "other") +
                 "/new.trx'; kor testdiff C:/run/base.trx C:/run/new.trx", "Failed: 2\n" + verdict);
             Assert.Equal(!same, l.Decide(Step()).Refuse);
@@ -67,7 +67,7 @@ public class WholeGateRound5EvidenceTests
     [Fact]
     public void AnAttributedReviewKeepsItsOwnQuotedCurrentResult()
     {
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         Run(l, 1, "python tools/kor_review.py review",
             "- MINOR: docs/RESPONSE.md - The text says 9 of 10 cases passed, but my check reports '3 failed'.");
         Assert.Equal(3, Assert.Single(l.Flags).R.Flagged);

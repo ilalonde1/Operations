@@ -17,7 +17,7 @@ public class WholeGateRound6CutTests
     private void Bash(string command, string output = Prose) => Call("Bash", new { command }, output);
     private WholeLedger Ledger()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         foreach (var e in WholeTranscript.Parse(_lines, 1)) ledger.Add(e);
         return ledger;
     }

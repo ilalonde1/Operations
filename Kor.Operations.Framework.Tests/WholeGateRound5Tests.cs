@@ -26,7 +26,7 @@ public class WholeGateRound5Tests
     }
     private WholeLedger Ledger()
     {
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         foreach (var e in WholeTranscript.Parse(_lines, 1)) l.Add(e);
         return l;
     }
@@ -224,7 +224,7 @@ public class WholeGateRound5Tests
     public void AnEmptyLabelCannotBorrowAnyOtherPopulationForNotListable()
     {
         // A deliberately constructed empty label: current parsed labels are nonempty; exercise the latent boundary.
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         ((List<WholeLedger.Flag>)l.Flags).Add(new WholeLedger.Flag { Line = 1, CallNo = 0, R = new WholeGate.Reading("unlabelled population", 3, 0, "", false) });
         l.Add(new WholeEv(2, WholeKind.Call, "Bash", "python inspect.py mesh.csv", "widgets: count 3; listable: 2\n1: A\n2: B", null, false));
         Assert.Contains("W3", l.Decide(Step() with { Text = "NOT LISTABLE: unlabelled population - inspected mesh.csv\n" + Step().Text }).Rules);
