@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Graph;
 using Microsoft.Graph.Models;
-using Microsoft.Graph.Users.Item.SendMail;
 
 namespace Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 
@@ -46,20 +45,20 @@ internal sealed class MoveReportsToEorRunner : IJobRunner
 
     private readonly IControlPlaneStore _store;
     private readonly IGraphFacade _facade;
-    private readonly GraphServiceClient _graph;
+    private readonly IMailSender _mail;
     private readonly FileSyncOptions _fsOpts;
     private readonly ILogger<MoveReportsToEorRunner> _logger;
 
     public MoveReportsToEorRunner(
         IControlPlaneStore store,
         IGraphFacade facade,
-        GraphServiceClient graph,
+        IMailSender mail,
         IOptions<FileSyncOptions> fsOpts,
         ILogger<MoveReportsToEorRunner> logger)
     {
         _store = store;
         _facade = facade;
-        _graph = graph;
+        _mail = mail;
         _fsOpts = fsOpts.Value;
         _logger = logger;
     }
@@ -504,30 +503,10 @@ internal sealed class MoveReportsToEorRunner : IJobRunner
         return needsQuote ? "\"" + escaped + "\"" : escaped;
     }
 
-    private async Task SendMailAsync(string from, string to, string? cc, string subject, string body, CancellationToken ct)
-    {
-        var ccList = new List<Recipient>();
-        if (!string.IsNullOrWhiteSpace(cc))
-        {
-            foreach (var addr in cc.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                ccList.Add(new Recipient { EmailAddress = new EmailAddress { Address = addr } });
-        }
-
-        var requestBody = new SendMailPostRequestBody
-        {
-            Message = new Message
-            {
-                Subject = subject.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal),
-                Body = new ItemBody { ContentType = BodyType.Text, Content = body },
-                ToRecipients = new List<Recipient>
-                {
-                    new() { EmailAddress = new EmailAddress { Address = to } },
-                },
-                CcRecipients = ccList,
-            },
-            SaveToSentItems = false,
-        };
-
-        await _graph.Users[from].SendMail.PostAsync(requestBody, cancellationToken: ct).ConfigureAwait(false);
-    }
+    private Task SendMailAsync(string from, string to, string? cc, string subject, string body, CancellationToken ct)
+        => _mail.SendAsync(
+            new OutgoingMail(
+                from, [to], subject, body, BodyIsHtml: false, SaveToSentItems: false, SubjectOnOneLine: true,
+                Cc: OutgoingMail.SplitAddresses(cc)),
+            ct);
 }

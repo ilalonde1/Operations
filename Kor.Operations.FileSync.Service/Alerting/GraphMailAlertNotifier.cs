@@ -1,25 +1,23 @@
 #nullable enable
+using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Kor.Operations.FileSync.Service.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.Graph;
-using Microsoft.Graph.Models;
-using Microsoft.Graph.Users.Item.SendMail;
 
 namespace Kor.Operations.FileSync.Service.Alerting;
 
 internal sealed class GraphMailAlertNotifier : IAlertNotifier
 {
-    private readonly GraphServiceClient _graph;
+    private readonly IMailSender _mail;
     private readonly IOptionsMonitor<FileSyncOptions> _options;
     private readonly ILogger<GraphMailAlertNotifier> _logger;
 
     public GraphMailAlertNotifier(
-        GraphServiceClient graph,
+        IMailSender mail,
         IOptionsMonitor<FileSyncOptions> options,
         ILogger<GraphMailAlertNotifier> logger)
     {
-        _graph = graph;
+        _mail = mail;
         _options = options;
         _logger = logger;
     }
@@ -36,23 +34,11 @@ internal sealed class GraphMailAlertNotifier : IAlertNotifier
             return;
         }
 
-        var requestBody = new SendMailPostRequestBody
-        {
-            Message = new Message
-            {
-                Subject = subject,
-                Body = new ItemBody { ContentType = BodyType.Text, Content = body },
-                ToRecipients = new List<Recipient>
-                {
-                    new() { EmailAddress = new EmailAddress { Address = to } },
-                },
-            },
-            SaveToSentItems = false,
-        };
-
         try
         {
-            await _graph.Users[from].SendMail.PostAsync(requestBody, cancellationToken: ct).ConfigureAwait(false);
+            await _mail.SendAsync(
+                new OutgoingMail(from, [to], subject, body, BodyIsHtml: false, SaveToSentItems: false, SubjectOnOneLine: false),
+                ct).ConfigureAwait(false);
             _logger.LogInformation("Alert sent: {Subject} -> {Recipient}.", subject, to);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

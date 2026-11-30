@@ -7,9 +7,6 @@ using Kor.Operations.FileSync.Service.Alerting;
 using Kor.Operations.FileSync.Service.ControlPlane;
 using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Microsoft.Extensions.Logging;
-using Microsoft.Graph;
-using Microsoft.Graph.Models;
-using Microsoft.Graph.Users.Item.SendMail;
 
 namespace Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
 
@@ -47,18 +44,18 @@ internal sealed class ConcreteTestReportsRunner : IJobRunner
     public const string Name = "ConcreteTestReports";
 
     private readonly IControlPlaneStore _store;
-    private readonly GraphServiceClient _graph;
+    private readonly IMailSender _mail;
     private readonly IAlertNotifier _alerter;
     private readonly ILogger<ConcreteTestReportsRunner> _logger;
 
     public ConcreteTestReportsRunner(
         IControlPlaneStore store,
-        GraphServiceClient graph,
+        IMailSender mail,
         IAlertNotifier alerter,
         ILogger<ConcreteTestReportsRunner> logger)
     {
         _store = store;
-        _graph = graph;
+        _mail = mail;
         _alerter = alerter;
         _logger = logger;
     }
@@ -597,40 +594,11 @@ internal sealed class ConcreteTestReportsRunner : IJobRunner
     private async Task SendMailAsync(string from, string to, string? cc, string subject, string html, string attachmentPath, CancellationToken ct)
     {
         var bytes = await File.ReadAllBytesAsync(attachmentPath, ct).ConfigureAwait(false);
-        var attachments = new List<Attachment>
-        {
-            new FileAttachment
-            {
-                OdataType = "#microsoft.graph.fileAttachment",
-                Name = Path.GetFileName(attachmentPath),
-                ContentType = "text/csv",
-                ContentBytes = bytes,
-            },
-        };
-
-        var ccList = new List<Recipient>();
-        if (!string.IsNullOrWhiteSpace(cc))
-        {
-            foreach (var addr in cc.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                ccList.Add(new Recipient { EmailAddress = new EmailAddress { Address = addr } });
-        }
-
-        var requestBody = new SendMailPostRequestBody
-        {
-            Message = new Message
-            {
-                Subject = subject.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal),
-                Body = new ItemBody { ContentType = BodyType.Html, Content = html },
-                ToRecipients = new List<Recipient>
-                {
-                    new() { EmailAddress = new EmailAddress { Address = to } },
-                },
-                CcRecipients = ccList,
-                Attachments = attachments,
-            },
-            SaveToSentItems = true,
-        };
-
-        await _graph.Users[from].SendMail.PostAsync(requestBody, cancellationToken: ct).ConfigureAwait(false);
+        await _mail.SendAsync(
+            new OutgoingMail(
+                from, [to], subject, html, BodyIsHtml: true, SaveToSentItems: true, SubjectOnOneLine: true,
+                Cc: OutgoingMail.SplitAddresses(cc),
+                Attachments: [new MailAttachment(Path.GetFileName(attachmentPath), "text/csv", bytes)]),
+            ct).ConfigureAwait(false);
     }
 }

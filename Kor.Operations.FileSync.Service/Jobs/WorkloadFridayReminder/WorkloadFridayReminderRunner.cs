@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using Kor.Operations.FileSync.Service.ControlPlane;
+using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Microsoft.Extensions.Logging;
 
 namespace Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
@@ -25,13 +26,13 @@ internal sealed class WorkloadFridayReminderRunner : IJobRunner
 
     private readonly IControlPlaneStore _store;
     private readonly IWorkloadReminderDeltekReader _deltek;
-    private readonly IWorkloadReminderMailer _mailer;
+    private readonly IMailSender _mailer;
     private readonly ILogger<WorkloadFridayReminderRunner> _logger;
 
     public WorkloadFridayReminderRunner(
         IControlPlaneStore store,
         IWorkloadReminderDeltekReader deltek,
-        IWorkloadReminderMailer mailer,
+        IMailSender mailer,
         ILogger<WorkloadFridayReminderRunner> logger)
     {
         _store = store;
@@ -81,7 +82,9 @@ internal sealed class WorkloadFridayReminderRunner : IJobRunner
 
         if (isLive)
         {
-            await _mailer.SendAsync(opts.SenderAddress, to, cc, opts.Subject, html, ct).ConfigureAwait(false);
+            await _mailer.SendAsync(
+                new OutgoingMail(opts.SenderAddress, to, opts.Subject, html, BodyIsHtml: true, SaveToSentItems: true, SubjectOnOneLine: true, Cc: cc),
+                ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Sent From={From} To={To} Cc={Cc} Subj='{Subj}'.",
                 opts.SenderAddress, string.Join("; ", to), string.Join("; ", cc), opts.Subject);

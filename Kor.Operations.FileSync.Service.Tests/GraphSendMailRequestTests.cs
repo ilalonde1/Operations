@@ -12,6 +12,7 @@ using Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
+using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
 using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 using Kor.Operations.FileSync.Service.Options;
@@ -463,18 +464,18 @@ public sealed class GraphSendMailRequestTests
 
     private static GraphMailAlertNotifier AlertNotifier(FakeGraph graph, string from, string to)
         => new(
-            graph.Client,
+            new GraphMailSender(graph.Client),
             new FixedOptions<FileSyncOptions>(new FileSyncOptions { AlertFromAddress = from, AlertRecipient = to }),
             NullLogger<GraphMailAlertNotifier>.Instance);
 
     private static Task ConcreteTestReports(FakeGraph graph, string from, string to, string? cc, string subject, string html, string attachmentPath, CancellationToken ct)
         => Private(
-            new ConcreteTestReportsRunner(null!, graph.Client, null!, NullLogger<ConcreteTestReportsRunner>.Instance),
+            new ConcreteTestReportsRunner(null!, new GraphMailSender(graph.Client), null!, NullLogger<ConcreteTestReportsRunner>.Instance),
             "SendMailAsync", from, to, cc, subject, html, attachmentPath, ct);
 
     private static Task MoveReportsToEor(FakeGraph graph, string from, string to, string? cc, string subject, string body, CancellationToken ct)
         => Private(
-            new MoveReportsToEorRunner(null!, null!, graph.Client, Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<MoveReportsToEorRunner>.Instance),
+            new MoveReportsToEorRunner(null!, null!, new GraphMailSender(graph.Client), Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<MoveReportsToEorRunner>.Instance),
             "SendMailAsync", from, to, cc, subject, body, ct);
 
     private static Task MoveReportsToToSendSummary(
@@ -482,17 +483,17 @@ public sealed class GraphSendMailRequestTests
         IReadOnlyDictionary<string, int> leftNotAcked, IReadOnlyDictionary<string, int> leftNoBatch,
         IReadOnlyList<string> catchAllLeft, string periodKey, CancellationToken ct)
         => Private(
-            new MoveReportsToToSendRunner(null!, null!, graph.Client, Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<MoveReportsToToSendRunner>.Instance),
+            new MoveReportsToToSendRunner(null!, null!, new GraphMailSender(graph.Client), Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<MoveReportsToToSendRunner>.Instance),
             "SendSummaryAsync", opts, moved, leftNotAcked, leftNoBatch, catchAllLeft, periodKey, ct);
 
     private static Task ProjectFolderWatch(FakeGraph graph, string from, string to, string subject, string body, CancellationToken ct)
         => Private(
-            new ProjectFolderWatchRunner(null!, graph.Client, Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<ProjectFolderWatchRunner>.Instance),
+            new ProjectFolderWatchRunner(null!, new GraphMailSender(graph.Client), Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<ProjectFolderWatchRunner>.Instance),
             "SendMailAsync", from, to, subject, body, ct);
 
     private static Task WeeklyPmDeadlines(FakeGraph graph, string from, string to, string? cc, string subject, string html, CancellationToken ct)
         => Private(
-            new WeeklyPmDeadlinesRunner(null!, graph.Client, NullLogger<WeeklyPmDeadlinesRunner>.Instance),
+            new WeeklyPmDeadlinesRunner(null!, new GraphMailSender(graph.Client), NullLogger<WeeklyPmDeadlinesRunner>.Instance),
             "SendMailAsync", from, to, cc, subject, html, ct);
 
     // The Friday reminder has no private send: it is run whole, Live, on a faked Deltek.
@@ -503,7 +504,7 @@ public sealed class GraphSendMailRequestTests
         var runner = new WorkloadFridayReminderRunner(
             new WorkloadFridayReminderTests.KnobsOnlyStore(all),
             new WorkloadFridayReminderTests.FakeDeltek(TwoJobs),
-            new GraphWorkloadReminderMailer(graph.Client),
+            new GraphMailSender(graph.Client),
             NullLogger<WorkloadFridayReminderRunner>.Instance);
         return runner.RunAsync(new JobConfig(WorkloadFridayReminderRunner.Name, "Live", null, true), "Cron", null, ct);
     }

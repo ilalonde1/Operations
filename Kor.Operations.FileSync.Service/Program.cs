@@ -9,6 +9,7 @@ using Kor.Operations.FileSync.Service.Jobs.KorMapSync;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.RenameReportsUploads;
+using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Kor.Operations.FileSync.Service.Jobs.Watcher;
 using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
 using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
@@ -74,6 +75,8 @@ builder.Services.AddSingleton<Kor.Operations.Graph.IGraphFacade>(sp =>
     return new Kor.Operations.Graph.GraphFacade(graph, opts.DriveId);
 });
 
+// The one mail sender: the alert notifier and every job that emails go through it.
+builder.Services.AddSingleton<IMailSender, GraphMailSender>();
 builder.Services.AddSingleton<IAlertNotifier, GraphMailAlertNotifier>();
 
 builder.Services.AddSingleton<IControlPlaneStore, SqlControlPlaneStore>();
@@ -91,7 +94,6 @@ builder.Services.AddSingleton<IJobRunner, RenameReportsUploadsRunner>();
 builder.Services.AddSingleton<IJobRunner, KorMapSyncRunner>();
 builder.Services.AddSingleton<IJobRunner, Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch.ProjectFolderWatchRunner>();
 builder.Services.AddSingleton<IWorkloadReminderDeltekReader, WorkloadReminderDeltekReader>();
-builder.Services.AddSingleton<IWorkloadReminderMailer, GraphWorkloadReminderMailer>();
 builder.Services.AddSingleton<IJobRunner, WorkloadFridayReminderRunner>();
 builder.Services.AddSingleton<IJobRunner, WatcherSyncRunner>();
 builder.Services.AddSingleton<IWatcherState, WatcherState>();

@@ -3,13 +3,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.FileSync.Service.ControlPlane;
+using Kor.Operations.FileSync.Service.Jobs.Shared;
 using Kor.Operations.FileSync.Service.Options;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.Graph;
-using Microsoft.Graph.Models;
-using Microsoft.Graph.Users.Item.SendMail;
 
 namespace Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 
@@ -24,18 +22,18 @@ internal sealed class ProjectFolderWatchRunner : IJobRunner
     public const string Name = "ProjectFolderWatch";
 
     private readonly IControlPlaneStore _store;
-    private readonly GraphServiceClient _graph;
+    private readonly IMailSender _mail;
     private readonly FileSyncOptions _fsOpts;
     private readonly ILogger<ProjectFolderWatchRunner> _logger;
 
     public ProjectFolderWatchRunner(
         IControlPlaneStore store,
-        GraphServiceClient graph,
+        IMailSender mail,
         IOptions<FileSyncOptions> fsOpts,
         ILogger<ProjectFolderWatchRunner> logger)
     {
         _store = store;
-        _graph = graph;
+        _mail = mail;
         _fsOpts = fsOpts.Value;
         _logger = logger;
     }
@@ -162,18 +160,8 @@ internal sealed class ProjectFolderWatchRunner : IJobRunner
         File.Move(temp, path, overwrite: true);
     }
 
-    private async Task SendMailAsync(string from, string to, string subject, string body, CancellationToken ct)
-    {
-        var request = new SendMailPostRequestBody
-        {
-            Message = new Message
-            {
-                Subject = subject,
-                Body = new ItemBody { ContentType = BodyType.Text, Content = body },
-                ToRecipients = new List<Recipient> { new() { EmailAddress = new EmailAddress { Address = to } } },
-            },
-            SaveToSentItems = false,
-        };
-        await _graph.Users[from].SendMail.PostAsync(request, cancellationToken: ct).ConfigureAwait(false);
-    }
+    private Task SendMailAsync(string from, string to, string subject, string body, CancellationToken ct)
+        => _mail.SendAsync(
+            new OutgoingMail(from, [to], subject, body, BodyIsHtml: false, SaveToSentItems: false, SubjectOnOneLine: false),
+            ct);
 }

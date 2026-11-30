@@ -409,13 +409,15 @@ public sealed class WorkloadFridayReminderTests
 
     private sealed record SentMail(string From, IReadOnlyList<string> To, IReadOnlyList<string> Cc, string Subject, string Html);
 
-    private sealed class FakeMailer : IWorkloadReminderMailer
+    // Stands in for the service's one mail sender (Jobs/Shared/GraphMailSender). What the real
+    // one puts on the wire for this job is pinned in GraphSendMailRequestTests.
+    private sealed class FakeMailer : IMailSender
     {
         public List<SentMail> Sent { get; } = [];
 
-        public Task SendAsync(string from, IReadOnlyList<string> to, IReadOnlyList<string> cc, string subject, string html, CancellationToken ct)
+        public Task SendAsync(OutgoingMail mail, CancellationToken ct)
         {
-            Sent.Add(new SentMail(from, to, cc, subject, html));
+            Sent.Add(new SentMail(mail.From, mail.To, mail.Cc ?? [], mail.Subject, mail.Body));
             return Task.CompletedTask;
         }
     }

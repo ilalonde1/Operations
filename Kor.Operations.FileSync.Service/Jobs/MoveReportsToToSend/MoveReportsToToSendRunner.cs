@@ -10,7 +10,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Graph;
 using Microsoft.Graph.Models;
-using Microsoft.Graph.Users.Item.SendMail;
 
 namespace Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 
@@ -49,20 +48,20 @@ internal sealed class MoveReportsToToSendRunner : IJobRunner
 
     private readonly IControlPlaneStore _store;
     private readonly IGraphFacade _facade;
-    private readonly GraphServiceClient _graph;
+    private readonly IMailSender _mail;
     private readonly FileSyncOptions _fsOpts;
     private readonly ILogger<MoveReportsToToSendRunner> _logger;
 
     public MoveReportsToToSendRunner(
         IControlPlaneStore store,
         IGraphFacade facade,
-        GraphServiceClient graph,
+        IMailSender mail,
         IOptions<FileSyncOptions> fsOpts,
         ILogger<MoveReportsToToSendRunner> logger)
     {
         _store = store;
         _facade = facade;
-        _graph = graph;
+        _mail = mail;
         _fsOpts = fsOpts.Value;
         _logger = logger;
     }
@@ -448,28 +447,11 @@ internal sealed class MoveReportsToToSendRunner : IJobRunner
         sb.AppendLine();
         sb.AppendLine("Thank you.");
 
-        var ccList = new List<Recipient>();
-        if (!string.IsNullOrWhiteSpace(opts.GlobalCc))
-        {
-            foreach (var addr in opts.GlobalCc.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                ccList.Add(new Recipient { EmailAddress = new EmailAddress { Address = addr } });
-        }
-
-        var requestBody = new SendMailPostRequestBody
-        {
-            Message = new Message
-            {
-                Subject = "Project Reports Moved to Server",
-                Body = new ItemBody { ContentType = BodyType.Text, Content = sb.ToString() },
-                ToRecipients = new List<Recipient>
-                {
-                    new() { EmailAddress = new EmailAddress { Address = opts.SummaryTo } },
-                },
-                CcRecipients = ccList,
-            },
-            SaveToSentItems = false,
-        };
-
-        await _graph.Users[opts.SenderAddress].SendMail.PostAsync(requestBody, cancellationToken: ct).ConfigureAwait(false);
+        await _mail.SendAsync(
+            new OutgoingMail(
+                opts.SenderAddress, [opts.SummaryTo], "Project Reports Moved to Server", sb.ToString(),
+                BodyIsHtml: false, SaveToSentItems: false, SubjectOnOneLine: false,
+                Cc: OutgoingMail.SplitAddresses(opts.GlobalCc)),
+            ct).ConfigureAwait(false);
     }
 }
