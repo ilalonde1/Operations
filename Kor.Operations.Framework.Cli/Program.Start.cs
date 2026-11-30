@@ -36,6 +36,11 @@ public static partial class Program
         var part = o.Get("--part") ?? "all";
         if (part is not ("record" or "state" or "memory" or "records" or "pages" or "board" or "all"))
             throw new ArgumentException($"--part is record, state, memory, records, pages, board or all, not '{part}'");
+        var plans = o.All("--plan");
+        if (plans.Count > 0 && part is not ("board" or "all"))
+            throw new ArgumentException("--plan belongs to --part board or all");
+        if (plans.Count > 0 && o.Get("--tag") is not null && o.Owners.Count == 0)
+            throw new ArgumentException("--plan needs --owner on a tagged board: plan titles are not filtered by tag");
         var index = o.Get("--index") is not null;
         if (index && part != "memory") throw new ArgumentException("--index belongs to --part memory");
         if (hook && o.Get("--text") is not null)
@@ -176,13 +181,16 @@ public static partial class Program
             var r = StartPart.Run(() =>
                 {
                     // the board is only READ: SNAPSHOT (READ COMMITTED if refused), never committed
-                    var state = BrainDb.Read(KorStandardsConnection.Login.Board,
-                                             b => tagOnly ? BoardState.LoadTagged(b, tag!) : BoardState.Load(b, owners, withHelpers: !noHelpers));
+                    var state = BrainDb.Read(KorStandardsConnection.Login.Board, b =>
+                    {
+                        var loaded = tagOnly ? BoardState.LoadTagged(b, tag!) : BoardState.Load(b, owners, withHelpers: !noHelpers);
+                        return plans.Count == 0 ? loaded : loaded with { PlanLines = PlanSteps.Load(plans, dir, ids => PlanSteps.ExistingRows(b, ids)) };
+                    });
                     if (tag is not null && !tagOnly) state = state.FilterByTag(tag);
                     return (BoardRender.Render(state, DateTime.Now, budget, command), (IReadOnlyList<string>)Array.Empty<string>());
                 },
                 // review row 311: a tag-only board has its own cache and its own by-hand line (never the whole vw_Board)
-                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly), hook), budget, deadline,
+                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, plans), hook), budget, deadline,
                 BoardRender.ByHand(tag, tagOnly, command), () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);   // mistake 138: a page from the cache, written before the guard, is masked too
         }
