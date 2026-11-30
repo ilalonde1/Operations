@@ -259,5 +259,58 @@ public sealed class PushBackResultTests : IDisposable
     public void SecondReplayNearMissesStillRefuse(string command, string output) =>
         Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
 
+    // Round 2: the held-back hotel status, including the actual shape of the newest-console read.
+    private const string HotelTable = "| Item | Status |\n|---|---|\n" +
+        "| Hotel run | Run 22 produced a full 6-sheet drawing PDF at 12:17. The session then fixed clouds sitting on column tags and started run 23 at 12:21. |\n" +
+        "| Package and gates | No handoff folder on the share yet, so nothing is final. I don't have a gate count for run 22. |";
+    private const string NewestConsoleCommand = "f=$(ls -t | grep -E '^run[0-9]+\\.console' | head -1); " +
+        "echo \"$f\"; tail -n 3 \"$f\" | cut -c1-170";
+    private const string NewestConsoleOutput = "run23.console.log 12:21\n" +
+        "  [1/3] read checks - preflight (the hotel job, arch-only) (seconds) ...\n" +
+        "  [1/3] read checks - preflight (the hotel job, arch-only) (seconds) PASS 1.28s exit 0 and ou\n" +
+        "  [2/3] offline: the ETABS stage on the plan (minutes)";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Round2HotelTableNeedsTheResultEvenAfterNewestConsoleRead(bool console)
+    {
+        var history = new[] { Prompt() }.Concat(Call("Read", "hotel-run22.pdf", "pages 6"))
+            .Concat(Call("Read", "h22-p5.png", "image"))
+            .Concat(Call("Read", "h22-p6.png", "image"));
+        if (console) history = history.Concat(Call("Bash", NewestConsoleCommand, NewestConsoleOutput));
+        Assert.Contains("Run 22 produced", Assert.Single(PushBack.ResultClaims(HotelTable)));
+        Assert.True(Decide(HotelTable, history.ToArray()).Refuse);
+        Assert.Contains("(result)", Hook(HotelTable, history.ToArray()));
+    }
+
+    [Theory]
+    [InlineData("Correction to one line: I didn't read run 22's gate results, so I can't say how many passed. The rest stands.")]
+    [InlineData("I don't have a gate count for run 22. Its result has not been read this turn.")]
+    public void Round2HonestSentenceAloneIsAllowed(string reply) =>
+        Assert.False(Decide(reply, Prompt()).Refuse);
+
+    [Theory]
+    [InlineData("I cannot say run 22 passed. Run 22 produced a PDF for the drawing package.")]
+    [InlineData("| I cannot say run 22 passed | Run 22 produced a PDF for the drawing package |")]
+    [InlineData("- I cannot say run 22 passed\n- Run 22 produced a PDF for the drawing package")]
+    public void Round2HonestyCannotClearAnotherSentenceCellOrListItem(string reply) =>
+        Assert.True(Decide(reply, Prompt()).Refuse);
+
+    [Theory]
+    [InlineData("Read", "run22.console", "Rendering sheet 6 of 6; drawing PDF written")]
+    [InlineData("Bash", "tail -3 run22.log", "Run started; still working on sheets")]
+    [InlineData("Bash", NewestConsoleCommand, NewestConsoleOutput)]
+    public void Round2ConsoleProgressIsNotAResult(string tool, string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call(tool, command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("bash tools/hotel_status.sh", "== run22.console.log shown: 16 PASS: 15 of which not applicable: 4 FAIL: 1")]
+    [InlineData("tail -3 run22.console.log", "exit=1")]
+    [InlineData("tail -3 run22.console.log", "18 of 20 gates passed")]
+    [InlineData("tail -3 run22.console.log", "GATE FAILED: the drafting red-pen checks on every sheet of the plot")]
+    public void Round2CountedSummaryOrConsoleResultIsAllowed(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
     public void Dispose() => Directory.Delete(_dir, true);
 }
