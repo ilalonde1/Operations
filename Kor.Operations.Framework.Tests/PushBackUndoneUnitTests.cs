@@ -45,6 +45,21 @@ public sealed class PushBackUndoneUnitTests
         Assert.Single(PushBack.UndoneTargets(new[] { Human(), call, Human(4) with { Tool = "peer" } }));
     }
 
+    [Theory]
+    [InlineData("Command running in background with ID: task123. Output is being written to: task.output")]
+    [InlineData("Exit code 1\nThe query did not execute.")]
+    public void ALaunchAcknowledgmentOrFailureIsNotACompletedMutation(string output)
+    {
+        var call = Call("python oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"") with { Output = output };
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), call }));
+    }
+
+    [Theory]
+    [InlineData("2090 + 1")]
+    [InlineData("2090.5")]
+    public void AnIdExpressionIsNotAnExplicitId(string value) =>
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), Call($"python oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id={value}\"") }));
+
     [Fact]
     public void ExplicitIdListIsCheckedIndividually()
     {

@@ -8,6 +8,7 @@ public static partial class PushBack
 {
     // RULE 6, UNDONE (row 2096, Office #133228).
     // COVERS: completed, not failed shell calls since the last HUMAN prompt (RULE 4's window; peers do not reset it).
+    // A background-launch acknowledgment is not completion; later TaskOutput-based completion is an unread shape.
     // Literal UPDATE oversight.Commitment SET State='dropped'|'blocked', What=... or DoneWhen=... WHERE Id=N / Id IN (...),
     // through oq.py/sqlcmd/Invoke-Sqlcmd, a named SQL file, or a Python execute/run literal (including a literal variable).
     // kor recheck ID withdraw|supersede; kor_brain.py retire --lane L --name N; kor record's completed 'supersedes #ID' result.
@@ -87,7 +88,8 @@ public static partial class PushBack
         {
             var call = history[i];
             if (call.Kind != WholeKind.Call || !call.Answered || call.Failed || call.AnswerLine >= beforeLine ||
-                HookRefused.IsMatch(call.Output!) || Regex.IsMatch(call.Output!, @"(?im)^\s*(?:Exit code: [1-9]|Error:|Traceback \(|Msg \d+, Level|retired 0\b)")) continue;
+                HookRefused.IsMatch(call.Output!) || Regex.IsMatch(call.Output!,
+                    @"(?im)^\s*(?:Exit code\s*:?\s*[1-9]|Error:|Traceback \(|Msg \d+, Level|retired 0\b|Command running in background\b|Script running with cell ID\b|Process running with session ID\b)")) continue;
             if (call.Tool is not ("Bash" or "PowerShell")) continue;
             if (callCache is not null && callCache.TryGetValue(call, out var cached)) { targets.AddRange(cached); continue; }
             var targetStart = targets.Count;
@@ -184,6 +186,7 @@ public static partial class PushBack
         var tokens = SqlTokens.Matches(sql).Select(m => m.Value).Where(t => !t.StartsWith("--", StringComparison.Ordinal) && !t.StartsWith("/*", StringComparison.Ordinal))
             .Select(t => t.StartsWith('[') ? t[1..^1] : t).ToArray();
         bool Is(int i, string s) => i < tokens.Length && tokens[i].Equals(s, StringComparison.OrdinalIgnoreCase);
+        bool PredicateEnds(int i) => i >= tokens.Length || Regex.IsMatch(tokens[i], @"^(?i:AND|OR|SELECT|UPDATE|INSERT|DELETE|COMMIT|ROLLBACK|END|GO|OPTION|;|\))$");
         for (var i = 0; i < tokens.Length; i++)
         {
             if (!Is(i, "UPDATE")) continue;
@@ -217,7 +220,7 @@ public static partial class PushBack
             for (var w = where + 1; w < tokens.Length && !Is(w, ";") && !Is(w, "UPDATE") && !Is(w, "SELECT"); w++)
             {
                 if (!Is(w, "Id")) continue;
-                if (Is(w + 1, "=") && w + 2 < tokens.Length && int.TryParse(tokens[w + 2], out var id))
+                if (Is(w + 1, "=") && w + 2 < tokens.Length && int.TryParse(tokens[w + 2], out var id) && PredicateEnds(w + 3))
                     yield return new UndoneTarget(true, id, action);
                 else if (Is(w + 1, "IN") && Is(w + 2, "("))
                 {
