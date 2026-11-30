@@ -223,6 +223,49 @@ public sealed class WorkloadMeetingPendingNotesTests
         });
     }
 
+    /// <summary>Review 4085: a save of OLDER text is under way (held by the fake) when the user types newer
+    /// text and presses New Meeting. The flush must let the older save land first, so the newest text is the
+    /// last write to the old meeting. Before the fix the flush sent the newest text at once and only then
+    /// waited, so the older text landed last and replaced it. Does NOT cover: two debounced saves of the same
+    /// note overlapping with no flush (a store call slower than the 600 ms debounce), which can still land
+    /// out of order.</summary>
+    [Theory]
+    [InlineData("project")]
+    [InlineData("meeting")]
+    public void NewMeeting_SendsTheNewestTextAfterAnOlderSaveStillOnItsWay(string which)
+    {
+        UiThread.Run(async dispatcher =>
+        {
+            var (vm, store, _) = await OpenAsync(dispatcher);
+            using var release = new ManualResetEventSlim();
+            try
+            {
+                store.HoldNextNoteSave = release;
+                if (which == "project") vm.QueueProjectNotesSaveFromUi("31251-01", "older text", uiPriority: 1);
+                else vm.MeetingNotes = "older text";
+                Assert.True(await Task.Run(() => store.NoteSaveHeld.Wait(5000)), "the debounced save never reached the store");
+
+                if (which == "project") vm.QueueProjectNotesSaveFromUi("31251-01", "newest text", uiPriority: 1);
+                else vm.MeetingNotes = "newest text";
+
+                var newMeeting = vm.NewMeetingAsync();
+                await Task.Delay(300);          // give a wrong flush time to send the newest text first
+                release.Set();
+                await newMeeting;
+
+                var log = store.LogNow();
+                var prefix = which == "project" ? "notes 1 31251-01 " : "meeting notes 1 ";
+                var create = Array.IndexOf(log, "create");
+                Assert.True(create > 0, string.Join(" | ", log));
+                var writes = log.Take(create).Where(l => l.StartsWith(prefix)).ToArray();
+                Assert.True(writes.Length > 0 && writes[^1] == prefix + "newest text",
+                    "the last write to the old meeting was not the newest text: " + string.Join(" | ", log));
+                Assert.DoesNotContain(log, l => l.StartsWith("refused"));
+            }
+            finally { release.Set(); vm.Dispose(); }
+        });
+    }
+
     [Fact]
     public void C04_APrioritySaveWhileAnotherJobsFirstNoteIsOnTheDebounce_KeepsThatJob()
     {

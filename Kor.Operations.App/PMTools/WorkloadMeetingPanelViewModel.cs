@@ -214,6 +214,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 toSave.Add((wbs1, pending));
             }
         }
+        // Review 4085: a save of OLDER text that claimed before the bump may still be on its way. Let it
+        // land first, so the newest text sent below is the last write and cannot be overwritten by it.
+        await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
         var ok = true;
         foreach (var (wbs1, pending) in toSave)
             ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
@@ -920,13 +923,14 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             }
         }
 
+        // A debounced save that claimed before the bump is still on its way: wait for it to land. It goes
+        // first (review 4085), so the newest text sent below is the last write, not the older one.
+        await Task.WhenAll(_meetingNotesSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+
         if (mine)
         {
             await ExecuteMeetingNotesSaveAsync(meetingId.Value, pendingNotes).ConfigureAwait(false);
         }
-
-        // A debounced save that claimed before the bump is still on its way: wait for it to land.
-        await Task.WhenAll(_meetingNotesSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
     }
 
     private readonly ConcurrentDictionary<Task, byte> _meetingNotesSavesInFlight = new();
@@ -1062,6 +1066,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             try
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(600), _disposeCts.Token).ConfigureAwait(false);
+                // Fast path only: the check that counts is TryClaimProjectNoteSave below, under the gate.
                 if (!_projectNotesVersions.TryGetValue(wbs1, out var currentVersion) || currentVersion != version) return;
                 // Guard against saving to a deleted meeting (debounce timer can fire after deletion).
                 // Meetings is a UI-thread ObservableCollection — read via dispatcher.
