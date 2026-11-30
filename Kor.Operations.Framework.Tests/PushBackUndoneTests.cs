@@ -109,6 +109,24 @@ public sealed class PushBackUndoneTests : IDisposable
         Assert.Contains($"record #{id}", Hook("Done.", send));
     }
 
+    [Fact]
+    public void LaneStopAcceptsAnActualIanDecisionCarriedBeyondTheQuoteWindow()
+    {
+        var token = "ROUND2-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var decision = RecordStore.Insert(_brain, new NewRecord("Framework", token + "-decision", "decision",
+            "Ian: 'JM's package first; the rest after.'", "Ian's package order", "PushBackUndoneTests",
+            SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
+        var row = Row($"Ian: 'Run both lanes together'. {new string('x', 150)} Earlier Ian decision #{decision}. {token}");
+        using (var c = _board.Command("UPDATE oversight.Commitment SET State=N'blocked', BlockedOn=N'Rolled-back lane-stop fixture' WHERE Id=@id"))
+        {
+            c.Parameters.AddWithValue("@id", row);
+            c.ExecuteNonQuery();
+        }
+        var send = Send($"STOP {token}", "test-lane");
+        Assert.Empty(Hook($"#{decision} pauses this work.", send));
+        Assert.Contains($"row {row}", Hook("Done.", send));
+    }
+
     [Theory]
     [InlineData("State = N'dropped'")]
     [InlineData("State = N'blocked'")]

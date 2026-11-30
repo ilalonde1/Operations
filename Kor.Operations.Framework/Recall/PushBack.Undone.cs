@@ -13,7 +13,8 @@ public static partial class PushBack
     // through oq.py/sqlcmd/Invoke-Sqlcmd, a named SQL file, or a Python execute/run literal (including a literal variable).
     // kor recheck ID withdraw|supersede; kor_brain.py retire --lane L --name N; kor record's completed 'supersedes #ID' result.
     // SendMessage: word-bounded stop/pause/hold/park/stand down, case-insensitive, in imperative position; excludes quotes,
-    // code and negations. Upper-case hyphenated tokens and a hyphenated addressee are SELECTed by text, with token boundaries,
+    // code and negations. Named targets (For TOKEN, TOKEN: stop, stop TOKEN) and a hyphenated addressee are SELECTed by text,
+    // with token boundaries. Tokens are upper-case hyphenated names containing a letter, not incidental host/file mentions,
     // in OPEN/BLOCKED What/DoneWhen and CURRENT, nonretired decisions. One message's matches form one touched-object group.
     // Rows quote Ian in What OR DoneWhen: RULE 1's IanWords (case-sensitive Ian, <=120 characters before a 6..300-character
     // single/double/curly-double quote on the same line), OR Ian followed within 120 same-line characters by # and 6+ digits.
@@ -29,7 +30,7 @@ public static partial class PushBack
     // Same-name kor record restatements retain every span, or replace a bare quoted Yes with the entire permission question
     // as an affirmative clause, retaining its tonight-only limit. Other retire/withdraw commands still count.
     // DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), TaskStop, Stop-Process, STOP lane files,
-    // indirect stop syntax (e.g. "I need you to stop"), or a lane mentioned only in closed rows/retired records;
+    // indirect stop/target syntax (e.g. "I need you to stop", "stop work relating to TOKEN"), or closed rows/retired records;
     // Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
     // Token co-occurrence does not prove that every matching record's permission is undone; replay names such false alarms.
     // SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
@@ -304,10 +305,20 @@ public static partial class PushBack
     {
         // Mask quoted prose and code before looking for a directive. Apostrophes within words are not quote delimiters.
         var text = Regex.Replace(call.Input, "```[\\s\\S]*?```|~~~[\\s\\S]*?~~~|`[^`]*`|\"[^\"]*\"|“[^”]*”|‘[^’]*’|(?<!\\w)'[^'\\r\\n]*'(?!\\w)", " ");
-        var ordered = Regex.Matches(text, @"\b(?:stop|pause|hold|park|stand[ -]down)\b", RegexOptions.IgnoreCase)
-            .Any(m => IsStopOrder(text, m));
-        if (!ordered) yield break;
-        foreach (Match m in Regex.Matches(text, @"(?<![\w-])[A-Z0-9]+(?:-[A-Z0-9]+)+(?![\w-])")) yield return m.Value;
+        var orders = Regex.Matches(text, @"(?<![\w-])(?:stop|pause|hold|park|stand[ -]down)(?![\w-])", RegexOptions.IgnoreCase)
+            .Where(m => IsStopOrder(text, m)).ToArray();
+        if (orders.Length == 0) yield break;
+        const string token = @"(?<![\w-])(?=[A-Z0-9-]*[A-Z])[A-Z0-9]+(?:-[A-Z0-9]+)+(?![\w-])";
+        // A stop of a watcher must not borrow a machine name elsewhere in its instructions and retire that machine's permissions.
+        foreach (Match m in Regex.Matches(text[..orders[0].Index], @"\b(?i:for)\s+(?<token>" + token + ")")) yield return m.Groups["token"].Value;
+        foreach (var order in orders)
+        {
+            var address = Regex.Match(text[..order.Index], @"(?<token>" + token + @")\s*:\s*(?:(?i:OverLORD|please)\s+)*$");
+            if (address.Success) yield return address.Groups["token"].Value;
+            var subjects = Regex.Match(text[(order.Index + order.Length)..], @"^\s*[:\-]?\s*(?:(?i:the|lane|job|work on)\s+)*(?<token>" + token +
+                @")(?:\s*(?:,|(?i:and))\s*(?<token>" + token + "))*");
+            foreach (System.Text.RegularExpressions.Capture subject in subjects.Groups["token"].Captures) yield return subject.Value;
+        }
         if (call.Addressee is { Length: > 0 and <= 120 } lane &&
             Regex.IsMatch(lane, @"^[\w]+(?:-[\w]+)+$")) yield return lane;
     }

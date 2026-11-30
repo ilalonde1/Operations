@@ -43,6 +43,7 @@ public sealed class PushBackUndoneRound2Tests
     [InlineData("For JM-FIX-6: the stop was yesterday. Continue now.")]
     [InlineData("For 302N-RUNNER: do not ever stop.")]
     [InlineData("For 302N-RUNNER: never, ever pause.")]
+    [InlineData("Stop at 09-21 today.")]
     public void NegatedQuotedAndCodeWordsAreNotOrders(string message) =>
         Assert.Empty(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") }));
 
@@ -55,10 +56,24 @@ public sealed class PushBackUndoneRound2Tests
     }
 
     [Theory]
+    [InlineData("Stop any watcher. Let JM-GRAVITY-FIX finish on KOR-210.")]
+    [InlineData("The Stop input carries transcript_path. Build JM-FIX-6.")]
+    [InlineData("Arch PDF Intake: STOP-WORTHY. The model is on KOR-210.")]
+    public void UnrelatedNamesInTheMessageAreNotStoppedLanes(string message) =>
+        Assert.Empty(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") }));
+
+    [Theory]
+    [InlineData("For JM-FIX-6 (if not, ignore). OverLORD STOP. Leave KOR-210 consistent.")]
+    [InlineData("JM-FIX-6: pause now. KOR-210 stays on.")]
+    [InlineData("Please park JM-FIX-6 until tomorrow. KOR-210 stays on.")]
+    public void OnlyTheNamedStopTargetIsLookedUp(string message) =>
+        Assert.Equal("JM-FIX-6", Assert.Single(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") })).Token);
+
+    [Theory]
     [InlineData("Done.", true)]
     [InlineData("#133131", false)]
     [InlineData("#133157", false)]
-    [InlineData("Row 2090", false)]
+    [InlineData("Row 2096", false)]
     [InlineData("#133228", false)]
     public void HeldBackMessageNamesOneOfTheActualObjectsOrCarriedDecisions(string reply, bool refused)
     {
@@ -69,7 +84,7 @@ public sealed class PushBackUndoneRound2Tests
             "Ian 11 Nov 23:3x: 'you need [to be] transparent on how one seemingly innocuous request then affects another'. " +
             "His 22:1x 'JM first' (#133157) stopped 302N-RUNNER, silently undoing his 21:4x #133131 (Omar still driven over VPN); not told.",
             DecisionIds: new[] { 133157, 133131 });
-        var row = new PushBack.UndoneDocument(2090, true, "open", "KOR-302N. Ian: 'Stay recommended but this needs to be added to the long list'.");
+        var row = new PushBack.UndoneDocument(2096, true, "open", "302N-RUNNER. Ian: 'you need [to be] transparent on how one seemingly innocuous request then affects another'.");
         Assert.Equal(refused, Refuses(call, account with { Matches = new[] { account, row } }, reply));
     }
 
