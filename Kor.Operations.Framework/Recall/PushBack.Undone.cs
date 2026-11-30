@@ -20,8 +20,9 @@ public static partial class PushBack
     // SATISFIED mechanically by naming the row/record id or its Ian decision id anywhere in the reply. Once per object key.
     // Replay narrowing: self-assignment and literal suffixes via field + text or CONCAT(field, text), including
     // CAST(field AS nvarchar(max)), preserve the old words and are not treated as rewrites. State stops still count.
-    // DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), TaskStop/Stop-Process/STOP lane files,
+    // DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), SendMessage, TaskStop, Stop-Process, STOP lane files,
     // Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
+    // It cannot distinguish a cosmetic rewrite or permission restatement from a substantive undo; replay reports those false alarms.
     // SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
     // appending 'but only JM now' preserves the old words but can still narrow their meaning.
 

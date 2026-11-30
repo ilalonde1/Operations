@@ -136,11 +136,12 @@ public sealed class PushBackUndoneUnitTests
         Assert.Empty(PushBack.UndoneTargets(new[] { Human(), stop, record }));
     }
 
-    // Real 11 Nov replies, Framework 843a3ed2. Also test against an actual trigger so these are not vacuous no-call allows.
+    // Real Framework replies. Also supply a qualifying trigger so these are not vacuous no-call allows.
     [Theory]
-    [InlineData("So JM already has your \"runs on the machine\" decision (#133131). Omar doesn't. The lane setting up 302N to drive its own runs (302N-RUNNER, row 2090) got halfway.")] // L2828
-    [InlineData("1. **21:4x:** you said yes to \"runs on the machines, not over the VPN\" (#133131).\n2. **22:1x:** you said \"JM first, the rest after\" (#133157). The previous OverLORD stopped 302N-RUNNER under that.")] // L2848
-    [InlineData("**Row 2090** (302N driver) now records your 23:3x choice: Omar runs tonight over the VPN, and this row is resumed first after both packages ship.")] // L2901
-    public void RealRepliesNamingTheUndoAreAllowed(string reply) =>
-        Assert.False(PushBack.UndoneRefusal(reply, new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+    [InlineData("So JM already has your \"runs on the machine\" decision (#133131). Omar doesn't. The lane setting up 302N to drive its own runs (302N-RUNNER, row 2090) got halfway.", 2090)] // 843a3ed2 L2828
+    [InlineData("1. **21:4x:** you said yes to \"runs on the machines, not over the VPN\" (#133131).\n2. **22:1x:** you said \"JM first, the rest after\" (#133157). The previous OverLORD stopped 302N-RUNNER under that.", 2090)] // 843a3ed2 L2848 (tool commentary)
+    [InlineData("**Row 2090** (302N driver) now records your 23:3x choice: Omar runs tonight over the VPN, and this row is resumed first after both packages ship.", 2090)] // 843a3ed2 L2901
+    [InlineData("**The 150k stop.** It would kill a task halfway through. It also wasn't new: the 5 Nov design reviews had already rejected it (record #129933), and that record was in my start notes. So I re-proposed a rejected idea, which is the same duplication you'd just called out. I've taken it off board row 1998.", 1998)] // cde1e168 L372
+    public void RealRepliesNamingTheUndoAreAllowed(string reply, int row) =>
+        Assert.False(PushBack.UndoneRefusal(reply, new[] { Drop with { Id = row } }, new HashSet<string>(), _ => IanRow with { Id = row }).Refuse);
 }
