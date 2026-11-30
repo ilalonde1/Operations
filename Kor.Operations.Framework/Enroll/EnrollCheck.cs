@@ -336,11 +336,12 @@ public static class EnrollCheck
         return findings;
     }
 
-    /// <summary>The repo's git hooks folder, as git resolves it (core.hooksPath honoured); null when git cannot say.</summary>
+    /// <summary>The repo's git hooks folder (core.hooksPath honoured); refuses when git cannot check.</summary>
     public static string? HooksDir(string repoDir)
     {
-        var p = Git.Run(repoDir, "rev-parse", "--git-path", "hooks")?.Trim();
-        if (string.IsNullOrEmpty(p)) return null;
+        var p = Git.CheckedOutput(repoDir, "hooks", "HEAD", Git.DefaultTimeout, "rev-parse", "--git-path", "hooks").Trim();
+        if (p.Length == 0)
+            throw Git.CouldNotCheck(repoDir, "hooks", "HEAD", new Git.Result(0, p, false), Git.DefaultTimeout);
         return Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(repoDir, p));
     }
 

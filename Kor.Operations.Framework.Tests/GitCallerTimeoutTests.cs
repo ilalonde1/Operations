@@ -23,7 +23,8 @@ public class GitCallerTimeoutTests(ITestOutputHelper output)
         Assert.NotNull(Git.Run(repo.Dir, "commit", "-qm", "state"));
         var five = new StartRecord(1, "test", "five", "reference", "five", null, "current", "git",
             Git.Leaf(repo.Dir), null, "a.md", null, null, null, null);
-        using var fault = new GitFault(a => branch == "hash-object" ? a[0] == branch : RecordStoreGitTests.Branch(a) == branch);
+        using var fault = new GitFault(a => branch == "hash-object" ? a[0] == branch
+            : branch == "type" ? a[0] == "cat-file" && a[1] == "blob" : RecordStoreGitTests.Branch(a) == branch);
         var state = HandoverState.Read(five, Git.Leaf(repo.Dir)!, repo.Dir);
         output.WriteLine($"handover/{branch}: Why={state.Why ?? "null"}; Dirty={state.Dirty}");
         Assert.True(fault.Hits > 0);

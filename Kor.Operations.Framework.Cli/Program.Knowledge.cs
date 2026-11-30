@@ -231,8 +231,15 @@ public static partial class Program
         var dir = Path.GetDirectoryName(full)!;
         var top = Git.TopLevel(dir) ?? throw new RecordRefusedException($"--check {c} is not in a git repo: a check is code the office keeps");
         var rel = Path.GetRelativePath(top, full).Replace('\\', '/');
-        if (Git.Run(top, "ls-files", "--error-unmatch", "--", rel) is null)
-            throw new RecordRefusedException($"--check {c} is not tracked by git in {top}: commit the check, then cite it");
+        var tracked = Git.Exec(top, Git.DefaultTimeout, "ls-files", "--error-unmatch", "--", rel);
+        if (!tracked.Ok)
+        {
+            if (tracked is { Expired: false, ExitCode: 1, Stdout: "" } && tracked.Stderr?.ReplaceLineEndings("\n") ==
+                $"error: pathspec '{rel}' did not match any file(s) known to git\nDid you forget to 'git add'?\n")
+                throw new RecordRefusedException($"--check {c} is not tracked by git in {top}: commit the check, then cite it");
+            throw Git.CouldNotCheck(top, rel, "index", tracked, Git.DefaultTimeout);
+        }
+        if (string.IsNullOrWhiteSpace(tracked.Stdout)) throw Git.CouldNotCheck(top, rel, "index", tracked, Git.DefaultTimeout);
         return $"{Git.Leaf(top) ?? top}:{rel}";
     }
 
@@ -245,8 +252,10 @@ public static partial class Program
         {
             var (path, rev) = SplitGitSource(src[4..], TrackedIn(where));
             var g = RecordStore.At(where, path, rev);
-            var head = RecordStore.Lower(Git.Run(g.RepoDir, "rev-parse", "HEAD")?.Trim());
-            if (g.Commit == head && !string.IsNullOrWhiteSpace(Git.Run(g.RepoDir, "status", "--porcelain", "--", g.Path)))
+            var raw = Git.CheckedOutput(g.RepoDir, g.Path, "HEAD", Git.DefaultTimeout, "rev-parse", "HEAD");
+            var head = RecordStore.Lower(raw);
+            if (head is null) throw Git.CouldNotCheck(g.RepoDir, g.Path, "HEAD", new Git.Result(0, raw, false), Git.DefaultTimeout);
+            if (g.Commit == head && !string.IsNullOrWhiteSpace(Git.CheckedOutput(g.RepoDir, g.Path, g.Commit, Git.DefaultTimeout, "status", "--porcelain", "--", g.Path)))
                 throw new RecordRefusedException($"{g.Path} has uncommitted changes - commit it, then cite the commit");
             return new Src(g, null, null, null, null);
         }
@@ -339,7 +348,7 @@ public static partial class Program
         if (o.Get("--source-path") is { } p)
         {
             git = RecordStore.AtHead(where, p);
-            if (!string.IsNullOrWhiteSpace(Git.Run(git.RepoDir, "status", "--porcelain", "--", git.Path)))
+            if (!string.IsNullOrWhiteSpace(Git.CheckedOutput(git.RepoDir, git.Path, git.Commit, Git.DefaultTimeout, "status", "--porcelain", "--", git.Path)))
                 throw new RecordRefusedException($"{git.Path} has uncommitted changes - commit it, then cite the commit");
         }
         var issue = new NewRecord(lane, name, "issue", description, body, by, git,
@@ -400,7 +409,8 @@ public static partial class Program
     public static List<int> IssueIds(string? message) =>
         message is null ? new List<int>() : IssueTag.Matches(message).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct().ToList();
 
-    private static List<int> IssuesNamedInHead(string dir) => IssueIds(Git.Run(dir, "log", "-1", "--format=%B", "HEAD"));
+    private static List<int> IssuesNamedInHead(string dir) =>
+        IssueIds(Git.CheckedOutput(dir, "commit message", "HEAD", Git.DefaultTimeout, "log", "-1", "--format=%B", "HEAD"));
 
     /// <summary>kor resolve --issue N --because "..." [--session S] [--dir D]: a source-checked issue, by its changed file.</summary>
     private static int Resolve(Options o, TextWriter output, BrainDb? db)

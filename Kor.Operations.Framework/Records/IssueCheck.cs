@@ -40,13 +40,17 @@ public static class IssueCheck
         runner ??= RealRunner;
         if (issue.Kind != "issue" || issue.CheckKind is null || issue.CheckRef is null)
             return new CheckResult("error", null, null, $"#{issue.Id} is not an issue with a check");
-        return issue.CheckKind switch
+        try
         {
-            "test" => Test(issue.CheckRef, timeout, fromDir, runner),
-            "gate" => Gate(issue, timeout, fromDir, runner),
-            "query" => Query(issue, timeout, fromDir),
-            _ => new CheckResult("error", null, null, $"a {issue.CheckKind} check is not run: `kor resolve --issue {issue.Id}` once its file changed"),
-        };
+            return issue.CheckKind switch
+            {
+                "test" => Test(issue.CheckRef, timeout, fromDir, runner),
+                "gate" => Gate(issue, timeout, fromDir, runner),
+                "query" => Query(issue, timeout, fromDir),
+                _ => new CheckResult("error", null, null, $"a {issue.CheckKind} check is not run: `kor resolve --issue {issue.Id}` once its file changed"),
+            };
+        }
+        catch (RecordRefusedException e) { return new CheckResult("error", null, null, e.Message); }
     }
 
     // ---- test -------------------------------------------------------------------------------------------------------
@@ -180,9 +184,10 @@ public static class IssueCheck
     /// <summary>HEAD (lowercase) and the first dirty tracked path, or null when clean.</summary>
     public static (string? Commit, string? Dirty) HeadAndDirty(string dir)
     {
-        var head = RecordStore.Lower(Git.Run(dir, "rev-parse", "HEAD")?.Trim());
-        var status = Git.Run(dir, "status", "--porcelain", "--untracked-files=no");
-        if (status is null) return (null, null);
+        var raw = Git.CheckedOutput(dir, "working tree", "HEAD", Git.DefaultTimeout, "rev-parse", "HEAD");
+        var head = RecordStore.Lower(raw);
+        if (head is null) throw Git.CouldNotCheck(dir, "working tree", "HEAD", new Git.Result(0, raw, false), Git.DefaultTimeout);
+        var status = Git.CheckedOutput(dir, "working tree", head, Git.DefaultTimeout, "status", "--porcelain", "--untracked-files=no");
         var lines = status.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return (head, lines.Length == 0 ? null : $"{lines.Length} file(s), e.g. {lines[0]}");
     }
