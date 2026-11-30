@@ -253,3 +253,189 @@ runner outcomes to prove each caller's interpretation; they do not reproduce a l
 ```
 
 The 70-line brief predates this work. C adds only this response; the final `07c8c6cf..HEAD` stat is also run after C.
+
+## Round 2
+
+Restored `TopLevel(dir)` and `TopLevelFast` to their base best-effort contract. The three-way API is explicitly
+named `TopLevelChecked(dir, path, rev)`: folder / null for confirmed absence / `RecordRefusedException` for unknown.
+This section supersedes round 1's description of `TopLevel` and its exact-string non-repo signatures.
+
+Work stayed in the requested worktree and branch. Starting HEAD was `210285de`, the supplied round-2 brief commit
+on top of `0f9ad751`. No full suite, solution build, push, install, persistent settings/hook changes, or direct DB
+writes. Live tests used their existing rolled-back transactions; commits ran the installed hooks normally.
+
+- A2: `e6ed034e` — tests first, unchanged production code: 20 failed / 21 passed / 41 selected.
+- B2: `300dbcf9` — restore discovery, name the checked API, preserve checked callers, repair non-repo hooks lookup.
+- C2: this response commit, `docs: append round 2 git discovery audit and proof`.
+
+Goal: restore discovery compatibility without reviving source-validation false absence. Done when the requested
+callers and genuine non-repos are covered, regressions fail before the fix, the expanded filtered run passes,
+and the caller audit is complete. Budget: one fix round, approximately 40 minutes, local source/artifacts and the
+requested filtered tests only. I searched the timeout response, Framework/CLI `TopLevel`/`TopLevelFast` callers,
+capture/freshness/enrollment tests and `tools` verification tooling; reused `TempRepo`, `GitFault`,
+`BrainDb.OpenRolledBack`, and `verify_built_strings.py`.
+
+**Coordinator baseline, read before changes**
+
+`obj/gt-live.log` and `obj/coord/gt-live.trx`: 2,287 passed / 5 failed / 2,292 total, 5 m 52 s, Release.
+The supplied failures were:
+
+- `StartPagesLiveTests.TheLanesWholeMemoryIsOnThePagesAndWithinTheWiring(Framework, Framework)`: needs 49 pages; 40 wired.
+- The same test for `(KOR.Drafter, KOR.Drafter)`: needs 88 pages; 40 wired.
+- `FileMemoryLiveTests.LiveEveryImportedMemoryIsOnTheMemoryPartOnceAndGoesStaleWhenItsFileChanges`: missing `LEGACY MEMORY (4 rows imported from the f...` in output.
+- `StartSplitLiveTests.LiveTheSidePartsPrintSessionStartJsonWithinBudgetAndWriteNothing`: missing `LEGACY MEMORY (` in output.
+- `StartLiveTests.LiveFrameworksStartIsWithinTwiceItsStepZeroBudget`: median 3.99 s.
+
+These are the recorded pre-round-2 failures. Those full-suite classes were not rerun or claimed fixed.
+
+**Behavior and compatibility**
+
+`TopLevel` again uses the base `Run` / trim / empty-to-null behavior. `TopLevelFast`'s implementation is unchanged;
+its fallback inherits that null contract. The checked form accepts a completed exit 128 with empty stdout and
+stderr **containing** `not a git repository`, ordinal case-insensitive. Mount-point wording and capitalization
+variants are tested. The same exit/stdout guards and containment preserve `this operation must be run in a work tree`
+for bare repos. `LC_ALL=C` remains scoped to the child process. There is no filesystem-absence shortcut: a timeout
+stays unknown even in a directory with no `.git` up its parent chain.
+
+`HooksDir` applies the shared non-repo predicate to its own `rev-parse --git-path hooks` result. A real non-repo
+returns null again, so `GitHookFindings` returns exactly `no git hooks folder (not a git repo)`. Timeout, start
+failure, other fatal exits and empty successes still refuse. Successful bare-repo hooks lookup does not need a
+work tree and is not routed through `--show-toplevel`. `RepoLocator`'s header now explains best-effort discovery and
+that null is not proof of absence. `MalformedSuccessIsUnknown` now asserts `fault.Hits > 0` for every branch.
+
+Compatibility detail verified against base source: `GitCapture.Build` and `CommitAt` already throw
+`InvalidOperationException("<dir> is not inside a git work tree")` on null at `07c8c6cf`. The CLI hook catches that,
+logs it, and exits 0 with empty stdout/stderr. Tests preserve both layers; no exception escapes the hook.
+Freshness skips non-repo file checks and leaves missing-repo records Unverifiable/unwritten, including the
+diagnostic's second `TopLevel` call. Capture and Freshness implementation files are unchanged.
+
+**TopLevel audit: 6 of 22 external call sites use Checked; 16 retain best effort**
+
+Both commands enumerate 22 external sites:
+
+```powershell
+git grep -n -E 'Git\.TopLevel(Fast)?\(' 07c8c6cf -- Kor.Operations.Framework Kor.Operations.Framework.Cli
+rg -n 'Git\.TopLevel(Checked|Fast)?\(' Kor.Operations.Framework Kor.Operations.Framework.Cli --glob '*.cs'
+```
+
+There is also **one internal call**, `TopLevelFast` -> `TopLevel`: **23 of 23 callers audited, 6 checked / 17 best
+effort** including that fallback. Declarations are not calls. Round 1's forwarding `TopLevel(dir)` -> three-argument
+overload is removed, not an additional base caller. Locations below are B2 lines; F = Framework, CLI = Framework.Cli.
+
+| Caller | Form now | Why |
+|---|---|---|
+| F `Records/RecordStore.cs:82`, At | Checked | Only a confirmed null may say not inside a work tree. |
+| F `Records/RecordStore.cs:135`, Verify | Checked | Same source-validation guarantee. |
+| CLI `Program.cs:345`, TrackedIn | Checked | Unknown suffix probes must propagate, not become false/untracked. |
+| CLI `Program.Knowledge.cs:232`, LessonCheck | Checked | Null otherwise prints `--check ... is not in a git repo`. |
+| F `Records/IssueCheck.cs:182`, ModuleDir fallback | Checked | Gate/query checks otherwise print repo not on this machine. |
+| CLI `Program.Enroll.cs:23`, EnrollCheckVerb | Checked | Prints not in a repo: keep the genuine negative but refuse unknown. |
+| F `Capture/GitCapture.cs:38`, Build | TopLevel | Preserve the base internal failure and silent hook boundary. |
+| F `Capture/GitCapture.cs:69`, CommitAt | TopLevel | Same capture compatibility. |
+| F `Records/Freshness.cs:66`, CheckPath | TopLevel | Null skips the file check before DB access. |
+| F `Records/Freshness.cs:115`, diagnostic | TopLevel | Null uses `the current folder`; record stays Unverifiable/unwritten. |
+| F `Records/RepoLocator.cs:20`, current folder | Fast | Best-effort location; null means could not locate. |
+| F `Records/RepoLocator.cs:27`, sibling | Fast | Same, including a sibling folder that is not a repo. |
+| F `Enroll/EnrollCheck.cs:74`, WorktreeModule | Fast | Optional worktree-name hint; null retains no hint. |
+| CLI `Program.Context.cs:83` | Fast | Optional repo metadata for context/refusal logging. |
+| CLI `Program.Context.cs:111` | Fast | Optional repo metadata for context/refusal logging. |
+| CLI `Program.Enforce.cs:119` | Fast | Optional repo metadata; enforcement verdict stands. |
+| CLI `Program.Enforce.cs:153` | Fast | Optional repo metadata; enforcement verdict stands. |
+| CLI `Program.Enforce.cs:177` | Fast | Optional repo metadata; enforcement verdict stands. |
+| CLI `Program.Repeat.cs:111` | Fast | Optional repo metadata; refusal stands. |
+| CLI `Program.Stall.cs:78` | Fast | Optional repo metadata; refusal stands. |
+| CLI `Program.Start.cs:303` | Fast | Optional repo metadata in start logging. |
+| CLI `Program.Whole.cs:105` | Fast | Optional repo metadata in whole-rule logging. |
+| F `Capture/Git.cs:177`, internal fallback | TopLevel | Null on git failure after filesystem discovery cannot answer. |
+
+The first five checked sites preserve round 1's absence protection. Enrollment's entry point is explicitly checked
+too because its own null branch prints an absence claim. `HooksDir` is a checked `Exec` caller, not an extra
+`TopLevel` caller. Round 1's 15-of-33 qualified `Git.Run` audit remains unchanged.
+
+**Red then green**
+
+The final red artifact ran at A2 with no production changes: 37 new cases plus four strengthened malformed-success
+cases. The first red pass was expanded to exercise discovery/capture callers independently, avoiding masked
+branches. B2 changes the new tests' three checked calls only to the new API name, without weakening expectations.
+
+| Cases | Red at A2 | Green at B2 |
+|---|---|---|
+| TopLevel and Fast: timeout, start failure, fatal exit, empty success (8) | Unexpected refusal: `git timed out after 5 s`, `git could not start or complete`, `git failed (exit 128)`, or `git returned an invalid answer (exit 0)`. | Null, no throw; selected fault reached. |
+| Checked mount-point/capitalized non-repo diagnostics (2) | `could not check a.md at HEAD ... git failed (exit 128)`. | Confirmed null. |
+| Locator root, WorktreeModule, CheckPath timeouts (3) | `could not check work tree at HEAD ... git timed out after 5 s`. | Null / no hint / empty unwritten report. |
+| Locator sibling timeout (1) | Same unexpected timeout refusal. | Null. |
+| Capture Build and CommitAt timeouts (2) | Expected `InvalidOperationException`, actual `RecordRefusedException`. | Exact base internal exception. |
+| Capture CLI timeout (1) | Silent exit 0 already; log had changed refusal instead of base message. | Silent exit 0 and base diagnostic. |
+| HooksDir real non-repo and injected variant (2) | `could not check hooks at HEAD ... git failed (exit 128)`. | Null / exact old hooks-folder finding. |
+| Freshness session-start timeout (1) | Uncaught timeout refusal during discovery. | Unverifiable; original current status and null CheckedAtUtc retained. |
+
+All **20 red cases** now pass. The other 21 selected cases already passed and remain controls: real non-repos through
+discovery/capture/freshness; checked timeout; bare-worktree diagnostic; wrong exit and expired diagnostics staying
+unknown; hooks ownership failure; checked lesson/query/enrollment entry points; and four malformed-success branches.
+Every injected branch asserts its hit count. The Freshness start timeout asserts at least two hits, covering both
+the locator and message-building calls.
+
+**Filtered totals and proof**
+
+Before: **480 passed / 0 failed / 0 skipped**, 1 m 46 s. Focused green: **78 passed / 0 failed / 0 skipped**, 31 s.
+Final: **517 passed / 0 failed / 0 skipped**, 1 m 45 s.
+
+| Class | Before passed/total | After passed/total |
+|---|---:|---:|
+| CaptureTests | 141/141 | 141/141 |
+| TurnCaptureTests | 51/51 | 51/51 |
+| CopiesCheckTests | 25/25 | 25/25 |
+| EnrollCheckTests | 56/56 | 56/56 |
+| FreshnessTests | 32/32 | 34/34 |
+| ResumeFreshnessTests | 41/41 | 41/41 |
+| StartStateTests | 9/9 | 9/9 |
+| StartAgeTests | 38/38 | 38/38 |
+| K4Tests | 21/21 | 21/21 |
+| K5bTests | 25/25 | 25/25 |
+| RecordStoreGitTests | 27/27 | 27/27 |
+| GitCallerTimeoutTests | 14/14 | 14/14 |
+| GitTopLevelTests | new | 35/35 |
+
+All commands ran in PowerShell without build/test pipelines, building only the Framework tests and Framework/CLI
+references in Debug. Evidence is in ignored `TestResults/git-timeout/round2-{before,red,green,final}.trx` and
+`round2-red.log`. The final command and red command were:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter 'FullyQualifiedName~GitTopLevelTests|FullyQualifiedName~LiveNonRepoStartIsUnverifiableAndUnwritten|FullyQualifiedName~MalformedSuccessIsUnknown' --logger 'trx;LogFileName=round2-red.trx' --results-directory TestResults/git-timeout -nologo > TestResults/git-timeout/round2-red.log
+exit $LASTEXITCODE
+# The exit above is in the red command's separate shell invocation (exit 1 expected).
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter 'FullyQualifiedName~K4Tests|FullyQualifiedName~FreshnessTests|FullyQualifiedName~StartStateTests|FullyQualifiedName~StartAgeTests|FullyQualifiedName~K5bTests|FullyQualifiedName~EnrollCheckTests|FullyQualifiedName~CopiesCheckTests|FullyQualifiedName~RecordStoreGitTests|FullyQualifiedName~GitCallerTimeoutTests|FullyQualifiedName~CaptureTests|FullyQualifiedName~GitCapture|FullyQualifiedName~GitTopLevelTests' --logger 'trx;LogFileName=round2-final.trx' --results-directory TestResults/git-timeout -nologo
+python tools/verify_built_strings.py Kor.Operations.Framework/bin/Debug/net8.0-windows/Kor.Operations.Framework.dll -s 'could not check ' -s 'timed out after ' -s 'failed (exit ' -s ' - nothing is claimed about the file; run it again' -s 'not a git repository' -s 'this operation must be run in a work tree'
+git diff --check
+git diff --stat 07c8c6cf..HEAD
+git diff 07c8c6cf..HEAD -- Kor.Operations.Framework/Capture/GitCapture.cs Kor.Operations.Framework/Records/Freshness.cs Kor.Operations.Framework/Records/RepoLocator.cs
+```
+
+The before command used the final filter minus `|FullyQualifiedName~GitTopLevelTests` and `round2-before.trx`.
+The focused green command selected GitTopLevelTests, LiveNonRepoStartIsUnverifiableAndUnwritten, RecordStoreGitTests,
+and GitCallerTimeoutTests with `round2-green.trx`; other options were identical. `~CaptureTests` includes both capture
+classes; `~FreshnessTests` includes ResumeFreshnessTests. No separate GitCapture test class exists in this checkout.
+
+The built Debug DLL was 1,110,016 bytes; all six UTF-16LE fragments were found, exit 0. Passing tests exercise the
+new behavior through that DLL. `git diff --check` passed.
+
+The three-file comparison is **empty for GitCapture.cs and Freshness.cs, comment-only for RepoLocator.cs**.
+At B2, `git diff --stat 07c8c6cf..HEAD` reports **18 files changed, 1,058 insertions(+), 48 deletions(-)**, including
+both supplied briefs and the existing round-1 response. C2 only appends this section; the stat and three-file diff
+are run again after C2. Relative to the round-2 starting HEAD, eight production files change (one comment-only),
+and three test files change.
+
+**Covers / does not cover**
+
+Covers the original best-effort API contract and requested non-repo paths; all round-1 source-validation timeout
+branches remain protected. The checked form preserves genuine absence across English wording/case variants and
+bare repos without treating expiry, start failure, or arbitrary fatal exits as absence. HooksDir's nullable
+contract and the missing malformed-success hit assertion are repaired. All TopLevel callers are accounted for.
+
+Does not cover a git that answers **wrongly but in time** with a plausible signature; that answer is still believed.
+It does not change filesystem-only discovery, support translated diagnostics from a wrapper that ignores
+`LC_ALL=C`, make multi-command reads atomic, or add retries. The base Freshness diagnostic still says the repo is
+not on this machine when best-effort discovery returns null, but the verdict remains Unverifiable and is not
+persisted as stale/current. RepoLocator's other consumers retain their existing interpretation of null.
+Optional logging callers are audited, not individually fault-injected. These tests do not reproduce loaded-machine
+scheduling, prove hook installation, or cover the five coordinator full-suite failures. No full suite was run.
