@@ -72,8 +72,8 @@ namespace Kor.Operations.Framework.Whole;
 /// Round 7 CHECKS: a printed hole with the same whitespace-collapsed, case-insensitive key as a hole
 /// from an earlier call reuses that flag and renews its window while undischarged. ALLOWS: accounting
 /// and discharge survive reprinting; counts/failures remain fresh results. plan_review_guard.py gets
-/// review handling, including its SETTLED BY THE GUARD quotation about the answer's own search;
-/// the reviewer's own exclusions and findings outside that quotation still count.
+/// review handling, including suppression of the exact SETTLED BY THE GUARD line explaining its verdict;
+/// the reviewer's own exclusions and findings on other lines still count.
 ///
 /// THE RULES (<see cref="WholeLedger.Decide"/>), every one naming the flag, its transcript line and the exact line that lifts it:
 ///   W1 ACCOUNT  - at Stop, SendMessage and a board write: every flag of this turn, every hole a check printed in the
@@ -682,10 +682,10 @@ public static class WholeGate
         return string.Join("\n", output.Split('\n').Select(raw =>
         {
             var line = raw;
-            // The guard quotes the answer to explain its verdict. Only that attributed quotation
-            // is removed; a current finding later on the same line still belongs to the review.
+            // The guard's exact settle line explains its verdict, including the final "unproven".
+            // Remove that whole line only; the quoted reason may itself contain apostrophes.
             line = Regex.Replace(line,
-                @"^(\s*SETTLED BY THE GUARD: the answer says )'[^'\r\n]*'(?= about its own search,)", "$1", Ci);
+                @"^SETTLED BY THE GUARD: the answer says '[^\r\n]*' about its own search, so absence of existing work is unproven\.\r?$", "", Ci);
             // File-attributed examples are quotations, even when they illustrate a failing count.
             // Never blanket-ignore a review: an unquoted current finding remains in the same line.
             if (Regex.IsMatch(line, @"\b[\w/.-]+\.(?:md|txt|cs|py)\b.*?\s-\s+", Ci))
