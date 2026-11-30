@@ -140,6 +140,23 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
         Assert.Null(row.CheckedAtUtc);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveNonRepoStartIsUnverifiableAndUnwritten(bool timeout)
+    {
+        using var folder = new NonRepoFolder();
+        using var db = BrainDb.OpenRolledBack();
+        var id = RawInsert(db, "non-repo-start", "zz-no-such-repo-k5", new string('a', 40), Doc, new string('b', 40), "current", false);
+        using var fault = timeout ? new GitFault(a => a.Contains("--show-toplevel")) : null;
+        var result = Only(Freshness.CheckModule(db, Lane, folder.Dir), id);
+        Assert.Equal(Verdict.Unverifiable, result.Verdict);
+        Assert.Equal("repo zz-no-such-repo-k5 is not on this machine beside the current folder", result.Why);
+        Assert.Equal("current", Row(db, id).Status);
+        Assert.Null(Row(db, id).CheckedAtUtc);
+        if (fault is not null) Assert.True(fault.Hits >= 2, "both locator and diagnostic top-level calls were reached");
+    }
+
     // 6
     [Fact]
     public void LiveASupersededRecordIsNeverReopened()

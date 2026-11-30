@@ -112,6 +112,7 @@ public class RecordStoreGitTests(ITestOutputHelper output)
         using var repo = TempRepo.Create();
         using var fault = new GitFault(a => Branch(a) == branch, new Git.Result(0, "", false) { Stderr = "" });
         GitFault.AssertUnknown(Record.Exception(() => RecordStore.AtHead(repo.Dir, "a.md")));
+        Assert.True(fault.Hits > 0, "the selected malformed-success branch was reached");
     }
 
     [Fact]
