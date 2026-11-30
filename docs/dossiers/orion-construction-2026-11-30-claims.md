@@ -93,6 +93,10 @@ How the KOR-side numbers were produced: Deltek through the `DELTEK_VP` linked se
 | Emails for Gaglardi, Smith, Archer, Paquin, Theron: Hunter "valid"; Bangma, Halstead: Apollo "verified"; Virani, Udell: our filed mail | Hunter 30 Nov; Apollo 30 Nov; KorEmailIndex | V |
 | Bangma: Pre-construction Manager since May 2020, Bird 2003-2020; Smith at Orion since Sep 2018; Archer promoted Oct 2026, earlier Chandos and Fusion; Theron since Apr 2022; Udell since Nov 2023 | Apollo | A |
 | Aiden Virani: Director, Multifamily Construction | Apollo, match confidence low | A |
+| Bangma was Business Development Manager at Bird 2013-2020; Smith was Manager, Preconstruction at Orion 2018-2021 | Apollo | A |
+| Coastal Heights client is "Cedar Coast & Pure Industrial" | Orion project page | V2 |
+| Astria Hollywood is complete | Tilt-Up Concrete Association profile of the finished building; BC Business (Oct 2024) "just about to finish" | V2 |
+| TELUS Regent is in Kitsilano | City of Vancouver permit BP-2025-03233, neighbourhood field | V |
 | Skechers Coastal Heights 428,000 sq ft; Nanak 297,000 (Orion) / 330,000 (BC Business) | Orion pages; BC Business | V2 |
 | Recycle BC, 9336 River Rd, Delta, 145,000 sq ft, Orion construction partner, underway; ACSI Surrey 48,000 sq ft; Cade Barr Mission 406,061 sq ft, Cedar Coast | recyclebc.ca; Orion pages | V2 |
 
