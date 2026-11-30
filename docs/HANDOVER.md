@@ -69,7 +69,7 @@ hands or when he is talking in this window. Anything he must paste or run is giv
    that step), fire one manual run (scratchpad fire-shadow.sql is the Command Center's own INSERT into
    FileSync.JobTriggers, with SET QUOTED_IDENTIFIER ON), read the shadow folder, set it back to Live. It MUST be Live
    again before the next Friday run after the deploy (Fri 11 Dec 07:00 if the deploy is in the week of 7 Dec).
-6. Any time: row 8533 (the seven review minors), and the rest of the board: 40 open, 32 blocked (read 19:59).
+6. Any time: row 8533 (the seven review minors), and the rest of the board. The whole board, the rows above included, read 19:59: 40 open, 32 blocked.
 
 **Handed to others:** NetworkOps row 8527 - KOR-101 has none of the four machine settings the app needs to start.
 
