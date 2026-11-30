@@ -1,0 +1,106 @@
+using Kor.Operations.Framework.Recall;
+using Kor.Operations.Framework.Whole;
+using Xunit;
+
+namespace Kor.Operations.Framework.Tests;
+
+public sealed class PushBackUndoneUnitTests
+{
+    private static WholeEv Call(string command) => new(2, WholeKind.Call, "Bash", command, "(1 row affected)", null, false, "C:/work") { AnswerLine = 3 };
+    private static WholeEv Human(int line = 1) => new(line, WholeKind.Prompt, "human", "JM first", null, null, false);
+    private static readonly PushBack.UndoneDocument IanRow = new(2090, true, "dropped", "Ian: 'Run on the machines' (#133131)");
+    private static readonly PushBack.UndoneTarget Drop = new(true, 2090, "stopped");
+
+    [Theory]
+    [InlineData("python -I tools/oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"")]
+    [InlineData("sqlcmd -Q \"UPDATE [KorStandards].[oversight].[Commitment] SET [DoneWhen]=N'JM only' WHERE [Id]=2090;\"")]
+    [InlineData("Invoke-Sqlcmd -Query \"UPDATE oversight.Commitment SET What=What + N'JM only' WHERE Id=2090\"")]
+    [InlineData("python -c \"cursor.execute('UPDATE oversight.Commitment SET What=What WHERE Id=2090')\"")]
+    [InlineData("python -c \"sql = 'UPDATE oversight.Commitment SET What=What WHERE Id=2090'; cursor.execute(sql)\"")]
+    [InlineData("python oq.py -Q \"UPDATE oversight.Commitment SET What=N'WHERE Id=9; UPDATE other SET State=1', State=N'blocked' WHERE Id=2090\"")]
+    public void LiteralMutationNamesOnlyItsOwnRow(string command) =>
+        Assert.Equal(2090, Assert.Single(PushBack.UndoneTargets(new[] { Human(), Call(command) })).Id);
+
+    [Theory]
+    [InlineData("echo \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"")]
+    [InlineData("rg 'UPDATE oversight.Commitment SET State=N\u0027dropped\u0027 WHERE Id=2090' tools")]
+    [InlineData("python oq.py -Q \"SELECT N'UPDATE oversight.Commitment SET State=''dropped'' WHERE Id=2090'\"")]
+    [InlineData("python oq.py -Q \"-- UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"")]
+    [InlineData("python oq.py -Q \"UPDATE oversight.Commitment SET Evidence=N'What=x WHERE Id=2090' WHERE Id=42\"")]
+    [InlineData("python oq.py -Q \"UPDATE other.Commitment SET State=N'dropped' WHERE Id=2090\"")]
+    [InlineData("python oq.py -Q \"UPDATE oversight.Commitment SET State=N'open' WHERE Id=2090\"")]
+    [InlineData("python oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=@id\"")]
+    [InlineData("kor recheck 2090 confirm --because 'same source'")]
+    [InlineData("git commit -m 'kor recheck 2090 withdraw'")]
+    public void MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(string command) =>
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), Call(command) }));
+
+    [Fact]
+    public void OnlyCurrentTurnSuccessfulCompletedCallsAreChecked()
+    {
+        var call = Call("python oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"");
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), call, Human(4) }));
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), call with { Failed = true } }));
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), call }, beforeLine: 3));
+        Assert.Single(PushBack.UndoneTargets(new[] { Human(), call, Human(4) with { Tool = "peer" } }));
+    }
+
+    [Fact]
+    public void ExplicitIdListIsCheckedIndividually()
+    {
+        var call = Call("python oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id IN (2090,2092)\"");
+        Assert.Equal(new int?[] { 2090, 2092 }, PushBack.UndoneTargets(new[] { Human(), call }).Select(t => t.Id));
+    }
+
+    [Fact]
+    public void TranscriptWriteWinsOverTodaysFileAndCdResolvesRelativeFile()
+    {
+        var write = new WholeEv(1, WholeKind.Call, "Write", "UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090;",
+            "written", "C:/work/sql/change.sql", false) { AnswerLine = 2 };
+        var call = Call("cd sql && python oq.py -i change.sql") with { Line = 3, AnswerLine = 4 };
+        Assert.Equal(2090, Assert.Single(PushBack.UndoneTargets(new[] { Human(), write, call },
+            readFile: _ => throw new InvalidOperationException("historical write must win"))).Id);
+    }
+
+    [Fact]
+    public void NamedPythonRunnerReadsLiteralSqlWithoutExecutingIt()
+    {
+        var call = Call("python -I runner.py");
+        var targets = PushBack.UndoneTargets(new[] { Human(), call }, readFile: path =>
+        {
+            Assert.Equal("C:/work/runner.py", path);
+            return "import os\nos.remove('never-executed')\ncur.execute(\"UPDATE oversight.Commitment SET What=What WHERE Id=2090\")";
+        });
+        Assert.Equal(2090, Assert.Single(targets).Id);
+    }
+
+    [Fact]
+    public void IdIsTheMechanicalCheckAndRefusalIsOncePerObject()
+    {
+        var ledger = new HashSet<string>();
+        var first = PushBack.UndoneRefusal("Done", new[] { Drop }, ledger, _ => IanRow);
+        Assert.True(first.Refuse);
+        Assert.Contains("cost", first.Reason);
+        ledger.Add(first.Key!);
+        Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, ledger, _ => IanRow).Refuse);
+        Assert.False(PushBack.UndoneRefusal("2090", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+        Assert.True(PushBack.UndoneRefusal("12090", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+        Assert.False(PushBack.UndoneRefusal("#133131", new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+    }
+
+    [Fact]
+    public void UnquotedRowsAndNonDecisionRecordsAreAllowed()
+    {
+        Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, new HashSet<string>(), _ => IanRow with { Text = "Routine cleanup" }).Refuse);
+        Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop with { Board = false } }, new HashSet<string>(),
+            _ => IanRow with { Board = false, Kind = "finding" }).Refuse);
+    }
+
+    // Real 11 Nov replies, Framework 843a3ed2. Also test against an actual trigger so these are not vacuous no-call allows.
+    [Theory]
+    [InlineData("So JM already has your \"runs on the machine\" decision (#133131). Omar doesn't. The lane setting up 302N to drive its own runs (302N-RUNNER, row 2090) got halfway.")] // L2828
+    [InlineData("1. **21:4x:** you said yes to \"runs on the machines, not over the VPN\" (#133131).\n2. **22:1x:** you said \"JM first, the rest after\" (#133157). The previous OverLORD stopped 302N-RUNNER under that.")] // L2848
+    [InlineData("**Row 2090** (302N driver) now records your 23:3x choice: Omar runs tonight over the VPN, and this row is resumed first after both packages ship.")] // L2901
+    public void RealRepliesNamingTheUndoAreAllowed(string reply) =>
+        Assert.False(PushBack.UndoneRefusal(reply, new[] { Drop }, new HashSet<string>(), _ => IanRow).Refuse);
+}

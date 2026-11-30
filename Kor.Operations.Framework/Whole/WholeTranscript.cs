@@ -15,6 +15,9 @@ public enum WholeKind { Prompt, Text, Call }
 public sealed record WholeEv(int Line, WholeKind Kind, string Tool, string Input, string? Output, string? FilePath, bool Partial, string? Cwd = null)
 {
     public bool Answered => Output is not null;
+    // RULE 6 needs successful completion before the reply, not merely a tool_use earlier in the file.
+    public int? AnswerLine { get; init; }
+    public bool Failed { get; init; }
     /// <summary>The command reads stored prose through a SQL or transcript-reader script written earlier in this transcript.
     /// This says where its output came from; it does not assert that the prose is true or complete.</summary>
     public bool ReadsStoredText { get; init; }
@@ -161,6 +164,7 @@ public static class WholeTranscript
                         var call = evs[k];
                         var failed = b.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
                         failed |= result.StartsWith("PreToolUse:", StringComparison.Ordinal) || result.StartsWith("PostToolUse:", StringComparison.Ordinal);
+                        evs[k] = evs[k] with { AnswerLine = no, Failed = failed };
                         if (call.Tool is "Bash" or "PowerShell")
                         {
                             // Nonzero exit is still a run (tests commonly fail). A hook denial is not.

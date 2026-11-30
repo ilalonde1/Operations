@@ -14,12 +14,14 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>kor recall --hook</c>: the moment-of-action hook. On UserPromptSubmit (the prompt) and PreToolUse (Bash, PowerShell, Write, Agent,
 /// SendMessage: <see cref="BrainRecall.MomentText"/>) it adds the top <c>--top</c> (default 3) results over the floor as additionalContext,
 /// each once per session; nothing over the floor, nothing added. With <c>--push-back</c> on Stop it runs <see cref="PushBack"/> on the reply
-/// and blocks once per key. The hook reads the LOCAL index file (<see cref="IndexPath"/>), never the database on the call: a file older than
+/// and blocks once per key. Ranking reads the LOCAL index file (<see cref="IndexPath"/>): a file older than
 /// <see cref="IndexFreshFor"/> is still used, and a detached <c>kor recall --rebuild</c> is started to refresh it (so a record or board row is
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
-/// Add <c>--push-back</c> to replay DID and SEARCHED without a database/index, printing each refusal's rule, file, line and sentence.
+/// RULE 6 reads touched objects directly by id (including retired/dropped ones). Add <c>--push-back</c> to replay DID, SEARCHED and
+/// UNDONE, printing each refusal's rule, file, line and sentence. UNDONE uses TODAY'S database text, not historical row versions;
+/// the other two rules remain independent of the database/index. Missing database access fails the replay, and the live hook fails open.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
@@ -40,7 +42,7 @@ public static partial class Program
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
         if (o.Get("--replay") is { } replay)
-            return o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
+            return o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output, db, board)
                 : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
         if (hook) return RecallHook(o, stdin, output, db, board);
@@ -185,16 +187,18 @@ public static partial class Program
         if (string.IsNullOrWhiteSpace(text)) return 0;
         if (ev is "Stop" or "SubagentStop")
         {
-            if (o.Get("--push-back") is null || stopActive || text.Length < PushBack.MinReplyChars) return 0;
+            if (o.Get("--push-back") is null || stopActive) return 0;
             var proposal = PushBack.ProposalText(text);
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
             // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
             // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            var history = (PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            // RULE 6 is triggered by completed calls, including under a short "Done" reply; reply prose cannot gate history.
+            var history = !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
                 ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
+            var beforeLine = current >= 0 ? history[current].Line : int.MaxValue;
             if (current >= 0) history.RemoveRange(current, history.Count - current);
-            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history);
+            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history, UndoneLookup(db, board), beforeLine);
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
@@ -254,13 +258,15 @@ public static partial class Program
         long ms = 0, slowest = 0;
         var delivered = new HashSet<string>();
         var refused = new HashSet<string>();
+        var undoneLookup = UndoneLookup(db, board);
         foreach (var (kind, text, at) in moments)
         {
             if (kind == "Stop")
             {
                 replies++;
                 var proposal = PushBack.ProposalText(text);
-                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused, events.GetRange(0, at));
+                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused,
+                    events.GetRange(0, at), undoneLookup, events[at].Line);
                 if (!v.Refuse) continue;
                 refused.Add(v.Key!);
                 refusals++;
@@ -307,7 +313,22 @@ public static partial class Program
         }
     }
 
-    private static int RecallSearchReplay(string path, int? last, TextWriter output)
+    private static Func<PushBack.UndoneTarget, PushBack.UndoneDocument?> UndoneLookup(BrainDb? db, BrainDb? board)
+    {
+        var cache = new Dictionary<(bool Board, int? Id, string? Lane, string? Name), PushBack.UndoneDocument?>();
+        return target =>
+        {
+            var key = (target.Board, target.Id, target.Lane, target.Name);
+            if (!cache.TryGetValue(key, out var doc))
+            {
+                doc = WithStores((b, w) => PushBack.ReadUndone(target, b, w), db, board, 3);
+                cache[key] = doc;
+            }
+            return doc;
+        };
+    }
+
+    private static int RecallSearchReplay(string path, int? last, TextWriter output, BrainDb? db, BrainDb? board)
     {
         if (!File.Exists(path)) throw new ArgumentException($"no transcript at {path}");
         var events = WholeTranscript.ReadAll(path);
@@ -315,20 +336,25 @@ public static partial class Program
         if (last is > 0) replies = replies.TakeLast(last.Value).ToList();
         var refused = new HashSet<string>();
         var count = 0;
+        var counts = new Dictionary<string, int> { ["did"] = 0, ["searched"] = 0, ["undone"] = 0 };
+        var lookup = UndoneLookup(db, board);
         foreach (var (_, text, at) in replies)
         {
             var history = events.GetRange(0, at);
             foreach (var (rule, v) in new[] { ("did", PushBack.ReadRefusal(text, history, refused)),
-                         ("searched", PushBack.SearchRefusal(text, history, refused)) })
+                         ("searched", PushBack.SearchRefusal(text, history, refused)),
+                         ("undone", PushBack.UndoneRefusal(text, PushBack.UndoneTargets(history, events[at].Line), refused, lookup)) })
             {
                 if (!v.Refuse) continue;
                 count++;
+                counts[rule]++;
                 refused.Add(v.Key!);
                 output.WriteLine(JsonSerializer.Serialize(new { rule, transcript = path, line = events[at].Line,
-                    proposal = v.ProposalSentence, reason = v.Reason }, RecallJson));
+                    proposal = v.ProposalSentence, reason = v.Reason, key = v.Key }, RecallJson));
             }
         }
-        output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count }, RecallJson));
+        output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count, rules = counts,
+            undoneText = "Today's database text; not historical row versions. Unavailable command shapes and lane stops are not covered." }, RecallJson));
         return 0;
     }
 

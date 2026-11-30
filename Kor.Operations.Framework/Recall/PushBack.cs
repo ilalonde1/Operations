@@ -34,7 +34,7 @@ namespace Kor.Operations.Framework.Recall;
 /// refusals: the trap-e claim, and #131858 (Ian: "I dont want this delaying the packages for omar and jm") on a reply proposing a new lane,
 /// judged plausibly right. Drafter lane fbcc2875, 7 replies: 0.
 /// </summary>
-public static class PushBack
+public static partial class PushBack
 {
     public const int Nearest = 5;
     public const double MinScore = 12.0;
@@ -357,8 +357,13 @@ public static class PushBack
     public sealed record Verdict(bool Refuse, string? Key, string Reason, string? ProposalSentence = null);
 
     public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused,
-        IReadOnlyList<WholeEv>? history = null)
+        IReadOnlyList<WholeEv>? history = null, Func<UndoneTarget, UndoneDocument?>? undoneLookup = null, int beforeLine = int.MaxValue)
     {
+        if (undoneLookup is not null)
+        {
+            var undone = UndoneRefusal(reply, UndoneTargets(history ?? Array.Empty<WholeEv>(), beforeLine), alreadyRefused, undoneLookup);
+            if (undone.Refuse) return undone;
+        }
         if (string.IsNullOrWhiteSpace(reply) || reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
         var seen = SeenClaim(reply);
         if (seen is not null)

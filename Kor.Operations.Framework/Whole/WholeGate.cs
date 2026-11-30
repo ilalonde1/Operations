@@ -483,7 +483,7 @@ public static class WholeGate
 
     // A deliberately bounded lexer, not a shell interpreter. Separators inside quotes and parentheses are data.
     // Unbalanced syntax and evaluation stay unknown. No command is executed to discover a variable or a path.
-    private static List<string>? ShellSplit(string text, bool words = false)
+    internal static List<string>? ShellSplit(string text, bool words = false)
     {
         var parts = new List<string>();
         int start = 0, depth = 0;
@@ -534,7 +534,7 @@ public static class WholeGate
             Variable.Replace(m.Value, v => vars.GetValueOrDefault(v.Groups["name"].Value) ?? v.Value));
     }
 
-    private static List<(string Text, string? Cwd)>? ResolvedStages(string command, string? cwd)
+    internal static List<(string Text, string? Cwd)>? ResolvedStages(string command, string? cwd)
     {
         var parts = ShellSplit(command);
         if (parts is null) return null;
