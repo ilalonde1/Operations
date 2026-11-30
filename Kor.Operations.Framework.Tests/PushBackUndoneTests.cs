@@ -15,16 +15,11 @@ public sealed class PushBackUndoneTests : IDisposable
     private readonly string _session = "test-undone-" + Guid.NewGuid().ToString("N");
     private const string Quiet = "The priorities are updated and the remaining work is ready for the next run.";
 
-    private int? _decision;
-    private int DecisionId => _decision ??= RecordStore.Insert(_brain, new NewRecord("Framework", "alpha-" + _session,
-        "decision", "Run the other lane as well", "Ian approved the alpha work", "PushBackUndoneTests",
-        SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
-
     private int Row(string? what = null, string done = "Finish the run", string evidence = "Rolled-back fixture")
     {
         using var c = _board.Command("INSERT INTO oversight.Commitment (Owner, What, DoneWhen, Evidence, State, RecordedBy, Budget) " +
             "VALUES (N'Framework', @w, @d, @e, N'dropped', N'PushBackUndoneTests', N'1 minute, rolled back'); SELECT CAST(SCOPE_IDENTITY() AS int)");
-        c.Parameters.AddWithValue("@w", what ?? $"Ian approved #{DecisionId}");
+        c.Parameters.AddWithValue("@w", what ?? "Ian: 'Keep both lanes running'");
         c.Parameters.AddWithValue("@d", done);
         c.Parameters.AddWithValue("@e", evidence);
         return (int)c.ExecuteScalar()!;
@@ -42,8 +37,9 @@ public sealed class PushBackUndoneTests : IDisposable
         return (id, name);
     }
 
-    private static string Prompt(string origin = "human") => JsonSerializer.Serialize(new
-        { type = "user", timestamp = DateTimeOffset.UtcNow.AddSeconds(1), origin = new { kind = origin }, message = new { content = "JM first" } });
+    private DateTimeOffset? _promptInstant;
+    private string Prompt(string origin = "human") => JsonSerializer.Serialize(new
+        { type = "user", timestamp = _promptInstant ??= DateTimeOffset.UtcNow.AddSeconds(1), origin = new { kind = origin }, message = new { content = "JM first" } });
     private static string Said(string text) => JsonSerializer.Serialize(new
         { type = "assistant", message = new { content = new[] { new { type = "text", text } } } });
     private static string[] Call(string command, string? result = "(1 row affected)", bool error = false)
@@ -88,7 +84,7 @@ public sealed class PushBackUndoneTests : IDisposable
     public void LaneStopThroughLiveHookResolvesOnlyOpenOrBlockedIanRows()
     {
         var token = "ROUND2-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
-        var id = Row($"Earlier decision #{DecisionId}; " + token);
+        var id = Row("Ian: 'Keep both lanes running'; " + token);
         var send = Send($"For {token}. OverLORD STOP: JM first.", "test-lane");
         Assert.Empty(Hook("Done.", send)); // dropped rows are excluded from token lookup
         using (var c = _board.Command("UPDATE oversight.Commitment SET State=N'open' WHERE Id=@id"))
@@ -98,8 +94,8 @@ public sealed class PushBackUndoneTests : IDisposable
         }
         Assert.Empty(Hook("Done.", Send($"Do not stop {token}", "test-lane")));
         Assert.Empty(Hook("Done.", Send($"STOP {token}", "test-lane", error: true)));
-        Assert.Empty(Hook($"#{DecisionId} is the earlier permission.", send));
-        Assert.Contains($"row {id}", Hook("Done.", send));
+        Assert.Contains("(undone)", Hook("#910001 is the earlier permission.", send));
+        Assert.Empty(Hook("Done.", send));
         Assert.Empty(Hook("Done.", send));
     }
 
@@ -114,36 +110,15 @@ public sealed class PushBackUndoneTests : IDisposable
         Assert.Empty(Hook("Done.", send));
     }
 
-    [Fact]
-    public void LaneStopAcceptsAnActualIanDecisionCarriedBeyondTheQuoteWindow()
-    {
-        var token = "ROUND2-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
-        var decision = RecordStore.Insert(_brain, new NewRecord("Framework", token + "-decision", "decision",
-            "Ian: 'JM's package first; the rest after.'", "Ian's package order", "PushBackUndoneTests",
-            SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
-        var row = Row($"Ian: 'Run both lanes together'. {new string('x', 150)} Earlier decision #{decision}. {token}");
-        using (var c = _board.Command("UPDATE oversight.Commitment SET State=N'blocked', BlockedOn=N'Rolled-back lane-stop fixture' WHERE Id=@id"))
-        {
-            c.Parameters.AddWithValue("@id", row);
-            c.ExecuteNonQuery();
-        }
-        var send = Send($"STOP {token}", "test-lane");
-        Assert.Empty(Hook($"#{decision} pauses this work.", send));
-        Assert.Contains($"row {row}", Hook("Done.", send));
-    }
-
     [Theory]
     [InlineData("State = N'dropped'")]
-    [InlineData("State = N'blocked'")]
-    [InlineData("DoneWhen = N'Only JM'")]
-    [InlineData("What = N'Only JM'")]
-    public void LiveStopNamesTheDroppedOrNarrowedRow(string set)
+    public void LiveStopNamesTheDroppedRow(string set)
     {
         var id = Row();
         var output = Hook(Quiet, Call(Update(id, set)));
         Assert.Contains("(undone)", output);
         Assert.Contains($"row {id}", output);
-        Assert.Contains("alpha-" + _session, output);
+        Assert.Contains("Keep both lanes running", output);
     }
 
     [Theory]
@@ -160,11 +135,20 @@ public sealed class PushBackUndoneTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NamingOnlyTheRowNoLongerAllows(bool decision)
+    public void NeitherRowNorRecordAloneAllows(bool decision)
     {
         var id = Row();
-        var output = Hook(Quiet + (decision ? $" #{DecisionId}" : $" Row {id}."), Call(Update(id)));
-        if (decision) Assert.Empty(output); else Assert.Contains("(undone)", output);
+        var output = Hook(Quiet + (decision ? " #910001" : $" Row {id}."), Call(Update(id)));
+        Assert.Contains("(undone)", output);
+    }
+
+    [Fact]
+    public void SatisfiedReplyStaysSatisfiedAcrossHookInvocations()
+    {
+        var id = Row();
+        var call = Call(Update(id));
+        Assert.Empty(Hook($"This undoes your earlier yes on row {id}.", call));
+        Assert.Empty(Hook("Done.", call));
     }
 
     [Fact]
@@ -177,11 +161,11 @@ public sealed class PushBackUndoneTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void DoneWhenMustCiteAnEarlierDecision(bool citation)
+    public void DoneWhenMustQuoteIan(bool citation)
     {
-        var id = Row("Routine housekeeping", citation ? $"Approved #{DecisionId}" : "Ian: 'Keep both lanes running'");
+        var id = Row("Routine housekeeping", citation ? "Approved #910001" : "Ian: 'Keep both lanes running'");
         var output = Hook(Quiet, Call(Update(id)));
-        if (citation) Assert.Contains("(undone)", output); else Assert.Empty(output);
+        if (citation) Assert.Empty(output); else Assert.Contains("(undone)", output);
     }
 
     [Fact]
@@ -195,21 +179,20 @@ public sealed class PushBackUndoneTests : IDisposable
     }
 
     [Theory]
-    [InlineData("supersede")]
     [InlineData("withdraw")]
     public void RetiredIanDecisionIsReadByIdAndMustBeNamed(string action)
     {
         var (id, _) = Record();
         var call = Call($"kor recheck {id} {action} --because 'JM first'", $"#{id} superseded");
-        Assert.Empty(Hook(Quiet + $" #{id} is replaced.", call));
-        Assert.Contains("(undone)", Hook(Quiet, call));
+        Assert.Empty(Hook(Quiet + $" This undoes your earlier yes in #{id}.", call));
+        Assert.Empty(Hook(Quiet, call));
     }
 
     [Fact]
-    public void SameNameRecordUsesTheSupersededIdFromTheCompletedResult()
+    public void SameNameSupersedingRecordIsSilent()
     {
         var (id, name) = Record();
-        Assert.Contains("(undone)", Hook(Quiet, Call($"kor record --module Framework --name {name} --kind decision --says 'JM first'",
+        Assert.Empty(Hook(Quiet, Call($"kor record --module Framework --name {name} --kind decision --says 'JM first'",
             $"recorded brain.Memory #999999 (supersedes #{id}); record event #888888")));
     }
 

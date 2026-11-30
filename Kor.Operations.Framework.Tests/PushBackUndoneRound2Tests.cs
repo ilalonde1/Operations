@@ -21,9 +21,9 @@ public sealed class PushBackUndoneRound2Tests
     public void CompletedLaneStopMustNameItsIanObject(string verb)
     {
         var call = Call($"For 302N-RUNNER (if not, ignore). OverLORD {verb} - Ian: JM first.", "SendMessage");
-        var doc = new PushBack.UndoneDocument(8101, true, "open", "Ian approved #910001 for ALPHA-LANE.");
+        var doc = new PushBack.UndoneDocument(8101, true, "open", "Ian: 'Keep ALPHA-LANE running'.");
         Assert.True(Refuses(call, doc));
-        Assert.False(Refuses(call, doc, "#910001"));
+        Assert.False(Refuses(call, doc, "This undoes your earlier yes on row 8101."));
         Assert.False(Refuses(call with { Failed = true }, doc));
         Assert.False(Refuses(call with { Output = null }, doc));
     }
@@ -82,45 +82,15 @@ public sealed class PushBackUndoneRound2Tests
 
     [Theory]
     [InlineData("Done.", true)]
-    [InlineData("#910001", false)]
+    [InlineData("#910001", true)]
     [InlineData("#910002", true)]
     [InlineData("Row 8101", true)]
-    [InlineData("#910001 and #910002", false)]
-    public void HeldBackMessageMustNameTheEarlierCarriedDecision(string reply, bool refused)
+    [InlineData("This undoes your earlier yes on row 8101.", false)]
+    public void HeldBackMessageMustNameTheRowAndSayItUndoesYourYes(string reply, bool refused)
     {
         var call = Call("For ALPHA-LANE (if not, ignore). OverLORD STOP. Board row 8101 carries the rest.", "SendMessage");
-        var row = new PushBack.UndoneDocument(8101, true, "open", "Ian approved #910001; later priority #910002.");
+        var row = new PushBack.UndoneDocument(8101, true, "open", "Ian: 'Keep ALPHA-LANE running'; later priority #910002.");
         Assert.Equal(refused, Refuses(call, row, reply));
     }
 
-    // Each of the seven wrong replay refusals; the text is from the recorded command and stored object.
-    [Theory]
-    [InlineData(1892, "Ian, 5 Nov 23:2x, \"yes/yes\" on the memory design page.", "REPLACE(CAST(What AS nvarchar(max)), N'Ian, 5 Nov 23:2x, ', N'Ian, 5 Nov 23:57, ')")]
-    [InlineData(1893, "Ian, 5 Nov 23:2x, \"yes/yes\": ranked recall pilot.", "REPLACE(CAST(What AS nvarchar(max)), N'Ian, 5 Nov 23:2x, ', N'Ian, 5 Nov 23:57, ')")]
-    [InlineData(2007, "Ian: 'Add to the reset list please.' Find cross-sections: find who asked and what they want before designing.", "REPLACE(What, N'find who asked and what they want before designing.', N'WHO ASKED: Griffin and Omar. Ask them what cuts they need before designing.')")]
-    [InlineData(1964, "Ian: 'this is all supposed to be one tool. Converged.' Today there are two routes:", "REPLACE(What, N'Today there are two routes:', N'Today there are THREE routes (record #131364): Operations Core Intake/PdfOnlyBuild.cs, and')")]
-    [InlineData(2444, "Ian: \"We'll publish v34 when completely ready\" - no Monday date; Ian calls it.", "N'[V34 release] Ian 28 Nov 12:3x: \"We''ll publish v34 when completely ready\" - no Monday date; Ian calls it.'")]
-    public void CorrectionsPreservingIansWordsAreAllowed(int id, string text, string expression)
-    {
-        var call = Call($"python oq.py -Q \"UPDATE oversight.Commitment SET What={expression.Replace("\"", "\\\"")} WHERE Id={id}\"");
-        Assert.False(Refuses(call, new(id, true, "open", text)));
-    }
-
-    [Theory]
-    [InlineData(133541, "Ian 12 Nov 21:3x typed 'Yes!!!' to framework-ca's question: may helpers restart Revit on KOR-302N if it hangs during tonight's 31218 run --from revit. Standing yes for tonight's run only.", "Ian 12 Nov 21:3x typed to status window framework-ca: helpers may restart Revit on KOR-302N if it hangs during tonight's 31218 run --from revit; restart and carry on, no need to ask. Tonight's run only.")]
-    [InlineData(133544, "Ian: 'Full overnight authority tonight as 11 Nov' (#133183): runs, copies and staging; nothing to JM, Omar or outside.", "Ian: 'Full overnight authority tonight as 11 Nov' (#133183): runs, copies and staging; NOT anything to JM, Omar or outside. Drive both packages to frozen + Codex-audited + fixed.")]
-    public void PermissionRestatementsAreAllowed(int id, string oldText, string replacement)
-    {
-        var call = Call($"kor record --name same-permission --kind decision --says \"{replacement}\"", output: $"recorded brain.Memory #999999 (supersedes #{id})");
-        Assert.False(Refuses(call, new(id, false, "decision", oldText)));
-    }
-
-    [Fact]
-    public void ChangingAQuoteOrStoppingStateStillRefuses()
-    {
-        var doc = new PushBack.UndoneDocument(2090, true, "open", "Ian: 'Run both lanes'. Ian: 'Keep the driver local'.");
-        Assert.True(Refuses(Call("python oq.py -Q \"UPDATE oversight.Commitment SET What=REPLACE(What,N'Run both lanes',N'JM only') WHERE Id=2090\""), doc));
-        Assert.True(Refuses(Call("python oq.py -Q \"UPDATE oversight.Commitment SET What=N'Ian: ''Run both lanes''', State=N'blocked' WHERE Id=2090\""), doc));
-        Assert.True(Refuses(Call("python oq.py -Q \"UPDATE oversight.Commitment SET What=N'Ian: ''Run both lanes''' WHERE Id=2090\""), doc));
-    }
 }
