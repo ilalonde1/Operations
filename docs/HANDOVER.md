@@ -8,12 +8,18 @@ Ian, 29 Nov: questions go to the Framework coordinator (framework-15) FIRST; to 
 hands or when he is talking in this window. Anything he must paste or run is given in full where it is asked (#141703).
 
 **Live now**
-- **V34** (app 2026.11.29.1, V34.zip SHA256 3FD41917...7A4273E, built from e14dbf36) is on 27 fleet PCs by the Deploy op,
-  each read back; row 2444 closed. Left off on Ian's word: KOR-302N, BOARDROOM, KOR-BK01, KOR-PERFORM2. Six PCs have no
-  agent. No server was sent the op. The no-window deploy route: POST /api/deploy/run on the NetworkOps service with a
-  `netops token` bearer, certificate pinned as the CLI pins it, device list as an array.
-- **KOR-1001** is AHEAD of the fleet under the same stamp: develop bebbe464 (V34 + the Drafting Mgr column), copied
-  16:31, no purge, config kept; rollback `_Publish\_Ops\App\rollback_20261129_163103`. Ian has looked: "all good".
+- **V35** (app 2026.11.29.2, V35.zip SHA256 72A4757E...57D12C7, built from 772ae786; V34.zip kept as rollback) is on 27
+  fleet PCs by the Deploy op since 18:46 (actions 12426, 12427-12452), read back 27 of 27: exe version, dll hash equal to
+  the staged build, 1,519 files. It is V34 plus the Drafting Mgr column (bebbe464) and the report mapping active staff
+  only (app half of fee92ab9). Left off on Ian's word, as for V34: KOR-302N, BOARDROOM, KOR-BK01, KOR-PERFORM2. Six PCs
+  have no agent. No server was sent the op. The no-window deploy route: POST /api/deploy/run on the NetworkOps service
+  with a `netops token` bearer, certificate pinned as the CLI pins it, device list as an array. The op closes Outlook and
+  does not reopen it. NetworkOps service redeployed by its lead from 772ae786 (their row 8529).
+- **KOR-1001** is on V35 too, from the shipped zip, 18:37, no purge, config kept; rollback
+  `_Publish\_Ops\App\rollback_20261129_183656`.
+- **Board closes owed (the script is written, kor whole refused it in the turn that opened its flagged item):** rows 8530
+  (V35 release) and 8516 (Drafting Mgr column) are DONE in fact and still open on the board; the evidence is in record
+  v35-on-27-pcs-29-nov. Close them first thing.
 - **FileSync 1.0.13+6b8ce89f** on APP01 since 16:49 (rollback `_Publish\_Ops\FileSync\20261129_140708`). It carries the
   report-list append (N4) and the new job WorkloadFridayReminder, which is LIVE (Mode Live since 16:53): Fridays 07:00,
   one email from jdesroches@ to the PMs and drafting managers of the Deltek hot list (16 people, 61 jobs on 29 Nov).
@@ -22,9 +28,13 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   tools/deploy-opportunities.ps1 from the clean worktree: 5 of 5 assemblies changed and verified, production config
   untouched (79 bytes, 4 Sep), 0 errors in 393 log lines after the restart, 0 failed and 0 unfinished ingestion runs.
   It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
-- NetworkOps service redeployed by its lead from e14dbf36 (their row 8514, done).
 
 **Owed, in order**
+0. **FileSync redeploy for the one mail sender (row 8519), on Ian's typed "deploy FileSync":** 9e3123b4 on
+   origin/develop (reviews 4046-4047, FileSync tests 108 of 108) replaces seven private send-mail copies with
+   Jobs/Shared/GraphMailSender.cs. Not on the server. After the deploy: set WorkloadFridayReminder to Shadow, fire one
+   manual run (scratchpad fire-shadow.sql is the Command Center's own INSERT into FileSync.JobTriggers, with SET
+   QUOTED_IDENTIFIER ON), read the shadow folder, set it back to Live. It MUST be Live again before Fri 4 Dec 07:00.
 1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
    (`\\KOR-APP01\C$\ProgramData\KorOperations\Opportunities\logs\opportunities-20261130.log`) a line with `deactivated=`
    and the keys; expect opportunities.BdStaff to go from 64 active deltek:emmain rows to 25 (39 deactivated - the list
@@ -35,12 +45,7 @@ hands or when he is talking in this window. Anything he must paste or run is giv
    Move_Reports_Audit CSV has exactly 1 header and that run's rows; cron is midnight on the 1st.
 3. **Fri 4 Dec after 07:00 - read the first real Friday reminder (row 8517):** FileSync.JobRuns and the service log,
    recipient count, 0 left out; then close 8517.
-4. **V35 app release, on Ian's word:** carries the Drafting Mgr column (row 8516, bebbe464) and the app half of row 2462
-   (the report maps active directory rows only, fee92ab9). Same procedure as V34 (version commit in three places,
-   tools/deploy-newerforma-app.ps1 from a clean worktree, provenance, NetworkOps service redeploy by its lead, then the
-   Deploy op). The op closes Outlook and does not reopen it.
-5. **Row 8519:** seven private copies of the Graph SendMail request in FileSync; one tested sender. Not started.
-6. Then rows 1573 (dismiss the 10 BDALERTS rows; no new one after the next digest), 2445 (only one Monday emailer runs;
+4. Then rows 1573 (dismiss the 10 BDALERTS rows; no new one after the next digest), 2445 (only one Monday emailer runs;
    the disabled FileSync one and its hard-coded PmDirectory remain; the live IIS sender is outside git), 2446, 2449, 2431.
 
 **Handed to others:** NetworkOps row 8527 - KOR-101 has none of the four machine settings the app needs to start.
