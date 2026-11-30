@@ -338,12 +338,14 @@ public static partial class Program
         var count = 0;
         var counts = new Dictionary<string, int> { ["did"] = 0, ["searched"] = 0, ["undone"] = 0 };
         var lookup = UndoneLookup(db, board);
+        // Historical calls are immutable. Parse each completed call once even when a long turn has many Stop attempts.
+        var callCache = new Dictionary<WholeEv, IReadOnlyList<PushBack.UndoneTarget>>(ReferenceEqualityComparer.Instance);
         foreach (var (_, text, at) in replies)
         {
             var history = events.GetRange(0, at);
             foreach (var (rule, v) in new[] { ("did", PushBack.ReadRefusal(text, history, refused)),
                          ("searched", PushBack.SearchRefusal(text, history, refused)),
-                         ("undone", PushBack.UndoneRefusal(text, PushBack.UndoneTargets(history, events[at].Line), refused, lookup)) })
+                         ("undone", PushBack.UndoneRefusal(text, PushBack.UndoneTargets(history, events[at].Line, callCache: callCache), refused, lookup)) })
             {
                 if (!v.Refuse) continue;
                 count++;

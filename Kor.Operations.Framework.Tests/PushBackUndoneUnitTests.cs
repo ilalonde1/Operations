@@ -14,9 +14,9 @@ public sealed class PushBackUndoneUnitTests
     [Theory]
     [InlineData("python -I tools/oq.py -Q \"UPDATE oversight.Commitment SET State=N'dropped' WHERE Id=2090\"")]
     [InlineData("sqlcmd -Q \"UPDATE [KorStandards].[oversight].[Commitment] SET [DoneWhen]=N'JM only' WHERE [Id]=2090;\"")]
-    [InlineData("Invoke-Sqlcmd -Query \"UPDATE oversight.Commitment SET What=What + N'JM only' WHERE Id=2090\"")]
-    [InlineData("python -c \"cursor.execute('UPDATE oversight.Commitment SET What=What WHERE Id=2090')\"")]
-    [InlineData("python -c \"sql = 'UPDATE oversight.Commitment SET What=What WHERE Id=2090'; cursor.execute(sql)\"")]
+    [InlineData("Invoke-Sqlcmd -Query \"UPDATE oversight.Commitment SET What=N'JM only' WHERE Id=2090\"")]
+    [InlineData("python -c \"cursor.execute('UPDATE oversight.Commitment SET What=42 WHERE Id=2090')\"")]
+    [InlineData("python -c \"sql = 'UPDATE oversight.Commitment SET What=42 WHERE Id=2090'; cursor.execute(sql)\"")]
     [InlineData("python oq.py -Q \"UPDATE oversight.Commitment SET What=N'WHERE Id=9; UPDATE other SET State=1', State=N'blocked' WHERE Id=2090\"")]
     public void LiteralMutationNamesOnlyItsOwnRow(string command) =>
         Assert.Equal(2090, Assert.Single(PushBack.UndoneTargets(new[] { Human(), Call(command) })).Id);
@@ -69,7 +69,7 @@ public sealed class PushBackUndoneUnitTests
         var targets = PushBack.UndoneTargets(new[] { Human(), call }, readFile: path =>
         {
             Assert.Equal("C:/work/runner.py", path);
-            return "import os\nos.remove('never-executed')\ncur.execute(\"UPDATE oversight.Commitment SET What=What WHERE Id=2090\")";
+            return "import os\nos.remove('never-executed')\ncur.execute(\"UPDATE oversight.Commitment SET What=42 WHERE Id=2090\")";
         });
         Assert.Equal(2090, Assert.Single(targets).Id);
     }
@@ -94,6 +94,31 @@ public sealed class PushBackUndoneUnitTests
         Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop }, new HashSet<string>(), _ => IanRow with { Text = "Routine cleanup" }).Refuse);
         Assert.False(PushBack.UndoneRefusal("Done", new[] { Drop with { Board = false } }, new HashSet<string>(),
             _ => IanRow with { Board = false, Kind = "finding" }).Refuse);
+    }
+
+    // Replay narrowing: these preserve all previous words; an appended status is not a replacement of Ian's ask.
+    [Theory]
+    [InlineData("What=What + N' || BUILT 29 Nov; NOT LIVE'")]
+    [InlineData("DoneWhen=DoneWhen + N' | More test seeds'")]
+    [InlineData("What=CONCAT(CAST(What AS nvarchar(max)), N' Additional evidence')")]
+    [InlineData("What=What")]
+    public void PreservingStatusAppendsAreNotRewrites(string set) =>
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), Call($"python oq.py -Q \"UPDATE oversight.Commitment SET {set} WHERE Id=2090\"") }));
+
+    [Fact]
+    public void AnAppendCannotHideAStateStopOrAReplacementOfTheOtherField()
+    {
+        foreach (var set in new[] { "What=What + N' note', State=N'blocked'", "What=What + N' note', DoneWhen=N'JM only'" })
+            Assert.Single(PushBack.UndoneTargets(new[] { Human(), Call($"python oq.py -Q \"UPDATE oversight.Commitment SET {set} WHERE Id=2090\"") }));
+    }
+
+    [Fact]
+    public void HeldBack302NStopIsOutsideTheRecognisedCommandShapes()
+    {
+        var stop = Call("For 302N-RUNNER (if not, ignore). OverLORD STOP - Ian 22:1x: JM's package first, everything else after.") with { Tool = "SendMessage" };
+        var record = Call("kor record --module Office --kind decision --name ian-jm-premium-first-rest-after --says 'JM first'")
+            with { Output = "recorded brain.Memory #133157; record event #53995" };
+        Assert.Empty(PushBack.UndoneTargets(new[] { Human(), stop, record }));
     }
 
     // Real 11 Nov replies, Framework 843a3ed2. Also test against an actual trigger so these are not vacuous no-call allows.

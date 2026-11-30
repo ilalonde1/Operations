@@ -17,9 +17,12 @@ public static partial class PushBack
     // name-only retire resolves the most recently retired matching lane/name. Replay uses TODAY'S database text and named
     // files when their transcript contents are unavailable; this is not reconstruction of the historical database.
     // SATISFIED mechanically by naming the row/record id or its Ian decision id anywhere in the reply. Once per object key.
+    // Replay narrowing: self-assignment and literal suffixes via field + text or CONCAT(field, text), including
+    // CAST(field AS nvarchar(max)), preserve the old words and are not treated as rewrites. State stops still count.
     // DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), TaskStop/Stop-Process/STOP lane files,
     // Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
-    // SAME-CLASS MISS: rewriting What to remove its only Ian quote cannot be detected from today's row text.
+    // SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
+    // appending 'but only JM now' preserves the old words but can still narrow their meaning.
 
     public sealed record UndoneTarget(bool Board, int? Id, string Action, string? Lane = null, string? Name = null);
     public sealed record UndoneDocument(int Id, bool Board, string Kind, string Text);
@@ -74,7 +77,7 @@ public static partial class PushBack
     }
 
     public static IReadOnlyList<UndoneTarget> UndoneTargets(IReadOnlyList<WholeEv> history, int beforeLine = int.MaxValue,
-        Func<string, string?>? readFile = null)
+        Func<string, string?>? readFile = null, IDictionary<WholeEv, IReadOnlyList<UndoneTarget>>? callCache = null)
     {
         var start = 0;
         for (var i = history.Count - 1; i >= 0; i--)
@@ -86,6 +89,8 @@ public static partial class PushBack
             if (call.Kind != WholeKind.Call || !call.Answered || call.Failed || call.AnswerLine >= beforeLine ||
                 HookRefused.IsMatch(call.Output!) || Regex.IsMatch(call.Output!, @"(?im)^\s*(?:Exit code: [1-9]|Error:|Traceback \(|Msg \d+, Level|retired 0\b)")) continue;
             if (call.Tool is not ("Bash" or "PowerShell")) continue;
+            if (callCache is not null && callCache.TryGetValue(call, out var cached)) { targets.AddRange(cached); continue; }
+            var targetStart = targets.Count;
             string? Read(string path, string? cwd)
             {
                 var key = WholeTranscript.PathKey(path, cwd);
@@ -100,8 +105,9 @@ public static partial class PushBack
                         if (e.Tool == "Write") return e.Input;
                         if (e.Tool is "Edit" or "MultiEdit") return null; // a patch is not a complete file
                     }
-                    foreach (var (file, body) in WholeGate.WrittenHeredocs(e.Input, e.Cwd))
-                        if (file.Equals(key, StringComparison.OrdinalIgnoreCase)) return body;
+                    if (e.Tool is "Bash" or "PowerShell" && e.Input.Contains("<<'", StringComparison.Ordinal))
+                        foreach (var (file, body) in WholeGate.WrittenHeredocs(e.Input, e.Cwd))
+                            if (file.Equals(key, StringComparison.OrdinalIgnoreCase)) return body;
                 }
                 try { return readFile is not null ? readFile(key) : File.Exists(key) ? File.ReadAllText(key) : null; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
@@ -154,6 +160,7 @@ public static partial class PushBack
                          Option("--lane") is { } lane && Option("--name") is { } name)
                     targets.Add(new UndoneTarget(false, null, "retired", lane, name));
             }
+            if (callCache is not null) callCache[call] = targets.Skip(targetStart).ToArray();
         }
         return targets.Distinct().ToArray();
     }
@@ -191,7 +198,19 @@ public static partial class PushBack
             {
                 if (s != table + 4 && !Is(s - 1, ",")) continue;
                 if (!Is(s + 1, "=")) continue;
-                if (Is(s, "What") || Is(s, "DoneWhen")) action = "narrowed";
+                if (Is(s, "What") || Is(s, "DoneWhen"))
+                {
+                    var end = s + 2;
+                    var depth = 0;
+                    while (end < where)
+                    {
+                        if (depth == 0 && (Is(end, ",") || Is(end, "OUTPUT"))) break;
+                        if (Is(end, "(")) depth++;
+                        if (Is(end, ")")) depth--;
+                        end++;
+                    }
+                    if (!PreservesWords(tokens[s], string.Join(" ", tokens[(s + 2)..end]))) action = "narrowed";
+                }
                 if (Is(s, "State") && Regex.IsMatch(tokens[s + 2], @"^(?i:N?'(?:dropped|blocked)')$")) action = "stopped";
             }
             if (action.Length == 0) continue;
@@ -213,5 +232,13 @@ public static partial class PushBack
                 }
             }
         }
+    }
+
+    private static bool PreservesWords(string field, string expression)
+    {
+        var original = @"(?:" + field + @"|CAST\s*\(\s*" + field + @"\s+AS\s+nvarchar\s*\(\s*max\s*\)\s*\))";
+        const string literal = @"N?'(?:''|[^'])*'";
+        return Regex.IsMatch(expression, @"^\s*(?:" + original + @"(?:\s*\+\s*" + literal + @")*|CONCAT\s*\(\s*" + original +
+            @"(?:\s*,\s*" + literal + @")+\s*\))\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 }
