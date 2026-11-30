@@ -22,6 +22,8 @@ namespace Kor.Operations.Framework.Recall;
 ///
 /// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
 /// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// Console .out/.output files, text files carrying test summaries/verdicts, and same-command shell-variable reads count too.
+/// Unittest/check/review commands with a completed summary or verdict count; startup notices and bare exits in prose files do not.
 /// PDF/PNG reads, listings, git log and process checks do not count. Unknown results, starts, conditions and quotes are not outcomes.
 /// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
 /// "run 23 started" backed by a process check is outside this rule. Reads are NOT tied to the named run: another run's gate or
@@ -319,44 +321,75 @@ public static class PushBack
         var prose = Prose(Regex.Replace(reply, @"(?<!\w)'(?:[^'\r\n]|(?<=\w)'(?=\w))*'(?!\w)", " "))
             .Replace("**", "", StringComparison.Ordinal);
         return Regex.Split(prose, @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s =>
-            !s.EndsWith('?') && RunOutcome.Matches(s).Any(m =>
-                !Regex.IsMatch(s[..m.Index], @"(?i)\b(?:if|once|when|until|unless|whether)\b[^,;.!?]*$"))).ToArray();
+            !s.EndsWith('?') && RunOutcome.Matches(s).Any(m => IsOutcomeAssertion(s, m))).ToArray();
+    }
+
+    private static bool IsOutcomeAssertion(string sentence, Match match)
+    {
+        var before = sentence[..match.Index];
+        if (Regex.IsMatch(before, @"(?i)^\s*You (?:said|wrote)\b")) return false;
+        if (Regex.IsMatch(before, @"(?i)\b(?:if|once|when|until|unless|whether|whenever|as soon as|the moment)\b[^,;.!?]*$")) return false;
+        if (Regex.IsMatch(before, @"(?i)\b(?:not|never|cannot|can't|can’t|don't|don’t)\s+(?:\w+\s+){0,3}(?:claim(?:ing)?|confirm|say|know)\b[^,;.!?]*$")) return false;
+        // Procedures, and "run" used as a verb, are not assertions that a particular run ended.
+        if (Regex.IsMatch(before, @"(?i)\bhow\s*$") && Regex.IsMatch(match.Value, @"(?i)\bwas done$")) return false;
+        if (Regex.IsMatch(before, @"(?i)\b(?:reviews|tests|checks|commands)\s*$|\breplays?\s+[^,;.!?]*$")) return false;
+        if (Regex.IsMatch(match.Value, @"\d+\s+of\s+\d+$") &&
+            Regex.IsMatch(sentence[(match.Index + match.Length)..], @"(?i)\b(?:hours?|minutes?) to go\b")) return false;
+        return !Regex.IsMatch(before, @"(?i)\b(?:check|guard|gate|test)\s+(?:before|after|for|of|during)\s+(?:\w+\s+){0,3}$");
     }
 
     private static bool IsResultFile(string path)
     {
         var name = path.Trim('"', '\'').Replace('\\', '/').Split('/')[^1];
-        if (!Regex.IsMatch(name, @"(?i)\.(?:txt|json|jsonl|xml|csv|tsv|md|ya?ml|console|log|trx)$")) return false;
-        return Regex.IsMatch(name, @"(?i)\.(?:console|log|trx)$|(?:^|[-_.])(?:gates?|test[-_]?results?|verdict|response)(?:[-_.]|$)|-last\.txt$");
+        if (!Regex.IsMatch(name, @"(?i)\.(?:txt|json|jsonl|xml|csv|tsv|md|ya?ml|console|log|trx|out|output)$")) return false;
+        return Regex.IsMatch(name, @"(?i)\.(?:console|log|trx|out|output)$|(?:^|[-_.])(?:gates?|console|test[-_]?results?|verdict|response)(?:[-_.]|$)|-last\.txt$");
     }
 
     private static readonly Regex ResultReader = new(
-        @"(?im)" + ShellCommandStart + ShellProgramPath +
-        @"(?:cat|type|Get-Content|gc|head|tail|sed|grep|rg|Select-String)(?:\.exe)?[""']?\s+(?<args>[^;&|\r\n]+)",
+        @"(?im)" + ShellCommandStart + @"(?:(?:then|do)\s+)?" + ShellProgramPath +
+        @"(?:cat|type|Get-Content|gc|head|tail|sed|grep|rg|Select-String)(?:\.exe)?[""']?\s+(?<args>(?:""[^""\r\n]*""|'[^'\r\n]*'|[^""';&|\r\n])+)",
         RegexOptions.CultureInvariant);
     private static readonly Regex ResultCommand = new(
-        @"(?im)" + ShellCommandStart + ShellProgramPath + @"(?:" +
+        @"(?im)" + ShellCommandStart + @"(?:timeout\s+\d+\s+)?" + ShellProgramPath + @"(?:" +
         @"dotnet(?:\.exe)?[""']?\s+(?:test|build)\b|kor(?:\.exe)?[""']?\s+testdiff\b|" +
-        @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*[^\r\n;&|]*_test\.py[""']?(?=\s|$))",
+        @"python3?(?:\.exe)?[""']?\s+(?:(?:-[a-z]+\s+)*[^\r\n;&|]*_(?:test|selftest|check|review)\.py[""']?(?=\s|$)|-m\s+(?:unittest|pytest)\b)|" +
+        @"bash[""']?\s+[^\r\n;&|]*_status\.sh[""']?(?=\s|$))",
         RegexOptions.CultureInvariant);
-    private static readonly Regex ResultLine = new(
-        @"(?im)^\s*(?:Passed!|Failed!|Build (?:succeeded|FAILED)\b|(?:Process )?exit(?:ed with)? code\s*:?\s*-?\d+\b|" +
-        @"NO NEW FAILURES\b|NEW FAILURES\b|Ran \d+ tests?\b|OK\s*$|FAILED\s*\(|Test Run (?:Successful|Failed|Aborted)\b|Test summary:)",
+    private const string ResultSummaryPattern =
+        @"(?im)^\s*(?:\d+\s+)?(?:Passed!|Failed!|Build (?:succeeded|FAILED)\b|FIXTURES (?:PASS|FAIL):|(?:PASS|FAIL):\s*\d+\b|" +
+        @"NO NEW FAILURES\b|NEW FAILURES\b|Ran \d+ tests?\b|FAILED\s*\(|Test Run (?:Successful|Failed|Aborted)\b|Test summary:|" +
+        @"==[^\r\n]*\.log\s+shown:\s*\d+\s+PASS:\s*\d+\s+FAIL:\s*\d+)";
+    private static readonly Regex ResultSummaryLine = new(ResultSummaryPattern, RegexOptions.CultureInvariant);
+    private static readonly Regex ResultLine = new(ResultSummaryPattern +
+        @"|(?im)^\s*(?:OK\s*$|(?:Process )?exit(?:ed with)? code\s*:?\s*-?\d+\b|(?:[\w-]+\s+)?(?:exit|rc)\s*[=:]\s*-?\d+\b)",
         RegexOptions.CultureInvariant);
+    private static readonly Regex VerdictLine = new(@"(?im)^\s*(?:\d+:)?[a-f0-9]{8,40}\s+(?:APPROVE|CHANGES|NO VERDICT)\b", RegexOptions.CultureInvariant);
 
     private static bool IsResultRead(WholeEv call)
     {
         if (call.Kind != WholeKind.Call || !call.Answered || string.IsNullOrWhiteSpace(call.Output) ||
             HookRefused.IsMatch(call.Output) || Regex.IsMatch(call.Output,
-                @"(?im)^\s*(?:Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return false;
-        if (call.Tool == "Read") return IsResultFile(call.FilePath ?? call.Input);
+                @"(?im)^\s*(?:Command running in background|Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return false;
+        bool ResultPath(string path) => IsResultFile(path) ||
+            (Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.txt$") && (ResultSummaryLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output)));
+        if (call.Tool == "Read") return ResultPath(call.FilePath ?? call.Input);
         if (call.Tool is not ("Bash" or "PowerShell")) return false;
-        if (ResultCommand.IsMatch(call.Input) && ResultLine.IsMatch(call.Output)) return true;
+        if (ResultCommand.IsMatch(call.Input) && (ResultLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output))) return true;
         foreach (Match reader in ResultReader.Matches(call.Input))
         {
             // A destination is not a read, even when the command's input is an ordinary source file.
             var args = reader.Groups["args"].Value.Split('>')[0];
-            if (Regex.Matches(args, @"""[^""]*""|'[^']*'|[^\s]+").Any(m => IsResultFile(m.Value))) return true;
+            foreach (Match token in Regex.Matches(args, @"""[^""]*""|'[^']*'|[^\s]+"))
+            {
+                if (ResultPath(token.Value)) return true;
+                var variable = Regex.Match(token.Value.Trim('"', '\''), @"^\$\{?(?<name>[A-Za-z_][A-Za-z0-9_]*)\}?$");
+                if (!variable.Success) continue;
+                // Only a variable actually consumed by this reader, with its LAST assignment in this same command.
+                var assignment = Regex.Matches(call.Input[..reader.Index], @"(?:^|[;&\n])\s*\$?(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>[^;\r\n]+)")
+                    .LastOrDefault(a => a.Groups["name"].Value.Equals(variable.Groups["name"].Value, StringComparison.Ordinal));
+                if (assignment is not null && Regex.Matches(assignment.Groups["value"].Value, @"[^\s""'|;()]+")
+                    .Any(p => ResultPath(p.Value))) return true;
+            }
         }
         return false;
     }

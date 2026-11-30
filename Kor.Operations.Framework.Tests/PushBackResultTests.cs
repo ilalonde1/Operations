@@ -192,5 +192,72 @@ public sealed class PushBackResultTests : IDisposable
         Assert.Equal(1, summary.RootElement.GetProperty("refused").GetInt32());
     }
 
+    // First 30-day replay: refusals of legitimate work, kept as regression cases before narrowing.
+    [Theory]
+    [InlineData("I'm not claiming the Omar run is done.")]
+    [InlineData("I cannot confirm the run passed.")]
+    [InlineData("That's how run 2 was done.")]
+    [InlineData("The check before the Revit run passed sheets it couldn't prove.")]
+    [InlineData("I'll fetch the result as soon as the watcher reports that the run is done.")]
+    [InlineData("Reviews run: 13 of 13 unreviewed commits, each by its own sha.")]
+    [InlineData("The first version flagged STALE the moment a run finished, with no time to write it up.")]
+    [InlineData("It replays last night's run 18 of 18.")]
+    public void ReplayNonOutcomesAreAllowed(string reply) =>
+        Assert.False(Decide(reply + " This describes the procedure, not a new outcome.", Prompt()).Refuse);
+
+    [Theory]
+    [InlineData("L=run22.log; tail -4 $L", "gate: FAIL 1 of 20")]
+    [InlineData("f=$(ls -t runs/*.log | head -1); tail -4 \"$f\"", "gate: FAIL 1 of 20")]
+    [InlineData("$p = 'run22.log'; Get-Content $p", "gate: FAIL 1 of 20")]
+    [InlineData("cat tasks/abc.output", "Build succeeded.")]
+    [InlineData("tail -3 fulltest-831.txt", "FIXTURES PASS: 65 of 65 behave\nexit=0")]
+    [InlineData("grep -E 'APPROVE|CHANGES' /tmp/rev5ead2.txt", "5ead068c09 CHANGES row 1791")]
+    [InlineData("python -I tools/framework_selftest.py run", "rc=0\n46 of 46 pass")]
+    [InlineData("timeout 120 python -I tools/bridge_release_check.py", "release-check exit: 1")]
+    [InlineData("bash tools/hotel_status.sh", "run22.console.log\nPASS: 15\nFAIL: 1")]
+    public void ReplayCompletedResultReadersAreAllowed(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("L=run22.log; ls $L", "run22.log")]
+    [InlineData("L=run22.log; cat notes.md", "notes")]
+    [InlineData("L=run22.log; L=cover.png; cat $L", "image")]
+    [InlineData("cat test.cs > gates.json", "source code")]
+    [InlineData("cat started.txt", "worker started at 12:34")]
+    [InlineData("python -I tools/framework_selftest.py run", "Command running in background with ID: abc")]
+    public void ReplayReaderNearMissesStillRefuse(string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    // Second replay: the final permitted narrowing, plus guards against accidental reader credit.
+    [Theory]
+    [InlineData("You said the v3 run has finished. I have no record of it finishing.")]
+    [InlineData("Revit run: 32 of 190 done, about 2 hours to go.")]
+    public void AttributedPremisesAndUnfinishedProgressAreNotOutcomes(string reply) =>
+        Assert.False(Decide(reply + " This is the current context for the work.", Prompt()).Refuse);
+
+    [Theory]
+    [InlineData("Another session said run 22 completed.")]
+    [InlineData("Run 22 passed its first gate and is still running.")]
+    public void PeerRelaysAndPartialGateOutcomesStillNeedAResult(string reply) =>
+        Assert.True(Decide(reply + " The other gates are still unchecked.", Prompt()).Refuse);
+
+    [Theory]
+    [InlineData("dotnet test App.Tests.csproj | sort | uniq -c", "  1 Passed! - Failed: 0, Passed: 602, Total: 602")]
+    [InlineData("bash tools/hotel_status.sh", "== run22.console.log shown:16 PASS:15 FAIL:1")]
+    [InlineData("grep -E 'PASS|FAIL' app-run-console-8.txt", "PASS 20 of 20")]
+    [InlineData("python -m unittest -q tools.test_gate", "Ran 19 tests in 1.286s\n\nOK")]
+    [InlineData("timeout 590 python -I tools/kor_review.py review", "f9ae5894e3 CHANGES row 99")]
+    public void SecondReplayResultFormatsAreAllowed(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("kor start; echo exit=0; cat memory-full.txt", "exit=0\nold decisions")]
+    [InlineData("cat notes.txt", "28\texit=0\n47\texit=0")]
+    [InlineData("cat run22.log", "Command running in background with ID: abc")]
+    [InlineData("python -m unittest -q tools.test_gate", "Starting tests...")]
+    [InlineData("python -I tools/kor_review.py review", "reviewing in a fresh session...")]
+    public void SecondReplayNearMissesStillRefuse(string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
     public void Dispose() => Directory.Delete(_dir, true);
 }
