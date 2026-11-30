@@ -352,27 +352,32 @@ NO_CLAIMS = {
 }
 
 fails = 0
+total = 0
+
+
+def check(ok, name):
+    global fails, total
+    total += 1
+    fails += not ok
+    print(("PASS" if ok else "FAIL") + f"  {name}")
+
+
 for name, (calls, text, kind) in MISSES.items():
     why = verdict(text, calls, RULES)
     ok = bool(why) and f"- {kind}:" in why
-    print(("PASS" if ok else "FAIL") + f"  refused  {name}")
-    fails += not ok
+    check(ok, f"refused  {name}")
 for name, (calls, text) in LOOKED.items():
     why = verdict(text, calls, RULES)
-    print(("PASS" if why is None else "FAIL") + f"  allowed  {name}" + ("" if why is None else f"  <- {why[:160]}"))
-    fails += why is not None
+    check(why is None, f"allowed  {name}" + ("" if why is None else f"  <- {why[:160]}"))
 why = verdict(NO_CLAIM[1], NO_CLAIM[0], RULES)
-print(("PASS" if why is None else "FAIL") + "  allowed  no claim word")
-fails += why is not None
+check(why is None, "allowed  no claim word")
 for name, text in NO_CLAIMS.items():
     why = verdict(text, NO_CLAIM[0], RULES)
-    print(("PASS" if why is None else "FAIL") + f"  allowed  '{name}' is not a claim")
-    fails += why is not None
+    check(why is None, f"allowed  '{name}' is not a claim")
 # row 1203 (c): a quoted claim word, with a write left unread behind it - only the quoting lets it go
 for name, text in NO_CLAIM_1203.items():
     why = verdict(text, [WRITE_NO_OUTPUT], RULES)
-    print(("PASS" if why is None else "FAIL") + f"  allowed  {name}" + ("" if why is None else f"  <- {why[:120]}"))
-    fails += why is not None
+    check(why is None, f"allowed  {name}" + ("" if why is None else f"  <- {why[:120]}"))
 
 # row 1203 (b): the refusal names the written table and, when oversight.Surface (LIVE rows) has one naming it, that
 # Surface's code and check - or says there is none and the read-back is the whole look
@@ -383,14 +388,14 @@ assert ruling, "the live Surface rows no longer name analysis.Ruling - pick anot
 why = verdict("Ruling written - done.", [B("python oq.py -q \"UPDATE KorStandards.analysis.Ruling SET Value=1 WHERE Id=1\"")],
               RULES, SURFACES) or ""
 ok = f"analysis.ruling: oversight.Surface {ruling['Code']}" in why and ruling["Check"] in why
-print(("PASS" if ok else "FAIL") + f"  refusal names Surface {ruling['Code']} and its check"); fails += not ok
+check(ok, f"refusal names Surface {ruling['Code']} and its check")
 why = verdict("Row updated - done.", MISSES["1203 (a): the write alone - its sys.columns read comes BEFORE the UPDATE"][0], RULES, SURFACES) or ""
 ok = "oversight.mistake: no oversight.Surface row names it, so its look is its rows read back" in why
-print(("PASS" if ok else "FAIL") + "  refusal says no Surface row names oversight.Mistake"); fails += not ok
+check(ok, "refusal says no Surface row names oversight.Mistake")
 # review row 284: a write announced only in its OUTPUT line names its table too (the live OutputPattern's match holds it)
 why = verdict("Placement recorded - done.", MISSES["script file announcing a write in its output"][0], RULES, SURFACES) or ""
 ok = "detail.detailplacement:" in why
-print(("PASS" if ok else "FAIL") + "  an output-announced write names its table (detail.detailplacement)"); fails += not ok
+check(ok, "an output-announced write names its table (detail.detailplacement)")
 
 
 def transcript(calls, final_text):
@@ -403,8 +408,14 @@ def transcript(calls, final_text):
     return f.name
 
 
-def run_hook(payload):
-    p = subprocess.run([sys.executable, "-I", GUARD], input=json.dumps(payload), capture_output=True, text=True, timeout=60)
+def run_hook(payload, *, block=True):
+    env = os.environ.copy()
+    if block:
+        env["KOR_GUARD_BLOCK"] = "1"
+    else:
+        env.pop("KOR_GUARD_BLOCK", None)
+    p = subprocess.run([sys.executable, "-I", GUARD], input=json.dumps(payload), capture_output=True, text=True,
+                       timeout=60, env=env)
     return p.stdout.strip()
 
 
@@ -462,28 +473,32 @@ HELPER_CASES = {
 for name, (passes, lines, reads, make_file) in HELPER_CASES.items():
     why = helper_case(lines, reads, make_file=make_file)
     ok = (why is None) == passes
-    print(("PASS" if ok else "FAIL") + f"  {name}" + ("" if ok else f"  <- {str(why)[:160]}"))
-    fails += not ok
+    check(ok, name + ("" if ok else f"  <- {str(why)[:160]}"))
 why = helper_case([call(*RENDER)], make_file=False) or ""
 ok = "helper" in why and "row 1936" in why
-print(("PASS" if ok else "FAIL") + "  the refusal names the helper route"); fails += not ok
+check(ok, "the refusal names the helper route")
 
 
 calls, text, _ = MISSES["code compiled, never run"]
 t = transcript(calls, text)
-out = run_hook({"transcript_path": t, "stop_hook_active": False})
+stop_payload = {"transcript_path": t, "stop_hook_active": False}
+send_payload = {"transcript_path": t, "tool_name": "SendMessage", "tool_input": {"message": "Transitions fixed."}}
+out = run_hook(stop_payload, block=True)
 ok = '"decision": "block"' in out
-print(("PASS" if ok else "FAIL") + "  Stop door blocks"); fails += not ok
-out = run_hook({"transcript_path": t, "stop_hook_active": True})
-print(("PASS" if out == "" else "FAIL") + "  Stop door allows the second stop (no loop)"); fails += out != ""
-out = run_hook({"transcript_path": t, "tool_name": "SendMessage", "tool_input": {"message": "Transitions fixed."}})
+check(ok, "Stop door blocks")
+out = run_hook({"transcript_path": t, "stop_hook_active": True}, block=True)
+check(out == "", "Stop door allows the second stop (no loop)")
+out = run_hook(send_payload, block=True)
 ok = '"permissionDecision": "deny"' in out
-print(("PASS" if ok else "FAIL") + "  SendMessage door denies"); fails += not ok
-out = run_hook({"transcript_path": t, "tool_name": "SendMessage", "tool_input": {"message": "Working on transitions."}})
-print(("PASS" if out == "" else "FAIL") + "  SendMessage door allows a message with no claim"); fails += out != ""
+check(ok, "SendMessage door denies")
+out = run_hook({"transcript_path": t, "tool_name": "SendMessage", "tool_input": {"message": "Working on transitions."}}, block=True)
+check(out == "", "SendMessage door allows a message with no claim")
+out = run_hook(stop_payload, block=False)
+check(out == "", "retired by default: Stop prints nothing")
+out = run_hook(send_payload, block=False)
+check(out == "", "retired by default: SendMessage prints nothing")
 os.unlink(t)
 
-# Every check counted: the NO_CLAIMS cases were left out (review row 24, 2 Nov: "31 checks run but the summary says 29").
-total = len(MISSES) + len(LOOKED) + 1 + len(NO_CLAIMS) + len(NO_CLAIM_1203) + 3 + 4 + len(HELPER_CASES) + 1
+# Count checks as they run, including loop iterations and both guard modes.
 print(f"{total - fails} of {total} passed")
 sys.exit(1 if fails else 0)

@@ -54,11 +54,17 @@ public static class SessionCapture
     }
 
     public sealed record Decision(bool Block, string? Reason, int? AskEventId, IReadOnlyList<StoredEvent> Commits, string Why,
-                                  IReadOnlyList<TurnCapture.Reason>? TurnReasons = null, IReadOnlyList<int>? BackgroundEvents = null);
+                                  IReadOnlyList<TurnCapture.Reason>? TurnReasons = null, IReadOnlyList<int>? BackgroundEvents = null,
+                                  Exception? FreshnessError = null);
 
     /// <summary>Row 1393: transcript time vs brain.Event's AtUtc (the DB server's clock). Measured 3 Nov 16:23: under 1 s
     /// apart (3 of 3 reads), so 10 s covers it without reaching back into the previous turn of a normal session.</summary>
     public static readonly TimeSpan ClockSlack = TimeSpan.FromSeconds(10);
+
+    /// <summary>Row 1560. SELECT-only measurement, 2026-11-29 (server clock), preceding 7 days: 11 sessions with saves
+    /// and gaps; 42 consecutive in-window save gaps, median 4070.5 s (67.84 min), p90 52819.8 s (880.33 min);
+    /// 36 of 42 exceed 15 min. Excludes test states and compactions, partitioned by Session. Reminder only on an ask.</summary>
+    public static readonly TimeSpan ResumeStaleAfter = TimeSpan.FromMinutes(15);
 
     /// <summary>Row 1393: on a continuation Stop, a capture-ask of this session this recent allows, whatever turn was read.</summary>
     public static readonly TimeSpan ContinuationWindow = TimeSpan.FromMinutes(10);
@@ -70,10 +76,12 @@ public static class SessionCapture
     /// <param name="insertMarker">writes the capture-ask event (tests inject a failing one).</param>
     /// <param name="readTurn">reads the turn that is ending from transcript_path (tests inject one); null = the transcript.</param>
     /// <param name="findLaunches">finds a background run's launch by tool_use id (tests inject); null = the transcript.</param>
+    /// <param name="readResumeAge">tests execute real SQL errors/timeouts here on the SAME transaction; null = the live query.</param>
     public static Decision Check(BrainDb db, ClaudeCapture.HookInput h, string? moduleOverride, Func<BrainEvent, int>? insertMarker = null,
                                  Func<string?, TurnCapture.Turn?>? readTurn = null,
                                  Func<IReadOnlyCollection<string>, Dictionary<string, TurnCapture.ToolCall>>? findLaunches = null,
-                                 Func<string, string?>? readFile = null)
+                                 Func<string, string?>? readFile = null,
+                                 Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null)
     {
         // A continuation Stop (stop_hook_active: some Stop hook blocked this turn already) is judged too - the work done in a
         // continuation after ANOTHER hook's block was never asked before (row 1393 dry run: 8 real failures, a migration
@@ -130,6 +138,10 @@ public static class SessionCapture
             return new Decision(false, null, null, commits,
                 $"no commit to ask about since marker #{marker?.Id.ToString() ?? "none"}" +
                 (turn is null ? "" : recorded ? "; the turn recorded something" : "; the turn produced nothing to ask about"), reasons, bgEvents);
+        (int AgeSeconds, bool NeverSaved)? resume = null;
+        Exception? freshnessError = null;
+        try { resume = (readResumeAge ?? BrainStore.ResumeAge)(session, db); }
+        catch (Exception e) { freshnessError = e; } // optional line: the existing ask/marker must still happen; CLI logs
         var refText = commits.Count > 0 ? "asked about " + string.Join(", ", commits.Select(c => $"#{c.Id} {Short(c.Commit)}")) : "";
         if (reasons.Count > 0) refText = (refText.Length > 0 ? refText + "; " : "") + "turn: " + string.Join(", ", reasons.Select(r => r.Kind).Distinct());
         var ask = new BrainEvent(module, "capture-ask", null, commits.Count > 0 ? commits[^1].Commit : null, BrainStore.Clip(refText, 400), "asked",
@@ -150,10 +162,10 @@ public static class SessionCapture
         try { askId = (insertMarker ?? (e => BrainStore.Insert(e, db)))(ask); }
         catch (Exception e)
         {
-            return new Decision(false, null, null, commits, $"the capture-ask marker could not be written ({e.Message}) - allowed, never blocked without it", reasons, bgEvents);
+            return new Decision(false, null, null, commits, $"the capture-ask marker could not be written ({e.Message}) - allowed, never blocked without it", reasons, bgEvents, freshnessError);
         }
-        return new Decision(true, Reason(commits, session, reasons, runEvents, askId, module), askId, commits,
-                            $"{commits.Count} commit(s) since marker #{marker?.Id.ToString() ?? "none"}, {reasons.Count} turn reason(s)", reasons, bgEvents);
+        return new Decision(true, Reason(commits, session, reasons, runEvents, askId, module, resume), askId, commits,
+                            $"{commits.Count} commit(s) since marker #{marker?.Id.ToString() ?? "none"}, {reasons.Count} turn reason(s)", reasons, bgEvents, freshnessError);
     }
 
     /// <summary>A background run's event: the K3 event for its command and output, plus the task it came from.</summary>
@@ -186,7 +198,8 @@ public static class SessionCapture
     /// <summary>The ONE ask (row 1393): what the turn produced (failed runs, pipeline outcomes, Ian's decision quoted, the
     /// reply's diagnosis), then the commits as before, then the exact commands.</summary>
     public static string Reason(IReadOnlyList<StoredEvent> commits, string session, IReadOnlyList<TurnCapture.Reason> turn,
-                                IReadOnlyList<StoredEvent> runEvents, int? askId, string? module)
+                                IReadOnlyList<StoredEvent> runEvents, int? askId, string? module,
+                                (int AgeSeconds, bool NeverSaved)? resume = null)
     {
         var lines = new List<string>();
         if (turn.Count > 0)
@@ -218,6 +231,13 @@ public static class SessionCapture
                 lines.Add($"  Ian's decision, his words verbatim: C:/KOR-Operations/kor/kor.exe record --session {session} --module \"{m}\" " +
                           $"--kind decision --name <short-slug> --says \"Ian: <his words>\" --source run:{askId?.ToString(CultureInfo.InvariantCulture) ?? "<this ask's event id>"}" +
                           " (that event holds his words as he wrote them)");
+        }
+        if ((commits.Count > 0 || turn.Count > 0) && resume is { } age && age.AgeSeconds > ResumeStaleAfter.TotalSeconds)
+        {
+            var minutes = (age.AgeSeconds / 60).ToString(CultureInfo.InvariantCulture);
+            lines.Add("kor capture-check: your resume " +
+                      (age.NeverSaved ? $"never saved, session started {minutes} min ago" : $"was last saved {minutes} min ago") +
+                      $" - save it: C:/KOR-Operations/kor/kor.exe state --module \"{module ?? "<module>"}\" --file <file>");
         }
         if (commits.Count == 0) return string.Join("\n", lines);
         lines.Add($"kor capture-check: {commits.Count} commit(s) since you last recorded - record what each one taught you before you stop (asked once).");

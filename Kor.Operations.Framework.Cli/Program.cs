@@ -60,7 +60,7 @@ public static partial class Program
                 "record" => Record(o, output, error, db, board),
                 "memory" => Memory(o, output, db),
                 "capture-start" => CaptureStart(o, stdin, output, hook, db),
-                "capture-check" => CaptureCheck(o, stdin, output, hook, db),
+                "capture-check" => CaptureCheck(o, stdin, output, hook, db, hookErrorLog),
                 "issue" => Issue(o, output, db),
                 "check" => Check(o, output, hook, db),
                 "resolve" => Resolve(o, output, db),
