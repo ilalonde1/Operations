@@ -50,7 +50,17 @@ public static partial class Program
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log)) return 0;
-        if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log)) return 0;
+        if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning)) return 0;
+        // Delay hook context until every guard allows. A later denial drops the warning and owns the sole JSON object.
+        // Enforce currently emits no other allow context; join any future context here before serializing it.
+        void Allow(string message)
+        {
+            if (!hook) output.WriteLine(message);
+            else if (budgetWarning is not null) output.WriteLine(JsonSerializer.Serialize(new
+            {
+                hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = budgetWarning }
+            }));
+        }
         if (SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
         IReadOnlyList<LiveCheck>? checks;
         string source;
@@ -85,7 +95,7 @@ public static partial class Program
         if (checks is null)
         {
             Log(new InvalidOperationException("kor enforce: no database and no cache - nothing enforced (fails open)"));
-            if (!hook) output.WriteLine("allow: no database and no cache - nothing enforced (fails open)");
+            Allow("allow: no database and no cache - nothing enforced (fails open)");
             return 0;
         }
         var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
@@ -120,7 +130,7 @@ public static partial class Program
                 : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
             return 0;
         }
-        if (!hook) output.WriteLine($"allow: no live check for {module} or Office matches ({checks.Count} live, read from {source})");
+        Allow($"allow: no live check for {module} or Office matches ({checks.Count} live, read from {source})");
         return 0;
     }
 
@@ -177,11 +187,18 @@ public static partial class Program
         return true;
     }
 
-    private static bool SqlBudgetRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log)
+    private static bool SqlBudgetRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, out string? warning)
     {
+        warning = null;
         var r = SqlWriteCutGuard.DecideBudget(tool, input, cwd, row =>
             Budget.BudgetApproval.Find(row, "IAN-APPROVED-BUDGET", session, o.Get("--prompts-dir"), o.Get("--projects-dir"), DateTimeOffset.UtcNow) is not null);
         if (r is null) return false;
+        if (r.IsWarning)
+        {
+            warning = SecretGuard.Mask(r.Reason);
+            if (!hook) output.WriteLine("warn: " + warning);
+            return false;
+        }
         var reason = SqlWriteCutGuard.SaysBudget(r);
         try
         {

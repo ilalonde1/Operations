@@ -6,7 +6,11 @@ namespace Kor.Operations.Framework.Enforce;
 
 public static partial class SqlWriteCutGuard
 {
-    public sealed record BudgetRefusal(string Sql, int? Row, string Reason);
+    public sealed record BudgetRefusal(string Sql, int? Row, string Reason)
+    {
+        /// <summary>An inspection warning allows and must fall through to the remaining enforce guards.</summary>
+        public bool IsWarning { get; init; }
+    }
     private const RegexOptions BudgetRegex = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private const string Identifier = @"\w+(?:\s*\.\s*\w+)*";
 
@@ -17,14 +21,30 @@ public static partial class SqlWriteCutGuard
     /// Unknown row sets fail closed: narrow to a literal target Id before seeking approval. SQL strings/comments do
     /// not count as writes. Does not interpret arbitrary application code, stored procedures, dynamic SQL or SQLCMD
     /// includes/variables. A Python SqlClient write or a stored procedure raising Budget still escapes this hook.
+    /// Uninspectable inputs warn; scanning continues, and any readable Budget refusal wins over those warnings.
     /// </summary>
     public static BudgetRefusal? DecideBudget(string tool, string command, string? cwd, Func<int, bool> approved)
     {
         if (tool is not ("Bash" or "PowerShell") || string.IsNullOrWhiteSpace(command)) return null;
+        var warnings = new List<string>();
+        void Warn(string segment, string input, string why) => warnings.Add(
+            $"Budget guard could not check {input} in segment [{segment}] for a Budget write: {why}. " +
+            "Use a literal path to a readable .sql file, or a literal -Q query.");
+        BudgetRefusal? Warning() => warnings.Count == 0 ? null : new(command, null, string.Join(" ", warnings)) { IsWarning = true };
+        IReadOnlyList<CommandSegment> segments;
         try
         {
-            var dir = cwd;
-            foreach (var seg in CommandSegments.Of(command, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, cwd))
+            segments = CommandSegments.Of(command, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, cwd);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
+        {
+            Warn(command, "the command's SQL inputs", "SQL command inspection failed");
+            return Warning();
+        }
+        var dir = cwd;
+        foreach (var seg in segments)
+        {
+            try
             {
                 var (words, _) = DrafterPythonGuard.Parse(seg.Text, seg.Shell);
                 if (words.Count == 0) continue;
@@ -49,27 +69,38 @@ public static partial class SqlWriteCutGuard
                     var file = sqlcmdFlags ? flag == "-i" : flag is "-i" or "-inputfile" || script && flag == "-path";
                     var query = sqlcmdFlags ? flag is "-q" or "-Q" : flag is "-q" or "-query";
                     if (!file && !query) continue;
-                    if (++i >= words.Count) return new(seg.Text, null, "SQL input is missing; cannot check Budget writes");
-                    string sql;
-                    if (file)
+                    if (++i >= words.Count) { Warn(seg.Text, flag, "SQL input is missing"); continue; }
+                    var input = $"{flag} {words[i]}";
+                    try
                     {
-                        var path = CommandSegments.ResolvePath(words[i], dir ?? Environment.CurrentDirectory);
-                        if (path is null || !File.Exists(path) || new FileInfo(path).Length > CommandSegments.MaxScriptBytes)
-                            return new(seg.Text, null, "SQL input file cannot be inspected; cannot check Budget writes");
-                        sql = File.ReadAllText(path);
+                        string sql;
+                        if (file)
+                        {
+                            var path = CommandSegments.ResolvePath(words[i], dir ?? Environment.CurrentDirectory);
+                            if (path is null || !File.Exists(path) || new FileInfo(path).Length > CommandSegments.MaxScriptBytes)
+                            { Warn(seg.Text, input, "SQL input file cannot be inspected"); continue; }
+                            sql = File.ReadAllText(path);
+                        }
+                        else
+                        {
+                            sql = words[i];
+                            if (sql.StartsWith('$') || sql.StartsWith('@'))
+                            { Warn(seg.Text, input, "SQL input is not literal"); continue; }
+                        }
+                        if (BudgetSql(sql, approved) is { } refusal) return refusal;
                     }
-                    else
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
                     {
-                        sql = words[i];
-                        if (sql.StartsWith('$') || sql.StartsWith('@')) return new(seg.Text, null, "SQL input is not literal; cannot check Budget writes");
+                        Warn(seg.Text, input, "SQL inspection failed");
                     }
-                    if (BudgetSql(sql, approved) is { } refusal) return refusal;
                 }
             }
-            return null;
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
+            {
+                Warn(seg.Text, "the segment's SQL inputs", "SQL segment inspection failed");
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
-        { return new("SQL input", null, "SQL inspection failed; cannot check Budget writes"); }
+        return Warning();
     }
 
     private static int OqArgumentsStart(IReadOnlyList<string> words)
