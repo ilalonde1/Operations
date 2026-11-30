@@ -33,8 +33,9 @@ internal interface IWorkloadReminderDeltekReader
 //                                                                 (LEFT JOIN EMCompany ec ... ec.Status) and the
 //                                                                 required-column list in DeltekSchemaValidator.cs
 //
-// "Active employee" is EMCompany.Status, NOT EMMain.Status: the staff-directory accessor only
-// uses EMMain.Status "if the column exists", which proves nothing about whether it does.
+// "Active employee" is EMCompany.Status, NOT EMMain.Status. Until 29 Nov 2026 the staff-directory
+// accessor used EMMain.Status "if the column exists" and otherwise took everyone (board row 2462);
+// it now applies this same EMCompany test.
 internal sealed class WorkloadReminderDeltekReader : IWorkloadReminderDeltekReader
 {
     // THE HOT LIST, exactly as the app's Workload Meeting shows it by default

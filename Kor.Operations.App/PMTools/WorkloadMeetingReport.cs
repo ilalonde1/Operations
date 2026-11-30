@@ -94,12 +94,15 @@ internal static class WorkloadMeetingReport
     /// Name ("First Last") -> mailbox from the staff directory (KorOpportunitiesDb opportunities.BdStaff,
     /// synced from Deltek EMMain every morning by BdStaffDirectorySyncJob). A local table, so the click
     /// does not wait on Deltek (Ian 27 Nov: "we know those emails - no need to look up every time").
-    /// An active row wins over an inactive one for the same name.
+    /// ACTIVE rows only (board row 2462, 29 Nov 2026): an inactive row is a person who has left or a
+    /// retired spelling, and mapping it addressed the draft to a former employee still named PM or
+    /// drafting manager on a prioritised job. A name with no active row is not in the map, so
+    /// Recipients returns it as unmatched and the report says "Not addressed".
     /// </summary>
     internal static IReadOnlyDictionary<string, string> EmailsByName(IEnumerable<Kor.Opportunities.Data.Crm.BdStaffRow> staff)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in staff.OrderByDescending(s => s.IsActive))
+        foreach (var s in staff.Where(s => s.IsActive))
         {
             var name = (s.DisplayName ?? "").Trim();
             var mail = (s.Mailbox ?? "").Trim();

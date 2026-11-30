@@ -127,6 +127,29 @@ WHERE StaffKey = @k AND Mailbox IS NULL;", con) { CommandTimeout = 30 };
         return affected > 0;
     }
 
+    public async Task<bool> DeactivateAsync(string staffKey, string source, CancellationToken ct)
+    {
+        var key = staffKey?.Trim();
+        var src = source?.Trim();
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(src)) return false;
+
+        await using var con = new SqlConnection(_cs);
+        await con.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(DeactivateSql, con) { CommandTimeout = 30 };
+        cmd.Parameters.Add("@k", SqlDbType.NVarChar, 150).Value = key;
+        cmd.Parameters.Add("@source", SqlDbType.NVarChar, 40).Value = src;
+        var affected = await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return affected > 0;
+    }
+
+    // The Source test is in the statement itself, not only in the caller: a row another source owns
+    // ('ian-verified', 'deltek:firstname-match', a seed) cannot be deactivated through this method.
+    internal const string DeactivateSql = @"
+UPDATE opportunities.BdStaff
+SET IsActive     = 0,
+    UpdatedAtUtc = sysdatetimeoffset()
+WHERE StaffKey = @k AND Source = @source AND IsActive = 1;";
+
     private static string? Trim(string? v)
     {
         var t = v?.Trim();
