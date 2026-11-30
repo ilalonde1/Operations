@@ -36,6 +36,13 @@ public sealed class PushBackUndoneRound2Tests
     [InlineData("For 302N-RUNNER: `STOP` is an example.")]
     [InlineData("For 302N-RUNNER:\n```text\nSTOP\n```")]
     [InlineData("302N-RUNNER is unstoppable")]
+    [InlineData("For CODEX-BRIEF-2: the stale-artifact rules still hold.")]
+    [InlineData("For OMAR-FIX-13: tell the lead that you hold the role.")]
+    [InlineData("For ENGINE-10: Omar's hold is met; keep running.")]
+    [InlineData("For JM-V9-BUILDER: a COMMIT HOLD is on for Omar's run.")]
+    [InlineData("For JM-FIX-6: the stop was yesterday. Continue now.")]
+    [InlineData("For 302N-RUNNER: do not ever stop.")]
+    [InlineData("For 302N-RUNNER: never, ever pause.")]
     public void NegatedQuotedAndCodeWordsAreNotOrders(string message) =>
         Assert.Empty(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") }));
 
@@ -45,6 +52,25 @@ public sealed class PushBackUndoneRound2Tests
         var call = Call("STOP MISSING-LANE", "SendMessage");
         Assert.False(Refuses(call, null));
         Assert.False(Refuses(call, new(10, true, "open", "MISSING-LANE housekeeping")));
+    }
+
+    [Theory]
+    [InlineData("Done.", true)]
+    [InlineData("#133131", false)]
+    [InlineData("#133157", false)]
+    [InlineData("Row 2090", false)]
+    [InlineData("#133228", false)]
+    public void HeldBackMessageNamesOneOfTheActualObjectsOrCarriedDecisions(string reply, bool refused)
+    {
+        var call = Call("For 302N-RUNNER (if not, ignore). OverLORD STOP - Ian 22:1x: JM's package first, everything else after. " +
+            "Stop at the next safe point: finish or roll back the step you are in so KOR-302N is consistent (no half install, the old plain folder kept under its dated name), " +
+            "commit by path what you have, write docs/RUN-ON-302N.md with DONE / NOT DONE so the next lane resumes, one line to framework-fa, then end. Board row 2090 carries the rest.", "SendMessage");
+        var account = new PushBack.UndoneDocument(133228, false, "decision",
+            "Ian 11 Nov 23:3x: 'you need [to be] transparent on how one seemingly innocuous request then affects another'. " +
+            "His 22:1x 'JM first' (#133157) stopped 302N-RUNNER, silently undoing his 21:4x #133131 (Omar still driven over VPN); not told.",
+            DecisionIds: new[] { 133157, 133131 });
+        var row = new PushBack.UndoneDocument(2090, true, "open", "KOR-302N. Ian: 'Stay recommended but this needs to be added to the long list'.");
+        Assert.Equal(refused, Refuses(call, account with { Matches = new[] { account, row } }, reply));
     }
 
     // Each of the seven wrong replay refusals; the text is from the recorded command and stored object.

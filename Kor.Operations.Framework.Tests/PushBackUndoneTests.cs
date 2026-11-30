@@ -69,6 +69,46 @@ public sealed class PushBackUndoneTests : IDisposable
     private static string Update(int id, string set = "State = N'dropped'") =>
         $"python tools/oq.py -Q \"UPDATE oversight.Commitment SET {set} WHERE Id = {id}\"";
 
+    private static string[] Send(string message, string lane, bool error = false)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return new[] {
+            JsonSerializer.Serialize(new { type = "assistant", message = new { content = new[] {
+                new { type = "tool_use", id, name = "SendMessage", input = new { to = lane, message } } } } }),
+            JsonSerializer.Serialize(new { type = "user", message = new { content = new[] {
+                new { type = "tool_result", tool_use_id = id, content = "Message sent", is_error = error } } } }) };
+    }
+
+    [Fact]
+    public void LaneStopThroughLiveHookResolvesOnlyOpenOrBlockedIanRows()
+    {
+        var token = "ROUND2-" + Guid.NewGuid().ToString("N").ToUpperInvariant();
+        var id = Row("Ian: 'Run both lanes together' " + token);
+        var send = Send($"For {token}. OverLORD STOP: JM first.", "test-lane");
+        Assert.Empty(Hook("Done.", send)); // dropped rows are excluded from token lookup
+        using (var c = _board.Command("UPDATE oversight.Commitment SET State=N'open' WHERE Id=@id"))
+        {
+            c.Parameters.AddWithValue("@id", id);
+            c.ExecuteNonQuery();
+        }
+        Assert.Empty(Hook("Done.", Send($"Do not stop {token}", "test-lane")));
+        Assert.Empty(Hook("Done.", Send($"STOP {token}", "test-lane", error: true)));
+        Assert.Empty(Hook($"Row {id} pauses the other lane.", send));
+        Assert.Contains($"row {id}", Hook("Done.", send));
+        Assert.Empty(Hook("Done.", send));
+    }
+
+    [Fact]
+    public void LaneStopThroughLiveHookResolvesCurrentDecisionsAndAddressee()
+    {
+        var token = "round2-" + Guid.NewGuid().ToString("N");
+        var id = RecordStore.Insert(_brain, new NewRecord("Framework", token, "decision", "Ian: 'Keep both lanes running' " + token,
+            "Ian: 'Keep both lanes running' " + token, "PushBackUndoneTests", SourceKind: "query", SourceRef: "SELECT 1", SourceHash: new string('a', 64)));
+        var send = Send("Please stop now.", token);
+        Assert.Empty(Hook($"#{id} is paused.", send));
+        Assert.Contains($"record #{id}", Hook("Done.", send));
+    }
+
     [Theory]
     [InlineData("State = N'dropped'")]
     [InlineData("State = N'blocked'")]

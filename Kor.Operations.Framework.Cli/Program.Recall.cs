@@ -315,10 +315,10 @@ public static partial class Program
 
     private static Func<PushBack.UndoneTarget, PushBack.UndoneDocument?> UndoneLookup(BrainDb? db, BrainDb? board)
     {
-        var cache = new Dictionary<(bool Board, int? Id, string? Lane, string? Name), PushBack.UndoneDocument?>();
+        var cache = new Dictionary<(bool Board, int? Id, string? Lane, string? Name, string? Token), PushBack.UndoneDocument?>();
         return target =>
         {
-            var key = (target.Board, target.Id, target.Lane, target.Name);
+            var key = (target.Board, target.Id, target.Lane, target.Name, target.Token);
             if (!cache.TryGetValue(key, out var doc))
             {
                 doc = WithStores((b, w) => PushBack.ReadUndone(target, b, w), db, board, 3);
@@ -356,7 +356,7 @@ public static partial class Program
             }
         }
         output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count, rules = counts,
-            undoneText = "Today's database text; not historical row versions. Unavailable command shapes and lane stops are not covered." }, RecallJson));
+            undoneText = "Today's database text; not historical row versions. Completed SendMessage stops use open/blocked rows and current decisions; other lane-stop shapes are not covered." }, RecallJson));
         return 0;
     }
 
