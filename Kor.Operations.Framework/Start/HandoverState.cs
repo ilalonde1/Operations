@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Records;
@@ -24,6 +25,12 @@ public sealed record HandoverState(string Repo, string Path, string? Commit, str
 {
     public const int Cap = 3000;
 
+    /// <summary>The committer time of the last change to this path as of HEAD, not HEAD's own time.</summary>
+    public DateTimeOffset? LastChangedAt { get; init; }
+
+    /// <summary>Why the file's commit time could not be read. Both age properties null means it was not asked for.</summary>
+    public string? AgeWhy { get; init; }
+
     /// <summary>"repo:path@commit7 blob blob7".</summary>
     public string Where => $"{Repo}:{Path}@{Short(Commit)} blob {Short(Blob)}";
 
@@ -48,10 +55,21 @@ public sealed record HandoverState(string Repo, string Path, string? Commit, str
         var full = System.IO.Path.Combine(dir, path);
         var work = File.Exists(full) ? Git.Run(dir, t, "hash-object", "--", path)?.Trim().ToLowerInvariant() : null;
         var section = StateNow(text);
+        var history = Git.Exec(dir, t, "log", "-1", "--format=%cI", commit, "--", path);
+        DateTimeOffset? changedAt = null;
+        var ageWhy = history.Expired ? "git log timed out" : !history.Ok ? "git log failed"
+            : string.IsNullOrWhiteSpace(history.Stdout) ? "git log returned no output" : null;
+        if (ageWhy is null)
+        {
+            if (DateTimeOffset.TryParseExact(history.Stdout!.Trim(), "yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture,
+                                             DateTimeStyles.None, out var at)) changedAt = at;
+            else ageWhy = "git log returned an unparseable commit time";
+        }
         // the WHOLE section (board row 1198): the record page caps it at Cap; the hook's own STATE NOW part carries it
         // whole up to the hook budget (StartRender.State)
         return new(repo, path, commit, blob, section, work != blob,
-                   section is null ? $"{path} at HEAD has no heading starting \"STATE NOW\"" : null);
+                   section is null ? $"{path} at HEAD has no heading starting \"STATE NOW\"" : null)
+        { LastChangedAt = changedAt, AgeWhy = ageWhy };
     }
 
     /// <summary>The STATE NOW section (its heading line included, trimmed), or null when there is none.</summary>

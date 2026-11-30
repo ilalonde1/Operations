@@ -32,6 +32,9 @@ public static partial class StartRender
     public const int ResumeKeep = 1500;
     public const int OfficeMax = 2500;
 
+    // The commit time is a PC's clock; the record time is KOR-APP01's. Inside two minutes their order is not known.
+    private static readonly TimeSpan StateNowClockAllowance = TimeSpan.FromMinutes(2);
+
     private sealed record Section(string Name, int MaxLevel, Func<int, string> Render);
 
     public static string Record(ModuleState s, int? budget, string exe) => Record(s, budget, split: false, null, exe);
@@ -63,7 +66,7 @@ public static partial class StartRender
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
             pages is not null ? new("state", 0, _ => PagesLine(m, pages, exe, session))
             : split ? new("state", 0, _ => PartsLine(m))
-                  : new("state", 2, l => StateNow(s.Handover, m, l, whole: budget is null)),
+                  : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
             new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l, whole: false, onPages: pages is not null)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
@@ -357,12 +360,12 @@ public static partial class StartRender
     {
         var h = side.Handover is { } x ? x with { Section = SecretGuard.Mask(x.Section) } : null;
         var head = SideHead(side.Module, "STATE NOW", side.ReadAt);
-        var body = StateNow(h, side.Module, 0, whole: true);
+        var body = StateNow(h, side.Module, side.Records, 0, whole: true);
         if (body.Length == 0) body = "STATE NOW: not read - no handover state was read. Answer anything that needs the module's current state 'not checked'.";
         var text = head + "\n" + body;
         if (budget is null || text.Length <= budget || h?.Section is null) return SecretGuard.Mask(text)!;
         var room = budget.Value - (text.Length - h.Section.Length);
-        return SecretGuard.Mask(head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, 0, whole: true))!;
+        return SecretGuard.Mask(head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, side.Records, 0, whole: true))!;
     }
 
     /// <summary>
@@ -427,13 +430,32 @@ public static partial class StartRender
         void Flush() { if (cur.Length > 0) { chunks.Add(cur.ToString()); cur.Clear(); } }
     }
 
-    private static string StateNow(HandoverState? h, string module, int level, bool whole)
+    /// <summary>Age only, not a contradiction check. Stale means a changed source, not a withdrawn decision.</summary>
+    private static string? StateNowAge(HandoverState h, string module, IReadOnlyList<StartRecord> records)
+    {
+        if (h.Section is null) return null;
+        if (h.AgeWhy is { } why)
+            return $"STATE NOW's age could not be checked ({why}): a newer decision in this lane may overrule it.";
+        if (h.LastChangedAt is not { } at) return null;
+        var newer = records.Where(r => r.Lane == module && r.Kind == "decision" && r.Status is not ("retired" or "superseded")
+                                      && r.CreatedAtUtc is { } created && created - at > StateNowClockAllowance)
+                           .OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToList();
+        if (newer.Count == 0) return null;
+        var newest = newer[0];
+        // A database name is at most 120 chars. With five int ids and the true count, the whole line is under 400.
+        var name = newest.Name.ReplaceLineEndings(" ");
+        var others = newer.Count == 1 ? "" : $" and {newer.Count - 1} more: " + string.Join(", ", newer.Skip(1).Take(4).Select(r => $"#{r.Id}"));
+        return $"STATE NOW is older than decision #{newest.Id} {name} ({Stamp(newest.CreatedAtUtc!.Value)}){others}: that decision wins where they differ - read it.";
+    }
+
+    private static string StateNow(HandoverState? h, string module, IReadOnlyList<StartRecord> records, int level, bool whole)
     {
         if (h is null) return "";
         if (h.Section is null)
             return $"STATE NOW: not read - {h.Why}. Answer anything that needs the module's current state 'not checked'.";
         var head = $"STATE NOW - the module's current state, from its handover at HEAD ({h.Where}):";
         var lines = new List<string> { head };
+        if (StateNowAge(h, module, records) is { } age) lines.Add(age);
         if (h.Dirty) lines.Add("the handover has uncommitted changes - commit them to show them here");
         lines.Add(level switch
         {

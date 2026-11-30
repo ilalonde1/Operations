@@ -35,7 +35,7 @@ public static partial class StartRender
     {
         var module = side.Module;
         var blocks = new List<string>();
-        var state = StateNow(side.Handover, module, 0, whole: true);
+        var state = StateNow(side.Handover, module, side.Records, 0, whole: true);
         blocks.Add(state.Length > 0 ? state : "STATE NOW: not read - no handover state was read. Answer anything that needs the module's current state 'not checked'.");
         blocks.Add(ResumeText(resume, lastEnd, module, 0, whole: true, onPages: false));
         blocks.Add(WriteLine(module));

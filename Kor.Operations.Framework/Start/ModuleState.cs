@@ -11,6 +11,9 @@ public sealed record StartRecord(int Id, string Lane, string Name, string Kind, 
                                  string? SourceKind, string? SourceRepo, string? SourceCommit, string? SourcePath, string? SourceRef,
                                  string? CheckKind, string? CheckRef, int? RegressionOf)
 {
+    /// <summary>When the decision/record was recorded in the database; null when the read did not supply it.</summary>
+    public DateTimeOffset? CreatedAtUtc { get; init; }
+
     /// <summary>
     /// A Claude Code memory file moved into the DB, known by WHAT IT CITES, never by a field beside it (3 Nov: the
     /// rule was "SourceKind is null", so 121 Framework rows imported after 168 - written 'session' - were in no section):
@@ -307,7 +310,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
 
     private const string RecordColumns =
         "Id, Module, Name, Kind, Description, CASE WHEN Name IN (N'_five-questions', N'_index') THEN Body END AS Body, Status, " +
-        "SourceKind, SourceRepo, SourceCommit, SourcePath, SourceRef, CheckKind, CheckRef, RegressionOf";
+        "SourceKind, SourceRepo, SourceCommit, SourcePath, SourceRef, CheckKind, CheckRef, RegressionOf, CreatedAtUtc";
 
     private const string EventColumns = "Id, AtUtc, Module, Kind, Repo, [Commit], Ref, Outcome, Detail, Actor, Session, IssueId";
 
@@ -407,7 +410,11 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         while (r.Read())
             list.Add(new StartRecord(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), S(r, 5), r.GetString(6),
                                      S(r, 7), S(r, 8), S(r, 9)?.Trim(), S(r, 10), S(r, 11), S(r, 12), S(r, 13),
-                                     r.IsDBNull(14) ? null : r.GetInt32(14)));
+                                     r.IsDBNull(14) ? null : r.GetInt32(14))
+            {
+                // vw_OpenIssues has its own 15-column projection; only the record sets carry the added timestamp.
+                CreatedAtUtc = issues || r.IsDBNull(15) ? null : r.GetDateTimeOffset(15),
+            });
         return list;
     }
 
