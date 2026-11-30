@@ -73,9 +73,10 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// nothing, because the writers of brain.LaneState a search of the kor CLI found take text it does not have (kor state: a block
 /// the session writes; capture-compact: the compactor's summary).
 ///
-/// Each new line gets the full warning, then each call gets a short reminder until a successful kor state after the newest
-/// warning is on the transcript. The save call itself is silent. Live, the hook reads its own last warning
-/// (<see cref="WarnMarker"/>) and the matching save/result back off the same tail; the replay keeps them in memory.
+/// Each new line gets the full warning, then each call gets a short reminder until a non-error kor state result for this
+/// session appears after that FULL warning. Repeats do not reset it. The command-recognised save call itself is silent;
+/// shell-variable calls may get a repeat before running. Live reads the full warning and result back off the tail;
+/// replay keeps them in memory. The whole output line is checked, not the command that produced it.
 ///
 /// WHERE IT IS SAID: PreToolUse hookSpecificOutput.additionalContext (WARN) and permissionDecision deny with its reason
 /// (STOP), both of which the model reads; UserPromptSubmit additionalContext (WARN and STOP, so a prompt to a stopped
@@ -99,7 +100,8 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// A session that grows without calling a tool (a long text answer: no PreToolUse fires; the next
 /// prompt's UserPromptSubmit still says STOP); one call whose result jumps past the line (a subagent once grew 191,340 in
 /// one request: a call allowed at 849k would land near 1,040k, past the cliff, with no handover); whether a session
-/// saves useful state (G5 checks a successful kor state after the warning, never what was saved); a
+/// saves useful state (G5 checks the success line for this session after the full warning, never what was saved;
+/// a cat of an old log with that exact line also counts); a
 /// model the docs do not list, judged on 200k (warned at 140k, stopped at 170k even if its window is 1M); a transcript that
 /// lags behind the session (the reading is the last line ON DISK: a result not yet written is not counted); history
 /// beyond the tail read (<see cref="ContextTranscript.MaxScan"/>), so a STOP crossing older than that counts the whole
@@ -144,6 +146,8 @@ public static class ContextGuard
     }
 
     public const string WarnMarker = "[kor context] WARN at ";
+    private const string RepeatText = "tokens of context; state not saved since the warning at ";
+    public static bool IsRepeatWarning(string text) => text.Contains(RepeatText, StringComparison.Ordinal);
     public const string StopMarker = "[kor context] STOP at ";
 
     private static readonly Regex OneMillionModel = new(
@@ -196,7 +200,7 @@ public static class ContextGuard
         var w = CeilingOf(r.Model, cs);
         var m = string.IsNullOrWhiteSpace(module) ? "<module>" : module;
         if (!r.StateSavedSinceWarn && !ShouldWarn(r.Tokens, w, r.LastWarned, stateSavedSinceWarn: true))
-            return $"{WarnMarker}{N(r.Tokens)} tokens of context; state not saved since the warning at {N(r.LastWarned!.Value)}: " +
+            return $"{WarnMarker}{N(r.Tokens)} {RepeatText}{N(r.LastWarned!.Value)}: " +
                    $"run `kor state --module {m} --file <file>` now.";
         return FullWarnText(r, cs, w, m);
     }

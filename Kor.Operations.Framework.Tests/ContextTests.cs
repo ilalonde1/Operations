@@ -222,7 +222,7 @@ public class ContextTests
         JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "hook_additional_context", content = new[] { text } } });
 
     private static string WarnRequest(long tokens, string id = "work", string tool = "Bash", string command = "git status --short") =>
-        Assistant(T0, "claude-opus-5-5", tokens, 0, 0, (id, tool, new { command }));
+        SessionRequest(tokens, (id, tool, new { command }));
 
     private static List<string> WarnedTranscript(long tokens = 300_000) => new()
     {
@@ -257,7 +257,7 @@ public class ContextTests
         lines.Add(WarningAttachment(ContextGuard.WarnMarker + "300,000 tokens"));
         Assert.False(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
         lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md"));
-        lines.Add(Result("save", "brain.LaneState 42"));
+        lines.Add(Result("save", SavedLine));
         Assert.True(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
         lines.Add(JsonSerializer.Serialize(new { type = "system", subtype = "compact_boundary", compactMetadata = new { postTokens = 40_000 } }));
         Assert.True(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
@@ -279,13 +279,13 @@ public class ContextTests
         {
             lines.Add(WarnRequest(tokens));
             var repeat = WarnDecision(lines, sub: sub);
-            ShortRepeat(repeat, tokens, tokens == 310_000 ? 300_000 : 310_000);
+            ShortRepeat(repeat, tokens, 300_000);
             lines.Add(WarningAttachment(repeat.Say!));
         }
         const string save = "kor state --module M --file state.md";
         lines.Add(WarnRequest(321_000, "save1", shell, save));
         Assert.Null(WarnDecision(lines, shell, save, sub).Say);
-        lines.Add(Result("save1", "brain.LaneState 42: M, 200 characters"));
+        lines.Add(Result("save1", SavedLine));
         foreach (var tokens in new long[] { 322_000, 399_999 })
         {
             lines.Add(WarnRequest(tokens));
@@ -301,15 +301,15 @@ public class ContextTests
         ShortRepeat(again, 401_000, 400_000);
         lines.Add(WarningAttachment(again.Say!));
         lines.Add(WarnRequest(402_000, "save2", shell, save));
-        lines.Add(Result("save2", "brain.LaneState 43: M, 210 characters"));
+        lines.Add(Result("save2", SavedLine));
         lines.Add(WarnRequest(410_000));
         Assert.Null(WarnDecision(lines, sub: sub).Say);
     }
 
     [Theory]
-    [InlineData(true, "brain.LaneState 42", false)]
+    [InlineData(true, SavedLine, false)]
     [InlineData(false, "kor: could not save", false)]
-    [InlineData(false, "brain.LaneState 42", true)]
+    [InlineData(false, SavedLine, true)]
     public void RewarnNeedsASuccessfulSaveAfterTheNewestWarning(bool error, string result, bool beforeWarning)
     {
         var lines = WarnedTranscript();
@@ -320,7 +320,7 @@ public class ContextTests
         ShortRepeat(WarnDecision(lines), 310_000, 300_000);
         // A later valid save must still be recognised after any of the failed/stale attempts.
         lines.Add(WarnRequest(311_000, "retry", "PowerShell", "& 'C:/KOR-Operations/kor/kor.exe' state --module M --file s.md"));
-        lines.Add(Result("retry", "brain.LaneState 43"));
+        lines.Add(Result("retry", SavedLine));
         lines.Add(WarnRequest(312_000));
         Assert.Null(WarnDecision(lines).Say);
     }
@@ -377,7 +377,7 @@ public class ContextTests
     {
         var lines = WarnedTranscript();
         lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md"));
-        lines.Add(Result("save", "brain.LaneState 42"));
+        lines.Add(Result("save", SavedLine));
         lines.Add(JsonSerializer.Serialize(new { type = "system", subtype = "compact_boundary", compactMetadata = new { postTokens = 40_000 } }));
         var compact = ContextTranscript.Read(lines, lines.Count, false, null, Off);
         Assert.Equal(40_000, compact.Tokens);
@@ -398,7 +398,7 @@ public class ContextTests
     {
         var lines = WarnedTranscript();
         lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md").Replace("\"isSidechain\":false", "\"isSidechain\":true", StringComparison.Ordinal));
-        lines.Add(Result("save", "brain.LaneState 42").Replace("\"type\":\"user\"", "\"type\":\"user\",\"isSidechain\":true", StringComparison.Ordinal));
+        lines.Add(Result("save", SavedLine).Replace("\"type\":\"user\"", "\"type\":\"user\",\"isSidechain\":true", StringComparison.Ordinal));
         lines.Add(WarnRequest(320_000));
         var d = WarnDecision(lines, sub: sub);
         if (sub) Assert.Null(d.Say);
@@ -425,7 +425,7 @@ public class ContextTests
                 Assert.Contains("state not saved since the warning at 75,000", h.GetProperty("additionalContext").GetString());
             }
             lines.Add(WarnRequest(75_002, "save", "Bash", "kor state --module M --file s.md"));
-            lines.Add(Result("save", "brain.LaneState 42"));
+            lines.Add(Result("save", SavedLine));
             lines.Add(WarnRequest(75_003));
             File.WriteAllLines(file, lines);
             output = new StringWriter();
@@ -484,7 +484,7 @@ public class ContextTests
                 }
                 if (step.ResultId is { } id)
                 {
-                    var result = Result(id, "brain.LaneState 42", step.Error);
+                    var result = Result(id, SavedLine, step.Error);
                     live.Add(result); replay.Add(result);
                 }
             }

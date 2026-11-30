@@ -70,7 +70,7 @@ public static partial class Program
         var cs = CompactSettings.Read(cwd is not null && Directory.Exists(cwd) ? cwd : null);
         if (o.Get("--ceiling") is { } capText)
             cs = cs with { Cap = long.TryParse(capText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) && cap > 0 ? cap : throw new ArgumentException($"--ceiling takes a whole number of tokens, not '{capText}'") };
-        var r = ContextTranscript.ReadFile(path, cs);
+        var r = ContextTranscript.ReadFile(path, cs, session);
         var module = o.Get("--module");
         var ceiling = ContextGuard.CeilingOf(r.Model, cs);
         var head = $"kor context: {ContextGuard.N(r.Tokens)} of {ContextGuard.N(ceiling)} ({r.Model ?? "no model"}; {cs.Describe(r.Model)}; read {r.Basis}{(r.OverCliff ? ", PAST THE CLIFF" : "")})";
@@ -192,7 +192,7 @@ public static partial class Program
     /// <summary>
     /// Row 1474's dry run: <c>kor context --replay &lt;transcript.jsonl | list.txt&gt; [--since ISO-UTC]
     /// [--auto-compact-window N [--auto-compact-model M (claude-opus-5-5)]]</c>. Every tool call of each transcript, in order,
-    /// through <see cref="ContextGuard.Decide"/> on the reading <see cref="ContextTranscript.Read(IReadOnlyList{string}, int, bool, long?, CompactSettings, bool)"/>
+    /// through <see cref="ContextGuard.Decide"/> on the reading <see cref="ContextTranscript.Read"/>
     /// takes at that line - what the hook would have decided. Without --auto-compact-window the ceiling is the model's window
     /// (auto-compact off, as it was for the corpus's cliffs); with it, that model's ceiling is the given auto-compact window.
     /// After STOP the transcript goes on as it really did, so every later work call is counted as one the hook would have
@@ -227,6 +227,7 @@ public static partial class Program
                 for (string? l; (l = rd.ReadLine()) is not null;) lines.Add(l);
             }
             catch (Exception e) { unreadable++; output.WriteLine(JsonSerializer.Serialize(new { transcript = f, error = e.Message })); continue; }
+            var session = ContextTranscript.SessionOf(lines, lines.Count, sub);
             var seg = new Seg();
             void Close(string kind, int line, DateTimeOffset? at, long? pre)
             {
@@ -277,8 +278,8 @@ public static partial class Program
                     if (!sub && d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True) continue;
                     if (Str(d, "type") == "user" && d.TryGetProperty("message", out var resultMessage) && resultMessage.ValueKind == JsonValueKind.Object)
                     {
-                        foreach (var (id, ok, result) in ContextTranscript.ToolResults(resultMessage))
-                            if (seg.StateCalls.Remove(id) && ContextTranscript.StateSaveSucceeded(ok, result)) seg.StateSavedSinceWarn = true;
+                        foreach (var (_, ok, result) in ContextTranscript.ToolResults(resultMessage))
+                            if (ContextTranscript.StateSaveSucceeded(ok, result, session)) seg.StateSavedSinceWarn = true;
                         continue;
                     }
                     DateTimeOffset? at = DateTimeOffset.TryParse(Str(d, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var ts) ? ts : null;
@@ -305,21 +306,22 @@ public static partial class Program
                     var usage = ContextTranscript.Usage(m);
                     if (usage > seg.Peak) { seg.Peak = usage; seg.Model = Str(m, "model") ?? seg.Model; }
                     if (since is not null && (at is null || at < since)) continue;
-                    foreach (var (tool, text, id) in ContextTranscript.ToolUses(m))
+                    foreach (var (tool, text, _) in ContextTranscript.ToolUses(m))
                     {
                         judged++;
-                        var r = ContextTranscript.Read(lines, i + 1, sub, seg.LastWarned, cs, handover: false)
+                        var r = ContextTranscript.Read(lines, i + 1, sub, seg.LastWarned, cs, handover: false, sessionId: session)
                             with { StateSavedSinceWarn = seg.StateSavedSinceWarn };
                         var dec = ContextGuard.Decide(r, tool, text, null, sub, "M", cs);
                         if (dec.Level == ContextLevel.Warn && dec.Say is not null)
                         {
                             warnSays++;
-                            seg.LastWarned = r.Tokens;
-                            seg.StateSavedSinceWarn = false;
-                            seg.StateCalls.Clear();   // a call before this warning cannot satisfy it, even if its result arrives later
+                            if (!ContextGuard.IsRepeatWarning(dec.Say))
+                            {
+                                seg.LastWarned = r.Tokens;
+                                seg.StateSavedSinceWarn = false;
+                            }
                             if (seg.WarnLine is null) { seg.WarnLine = i + 1; seg.WarnAt = at; seg.WarnTokens = r.Tokens; }
                         }
-                        if (dec.Level == ContextLevel.Warn && ContextTranscript.IsStateCall(tool, text)) seg.StateCalls.Add(id);
                         if (dec.Level == ContextLevel.Stop)
                         {
                             if (seg.WarnLine is null) { seg.WarnLine = i + 1; seg.WarnAt = at; seg.WarnTokens = r.Tokens; }   // a jump straight past WARN
@@ -351,7 +353,6 @@ public static partial class Program
     {
         public long Peak; public string? Model; public bool Cliff; public long? LastWarned;
         public bool StateSavedSinceWarn = true;
-        public HashSet<string> StateCalls = new(StringComparer.Ordinal);
         public int? WarnLine; public DateTimeOffset? WarnAt; public long WarnTokens;
         public int? StopLine; public DateTimeOffset? StopAt; public long StopTokens; public string? FirstDenied;
         public int Denied; public int AllowedAtStop;

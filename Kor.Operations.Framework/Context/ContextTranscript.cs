@@ -11,10 +11,10 @@ namespace Kor.Operations.Framework.Context;
 /// <param name="Model">that request's model id (null = none read).</param>
 /// <param name="Line">its line: 1-based when the whole file was read, else counted back from the end (-1 = last).</param>
 /// <param name="OverCliff">a "Prompt is too long" came after it.</param>
-/// <param name="LastWarned">the tokens G5's last WARN named, read back off the transcript (null = none since the last compaction).</param>
+/// <param name="LastWarned">the tokens G5's last full WARN named, skipping repeats (null = none since the last compaction).</param>
 /// <param name="HandoverWritten">a successful kor state AND a successful Edit/Write of a *HANDOVER*.md or *RESUME*.md, both after the
 /// reading crossed STOP (main sessions); a successful SendMessage after it (subagents).</param>
-/// <param name="StateSavedSinceWarn">a successful kor state after the newest warning; true when there is no warning in this context.</param>
+/// <param name="StateSavedSinceWarn">a non-error state result for this session after the newest full warning; true when there is no warning in this context.</param>
 public sealed record ContextReading(long Tokens, string? Model, DateTimeOffset? At, int Line, bool OverCliff = false,
                                     long? LastWarned = null, bool HandoverWritten = false, string Basis = "usage", bool StateSavedSinceWarn = false);
 
@@ -22,7 +22,7 @@ public sealed record ContextReading(long Tokens, string? Model, DateTimeOffset? 
 /// G5 (board row 1474): the reading the hook takes, from the TAIL of the session's own transcript. It scans back from the
 /// last line: the newest real assistant usage (or a compact_boundary, or a "Prompt is too long" after it), then, only as
 /// far as the level needs, its own last WARN and the handover steps since the STOP crossing. The replay calls
-/// <see cref="Read(IReadOnlyList{string}, int, bool, long?, CompactSettings)"/> on the lines up to each call, so it judges what the hook would.
+/// <see cref="Read"/> on the lines up to each call, so it judges what the hook would.
 /// </summary>
 public static class ContextTranscript
 {
@@ -36,7 +36,7 @@ public static class ContextTranscript
         || Path.GetFileName(path).StartsWith("agent-", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The live reading of a transcript file (a missing file reads as nothing: Tokens 0).</summary>
-    public static ContextReading ReadFile(string? path, CompactSettings cs)
+    public static ContextReading ReadFile(string? path, CompactSettings cs, string? sessionId = null)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return new ContextReading(0, null, null, 0, Basis: "none", StateSavedSinceWarn: true);
         var sub = IsSubagentPath(path);
@@ -45,7 +45,7 @@ public static class ContextTranscript
         for (var take = Math.Min(len, FirstScan); ; take = Math.Min(len, take * 8))
         {
             var lines = Tail(fs, len, take, out var whole);
-            var r = Read(lines, lines.Count, sub, null, cs, out var complete, whole ? 1 : -1);
+            var r = Read(lines, lines.Count, sub, null, cs, out var complete, whole ? 1 : -1, sessionId: sessionId);
             if (complete || whole || take >= MaxScan) return r;
         }
     }
@@ -73,16 +73,17 @@ public static class ContextTranscript
     /// <summary>The reading at <paramref name="end"/> (exclusive) of <paramref name="lines"/>. The replay passes
     /// <paramref name="lastWarned"/> itself (no hook ever wrote a warning into an old transcript); live, it is read back.</summary>
     /// <param name="handover">false = do not look for the handover steps (the replay: allow or deny never depends on them).</param>
-    public static ContextReading Read(IReadOnlyList<string> lines, int end, bool subagent, long? lastWarned, CompactSettings cs, bool handover = true) =>
-        Read(lines, end, subagent, lastWarned, cs, out _, 1, handover);
+    public static ContextReading Read(IReadOnlyList<string> lines, int end, bool subagent, long? lastWarned, CompactSettings cs, bool handover = true, string? sessionId = null) =>
+        Read(lines, end, subagent, lastWarned, cs, out _, 1, handover, sessionId);
 
-    private static ContextReading Read(IReadOnlyList<string> lines, int end, bool subagent, long? lastWarned, CompactSettings cs, out bool complete, int firstLineNo, bool handover = true)
+    private static ContextReading Read(IReadOnlyList<string> lines, int end, bool subagent, long? lastWarned, CompactSettings cs, out bool complete, int firstLineNo, bool handover = true, string? sessionId = null)
     {
+        sessionId ??= SessionOf(lines, end, subagent);
         long? tokens = null; string? model = null; DateTimeOffset? at = null; var line = 0; var over = false; var basis = "none";
         long? warned = lastWarned;
         var wantWarn = lastWarned is null;
         var results = new Dictionary<string, (bool Ok, string Text)>(StringComparer.Ordinal);
-        bool edited = false, recorded = false, reported = false, crossed = false;
+        bool edited = false, recorded = false, reported = false, crossed = false, saved = false;
         long stopAt = 0;
         complete = false;
         ContextLevel level = ContextLevel.Ok;
@@ -97,15 +98,16 @@ public static class ContextTranscript
             // the hook's own warning comes back as an attachment line (hook_additional_context); a tool result or a reply
             // that merely quotes the marker is not one
             var hasMarker = wantWarn && warned is null && raw.Contains(ContextGuard.WarnMarker, StringComparison.Ordinal)
-                            && raw.Contains("\"type\":\"attachment\"", StringComparison.Ordinal);
+                            && raw.Contains("\"type\":\"attachment\"", StringComparison.Ordinal)
+                            && !ContextGuard.IsRepeatWarning(raw);
             if (hasMarker) warned = MarkerTokens(raw);
-            // At WARN, no save before this attachment can satisfy the warning. Keep the same scan boundary.
+            // Repeats do not move the boundary: only a result after the newest FULL warning can satisfy it.
             if (tokens is not null && level == ContextLevel.Warn && warned is not null) { complete = true; break; }
             if (!isSystem && !isAssistant && !isUser) continue;
 
             JsonElement d;
             JsonDocument? doc = null;
-            // At WARN, also match saves to results on the existing tail, only as far back as the newest marker.
+            // At WARN, inspect results back to the full warning. STOP still matches its original calls and results.
             var wantResult = isUser && raw.Contains("\"tool_result\"", StringComparison.Ordinal) && (tokens is null || level is ContextLevel.Warn or ContextLevel.Stop);
             if (isSystem || isAssistant || wantResult)
             {
@@ -137,7 +139,10 @@ public static class ContextTranscript
                 {
                     if (d.TryGetProperty("message", out var um) && um.ValueKind == JsonValueKind.Object)
                         foreach (var (id, ok, text) in ToolResults(um))
+                        {
                             results.TryAdd(id, (ok, text));
+                            if (warned is null && StateSaveSucceeded(ok, text, sessionId)) saved = true;
+                        }
                     continue;
                 }
 
@@ -162,12 +167,13 @@ public static class ContextTranscript
                 {
                     crossed = true;   // the request before the crossing: what came after it is "since STOP"
                 }
-                if (level == ContextLevel.Stop && !crossed || level == ContextLevel.Warn && wantWarn && warned is null)
+                if (level == ContextLevel.Stop && !crossed)
                     foreach (var (tool, text, id) in ToolUses(m))
                     {
                         if (!results.TryGetValue(id, out var res) || !res.Ok) continue;
                         if (level == ContextLevel.Stop && tool is "Edit" or "Write" or "MultiEdit" && ContextGuard.IsHandoverFile(text)) edited = true;
-                        if (IsStateCall(tool, text) && StateSaveSucceeded(res.Ok, res.Text)) recorded = true;
+                        // Preserve STOP's existing handover rule; WARN's result-only detector is deliberately separate.
+                        if (IsStateCall(tool, text) && res.Text.Contains("brain.LaneState", StringComparison.Ordinal)) recorded = true;
                         if (level == ContextLevel.Stop && tool == "SendMessage") reported = true;
                     }
                 if (level == ContextLevel.Warn && (!wantWarn || warned is not null)) { complete = true; break; }
@@ -178,7 +184,7 @@ public static class ContextTranscript
         // usage (one huge tool result) must not read as a fresh session (review row 514)
         if (tokens is null) return new ContextReading(0, null, null, 0, over, Basis: "none", StateSavedSinceWarn: warned is null);
         return new ContextReading(tokens.Value, model, at, line, over, warned, subagent ? reported : edited && recorded, basis,
-                                  StateSavedSinceWarn: warned is null || recorded);
+                                  StateSavedSinceWarn: warned is null || saved);
     }
 
     private static ContextReading Done(ContextReading r, out bool complete) { complete = true; return r; }
@@ -188,7 +194,31 @@ public static class ContextTranscript
 
     public static bool IsStateCall(string tool, string text) => tool is "Bash" or "PowerShell" && KorState.IsMatch(text);
 
-    public static bool StateSaveSucceeded(bool ok, string result) => ok && result.Contains("brain.LaneState", StringComparison.Ordinal);
+    // Program.State uses WriteLine; allow CRLF as well as LF. The --test suffix cannot match this whole line.
+    private static readonly Regex StateResult = new(@"^brain\.LaneState [0-9]+: [^\r\n]+, [0-9]+ characters, session ([^\s,]+)\r?$",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    public static bool StateSaveSucceeded(bool ok, string result, string? sessionId) =>
+        ok && !string.IsNullOrWhiteSpace(sessionId) && StateResult.Matches(result).Any(m => m.Groups[1].Value == sessionId);
+
+    /// <summary>Replay/direct reads use the transcript's session; the live hook supplies session_id explicitly.</summary>
+    public static string? SessionOf(IReadOnlyList<string> lines, int end, bool subagent)
+    {
+        for (var i = end - 1; i >= 0; i--)
+        {
+            if (!lines[i].Contains("\"sessionId\"", StringComparison.Ordinal)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(lines[i]);
+                var d = doc.RootElement;
+                if (d.ValueKind != JsonValueKind.Object) continue;
+                if (!subagent && d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True) continue;
+                if (S(d, "sessionId") is { Length: > 0 } session) return session;
+            }
+            catch (JsonException) { continue; }
+        }
+        return null;
+    }
 
     public static IEnumerable<(string Id, bool Ok, string Text)> ToolResults(JsonElement message)
     {
