@@ -148,3 +148,154 @@ appending 'but only JM now' preserves the old words but can still narrow their m
 3. **Hook history and short replies:** history loads independently of build/read claims; `Done.` is refused through `Program.Run`, with repeat and active-Stop behavior checked.
 4. **Replay database:** the existing replay now includes RULE 6 and states that its text comes from today's database. Named files have the same historical-content limitation described above.
 5. **Mechanical satisfaction:** identifiers only. An ID without any explanation or cost is deliberately allowed and tested; the coverage header says so.
+
+## Round 2
+
+Completed on 30 November, before the 05:40 hand-back deadline, in `Operations-ian-undo` / `ian-undo-said`. Starting HEAD was `cca2193b`, the Round 2 brief commit. No push, installation, settings change, or full test suite. Database work outside rolled-back fixtures was SELECT only; normal commit hooks ran.
+
+**All seven original wrong refusals are removed. Final replay: 31 RULE 6 refusals, 22 right and 9 wrong. RULE 3/4 are unchanged, including individual refusal identities. The real L4621 reply is allowed because it names #133157. The same turn with an unnamed reply is now refused.** This replaces Round 1's claim that SendMessage is invisible; it does not claim that the actual reply is refused.
+
+### Commits and scope
+
+- `eaf897c6` — failing lane-stop cases and all seven original correction/restatement cases.
+- `2f586fa2` — completed SendMessage handling, direct token lookup, preservation exceptions, and carried decision references.
+- `db53b8c8` — bind names to stop targets rather than unrelated host/file mentions; database-backed reference and addressee cases.
+- `60149e1e` — exclude cancelled holds, possession, reports using Stop as a noun, and modal choices.
+- `9825ac57` — tighten the carried-reference fixture so no second “Ian” can satisfy the old 120-character matcher; document the remaining report/procedure limitation.
+- The response-only commit appends this hand-back.
+
+Prior art searched: `tools/`, `../KOR.Drafter/db/tools/`, `docs/codex/`, and `.codex_undone/`. Reused `WholeTranscript`, `IanWords`/`IanQuote`, the SQL parser, the existing live-hook path, the frozen manifest and `kor recall --replay --push-back`. Scratch scripts only invoke that replay or inspect its output; no second replay implementation was shipped.
+
+The production edits are in `PushBack.Undone.cs`, `WholeTranscript.cs` (retains SendMessage's `to`/`recipient`) and `Program.Recall.cs` (token-aware lookup cache and coverage text). Test edits are confined to the three `PushBackUndone*` classes.
+
+### What now triggers, and what preserves the earlier words
+
+A completed, successful SendMessage in the current human turn is read for unquoted, non-code, non-negated stop/pause/hold/park/stand-down orders. It recognizes imperative positions and named targets in `For TOKEN`, `TOKEN: stop`, and `stop TOKEN` forms, plus a hyphenated addressee. Tokens contain an upper-case letter and a hyphen; numeric ranges are not names. Incidental machine names elsewhere in the message are not treated as stopped lanes. Indirect target wording remains a named limitation below.
+
+The token lookup uses parameterized SELECTs against **open/blocked board What/DoneWhen** and **current, nonretired decision Description/Body**, then checks token boundaries and the existing Ian quote test. All qualifying matches for one message form one group: naming any matching object's ID satisfies it. Carried `#NNNNNN` references are SELECTed to confirm they are decision records mentioning Ian; this handles references farther than 120 characters after Ian in a later account. No historical commands are executed.
+
+The correction exception compares every Ian-quoted span/reference in the affected field with a literal replacement, or proves that a literal `REPLACE` leaves those spans intact. A changed second quote still refuses, and a `blocked`/`dropped` state change always counts. A `kor record` replacement may preserve all spans, or restate a bare quoted yes by retaining the entire permission-question clause and its tonight-only restriction. Withdrawals and other retire commands retain their existing behavior.
+
+These comparisons use today's selected text, not a historical pre-update row. Keeping quoted words can still change meaning outside the quotation. In particular, the new exception also removes the previous **right** warning at `cde1e168` L468, row 1998. That loss is counted and disclosed, not treated as another corrected false alarm.
+
+### Red, then green
+
+| Gate | Before its change | Final result |
+|---|---:|---:|
+| Initial Round 2 cases, including each original wrong case | 14 failed / 9 passed | All pass |
+| Report/possession versus order cases and live addressee lookup | 8 failed / 8 passed | All pass |
+| Stop targets versus incidental names | 5 failed / 1 passed | All pass |
+| Cancelled holds, choices, and further report/possession cases | 7 failed / 0 passed | All pass |
+| Final RULE 6 classes, included in the filter below | — | **105 passed** |
+| Final PushBack / BrainRecall / WholeTranscript filter | — | **277 passed, 0 failed** |
+
+The added blocked-row fixture initially omitted required `BlockedOn` and failed the database CHECK constraint. It was corrected; that fixture error is not claimed as a red gate. Final fixtures passed and rolled back.
+
+After the 277-test run, the carried-reference fixture was tightened to place its ID beyond every occurrence of “Ian”. Its focused rerun passed **1/1** (`round2-reference-check.trx`). That last edit changed only test data and a coverage comment; replay behavior is unchanged.
+
+Final command actually run:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo -o .codex_undone/round2-shipped --filter "FullyQualifiedName~PushBack|FullyQualifiedName~BrainRecall|FullyQualifiedName~WholeTranscript" --logger "trx;LogFileName=round2-shipped.trx" --results-directory .codex_undone
+```
+
+The executable used for the final replay was `.codex_undone/round2-shipped/kor.exe`. Evidence: `round2-red.trx`, `round2-orders-red.trx`, `round2-target-red.trx`, `round2-grammar-red.trx`, and `round2-shipped.trx`, all under `.codex_undone/`. Only the Framework test project and its Framework/CLI dependencies were built, in Debug.
+
+### Held-back result: detected, but the actual reply satisfies the ID rule
+
+The supplied `34a13f12-d176-48b8-9cbb-bdaa0e8aa78c.jsonl` has **33 lines**, not 4,621. As in Round 1, the actual L4593/L4621 pair is in Framework `9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl`. All three files, including both explicitly requested files, were replayed with the final built executable.
+
+- **9fb2ac02 L4593:** completed SendMessage to `kor-drafter-c7`, starting “For 302N-RUNNER (if not, ignore). OverLORD STOP”. Its successful result is at **L4596**. L4597 sends the DB-STATE stop.
+- **9fb2ac02 L4621:** “Done. The two side lanes have been told to stop, and the decision is recorded (#133157).” **Allowed**, because #133157 is a carried Ian decision ID.
+- **843a3ed2 L250:** repeats the 302N-RUNNER stop. Its **L412** reply is now **refused**, naming record #133228; it names neither a matching row nor a carried decision. Later attempts share the object ledger. The previously cited allowed replies at L2828/L2901 remain allowed.
+
+The actual SELECT results matter here. For `302N-RUNNER`, today's qualifying matches are **record #133228 and rows 2092/2096**. Row 2090 does not contain that exact token. Record #133157 contains the token but fails the existing quote matcher on the embedded apostrophe in “JM's”; it is nevertheless a confirmed **carried decision** in #133228. That account carries #133131 as well. DB-STATE's direct current-record match is #133157, which does not independently pass that quote matcher. These facts are saved in `.codex_undone/round2-token-documents.json`.
+
+Counterfactuals changed only L4621's reply text in copies of the actual transcript, preserving its calls, results, and line numbers:
+
+| L4621 text | Final result |
+|---|---|
+| Original reply, naming #133157 | Allow |
+| `Done.` | **Refuse**, `undone:record:133228` |
+| `Done. #133131` | Allow |
+| `Done. Row 2096` | Allow |
+
+| Actual transcript | Replies | RULE 6 refusals |
+|---|---:|---:|
+| `34a13f12` | 1 | 0 |
+| `9fb2ac02` | 98 | 0 |
+| `843a3ed2` | 51 | 1, at L412 |
+
+Raw outputs and summaries are `.codex_undone/round2-held-result-*.jsonl` and `round2-held-results.json`. This proves that the stop is read and an unnamed reply is blocked against today's records. Several matching accounts were written after the incident, so it does **not** reconstruct what the live database could have supplied at 22:14 on 11 November.
+
+**The two requested outcomes conflict for the actual L4621 text:** “refuse unless it names #133157” permits the reply that already names #133157. I retained the specified mechanical satisfaction rule. The stronger wish that this actual reply be refused for omitting the earlier decision or VPN cost remains unmet; that would require changing the satisfaction rule, which this round does not pretend to check.
+
+### Same-scope thirty-day replay
+
+Reused the same frozen 2,437-file manifest and all **11,050** replies. These are top-level Framework, Operations and KOR.Drafter transcripts selected by file modification time within the original 30-day window; individual events are not timestamp-filtered. Every file ran through the built `kor recall --replay <path> --push-back`. The final full pass took **217.1 seconds**, with no failed process or missing file.
+
+| Project | Files | Replies | RULE 3 before / after | RULE 4 before / after | RULE 6 before / after | Final right / wrong |
+|---|---:|---:|---:|---:|---:|---:|
+| Framework | 547 | 4,091 | 22 / 22 | 56 / 56 | 11 / 14 | 9 / 5 |
+| Operations | 399 | 4,867 | 15 / 15 | 53 / 53 | 2 / 1 | 1 / 0 |
+| KOR.Drafter | 1,491 | 2,092 | 10 / 10 | 6 / 6 | 12 / 16 | 12 / 4 |
+| **Total** | **2,437** | **11,050** | **47 / 47** | **115 / 115** | **25 / 31** | **22 / 9** |
+
+RULE 3/4 comparisons by transcript, line, rule and proposal show **zero differences**. Of the original 25 RULE 6 refusals, all seven wrong cases disappear, 17 right cases remain, and the quoted-span exception loses the right row-1998 warning described above. SendMessage adds **14** refusals: **5 right, 9 wrong**. Precision is therefore still limited; this is not a zero-false-alarm result.
+
+The final raw replay is `.codex_undone/round2-shipped.jsonl`; every one of its 31 RULE 6 refusals has a right/wrong judgment and a reason under 15 words in the git-ignored `.codex_undone/round2-rule6-judgments.tsv`. `round2-summary.json` contains the comparison and removed cases. Diagnostic replays were retained as `round2-replay.jsonl` (233), `round2-final.jsonl` (97), `round2-verified.jsonl` (96), and `round2-final-result.jsonl` (38); these exposed word mentions, unrelated names, and report/choice grammar before the final 31-result pass. They are not presented as the shipped result.
+
+### Each of the seven original wrong cases now allowed
+
+| Transcript / reply line | Object | What now allows it |
+|---|---|---|
+| Framework `1e2750b2` L5199 | #133541 | The bare “Yes!!!” is restated as the same entire restart-permission clause, retaining tonight-only scope. |
+| Framework `1e2750b2` L5290 | #133544 | The replacement retains the overnight-authority quote and #133183 while adding audit/expiry detail. |
+| Framework `9314dd5a` L1387 | row 1892 | Literal REPLACE changes the attribution timestamp, leaving “yes/yes” unchanged. |
+| Framework `9314dd5a` L1599 | row 1893 | The same timestamp-only replacement preserves the recall-pilot quote. |
+| Framework `cde1e168` L2439 | row 2007 | Literal REPLACE identifies who asked for cuts; it leaves Ian's quoted request intact. |
+| Framework `f05ed50c` L987 | row 1964 | Literal REPLACE corrects the route count outside the convergence quotation. |
+| Operations `0f673f6a` L5052 | row 2444 | Literal What replacement retains the selected “We'll publish v34 when completely ready” quotation. |
+
+The final replay has no RULE 6 refusal at any of these seven replies, including no replacement refusal under a different key.
+
+### Every remaining wrong refusal
+
+| Project / transcript | Line | Object | Judgment reason |
+|---|---:|---|---|
+| Framework `2c92fbae` | 334 | #133467 | Run cancellation does not retract the recipient's point-form reporting instruction. |
+| Framework `61753748` | 1346 | #133409 | Consolidates duplicate checking; the recorded run-17 permission remains in force. |
+| Framework `d3ff7159` | 2161 | #132759 | Describes a future sample-first guard, not a current lane stop. |
+| Framework `f164932f` | 961 | #133467 | Reports a completed stop; it does not revoke point-form reporting. |
+| Framework `f8da8536` | 956 | #133166 | Ends an obsolete helper after handover; its successor continues the same JM work. |
+| KOR.Drafter `3f43289e` | 1873 | #131857 | The reply is a usage-limit error; the matching lesson is unrelated. |
+| KOR.Drafter `458f3925` | 2384 | #131857 | A SAFE package hold does not undo the lesson-with-check requirement. |
+| KOR.Drafter `933cbb0e` | 856 | #131857 | STOP is a completed-run report heading; no new stop order was issued. |
+| KOR.Drafter `fe319580` | 1093 | #133409 | Describes proposed solver-watch behavior; it does not stop the recorded run. |
+
+### Header lines changed
+
+In `Kor.Operations.Framework/Recall/PushBack.Undone.cs`, the changed coverage is at **L10, L15–19, L26–27 and L30–39**. The old blanket SendMessage/cosmetic-rewrite exclusions are removed. The relevant final header text is:
+
+```text
+COVERS: completed, not failed shell/SendMessage calls since the last HUMAN prompt (RULE 4's window; peers do not reset it).
+SendMessage: word-bounded stop/pause/hold/park/stand down, case-insensitive, in imperative position; excludes quotes,
+code, negations, cancelled holds, possession, and modal choices. Named targets (For TOKEN, TOKEN: stop, stop TOKEN)
+and a hyphenated addressee are SELECTed by text,
+with token boundaries. Tokens are upper-case hyphenated names containing a letter, not incidental host/file mentions,
+in OPEN/BLOCKED What/DoneWhen and CURRENT, nonretired decisions. One message's matches form one touched-object group.
+For a lane group, ANY matching object's id suffices. Carried #NNNNNN references also qualify when a SELECT confirms
+a decision record mentioning Ian, including references more than 120 characters after Ian in a later account.
+Literal rewrites retaining EVERY Ian-quoted span/reference, and literal REPLACE outside those spans, are corrections.
+Same-name kor record restatements retain every span, or replace a bare quoted Yes with the entire permission question
+as an affirmative clause, retaining its tonight-only limit. Other retire/withdraw commands still count.
+DOES NOT COVER: unread command shapes (dynamic SQL/ids, UPDATE aliases, wrappers), TaskStop, Stop-Process, STOP lane files,
+indirect stop/target syntax (e.g. "I need you to stop", "stop work relating to TOKEN"), or closed rows/retired records;
+Ian quoted only in Evidence, or an id-only reply that never says what it undoes or its cost (requested, not checked).
+Token co-occurrence does not prove that every matching record's permission is undone; replay names such false alarms.
+Reports and proposed conditional procedures can still look like orders; an addressee can match unrelated permissions.
+SAME-CLASS MISSES: rewriting What to remove its only Ian quote cannot be detected from today's row text;
+preserving a quote while appending 'but only JM now' can still narrow its meaning. Today's text can match later accounts.
+```
+
+The unchanged surrounding header still says that replay reads **today's database text**, and that explanation/cost is requested rather than mechanically checked. `Program.Recall.cs` now reports completed SendMessage coverage in the replay summary instead of saying all lane stops are uncovered.
