@@ -1,6 +1,7 @@
 # CODEX-SAY-WHAT-IT-UNDOES-3 - the reply names the decision being UNDONE (board row 2096, round 3)
 
-Worktree: `C:\VIsual Studio Projects\Operations-ian-undo`, branch `ian-undo-said` at d7b4689f.
+Worktree: `C:\VIsual Studio Projects\Operations-ian-undo`, branch `ian-undo-said` at 81d2914f (round 2's d7b4689f
+with develop 3f227fc7 merged in; the rule's own files are as round 2 left them).
 Work ONLY in this worktree. Commit there; do not push, do not install kor, do not change settings or hooks, do not
 write any database (SELECT only). Expected size: one rule narrowed in one file, its cases, one replay. About 40 minutes.
 Do NOT run the full test suite (the coordinator runs it alone).
@@ -68,7 +69,7 @@ Call T the time of the last human prompt before the undoing call.
    silences it; do not add a rule for it.
 
 ## Cases first (commit A), then the change (commit B), then the response (commit C)
-Commit A alone, red at d7b4689f (say how many are red), made-up ids and names only:
+Commit A alone, red at this branch's head before your change (say how many are red), made-up ids and names only:
 - the 11 Nov shape: a decision D1 before T; a row R before T citing D1; a stop naming R's number after T; a decision
   D2 recorded after the stop; the reply names D2 only -> REFUSED, the refusal names D1 and R; the reply names D1 ->
   allowed; the reply names "row R" only -> REFUSED; the reply names D1 and D2 -> allowed;
