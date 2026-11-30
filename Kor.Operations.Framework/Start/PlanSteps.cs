@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
@@ -6,7 +7,7 @@ using Kor.Operations.Framework.Capture;
 namespace Kor.Operations.Framework.Start;
 
 /// <summary>
-/// Named plans at the start folder's HEAD: list numbered, unfinished steps without an existing Commitment Id.
+/// Named working-tree plans: list numbered, unfinished steps without an existing Commitment Id.
 /// This checks row existence only, across all owners and states; it does not judge what that row delivers.
 /// The literal line grammar also treats a year at the start of a line as a step, including inside code fences.
 /// </summary>
@@ -27,7 +28,7 @@ public static class PlanSteps
         Func<IReadOnlyList<int>, IReadOnlySet<int>> query, Func<string, string>? readFile = null)
     {
         if (specs.Count == 0) return Array.Empty<string>();
-        var plans = specs.Select(spec => Read(spec, readFile ?? (path => ReadHead(fromDir, path)))).ToList();
+        var plans = specs.Select(spec => Read(spec, readFile ?? (path => ReadWorkingTree(fromDir, path)))).ToList();
         var ids = plans.SelectMany(p => p.Steps).SelectMany(s => s.Rows).Distinct().ToArray();
         IReadOnlySet<int> existing = new HashSet<int>();
         string? queryWhy = null;
@@ -73,7 +74,7 @@ public static class PlanSteps
         {
             var lines = read(path).ReplaceLineEndings("\n").Split('\n');
             var at = Array.FindIndex(lines, l => l.StartsWith("## ", StringComparison.Ordinal) && l[3..].StartsWith(heading, StringComparison.Ordinal));
-            if (at < 0) return Failed("heading not found at HEAD");
+            if (at < 0) return Failed("heading not found");
             var end = at + 1;
             while (end < lines.Length && !lines[end].StartsWith("## ", StringComparison.Ordinal)) end++;
             var steps = new List<Step>();
@@ -91,24 +92,25 @@ public static class PlanSteps
                 steps.Add(new(start.Groups[1].Value, title, Done.IsMatch(lines[i]), ids));
                 i = next - 1;
             }
-            return steps.Count == 0 ? Failed("no numbered steps at HEAD") : new(path, lines[at][3..], steps, null);
+            return steps.Count == 0 ? Failed("no numbered steps") : new(path, lines[at][3..], steps, null);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return Failed(Short(e.Message, 120)); }
     }
 
-    private static string ReadHead(string? fromDir, string path)
+    private static string ReadWorkingTree(string? fromDir, string path)
     {
-        var dir = Git.TopLevelFast(fromDir ?? Environment.CurrentDirectory);
-        if (dir is null) throw new IOException("start folder's repo could not be read");
-        // One process per file: show reads HEAD's blob without consulting or changing the working tree.
-        var result = Git.Exec(dir, TimeSpan.FromSeconds(3), "show", $"HEAD:{path}");
-        if (result.Expired) throw new TimeoutException("git timed out");
-        if (result.Ok) return result.Stdout!;
-        // Only git's specific path-absence diagnostics establish absence; other failures remain unknown.
-        if (result.ExitCode == 128 && result.Stderr is { } error &&
-            (error.Contains("does not exist in 'HEAD'", StringComparison.Ordinal) || error.Contains("exists on disk, but not in 'HEAD'", StringComparison.Ordinal)))
-            throw new IOException("file missing at HEAD");
-        throw new IOException("git could not read file at HEAD");
+        var dir = Git.RepositoryFiles(fromDir ?? Environment.CurrentDirectory)?.Top;
+        if (dir is null) throw new IOException("start folder is not in a repo");
+        var file = Path.Combine(dir, path);
+        try
+        {
+            if (new FileInfo(file).Length > 1024 * 1024) throw new IOException("file too large");
+            return File.ReadAllText(file, Encoding.UTF8);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new IOException("file missing", e);
+        }
     }
 
     private static string Line(Plan plan, IReadOnlyList<Step> missing)
