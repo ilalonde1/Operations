@@ -198,7 +198,11 @@ public static partial class Program
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
             var beforeLine = current >= 0 ? history[current].Line : int.MaxValue;
             if (current >= 0) history.RemoveRange(current, history.Count - current);
-            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history, UndoneLookup(db, board), beforeLine);
+            var ledger = ReadLedger(session, "refuse ");
+            var prior = ledger.ToHashSet();
+            var v = PushBack.Decide(text, ranked, ledger, history, UndoneLookup(db, board), beforeLine);
+            // RULE 6 also records satisfaction, so later replies in this turn stay satisfied.
+            if (ledger.Count != prior.Count) AddLedger(session, "refuse ", ledger.Except(prior));
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
@@ -356,7 +360,7 @@ public static partial class Program
             }
         }
         output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count, rules = counts,
-            undoneText = "Today's database text; not historical row versions. Objects and cited Ian decisions strictly predate the human prompt. SendMessage binds explicit row numbers, else open/blocked rows by lane token in What; other lane-stop shapes are not covered." }, RecallJson));
+            undoneText = "Today's database text; not historical row versions. Quoted objects strictly predate the human prompt. Only stop orders, drops and withdrawals; prompt-named objects are silent. Every object plus an undo statement is required, once per turn. SendMessage binds explicit row numbers, else open/blocked rows by lane token in What." }, RecallJson));
         return 0;
     }
 

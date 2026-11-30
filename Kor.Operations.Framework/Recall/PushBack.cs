@@ -25,10 +25,10 @@ namespace Kor.Operations.Framework.Recall;
 /// An exact normalised repeat of an earlier searched, explained proposal is exempt; a new sentence still needs its own turn's search.
 /// Quoted/code text and negated proposals are excluded. This checks observable calls and words, not relevance or search quality.
 ///
-/// RULE 6, UNDONE. Completed calls in this human turn that stop/rewrite an Ian-quoting row or retire an Ian decision must name it
-/// in the reply. See PushBack.Undone.cs for the exact command shapes, quote test, database reads and coverage limits.
+/// RULE 6, UNDONE. Completed stop orders, row drops and decision withdrawals touching earlier Ian quotations require every
+/// object named and a plain undo statement in the reply. See PushBack.Undone.cs for command shapes and coverage limits.
 ///
-/// Each refusal fires once per session per key (a record id, rule 6's object id, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
+/// Each refusal fires once per session per key (a record id, rule 6's human turn, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
 /// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
