@@ -16,7 +16,7 @@ namespace Kor.Operations.Framework.Tests;
 /// <item>The reading: the four usage fields summed; a compaction resets it to postTokens; "Prompt is too long" puts it
 /// past the cliff; a main transcript's sidechain is skipped; the hook's own WARN is read back from an attachment and not
 /// from a tool result.</item>
-/// <item>WARN said once per line (300k, then every 100k), telling the session to save its state with kor state and carry
+/// <item>WARN at each line (300k, then every 100k), repeated until a successful kor state after the warning, telling the session to save and carry
 /// on; no tool refused below STOP. Every work tool refused at STOP. Every handover step allowed, each lookalike that does
 /// work refused.</item>
 /// <item>The Stop block: once, only until the handover is written, and each block logs one oversight.GuardRefusal row.</item>
@@ -143,7 +143,7 @@ public class ContextTests
     [InlineData(145_000, 200_000, 140_000L, true)]
     [InlineData(1, 1, 0L, true)]                      // the smallest --ceiling divides by nothing
     public void TheWarningIsSaidOncePerLine(long tokens, long ceiling, long? last, bool warn) =>
-        Assert.Equal(warn, ContextGuard.ShouldWarn(tokens, ceiling, last));
+        Assert.Equal(warn, ContextGuard.ShouldWarn(tokens, ceiling, last, stateSavedSinceWarn: true));
 
     [Fact]
     public void AWarningTellsTheSessionToSaveItsStateAndCarryOn()
@@ -216,6 +216,415 @@ public class ContextTests
         // a tool result quoting the marker (a grep of this very file) is not the hook's warning
         lines[1] = Result("x", warn);
         Assert.Null(ContextTranscript.Read(lines, lines.Count, false, null, Off).LastWarned);
+    }
+
+    private static string WarningAttachment(string text) =>
+        JsonSerializer.Serialize(new { type = "attachment", attachment = new { type = "hook_additional_context", content = new[] { text } } });
+
+    private static string WarnRequest(long tokens, string id = "work", string tool = "Bash", string command = "git status --short") =>
+        SessionRequest(tokens, (id, tool, new { command }));
+
+    private static List<string> WarnedTranscript(long tokens = 300_000) => new()
+    {
+        WarnRequest(tokens),
+        WarningAttachment(ContextGuard.WarnText(new ContextReading(tokens, "claude-opus-5-5", T0, 1), Off, "M")),
+    };
+
+    private static ContextDecision WarnDecision(List<string> lines, string tool = "Bash", string command = "git status --short", bool sub = false)
+    {
+        var r = ContextTranscript.Read(lines, lines.Count, sub, null, Off);
+        var d = ContextGuard.Decide(r, tool, command, null, sub, "M", Off);
+        Assert.Equal(ContextLevel.Warn, d.Level);
+        Assert.False(d.Deny);
+        return d;
+    }
+
+    private static void ShortRepeat(ContextDecision d, long tokens, long last) =>
+        Assert.Equal($"{ContextGuard.WarnMarker}{ContextGuard.N(tokens)} tokens of context; state not saved since the warning at {ContextGuard.N(last)}: run `kor state --module M --file <file>` now.", d.Say);
+
+    [Fact]
+    public void RewarnReadingCarriesTheSaveFactAndDefaultsToUnsaved()
+    {
+        // Read the serialized contract so commit A compiles against the original record too.
+        static bool Saved(ContextReading r)
+        {
+            Assert.True(JsonSerializer.SerializeToElement(r).TryGetProperty("StateSavedSinceWarn", out var saved));
+            return saved.GetBoolean();
+        }
+        Assert.False(Saved(new ContextReading(300_000, "claude-opus-5-5", T0, 1)));
+        var lines = new List<string> { WarnRequest(300_000) };
+        Assert.True(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
+        lines.Add(WarningAttachment(ContextGuard.WarnMarker + "300,000 tokens"));
+        Assert.False(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
+        lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md"));
+        lines.Add(Result("save", SavedLine));
+        Assert.True(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
+        lines.Add(JsonSerializer.Serialize(new { type = "system", subtype = "compact_boundary", compactMetadata = new { postTokens = 40_000 } }));
+        Assert.True(Saved(ContextTranscript.Read(lines, lines.Count, false, null, Off)));
+    }
+
+    [Theory]
+    [InlineData("Bash", false)]
+    [InlineData("PowerShell", false)]
+    [InlineData("Bash", true)]
+    [InlineData("PowerShell", true)]
+    public void RewarnContinuesUntilEachWarningHasASuccessfulSave(string shell, bool sub)
+    {
+        var lines = new List<string> { WarnRequest(300_000) };
+        var first = WarnDecision(lines, sub: sub);
+        Assert.Contains("Save your state now", first.Say);
+        Assert.Contains("starts its handover AT THIS LINE", first.Say);
+        lines.Add(WarningAttachment(first.Say!));
+        foreach (var tokens in new long[] { 310_000, 320_000 })
+        {
+            lines.Add(WarnRequest(tokens));
+            var repeat = WarnDecision(lines, sub: sub);
+            ShortRepeat(repeat, tokens, 300_000);
+            lines.Add(WarningAttachment(repeat.Say!));
+        }
+        const string save = "kor state --module M --file state.md";
+        lines.Add(WarnRequest(321_000, "save1", shell, save));
+        Assert.Null(WarnDecision(lines, shell, save, sub).Say);
+        lines.Add(Result("save1", SavedLine));
+        foreach (var tokens in new long[] { 322_000, 399_999 })
+        {
+            lines.Add(WarnRequest(tokens));
+            Assert.Null(WarnDecision(lines, sub: sub).Say);
+        }
+        lines.Add(WarnRequest(400_000));
+        var next = WarnDecision(lines, sub: sub);
+        Assert.StartsWith(ContextGuard.WarnMarker + "400,000 tokens", next.Say);
+        Assert.Contains("starts its handover AT THIS LINE", next.Say);
+        lines.Add(WarningAttachment(next.Say!));
+        lines.Add(WarnRequest(401_000));
+        var again = WarnDecision(lines, sub: sub);
+        ShortRepeat(again, 401_000, 400_000);
+        lines.Add(WarningAttachment(again.Say!));
+        lines.Add(WarnRequest(402_000, "save2", shell, save));
+        lines.Add(Result("save2", SavedLine));
+        lines.Add(WarnRequest(410_000));
+        Assert.Null(WarnDecision(lines, sub: sub).Say);
+    }
+
+    [Theory]
+    [InlineData(true, SavedLine, false)]
+    [InlineData(false, "kor: could not save", false)]
+    [InlineData(false, SavedLine, true)]
+    public void RewarnNeedsASuccessfulSaveAfterTheNewestWarning(bool error, string result, bool beforeWarning)
+    {
+        var lines = WarnedTranscript();
+        var save = new[] { WarnRequest(305_000, "save", "Bash", "kor state --module M --file s.md"), Result("save", result, error) };
+        if (beforeWarning) lines.InsertRange(1, save);
+        else lines.AddRange(save);
+        lines.Add(WarnRequest(310_000));
+        ShortRepeat(WarnDecision(lines), 310_000, 300_000);
+        // A later valid save must still be recognised after any of the failed/stale attempts.
+        lines.Add(WarnRequest(311_000, "retry", "PowerShell", "& 'C:/KOR-Operations/kor/kor.exe' state --module M --file s.md"));
+        lines.Add(Result("retry", SavedLine));
+        lines.Add(WarnRequest(312_000));
+        Assert.Null(WarnDecision(lines).Say);
+    }
+
+    [Theory]
+    [InlineData("reply")]
+    [InlineData("result")]
+    [InlineData("other tool")]
+    public void RewarnIgnoresQuotedMarkersAndStateSaves(string quoteKind)
+    {
+        var lines = WarnedTranscript();
+        const string quote = "[kor context] WARN at 400,000 tokens; kor state --module M --file s.md; brain.LaneState 42";
+        lines.Add(quoteKind switch
+        {
+            "reply" => JsonSerializer.Serialize(new { type = "assistant", message = new { model = "claude-opus-5-5", content = new[] { new { type = "text", text = quote } } } }),
+            "other tool" => Assistant(T0, "claude-opus-5-5", 305_000, 0, 0, ("quote", "Read", new { file_path = "kor state --module M --file s.md" })),
+            _ => WarnRequest(305_000, "quote", "Bash", "git status --short"),
+        });
+        lines.Add(Result("quote", quote));
+        lines.Add(WarnRequest(310_000));
+        Assert.Equal(300_000, ContextTranscript.Read(lines, lines.Count, false, null, Off).LastWarned);
+        ShortRepeat(WarnDecision(lines), 310_000, 300_000);
+    }
+
+    [Theory]
+    [InlineData("Bash", "kor state --module M --file s.md", false)]
+    [InlineData("PowerShell", "& 'C:/KOR-Operations/kor/kor.exe' state --module M --file s.md", false)]
+    [InlineData("Bash", "kor state --module M --file s.md", true)]
+    [InlineData("PowerShell", "& 'C:/KOR-Operations/kor/kor.exe' state --module M --file s.md", true)]
+    public void RewarnIsSilentOnTheSaveCallButAnUnfinishedSaveDoesNotSilenceLaterWork(string shell, string save, bool warned)
+    {
+        var lines = warned ? WarnedTranscript() : new List<string>();
+        lines.Add(WarnRequest(310_000, "save", shell, save));
+        Assert.Null(WarnDecision(lines, shell, save).Say);
+        lines.Add(WarnRequest(311_000));
+        var work = WarnDecision(lines);
+        if (warned) ShortRepeat(work, 311_000, 300_000);
+        else Assert.Contains("Save your state now", work.Say);
+    }
+
+    [Fact]
+    public void RewarnStartsWithFullTextAtANewLineEvenIfThePreviousWarningWasNotSaved()
+    {
+        var lines = WarnedTranscript();
+        lines.Add(WarnRequest(400_000));
+        var d = WarnDecision(lines);
+        Assert.StartsWith(ContextGuard.WarnMarker + "400,000 tokens", d.Say);
+        Assert.Contains("Save your state now", d.Say);
+        Assert.Contains("starts its handover AT THIS LINE", d.Say);
+    }
+
+    [Fact]
+    public void RewarnCompactionResetsTheWarningAndDiscardsAnOlderSave()
+    {
+        var lines = WarnedTranscript();
+        lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md"));
+        lines.Add(Result("save", SavedLine));
+        lines.Add(JsonSerializer.Serialize(new { type = "system", subtype = "compact_boundary", compactMetadata = new { postTokens = 40_000 } }));
+        var compact = ContextTranscript.Read(lines, lines.Count, false, null, Off);
+        Assert.Equal(40_000, compact.Tokens);
+        Assert.Null(compact.LastWarned);
+        Assert.Equal("compact", compact.Basis);
+        lines.Add(WarnRequest(300_000));
+        var first = WarnDecision(lines);
+        Assert.Contains("Save your state now", first.Say);
+        lines.Add(WarningAttachment(first.Say!));
+        lines.Add(WarnRequest(301_000));
+        ShortRepeat(WarnDecision(lines), 301_000, 300_000);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RewarnRespectsTheExistingSidechainBoundary(bool sub)
+    {
+        var lines = WarnedTranscript();
+        lines.Add(WarnRequest(310_000, "save", "Bash", "kor state --module M --file s.md").Replace("\"isSidechain\":false", "\"isSidechain\":true", StringComparison.Ordinal));
+        lines.Add(Result("save", SavedLine).Replace("\"type\":\"user\"", "\"type\":\"user\",\"isSidechain\":true", StringComparison.Ordinal));
+        lines.Add(WarnRequest(320_000));
+        var d = WarnDecision(lines, sub: sub);
+        if (sub) Assert.Null(d.Say);
+        else ShortRepeat(d, 320_000, 300_000);
+    }
+
+    [Fact]
+    public void RewarnPromptHookRepeatsThenBecomesSilentAfterASave()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"g5-rewarn-{Guid.NewGuid():N}.jsonl");
+        var log = file + ".log";
+        var args = new[] { "context", "--module", "M", "--ceiling", "100000", "--spend-root", "off", "--hook" };
+        try
+        {
+            var lines = WarnedTranscript(75_000);
+            lines.Add(WarnRequest(75_001));
+            File.WriteAllLines(file, lines);
+            var output = new StringWriter();
+            Assert.Equal(0, Program.Run(args, () => HookInput(file, "UserPromptSubmit"), output, new StringWriter(), log));
+            using (var doc = JsonDocument.Parse(output.ToString()))
+            {
+                var h = doc.RootElement.GetProperty("hookSpecificOutput");
+                Assert.False(h.TryGetProperty("permissionDecision", out _));
+                Assert.Contains("state not saved since the warning at 75,000", h.GetProperty("additionalContext").GetString());
+            }
+            lines.Add(WarnRequest(75_002, "save", "Bash", "kor state --module M --file s.md"));
+            lines.Add(Result("save", SavedLine));
+            lines.Add(WarnRequest(75_003));
+            File.WriteAllLines(file, lines);
+            output = new StringWriter();
+            Assert.Equal(0, Program.Run(args, () => HookInput(file, "UserPromptSubmit"), output, new StringWriter(), log));
+            Assert.Equal("", output.ToString());
+            Assert.False(File.Exists(log));
+        }
+        finally { File.Delete(file); File.Delete(log); }
+    }
+
+    [Fact]
+    public void RewarnReplayMatchesTheLiveHookAtEveryPrefix()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"g5-rewarn-{Guid.NewGuid():N}.jsonl");
+        var replayFile = file + ".replay.jsonl";
+        var log = file + ".log";
+        var live = new List<string>();
+        var replay = new List<string>();
+        var warnings = 0;
+        const string save = "kor state --module M --file s.md";
+        var steps = new (long Tokens, string? ResultId, string Command, bool Error, bool Warn)[]
+        {
+            (70_000, null, "git status --short", false, true),
+            (70_100, null, "git status --short", false, true),
+            (70_200, "save1", save, false, false),
+            (70_300, null, "git status --short", false, false),
+            (72_500, null, "git status --short", false, true),
+            (72_600, "failed", save, true, false),
+            (72_700, null, "git status --short", false, true),
+            (72_800, "save2", save, false, false),
+            (72_900, null, "git status --short", false, false),
+        };
+        try
+        {
+            foreach (var step in steps)
+            {
+                var request = WarnRequest(step.Tokens, step.ResultId ?? "work", "Bash", step.Command);
+                live.Add(request); replay.Add(request);
+                File.WriteAllLines(replayFile, replay);
+                var replayOutput = new StringWriter();
+                Assert.Equal(0, Program.Run(new[] { "context", "--replay", replayFile, "--auto-compact-window", "100000" }, replayOutput, new StringWriter()));
+                Assert.Contains($"warnings said {warnings + (step.Warn ? 1 : 0)};", replayOutput.ToString());
+                Assert.Contains("calls refused 0,", replayOutput.ToString());
+                File.WriteAllLines(file, live);
+                var output = new StringWriter();
+                Assert.Equal(0, Program.Run(new[] { "context", "--module", "M", "--ceiling", "100000", "--spend-root", "off", "--hook" },
+                    () => HookInput(file, "PreToolUse", "Bash", new { command = step.Command }), output, new StringWriter(), log));
+                Assert.Equal(step.Warn, output.ToString().Length > 0);
+                if (step.Warn)
+                {
+                    using var doc = JsonDocument.Parse(output.ToString());
+                    var h = doc.RootElement.GetProperty("hookSpecificOutput");
+                    Assert.False(h.TryGetProperty("permissionDecision", out _));
+                    live.Add(WarningAttachment(h.GetProperty("additionalContext").GetString()!));
+                    warnings++;
+                }
+                if (step.ResultId is { } id)
+                {
+                    var result = Result(id, SavedLine, step.Error);
+                    live.Add(result); replay.Add(result);
+                }
+            }
+            Assert.Equal(4, warnings);
+            Assert.False(File.Exists(log));
+        }
+        finally { File.Delete(file); File.Delete(replayFile); File.Delete(log); }
+    }
+
+
+    private const string SavedLine = "brain.LaneState 42: M, 200 characters, session zz-test-context";
+    private const string VariableSave = "K=\"C:/KOR-Operations/kor/kor.exe\" && \"$K\" state --module M --file s.md";
+
+    private static string SessionRequest(long tokens, params (string Id, string Name, object Input)[] calls) =>
+        Assistant(T0, "claude-opus-5-5", tokens, 0, 0, calls)
+            .Replace("\"type\":\"assistant\"", "\"sessionId\":\"zz-test-context\",\"type\":\"assistant\"", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("Bash", VariableSave, "\n")]
+    [InlineData("PowerShell", "$K = 'C:/KOR-Operations/kor/kor.exe'; & $K state --module M --file s.md", "\r\n")]
+    [InlineData("Read", "a saved result", "\n")]
+    public void Rewarn2RecognisesTheResultRegardlessOfTheCommand(string tool, string command, string newline)
+    {
+        var lines = WarnedTranscript();
+        lines.Add(SessionRequest(310_000, ("save", tool, new { command })));
+        Assert.False(ContextTranscript.IsStateCall(tool, command));
+        ShortRepeat(WarnDecision(lines, tool, command), 310_000, 300_000);
+        lines.Add(Result("save", "a preceding diagnostic" + newline + SavedLine + newline));
+        Assert.Null(WarnDecision(lines).Say);
+    }
+
+    [Theory]
+    [InlineData("grep 'kor state' Program.cs", "output.WriteLine(\"brain.LaneState {id}\");", false)]
+    [InlineData("kor state --module M --file s.md", "brain.LaneState 42: M, 200 characters, session another-session", false)]
+    [InlineData("kor state --module M --file s.md", SavedLine, true)]
+    [InlineData("kor state --test --module M --file s.md", SavedLine + ", TEST (never a session-start resume)", false)]
+    [InlineData("kor state --module M --file s.md", "quoted: " + SavedLine, false)]
+    [InlineData("kor state --module M --file s.md", SavedLine + " trailing text", false)]
+    public void Rewarn2RejectsQuotedForeignErrorAndTestResults(string command, string result, bool error)
+    {
+        var lines = WarnedTranscript();
+        lines.Add(SessionRequest(310_000, ("save", "Bash", new { command })));
+        lines.Add(Result("save", result, error));
+        ShortRepeat(WarnDecision(lines), 310_000, 300_000);
+    }
+
+    [Fact]
+    public void Rewarn2UsesTheResultPositionInAMultiCallMessage()
+    {
+        var lines = WarnedTranscript();
+        lines.Add(SessionRequest(310_000,
+            ("save", "Bash", new { command = "kor state --module M --file s.md" }),
+            ("work", "Bash", new { command = "git status --short" })));
+        lines.Add(WarningAttachment(WarnDecision(lines).Say!));
+        lines.Add(Result("save", SavedLine));
+        Assert.Null(WarnDecision(lines).Say);
+    }
+
+    [Fact]
+    public void Rewarn2RepeatsNameTheFullWarningThenResetAtTheNextLine()
+    {
+        var lines = WarnedTranscript();
+        foreach (var tokens in new long[] { 310_000, 320_000, 330_000 })
+        {
+            lines.Add(SessionRequest(tokens));
+            var repeat = WarnDecision(lines);
+            ShortRepeat(repeat, tokens, 300_000);
+            lines.Add(WarningAttachment(repeat.Say!));
+        }
+        lines.Add(SessionRequest(340_000, ("save", "Bash", new { command = VariableSave })));
+        lines.Add(Result("save", SavedLine));
+        Assert.Null(WarnDecision(lines).Say);
+        lines.Add(SessionRequest(400_000));
+        var full = WarnDecision(lines);
+        Assert.Contains("Save your state now", full.Say);
+        lines.Add(WarningAttachment(full.Say!));
+        lines.Add(SessionRequest(410_000));
+        ShortRepeat(WarnDecision(lines), 410_000, 400_000);
+    }
+
+    /// <summary>Compare actual hooks and replay at every call in (a), (d), (e), including a new threshold.
+    /// This checks warning counts, full/repeat text and no WARN refusal; it cannot distinguish a forged exact save line.</summary>
+    [Theory]
+    [InlineData("variable")]
+    [InlineData("multi-call")]
+    [InlineData("three-repeats")]
+    public void Rewarn2ReplayMatchesLive(string scenario)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"g5-rewarn2-{Guid.NewGuid():N}.jsonl");
+        var replayFile = file + ".replay.jsonl";
+        var log = file + ".log";
+        var live = new List<string>();
+        var replay = new List<string>();
+        var warnings = 0;
+        try
+        {
+            void Calls(long tokens, bool expectSaved, params (string Id, string Name, object Input)[] calls)
+            {
+                var request = SessionRequest(tokens, calls);
+                live.Add(request); replay.Add(request);
+                foreach (var (_, tool, input) in calls)
+                {
+                    File.WriteAllLines(file, live);
+                    var output = new StringWriter();
+                    Assert.Equal(0, Program.Run(new[] { "context", "--module", "M", "--ceiling", "1000000", "--spend-root", "off", "--hook" },
+                        () => HookInput(file, "PreToolUse", tool, input), output, new StringWriter(), log));
+                    var command = JsonSerializer.SerializeToElement(input).GetProperty("command").GetString()!;
+                    var expectWarn = !expectSaved && !ContextTranscript.IsStateCall(tool, command);
+                    Assert.Equal(expectWarn, output.ToString().Length > 0);
+                    if (!expectWarn) continue;
+                    using var doc = JsonDocument.Parse(output.ToString());
+                    var h = doc.RootElement.GetProperty("hookSpecificOutput");
+                    Assert.False(h.TryGetProperty("permissionDecision", out _));
+                    var say = h.GetProperty("additionalContext").GetString()!;
+                    if (tokens > 300_000 && tokens < 400_000) Assert.Contains("since the warning at 300,000:", say);
+                    else Assert.Contains("Save your state now", say);
+                    live.Add(WarningAttachment(say));
+                    warnings++;
+                }
+                File.WriteAllLines(replayFile, replay);
+                var replayOutput = new StringWriter();
+                Assert.Equal(0, Program.Run(new[] { "context", "--replay", replayFile }, replayOutput, new StringWriter()));
+                Assert.Contains($"warnings said {warnings};", replayOutput.ToString());
+                Assert.Contains("calls refused 0,", replayOutput.ToString());
+            }
+            Calls(300_000, false, ("first", "Bash", new { command = "git status --short" }));
+            if (scenario == "three-repeats")
+                foreach (var tokens in new long[] { 310_000, 320_000, 330_000 })
+                    Calls(tokens, false, ("work", "Bash", new { command = "git status --short" }));
+            if (scenario == "multi-call")
+                Calls(340_000, false, ("save", "Bash", new { command = "kor state --module M --file s.md" }),
+                    ("work", "Bash", new { command = "git status --short" }));
+            else Calls(340_000, false, ("save", "Bash", new { command = VariableSave }));
+            var result = Result("save", SavedLine);
+            live.Add(result); replay.Add(result);
+            Calls(350_000, true, ("after", "Bash", new { command = "git status --short" }));
+            Calls(400_000, false, ("next", "Bash", new { command = "git status --short" }));
+            Assert.False(File.Exists(log));
+        }
+        finally { File.Delete(file); File.Delete(replayFile); File.Delete(log); }
     }
 
     private static ContextDecision AtStop(string tool, string text, bool sub = false) =>

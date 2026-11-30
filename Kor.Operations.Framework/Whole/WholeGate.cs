@@ -5,6 +5,11 @@ using System.Text.RegularExpressions;
 namespace Kor.Operations.Framework.Whole;
 
 /// <summary>
+/// Default enforcement (29 Nov 2026, #142140): only named record reads cut can refuse, for accounting at a door
+/// (W1) or an open cut at a board close (W3). Counts, free-text holes, W2, W4 and expensive steps still collect
+/// evidence but do not refuse. WholeEnforcement.All restores the rules documented below without changing them.
+/// This does not check record truth, unnamed/wrapped readers, or whether a reported test failure was resolved.
+///
 /// Board row 2139, the whole-source ledger gate. Ian 16 Nov (#133885, #133888): "you do cursory sample looks" / "Look at the whole
 /// thing. Not a sample." Ian 20 Nov 18:4x (#135772): "make sure when I ask you to ingest or look or evaluate something you look at the
 /// WHOLE THING. ALL of the avaialble data - rather than your programmed cursory look?" - "OK - so let's get it addressed".
@@ -1102,12 +1107,20 @@ public static class WholeGate
     public static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 }
 
+/// <summary>Which collected findings may refuse a door. All retains the original W1-W4 rules.</summary>
+public enum WholeEnforcement { CutRecordOnly, All }
+
 /// <summary>
 /// The ledger of ONE session, built moment by moment (<see cref="Add"/>) so the hook (all moments, then one door) and the replay (a
 /// door judged before each door moment is added) run the same code. Decide never adds the door's own call.
 /// </summary>
 public sealed class WholeLedger
 {
+    private const string CutRecordLabel = "record read cut";
+    private readonly WholeEnforcement _enforcement;
+
+    public WholeLedger(WholeEnforcement enforcement = WholeEnforcement.CutRecordOnly) => _enforcement = enforcement;
+
     public sealed class Flag
     {
         public required int Line { get; init; }
@@ -1117,6 +1130,7 @@ public sealed class WholeLedger
         public HashSet<string> TrxSources { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public string? AuditSource { get; init; }
         internal WholeGate.StoredRecord? Record { get; init; }
+        internal bool IsCutRecord => Record is not null && R.Label == CutRecordLabel;
         public bool Brief { get; init; }   // a hole this session WROTE into its own brief: it holds for the whole session under W1
         public bool Accounted, Opened, Superseded, NotListable;
         public bool Forgiven;  // replay only: the session is taken to have complied after its first refusal (see Comply)
@@ -1175,7 +1189,7 @@ public sealed class WholeLedger
             var open = _flags.Where(f => f.Record == record && !f.Discharged).ToList();
             if (cut && open.Count == 0)
                 _flags.Add(new Flag { Line = e.Line, CallNo = _calls, Record = record,
-                    R = new WholeGate.Reading($"record {record.Name} read cut ({WholeGate.CutDescription(e)})", 1, 0, "record read cut", true) });
+                    R = new WholeGate.Reading($"record {record.Name} read cut ({WholeGate.CutDescription(e)})", 1, 0, CutRecordLabel, true) });
             foreach (var f in open)
                 if (cut) f.CallNo = _calls; // Renew the existing hole's window, without adding a second hole.
                 else { f.Accounted = true; f.Opened = true; }
@@ -1415,7 +1429,11 @@ public sealed class WholeLedger
 
     private Verdict Judge(WholeGate.Door door)
     {
-        var recent = _flags.Where(f => f.CallNo > _calls - WholeGate.Window).ToList();
+        // Collection, renewal and discharge stay shared. Only refusal eligibility changes: by default a named
+        // record read cut owes accounting (W1), and an open one prevents a board close (W3).
+        var all = _enforcement == WholeEnforcement.All;
+        var enforced = _flags.Where(f => all || f.IsCutRecord).ToList();
+        var recent = enforced.Where(f => f.CallNo > _calls - WholeGate.Window).ToList();
         var rules = new List<string>();
         var named = new List<WholeLedger.Flag>();
         var sb = new StringBuilder();
@@ -1428,7 +1446,7 @@ public sealed class WholeLedger
             foreach (var f in recent)
                 if (!f.Discharged && !f.R.Hole && !dismissed.Contains(f) && Mentions(s, f)) dismissed.Add(f);
         }
-        if (dismissed.Count > 0)
+        if (all && dismissed.Count > 0)
         {
             rules.Add("W2");
             named.AddRange(dismissed);
@@ -1440,7 +1458,7 @@ public sealed class WholeLedger
         // W4: a range or distribution over the whole, written from a sample (rule 12). Only a sentence that claims the whole of Y AND
         // states a range of values over it: a bare "84 of 84" rests on the count a check printed (dry run 20 Nov 19:1x: 127 distinct
         // claims refused on a count beside an unrelated cut, wc -l and grep -c ": OK$" counts, test totals)
-        foreach (var sentence in Regex.Split(door.Text, @"(?<=[.!?])\s+|\n"))
+        foreach (var sentence in all ? Regex.Split(door.Text, @"(?<=[.!?])\s+|\n") : Array.Empty<string>())
         foreach (Match m in WholeClaim.Matches(sentence))
         {
             var y = m.Groups["y"].Success ? m.Groups["y"].Value : m.Groups["a"].Value == m.Groups["b"].Value ? m.Groups["a"].Value : null;
@@ -1456,16 +1474,20 @@ public sealed class WholeLedger
         }
 
         // W3: the expensive step or a close while a flag is unopened
-        if (door.Step || door.Close)
+        if ((all && door.Step) || door.Close)
         {
             var open = recent.Where(f => !f.Discharged).ToList();
             if (open.Count > 0)
             {
                 rules.Add("W3");
                 named.AddRange(open.Where(f => !named.Contains(f)));
-                sb.Append($"W3 - {(door.Step ? "the expensive step (KOR-210 / --deliver)" : "a board close")} while {open.Count} flagged or out-of-scope item(s) from the last {WholeGate.Window} calls are not opened. Lesson #135770: a flagged count is opened and looked at BEFORE the expensive step. NOT OPENED does not lift this:\n");
+                sb.Append(all
+                    ? $"W3 - {(door.Step ? "the expensive step (KOR-210 / --deliver)" : "a board close")} while {open.Count} flagged or out-of-scope item(s) from the last {WholeGate.Window} calls are not opened. Lesson #135770: a flagged count is opened and looked at BEFORE the expensive step. NOT OPENED does not lift this:\n"
+                    : $"W3 - a board close while {open.Count} named record read(s) from the last {WholeGate.Window} calls remain cut. NOT OPENED does not lift this:\n");
                 List(sb, open);
-                sb.Append("  Open each (an uncut look that shows them, then `OPENED n of n: <key> - <what they are>`), or fix and re-run the check so it prints no deficit. For an unlistable remainder, run an uncut look printing `<label>: count N; listable: M` and records numbered 1..M, then `NOT LISTABLE: <key> - <why, naming the inspected source file>`. Read-only looks and kor record/state remain available.\n");
+                sb.Append(all
+                    ? "  Open each (an uncut look that shows them, then `OPENED n of n: <key> - <what they are>`), or fix and re-run the check so it prints no deficit. For an unlistable remainder, run an uncut look printing `<label>: count N; listable: M` and records numbered 1..M, then `NOT LISTABLE: <key> - <why, naming the inspected source file>`. Read-only looks and kor record/state remain available.\n"
+                    : "  Read each named record again, uncut, in the same lane before closing. Read-only looks and kor record/state remain available.\n");
             }
         }
 
@@ -1474,16 +1496,20 @@ public sealed class WholeLedger
         {
             // this turn's flags (when the turn's prompt lies before the tail read, the last Window calls stand for it - review 2583);
             // a hole this session wrote into its own brief, for the whole session; a hole a check printed, over the last Window calls
-            var hidden = _flags.Where(f => !f.Accounted && !f.Discharged &&
+            var hidden = enforced.Where(f => !f.Accounted && !f.Discharged &&
                                            (f.Brief || (f.R.Hole && f.CallNo > _calls - WholeGate.Window) ||
                                             (_promptLine == int.MinValue ? f.CallNo > _calls - WholeGate.Window : f.Line > _promptLine))).ToList();
             if (hidden.Count > 0)
             {
                 rules.Add("W1");
                 named.AddRange(hidden.Where(f => !named.Contains(f)));
-                sb.Append($"W1 - {hidden.Count} flagged / non-pass / out-of-scope item(s) a check printed are not accounted for in this {Say(door.Kind)}. Ian 20 Nov: look at the WHOLE thing - every item a check flags or leaves non-pass:\n");
+                sb.Append(all
+                    ? $"W1 - {hidden.Count} flagged / non-pass / out-of-scope item(s) a check printed are not accounted for in this {Say(door.Kind)}. Ian 20 Nov: look at the WHOLE thing - every item a check flags or leaves non-pass:\n"
+                    : $"W1 - {hidden.Count} named record read(s) cut are not accounted for in this {Say(door.Kind)}:\n");
                 List(sb, hidden);
-                sb.Append("  For each, one line: `OPENED n of n: <key> - <what each is>` (after an uncut look showing them), or `NOT OPENED: <key>`; for an out-of-scope part, `NOT CHECKED: <what was left out>`.\n");
+                sb.Append(all
+                    ? "  For each, one line: `OPENED n of n: <key> - <what each is>` (after an uncut look showing them), or `NOT OPENED: <key>`; for an out-of-scope part, `NOT CHECKED: <what was left out>`.\n"
+                    : "  Read each named record again, uncut, in the same lane, or account for its cut read with `NOT OPENED: <key>` or `NOT CHECKED: <key>`.\n");
             }
         }
 

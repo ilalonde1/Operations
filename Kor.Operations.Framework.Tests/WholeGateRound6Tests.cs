@@ -17,7 +17,7 @@ public class WholeGateRound6Tests
             lines.Add(JsonSerializer.Serialize(new { type = "assistant", message = new { content = new[] { new { type = "tool_use", id, name = "Bash", input = new { command } } } } }));
             lines.Add(JsonSerializer.Serialize(new { type = "user", message = new { content = new[] { new { type = "tool_result", tool_use_id = id, content = output } } } }));
         }
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         foreach (var e in WholeTranscript.Parse(lines, 1)) ledger.Add(e);
         return ledger;
     }
