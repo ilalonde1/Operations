@@ -184,3 +184,140 @@ The final PushBack summary header is:
 `git diff --stat 07c8c6cf..HEAD` is confined to the two production files, the new test file, the existing brief and this response. `git diff --check` passes. No other tracked file was changed.
 
 During read-only transcript inspection, a historical command's credential appeared in tool output before redaction was tightened. That value was not used and is excluded from the TSV and this response.
+
+
+## Round 2
+
+The held-back miss is now refused: L999, and only L999, is refused in the 45-reply hotel transcript. L1004 and L1205 are allowed. The final filtered tests passed **317 of 317**. The one additional 30-day replay produced **65 RULE 5 refusals: 31 right, 34 wrong**. This exceeds the brief's 60-refusal ceiling and regresses the false-refusal count from 4 to 34. The seed is fixed; the broader guard is still too noisy. No further narrowing or 30-day replay was performed after measuring this version.
+
+Work stayed in this worktree on `result-first`. No full suite, push, installation, settings change or manual database write was performed. Normal git hooks remained enabled. I searched `tools/`, `docs/codex/` and `../KOR.Drafter/db/tools/`; the existing CLI replay and `PushBackResultTests` supplied the evaluation path. Temporary orchestration and evidence are git-ignored under `obj/result-first-round2-evidence/`.
+
+| Stage | Commit | Content |
+|---|---|---|
+| Starting brief | `3cbce083` | Only the Round 2 brief differs from `dfec6a54` at start |
+| Red cases | `b008c5c5` | Hotel table, admissions, table/list isolation, console progress and counted status |
+| Fix | `3bedd53a` | Returned console content required; cell splitting; counted summaries and three additional format cases |
+| Hand-back | This response commit | Evidence and remaining limitations; locate with `git log -1 --format=%h -- docs/codex/CODEX-RESULT-FIRST-RESPONSE.md` |
+
+**Cause.** At `dfec6a54:Kor.Operations.Framework/Recall/PushBack.cs:373`, `ResultPath` returned true merely because `IsResultFile(path)` recognized a log/console filename. The shell-variable branch at line 391 therefore credited L958's newest-console selection. In its L960 `tool_result`, the selected file is **run23.console.log**, with preflight/progress lines and the start of stage 2; it has no run 22 gate/exit result. The earlier `sheet-plan exit 0` line concerns a different operation. That output cannot support run 22's status.
+
+This was **not** a missing `produced` trigger or a whole-reply admission exemption: the no-console table case already failed closed before the fix, and L999's outcome sentence was already recognized. A separate latent bug did exist at old line 323: cell boundaries without punctuation were not split, so `I cannot say run 22 passed | Run 22 produced a PDF` let the admission suppress the adjacent cell. Current lines 326 and 379 fix those two paths independently. List items retain newline boundaries. PDF/PNG reads still give no result credit; producing a PDF remains an outcome claim.
+
+L1205's counted hotel summary now accepts the intervening `of which not applicable` field. The first local held-back probe exposed two additional counted formats at L1668 and L1810 (bearing-check counts and timestamped run/gate counts); three cases were added red before accepting those formats. The final probe has neither extra refusal. Deployment `-WhatIf` and SQL report-only commands remain outside the recognized runner families, and the project-as-`job` wording remains a limitation, as permitted in the brief.
+
+**Tests and binary proof.** All test/build work used Debug and the Framework test project only, without piped build/test commands.
+
+| Check | Passed | Failed | Total |
+|---|---:|---:|---:|
+| New cases against production unchanged from `dfec6a54`; filtered PushBack/recall classes | 308 | 6 | 314 |
+| Initial fix, same filtered classes | 314 | 0 | 314 |
+| Three additional counted formats against initial fix; format method only | 4 | 3 | 7 |
+| Final filtered PushBack/recall classes | 317 | 0 | 317 |
+
+The six initial failures were the hotel table **with** the newest-console tail, three console-progress cases, admission leakage across a cell boundary, and the hotel summary with extra fields. The table with only PDF/PNG reads, L1004, the honest sentence alone, a separate outcome sentence and separate list items were already correctly handled. TRX files retain each result under the ignored evidence directory.
+
+The final filtered command was:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter "FullyQualifiedName~PushBack|FullyQualifiedName~RecallTests" -nologo --logger "trx;LogFileName=round2-final-green.trx" --results-directory obj/result-first-round2-evidence
+```
+
+`tools/verify_built_strings.py` found both the RULE 5 refusal literal and the new cell-splitting regex `(?<=[.!?])\s+|\n+|(?<!\\)\|` in the **1,119,744-byte** built Framework DLL. The final filtered run reported 1 minute 35 seconds.
+
+**Held-back output.** The final built executable's exact stdout was:
+
+```json
+{"rule":"result","transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","line":999,"proposal":"Run 22 produced a full 6-sheet drawing PDF at 12:17.","reason":"BRAIN PUSH-BACK (result): RULE 5, RESULT - Run 22: \"Run 22 produced a full 6-sheet drawing PDF at 12:17.\". No completed result read is visible since the last human prompt. Read Run 22's gate file, exit/result line or console log now. Lead the reply with the result as X of Y; check owed: Run 22's gates/exit result (name any failing or still-unchecked gate)."}
+{"transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","replies":45,"refused":1}
+```
+
+**One further 30-day replay.** It completed in **605.609 seconds**, with 3,399 files and 12,103 replies. RULE 3/4 implementations were unchanged, and their refusal counts match the prior pass.
+
+| Version | RULE 3 | RULE 4 | RULE 5 X | Right | Wrong | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Prior final, `dfec6a54` | 50 | 119 | 29 | 25 | 4 | 603.139 |
+| Round 2, `3bedd53a` | 50 | 119 | 65 | 31 | 34 | 605.609 |
+
+There are 37 added refusals (6 right, 31 wrong) and one removed refusal (L1205, previously wrong). The new false refusals principally expose result formats the reader does not recognize: plain or bracketed exits, named gate PASS/FAIL lines, WITHHELD/REFUSED outcomes, and other counted completion summaries. Two added false refusals are claim-parser errors: a negative subject (“No SAFE run has finished”) and ongoing element progress. Every false refusal is named below; the 65 judgments and short turn-tool accounts are appended as phase `fix-round2` in `obj/result-first-dryrun.tsv`.
+
+The earlier judgments of Operations `32f94af3:56465` and `c6cb3844:9742` were too generous: their actual returned log content is geometry progress and maintenance startup counts, respectively, with no completed result. Their new refusals are right. Framework `cde1e168:3391` and `:3418` relay a session status; the accompanying bridge tail contains ping acknowledgments, not the run's result. Operations `eb9075b2:124697` recaps an earlier failed run while reading a newer run's progress. L999 is the sixth new right refusal.
+
+Scope caveat: the previous TSV rewrite discarded its scope rows. I reconstructed the original cutoff (`2026-10-31T07:15:46Z`) and excluded files created after the original enumeration, recovering the same 3,399 files and 12,103 replies. Framework `44f3587e-78ad-48c8-acfb-3fce3e3ea051.jsonl` used the original **3,016,339-byte** prefix recovered from the prior execution record. The reconstructed replay input totals 6,746,519,440 bytes, 36,713 above the prior response's recorded sample total. That earlier sample preceded the scope freeze; another file (`d7b531a4-0f2f-4c43-928d-51d86e9518a8.jsonl`) also has a newer mtime. With the original manifest gone, exact historical byte identity of every other file cannot be proved. The new scope manifest is retained in the ignored evidence directory. No source transcript was modified.
+
+Paths in this table are relative to `C:\Users\ilalonde\.claude\projects\`.
+
+| Transcript:line | Why wrong |
+|---|---|
+| `C--VIsual-Studio-Projects-Framework\073883f5-9f84-4add-8564-5753258cfc1a.jsonl:1675` | Same-turn log contains STEP FAILED and exit 1; formatter is unrecognized. |
+| `C--VIsual-Studio-Projects-Framework\17bc90f5-eff2-4702-8ba3-085ff6ce2db8.jsonl:3277` | Same-turn log shows bracketed exit, counted PASS and HANDOFF GATE REFUSED. |
+| `C--VIsual-Studio-Projects-Framework\298006a1-a9fc-4e63-baf7-fe9b7aaaca78.jsonl:905` | Same-turn console contains named GATE stability and import FAIL results. |
+| `C--VIsual-Studio-Projects-Framework\2c92fbae-ad51-417d-bad0-908766b4de05.jsonl:7573` | Same-turn reads show gate counts, DRAFTCHECK failure and timestamped exit results. |
+| `C--VIsual-Studio-Projects-Framework\2fd5ef67-6301-45f9-a31a-218e32cd1411.jsonl:3974` | Same-turn log reports HANDOFF GATE REFUSED and WITHHELD. |
+| `C--VIsual-Studio-Projects-Framework\2fd5ef67-6301-45f9-a31a-218e32cd1411.jsonl:3979` | Same-turn log reports HANDOFF GATE REFUSED and WITHHELD. |
+| `C--VIsual-Studio-Projects-Framework\9314dd5a-80bd-4b0f-8f7d-1fb86f4e84d1.jsonl:4609` | Same-turn completed watcher output includes bracketed exit code zero. |
+| `C--VIsual-Studio-Projects-Framework\a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:969` | Same-turn run console and stage summary contain counted PASS, NA and FAIL. |
+| `C--VIsual-Studio-Projects-Framework\a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:1122` | Same-turn run29 console and stage summary contain gate counts and results. |
+| `C--VIsual-Studio-Projects-Framework\b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:3045` | Same-turn run.json read includes step exit results; inline Python is unrecognized. |
+| `C--VIsual-Studio-Projects-Framework\d3ff7159-cd69-4ca9-9414-42484ad8f6e7.jsonl:2035` | Same-turn log reads include drafting gate failures and bracketed task exit. |
+| `C--VIsual-Studio-Projects-Framework\d3ff7159-cd69-4ca9-9414-42484ad8f6e7.jsonl:2332` | Same-turn logs include gate failures and an unrecognized plain exit line. |
+| `C--VIsual-Studio-Projects-KOR-Drafter\558f19a9-52be-418c-8796-f509473f7e63.jsonl:481` | Explicitly says no SAFE run finished; negative subject is not recognized. |
+| `C--VIsual-Studio-Projects-KOR-Drafter\5cdd62fe-7160-4933-aed5-072713f5edd4.jsonl:4141` | Same-turn output includes step failures and bracketed exits; reader misses those formats. |
+| `C--VIsual-Studio-Projects-KOR-Drafter\5cdd62fe-7160-4933-aed5-072713f5edd4.jsonl:4372` | Same-turn output includes step failures and bracketed exits; reader misses those formats. |
+| `C--VIsual-Studio-Projects-KOR-Drafter\91e67eee-3734-4542-a96f-129f60ae243f.jsonl:1081` | SAFE staging dry run returned checked hashes; script results remain unrecognized. |
+| `C--VIsual-Studio-Projects-KOR-RevitTools\97167662-7804-4caf-b54a-9f8e8b3bd917.jsonl:522` | Install-LoaderRemote -WhatIf returned its dry-run actions this turn. |
+| `C--VIsual-Studio-Projects-Operations\d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:2472` | Baseline log explicitly returns test-core-fast exit 0; plain exit format is unrecognized. |
+| `C--VIsual-Studio-Projects-Operations\d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:2873` | Baseline log contains completed build/test exit results; plain exits are unrecognized. |
+| `C--VIsual-Studio-Projects-Operations\d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:6069` | Job names an existing project's text-export behavior, not a run outcome. |
+| `C--VIsual-Studio-Projects-Operations\e8ca0f64-c700-49ac-80f9-5574384c7a31.jsonl:2766` | Same-turn logs contain delete-gate outcomes and bracketed task exits. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32469` | Same-turn console tail includes a completed named gate PASS; format unrecognized. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32850` | Same-turn console tail includes a completed named gate PASS; format unrecognized. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:49281` | Same-turn console output contains bracketed exit results; cross-run matching remains deliberately absent. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:55607` | SQL script's dry run returned applied-batch results and row counts. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:73856` | Same-turn ETABS command and console return exit zero and completed gate outcomes. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:89360` | Same-turn logs contain HEADERS FAIL and completed named-gate PASS results. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:106595` | Ongoing element progress is not an outcome; lexical count trigger overreaches. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:116895` | Same-turn console returns plain exit zero, completed gates and bracketed exit. |
+| `C--VIsual-Studio-Projects-Operations\eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:117086` | Same-turn console returns check-plot counts, plain exits and completed gates. |
+| `C--VIsual-Studio-Projects-Operations\f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:21931` | Native run log returns completion marker NATIVE32DONE and counted failure results. |
+| `C--VIsual-Studio-Projects-Operations\f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:57031` | Same-turn driver log reports rc zero, 190 successful imports and zero failures. |
+| `C--VIsual-Studio-Projects-Operations\f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:65354` | Same-turn logs contain completed import counts and explicit GENERATORSTOPPED exit results. |
+| `C--VIsual-Studio-Projects-Operations\f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:76433` | Same-turn console contains counted sent/failed results; format unrecognized. |
+
+**Stop timing.** Same compact-JSON fixture and invocation as Round 1: **14,811,149 bytes, 24,004 lines, 6,000 prior turns**, then an outcome-only reply backed by a gate-file read. Both versions ran through `dotnet <built kor.dll> recall --hook --push-back`, including process startup. The before binaries were copied while production still matched `dfec6a54`; after is `3bedd53a`. Two warmups per version were discarded; 20 samples each alternated before/after order. Replay and tests had finished. All 44 invocations returned exit 0, empty stdout and empty stderr, without a session identifier or ledger write. The fixture was deleted afterwards.
+
+| Stop invocation | Median of 20 |
+|---|---:|
+| Before Round 2 | 317.318 ms |
+| After Round 2 | 317.437 ms |
+| Added | 0.119 ms |
+
+This is effectively unchanged at this measurement's precision. It measures the same gate-backed history-load path, not worst-case console-content matching.
+
+```text
+before: 316.452, 317.677, 312.984, 331.416, 340.414, 334.157, 313.245, 314.152, 301.629, 315.194, 332.277, 330.647, 327.172, 304.857, 316.959, 336.699, 316.574, 337.762, 308.115, 318.611
+after: 313.599, 335.373, 314.192, 301.325, 326.156, 332.686, 316.317, 317.572, 333.010, 317.303, 303.237, 301.734, 333.242, 355.876, 305.608, 339.123, 318.839, 316.986, 316.129, 330.392
+```
+
+The current RULE 5 header is:
+
+```csharp
+/// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
+/// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// Console/log .out/.output reads need a result/exit line in their returned content; a filename or progress tail is insufficient.
+/// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
+/// Unittest/check/review commands with a completed summary or verdict count; startup notices and bare exits in prose files do not.
+/// PDF/PNG reads, listings, git log and process checks do not count. Producing a PDF/file/plot IS an outcome claim.
+/// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
+/// Unknown results, starts, conditions and quotes are not outcomes.
+/// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
+/// "run 23 started" backed by a process check is outside this rule. Reads are NOT tied to the named run: another run's gate or
+/// an unrelated log containing a result clears the claim. Does NOT verify the numbers or enforce their position in the reply; the refusal asks for
+/// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
+///
+```
+
+The remaining broader limits are unchanged: run identity is not matched, numbers are not verified, and their position in the reply is not enforced. A different run's gate, or an unrelated console with a recognized result, can still clear a claim. Unsupported real console formats now cause the false refusals listed above.
+
+Tracked Round 2 edits are confined to `PushBack.cs`, `PushBackResultTests.cs` and this appended response; the Round 2 brief was already committed at start. `git diff --check` passes. One session, four filtered test invocations, two local held-back probes, one full corpus replay, zero full-suite runs.
+
+**Credential location for scrubbing.** The earlier session's credential-bearing tool output remains in `C:\Users\ilalonde\.codex\sessions\2026\11\30\rollout-2026-11-30T00-13-56-01a22b4d-98bb-7fa1-9b17-45122f8e6e28.jsonl`, at the tool-output record on **line 438** (and potentially its duplicate event records in that same file). I identified the record without printing the value again. No credential was copied into this response or the replay TSV; Round 2 inspection redacted credential-bearing calls.
