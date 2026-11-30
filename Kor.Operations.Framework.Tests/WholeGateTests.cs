@@ -35,7 +35,7 @@ public class WholeGateTests
 
     private WholeLedger Ledger()
     {
-        var l = new WholeLedger();
+        var l = new WholeLedger(WholeEnforcement.All);
         foreach (var e in WholeTranscript.Parse(_lines, 1)) l.Add(e);
         return l;
     }
