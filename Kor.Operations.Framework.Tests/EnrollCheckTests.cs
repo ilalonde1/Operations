@@ -31,6 +31,33 @@ public class EnrollCheckTests
 
     private static string RealSettings() => File.ReadAllText(Path.Combine(RepoRoot(), ".claude", "settings.json"));
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void MemoryPagesMustAllUseTheSameIndexMode(bool first, bool second)
+    {
+        string Settings(bool a, bool b) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            hooks = new { SessionStart = new[] { new { hooks = new[]
+            {
+                new { type = "command", command = "kor.exe start --module zz --part memory --page 1 --pages 2 --hook" + (a ? " --index" : "") },
+                new { type = "command", command = "kor.exe start --module zz --part memory --page 2 --pages 2 --hook" + (b ? " --index" : "") },
+            } } } },
+        });
+        var baseline = EnrollCheck.SettingsFindings(Settings(false, false), "zz");
+        var findings = EnrollCheck.SettingsFindings(Settings(first, second), "zz");
+        if (first == second) Assert.Equal(baseline, findings);
+        else
+        {
+            Assert.Equal(baseline.Count + 1, findings.Count);
+            Assert.Equal("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)",
+                         Assert.Single(findings.Except(baseline)));
+        }
+        Assert.DoesNotContain(baseline, f => f.Contains("--index", StringComparison.Ordinal));
+    }
+
     private static KorRepo This => RepoFor(RepoRoot());
 
     private static KorRepo RepoFor(string dir)

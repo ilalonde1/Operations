@@ -204,6 +204,199 @@ public class StartSplitTests
 
     private static string Body(string page) => page.Length == 0 ? "" : page[(page.IndexOf('\n') + 1)..];
 
+    // These reflection bridges let commit A run against the unchanged assembly: missing index support is a
+    // failed assertion, not a compile error. They also keep the CLI refusal cases from reaching a database at base.
+    internal static StartRecord WithLiveCheck(StartRecord row, bool? value)
+    {
+        typeof(StartRecord).GetProperty("HasLiveCheck")?.SetValue(row, value);
+        return row;
+    }
+
+    internal static string MemoryIndex(StartSide side, int page = 1, int pages = 1, int? budget = null)
+    {
+        var render = typeof(StartRender).GetMethod("Memory", new[] { typeof(StartSide), typeof(int), typeof(int),
+            typeof(int?), typeof(string), typeof(bool) });
+        Assert.NotNull(render);
+        return (string)render!.Invoke(null, new object?[] { side, page, pages, budget, "kor", true })!;
+    }
+
+    internal static StartSide IndexSide()
+    {
+        StartRecord Row(int id, string name, string kind) => new(id, "Office", name, kind,
+            $"description of {name}", null, "current", null, null, null, null, null, null, null, null);
+        return new StartSide("zz", new DateTimeOffset(new DateTime(2031, 2, 3, 4, 5, 0, DateTimeKind.Local)), new[]
+        {
+            Legacy(92000, ModuleState.IndexName, "# Memory Index\n- [old](import-old.md) - curated body"),
+            Legacy(92001, "import-old"),
+            Legacy(92003, "import-new") with { Status = "stale", SourceKind = "file", SourceRef = "C:/Users/x/.claude/projects/zz/memory/import-new.md" },
+            Sourced(92002, "lesson"),
+        }, null)
+        {
+            Office = new[]
+            {
+                Row(91001, "decision-old", "decision"),
+                WithLiveCheck(Row(91002, "checked-old", "lesson"), true),
+                WithLiveCheck(Row(91003, "unchecked-old", "lesson"), false),
+                Row(91004, "finding-old", "finding"),
+                Row(91008, "decision-new", "decision"),
+                WithLiveCheck(Row(91009, "checked-new", "lesson"), true),
+                WithLiveCheck(Row(91010, "unchecked-new", "lesson"), false),
+                Row(91011, "reference-new", "reference"),
+            },
+        };
+    }
+
+    /// <summary>Compares synthetic memory rows, groups, descriptions, ids, ordering and paging, plus the exact old
+    /// render below. Does not prove SQL/view semantics or installed hook wiring. Same-class miss: an incorrect live
+    /// check-to-memory join can label a real lesson wrongly while these hand-built check flags remain correct.</summary>
+    [Fact]
+    public void MemoryIndexCarriesEveryRowOnceInFiveGroupsNewestFirstWithOnlyDecisionsWhole()
+    {
+        var side = IndexSide();
+        var text = MemoryIndex(side);
+        Assert.StartsWith("KNOWN AT START - MEMORY - module 'zz'", text);
+        var intro = text.Split('\n')[1];
+        Assert.Contains("This is an index", intro);
+        Assert.Contains("Office decision", intro);
+        Assert.Contains("id and name", intro);
+        Assert.Contains("kor_brain.py\" show --lane \"zz\" --name <name>", intro);
+        Assert.Contains("Office", intro);
+        Assert.Contains("\"kor\" recall --module \"zz\" \"<task in plain words>\"", intro);
+        Assert.Contains("New memories go into the DB (kor record --module \"zz\" ..., or as this repo's CLAUDE.md says), never into a memory file.", intro);
+        Assert.Contains("OFFICE DECISIONS (2, whole, newest first):\n- record #91008 [decision] decision-new - description of decision-new\n- record #91001 [decision] decision-old - description of decision-old", text);
+        Assert.Contains("OFFICE LESSONS WITH A LIVE brain.Check (2, newest first):\n- #91009 checked-new\n- #91002 checked-old", text);
+        Assert.Contains("OFFICE LESSONS WITH NO brain.Check (2, newest first):\n- #91010 unchecked-new\n- #91003 unchecked-old", text);
+        Assert.Contains("OTHER OFFICE RECORDS (2, newest first):\n- #91011 [reference] reference-new\n- #91004 [finding] finding-old", text);
+        Assert.Contains("LEGACY MEMORY (2 rows imported from the file memories - weigh them below every sourced record; ids and names):\n- #92003 import-new [STALE]\n- #92001 import-old", text);
+        Assert.Equal(new[] { 91008, 91001, 91009, 91002, 91010, 91003, 91011, 91004, 92003, 92001 }, EntryIds(text));
+        foreach (var row in side.Office.Where(r => r.Kind != "decision").Concat(side.Records))
+            Assert.DoesNotContain(row.Description, text);
+        Assert.DoesNotContain("curated body", text);
+    }
+
+    [Fact]
+    public void MemoryIndexPagesKeepWholeLinesInOrderAndLastWiredPageNamesTheCut()
+    {
+        var side = IndexSide();
+        const int budget = 1200; // the introduction and every decision line fit a chunk; several chunks are needed
+        var whole = Body(MemoryIndex(side)).Split('\n');
+        var pages = Enumerable.Range(1, 10).Select(p => MemoryIndex(side, p, 10, budget)).Where(p => p.Length > 0).ToList();
+        Assert.True(pages.Count > 1);
+        Assert.All(pages, p => Assert.InRange(p.Length, 1, budget));
+        Assert.Equal(whole, pages.SelectMany(p => Body(p).Split('\n')));
+        for (var p = 1; p <= pages.Count; p++)
+            Assert.StartsWith($"KNOWN AT START - MEMORY, page {p} of {pages.Count}", pages[p - 1]);
+        Assert.Equal("", MemoryIndex(side, 10, 10, budget));
+        var cut = MemoryIndex(side, 1, 1, budget);
+        Assert.InRange(cut.Length, 1, budget);
+        Assert.Matches(@"\.\.\. \[memory continues past page 1 of the session start \(\d+ more page\(s\)\) - kor start --module ""zz"" --part memory --index --text for all\]$", cut);
+        Assert.All(Body(cut).Split('\n').SkipLast(1), line => Assert.Contains(line, whole));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MemoryIndexUnknownChecksUseOneLessonsGroup(bool mixed)
+    {
+        var side = IndexSide();
+        side = side with { Office = side.Office.Select(r => WithLiveCheck(r, mixed && r.Id == 91002 ? true : null)).ToList() };
+        var text = MemoryIndex(side);
+        Assert.Contains("OFFICE LESSONS (4, checks not read, newest first):\n- #91010 unchecked-new\n- #91009 checked-new\n- #91003 unchecked-old\n- #91002 checked-old", text);
+        Assert.DoesNotContain("WITH A LIVE brain.Check", text);
+        Assert.DoesNotContain("WITH NO brain.Check", text);
+    }
+
+    [Fact]
+    public void MemoryIndexOmitsOfficeIndexAndPrintsEmptyGroups()
+    {
+        var side = IndexSide() with { Records = Array.Empty<StartRecord>(), Office = new[] { Legacy(93000, ModuleState.IndexName, "hidden office index") with { Lane = "Office" } } };
+        var text = MemoryIndex(side);
+        Assert.Contains("OFFICE DECISIONS: none.", text);
+        Assert.Contains("OFFICE LESSONS WITH A LIVE brain.Check: none.", text);
+        Assert.Contains("OFFICE LESSONS WITH NO brain.Check: none.", text);
+        Assert.Contains("OTHER OFFICE RECORDS: none.", text);
+        Assert.Contains("LEGACY MEMORY: none - this lane has no imported file memory.", text);
+        Assert.DoesNotContain("93000", text);
+        Assert.DoesNotContain("hidden office index", text);
+        var populated = IndexSide();
+        Assert.Equal(MemoryIndex(populated), MemoryIndex(populated with { Office = populated.Office.Concat(side.Office).ToList() }));
+    }
+
+    [Fact]
+    public void MemoryIndexMasksNamesAndDecisionDescriptions()
+    {
+        var side = IndexSide();
+        side = side with
+        {
+            Office = side.Office.Select(r => r with { Name = r.Name + " Password=Zx9vQ2mT;", Description = r.Description + " Password=Yz8uP3nS;" }).ToList(),
+            Records = side.Records.Select(r => r with { Name = r.Name + " Password=Xw7tO4pR;" }).ToList(),
+        };
+        var text = MemoryIndex(side);
+        Assert.DoesNotContain("Zx9vQ2mT", text);
+        Assert.DoesNotContain("Yz8uP3nS", text);
+        Assert.DoesNotContain("Xw7tO4pR", text);
+        Assert.Contains("decision-new Password=[REDACTED len=8]; - description of decision-new Password=[REDACTED len=8];", text);
+        Assert.Contains("checked-old Password=[REDACTED len=8];", text);
+        Assert.Contains("import-new Password=[REDACTED len=8]; [STALE]", text);
+    }
+
+    [Theory]
+    [InlineData("records")]
+    [InlineData("state")]
+    [InlineData("record")]
+    [InlineData("board")]
+    [InlineData("pages")]
+    [InlineData("all")]
+    public void MemoryIndexFlagIsRefusedOnEveryOtherPartBeforeAnyRead(string part)
+    {
+        var args = new[] { "start", "--module", "zz", "--part", part, "--index" };
+        Assert.Equal("1", Program.Options.Parse(args).Get("--index"));
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var log = Path.Combine(Path.GetTempPath(), $"kor-index-{Guid.NewGuid():N}.log");
+        try
+        {
+            Assert.Equal(1, Program.Run(args, () => null, output, error, log));
+            Assert.Equal("", output.ToString());
+            Assert.Contains("--index belongs to --part memory", error.ToString());
+            Assert.Equal(0, Program.Run(args.Append("--hook").ToArray(), () => "{}", output, error, log));
+            Assert.Equal("", output.ToString());
+            Assert.Contains("--index belongs to --part memory", File.ReadAllText(log));
+        }
+        finally { File.Delete(log); }
+    }
+
+    /// <summary>Golden captured/checked against unchanged Memory before commit A: both text and hook-budget renders.
+    /// Compares every byte of this fixture, not SQL, hook JSON, or other module data. Same-class miss: a branch used
+    /// only by a much larger legacy index could change while this small golden remains identical.</summary>
+    [Fact]
+    public void MemoryWithoutIndexIsByteForByteThePreIndexRender()
+    {
+        var side = IndexSide();
+        const string expected = """
+            KNOWN AT START - MEMORY - module 'zz' (a session-start part beside the record part 'KNOWN AT START' and THE BOARD; read 2031-02-03 04:05).
+            This is the module's memory, from the DB. A '[title](file.md)' line below names the record whose name is that file's stem: python -I "C:/VIsual Studio Projects/Framework/tools/kor_brain.py" show --lane "zz" --name <stem> (Office lines: --lane Office). New memories go into the DB (kor record --module "zz" ..., or as this repo's CLAUDE.md says), never into a memory file.
+            OFFICE LESSONS (lane 'Office') - every KOR lead gets these, the same day they are learned. They bind here too. Body: "kor" memory --module Office.
+            - record #91001 [decision] decision-old - description of decision-old
+            - record #91002 [lesson] checked-old - description of checked-old
+            - record #91003 [lesson] unchecked-old - description of unchecked-old
+            - record #91004 [finding] finding-old - description of finding-old
+            - record #91008 [decision] decision-new - description of decision-new
+            - record #91009 [lesson] checked-new - description of checked-new
+            - record #91010 [lesson] unchecked-new - description of unchecked-new
+            - record #91011 [reference] reference-new - description of reference-new
+            LEGACY MEMORY (2 rows imported from the file memories - weigh them below every sourced record above; a row imported with its file's SHA-256 goes stale when the file changes, one imported before 168 has no source)
+            STALE - the memory file changed since it was imported (read the file, or re-import the lane) (1): import-new
+            The lane's curated index, record #92000:
+            # Memory Index
+            - [old](import-old.md) - curated body
+            Imported, not named in the index (1): import-new
+            """;
+        Assert.Equal(expected.ReplaceLineEndings("\n"), StartRender.Memory(side, 1, 1, null, "kor"));
+        Assert.Equal(expected.ReplaceLineEndings("\n").Replace("- MEMORY -", "- MEMORY, page 1 of 1 -"),
+                     StartRender.Memory(side, 1, 1, StartRender.HookBudget, "kor"));
+    }
+
     [Fact]
     public void MemoryPagesCarryEveryLineOnceInOrderEachWithinTheBudget()
     {
