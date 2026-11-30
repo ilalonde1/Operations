@@ -43,7 +43,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() != "budget";
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "board");
         try
         {
             return (o.Positional.FirstOrDefault() ?? "") switch
@@ -88,6 +88,7 @@ public static partial class Program
                 "whole" => WholeVerb(o, stdin, output, hook, board, hookErrorLog),
                 "spend" => SpendVerb(o, output, db),
                 "budget" => BudgetVerb(o, output, board ?? db),
+                "board" => BoardVerb(args, output, error, board),
                 "statusline" => StatusLineVerb(o, stdin, output, db, hookErrorLog),
                 _ => hook ? UnknownInHook(o, output) : Usage(error),
             };
@@ -594,6 +595,7 @@ public static partial class Program
         error.WriteLine("       kor spend   (G6, board row 1559: the one spend line: the real weekly percent when one is stored, else an estimate; kor context's hooks carry it; warns only)");
         error.WriteLine("       kor budget check --row N --step kor210-run [--ref tag] [--session id]   (records one spend or refusal; nonzero refuses)");
         error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");
+        error.WriteLine("       " + BoardAddUsage);
         error.WriteLine("       kor enroll-check [--all] [--dir D] [--days N (7)] [--hook]   (every framework hook in .claude/settings.json and .git/hooks, and a session-start in brain.Event where sessions ran; one verdict line, exit 1 on a finding - 0 with --hook)");
         error.WriteLine("       kor start --module M [--owner O]... [--no-helpers] [--part record|state|memory|records|pages|board|all] [--pages-wired W (record)] [--tag T (board: only rows tagged [T] or [was T]; with no --owner, any owner's, no owner named)] [--page N --pages M (memory, records)] [--hook | --text] [--dir D] [--session S] [--start-source S]   (SessionStart JSON on stdin with --hook)");
         return 2;

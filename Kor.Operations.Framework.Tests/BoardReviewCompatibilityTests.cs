@@ -87,6 +87,8 @@ public sealed class BoardReviewCompatibilityTests
     [InlineData("example VERDICT: GO", "")]
     [InlineData("VERDICT: GO extra prose", "")]
     [InlineData("\ufeffVERDICT: GO", "")]
+    [InlineData("VERDİCT: GO", "GO")]
+    [InlineData("VERDıCT: GO", "GO")]
     public void LastStandaloneVerdictMatchesPythonIncludingBom(string review, string expected)
     {
         var root = Path.Combine(BudgetStopTests.Repo(), "obj", "board-review", Guid.NewGuid().ToString("N"));

@@ -164,6 +164,32 @@ public sealed class BoardAddTests : IDisposable
         Assert.Equal(0, Count(db));
     }
 
+    [Fact]
+    public void ExactColumnLimitsAndTrailingValueNewlineSurviveFileRoundTrip()
+    {
+        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var fields = Fields();
+        fields["Owner"] = new string('o', 60);
+        fields["RecordedBy"] = new string('r', 99) + "\n";
+        fields["BlockedOn"] = new string('b', 400);
+        fields["Budget"] = new string('b', 400);
+        fields["What"] += new string('w', 600);
+        fields["DoneWhen"] = new string('d', 600);
+        fields["Evidence"] = new string('e', 600);
+        var first = Run(db, Args(fields));
+        Assert.Equal(3, first.Code);
+        var path = Regex.Match(first.Text, "kor board add --file \"([^\"]+)\"").Groups[1].Value;
+        try
+        {
+            Review(File.ReadAllText(path));
+            var added = Run(db, "board", "add", "--file", path);
+            Assert.Equal(0, added.Code);
+            AssertRow(db, added.Text, fields);
+            Assert.EndsWith(fields["What"][..120] + Environment.NewLine, added.Text);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData("Owner")]
     [InlineData("What")]
