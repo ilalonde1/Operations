@@ -216,11 +216,22 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         }
         // Review 4085: a save of OLDER text that claimed before the bump may still be on its way. Let it
         // land first, so the newest text sent below is the last write and cannot be overwritten by it.
-        await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+        // If that older save fails, the newest text is still sent; the failure is rethrown afterwards,
+        // which is when the caller saw it before this wait was added (review 4100).
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? olderSaveFailed = null;
+        try
+        {
+            await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            olderSaveFailed = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+        }
         var ok = true;
         foreach (var (wbs1, pending) in toSave)
             ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
         await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
+        olderSaveFailed?.Throw();
         return ok;
     }
 
