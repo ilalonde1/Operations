@@ -32,11 +32,12 @@ found no commit that fixed them.
 3. Do not change any other case or the guard.
 
 ## Proof and hand-back
-- Before: `python -I tools/claude_bash_guard_test.py` prints `345 of 345 as expected`, exit 0 (read 29 Nov 23:3x).
+- Before: `python -I tools/claude_bash_guard_test.py` prints `345 of 345 as expected`, exit 0 (run before 23:24:47 on 29 Nov, the next clock read).
 - After: the same command prints `346 of 346 as expected`, exit 0. Quote the totals line and the new case's line.
 - Mutation proof (do not commit it): in a scratch copy of the guard, replace the `except OSError:` branch's
-  `missing.append(SIX_SETS)` with `pass`, point the new probe at that copy, and show the new case FAILS while the old
-  "mirror empty" probes still pass. Quote both lines.
+  `missing.append(SIX_SETS)` with `pass`, and run the WHOLE `preflight_cases()` against that mutant (e.g. temporarily
+  set `GUARD` to it for one run): show the new case FAILS while the old "mirror empty" probes, run on the same mutant,
+  still pass - that is the proof they never covered the branch. Quote those lines.
 - Count the temp folders: before and after one run, the number of folders the run leaves in `%TEMP%` (name the
   pattern you count) - the after count must not grow. Quote both counts and the command.
 - `git diff --stat 424e52f2..HEAD` holds only `tools/claude_bash_guard_test.py`, this brief and the response file.
