@@ -25,8 +25,8 @@ public sealed class CoordinatorRoleRound3Tests : IClassFixture<CoordinatorRoleRo
         .Replace("{DRIVE}", Path.GetPathRoot(_s.Repo)!.Replace('\\', '/'));
 
     [Theory]
-    [InlineData("published", true)]
-    [InlineData("relative-pointer", true)]
+    [InlineData("published", false)]
+    [InlineData("relative-pointer", false)]
     [InlineData("unpushed", true)]
     [InlineData("dirty", true)]
     [InlineData("untracked", true)]
