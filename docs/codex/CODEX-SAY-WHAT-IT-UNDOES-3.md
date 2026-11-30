@@ -29,7 +29,11 @@ touched text, any carried decision id, or the object's own id satisfies it), `Re
 #133157 is ALLOWED: that assertion is now wrong and changes. The time cut already exists - reuse it, do not write
 another: `Recall/BrainRecall.cs` 144-172 cuts `brain.Memory` by `CreatedAtUtc <= @asOf` and `oversight.Commitment` by
 `RecordedAtUtc <= @asOf`, passed as `DateTime2` (UTC on both columns). Put T on `UndoneTarget` (line 42) and add the
-cut to the two queries of `ReadUndone` and to `CarriedDecisions`; no new pass. Replay evidence of round 2:
+cut to the two queries of `ReadUndone` and to `CarriedDecisions`; no new pass. TWO differences from that code, both
+required: (a) the cut here is STRICTLY before T (`< @asOf`, not `<=`): a record created at T does not count;
+(b) `CarriedDecisions` is called today only on the lane-token path (line 164) - the by-id path of `ReadUndone`
+(167-182: a row dropped, blocked or rewritten, a retired record) never calls it, so its `DecisionIds` is empty: call
+it there too, with one by-id case in commit A, or rule 5 would silence every by-id undo. Replay evidence of round 2:
 `.codex_undone/round2-rule6-judgments.tsv` (31 refusals, 22 right, 9 wrong).
 
 ## The change - ONE rule: everything is cut at the turn's human prompt
@@ -46,7 +50,9 @@ Call T the time of the last human prompt before the undoing call.
    row 2090 and make the real case silent. Say in the response which test decides "an Ian decision" after your change.
 3. The reply satisfies the rule only by naming at least one of the undone decisions of 2 (by its `#id`).
 4. The refusal LISTS them, so the session can say it: `this undoes Ian's earlier decision(s) #a <name>, #b <name>
-   (through row N): say so and name it.` At most 5, newest first, the true count stated.
+   (through row N): say so and name it.` At most 5, newest first, the true count stated. When the touched object is
+   a decision record itself there is no row: the text is `this undoes Ian's earlier decision #a <name>: say so and
+   name it.`
 5. Nothing to name = nothing refused: when the touched object carries no Ian decision from before T, the rule is
    silent (say in the response how many of the 22 right refusals this costs, and list them).
 6. (Part of commit B, not an extra: round 2 refused the real case only through #133228, which rule 1 now drops, so
