@@ -37,10 +37,10 @@ right; the test is wrong. A red test everyone calls "just the mode" hides the ne
 - After the change run `python -I tools/claude_look_guard_test.py` twice and report the totals line and exit code of
   each: (a) with `KOR_GUARD_BLOCK` unset in your shell, (b) with `KOR_GUARD_BLOCK=1` set in your shell. Both must print
   `121 of 121 passed` and exit 0 - the file must be green however it is started.
-- Mutation proof, then revert: temporarily make the guard's last lines call `main()` unconditionally (in your working
-  copy only - do NOT commit it) and show the two "retired by default" cases FAIL; restore the file and show
-  `git diff --stat` holds only `tools/claude_look_guard_test.py` and the response file.
-- Hand back `docs/codex/CODEX-LOOK-GUARD-TEST-RESPONSE.md`: the commit, the before line, both after runs, the mutation
-  result, and one paragraph on what these cases cover and what they do not (start from: they prove the test agrees
+- `git diff --stat` holds only `tools/claude_look_guard_test.py` and the response file. (No mutation proof is asked:
+  with the variable absent `main()` returns early in its advisory branch - guard line 869 - so calling it
+  unconditionally would not make the retired-default cases fail. Say in the response what WOULD make them fail.)
+- Hand back `docs/codex/CODEX-LOOK-GUARD-TEST-RESPONSE.md`: the commit, the before line, both after runs, and one
+  paragraph on what these cases cover and what they do not (start from: they prove the test agrees
   with the guard's switch; the guard is retired, so nothing here shows that anything catches a false completion claim
   in a live reply).
