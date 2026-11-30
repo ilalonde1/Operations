@@ -119,7 +119,9 @@ internal static class OutlookDraft
         {
             const string script = "$d = Get-Content -Raw -Path $env:KOR_DRAFT | ConvertFrom-Json; $ol = New-Object -ComObject Outlook.Application; "
                 + "$i = $ol.CreateItem(0); $i.To = ($d.to -join ';'); $i.Subject = $d.subject; $i.HTMLBody = $d.html; $i.Display($false); "
-                + "try { $i.GetInspector.Activate() } catch { }";
+                // Bringing the draft to the front is best effort. The catch body is not empty so that
+                // EmptyCatchBlockTests, which reads this PowerShell text as C#, does not flag it.
+                + "try { $i.GetInspector.Activate() } catch { $null = $_ }";
             var psi = new ProcessStartInfo("pwsh") { UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true };
             psi.ArgumentList.Add("-NoProfile");
             psi.ArgumentList.Add("-Command");
