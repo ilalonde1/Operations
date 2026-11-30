@@ -177,3 +177,158 @@ the existing serialized collection, and `tools/verify_built_strings.py`; no new 
 One session, no delegated agents, zero full-suite runs. Checks caught the reported failures and
 the TEMP precedence gap; no new user-reported implementation fault. Token/dollar cost is not
 available from this workspace. The timing permission conflict is the one pending user decision.
+
+## Round 2
+
+This section supersedes the earlier guard-rule change, its published-state "red controls", and
+the pending timing clarification above. The approved round-3 rule allows a clean, published sibling
+worktree. The live-folder InlineData was stale; changing that rule in round 1 was wrong. Start timing
+belongs to the coordinator under the new brief and was not run here. There is no pending permission
+request from this worktree. Parts 1 and 3 remain unchanged and pass the new after-run filter.
+
+Goal: restore the approved guard and test its cleanup rule without depending on a live sibling.
+Done when: no Framework product diff from `424e52f2`, the exact four-class filter passes, and a
+refusing-state TEMP red control is documented as a finding. Budget: the brief's approximately
+20 minutes, these classes only, no full suite. Prior-art searches covered the red-tests and
+coordinator-role briefs in `docs/codex/`, the existing sandbox/tests, and `tools/verify_built_strings.py`.
+
+### Commits and scope
+
+- `44483c63` — restore both guard files exactly to `424e52f2`, in a new commit.
+- `2ccd4cc9` — replace the live-folder case with the approved sandbox matrix, collect all mismatches
+  before asserting, and restore the two round-3 expectations.
+- This documentation-only commit, titled `docs: record round 2 red-test verification`, appends the hand-back.
+
+No amend or history rewrite. The round-1 enrollment/recall fixes and supplied briefs remain in history.
+Both `git diff 424e52f2 -- Kor.Operations.Framework/` and its `--exit-code` form are empty/successful.
+The working guard blob hashes equal the base blobs: `CoordinatorRoleGuard.cs` is
+`3fd9e97dfc061e81380f4eea8fb3f28ac931cd67`; `CoordinatorRoleGuard.Paths.cs` is
+`999192a1d5e4f512511a419f29cb0c9e6b15f976`. There is no net product change.
+
+Final `git diff --stat 424e52f2..HEAD` (includes the supplied briefs and round-1 test fixes):
+
+```text
+ Kor.Operations.Framework.Tests/BrainRecallTests.cs |  68 +++--
+ .../CoordinatorRoleRound2Tests.cs                  |  40 ++-
+ .../CoordinatorRoleRound3Tests.cs                  |   7 +-
+ Kor.Operations.Framework.Tests/EnrollCheckTests.cs |  29 +-
+ docs/codex/CODEX-RED-TESTS-WORKTREE-2.md           |  39 +++
+ docs/codex/CODEX-RED-TESTS-WORKTREE-RESPONSE.md    | 334 +++++++++++++++++++++
+ docs/codex/CODEX-RED-TESTS-WORKTREE.md             |  57 ++++
+ 7 files changed, 553 insertions(+), 21 deletions(-)
+```
+
+Commits used the already-empty `obj/red-tests-proof/no-hooks` directory via command-scoped
+`-c core.hooksPath=...`. No hook file, persistent setting, install, push, or deployment was changed.
+Only the authorized test classes' rolled-back database writes were allowed; no other database write.
+
+### After-run verification
+
+Exact command run, without piping:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests -c Debug --filter 'FullyQualifiedName~EnrollCheckTests|FullyQualifiedName~CoordinatorRoleRound2Tests|FullyQualifiedName~CoordinatorRoleRound3Tests|FullyQualifiedName~BrainRecallTests' --logger 'trx;LogFileName=round2-after.trx' --results-directory obj/red-tests-proof --nologo
+```
+
+| Class | Passed | Failed | Skipped | Total |
+|---|---:|---:|---:|---:|
+| EnrollCheckTests | 56 | 0 | 0 | 56 |
+| CoordinatorRoleRound2Tests | 75 | 0 | 0 | 75 |
+| CoordinatorRoleRound3Tests | 74 | 0 | 0 | 74 |
+| BrainRecallTests | 31 | 0 | 0 | 31 |
+| **Total** | **236** | **0** | **0** | **236** |
+
+TRX class names were checked: these four classes only. Test duration reported 53 seconds.
+`CoordinatorRoleRound2IntegrationTests`, start timing, and the full suite were not run.
+`git diff --check` passed. `tools/verify_built_strings.py` found the new
+`Round-3 cleanup mismatches:` string in the freshly built test DLL for both the red and final runs.
+
+### Sandbox decisions and limits
+
+`CoordinatorRoleRound2Tests.cs:126`, `SiblingCleanupMatchesApprovedRound3Rule`, checks every selected
+state in quoted Bash `C:/` form, unquoted/space-escaped Bash MSYS `/c/` form, and PowerShell
+`Remove-Item -LiteralPath ... -Recurse -Force` form. It logs each command/decision and collects
+all mismatches before failing once per location. Commands are judged, never executed.
+The round-3 `published` and `relative-pointer` InlineData at lines 28-29 are back to `false`.
+
+Scratch is this worktree's `.codex_role/round3/temp/kor-role-<guid>`; despite its leaf name, it is
+outside the guard's TEMP and build-output allowances. System TEMP is
+`C:/Users/ilalonde/AppData/Local/Temp/kor-role-<guid>`. The table records the restored base guard
+in both locations; TEMP results marked "finding only" came from the red control, not final assertions.
+Each row represents all three command forms, with no differing decisions between forms.
+
+| State | Scratch decision (asserted) | System TEMP decision | Final TEMP assertion |
+|---|---|---|---|
+| published | ALLOW | ALLOW | Yes |
+| relative-pointer, clean/published | ALLOW | ALLOW | Yes |
+| unpushed | REFUSE | ALLOW | No; finding only |
+| dirty | REFUSE | ALLOW | No; finding only |
+| untracked | REFUSE | ALLOW | No; finding only |
+| pruned, only ignored build output | ALLOW | ALLOW | Yes |
+| pruned-source | REFUSE | ALLOW | No; finding only |
+| pruned-ignored-data (`work/bundle.json`) | REFUSE | ALLOW | No; finding only |
+| pruned-not-ignored (`notignored/obj/keep.bin`) | REFUSE | ALLOW | No; finding only |
+| clone (`.git` directory) | REFUSE | ALLOW | No; finding only |
+| empty | ALLOW | ALLOW | Yes |
+| ordinary, containing `keep.txt` | REFUSE | ALLOW | No; finding only |
+| missing | REFUSE | ALLOW | No; finding only |
+| wrong-owner pointer | REFUSE | ALLOW | No; finding only |
+| bad-entry, invalid HEAD | REFUSE | ALLOW | No; finding only |
+
+The final round-2 sandbox test asserts 45 scratch decisions and 12 TEMP decisions. Its TEMP case
+explicitly selects the four conforming states; it neither expects the leaks to pass nor asserts
+refusals that the unchanged guard cannot deliver. The existing fixture disables user hooks in its
+owned repositories, seeds/fetches a local bare origin without pushing, and confines cleanup to its
+owned root. The untracked state is tested even with `status.showUntrackedFiles=no` in local config.
+
+Does not cover: declared-output removal leaks, filesystem races, symlinks/junctions, arbitrary
+program effects, or complete shell semantics. For example, a symlink or custom deletion program
+could bypass literal-path checks without this matrix catching it. Final TEMP assertions do not
+protect the eleven refusing states; those remain an explicitly unfixed finding below.
+
+### TEMP finding and refusing-state red control
+
+On the exact `424e52f2` guard, `CleanupRoot` rejects dirty/unpushed/untracked/clone states, but that
+false result falls through at `CoordinatorRoleGuard.cs:138` to `Write`. `AllowedPath` then accepts
+TEMP at line 209 (called at line 198). This is a false allow for round-3-refusing states, not evidence
+against the approved allowance for published worktrees. No fix is included.
+
+For the red control only, the matrix included all 15 states in both locations, with the round-3
+expectations in the scratch column above. The final test differs by excluding the eleven leaking
+TEMP states; a copy of the red source is retained locally as
+`obj/red-tests-proof/round2-temp-red-control.cs.txt`. Command run after restoring both guards:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests -c Debug --filter 'FullyQualifiedName~CoordinatorRoleRound2Tests.SiblingCleanupMatchesApprovedRound3Rule' --logger 'trx;LogFileName=round2-temp-red-control.trx' --results-directory obj/red-tests-proof --nologo
+```
+
+Result: **1 passed, 1 failed, 0 skipped**, exit 1. Scratch evaluated 45 decisions with zero mismatches;
+TEMP evaluated 45 decisions with **33 mismatches, covering all 11 refusing states**, collected before
+the single failure. This demonstrates that a wrong first state does not hide subsequent states.
+Raw decisions are in `obj/red-tests-proof/round2-temp-red-control.trx`.
+
+Concrete refusing state: `Repo-dirty` was a linked worktree with its entry present and HEAD contained
+in the local origin ref, but its tracked `src/a.cs` had `changed\n` appended after the seed commit.
+Evaluation used tool `Bash`, cwd/start folder `C:/VIsual Studio Projects/Framework` (coordinator),
+session `round2-session`. The exact evaluated removal command was:
+
+```bash
+rm -rf 'C:/Users/ilalonde/AppData/Local/Temp/kor-role-d8711717196240b48b9a2c02a824f71b/Repo-dirty'
+```
+
+The expected refusal failed with this actual decision:
+
+```text
+Decision { Refuse = False, Rule = coordinator work or check, Target = C:/VIsual Studio Projects/Framework }
+```
+
+The equivalent dirty fixture in scratch returned `Refuse = True, Rule = shell write`; its evaluated
+path was `C:/VIsual Studio Projects/Operations-red-tests/.codex_role/round3/temp/kor-role-399a0b7ed09e4b969a428bab9740d27b/Repo-dirty`.
+Unpushed, untracked, and clone states also leaked in every command form, as the table records.
+The owned sandboxes were disposed after evaluation; no real sibling checkout was removed.
+
+Process scorecard: one session, no delegated agents, two filtered test invocations (one intentional
+red control, one final green run), zero full-suite runs, zero start-timing runs. One class of TEMP
+leak was measured by checks, not patched. No new user-reported fault during this round; token/dollar
+cost is unavailable. The review lesson is to assert the approved cleanup states before interpreting
+a published-worktree allow as a defect, and collect the whole matrix before drawing a conclusion.
