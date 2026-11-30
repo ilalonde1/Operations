@@ -120,11 +120,13 @@ namespace Kor.Operations.PMTools
         /// </summary>
         private async Task ReloadAsync(bool forceRefresh)
         {
-            var scrollOffset = ListingsScroll.VerticalOffset;
-            if (!await _vm.ReloadAsync(forceRefresh)) return;   // superseded: the newer one restores
-            // After the rebuilt groups have laid out, or the offset is clamped to the old extent.
-            _ = Dispatcher.BeginInvoke(new Action(() => ListingsScroll.ScrollToVerticalOffset(scrollOffset)),
-                                       System.Windows.Threading.DispatcherPriority.Loaded);
+            // Superseded: the newer one restores. The restore is queued after the rebuilt groups have laid out,
+            // or the offset is clamped to the old extent (WorkloadMeetingWindowFlow tests the decision, not the layout).
+            await WorkloadMeetingWindowFlow.ReloadKeepingScrollAsync(
+                () => ListingsScroll.VerticalOffset,
+                () => _vm.ReloadAsync(forceRefresh),
+                offset => Dispatcher.BeginInvoke(new Action(() => ListingsScroll.ScrollToVerticalOffset(offset)),
+                                                 System.Windows.Threading.DispatcherPriority.Loaded));
         }
 
         void IPmToolsReloadParticipant.OnRowsLoaded() => SyncMeetingPrioritiesToRows();
@@ -300,12 +302,10 @@ namespace Kor.Operations.PMTools
                 var groups = _vm.PmGroups.ToList();
                 var byDm = _vm.GroupByDraftingManager;
                 var byDrafter = _vm.GroupByDrafter;
-                await Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, byDm, byDrafter)).ConfigureAwait(true);
-                OpenExportedWorkbook(path);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, $"Export failed:\n{ex.Message}", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
+                await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
+                    () => Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, byDm, byDrafter)),
+                    () => OpenExportedWorkbook(path),
+                    ShowExportFailed);
             }
             finally
             {
@@ -399,24 +399,11 @@ namespace Kor.Operations.PMTools
                 return;
 
             // Warn the user if any filter is active — the export only includes visible projects.
-            var activeFilters = new System.Collections.Generic.List<string>();
-            if (_vm.ShowWatchlistOnly)
-                activeFilters.Add("Scope: Watchlist only (default)");
-            if (!string.IsNullOrWhiteSpace(_vm.SelectedPhase) && !string.Equals(_vm.SelectedPhase, "All", StringComparison.OrdinalIgnoreCase))
-                activeFilters.Add($"Phase: {_vm.SelectedPhase}");
-            if (!string.IsNullOrWhiteSpace(_vm.SelectedConstructionType) && !string.Equals(_vm.SelectedConstructionType, "All", StringComparison.OrdinalIgnoreCase))
-                activeFilters.Add($"Construction Type: {_vm.SelectedConstructionType}");
-            if (_vm.ShowMyProjectsOnly)
-                activeFilters.Add("My Projects Only");
-            if (!string.IsNullOrWhiteSpace(_vm.ProjectSearchText))
-                activeFilters.Add($"Search: \"{_vm.ProjectSearchText}\"");
-
-            if (activeFilters.Count > 0)
+            var warning = WorkloadMeetingWindowFlow.ExportFilterWarning(WorkloadMeetingWindowFlow.ActiveExportFilters(
+                _vm.ShowWatchlistOnly, _vm.SelectedPhase, _vm.SelectedConstructionType, _vm.ShowMyProjectsOnly, _vm.ProjectSearchText));
+            if (warning != null)
             {
-                var msg = "The export will only include projects matching your current filters:\n\n  "
-                        + string.Join("\n  ", activeFilters)
-                        + "\n\nContinue?";
-                var result = MessageBox.Show(this, msg, "PM Tools — Export Filters Active",
+                var result = MessageBox.Show(this, warning, "PM Tools — Export Filters Active",
                     MessageBoxButton.YesNo, MessageBoxImage.Warning);
                 if (result != MessageBoxResult.Yes)
                     return;
@@ -426,7 +413,7 @@ namespace Kor.Operations.PMTools
             {
                 Title = "Export Workload Meeting",
                 Filter = "Excel Workbook|*.xlsx",
-                FileName = $"WorkloadMeeting_{meeting.MeetingDate:yyyyMMdd}.xlsx",
+                FileName = WorkloadMeetingWindowFlow.MeetingExportFileName(meeting.MeetingDate),
                 AddExtension = true,
                 OverwritePrompt = true,
             };
@@ -434,39 +421,28 @@ namespace Kor.Operations.PMTools
             if (sfd.ShowDialog(this) != true)
                 return;
 
-            var dateLabel = meeting.MeetingDate.ToString("MMM d, yyyy");
-            var priorityByWbs1 = new System.Collections.Generic.Dictionary<string, WorkloadMeetingProjectRow>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pr in _meetingPanel.PriorityProjects.ToList())
-                priorityByWbs1.TryAdd(pr.Wbs1, pr);
+            var dateLabel = WorkloadMeetingWindowFlow.MeetingDateLabel(meeting.MeetingDate);
+            var priorityByWbs1 = WorkloadMeetingWindowFlow.PriorityByWbs1(_meetingPanel.PriorityProjects.ToList());
 
             var groups = _vm.PmGroups.ToList();
             var notes = _meetingPanel.MeetingNotes ?? string.Empty;
             var path = sfd.FileName;
 
-            try
-            {
-                await Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes)).ConfigureAwait(true);
-                OpenExportedWorkbook(path);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, $"Export failed:\n{ex.Message}", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
+                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes)),
+                () => OpenExportedWorkbook(path),
+                ShowExportFailed);
         }
+
+        private void ShowExportFailed(Exception ex)
+            => MessageBox.Show(this, $"Export failed:\n{ex.Message}", "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
 
         // Row 2441 (Jim 27 Nov): the saved workbook opens, instead of an "Export completed." box.
         private void OpenExportedWorkbook(string path)
         {
-            try
-            {
-                Kor.Operations.Shared.ShellOpen.Path(path);
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "PM Tools: saved {Path} but could not open it.", path);
-                MessageBox.Show(this, $"Saved to:\n{path}\n\nIt could not be opened:\n{ex.Message}", "PM Tools — Export To Excel",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            var message = WorkloadMeetingWindowFlow.OpenSavedWorkbook(path);
+            if (message != null)
+                MessageBox.Show(this, message, "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private async void Window_Closing(object? sender, CancelEventArgs e)
