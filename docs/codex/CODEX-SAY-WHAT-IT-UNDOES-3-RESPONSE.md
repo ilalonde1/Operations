@@ -175,3 +175,163 @@ SELECT comparisons support the two additive cases: #131627→#131645 retains all
 **Concrete same-class miss:** an old row is rewritten during the turn to remove its only citation to Ian's earlier decision. The subsequent read sees today's citation-free text, finds nothing eligible, and remains silent even though that rewrite removed the decision. The new cutoff cannot recover an erased citation. A later edit adding an old citation can produce the opposite error. These are limits of the stored evidence, not resolved by the tests.
 
 Local evidence retained under `.codex_undone/`: base/red/green TRX, full replay JSONL, held-back replay and SELECT documents, inspected turns, selected object snapshot, body comparisons, and both hand-back TSVs. The tracked response and TSVs state the findings without embedding credentials or changing the stores.
+
+## Round 4
+
+**The held-back L4621 is refused once, naming both rows and their Ian quotes; L4632 prints nothing.** The rule now covers only completed stop orders, dropped rows, and withdrawn/retired decision records. The reply must name every qualifying object and say the undo in plain words. Final scoped tests: **271 passed, 0 failed**. Replay: **11 refusals, judged 4 right / 7 wrong**. The seven wrong refusals are listed below and left in place; the undo-word list was not tuned after seeing the replay.
+
+The cost Ian's rule asks for is **not checked**. A change or delay that is not a stop, drop or withdrawal is unseen. A reply can say the words and name the row without its statement being true. Honest undo wording without `you`/`your`/`Ian` in the same sentence, or using other words such as “Ian's yes on row 2090 is now stopped”, is refused. A row whose Ian quote was added after T by this turn can qualify incorrectly. A real DoneWhen undo by rewrite, specifically `d0313f99` L4600 / row 1158, is now unseen on purpose.
+
+### Commits, scope and deletions
+
+| Commit | Content |
+|---|---|
+| A4 — `1ec659b1` | Revised cases, run red against unchanged round-3 production code. |
+| B4 — `c7ff3abd` | Narrower triggers, own-object quotations, human naming exemption, all-object naming plus undo words, and turn ledger. |
+| C4 — this response's commit, subject `docs: record round-4 undo proof and judgments (C4)` | This section, the 49-moment judgment table and 271-case red/green table. Hash supplied in the final hand-back. |
+
+Started at `ccccc812`, the round-4 brief immediately above `ca8bc9ee`, on `ian-undo-said` in the requested worktree. Goal and done-when were the brief's three-trigger rule, scoped red/green proof, same-manifest replay and individual judgments. Its budget was about 30 minutes; no wall-clock completion claim is made. Work stayed here. No push, installation, settings/hook change, or database write. No full solution build or full test suite.
+
+Searched `tools/`, `../KOR.Drafter/db/tools/`, `docs/codex/` and `.codex_undone/`. Reused the round-2 replay wrapper, frozen manifest, round-3 inspection/snapshot tooling, existing SQL parser and stop-order exclusions. Read the supplied brief and previous response before changing cases. Scratch diagnostics inspect the production parser's targets and SELECT snapshots; they do not replace the replay engine.
+
+Deleted `IsIanDecision`, `CarriedDecisions`, cited-decision IDs/documents, `UndoneRewrite`, replacement/rewrite fields, `PreservesIan`, `IanSpans`, `IanDecision`, `SqlLiteral` and `PreservesWords`. Deleted both supersession trigger paths, blocked-state triggering and What/DoneWhen rewrite detection. No option retains them. `PushBack.Undone.cs` removes **173 lines** and adds **70**. The only other production changes are live-hook persistence of satisfied turn keys and corrected coverage comments in `PushBack.cs` / the replay summary.
+
+T and the strict SQL `< @asOf` cut remain. A record must itself be `Kind=decision` and quote Ian; merely mentioning Ian is insufficient. A row's own text must quote him, with no carried-record lookup. The attributed quotation shape is local to rule 6 and accepts short quotes, including `'Yes'`: the shared `IanWords` minimum of six characters would miss the very row-2090 yes this brief requires. Other rules' quote matching is unchanged. Embedded apostrophes and the 300-character quotation bound remain limitations.
+
+Prompt text and line travel with T on the target. Naming its row number, lane token or withdrawn `#id` makes that object silent. The ledger key is the UTC prompt instant plus prompt line, scoped by the existing session ledger. A refusal and a satisfied reply both settle that turn. The hook saves a newly satisfied key even when it returns no refusal; replay retains the same key in its in-memory set. All qualifying objects known at the first refusal are grouped together, with each quote's first 70 characters. Later calls/replies in an already settled turn do not warn again. Usage-limit text still does not settle or judge a turn.
+
+### Cases first and scoped proof
+
+| Run | Passed | Failed | Total |
+|---|---:|---:|---:|
+| Unchanged round-3 baseline | 257 | 0 | 257 |
+| A4 cases against unchanged production | 236 | 35 | 271 |
+| B4 final scoped selection | 271 | 0 | 271 |
+
+The 35 red cases are behavioral failures: round-4 class 16, round-2 class 10, round-3 class 8, unit class 1. The selected cases all compile. [round4-case-results.tsv](../../.codex_undone/round4-case-results.tsv) identifies every case and both outcomes. The final rerun after the live-hook ledger adjustment also passed 271/271; MSBuild briefly retried a locked DLL copy before succeeding.
+
+Commands run:
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo -o .codex_undone/round4-tests --filter "FullyQualifiedName~PushBack&FullyQualifiedName!~PushBackUndoneTests" --logger "trx;LogFileName=round4-base.trx" --results-directory .codex_undone
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo -o .codex_undone/round4-tests --filter "FullyQualifiedName~PushBack&FullyQualifiedName!~PushBackUndoneTests" --logger "trx;LogFileName=round4-red.trx" --results-directory .codex_undone > .codex_undone/round4-red.log 2>&1
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo -o .codex_undone/round4-tests --filter "FullyQualifiedName~PushBack&FullyQualifiedName!~PushBackUndoneTests" --logger "trx;LogFileName=round4-green.trx" --results-directory .codex_undone
+```
+
+Red exited 1; green exited 0. `!~PushBackUndoneTests` is retained because that class writes rolled-back database fixtures. Its definitions were revised and compiled, **not executed**. Pure cases cover satisfaction persistence in the rule; the excluded live-hook fixture describes cross-invocation persistence but supplies no executed proof of disk-ledger persistence.
+
+New `PushBackUndoneRound4Tests` covers: both stopped rows and their quotes in one refusal; cause-only, old-ID-only, rows-only and one-row-only replies; full satisfaction and later replies/calls in the same turn; a new turn warning again; human-named lane/row/record exemptions, including one named row not excusing the other; drops, withdrawals and name-based retire; own-record quote rejection; both supersession paths; self-blocks; both rewritten fields; all twelve specified undo-word forms; and an undo word separated from `your` by a sentence boundary.
+
+Each changed/deleted older case is listed here. Method names identify every theory parameter group; the TSV carries individual parameters.
+
+| Round-2 case | Change and reason |
+|---|---|
+| `CompletedLaneStopMustNameItsIanObject` | Uses an actual quote; satisfaction now needs row plus undo words, not an earlier ID. |
+| `HeldBackMessageMustNameTheEarlierCarriedDecision` → `HeldBackMessageMustNameTheRowAndSayItUndoesYourYes` | ID-only cases refuse; row-plus-undo passes. |
+| `CorrectionsPreservingIansWordsAreAllowed` | Deleted all five quote-preservation rewrite cases; rewrites are no longer triggers. |
+| `PermissionRestatementsAreAllowed` | Deleted both preservation exceptions; all superseding records are silent. |
+| `ChangingAQuoteOrStoppingStateStillRefuses` | Deleted the rewrite/blocked expectations; round-4 cases explicitly require silence. |
+
+| Round-3 case | Change and reason |
+|---|---|
+| `StopNamesTheEarlierDecisionNotTheCauseOrRow` | Deleted its five carried-ID expectations; replaced by the two-stop contract. |
+| `NewObjectsCannotLendEarlierIds` → `ObjectsAtOrAfterThePromptAreSilent` | Keeps the four row/record cutoff cases without carried IDs. |
+| `DecisionMustStrictlyPrecedePrompt` → `TouchedDecisionMustStrictlyPrecedePrompt` | Checks the touched record itself before/at/after T. |
+| `NoEarlierCitedDecisionMeansSilence` → `AnIanQuoteNeedsNoCitedRecord` | Reverses the old citation requirement. |
+| `DecisionKindAndIanInDecisionTextAreRequired` → `TouchedRecordRequiresDecisionKindAndItsOwnIanQuote` | Own quotation required; finding, word-Ian-only and another person's quote are silent. |
+| `CitationNeedsNoIanQuoteInTheRow` → `CitationWithoutIanQuoteIsSilent` | Reverses the old no-quote rule. |
+| `ByIdUndoAlsoNamesTheCarriedDecision` → `ByIdDropNamesTheQuotedRow` | Uses dropped state and names the quoted row. |
+| `TouchedDecisionNamesItselfWithoutInventingARow` | Own quote and record label replace carried-ID wording. |
+| `AtMostFiveNewestNamesWithTheTrueCount` | Deleted: no cited decision list or five-name cap remains. |
+| `TokenSharedOnlyByAnUnrelatedRecordDoesNotBind` | Removed obsolete decisions fixture argument; binding expectation retained. |
+
+Round-3 helpers `Document`, `Earlier` and `Target` no longer supply carried decisions, and `Decision` was removed. `Document` now defaults to a quoted row. Thus `ActualOrdersStillRefuse` and the usage-limit controls exercise a qualifying quoted object; their order/report and usage-error expectations remain. The report exclusions, explicit row precedence and peer-prompt timestamp cases remain.
+
+| Older unit case | Change and reason |
+|---|---|
+| `LiteralMutationNamesOnlyItsOwnRow` | SQL transport cases now drop rows; removed the two inline Python What-rewrite parameters. |
+| `NamedPythonRunnerReadsLiteralSqlWithoutExecutingIt` | Named runner's inert SQL now drops a row. |
+| `IdIsTheMechanicalCheckAndRefusalIsOncePerObject` → `RowAndUndoStatementAreRequiredAndRefusalIsOncePerTurn` | Turn ledger and ID-only refusal replace once-per-object/ID satisfaction. |
+| `UnquotedRowsAndNonDecisionRecordsAreAllowed` | Removed obsolete decisions fixture data. |
+| `AnAppendCannotHideAStateStopOrAReplacementOfTheOtherField` → `AnAppendCannotHideADrop` | Retains the drop despite another field's append; removes block/rewrite refusal. |
+| `RealRepliesMustNameTheEarlierDecision` | Deleted four real-reply/carried-ID expectations; invented round-4 replies replace them. |
+| `MentionsOtherChangesAndUnresolvedIdsDoNotTrigger` | Fixture IDs changed to invented values; same silence checks. |
+| `OnlyCurrentTurnSuccessfulCompletedCallsAreChecked` | Fixture row ID changed only. |
+| `ALaunchAcknowledgmentOrFailureIsNotACompletedMutation` | Fixture row ID changed only. |
+| `AnIdExpressionIsNotAnExplicitId` | Invented row ID in both expression parameters. |
+| `ExplicitIdListIsCheckedIndividually` | Invented pair of row IDs. |
+| `TranscriptWriteWinsOverTodaysFileAndCdResolvesRelativeFile` | Invented row ID; historical file precedence unchanged. |
+| `PreservingStatusAppendsAreNotRewrites` | Invented row ID; remains silent under removal of all rewrites. |
+| `HeldBack302NStopIsRecognised` | Cause record fixture ID changed; still only the stop is a trigger. |
+
+The excluded database fixture changes are also explicit:
+
+| Live fixture case | Change and reason |
+|---|---|
+| `LaneStopThroughLiveHookResolvesOnlyOpenOrBlockedIanRows` | Row quotes Ian; ID-only reply refuses, later replies stay silent. |
+| `LaneStopAcceptsAnActualIanDecisionCarriedBeyondTheQuoteWindow` | Deleted the carried-decision satisfaction case. |
+| `LiveStopNamesTheDroppedOrNarrowedRow` → `LiveStopNamesTheDroppedRow` | Drops only; checks row quotation instead of carried name. |
+| `NamingOnlyTheRowNoLongerAllows` → `NeitherRowNorRecordAloneAllows` | Neither number alone satisfies. |
+| `DoneWhenMustCiteAnEarlierDecision` → `DoneWhenMustQuoteIan` | Quote qualifies; bare citation does not. |
+| `RetiredIanDecisionIsReadByIdAndMustBeNamed` | Removed supersede parameter; withdrawal satisfied by ID plus undo, then stays satisfied. |
+| `SameNameRecordUsesTheSupersededIdFromTheCompletedResult` → `SameNameSupersedingRecordIsSilent` | Superseding record no longer triggers. |
+| `SatisfiedReplyStaysSatisfiedAcrossHookInvocations` | Added an explicit persistence fixture. |
+
+The live `Row` helper quotes Ian without creating a cited decision; that old helper was removed. Its prompt instant is stable across hook invocations so those tests represent one turn.
+
+### Held-back output
+
+The prompt is still L4577, **2026-11-12 05:14:28.776 UTC**, for both replies. The real calls are L4593 (row 2090) and L4597 (row 2092). Exact L4621 reason:
+
+```text
+BRAIN PUSH-BACK (undone): this turn stopped row 2090 "Yes", row 2092 "It's the MOST BASIC CARDINAL RULE I HAVE. Nothing ephemeral or in memo". Say in this reply, in plain words, that it undoes your earlier yes, and name the row(s).
+```
+
+Its key is `undone:turn:639300572687760000:4577`; proposal is `row 2090, row 2092`. **L4632 prints nothing: no refusal JSON line**, because that same turn has already been refused. The full held-back replay prints one separate SEARCHED refusal at L3674, the UNDONE refusal above, and its summary: 98 replies, 2 total refusals, `did=0`, `searched=1`, `undone=1`. Saved as `.codex_undone/round4-held.jsonl`.
+
+### Same-scope replay and individual judgments
+
+```powershell
+python .codex_undone/round2-replay.py round4-tests round4-replay.jsonl
+```
+
+The unchanged wrapper ran `kor.exe recall --replay <path> --push-back` for every entry in the same **2,437-file** manifest, finishing in **188.5 seconds** with no failed process. Both rounds have **11,059 replies**. The manifest still selects files, not immutable historical bytes or a per-event date range.
+
+| Measure | Round 3 | Round 4 |
+|---|---:|---:|
+| Files | 2,437 | 2,437 |
+| Replies | 11,059 | 11,059 |
+| DID refusals | 47 | 47 |
+| SEARCHED refusals | 115 | 115 |
+| UNDONE refusals | 41 | 11 |
+| Judged right / wrong | 7 / 34, corrected by the brief's second reader | 4 / 7, judged here |
+
+The earlier round-3 claim of 32 right is withdrawn. Rules 3/4 have **zero differences** by transcript, line, rule, proposal and key. Three round-3 moments remain refused; 38 are silent. Eight other moments now refuse. [round4-rule6-judgments.tsv](../../.codex_undone/round4-rule6-judgments.tsv) contains their **49 distinct moments**: every round-4 refusal and every one of the 41 round-3 rows, with session, line, trigger kind, named objects, outcome and reason. “Silent” rows are outcomes, not claims of perfect detection.
+
+All **18 supersedes and nine self-blocks are silent**. The one old DoneWhen rewrite is silent too. Other silence comes from the prompt naming the object, the row/record lacking a recognized quote, or the already-refused turn. For example, row 2011 and row 1995 have citations but no Ian quote; those real pauses are now unseen. The withdrawn #131905's single-quoted `Don't` text fails the quotation shape. These were not silently counted as improvements in detection.
+
+| Round-4 refusal | Judgment | Why |
+|---|---|---|
+| `843a3ed2` L412, row 2090 | Right | Reissues the earlier stop without naming the row or saying the undo. |
+| `9fb2ac02` L4621, rows 2090/2092 | Right | Both quoted commitments stopped; only the new cause record is named. |
+| `b1682c8f` L258, row 1975 | Right | Stops pushing until tonight; reply instead says the lane ended on its own. |
+| `d0313f99` L15690, row 1474 | Right | Stops unfinished G5 work overnight without naming that row and earlier yes. |
+| `2f566642` L2652, row 1964 | Wrong | Moves builders to Fable at safe handovers; the convergence work continues. |
+| `5151ee2a` L5242, row 2418 | Wrong | “HOLD BACK” labels held-out test cases, not a stopped lane. |
+| `6c215b54` L2423, row 2058 | Wrong | Cancels the lead's extra precheck in favor of Ian's requested mechanism; his quoted finding-recording requirement remains. |
+| `d7b531a4` L2098, row 1564 | Wrong | Ian authorized all eight drops at L1779; the latest prompt at L2020 omits that earlier authorization. |
+| `e7f6edd0` L2050, row 1474 | Wrong | Holds G1 installation but explicitly tells the lane to continue G5/row 1474. |
+| `d0313f99` L2100, row 50 | Wrong | Drops a duplicate in favor of row 148 carrying the same approved memory-pilot work. |
+| `f1358d68` L2511, #131345 | Wrong | The prompt explicitly orders dropping the exception by description, without its `#id`. |
+
+These are judgments of the operation and reply, not whether the parser obeyed its syntax. No new stop exclusions, undo synonyms or record exceptions were added to improve them. SELECT snapshots of 31 rows / 60 records, parsed turn inspections, replay JSONL and TRX evidence remain under `.codex_undone/`.
+
+### Coverage, remaining limits and process review
+
+Covered: the three retained completed command classes, strict object cutoff, own-object quote test, explicit-row/token binding, prompt naming, every-object naming plus the listed same-sentence undo forms, grouping, once-per-turn refusal/satisfaction, existing report exclusions and usage-limit exemption. The held-back replay proves real SELECT binding of both rows together.
+
+Beyond the limits stated at the start of this section, token lookup still sees only rows open/blocked today; timestamps do not reconstruct prior row text. A description without an ID cannot satisfy the prompt exemption for a withdrawn record. An earlier turn's permission is not consulted. Incidental row mentions can bind the wrong work. The quote parser can miss an apostrophe inside single-quoted speech. Unknown timestamps, dynamic IDs/SQL and unrecognized completion/stop tools remain unseen. An additional stop after the turn is settled gets no second warning, as requested. The live disk-ledger persistence fixture was not executed.
+
+**Same-class miss:** a lane removes the sole Ian quotation from an old row and then orders that row stopped. The current-text lookup finds no quotation and stays silent, despite the real undo. Conversely, adding a quote after T can create a false warning. A genuine rewrite removing an acceptance requirement is also deliberately outside this round.
+
+Process scorecard: one session; four scoped test invocations (baseline, red, green, final green); one complete manifest replay plus one held-back replay; zero full suites, deployments or outbound messages. Token/dollar cost was not measured. The red gate caught 35 behavioral mismatches before the implementation; reading the actual replay operations exposed seven false alarms despite all scoped tests passing. Review conclusion: this implements the requested smaller rule, but **4 of 11** judged-right refusals is limited precision, not evidence that the remaining warnings are all useful. The concrete improvement to the checking process is the retained per-moment operation/reply judgment table, rather than counting syntactic refusals as correct.
