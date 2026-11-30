@@ -22,7 +22,7 @@
 - **Ian's rules from today:** a superseded edition of a deliverable is not kept as `-v1` when he says drop it ("Get rid
   of the v1"); scratch work is cleaned up and anything reusable goes into the repo; one clean commit.
 - **TRAP - this checkout, before any pull or push:** local develop carries 8 unpushed commits of ANOTHER session (Orion
-  dossier, 73d9b75d..05298972) and is far behind origin. My synopsis commit sits on top of them locally as 032062d5,
+  dossier; first 73d9b75d, last 05298972) and is far behind origin. My synopsis commit sits on top of them locally as 032062d5,
   patch-identical to the pushed 389a6367, so a rebase onto origin drops it. To push only your own work past someone
   else's unpushed commits: cherry-pick it onto origin/develop in a temporary worktree, run kor_review there, `git push
   origin HEAD:develop`, remove the worktree (record #145173).
@@ -76,7 +76,9 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
 
 **Owed, in date order**
-1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
+1. **READ 30 Nov 16:42, counts as expected (see the 30 Nov block above); still owed on row 2462: the 12 BD owners among
+   the 25, and the next report's live recipient list with 0 former staff.** As written 29 Nov:
+   Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462). Expect in the Worker log
    (`\\KOR-APP01\C$\ProgramData\KorOperations\Opportunities\logs\opportunities-20261130.log`) a line with `deactivated=`
    and the keys; expect opportunities.BdStaff to go from 64 active deltek:emmain rows to 25 (39 deactivated - the list
    was read 18:17; Mark Bakhtavar stays active now that Ian put his email on Deltek record E0062). All 12 BD owners are
