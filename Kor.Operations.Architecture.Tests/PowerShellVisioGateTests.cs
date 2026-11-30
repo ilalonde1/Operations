@@ -20,7 +20,7 @@ public sealed class PowerShellVisioGateTests
 
         var root = ExtractorTests.RepoRootForTests();
         var offenders = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(root, "*.ps1", SearchOption.AllDirectories)
+        foreach (var path in SourceConventions.RepoFiles(root, "*.ps1")
                      .OrderBy(p => Path.GetRelativePath(root, p), StringComparer.OrdinalIgnoreCase))
         {
             var rel = Path.GetRelativePath(root, path).Replace('\\', '/');

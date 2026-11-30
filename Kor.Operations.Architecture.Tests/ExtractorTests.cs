@@ -61,8 +61,10 @@ public sealed class ExtractorTests
 
         // Read off syntax that compares args[0] with a literal, so a string that merely looks like a
         // verb is not collected.
-        Assert.Contains(m.Verbs, v => v.Verb == "dxf-render");
-        Assert.Contains(m.Verbs, v => v.Verb == "e2k-ask");
+        // These two are in tools/BdSynthesisSmoke/Program.cs. The verbs asserted here before,
+        // dxf-render and e2k-ask, left this repository with the engine (5da3715c).
+        Assert.Contains(m.Verbs, v => v.Verb == "emit");
+        Assert.Contains(m.Verbs, v => v.Verb == "ensure");
     }
 
     [Fact]
@@ -370,6 +372,123 @@ public sealed class ExtractorTests
     public void TheProjectGraphHasNoCycles()
     {
         Assert.Empty(Model.Cycles);
+    }
+
+    /// <summary>ANOTHER CHECKOUT OF THIS REPOSITORY IS NOT THIS REPOSITORY.
+    ///
+    /// The class: every recursive walk in the tool descended into `.claude/worktrees/*`, which are
+    /// whole git worktrees of this same repo, so every project, type and script was found once per
+    /// checkout. On 29 Nov 2026 that was 9 of 25 tests red on a quiet develop: `Cycles` threw on the
+    /// second `Kor.Operations.Mcp`, and a `*_wpftmp.csproj` in a worktree vanished mid-read.
+    ///
+    /// COVERS: on a planted tree holding one project, one type, one script and its two callers, plus
+    /// a full copy of all of it under `.claude/worktrees/x/` - that `Extract` does not throw; that
+    /// projects, types, scripts, source-file count and script callers each come out once; that no
+    /// path in those lists is inside a worktree; and that `.claude/settings.json` (NOT a worktree)
+    /// still counts as a caller, so the exclusion is not the whole of `.claude/`.
+    ///
+    /// DOES NOT COVER: this repository's real worktrees (the suite run from a checkout that has
+    /// none proves nothing about them - the fixture is the proof); formats, verbs, externals and
+    /// graphs, which are fed by the same source walk but not asserted here; a file that vanishes
+    /// between listing and read (a race - `ReadProjects` now tolerates it, untested); the walk in
+    /// `PowerShellVisioGateTests`, held only by <see cref="EveryRecursiveWalkGoesThroughTheSharedWalker"/>.
+    ///
+    /// SAME-CLASS FAULT IT WOULD MISS: a second checkout that is NOT under `.claude/worktrees/` -
+    /// a `git worktree add` or a plain clone anywhere else inside the root (say `_scratch/Operations/`)
+    /// doubles everything exactly as before and `Cycles` throws the same exception. The predicate
+    /// is a path, not "does this folder hold a `.git`".</summary>
+    [Fact]
+    public void AnotherCheckoutUnderClaudeWorktreesIsNotThisRepository()
+    {
+        using var repo = TestRepo.Create();
+        const string csproj = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net8.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """;
+
+        foreach (string checkout in new[] { "", ".claude/worktrees/x/" })
+        {
+            repo.File(checkout + "App/App.csproj", csproj);
+            repo.File(checkout + "App/Widget.cs", "namespace Demo; public sealed class Widget { }");
+            repo.File(checkout + "tools/Run-Thing.ps1", "Write-Host thing");
+            repo.File(checkout + "docs/runbook.md", "Run it by hand: Run-Thing.ps1");
+            repo.File(checkout + ".claude/settings.json", """{ "hooks": "tools/Run-Thing.ps1" }""");
+        }
+
+        var model = Extractor.Extract(repo.Root);   // unfixed: ArgumentException, same key "App"
+
+        var project = Assert.Single(model.Projects);
+        Assert.Equal("App", project.Dir);
+        Assert.Equal(1, project.Files);
+        Assert.Equal(1, model.Stats.Files);
+
+        var type = Assert.Single(model.Types);
+        Assert.Equal("App/Widget.cs", type.File);
+        Assert.Empty(model.Duplicates);
+
+        foreach (var scripts in new[] { model.Scripts, ScriptInventory.Collect(repo.Root) })
+        {
+            var script = Assert.Single(scripts, s => s.Kind == "PowerShell");
+            Assert.Equal("tools/Run-Thing.ps1", script.Path);
+            Assert.Equal(new[] { ".claude/settings.json", "docs/runbook.md" }, script.ReferencedIn);
+        }
+
+        var everyPath = model.Projects.Select(p => p.Dir)
+            .Concat(model.Types.Select(t => t.File))
+            .Concat(model.Orphans.Select(o => o.File))
+            .Concat(model.Externals.SelectMany(e => e.Evidence))
+            .Concat(model.Scripts.Select(s => s.Path))
+            .Concat(model.Scripts.SelectMany(s => s.ReferencedIn));
+        Assert.DoesNotContain(everyPath, p => p.Contains("worktrees", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The half of the same night's fault that survives the exclusion: MSBuild writes
+    /// `Name_xxxx_wpftmp.csproj` BESIDE a WPF project while it compiles XAML, in the real tree too.
+    /// Covers: one present at walk time is not a project. Does not cover: one deleted between the
+    /// listing and the read (caught as IOException in `ReadProjects`; a race, not planted here).</summary>
+    [Fact]
+    public void ATransientWpfBuildProjectIsNotAProject()
+    {
+        using var repo = TestRepo.Create();
+        repo.Project("App");
+        repo.File("App/Widget.cs", "namespace Demo; public sealed class Widget { }");
+        repo.File("App/App_k3xw0zqf_wpftmp.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        var project = Assert.Single(Extractor.Extract(repo.Root).Projects);
+        Assert.Equal("App", project.Name);
+    }
+
+    /// <summary>THE CHECK THAT FINDS EVERY INSTANCE, including the next one written.
+    ///
+    /// Covers: every .cs directly in the tool's and its tests' folders - none may recurse the
+    /// filesystem itself (the two framework spellings of "all subdirectories"); recursion belongs
+    /// to `SourceConventions.RepoFiles`, where the exclusion is applied once.
+    /// Does not cover: a hand-rolled recursion, a walk started in a process (`git ls-files`,
+    /// PowerShell), or a walk in any OTHER project of this repo that also takes the repo root.</summary>
+    [Fact]
+    public void EveryRecursiveWalkGoesThroughTheSharedWalker()
+    {
+        string root = RepoRoot();
+        string[] needles = { "SearchOption." + "AllDirectories", "Recurse" + "Subdirectories" };
+        var offenders = new List<string>();
+        int read = 0;
+
+        foreach (string folder in new[] { "Kor.Operations.Architecture", "Kor.Operations.Architecture.Tests" })
+            foreach (string path in Directory.GetFiles(Path.Combine(root, folder), "*.cs"))
+            {
+                read++;
+                string[] lines = System.IO.File.ReadAllLines(path);
+                for (int i = 0; i < lines.Length; i++)
+                    if (needles.Any(n => lines[i].Contains(n, StringComparison.Ordinal)))
+                        offenders.Add($"{folder}/{Path.GetFileName(path)}:{i + 1}: {lines[i].Trim()}");
+            }
+
+        _out.WriteLine($"{read} files read, {offenders.Count} recursive walks outside the shared walker");
+        Assert.True(read >= 10, $"only {read} files read - the scan is looking in the wrong place");
+        Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
 
     private sealed class TestRepo : IDisposable

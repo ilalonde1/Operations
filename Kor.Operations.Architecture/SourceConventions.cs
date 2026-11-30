@@ -17,6 +17,8 @@
 // reference and no Roslyn dragged into a suite that runs on every edit.
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 
 namespace Kor.Operations.Architecture;
 
@@ -47,4 +49,64 @@ public static class SourceConventions
         || rel.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
         || rel.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase)
         || rel.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase);
+
+    private const string OtherCheckouts = ".claude/worktrees";
+
+    /// <summary>ANOTHER CHECKOUT OF THIS REPOSITORY IS NOT THIS REPOSITORY.
+    ///
+    /// `.claude/worktrees/NAME/` is a whole git worktree of this same repo, made for a Claude
+    /// helper; the main checkout carries a dozen or more at a time. Walked, every project, type and
+    /// script is found once per checkout: `Cycles` threw on the second `Kor.Operations.Mcp`, and a
+    /// `*_wpftmp.csproj` from a build running in one of them vanished between listing and reading.
+    ///
+    /// ONLY `worktrees` is excluded, not the whole of `.claude/`: `.claude/settings.json` names the
+    /// hook scripts under tools/, and that mention is what keeps them off the unreferenced list.
+    ///
+    /// It is a PATH test. A second checkout anywhere else under the root is not recognised.
+    /// Paths arrive relative to the repository root with forward slashes.</summary>
+    public static bool IsOtherCheckout(string rel)
+        => rel.Equals(OtherCheckouts, StringComparison.OrdinalIgnoreCase)
+        || rel.StartsWith(OtherCheckouts + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A project file MSBuild writes beside the real one while a WPF project compiles its
+    /// XAML (`Name_k3xw0zqf_wpftmp.csproj`) and deletes seconds later. Never a project of this
+    /// repo: read, it is a phantom project on the map; gone before the read, it was a crash.</summary>
+    public static bool IsTransientProject(string rel)
+        => rel.EndsWith("_wpftmp.csproj", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>EVERY recursive walk of the repository goes through here, so the exclusion above is
+    /// applied in one place and the excluded trees are never opened at all. Filtering afterwards
+    /// would still list every other checkout's bin/ and obj/ only to throw them away.
+    ///
+    /// The pattern is still matched by the filesystem, one directory at a time. A directory that
+    /// disappears mid-walk (a build cleaning its obj/) is skipped, not fatal. The order is whatever
+    /// the filesystem gives: callers sort.</summary>
+    public static IEnumerable<string> RepoFiles(string root, string pattern)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            string dir = pending.Pop();
+
+            string[] files;
+            string[] subdirs;
+            try
+            {
+                files = Directory.GetFiles(dir, pattern);
+                subdirs = Directory.GetDirectories(dir);
+            }
+            catch (DirectoryNotFoundException) { continue; }
+
+            foreach (string file in files)
+                yield return file;
+
+            foreach (string sub in subdirs)
+            {
+                string rel = Path.GetRelativePath(root, sub).Replace('\\', '/');
+                if (!IsOtherCheckout(rel))
+                    pending.Push(sub);
+            }
+        }
+    }
 }

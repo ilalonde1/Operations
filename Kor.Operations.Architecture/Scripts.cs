@@ -58,7 +58,7 @@ public static class ScriptInventory
         var found = new List<(string Rel, string Full, string Kind)>();
 
         foreach (var (ext, kind) in Kinds)
-            foreach (string path in Directory.EnumerateFiles(root, "*" + ext, SearchOption.AllDirectories)
+            foreach (string path in SourceConventions.RepoFiles(root, "*" + ext)
                          .OrderBy(p => Path.GetRelativePath(root, p).Replace('\\', '/'), StringComparer.Ordinal))
             {
                 string rel = Path.GetRelativePath(root, path).Replace('\\', '/');
@@ -130,7 +130,7 @@ public static class ScriptInventory
     private static IEnumerable<string> CallerCandidates(string root)
     {
         foreach (string pattern in new[] { "*.cs", "*.ps1", "*.psm1", "*.py", "*.md", "*.json", "*.csproj", "*.yml", "*.yaml", "*.cmd", "*.bat", "*.sh", "*.xaml" })
-            foreach (string path in Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories)
+            foreach (string path in SourceConventions.RepoFiles(root, pattern)
                          .OrderBy(p => Path.GetRelativePath(root, p).Replace('\\', '/'), StringComparer.Ordinal))
             {
                 string rel = Path.GetRelativePath(root, path).Replace('\\', '/');

@@ -485,12 +485,12 @@ public static class Extractor
 
     /// <summary>Every .cs in the repository, with the filter pushed to the filesystem.
     ///
-    /// `EnumerateFiles(root, "*.cs", AllDirectories)` lets the OS do the matching. The `"*.*"`
-    /// plus `.Where()` shape enumerates every file on the volume, which on this repo means every
-    /// byte under 62 bin/ and obj/ trees.</summary>
+    /// A `"*.cs"` pattern lets the OS do the matching. The `"*.*"` plus `.Where()` shape enumerates
+    /// every file on the volume, which on this repo means every byte under 62 bin/ and obj/ trees.
+    /// The walk itself is `SourceConventions.RepoFiles`, which never enters another checkout.</summary>
     private static IEnumerable<string> EnumerateSources(string root)
     {
-        foreach (string path in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+        foreach (string path in SourceConventions.RepoFiles(root, "*.cs")
                      .OrderBy(p => Rel(root, p), StringComparer.Ordinal))
         {
             string rel = Rel(root, path);
@@ -509,17 +509,19 @@ public static class Extractor
     private static List<ArchProject> ReadProjects(string root)
     {
         var result = new List<ArchProject>();
-        foreach (string path in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories)
+        foreach (string path in SourceConventions.RepoFiles(root, "*.csproj")
                      .OrderBy(p => Rel(root, p), StringComparer.Ordinal))
         {
             string rel = Rel(root, path);
             if (IsArchitectureToolPath(rel) ||
+                SourceConventions.IsTransientProject(rel) ||
                 rel.Contains("/bin/", StringComparison.OrdinalIgnoreCase) ||
                 rel.Contains("/obj/", StringComparison.OrdinalIgnoreCase))
                 continue;
 
             XDocument doc;
             try { doc = XDocument.Load(path); }
+            catch (IOException) { continue; }   // gone between the listing and the read
             catch (System.Xml.XmlException) { continue; }
 
             string name = Path.GetFileNameWithoutExtension(path);
@@ -648,7 +650,7 @@ public static class Extractor
                 if (!File.Exists(full)) continue;
 
                 string rel = Rel(root, full);
-                if (IsArchitectureToolPath(rel) || SkipSource(rel)) continue;
+                if (IsArchitectureToolPath(rel) || SkipSource(rel) || SourceConventions.IsOtherCheckout(rel)) continue;
                 AddOwner(rel, project.Name);
             }
         }
