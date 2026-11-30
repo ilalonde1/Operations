@@ -128,23 +128,36 @@ public class StartPlanStepsTests
             _ => throw new InvalidOperationException("unexpected query")));
     }
 
-    [Fact]
-    public void RealGitTimeoutBecomesAnUnreadLine()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PlanReadsStartNoGitProcessEvenOutsideARepo(bool inRepo)
     {
+        var root = Path.Combine(Path.GetTempPath(), "kor-plan-no-git-" + Guid.NewGuid().ToString("N"));
+        var docs = Path.Combine(root, "docs");
+        Directory.CreateDirectory(docs);
+        if (inRepo) Directory.CreateDirectory(Path.Combine(root, ".git"));
+        File.WriteAllText(Path.Combine(docs, "sample.md"), "## Steps\n1. **Working tree**");
+        var calls = 0;
         var old = Git.TestRunner.Value;
-        Git.TestRunner.Value = (_, _, _) => new Git.Result(null, null, true);
+        Git.TestRunner.Value = (_, _, _) => { calls++; return new Git.Result(null, null, true); };
         try
         {
-            var line = Assert.Single(Load(new[] { Spec }, null, dir: AppContext.BaseDirectory));
-            Assert.StartsWith($"!! PLAN NOT READ: {Spec}", line);
-            Assert.Contains("git timed out", line);
+            var line = Assert.Single(Load(new[] { Spec }, null, dir: docs));
+            Assert.Equal(0, calls);
+            if (inRepo) Assert.Contains("1 \"Working tree\"", line);
+            else Assert.Equal($"!! PLAN NOT READ: {Spec} (start folder is not in a repo)", line);
         }
-        finally { Git.TestRunner.Value = old; }
+        finally
+        {
+            Git.TestRunner.Value = old;
+            Directory.Delete(root, true);
+        }
     }
 
     [Theory]
-    [InlineData("missing", "file missing at HEAD")]
-    [InlineData("timeout", "git timed out")]
+    [InlineData("missing", "file missing")]
+    [InlineData("large", "file too large")]
     [InlineData("heading", "heading not found")]
     [InlineData("empty", "no numbered steps")]
     [InlineData("query", "row query failed")]
@@ -152,8 +165,8 @@ public class StartPlanStepsTests
     {
         string Read(string _) => failure switch
         {
-            "missing" => throw new IOException("file missing at HEAD"),
-            "timeout" => throw new TimeoutException("git timed out"),
+            "missing" => throw new IOException("file missing"),
+            "large" => throw new IOException("file too large"),
             "heading" => "## Other\n1. sample",
             "empty" => "## Steps\njust prose",
             _ => "## Steps\n1. sample row 99"
@@ -163,6 +176,7 @@ public class StartPlanStepsTests
         var line = Assert.Single(lines);
         Assert.StartsWith($"!! PLAN NOT READ: {Spec} (", line);
         Assert.Contains(why, line);
+        Assert.DoesNotContain("at HEAD", line);
         Assert.DoesNotContain('\n', line);
         Assert.True(line.Length < 250);
         var before = BoardRender.Render(State(), Now, null, "cmd");
@@ -277,7 +291,7 @@ public class StartPlanStepsTests
     }
 
     [Fact]
-    public void GitReadsCommittedPlanNotWorkingTreeFromStartSubfolder()
+    public void ReadsEditedWorkingTreePlanFromStartSubfolder()
     {
         var root = Path.Combine(Path.GetTempPath(), "kor-plan-head-" + Guid.NewGuid().ToString("N"));
         var docs = Path.Combine(root, "docs");
@@ -293,14 +307,54 @@ public class StartPlanStepsTests
             G("-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", "commit", "-qm", "sample");
             File.WriteAllText(Path.Combine(docs, "sample.md"), "## Steps\n1. **Working tree**");
             var line = Assert.Single(Load(new[] { Spec }, null, dir: docs));
-            Assert.Contains("Committed", line);
-            Assert.DoesNotContain("Working tree", line);
-            Assert.Contains("HEAD", Assert.Single(Load(new[] { "docs/missing.md#Steps" }, null, dir: root)));
+            Assert.Contains("Working tree", line);
+            Assert.DoesNotContain("Committed", line);
+            Assert.Equal("!! PLAN NOT READ: docs/missing.md#Steps (file missing)",
+                Assert.Single(Load(new[] { "docs/missing.md#Steps" }, null, dir: root)));
         }
         finally
         {
             foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(file, FileAttributes.Normal);
             Directory.Delete(root, true);
         }
+    }
+
+    [Theory]
+    [InlineData(-1, "file missing")]
+    [InlineData(1048577, "file too large")]
+    [InlineData(1048576, null)]
+    public void WorkingTreeFileReadsHaveAOneMegabyteLimit(int bytes, string? why)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "kor-plan-size-" + Guid.NewGuid().ToString("N"));
+        var docs = Path.Combine(root, "docs");
+        Directory.CreateDirectory(docs);
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        try
+        {
+            if (bytes >= 0)
+            {
+                var text = "## Steps\n1. **Café**\n";
+                text += new string('x', bytes - System.Text.Encoding.UTF8.GetByteCount(text));
+                File.WriteAllText(Path.Combine(docs, "sample.md"), text, new System.Text.UTF8Encoding(false));
+            }
+            var line = Assert.Single(Load(new[] { Spec }, null, dir: docs));
+            Assert.DoesNotContain("at HEAD", line);
+            if (why is null) Assert.Contains("1 \"Café\" (1 of 1 steps)", line);
+            else Assert.Equal($"!! PLAN NOT READ: {Spec} ({why})", line);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("/docs/sample.md#Steps")]
+    [InlineData("C:/docs/sample.md#Steps")]
+    [InlineData("../sample.md#Steps")]
+    [InlineData("docs/../sample.md#Steps")]
+    public void RootedPathsAndParentSegmentsAreRefusedBeforeReading(string spec)
+    {
+        var calls = 0;
+        var line = Assert.Single(Load(new[] { spec }, _ => { calls++; return "## Steps\n1. sample"; }));
+        Assert.Equal(0, calls);
+        Assert.Equal($"!! PLAN NOT READ: {spec} (expected a repo-relative path#heading)", line);
     }
 }
