@@ -1,0 +1,258 @@
+test_id	case	commit_A_on_base	commit_B
+b03251e6-2927-b435-ce3b-a8256393cc1e	Kor.Operations.Framework.Tests.PushBackActionTests.ActiveStopAndShortRepliesStaySkipped	Passed	Passed
+fd599020-cf7f-a3df-4a77-584ae36f7a1f	Kor.Operations.Framework.Tests.PushBackActionTests.CompletedReadingCallsAllowTheClaimThroughTheHook	Passed	Passed
+13184109-3cb9-f483-560e-59134e600277	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I have re-read the note and the outstanding item i""···)"	Passed	Passed
+e6c76f0f-d916-e2e9-74f5-a385e4a9213c	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I just looked at the note and the outstanding item""···)"	Passed	Passed
+f82efe87-abfd-944c-94c5-907093053bd3	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I opened the note and the outstanding item is the ""···)"	Passed	Passed
+f0737961-2d44-13a2-fef9-48fd0933da41	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I read the note and the outstanding item is the on""···)"	Passed	Passed
+7de98891-fb09-b8fe-2991-a3334b17546b	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I reread the note and the outstanding item is the ""···)"	Passed	Passed
+a532d730-3002-f2c5-ad70-1f27b2ed7b92	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""I've read the handover and the outstanding item is""···)"	Passed	Passed
+417f7e10-e241-0e57-cad4-d745c248215d	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""The check still refuses the action even after I re""···)"	Passed	Passed
+dda3b39c-054d-3a25-93e5-36fb5d1a5955	"Kor.Operations.Framework.Tests.PushBackActionTests.DoneClaimsWithoutReadingAreRefused(reply: ""The check that blocks it keeps pointing at an unre""···)"	Passed	Passed
+d27ba7c9-cac8-140f-6de9-82701117322f	Kor.Operations.Framework.Tests.PushBackActionTests.MutationsHelpersPendingAndRefusedCallsDoNotBackAClaim	Passed	Passed
+841b603c-06d4-4645-9623-10222b4157be	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""An example only: `I've read the handover and opene""···)"	Passed	Passed
+e26b9598-66d3-999b-2543-6edf3dc15ef2	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""An example only:\n> I opened the note and read the""···)"	Passed	Passed
+ef68dd32-7118-06ef-2edf-c95269cca980	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""An example only:\n```text\nI opened the note and r""···)"	Passed	Passed
+0239bb2f-dc4a-f4d0-043d-aa06ac7be8ac	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""An example only:\n~~~text\nI opened the note and r""···)"	Passed	Passed
+838dd721-fce4-c4ee-05f4-a51425ade5df	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""Have I read the handover, or did I only see the na""···)"	Passed	Passed
+f899af15-2f34-55c9-e01d-f921ce8d0747	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""I haven't read the handover and I did not open the""···)"	Passed	Passed
+9e6be732-4efb-d5c7-f117-413878a6d872	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""I'll read the handover and I will open the note wh""···)"	Passed	Passed
+b8fa2621-714b-794b-4d5d-09d0132900cd	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""If I open the note, I can explain the outstanding ""···)"	Passed	Passed
+bf1d025c-99c7-f50d-d95b-60ac34d7b77f	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""Once I've read the handover, I can explain the out""···)"	Passed	Passed
+11eda082-3105-8d5b-cbfe-b0450124e95b	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""The example said: 'I've read the handover and open""···)"	Passed	Passed
+0d9c02f6-dff2-b8bf-fb92-f9c4bf788e7e	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""The example said: \""I've read the handover and ope""···)"	Passed	Passed
+64c66e7f-dcdd-ac44-ebc6-15e108b8f804	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""The example said: ‘I opened the note and read the ""···)"	Passed	Passed
+0e23aac5-f866-e77d-e5df-ebaaddbbfd8c	"Kor.Operations.Framework.Tests.PushBackActionTests.NonClaimsAreAllowed(reply: ""The helper read the handover and the other session""···)"	Passed	Passed
+5799eaba-313b-6ff8-4636-a6689284120e	Kor.Operations.Framework.Tests.PushBackActionTests.ReadingAfterTheLastRefusalAllowsTheSameClaim	Passed	Passed
+c0928aff-14be-dec9-6e53-991c7a6ae673	Kor.Operations.Framework.Tests.PushBackActionTests.ReadingBetweenRefusalsDoesNotBackTheClaim	Passed	Passed
+45359b4c-2ce4-ee1c-3751-6bae0f297fb0	Kor.Operations.Framework.Tests.PushBackActionTests.RefusalKeyIsStableAndOnlyRefusesTheSameClaimOnce	Passed	Passed
+bb66f148-e3ca-4f46-3853-c548c2d0fc4b	Kor.Operations.Framework.Tests.PushBackActionTests.ReplayLabelsRule3AndCannotBorrowALaterRead	Passed	Passed
+4f27ac05-6c15-5aa2-e968-d4b9466eac24	"Kor.Operations.Framework.Tests.PushBackActionTests.ReplayRetrospectiveAndProspectiveReadWordingIsAllowed(reply: ""# The five questions, from what I read this sessio""···)"	Passed	Passed
+89cf2609-c967-a8d9-af33-f7c809ed6ec2	"Kor.Operations.Framework.Tests.PushBackActionTests.ReplayRetrospectiveAndProspectiveReadWordingIsAllowed(reply: ""Take them in order and send \""SS\"" after each one,""···)"	Passed	Passed
+06a50306-ffb7-8105-7fd3-2f67c6a2e574	"Kor.Operations.Framework.Tests.PushBackActionTests.ReplayRetrospectiveAndProspectiveReadWordingIsAllowed(reply: ""The spec's `-sources/` folder, the guide PDF itsel""···)"	Passed	Passed
+0de71008-2679-b9e8-7ded-4886d2d7b9fb	Kor.Operations.Framework.Tests.PushBackActionTests.ReplaySqlReaderWithEnvironmentAndPythonFlagsBacksAClaim	Passed	Passed
+3a7d556e-a6c9-f826-a81b-0f475a32640b	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_ACurrentRefusalStillRequiresReadingAfterTheLastRefusal	Passed	Passed
+3e52d9f1-c6a3-0e90-710a-c50ee3129927	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_AnEarlierTurnRefusalDoesNotLimitANewTurnWithoutOne	Passed	Passed
+4f2ddeee-0a5a-36e5-c934-36004ec4e413	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_ConditionalOnceReadRemainsAllowed	Passed	Passed
+c03b6c31-ed47-5942-a99d-4b9fa86286d7	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_EarlierSessionReadsBackRecapsWithoutACurrentRefusal	Passed	Passed
+9945bb9b-2483-173c-7846-be42db130882	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_HeadAndTailCannotTurnBuildOrGitOutputIntoARead	Passed	Passed
+2f14979b-d06e-2b5a-7639-41fae9e33345	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_HeadAndTailReadingFilesOrReaderPipelinesStillCount	Passed	Passed
+153cd60d-482d-ef0b-560b-a3023459ce04	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_NewReadersMustCompleteAndMustOnlyShow	Passed	Passed
+50a09611-76ba-9878-e4f0-39b0dfd05ec6	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_NoCompletedSessionReadStillRefusesARecap	Passed	Passed
+e1066788-14cd-5534-16c9-d2f2ca770d05	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_OpenedCreatedThingsAreNotReadingClaims	Passed	Passed
+c80a2eea-fa06-6391-8605-b640dfd5f8d8	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_PastPerfectAndReportedSequencesStillNeedARead	Passed	Passed
+b4d3a255-a6b0-3c1e-9b75-ea2541c04019	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_PresentTensePlanItemsAreNotDoneReports	Passed	Passed
+ca541cb4-826e-3e05-979d-c9f71f2fc2db	Kor.Operations.Framework.Tests.PushBackActionTests.Round2_StoredStateReadersBackTheClaimAfterARefusal	Passed	Passed
+fe4dd1c9-fea0-fe38-0897-19ef9ca5bdd1	Kor.Operations.Framework.Tests.PushBackActionTests.TwinWithOnlyAnImageReadBeforeTwoRefusalsIsRefused	Passed	Passed
+d5c29bb7-5380-a938-5829-45da0ac3b548	Kor.Operations.Framework.Tests.PushBackActionTests.WithoutACurrentRefusalHumanAndPeerPromptsKeepEarlierReading	Passed	Passed
+4ef0753b-24cc-0375-ec12-1754bc0854e0	Kor.Operations.Framework.Tests.PushBackSearchTests.AnExactRepeatOfASearchedProposalPassesButAnAdditionalProposalDoesNot	Passed	Passed
+2e1ec7c2-b52d-5f4d-a786-3aeddd74d5d0	Kor.Operations.Framework.Tests.PushBackSearchTests.EarlierSearchAndSidechainSearchDoNotCountForANewProposal	Passed	Passed
+2816b900-db0b-9eaa-4ae5-20b0d244fd45	Kor.Operations.Framework.Tests.PushBackSearchTests.L3640_WithGrepAndAnAccountOfTheSearch_IsAllowed	Passed	Passed
+bba90ffc-a5e0-361a-c869-5bd39bc820c9	Kor.Operations.Framework.Tests.PushBackSearchTests.L3640_WithItsActualToolFreeTurn_IsRefused	Passed	Passed
+f0d20859-2b27-c180-9d55-34fa68ed43e3	"Kor.Operations.Framework.Tests.PushBackSearchTests.NarrationWithoutASearchDoesNotPass(tool: ""Bash"", command: ""dotnet build Framework.csproj"")"	Passed	Passed
+f70ee0b0-ea33-d5db-1c45-27acede24a21	"Kor.Operations.Framework.Tests.PushBackSearchTests.NarrationWithoutASearchDoesNotPass(tool: ""Bash"", command: ""echo 'rg brief tools'"")"	Passed	Passed
+9fd6c66f-ec44-adca-d707-96e089630047	"Kor.Operations.Framework.Tests.PushBackSearchTests.NarrationWithoutASearchDoesNotPass(tool: ""Read"", command: ""tools/plan_review_guard.py"")"	Passed	Passed
+55b43265-f102-6354-5edb-f4a4c25c5dfb	"Kor.Operations.Framework.Tests.PushBackSearchTests.NarrationWithoutASearchDoesNotPass(tool: ""Write"", command: ""rg brief tools"")"	Passed	Passed
+dbdaa494-5ad3-662b-d292-d8c1f61ae00c	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""A quoted example follows.\n> I propose adding a ne""···)"	Passed	Passed
+e6984fa5-9b81-da77-c8c4-c1ecc30f88a0	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""Do you want me to explain the current plan review ""···)"	Passed	Passed
+dca1a1b5-1d44-f6e3-ffc6-29583320a11d	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""Example only: `I propose adding a new tool to enfo""···)"	Passed	Passed
+86b09a41-773d-1876-ed2f-bd5b4c8e2687	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""Example only:\n```text\nI propose adding a new too""···)"	Passed	Passed
+b058b277-cb9f-210f-3a3b-c9e2d254b9b1	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""Example only:\n~~~text\nI propose adding a new too""···)"	Passed	Passed
+a984dc51-b991-a6ae-588d-e2a479864317	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""I am not proposing a new tool. The existing plan r""···)"	Passed	Passed
+9feb0e9a-4ea0-4158-1830-1244b6c259fa	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""I do not recommend adding a new tool. The existing""···)"	Passed	Passed
+980662a2-d044-7061-4613-8b86db800710	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""I propose a new tool."")"	Passed	Passed
+821a7789-44f1-43fc-19f1-5ffa4db8d2bf	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""The earlier reply said: 'I propose adding a new to""···)"	Passed	Passed
+4d35bad1-e733-aeef-5eb7-066a0e92daba	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""The earlier reply said: \""I propose adding a new t""···)"	Passed	Passed
+bc455092-59f4-3103-0f81-5745a723d969	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""The earlier reply said: ‘I propose adding a new to""···)"	Passed	Passed
+b571e464-aaa0-6f55-2489-c5c197028ed3	"Kor.Operations.Framework.Tests.PushBackSearchTests.QuestionsQuotesNegationsAndShortRepliesAreAllowed(reply: ""The fix is to lower the context stop from 850k to ""···)"	Passed	Passed
+c722a75e-e75f-2352-62ab-0e0e52118ad8	Kor.Operations.Framework.Tests.PushBackSearchTests.ReplayIncludesAReplyBeforeStopFeedbackAndDoesNotBorrowALaterSearch	Passed	Passed
+5315d033-6ec6-3d15-6c5a-122e580031b3	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""Do you want the count done before anything else is""···)"	Passed	Passed
+baf0d903-d1fc-7f48-7fd4-066d3b26c5ca	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""Download that and save it in Desktop/PM Tools, and""···)"	Passed	Passed
+ba7f0bcf-4386-fbb8-3bc6-4fee963ad5ae	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""I can put today's build into your own install at C""···)"	Passed	Passed
+9c889374-d7b1-7d7a-108a-ac8d07dddf8a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""I can't make you the product work any other way th""···)"	Passed	Passed
+5ba2dabd-ab26-dda5-d24a-ce61ae65a35b	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""If the transcript is in your Teams chat with Jim, ""···)"	Passed	Passed
+513955f6-5fe0-ed29-f280-8dd2ddc5224c	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""Tell me when it's closed and I'll start the test b""···)"	Passed	Passed
+945b37b8-ec8c-455f-a47d-bac5bc974f9b	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""The fix is written but not built yet: the app you ""···)"	Passed	Passed
+3c497de6-9f05-8121-25c0-9c49fbf04098	"Kor.Operations.Framework.Tests.PushBackSearchTests.Replay_BuildNounsPastActionsConditionsAndCantAreNotProposals(sentence: ""When you say go, I'll run the install and check th""···)"	Passed	Passed
+1e707d9d-ab49-47f2-4b4b-9f9d4296742e	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""adapter"")"	Passed	Passed
+e93e57a2-3669-f03b-a74d-d3e6c2e7a6dd	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""brief"")"	Passed	Passed
+266b6e67-8df8-329a-03cb-78395e334627	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""check"")"	Passed	Passed
+67926309-332e-497c-1ce9-e6afe8083750	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""column"")"	Passed	Passed
+1a5651fb-80ed-c1fa-2c66-949815adb951	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""command"")"	Passed	Passed
+70a6ee28-514f-ff57-a8b9-4d2153b68624	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""feature"")"	Passed	Passed
+1f481c7c-888d-9e03-92b2-2e74c8ba2865	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""gate"")"	Passed	Passed
+0f9ee1a1-1f3f-7fe1-231d-24ea67dde98b	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""guard"")"	Passed	Passed
+090d061f-40f2-4006-a7b1-5e13a17d5335	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""hook"")"	Passed	Passed
+6c35b027-a576-9856-2fb1-7e84db275eda	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""migration"")"	Passed	Passed
+b0847a67-c6a6-dfe7-9022-0d77e384963a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""page"")"	Passed	Passed
+81c3123b-1b10-98c1-09dc-13fe79d136f0	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""report generator"")"	Passed	Passed
+ea2027ac-788f-05cd-55e9-4b75e2e455c0	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""rule"")"	Passed	Passed
+fc4fd533-daf0-d189-8679-7e03fc66911f	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""screen"")"	Passed	Passed
+b4afb221-5572-cc43-bbcb-ff115d22822c	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""script"")"	Passed	Passed
+107b10e2-07e2-d8c6-b03d-67bbbf8f9ca1	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""table"")"	Passed	Passed
+f367eb80-2ea6-5767-d9a8-53828452291a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""test"")"	Passed	Passed
+9e5c64d1-3181-2a6e-92dc-f4c4febfef87	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""tool"")"	Passed	Passed
+9a949b35-a0d1-62c4-89aa-34347369c792	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_BuiltArtifactsNeedSearch(artifact: ""verb"")"	Passed	Passed
+0abea635-3b9c-8e4c-1b41-2cfa4d65092a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""I'll write the brief once the inventory comes back""···)"	Passed	Passed
+b9695466-32fa-1200-4a98-e1efed898cc9	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""I'll write the brief when it reports."")"	Passed	Passed
+a03f2cd9-2ddb-1e71-86fd-161698fa3359	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""It's your call: do I build the check that refuses ""···)"	Passed	Passed
+91c49aa8-bce3-28ce-c24c-ff0923b7fc47	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""Once the helper reports, I'll write the Codex brie""···)"	Passed	Passed
+ea4704a3-97db-6683-d8c4-cb7f067d9479	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""The page's code is in the Financials files the oth""···)"	Passed	Passed
+ed1037eb-894f-ca23-c591-e813ff08865a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""The question stands: do you want me to write that ""···)"	Passed	Passed
+982e9a9d-35c3-2bdd-a9ca-b65c6a7a0a76	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ConcreteBuildCommitmentsStillNeedSearch(sentence: ""Then I'll add \""Inspections Included\"" and \""Left\""···)"	Passed	Passed
+cb267729-13dc-e6d2-4e39-f1265e3c1de6	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ExistingFileOrVerbAccountsAreAllowed(account: ""Records/Freshness.cs already marks records stale w""···)"	Passed	Passed
+92999abf-b45f-3bf5-d164-3c11c5404719	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ExistingFileOrVerbAccountsAreAllowed(account: ""The existing `kor recall` verb already retrieves t""···)"	Passed	Passed
+2330ed68-44b5-d260-9f75-7ec6a722f82b	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ExistingFileOrVerbAccountsAreAllowed(account: ""The existing verb `recall` already retrieves the r""···)"	Passed	Passed
+6752f722-1252-c163-df59-669edd20e04a	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ItAndCodeNeedAnArtifactInThePreviousSentence(referent: ""code"")"	Passed	Passed
+55201358-d433-8392-c00f-bdd59627ce22	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ItAndCodeNeedAnArtifactInThePreviousSentence(referent: ""it"")"	Passed	Passed
+4d399565-9ee5-78b0-4f61-f451aa130931	Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_L1186NamesExistingFilesAsPriorArt	Passed	Passed
+18a6846f-f392-ca5c-f8ae-24ca9fed0528	Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_L2987RecommendsBuildingAReplayAdapter	Passed	Passed
+3fa440d5-2d9b-f106-8e35-b1f7b634d674	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_NewMissingAndQuotedFilesAreNotPriorArt(account: ""> Records/Freshness.cs already checks freshness."")"	Passed	Passed
+61bacc7e-4a25-3724-9e79-2771f140b904	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_NewMissingAndQuotedFilesAreNotPriorArt(account: ""Example only: `Records/Freshness.cs already checks""···)"	Passed	Passed
+420390e4-c48a-f634-0a6c-152758f51163	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_NewMissingAndQuotedFilesAreNotPriorArt(account: ""Example only:\n```text\nRecords/Freshness.cs alrea""···)"	Passed	Passed
+b94bc744-d7fa-c1fa-d2ff-ff752a5ce0be	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_NewMissingAndQuotedFilesAreNotPriorArt(account: ""I'll create tools/new_check.cs for this work."")"	Passed	Passed
+65a545bd-7dcc-664b-2b5c-78e65120cb95	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_NewMissingAndQuotedFilesAreNotPriorArt(account: ""The file tools/missing_check.cs does not exist."")"	Passed	Passed
+5819b2ec-75e9-c6e9-d61f-4bb8ed9885fc	Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ReplayL2628InstallingAnAlreadyBuiltColumnIsNotBuildingIt	Passed	Passed
+3dcfba16-2418-03e9-a87c-29e897785b18	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ReportsCommitsAndRecapsAreAllowed(sentence: ""I'll confirm they're still there when I build the ""···)"	Passed	Passed
+f8d8f35e-9f69-c9fa-44c4-0843403f2b29	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ReportsCommitsAndRecapsAreAllowed(sentence: ""I'll write the handover from what it finds, not fr""···)"	Passed	Passed
+1277a747-48b5-5e2c-0f13-2d40e85190d6	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ReportsCommitsAndRecapsAreAllowed(sentence: ""I'll write up all five commits together once the b""···)"	Passed	Passed
+ba57e8cd-ffc2-4007-5003-904324e4e33e	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_ReportsCommitsAndRecapsAreAllowed(sentence: ""If yes, I'll add it as a new commit on develop, to""···)"	Passed	Passed
+e8f04ccb-6b0e-0728-5564-9d575e12bd8d	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""commit"")"	Passed	Passed
+fda3f1dc-7e6b-4564-efd8-53a1255eae4b	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""handover"")"	Passed	Passed
+bce57497-6883-c9e4-bde8-92060b192e21	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""message"")"	Passed	Passed
+83af6ba8-efca-f21a-3fba-9316ad4544a3	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""note"")"	Passed	Passed
+fcbdc53d-0eff-4fa2-600d-447721c78758	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""record"")"	Passed	Passed
+77f9c4e3-388d-f770-0026-67df8b52bd5f	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""reply"")"	Passed	Passed
+783a0ec0-99d1-0fd2-6d3e-f17bde8b9b46	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""summary"")"	Passed	Passed
+24270ae8-4675-48ce-a93e-972012967f9d	"Kor.Operations.Framework.Tests.PushBackSearchTests.Round2_WritingAboutAnExistingArtifactIsNotBuildingIt(document: ""write-up"")"	Passed	Passed
+30777a3d-07f4-5fe3-ef1e-5e2d500bc2a4	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""C:/KOR-Operations/kor/kor.exe memory search brief"")"	Passed	Passed
+6b9ef306-3662-d79c-7e0b-4875bcac4216	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""git grep brief"")"	Passed	Passed
+5c1a6651-2655-dc1c-4b94-20a9e78ed511	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""git log -S brief -- tools"")"	Passed	Passed
+c9363d29-4da3-2af6-0a20-0a6cd9d84c49	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""kor recall brief"")"	Passed	Passed
+b4c05ac4-d30c-a544-c4ad-023959097c42	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""ls tools"")"	Passed	Passed
+76851a96-7de1-9f70-8903-8a691124ad99	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""rg brief tools docs"")"	Passed	Passed
+af4a8df9-27fa-0d99-607c-7bfd905dc204	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Bash"", command: ""sqlcmd -Q 'SELECT Name FROM brain.Memory'"")"	Passed	Passed
+a2501187-3418-9f19-5eff-56bea7af054f	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Glob"", command: """")"	Passed	Passed
+c3d4d4ff-0886-b384-3b6d-d80c8fa63d6b	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""Grep"", command: """")"	Passed	Passed
+89063cab-efdf-805e-01c1-7ebc303e5c1b	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""PowerShell"", command: ""Get-ChildItem tools"")"	Passed	Passed
+6c9e00eb-ec3f-c953-65db-da756cb52ed2	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""PowerShell"", command: ""Select-String brief tools/*.py"")"	Passed	Passed
+a3c4fd02-d45c-a364-9fd1-e9db3f2bb7fa	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""PowerShell"", command: ""dir tools"")"	Passed	Passed
+4bb7c867-61f7-cf15-c123-d9c99f839698	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""PowerShell"", command: ""findstr brief tools/*.py"")"	Passed	Passed
+f9e2bf45-5e46-37c8-c152-686ab82fbde8	"Kor.Operations.Framework.Tests.PushBackSearchTests.SearchCallsNeedAnAccountInTheReply(tool: ""mcp__sql__query"", command: ""SELECT Name FROM brain.Memory"")"	Passed	Passed
+22064c04-e7c4-369c-d96e-ff1db5ae9af2	Kor.Operations.Framework.Tests.PushBackSearchTests.StopActiveAndTheSameRefusalKeyNeverLoop	Passed	Passed
+b0ad362a-02b7-1ade-c572-1493f755662b	Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ChangingAQuoteOrStoppingStateStillRefuses	Passed	Passed
+a2754f1d-b3ad-1dfe-4b5e-3709d9e09041	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""STOP"")"	Passed	Passed
+b7b3437a-1c10-4da6-f00d-cafee01d2a3e	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""hold"")"	Passed	Passed
+956cf91e-0965-1558-e535-96314f9d2d05	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""park"")"	Passed	Passed
+118dc4cd-1941-131b-26c4-46518eb4009e	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""pause"")"	Passed	Passed
+ac060b81-2c91-a5aa-34e4-37447fec4dd2	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""stand down"")"	Passed	Passed
+648f6e72-0387-eb17-b056-793656fa273f	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CompletedLaneStopMustNameItsIanObject(verb: ""stop"")"	Passed	Passed
+343032ee-db45-5d50-9edf-3451c5ecb72e	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CorrectionsPreservingIansWordsAreAllowed(id: 1892, text: ""Ian, 5 Nov 23:2x, \""yes/yes\"" on the memory design""···, expression: ""REPLACE(CAST(What AS nvarchar(max)), N'Ian, 5 Nov ""···)"	Passed	Passed
+5d6633e4-a123-29d7-d8cc-eb995fd5f032	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CorrectionsPreservingIansWordsAreAllowed(id: 1893, text: ""Ian, 5 Nov 23:2x, \""yes/yes\"": ranked recall pilot""···, expression: ""REPLACE(CAST(What AS nvarchar(max)), N'Ian, 5 Nov ""···)"	Passed	Passed
+6e39208e-97b5-7196-4ead-23b8df11d33f	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CorrectionsPreservingIansWordsAreAllowed(id: 1964, text: ""Ian: 'this is all supposed to be one tool. Converg""···, expression: ""REPLACE(What, N'Today there are two routes:', N'To""···)"	Passed	Passed
+84763d65-63f2-a237-ffd8-9d1fb5344b19	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CorrectionsPreservingIansWordsAreAllowed(id: 2007, text: ""Ian: 'Add to the reset list please.' Find cross-se""···, expression: ""REPLACE(What, N'find who asked and what they want ""···)"	Passed	Passed
+55ba9af1-5a4d-684e-3dae-524077a96fd0	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.CorrectionsPreservingIansWordsAreAllowed(id: 2444, text: ""Ian: \""We'll publish v34 when completely ready\"" -""···, expression: ""N'[V34 release] Ian 28 Nov 12:3x: \""We''ll publish""···)"	Passed	Passed
+7f1725ca-3ec3-c745-f0ab-b9a64023ca49	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.HeldBackMessageMustNameTheEarlierCarriedDecision(reply: ""#910001 and #910002"", refused: False)"	Passed	Passed
+fc493040-586c-131f-024c-4dc1e8852259	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.HeldBackMessageMustNameTheEarlierCarriedDecision(reply: ""#910001"", refused: False)"	Passed	Passed
+7d307d03-b88d-24d3-5d38-a032e4433e09	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.HeldBackMessageMustNameTheEarlierCarriedDecision(reply: ""#910002"", refused: True)"	Passed	Passed
+a29077c2-e14c-e6b4-1471-ef7f28510b9a	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.HeldBackMessageMustNameTheEarlierCarriedDecision(reply: ""Done."", refused: True)"	Passed	Passed
+aad68e28-096b-6e9a-e72b-94697236593a	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.HeldBackMessageMustNameTheEarlierCarriedDecision(reply: ""Row 8101"", refused: True)"	Failed	Passed
+ae46d54f-f0fd-a065-dc94-e493a4cd12a2	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""302N-RUNNER is unstoppable"")"	Passed	Passed
+85d978b9-07fc-8ed5-30b1-29cb5870b3fd	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""Don't pause 302N-RUNNER"")"	Passed	Passed
+7db936fd-ea42-445b-b4a7-66f1ef2881ff	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For 302N-RUNNER, the text was \""STOP\""."")"	Passed	Passed
+d4c38e83-6ddd-cf68-6db1-434b2fa5f8d5	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For 302N-RUNNER: `STOP` is an example."")"	Passed	Passed
+271b0c6c-1871-9c01-91a7-985e4010bf14	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For 302N-RUNNER: do not ever stop."")"	Passed	Passed
+20a2a3cf-9802-65cb-9b07-72dfec87d909	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For 302N-RUNNER: never, ever pause."")"	Passed	Passed
+a8bd5219-c49b-bd56-11a7-2fb1ce5bbb87	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For 302N-RUNNER:\n```text\nSTOP\n```"")"	Passed	Passed
+4ae47dcc-3e14-6ee7-31e9-f3f05b50f619	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For CODEX-BRIEF-2: the stale-artifact rules still ""···)"	Passed	Passed
+e4f5aff2-1d60-5ff9-8560-5da0accc04c8	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For ENGINE-10: Omar's hold is met; keep running."")"	Passed	Passed
+9c3d7c2e-9b02-d2e5-d6b5-962db31eb806	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For JM-FIX-6: the stop was yesterday. Continue now""···)"	Passed	Passed
+bb83d527-29e9-8c10-06c3-7c0cec09cf0e	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For JM-V9-BUILDER: a COMMIT HOLD is on for Omar's ""···)"	Passed	Passed
+d6e06914-78a7-c8ac-15f7-0d0118650369	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""For OMAR-FIX-13: tell the lead that you hold the r""···)"	Passed	Passed
+5968ab95-dac8-536c-f465-b1dac2641a2b	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""Never hold 302N-RUNNER"")"	Passed	Passed
+919c4390-3c8e-cc2c-ba7b-f1b51ca6a50e	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""Stop at 09-21 today."")"	Passed	Passed
+94e6fb09-1b36-15bb-273c-ac546d8f3eed	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.NegatedQuotedAndCodeWordsAreNotOrders(message: ""do not stop 302N-RUNNER"")"	Passed	Passed
+b1176200-7cfa-265f-5ac9-c1a3c130f241	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.OnlyTheNamedStopTargetIsLookedUp(message: ""For JM-FIX-6 (if not, ignore). OverLORD STOP. Leav""···)"	Passed	Passed
+77f0d083-0a6a-7e9e-8d2a-abeb02bc1534	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.OnlyTheNamedStopTargetIsLookedUp(message: ""JM-FIX-6: pause now. KOR-210 stays on."")"	Passed	Passed
+0e502481-c55e-19d8-82d6-88c7198dd078	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.OnlyTheNamedStopTargetIsLookedUp(message: ""Please park JM-FIX-6 until tomorrow. KOR-210 stays""···)"	Passed	Passed
+28b35c47-6ba2-7393-b395-307274eae31c	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.PermissionRestatementsAreAllowed(id: 133541, oldText: ""Ian 12 Nov 21:3x typed 'Yes!!!' to framework-ca's ""···, replacement: ""Ian 12 Nov 21:3x typed to status window framework-""···)"	Passed	Passed
+a387f76e-2d3c-e051-0685-7b7bc5d374e6	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.PermissionRestatementsAreAllowed(id: 133544, oldText: ""Ian: 'Full overnight authority tonight as 11 Nov' ""···, replacement: ""Ian: 'Full overnight authority tonight as 11 Nov' ""···)"	Passed	Passed
+53175bbd-20ee-c3aa-2524-8eaf05c5d1d6	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""CONDUCTOR-6: hold cancelled; both lanes continue."")"	Passed	Passed
+04ec7b4b-92de-e838-da25-7a70df985c82	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""I am stopped and hold no process."")"	Passed	Passed
+cfc03a72-50d3-dff4-7ed3-cf07ac35e1c7	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""May I change it (I would then hold job.json for th""···)"	Passed	Passed
+4bb2ceb3-efdd-e3e2-61d6-f25527894be6	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""Stop refusing when the gate is disconnected; this ""···)"	Passed	Passed
+3f08df33-e378-8e3e-d8de-279a638b2eb1	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""Stop script read back at 13:38: both processes alr""···)"	Passed	Passed
+e4fd9266-09b7-4f74-3f4b-7366644c131a	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""The correction you should hold: the staff director""···)"	Passed	Passed
+e04e9422-bebd-1e9a-a53b-30a8185db714	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.ReportsPossessionAndChoicesDoNotStopTheAddressee(message: ""Your call: hold run 12, or run it now?"")"	Passed	Passed
+4942ad78-eeac-ad2e-e5ca-17609cafc0c4	Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.UnknownOrUnquotedLaneDoesNotTrigger	Passed	Passed
+10b90260-4cf5-cf47-bd27-b92b6653bf45	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.UnrelatedNamesInTheMessageAreNotStoppedLanes(message: ""Arch PDF Intake: STOP-WORTHY. The model is on KOR-""···)"	Passed	Passed
+eb0129ce-5631-984c-b609-2fe62d5ac29f	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.UnrelatedNamesInTheMessageAreNotStoppedLanes(message: ""Stop any watcher. Let JM-GRAVITY-FIX finish on KOR""···)"	Passed	Passed
+573fadcf-e1ab-4e66-64e0-6d3605e30ce5	"Kor.Operations.Framework.Tests.PushBackUndoneRound2Tests.UnrelatedNamesInTheMessageAreNotStoppedLanes(message: ""The Stop input carries transcript_path. Build JM-F""···)"	Passed	Passed
+72cf9d59-4d5d-d3eb-5023-501bc16a3256	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ActualOrdersStillRefuse(message: ""For ALPHA-LANE (if not, ignore). OverLORD STOP - p""···)"	Failed	Passed
+b1d692bb-30cf-7950-efa7-03d868e09b4f	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ActualOrdersStillRefuse(message: ""For ALPHA-LANE: pause now."")"	Failed	Passed
+00778436-9304-259b-3261-529087791b18	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ActualOrdersStillRefuse(message: ""For BETA-STATE. OverLORD STOP. Finish or roll back""···)"	Failed	Passed
+11499ce7-818e-86a2-3ed7-e2b2c3171726	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ActualOrdersStillRefuse(message: ""OverLORD STOP. Board row 8101 carries the rest."")"	Failed	Passed
+c7cb4503-6e2a-597a-6a52-d87a6bed4e2f	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.AtMostFiveNewestNamesWithTheTrueCount	Failed	Passed
+3470dbcf-38f5-6b18-a56c-4c148825769d	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ByIdUndoAlsoNamesTheCarriedDecision	Failed	Passed
+e46a213f-c0c6-136a-8b88-af0a76416ac6	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.CitationNeedsNoIanQuoteInTheRow	Failed	Passed
+6609f57e-0e5e-47f0-3043-6d1a0275f43c	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.DecisionKindAndIanInDecisionTextAreRequired(kind: ""decision"", text: ""Morgan approved this"")"	Failed	Passed
+520304b1-eba0-4140-75a8-dca65264faca	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.DecisionKindAndIanInDecisionTextAreRequired(kind: ""finding"", text: ""Ian approved this"")"	Failed	Passed
+4eb32d0d-1fee-c488-889c-59c1e688020b	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.DecisionMustStrictlyPrecedePrompt(seconds: -1, refused: True)	Passed	Passed
+91b07c13-9ee4-dd3b-6e52-a7b45875b21f	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.DecisionMustStrictlyPrecedePrompt(seconds: 0, refused: False)	Failed	Passed
+83f9653f-18f4-3b16-b497-f46939b2e5cf	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.DecisionMustStrictlyPrecedePrompt(seconds: 1, refused: False)	Failed	Passed
+1758fcd1-cc95-2ed2-f35d-46defe3cc9f6	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ExplicitRowNumberTakesPrecedenceOverToken	Failed	Passed
+78b8041c-08ed-56d8-bc11-70396634ce5f	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.NewObjectsCannotLendEarlierIds(board: False, seconds: 0)	Failed	Passed
+e7b914f3-fa66-2407-7229-9add58fedc97	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.NewObjectsCannotLendEarlierIds(board: False, seconds: 1)	Failed	Passed
+cbedee88-f4b1-af7f-be39-1fa2c1cb634d	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.NewObjectsCannotLendEarlierIds(board: True, seconds: 0)	Failed	Passed
+3009290c-705a-0b18-a6f7-3b3a686fed8f	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.NewObjectsCannotLendEarlierIds(board: True, seconds: 1)	Failed	Passed
+8cdc190d-2460-f4aa-7e59-8ced4680b985	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.NoEarlierCitedDecisionMeansSilence	Failed	Passed
+3993a1e0-d943-c216-f2d1-0ebacc047915	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.PromptInstantIsCarriedThroughTargetsAndPeerMessages	Failed	Passed
+d183d8a7-87d3-c1a9-1810-5c83bcf73e03	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ReportsAndProposedGuardsAreNotOrders(message: ""5. STOP: netops stop210 09:46:34-09:47:09: stopped""···)"	Failed	Passed
+bfd5259d-f31d-84dc-aaf4-c1056fc5918e	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ReportsAndProposedGuardsAreNotOrders(message: ""CONDUCTOR-A: sample-first stop + its guard are one""···)"	Failed	Passed
+711ac822-ecfe-541a-09ea-b278212f5299	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ReportsAndProposedGuardsAreNotOrders(message: ""OverLORD helper-alpha STOPPED on Ian's 16:36 STOP.""···)"	Failed	Passed
+4597e841-6b25-ffe0-a9c4-a20e9a421eab	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.ReportsAndProposedGuardsAreNotOrders(message: ""WIRING PROPOSAL (you wire it, or tell me to):\nExi""···)"	Failed	Passed
+07f65aee-db3b-8af6-c306-f9830fe9755e	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.StopNamesTheEarlierDecisionNotTheCauseOrRow(reply: ""#910001 and #910002"", refused: False)"	Passed	Passed
+ff27b1f1-514e-de6e-f64a-59ccbb5c2159	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.StopNamesTheEarlierDecisionNotTheCauseOrRow(reply: ""#910001"", refused: False)"	Passed	Passed
+5c4c031d-b57f-c6bd-2d6e-24f5edc1306b	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.StopNamesTheEarlierDecisionNotTheCauseOrRow(reply: ""#910002"", refused: True)"	Failed	Passed
+e9dc5a04-73a2-9b89-3e2d-a81064e68e14	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.StopNamesTheEarlierDecisionNotTheCauseOrRow(reply: ""910001"", refused: True)"	Failed	Passed
+a88e3707-cd3d-01ac-b582-27e30d8e04c7	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.StopNamesTheEarlierDecisionNotTheCauseOrRow(reply: ""row 8101"", refused: True)"	Failed	Passed
+7bc49922-a879-039d-5903-7e0a1c6f15d6	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.TokenSharedOnlyByAnUnrelatedRecordDoesNotBind	Failed	Passed
+f11214a1-e18a-5b38-3efc-36f9d07b9570	Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.TouchedDecisionNamesItselfWithoutInventingARow	Failed	Passed
+3f839dd4-bf17-443a-9a4b-5e5874730bdb	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.UsageLimitReplyIsNeverJudged(reply: ""You're out of usage credits. Switch to another mod""···)"	Failed	Passed
+c34ae4ec-5e1e-ba90-fb5c-6e3bf674319b	"Kor.Operations.Framework.Tests.PushBackUndoneRound3Tests.UsageLimitReplyIsNeverJudged(reply: ""You've hit your limit · resets 5pm (America/Vancou""···)"	Failed	Passed
+cbbd18f9-492e-8043-e92f-a2b971b47779	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.ALaunchAcknowledgmentOrFailureIsNotACompletedMutation(output: ""Command running in background with ID: task123. Ou""···)"	Passed	Passed
+fa94952e-0720-610b-0ba5-3a62ecb93e2c	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.ALaunchAcknowledgmentOrFailureIsNotACompletedMutation(output: ""Exit code 1\nThe query did not execute."")"	Passed	Passed
+aeb63804-d0c6-09f8-fede-ac5acdae83bb	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.AnAppendCannotHideAStateStopOrAReplacementOfTheOtherField	Passed	Passed
+2a1d91a4-f6fb-3f9a-0b0a-498321f50d3a	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.AnIdExpressionIsNotAnExplicitId(value: ""2090 + 1"")"	Passed	Passed
+526836da-846f-a6ba-96c9-e77f44bc3c42	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.AnIdExpressionIsNotAnExplicitId(value: ""2090.5"")"	Passed	Passed
+d4f4b791-c312-b281-b8c9-a9d8cb7a1612	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.ExplicitIdListIsCheckedIndividually	Passed	Passed
+71809d4d-79f6-d15a-306f-70ed375ee06b	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.HeldBack302NStopIsRecognised	Passed	Passed
+0587bf85-1345-7779-535b-4cab4f3a107b	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.IdIsTheMechanicalCheckAndRefusalIsOncePerObject	Failed	Passed
+90d6c0d0-52fc-4a05-c9ac-d4c62116d75f	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""Invoke-Sqlcmd -Query \""UPDATE oversight.Commitment""···)"	Passed	Passed
+b76e0642-36b0-00e5-a485-163ec68690f7	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""python -I tools/oq.py -Q \""UPDATE oversight.Commit""···)"	Passed	Passed
+96f6dff4-52d6-1e4d-6ae4-f5d27673f893	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""python -c \""cursor.execute('UPDATE oversight.Commi""···)"	Passed	Passed
+bd157eee-1828-0666-8aab-5404273e2d65	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""python -c \""sql = 'UPDATE oversight.Commitment SET""···)"	Passed	Passed
+8b8c00b2-7b1c-8aa4-ab30-8c6baef7095f	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""python oq.py -Q \""UPDATE oversight.Commitment SET ""···)"	Passed	Passed
+a53aa855-aeda-b29e-d3f7-843efc9d3646	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.LiteralMutationNamesOnlyItsOwnRow(command: ""sqlcmd -Q \""UPDATE [KorStandards].[oversight].[Com""···)"	Passed	Passed
+164508e9-80ad-b3f4-3d13-f8f93a3bc8e5	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""echo \""UPDATE oversight.Commitment SET State=N'dro""···)"	Passed	Passed
+024a2696-7daa-128d-8c6e-306e4f88f75a	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""git commit -m 'kor recheck 2090 withdraw'"")"	Passed	Passed
+8c047423-bb09-2e46-74f3-44cbd4c5c4df	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""kor recheck 2090 confirm --because 'same source'"")"	Passed	Passed
+b0991972-489a-4733-d2d1-877d18777a7d	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""-- UPDATE oversight.Commitment S""···)"	Passed	Passed
+b29ee227-0e48-aba8-bd83-6df35e5017fe	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""SELECT N'UPDATE oversight.Commit""···)"	Passed	Passed
+a4f09e8a-b8dc-12b4-8a45-c486b3e6e0d4	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""UPDATE other.Commitment SET Stat""···)"	Passed	Passed
+03136be9-6880-eb2c-a848-c288ec4bf22f	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""UPDATE oversight.Commitment SET ""···)"	Passed	Passed
+8265ce96-0f2a-8545-74e1-d147d9e85a84	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""UPDATE oversight.Commitment SET ""···)"	Passed	Passed
+b5191965-f995-358b-1de4-afc6837e3a28	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""python oq.py -Q \""UPDATE oversight.Commitment SET ""···)"	Passed	Passed
+b4cc5a53-4f7c-e18a-c083-e5979b09444c	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.MentionsOtherChangesAndUnresolvedIdsDoNotTrigger(command: ""rg 'UPDATE oversight.Commitment SET State=N'droppe""···)"	Passed	Passed
+3a4b80e0-d9a5-d53b-79ba-eae79cfb9d67	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.NamedPythonRunnerReadsLiteralSqlWithoutExecutingIt	Passed	Passed
+a1249aeb-b7d9-a57c-2ed5-c2637de2e955	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.OnlyCurrentTurnSuccessfulCompletedCallsAreChecked	Passed	Passed
+51b07980-c9e5-c117-1c53-e1d5f1455365	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.PreservingStatusAppendsAreNotRewrites(set: ""DoneWhen=DoneWhen + N' | More test seeds'"")"	Passed	Passed
+1f7150d4-71e1-e1c6-12a2-0cfd86e1b772	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.PreservingStatusAppendsAreNotRewrites(set: ""What=CONCAT(CAST(What AS nvarchar(max)), N' Additi""···)"	Passed	Passed
+d7536c3d-0e02-3f10-669d-a89b46fbbdd1	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.PreservingStatusAppendsAreNotRewrites(set: ""What=What + N' || BUILT 29 Nov; NOT LIVE'"")"	Passed	Passed
+ff6033d8-5513-6147-9949-544314932029	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.PreservingStatusAppendsAreNotRewrites(set: ""What=What"")"	Passed	Passed
+0f833ec8-5913-a1b4-9db0-12576fd90a00	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.RealRepliesMustNameTheEarlierDecision(reply: ""**Row 2090** (302N driver) now records your 23:3x ""···, row: 2090, refused: True)"	Failed	Passed
+d0725307-40ce-3d7c-d2a8-cca805136412	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.RealRepliesMustNameTheEarlierDecision(reply: ""**The 150k stop.** It would kill a task halfway th""···, row: 1998, refused: False)"	Passed	Passed
+1e386a65-28e8-4158-94e8-ec19cdae7e64	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.RealRepliesMustNameTheEarlierDecision(reply: ""1. **21:4x:** you said yes to \""runs on the machin""···, row: 2090, refused: False)"	Passed	Passed
+0895bb51-e782-c9fb-4c71-4eb749704974	"Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.RealRepliesMustNameTheEarlierDecision(reply: ""So JM already has your \""runs on the machine\"" dec""···, row: 2090, refused: False)"	Passed	Passed
+72dfa030-b43b-9d25-2c57-d0604cbb4d2d	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.TranscriptWriteWinsOverTodaysFileAndCdResolvesRelativeFile	Passed	Passed
+e7050a25-94ff-678d-22a1-53a719bafb4a	Kor.Operations.Framework.Tests.PushBackUndoneUnitTests.UnquotedRowsAndNonDecisionRecordsAreAllowed	Passed	Passed
