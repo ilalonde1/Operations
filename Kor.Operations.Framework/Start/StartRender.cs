@@ -376,18 +376,19 @@ public static partial class StartRender
     /// print); content past the last wired page is cut there with a note. Measured 3 Nov: the longest is NetworkOps',
     /// 1,866 office + 21,617 legacy chars - 3 pages of the 4 wired.
     /// </summary>
-    public static string Memory(StartSide side, int page, int pages, int? budget, string exe)
+    public static string Memory(StartSide side, int page, int pages, int? budget, string exe, bool index = false)
     {
         if (page < 1 || pages < page) throw new ArgumentException($"--page {page} is not within 1..{pages}");
-        static StartRecord M(StartRecord r) => r with
+        StartRecord M(StartRecord r) => r with
         {
-            Description = SecretGuard.Mask(r.Description)!, Body = SecretGuard.Mask(r.Body), Name = SecretGuard.Mask(r.Name)!,
+            Description = SecretGuard.Mask(r.Description)!, Body = SecretGuard.Mask(r.Body),
+            Name = SecretGuard.Mask(index ? r.Name.ReplaceLineEndings(" ") : r.Name)!,
         };
         var legacy = side.Records.Where(r => r.FromFileMemory).Select(M).ToList();
         var office = side.Office.Select(M).ToList();
-        var blocks = new List<string> { WriteLine(side.Module) };
-        if (office.Count > 0) blocks.Add(Office(office, 0, exe, capOverride: int.MaxValue));
-        blocks.Add(legacy.Count > 0 ? Legacy(side.Module, legacy, null) : "LEGACY MEMORY: none - this lane has no imported file memory.");
+        var blocks = new List<string> { WriteLine(side.Module, exe, index) };
+        if (index || office.Count > 0) blocks.Add(Office(office, 0, exe, capOverride: int.MaxValue, index: index));
+        blocks.Add(index || legacy.Count > 0 ? Legacy(side.Module, legacy, null, index) : "LEGACY MEMORY: none - this lane has no imported file memory.");
         var body = string.Join("\n", blocks);
         if (budget is null) return SecretGuard.Mask(SideHead(side.Module, "MEMORY", side.ReadAt) + "\n" + body)!;
         // the head names "page N of M"; M is the count of pages the content needs, at most the wired ones
@@ -400,16 +401,18 @@ public static partial class StartRender
         if (page == pages && chunks.Count > pages)
         {
             var note = $"\n... [memory continues past page {pages} of the session start ({chunks.Count - pages} more page(s)) - " +
-                       $"kor start --module \"{side.Module}\" --part memory --text for all]";
+                       $"kor start --module \"{side.Module}\" --part memory{(index ? " --index" : "")} --text for all]";
             // cut at a whole line too (review row 247): the first chunk of this page that leaves room for the note
             text = (Chunk(text, Math.Max(1, budget.Value - headRoom - note.Length)).FirstOrDefault() ?? "").TrimEnd() + note;
         }
         return SecretGuard.Mask(head + "\n" + text)!;
     }
 
-    private static string WriteLine(string module) =>
-        "This is the module's memory, from the DB. A '[title](file.md)' line below names the record whose name is that file's stem: " +
-        $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" show --lane \"{module}\" --name <stem> (Office lines: --lane Office). " +
+    private static string WriteLine(string module, string exe = "kor", bool index = false) =>
+        (index ? "This is an index - an Office decision is whole; every other record is its id and name. One record's body: "
+               : "This is the module's memory, from the DB. A '[title](file.md)' line below names the record whose name is that file's stem: ") +
+        $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" show --lane \"{module}\" --name <{(index ? "name" : "stem")}> (Office lines: --lane Office). " +
+        (index ? $"Records for a task: \"{exe}\" recall --module \"{module}\" \"<task in plain words>\". " : "") +
         $"New memories go into the DB (kor record --module \"{module}\" ..., or as this repo's CLAUDE.md says), never into a memory file.";
 
     /// <summary>Whole lines into chunks of at most <paramref name="max"/> chars (a single longer line is split hard).</summary>
@@ -609,15 +612,38 @@ public static partial class StartRender
         return string.Join("\n", lines);
     }
 
-    private static string Office(IReadOnlyList<StartRecord> office, int level, string exe, int? capOverride = null)
+    private static string Office(IReadOnlyList<StartRecord> office, int level, string exe, int? capOverride = null, bool index = false)
     {
+        if (index)
+        {
+            var rows = office.Where(r => r.Name != ModuleState.IndexName).OrderByDescending(r => r.Id).ToList();
+            var groups = new List<string>();
+            void Group(string title, IEnumerable<StartRecord> records, string detail, Func<StartRecord, string> line)
+            {
+                var entries = records.Select(line).ToList();
+                groups.Add(entries.Count == 0 ? title + ": none."
+                    : $"{title} ({entries.Count}, {detail}newest first):\n" + string.Join("\n", entries));
+            }
+            Group("OFFICE DECISIONS", rows.Where(r => r.Kind == "decision"), "whole, ",
+                  r => $"- record #{r.Id} [decision] {r.Name} - {r.Description}");
+            var lessons = rows.Where(r => r.Kind == "lesson").ToList();
+            if (lessons.Any(r => r.HasLiveCheck is null))
+                Group("OFFICE LESSONS", lessons, "checks not read, ", r => $"- #{r.Id} {r.Name}");
+            else
+            {
+                Group("OFFICE LESSONS WITH A LIVE brain.Check", lessons.Where(r => r.HasLiveCheck == true), "", r => $"- #{r.Id} {r.Name}");
+                Group("OFFICE LESSONS WITH NO brain.Check", lessons.Where(r => r.HasLiveCheck == false), "", r => $"- #{r.Id} {r.Name}");
+            }
+            Group("OTHER OFFICE RECORDS", rows.Where(r => r.Kind is not ("decision" or "lesson")), "", r => $"- #{r.Id} [{r.Kind}] {r.Name}");
+            return string.Join("\n", groups);
+        }
         if (office.Count == 0) return "";
         var cap = capOverride ?? (level == 0 ? OfficeMax : 1200);
         var head = $"OFFICE LESSONS (lane '{ModuleState.OfficeLane}') - every KOR lead gets these, the same day they are learned. They bind here too. " +
                    $"Body: \"{exe}\" memory --module {ModuleState.OfficeLane}.";
         if (level >= 2) return head + " [cut at the session-start limit - kor start --text]";
-        var index = office.FirstOrDefault(r => r.Name == ModuleState.IndexName)?.Body;
-        var text = index is not null ? head + "\n" + index.Trim()
+        var indexBody = office.FirstOrDefault(r => r.Name == ModuleState.IndexName)?.Body;
+        var text = indexBody is not null ? head + "\n" + indexBody.Trim()
             : string.Join("\n", new[] { head }.Concat(office.Where(r => r.Name != ModuleState.IndexName)
                                                            .Select(r => $"- record #{r.Id} [{r.Kind}] {r.Name} - {r.Description}")));
         if (text.Length <= cap) return text;
@@ -648,18 +674,22 @@ public static partial class StartRender
               $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" list --lane \"{module}\"";
     }
 
-    private static string Legacy(string module, List<StartRecord> legacy, int? room)
+    private static string Legacy(string module, List<StartRecord> legacy, int? room, bool index = false)
     {
-        var index = legacy.FirstOrDefault(r => r.Name == ModuleState.IndexName);
         var rows = legacy.Where(r => r.Name != ModuleState.IndexName).ToList();
+        if (index)
+            return rows.Count == 0 ? "LEGACY MEMORY: none - this lane has no imported file memory."
+                : $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record; ids and names):\n" +
+                  string.Join("\n", rows.OrderByDescending(r => r.Id).Select(r => $"- #{r.Id} {r.Name}" + (r.Status == "stale" ? " [STALE]" : "")));
+        var indexRecord = legacy.FirstOrDefault(r => r.Name == ModuleState.IndexName);
         var head = $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record above; " +
                    "a row imported with its file's SHA-256 goes stale when the file changes, one imported before 168 has no source)";
         // with an index: the STALE names on a line of their own, the index whole, then the rows it does not name. Without
         // one: every row on its own line, a stale one marked there (review row 268: never a name twice, never "...: a, b:")
-        var full = index?.Body is { } b
+        var full = indexRecord?.Body is { } b
             ? head + Names("STALE - the memory file changed since it was imported (read the file, or re-import the lane)",
                            rows.Where(r => r.Status == "stale").Select(r => r.Name).ToList(), module) +
-              $"\nThe lane's curated index, record #{index.Id}:\n" + b.Trim() +
+              $"\nThe lane's curated index, record #{indexRecord.Id}:\n" + b.Trim() +
               Names("Imported, not named in the index", rows.Where(r => !NamedIn(b, r.Name)).Select(r => r.Name).ToList(), module)
             : string.Join("\n", new[] { head + ":" }.Concat(rows.Select(r => $"- record #{r.Id} [{r.Kind}] {r.Name} - {r.Description}" +
                 (r.Status == "stale" ? " [STALE - the memory file changed since it was imported]" : ""))));

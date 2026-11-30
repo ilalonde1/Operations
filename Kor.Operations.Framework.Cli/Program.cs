@@ -149,7 +149,7 @@ public static partial class Program
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
         private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };
 
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--control", "--wiring", "--baseline", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run" };
+        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--control", "--wiring", "--baseline", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 
         /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();
@@ -600,7 +600,7 @@ public static partial class Program
         error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");
         error.WriteLine("       " + BoardAddUsage);
         error.WriteLine("       kor enroll-check [--all] [--dir D] [--days N (7)] [--hook]   (every framework hook in .claude/settings.json and .git/hooks, and a session-start in brain.Event where sessions ran; one verdict line, exit 1 on a finding - 0 with --hook)");
-        error.WriteLine("       kor start --module M [--owner O]... [--no-helpers] [--part record|state|memory|records|pages|board|all] [--pages-wired W (record)] [--tag T (board: only rows tagged [T] or [was T]; with no --owner, any owner's, no owner named)] [--page N --pages M (memory, records)] [--hook | --text] [--dir D] [--session S] [--start-source S]   (SessionStart JSON on stdin with --hook)");
+        error.WriteLine("       kor start --module M [--owner O]... [--no-helpers] [--part record|state|memory|records|pages|board|all] [--index (memory)] [--pages-wired W (record)] [--tag T (board: only rows tagged [T] or [was T]; with no --owner, any owner's, no owner named)] [--page N --pages M (memory, records)] [--hook | --text] [--dir D] [--session S] [--start-source S]   (SessionStart JSON on stdin with --hook)");
         return 2;
     }
 }

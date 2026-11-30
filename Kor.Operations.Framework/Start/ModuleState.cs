@@ -14,6 +14,9 @@ public sealed record StartRecord(int Id, string Lane, string Name, string Kind, 
     /// <summary>When the decision/record was recorded in the database; null when the read did not supply it.</summary>
     public DateTimeOffset? CreatedAtUtc { get; init; }
 
+    /// <summary>Membership in brain.vw_LiveCheck by MemoryId; null when not asked or the read failed.</summary>
+    public bool? HasLiveCheck { get; init; }
+
     /// <summary>
     /// A Claude Code memory file moved into the DB, known by WHAT IT CITES, never by a field beside it (3 Nov: the
     /// rule was "SourceKind is null", so 121 Framework rows imported after 168 - written 'session' - were in no section):
@@ -319,11 +322,12 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     /// <c>_five-questions</c> and <c>_index</c>) and, when <paramref name="handover"/>, the handover's STATE NOW at HEAD
     /// (git). It writes nothing and runs no check: freshness and query checks are the record part's.
     /// </summary>
-    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover)
+    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover, bool readChecks = false)
     {
         using var c = db.Command(
             $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @m AND Kind <> N'issue' ORDER BY Kind, Name; " +
-            $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name;", 30);
+            $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name;" +
+            (readChecks ? OfficeChecksSql : ""), 30);
         c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
         c.Parameters.Add("@office", SqlDbType.NVarChar, 60).Value = OfficeLane;
         List<StartRecord> records, office;
@@ -332,9 +336,38 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
             records = ReadRecords(r, issues: false);
             r.NextResult();
             office = ReadRecords(r, issues: false);
+            if (readChecks) office = ReadOfficeChecks(office, () =>
+            {
+                if (!r.NextResult()) return null;
+                var ids = new List<int>();
+                while (r.Read())
+                {
+                    if (r.IsDBNull(0)) return null;
+                    ids.Add(r.GetInt32(0));
+                }
+                return ids;
+            });
         }
         var h = handover ? HandoverState.Read(records.FirstOrDefault(x => x.Name == FiveQuestionsName), module, fromDir) : null;
         return new StartSide(module, DateTimeOffset.Now, records, h) { Office = office };
+    }
+
+    // One extra result set on the same connection, only for the opt-in index. The inner SELECT compiles at a
+    // lower scope so even a missing view/denied login is caught without losing the preceding record sets.
+    // NULL is NOT READ; an empty successful set means no checks. MemoryLane is the record's lane, not the
+    // check's Module (which says where it applies). Liveness belongs entirely to the view.
+    private const string OfficeChecksSql =
+        " BEGIN TRY EXEC sys.sp_executesql N'SELECT DISTINCT MemoryId FROM brain.vw_LiveCheck WHERE MemoryLane = @office;', " +
+        "N'@office nvarchar(60)', @office = @office; END TRY " +
+        "BEGIN CATCH SELECT CAST(NULL AS int) AS MemoryId; END CATCH;";
+
+    /// <summary>Consume the whole read before setting any flag: a failed/partial read is unknown for every row.</summary>
+    internal static List<StartRecord> ReadOfficeChecks(IReadOnlyList<StartRecord> office, Func<IEnumerable<int>?> read)
+    {
+        HashSet<int>? ids;
+        try { ids = read()?.ToHashSet(); }
+        catch (Exception) { ids = null; } // the records remain usable even when the optional check read fails
+        return office.Select(row => row with { HasLiveCheck = ids is null ? null : ids.Contains(row.Id) }).ToList();
     }
 
     /// <summary>
