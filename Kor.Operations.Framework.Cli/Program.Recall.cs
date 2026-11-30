@@ -19,7 +19,7 @@ namespace Kor.Operations.Framework.Cli;
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
-/// Add <c>--push-back</c> to replay DID and SEARCHED without a database/index, printing each refusal's rule, file, line and sentence.
+/// Add <c>--push-back</c> to replay DID, SEARCHED and RESULT (rules 3-5 only) without a database/index, printing each refusal's rule, file, line and sentence.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
@@ -190,7 +190,7 @@ public static partial class Program
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
             // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
             // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            var history = (PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            var history = (PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0 || PushBack.ResultClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
                 ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
             if (current >= 0) history.RemoveRange(current, history.Count - current);
@@ -319,7 +319,8 @@ public static partial class Program
         {
             var history = events.GetRange(0, at);
             foreach (var (rule, v) in new[] { ("did", PushBack.ReadRefusal(text, history, refused)),
-                         ("searched", PushBack.SearchRefusal(text, history, refused)) })
+                         ("searched", PushBack.SearchRefusal(text, history, refused)),
+                         ("result", PushBack.ResultRefusal(text, history, refused)) })
             {
                 if (!v.Refuse) continue;
                 count++;

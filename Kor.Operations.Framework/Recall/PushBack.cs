@@ -20,12 +20,20 @@ namespace Kor.Operations.Framework.Recall;
 /// in this turn. With no refusal in this turn, any earlier session read suffices: deliberate looseness for recaps, without
 /// checking that the earlier read was of the thing named. Does NOT match objects or judge whether a read was whole.
 ///
+/// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
+/// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// PDF/PNG reads, listings, git log and process checks do not count. Unknown results, starts, conditions and quotes are not outcomes.
+/// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
+/// "run 23 started" backed by a process check is outside this rule. Reads are NOT tied to the named run: another run's gate or
+/// any unrelated log clears the claim. Does NOT verify the numbers or enforce their position in the reply; the refusal asks for
+/// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
+///
 /// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
 /// of what was searched (including named existing files/verbs). Writing a handover, note or commit is not a build.
 /// An exact normalised repeat of an earlier searched, explained proposal is exempt; a new sentence still needs its own turn's search.
 /// Quoted/code text and negated proposals are excluded. This checks observable calls and words, not relevance or search quality.
 ///
-/// Each refusal fires once per session per key (a record id, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
+/// Each refusal fires once per session per key (a record id, or rule 2/3/4/5's claim), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
 /// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
@@ -298,6 +306,85 @@ public static class PushBack
         return new Verdict(false, null, "already refused these opened/read claims");
     }
 
+    private static readonly Regex RunOutcome = new(
+        @"(?i)\b(?<run>(?:(?:the|this|that|our|current|latest|last|previous|full|filtered)\s+)*(?:" +
+        @"(?:test[- ]run|run|job)(?:\s*#?\d+(?:[-.]\d+)*)?|build|suite|\d{5}(?:-\d+)?\s+job))" +
+        @"\s*(?:[:—–-]\s*)?(?:(?:has|have|had)\s+)?(?:already\s+)?" +
+        @"(?:passed|failed|finished|completed|succeeded|produced|shipped|(?:is|was)\s+(?:done|green|red)|\d+\s+of\s+\d+)\b",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>Direct outcome assertions outside quotes/code; an admission of an unread result alone is not a claim.</summary>
+    public static IReadOnlyList<string> ResultClaims(string reply)
+    {
+        var prose = Prose(Regex.Replace(reply, @"(?<!\w)'(?:[^'\r\n]|(?<=\w)'(?=\w))*'(?!\w)", " "))
+            .Replace("**", "", StringComparison.Ordinal);
+        return Regex.Split(prose, @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s =>
+            !s.EndsWith('?') && RunOutcome.Matches(s).Any(m =>
+                !Regex.IsMatch(s[..m.Index], @"(?i)\b(?:if|once|when|until|unless|whether)\b[^,;.!?]*$"))).ToArray();
+    }
+
+    private static bool IsResultFile(string path)
+    {
+        var name = path.Trim('"', '\'').Replace('\\', '/').Split('/')[^1];
+        if (!Regex.IsMatch(name, @"(?i)\.(?:txt|json|jsonl|xml|csv|tsv|md|ya?ml|console|log|trx)$")) return false;
+        return Regex.IsMatch(name, @"(?i)\.(?:console|log|trx)$|(?:^|[-_.])(?:gates?|test[-_]?results?|verdict|response)(?:[-_.]|$)|-last\.txt$");
+    }
+
+    private static readonly Regex ResultReader = new(
+        @"(?im)" + ShellCommandStart + ShellProgramPath +
+        @"(?:cat|type|Get-Content|gc|head|tail|sed|grep|rg|Select-String)(?:\.exe)?[""']?\s+(?<args>[^;&|\r\n]+)",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ResultCommand = new(
+        @"(?im)" + ShellCommandStart + ShellProgramPath + @"(?:" +
+        @"dotnet(?:\.exe)?[""']?\s+(?:test|build)\b|kor(?:\.exe)?[""']?\s+testdiff\b|" +
+        @"python3?(?:\.exe)?[""']?\s+(?:-[a-z]+\s+)*[^\r\n;&|]*_test\.py[""']?(?=\s|$))",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex ResultLine = new(
+        @"(?im)^\s*(?:Passed!|Failed!|Build (?:succeeded|FAILED)\b|(?:Process )?exit(?:ed with)? code\s*:?\s*-?\d+\b|" +
+        @"NO NEW FAILURES\b|NEW FAILURES\b|Ran \d+ tests?\b|OK\s*$|FAILED\s*\(|Test Run (?:Successful|Failed|Aborted)\b|Test summary:)",
+        RegexOptions.CultureInvariant);
+
+    private static bool IsResultRead(WholeEv call)
+    {
+        if (call.Kind != WholeKind.Call || !call.Answered || string.IsNullOrWhiteSpace(call.Output) ||
+            HookRefused.IsMatch(call.Output) || Regex.IsMatch(call.Output,
+                @"(?im)^\s*(?:Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return false;
+        if (call.Tool == "Read") return IsResultFile(call.FilePath ?? call.Input);
+        if (call.Tool is not ("Bash" or "PowerShell")) return false;
+        if (ResultCommand.IsMatch(call.Input) && ResultLine.IsMatch(call.Output)) return true;
+        foreach (Match reader in ResultReader.Matches(call.Input))
+        {
+            // A destination is not a read, even when the command's input is an ordinary source file.
+            var args = reader.Groups["args"].Value.Split('>')[0];
+            if (Regex.Matches(args, @"""[^""]*""|'[^']*'|[^\s]+").Any(m => IsResultFile(m.Value))) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Only this human turn supplies result credit. The existing ledger records one key for the complete claim set,
+    /// so repeating the same multi-sentence reply cannot cause a second refusal for its next sentence.</summary>
+    public static Verdict ResultRefusal(string reply, IReadOnlyList<WholeEv> history, ISet<string> alreadyRefused)
+    {
+        if (reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
+        var claims = ResultClaims(reply);
+        if (claims.Count == 0) return new Verdict(false, null, "no run outcome claim");
+        for (var i = history.Count - 1; i >= 0; i--)
+        {
+            if (history[i].Kind == WholeKind.Prompt && history[i].Tool == "human") break;
+            if (IsResultRead(history[i])) return new Verdict(false, null, "completed result read this turn");
+        }
+        var normal = string.Join("\n", claims.Select(ProposalKey).Distinct().Order(StringComparer.Ordinal));
+        var key = "result:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normal)))[..16];
+        if (alreadyRefused.Contains(key)) return new Verdict(false, null, "already refused these result claims");
+        var sentence = claims[0];
+        var run = RunOutcome.Match(sentence).Groups["run"].Value;
+        return new Verdict(true, key,
+            $"BRAIN PUSH-BACK (result): RULE 5, RESULT - {run}: \"{Cut(sentence, 300)}\". " +
+            "No completed result read is visible since the last human prompt. " +
+            $"Read {run}'s gate file, exit/result line or console log now. Lead the reply with the result as X of Y; " +
+            $"check owed: {run}'s gates/exit result (name any failing or still-unchecked gate).", sentence);
+    }
+
     // Seen, saw, looked at only: "approved" claims were 3 of the 5 false alarms in the 10 Nov replay (cde1e168, 44 replies), each already
     // naming its evidence. A claim inside quotation marks is a quote, not a claim.
     private static readonly Regex Seen = new(
@@ -387,7 +474,9 @@ public static class PushBack
                 $"cite {d.Ref}; if it goes against it, tell Ian so in plain words with his own words above. A word match is not proof it applies.");
         }
         var did = ReadRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
-        return did.Refuse ? did : SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
+        if (did.Refuse) return did;
+        var searched = SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
+        return searched.Refuse ? searched : ResultRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
     }
 
     private static string Cut(string s, int most) => s.Length <= most ? s : s[..(most - 3)] + "...";
