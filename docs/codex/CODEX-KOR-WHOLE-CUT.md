@@ -39,7 +39,12 @@ for counts and phrases ("N failed", "not checked", "out of scope"), and free tex
 4. The CLI: `kor whole` (hook and `--replay`) takes `--enforce all|cut-record` (default cut-record) so the two can be
    replayed side by side. Nothing else about the hook's input, output shape or logging changes; a refusal still logs
    one GuardRefusal row as today; an allow logs nothing.
-5. No flag-collection code, regex or rule is deleted. This is a switch, so a rule can be turned back on when real
+5. Line references corrected (review 4115): `Decide` is at WholeGate.cs:1403 and `Judge` at :1416. The LIVE path is
+   `kor context --hook`: the gate runs inside it (`WholeRefusal` -> `WholeDecide`, the comment at
+   Program.Whole.cs:9-13), and the `WholeLedger` is built at Program.Whole.cs:57. That call site gets the default
+   `CutRecordOnly`; add a CLI-level case showing `kor context --hook` allows a count-flag board close and refuses a
+   cut-record board close with no flag given. `--enforce` is accepted wherever the ledger is built from the CLI.
+6. No flag-collection code, regex or rule is deleted. This is a switch, so a rule can be turned back on when real
    refusals judge it right.
 
 ## Cases first (commit A), then the change (commit B), then the response (commit C)
