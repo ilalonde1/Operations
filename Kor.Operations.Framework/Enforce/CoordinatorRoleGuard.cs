@@ -135,13 +135,7 @@ public static partial class CoordinatorRoleGuard
                     targets = new List<string> { (named ?? args.FirstOrDefault(a => a != name) ?? ".") + "/" + name };
                 foreach (var target in targets)
                 {
-                    if (IsRemoval(program) && Resolve(target, dir) is { } path)
-                    {
-                        if (CleanupRoot(path)) continue;
-                        // A checkout root is project work even under TEMP or a declared check-output directory.
-                        if (string.Equals(RepositoryRoot(path), path, StringComparison.OrdinalIgnoreCase))
-                            return new(true, "checkout removal", path);
-                    }
+                    if (IsRemoval(program) && Resolve(target, dir) is { } path && CleanupRoot(path)) continue;
                     if (Target(target, "shell write") is { } r) return r;
                 }
             }
