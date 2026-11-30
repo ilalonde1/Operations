@@ -22,12 +22,15 @@ ROOTS (`MainSibling(path)` not null, CoordinatorRoleGuard.Paths.cs ~55-67). On 2
 path that is its own repository root) was rejected as reaching past that rule - do NOT do that.
 
 ## The change
-1. In the removal branch (~138): when the resolved target IS a sibling root (`MainSibling(path)` not null) and
-   `CleanupRoot(path)` is false, refuse right there with rule name `checkout removal` and the path - BEFORE the
+1. In the removal branch (~138): when the resolved target IS an existing DIRECTORY that is a sibling root
+   (`Directory.Exists(path)` and `MainSibling(path)` not null - `MainSibling` checks only the name and a neighbouring
+   `<prefix>/.git`, so a plain FILE such as `Repo-notes.txt` beside a `Repo` checkout also matches it and must stay
+   judged as at base; add that case) and `CleanupRoot(path)` is false, refuse right there with rule name `checkout removal` and the path - BEFORE the
    TEMP / scratch / declared-output allowances can allow it. Nothing else changes: a non-sibling path (a throwaway
    `git init` folder, a plain temp folder) is judged exactly as at 40d8ff9b.
 2. Header (office rule 11): covers / does not cover - at least: removing the PARENT folder that holds a sibling
-   checkout, or a subfolder of one, under TEMP is still judged by the TEMP allowance; a symlink or a program that
+   checkout, or a subfolder of one, under TEMP is still judged by the TEMP allowance; MOVING a dirty sibling checkout under TEMP (`mv <TEMP>/Repo-dirty
+   <TEMP>/x`, the Moves branch ~142-149) is still allowed; a symlink or a program that
    deletes by itself; and one same-class fault still missed.
 
 ## Cases first (commit A, red at base), then the change (B), then the response (C)
