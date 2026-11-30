@@ -200,16 +200,41 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     internal async Task<bool> FlushPendingProjectNotesAsync(Guid? meetingId, CancellationToken ct = default)
     {
         if (meetingId is null) return true;
-        var ok = true;
-        foreach (var (wbs1, pending) in _pendingProjectNotes.ToArray())
+        var toSave = new System.Collections.Generic.List<(string Wbs1, (Guid MeetingId, string Notes, int Version) Pending)>();
+        // Review 3842: the version bump shares a gate with the timer's check-and-claim
+        // (TryClaimProjectNoteSave), so a timer either sees the bump and stops, or has already put its save
+        // in _projectNoteSavesInFlight, where the WhenAll below waits for it.
+        lock (_projectNoteSaveGate)
         {
-            if (pending.MeetingId != meetingId.Value) continue;
-            // Invalidate the queued timer so it does not write the same text again afterwards.
-            _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
-            ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
+            foreach (var (wbs1, pending) in _pendingProjectNotes.ToArray())
+            {
+                if (pending.MeetingId != meetingId.Value) continue;
+                // Invalidate the queued timer so it does not write the same text again afterwards.
+                _projectNotesVersions.AddOrUpdate(wbs1, 1, (_, v) => v + 1);
+                toSave.Add((wbs1, pending));
+            }
         }
+        var ok = true;
+        foreach (var (wbs1, pending) in toSave)
+            ok &= await SaveProjectNoteNowAsync(pending.MeetingId, wbs1, pending.Notes, pending.Version, ct).ConfigureAwait(false);
         await Task.WhenAll(_projectNoteSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
         return ok;
+    }
+
+    private readonly object _projectNoteSaveGate = new();
+
+    /// <summary>Review 3842: the debounce timer's last version check and its registration as in flight, in
+    /// one step under the flush's gate. Returns null when the version moved on (edited again, or flushed).
+    /// The caller completes the returned claim when its save has finished.</summary>
+    private TaskCompletionSource? TryClaimProjectNoteSave(string wbs1, int version)
+    {
+        lock (_projectNoteSaveGate)
+        {
+            if (!_projectNotesVersions.TryGetValue(wbs1, out var currentVersion) || currentVersion != version) return null;
+            var claim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _projectNoteSavesInFlight.TryAdd(claim.Task, 0);
+            return claim;
+        }
     }
 
     /// <summary>The one project-note write; tracked while in flight so a flush can wait for it, and the
@@ -837,22 +862,32 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             try
             {
                 await Task.Delay(NotesSaveDelay, _disposeCts.Token).ConfigureAwait(false);
-                if (version != Volatile.Read(ref _notesSaveVersion))
-                {
-                    return;
-                }
 
-                Guid? pendingMeetingId;
+                // Review 3842 (same shape as the project notes): the version check and the registration as
+                // in flight happen in one step under _notesGate, where the flush bumps the version, so a
+                // flush either stops this save or waits for it.
                 string? pendingNotes;
+                TaskCompletionSource claim;
                 lock (_notesGate)
                 {
-                    pendingMeetingId = _pendingNotesMeetingId;
+                    if (version != _notesSaveVersion || _pendingNotesMeetingId != meetingId)
+                    {
+                        return;
+                    }
+
                     pendingNotes = _pendingNotesValue;
+                    claim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _meetingNotesSavesInFlight.TryAdd(claim.Task, 0);
                 }
 
-                if (pendingMeetingId == meetingId)
+                try
                 {
                     await ExecuteMeetingNotesSaveAsync(meetingId, pendingNotes).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _meetingNotesSavesInFlight.TryRemove(claim.Task, out _);
+                    claim.TrySetResult();
                 }
             }
             catch (OperationCanceledException)
@@ -873,22 +908,28 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             return;
         }
 
-        Guid? pendingMeetingId;
+        bool mine;
         string? pendingNotes;
         lock (_notesGate)
         {
-            pendingMeetingId = _pendingNotesMeetingId;
+            mine = _pendingNotesMeetingId == meetingId.Value;
             pendingNotes = _pendingNotesValue;
+            if (mine)
+            {
+                Interlocked.Increment(ref _notesSaveVersion);   // under the gate: see ScheduleMeetingNotesSave
+            }
         }
 
-        if (pendingMeetingId != meetingId.Value)
+        if (mine)
         {
-            return;
+            await ExecuteMeetingNotesSaveAsync(meetingId.Value, pendingNotes).ConfigureAwait(false);
         }
 
-        Interlocked.Increment(ref _notesSaveVersion);
-        await ExecuteMeetingNotesSaveAsync(meetingId.Value, pendingNotes).ConfigureAwait(false);
+        // A debounced save that claimed before the bump is still on its way: wait for it to land.
+        await Task.WhenAll(_meetingNotesSavesInFlight.Keys.ToArray()).ConfigureAwait(false);
     }
+
+    private readonly ConcurrentDictionary<Task, byte> _meetingNotesSavesInFlight = new();
 
     private async Task ExecuteMeetingNotesSaveAsync(Guid meetingId, string? notes)
     {
@@ -1031,8 +1072,19 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                     _pendingProjectNotes.TryRemove(new System.Collections.Generic.KeyValuePair<string, (Guid, string, int)>(wbs1, (meetingId, notes, version)));
                     return;
                 }
-                if (!_projectNotesVersions.TryGetValue(wbs1, out currentVersion) || currentVersion != version) return;   // flushed meanwhile
-                if (!await SaveProjectNoteNowAsync(meetingId, wbs1, notes, version, _disposeCts.Token).ConfigureAwait(false))
+                var claim = TryClaimProjectNoteSave(wbs1, version);
+                if (claim is null) return;   // edited again or flushed meanwhile
+                bool saved;
+                try
+                {
+                    saved = await SaveProjectNoteNowAsync(meetingId, wbs1, notes, version, _disposeCts.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _projectNoteSavesInFlight.TryRemove(claim.Task, out _);
+                    claim.TrySetResult();
+                }
+                if (!saved)
                 {
                     await HandleStaleMeetingRejectionAsync($"notes on {wbs1}").ConfigureAwait(false);
                 }

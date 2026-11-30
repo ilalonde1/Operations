@@ -53,7 +53,29 @@ public sealed class WorkloadMeetingPendingNotesTests
             }
         }
 
-        public Task<bool> SaveMeetingNotesAsync(Guid meetingId, string? notes, CancellationToken ct = default) => Task.FromResult(meetingId == Latest);
+        /// <summary>Set to hold the NEXT note save (project or meeting) on its caller's thread until the event is
+        /// set, the way a real store call has begun but not yet returned its Task. NoteSaveHeld is set once held.</summary>
+        public ManualResetEventSlim? HoldNextNoteSave;
+        public readonly ManualResetEventSlim NoteSaveHeld = new();
+        private void HoldIfAsked()
+        {
+            var hold = Interlocked.Exchange(ref HoldNextNoteSave, null);
+            if (hold is null) return;
+            NoteSaveHeld.Set();
+            hold.Wait(TimeSpan.FromSeconds(10));
+        }
+        public string[] LogNow() { lock (Log) return Log.ToArray(); }
+
+        public Task<bool> SaveMeetingNotesAsync(Guid meetingId, string? notes, CancellationToken ct = default)
+        {
+            HoldIfAsked();
+            lock (Log)
+            {
+                if (meetingId != Latest) { Log.Add("refused meeting notes"); return Task.FromResult(false); }
+                Log.Add($"meeting notes {Number(meetingId)} {notes}");
+                return Task.FromResult(true);
+            }
+        }
 
         public Task<IReadOnlyList<WorkloadMeetingProject>> GetProjectsForMeetingAsync(Guid meetingId, CancellationToken ct = default)
         {
@@ -78,6 +100,7 @@ public sealed class WorkloadMeetingPendingNotesTests
 
         public Task<bool> SaveProjectNotesAsync(Guid meetingId, string wbs1, string? notes, CancellationToken ct = default)
         {
+            HoldIfAsked();
             lock (Log)
             {
                 if (meetingId != Latest) { Log.Add("refused " + wbs1); return Task.FromResult(false); }
@@ -145,6 +168,58 @@ public sealed class WorkloadMeetingPendingNotesTests
                 Assert.Null(vm.MeetingError);                          // no "A newer meeting was created..."
             }
             finally { vm.Dispose(); }
+        });
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<bool> condition, int timeoutMs)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < until)
+        {
+            if (condition()) return true;
+            await Task.Delay(20);
+        }
+        return condition();
+    }
+
+    /// <summary>Review 3842: the debounce has passed its version check and its store call has begun but not
+    /// returned (held by the fake). New Meeting must wait for that save before it creates the new meeting.
+    /// Before the fix the flush neither stopped nor waited for it: the meeting was created, the held save then
+    /// landed on the old meeting, was refused, and raised a false "A newer meeting was created". The same shape
+    /// held for the meeting's own notes (ScheduleMeetingNotesSave), so both debounces are driven.</summary>
+    [Theory]
+    [InlineData("project")]
+    [InlineData("meeting")]
+    public void NewMeeting_WaitsForADebouncedSaveAlreadyPastItsCheck(string which)
+    {
+        UiThread.Run(async dispatcher =>
+        {
+            var (vm, store, _) = await OpenAsync(dispatcher);
+            using var release = new ManualResetEventSlim();
+            try
+            {
+                store.HoldNextNoteSave = release;
+                if (which == "project") vm.QueueProjectNotesSaveFromUi("31251-01", "typed just before New Meeting", uiPriority: 1);
+                else vm.MeetingNotes = "agenda typed just before New Meeting";
+
+                // The debounce fired, passed its check, and its store call is under way.
+                Assert.True(await Task.Run(() => store.NoteSaveHeld.Wait(5000)), "the debounced save never reached the store");
+
+                var newMeeting = vm.NewMeetingAsync();
+                var createdWhileHeld = await WaitUntilAsync(() => store.LogNow().Contains("create"), 1000);
+                release.Set();
+                await newMeeting;
+                await WaitUntilAsync(() => vm.MeetingError != null, 1500);
+
+                var log = store.LogNow();
+                Assert.False(createdWhileHeld, "the meeting was created while a save to the old one was still on its way: " + string.Join(" | ", log));
+                Assert.DoesNotContain(log, l => l.StartsWith("refused"));
+                Assert.Null(vm.MeetingError);
+                var create = Array.IndexOf(log, "create");
+                Assert.True(create > 0, string.Join(" | ", log));
+                Assert.DoesNotContain(log.Skip(create), l => l.StartsWith("notes") || l.StartsWith("meeting notes"));
+            }
+            finally { release.Set(); vm.Dispose(); }
         });
     }
 
