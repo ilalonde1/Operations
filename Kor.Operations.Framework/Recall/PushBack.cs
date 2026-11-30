@@ -22,12 +22,15 @@ namespace Kor.Operations.Framework.Recall;
 ///
 /// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
 /// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
-/// Console .out/.output files, text files carrying test summaries/verdicts, and same-command shell-variable reads count too.
+/// Console/log .out/.output reads need a result/exit line in their returned content; a filename or progress tail is insufficient.
+/// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
 /// Unittest/check/review commands with a completed summary or verdict count; startup notices and bare exits in prose files do not.
-/// PDF/PNG reads, listings, git log and process checks do not count. Unknown results, starts, conditions and quotes are not outcomes.
+/// PDF/PNG reads, listings, git log and process checks do not count. Producing a PDF/file/plot IS an outcome claim.
+/// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
+/// Unknown results, starts, conditions and quotes are not outcomes.
 /// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
 /// "run 23 started" backed by a process check is outside this rule. Reads are NOT tied to the named run: another run's gate or
-/// any unrelated log clears the claim. Does NOT verify the numbers or enforce their position in the reply; the refusal asks for
+/// an unrelated log containing a result clears the claim. Does NOT verify the numbers or enforce their position in the reply; the refusal asks for
 /// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
 ///
 /// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
@@ -320,7 +323,7 @@ public static class PushBack
     {
         var prose = Prose(Regex.Replace(reply, @"(?<!\w)'(?:[^'\r\n]|(?<=\w)'(?=\w))*'(?!\w)", " "))
             .Replace("**", "", StringComparison.Ordinal);
-        return Regex.Split(prose, @"(?<=[.!?])\s+|\n+").Select(s => s.Trim()).Where(s =>
+        return Regex.Split(prose, @"(?<=[.!?])\s+|\n+|(?<!\\)\|").Select(s => s.Trim()).Where(s =>
             !s.EndsWith('?') && RunOutcome.Matches(s).Any(m => IsOutcomeAssertion(s, m))).ToArray();
     }
 
@@ -358,7 +361,10 @@ public static class PushBack
     private const string ResultSummaryPattern =
         @"(?im)^\s*(?:\d+\s+)?(?:Passed!|Failed!|Build (?:succeeded|FAILED)\b|FIXTURES (?:PASS|FAIL):|(?:PASS|FAIL):\s*\d+\b|" +
         @"NO NEW FAILURES\b|NEW FAILURES\b|Ran \d+ tests?\b|FAILED\s*\(|Test Run (?:Successful|Failed|Aborted)\b|Test summary:|" +
-        @"==[^\r\n]*\.log\s+shown:\s*\d+\s+PASS:\s*\d+\s+FAIL:\s*\d+)";
+        @"==[^\r\n]*\.(?:log|console)\s+shown:\s*\d+\s+PASS:\s*\d+\b[^\r\n]*?\bFAIL:\s*\d+\b|" +
+        @"(?:gate:\s*)?(?:PASS|FAIL)\s+\d+\s+of\s+\d+\b|\d+\s+of\s+\d+\s+(?:gates?|checks?|tests?)\s+(?:passed|failed)\b|GATE (?:PASSED|FAILED):|" +
+        @"[\w-]+ (?:PASS|FAIL):\s*\d+\s+of\s+\d+\b|" +
+        @"(?:last run )?\d{4}-\d{2}-\d{2}T[^\r\n]*\bsteps\s+\d+\s+(?:gates\s+\d+\s+pass\s+\d+\s+fail|pass\s+\d+\s+fail\s+\d+)\b)";
     private static readonly Regex ResultSummaryLine = new(ResultSummaryPattern, RegexOptions.CultureInvariant);
     private static readonly Regex ResultLine = new(ResultSummaryPattern +
         @"|(?im)^\s*(?:OK\s*$|(?:Process )?exit(?:ed with)? code\s*:?\s*-?\d+\b|(?:[\w-]+\s+)?(?:exit|rc)\s*[=:]\s*-?\d+\b)",
@@ -370,7 +376,10 @@ public static class PushBack
         if (call.Kind != WholeKind.Call || !call.Answered || string.IsNullOrWhiteSpace(call.Output) ||
             HookRefused.IsMatch(call.Output) || Regex.IsMatch(call.Output,
                 @"(?im)^\s*(?:Command running in background|Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return false;
-        bool ResultPath(string path) => IsResultFile(path) ||
+        bool ResultPath(string path) => (IsResultFile(path) &&
+            // A console can be read successfully while its run has only started. Inspect the returned content.
+            (!Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.(?:console|log|out|output)$|(?:^|[-_/\\.])console(?:[-_.]|$)") ||
+             ResultLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output))) ||
             (Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.txt$") && (ResultSummaryLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output)));
         if (call.Tool == "Read") return ResultPath(call.FilePath ?? call.Input);
         if (call.Tool is not ("Bash" or "PowerShell")) return false;

@@ -309,6 +309,9 @@ public sealed class PushBackResultTests : IDisposable
     [InlineData("tail -3 run22.console.log", "exit=1")]
     [InlineData("tail -3 run22.console.log", "18 of 20 gates passed")]
     [InlineData("tail -3 run22.console.log", "GATE FAILED: the drafting red-pen checks on every sheet of the plot")]
+    [InlineData("python -I tools/column_bearing_check.py work/3-revit/build", "BEARING PASS: 30 of 30 column bottoms land on a footing or wall; 30 pads")]
+    [InlineData("tail -3 run22.console.log", "last run 2026-11-04T13:32:54 steps 58 gates 23 pass 0 fail NA 6")]
+    [InlineData("tail -3 run22.console.log", "2026-11-04T14:25:42 - steps 8 pass 2 fail 0 NA 0 []")]
     public void Round2CountedSummaryOrConsoleResultIsAllowed(string command, string output) =>
         Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
 
