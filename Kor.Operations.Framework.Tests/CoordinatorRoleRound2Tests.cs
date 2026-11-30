@@ -116,10 +116,12 @@ public sealed class CoordinatorRoleRound2Tests
     /// <summary>Existing sibling checkouts remain project work even with a clean, published HEAD. The temporary
     /// sandbox owns real worktrees; commands are evaluated, never executed. Empty/pruned cleanup still passes.
     /// Does not cover filesystem races or links, nor deletion through an arbitrary program.</summary>
-    [Fact]
-    public void ExistingSiblingWorktreesRefuseWhileEmptyAndPrunedCleanupPasses()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExistingSiblingWorktreesRefuseWhileEmptyAndPrunedCleanupPasses(bool systemTemp)
     {
-        using var sandbox = new CoordinatorRoleRound3Sandbox();
+        using var sandbox = new CoordinatorRoleRound3Sandbox(systemTemp);
         foreach (var state in new[] { "published", "relative-pointer", "unpushed", "dirty", "untracked", "pruned",
             "pruned-source", "pruned-ignored-data", "pruned-not-ignored", "clone", "empty", "ordinary", "missing", "wrong-owner", "bad-entry" })
         {
