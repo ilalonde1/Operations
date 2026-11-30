@@ -182,16 +182,10 @@ GO
 -- All start in Shadow mode; flipped to Live per-bucket after parity is proven.
 -- =============================================================================
 
--- Send-Weekly-PM-Deadlines : Mondays @ 05:00 (handoff §9.4)
-IF NOT EXISTS (SELECT 1 FROM FileSync.Jobs WHERE JobName = 'WeeklyPmDeadlines')
-BEGIN
-    INSERT INTO FileSync.Jobs (JobName, DisplayName, Mode, CronExpression, Notes)
-    VALUES ('WeeklyPmDeadlines',
-            'Send weekly PM deadlines',
-            'Shadow',
-            '0 0 5 ? * MON',
-            'Reads Project Deadlines.xlsx; emails each PM their week.');
-END;
+-- Send-Weekly-PM-Deadlines (Mondays @ 05:00, handoff §9.4) is no longer seeded here: its runner
+-- was deleted from the service (board row 2445, 29 Nov 2026) and the live Monday email is sent
+-- by a different application. A database seeded before then still holds the row, disabled; the
+-- service never lists the table, so that row is inert (a manual fire of it runs the no-op runner).
 
 -- File-ConcreteTestReports : monthly batch (1st @ 00:30 to leave room for Move_Reports_To_EOR at 00:00)
 IF NOT EXISTS (SELECT 1 FROM FileSync.Jobs WHERE JobName = 'ConcreteTestReports')

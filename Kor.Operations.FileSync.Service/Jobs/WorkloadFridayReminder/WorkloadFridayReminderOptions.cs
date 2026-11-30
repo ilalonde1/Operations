@@ -3,8 +3,7 @@ using Kor.Operations.FileSync.Service.Jobs.Shared;
 
 namespace Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 
-// Resolved per-run from FileSync.JobKnobs, the same way WeeklyPmDeadlinesOptions and
-// KorMapSyncOptions are. Anything missing in the DB falls back to these defaults, so the job
+// Resolved per-run from FileSync.JobKnobs, the same way KorMapSyncOptions is. Anything missing in the DB falls back to these defaults, so the job
 // runs on its FileSync.Jobs row alone.
 //
 // Tunables only. The Deltek login is FileSyncOptions.DeltekUser / DeltekPassword (env vars on
@@ -45,7 +44,7 @@ internal sealed record WorkloadFridayReminderOptions(
             IgnoreNames: SplitList(Get("IgnoreNames", DefaultIgnoreNames)));
     }
 
-    // "a; b, c" -> [a, b, c]. The separators WeeklyPmDeadlinesOptions uses for IgnorePMs and GlobalCc.
+    // "a; b, c" -> [a, b, c]. Used for IgnoreNames and GlobalCc.
     public static IReadOnlyList<string> SplitList(string? raw)
         => (raw ?? string.Empty)
             .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

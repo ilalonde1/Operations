@@ -13,7 +13,6 @@ using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 using Kor.Operations.FileSync.Service.Jobs.Shared;
-using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
 using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 using Kor.Operations.FileSync.Service.Options;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,11 +23,12 @@ using Xunit;
 
 namespace Kor.Operations.FileSync.Service.Tests;
 
-// The Graph "send mail" request of each of the service's seven senders (board row 8519): the
-// alert notifier and six jobs. Written BEFORE the seven private copies were folded into one
-// sender, run green against the seven copies, and kept unchanged in what it asserts after the
-// move: only the "the seven callers" block at the bottom (how each caller is constructed)
-// may differ between the two.
+// The Graph "send mail" request of each of the service's six senders: the alert notifier and
+// five jobs. Written (board row 8519) BEFORE the then seven private copies were folded into one
+// sender, run green against those copies, and kept unchanged in what it asserts after the move:
+// only the "the six callers" block at the bottom (how each caller is constructed) differed
+// between the two. The seventh caller, the WeeklyPmDeadlines job, was deleted with its runner
+// (board row 2445) and its tests went with it.
 //
 // HOW: a real GraphServiceClient over an HttpClient whose handler records the request and
 // answers 202 (or 500). So what is compared is the HTTP request the Graph SDK would put on the
@@ -39,14 +39,14 @@ namespace Kor.Operations.FileSync.Service.Tests;
 //   - the mailbox it sends as (the URL), To (one or many), Cc (absent, or a ';' / ',' list split
 //     and trimmed, where an empty or missing list still sends "ccRecipients": []), no Bcc and no
 //     other message property;
-//   - the subject: CR and LF replaced by spaces for five callers, passed through untouched for
+//   - the subject: CR and LF replaced by spaces for four callers, passed through untouched for
 //     the alert notifier and ProjectFolderWatch;
 //   - the body content type (Text or HTML) and the content, byte for byte;
 //   - the attachment (ConcreteTestReports only: file name, text/csv, the file's bytes), and that
 //     a missing attachment file fails before anything is sent;
 //   - SaveToSentItems true or false;
-//   - what happens when Graph refuses: the alert notifier swallows it, the other six let it out;
-//     a cancelled token is an OperationCanceledException from all seven; the alert notifier
+//   - what happens when Graph refuses: the alert notifier swallows it, the other five let it out;
+//     a cancelled token is an OperationCanceledException from all six; the alert notifier
 //     sends nothing when its from or to address is blank.
 //
 // WHAT IT DOES NOT COVER: anything a job does before it reaches its send - who it picks, when it
@@ -56,8 +56,8 @@ namespace Kor.Operations.FileSync.Service.Tests;
 // production one has the default set); the token and the app registration's right to send as a
 // mailbox; the DI registrations in Program.cs.
 //
-// HOW FIVE OF THEM ARE REACHED: ConcreteTestReports, MoveReportsToEor, MoveReportsToToSend,
-// ProjectFolderWatch and WeeklyPmDeadlines send from a private method deep inside a run that
+// HOW FOUR OF THEM ARE REACHED: ConcreteTestReports, MoveReportsToEor, MoveReportsToToSend
+// and ProjectFolderWatch send from a private method deep inside a run that
 // needs the file server, SharePoint and the control-plane database. The tests call that private
 // method by name through reflection, with the runner's other dependencies null. A renamed
 // method fails the test loudly ("no private method"), it does not pass.
@@ -186,30 +186,6 @@ public sealed class GraphSendMailRequestTests
     }
 
     [Fact]
-    public async Task WeeklyPmDeadlines_sends_html_with_a_split_cc_a_one_line_subject_and_saves_to_sent_items()
-    {
-        var graph = new FakeGraph();
-
-        await WeeklyPmDeadlines(graph, From, To, "a@example.test,b@example.test", "Deadlines\r\nthis week", "<p>Hi &amp; \"bye\"</p>", CancellationToken.None);
-
-        var sent = Assert.Single(graph.Requests);
-        Assert.Equal(SendMailUrl(From), sent.Url);
-        Assert.Equal(
-            Request("Deadlines  this week", "html", "<p>Hi &amp; \"bye\"</p>", [To], cc: ["a@example.test", "b@example.test"], save: true),
-            sent.Body);
-    }
-
-    [Fact]
-    public async Task WeeklyPmDeadlines_with_no_cc_still_sends_an_empty_cc_list()
-    {
-        var graph = new FakeGraph();
-
-        await WeeklyPmDeadlines(graph, From, To, null, "s", "<p>b</p>", CancellationToken.None);
-
-        Assert.Equal(Request("s", "html", "<p>b</p>", [To], cc: [], save: true), Assert.Single(graph.Requests).Body);
-    }
-
-    [Fact]
     public async Task ConcreteTestReports_sends_html_with_its_csv_attached_a_split_cc_and_saves_to_sent_items()
     {
         var graph = new FakeGraph();
@@ -303,7 +279,7 @@ public sealed class GraphSendMailRequestTests
     }
 
     [Theory]
-    [MemberData(nameof(TheSixThatDoNotSwallow))]
+    [MemberData(nameof(TheFiveThatDoNotSwallow))]
     public async Task A_refused_send_comes_out_of_every_other_caller_as_the_graph_error(string caller)
     {
         var graph = new FakeGraph { Status = HttpStatusCode.InternalServerError };
@@ -315,7 +291,7 @@ public sealed class GraphSendMailRequestTests
     }
 
     [Theory]
-    [MemberData(nameof(AllSeven))]
+    [MemberData(nameof(AllSix))]
     public async Task A_cancelled_token_is_an_operation_cancelled_from_every_caller_and_nothing_is_sent(string caller)
     {
         var graph = new FakeGraph();
@@ -328,11 +304,11 @@ public sealed class GraphSendMailRequestTests
         Assert.Empty(graph.Requests);
     }
 
-    public static TheoryData<string> AllSeven() =>
-        ["AlertNotifier", "ConcreteTestReports", "MoveReportsToEor", "MoveReportsToToSend", "ProjectFolderWatch", "WeeklyPmDeadlines", "WorkloadFridayReminder"];
+    public static TheoryData<string> AllSix() =>
+        ["AlertNotifier", "ConcreteTestReports", "MoveReportsToEor", "MoveReportsToToSend", "ProjectFolderWatch", "WorkloadFridayReminder"];
 
-    public static TheoryData<string> TheSixThatDoNotSwallow() =>
-        ["ConcreteTestReports", "MoveReportsToEor", "MoveReportsToToSend", "ProjectFolderWatch", "WeeklyPmDeadlines", "WorkloadFridayReminder"];
+    public static TheoryData<string> TheFiveThatDoNotSwallow() =>
+        ["ConcreteTestReports", "MoveReportsToEor", "MoveReportsToToSend", "ProjectFolderWatch", "WorkloadFridayReminder"];
 
     // One ordinary send through the named caller.
     private static Task SendPlain(string caller, FakeGraph graph, TempDir dir, CancellationToken ct)
@@ -353,12 +329,10 @@ public sealed class GraphSendMailRequestTests
                     new Dictionary<string, int>(), new Dictionary<string, int>(), [], "2026-11", ct);
             case "ProjectFolderWatch":
                 return ProjectFolderWatch(graph, From, To, "s", "b", ct);
-            case "WeeklyPmDeadlines":
-                return WeeklyPmDeadlines(graph, From, To, null, "s", "<p>b</p>", ct);
             case "WorkloadFridayReminder":
                 return WorkloadFridayReminder(graph, ct);
             default:
-                throw new ArgumentOutOfRangeException(nameof(caller), caller, "not one of the seven");
+                throw new ArgumentOutOfRangeException(nameof(caller), caller, "not one of the six");
         }
     }
 
@@ -458,8 +432,8 @@ public sealed class GraphSendMailRequestTests
             new DeltekEmployee("E0006", "Ada", "Drafting", "adrafting@example.test", "A"),
         ]);
 
-    // ---- the seven callers ---------------------------------------------------------------------
-    // The only block that may change when the seven copies become one sender: how each caller is
+    // ---- the six callers -----------------------------------------------------------------------
+    // The only block that changed when the private copies became one sender: how each caller is
     // built. What is called on it, and everything asserted above, stays.
 
     private static GraphMailAlertNotifier AlertNotifier(FakeGraph graph, string from, string to)
@@ -490,11 +464,6 @@ public sealed class GraphSendMailRequestTests
         => Private(
             new ProjectFolderWatchRunner(null!, new GraphMailSender(graph.Client), Microsoft.Extensions.Options.Options.Create(new FileSyncOptions()), NullLogger<ProjectFolderWatchRunner>.Instance),
             "SendMailAsync", from, to, subject, body, ct);
-
-    private static Task WeeklyPmDeadlines(FakeGraph graph, string from, string to, string? cc, string subject, string html, CancellationToken ct)
-        => Private(
-            new WeeklyPmDeadlinesRunner(null!, new GraphMailSender(graph.Client), NullLogger<WeeklyPmDeadlinesRunner>.Instance),
-            "SendMailAsync", from, to, cc, subject, html, ct);
 
     // The Friday reminder has no private send: it is run whole, Live, on a faked Deltek.
     private static Task<JobRunResult> WorkloadFridayReminder(FakeGraph graph, CancellationToken ct, params (string Key, string Value)[] knobs)

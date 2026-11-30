@@ -37,7 +37,7 @@ internal static class WorkloadFridayReminderMessage
 
     public const string Footer = "This reminder is sent automatically every Friday at 7:00.";
 
-    // Simple inline-styled HTML, the same shell as WeeklyPmDeadlinesRunner.BuildHtmlBody.
+    // Simple inline-styled HTML.
     public static string BuildHtml()
     {
         var items = new StringBuilder();

@@ -7,7 +7,6 @@ using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 using Kor.Operations.FileSync.Service.Jobs.RenameReportsUploads;
 using Kor.Operations.FileSync.Service.Jobs.Watcher;
-using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
 using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 
 namespace Kor.Operations.FileSync.Service.Scheduling;
@@ -25,12 +24,6 @@ internal static class FileSyncSchedulingCatalog
 {
     internal static IReadOnlyList<QuartzScheduledJob> QuartzSchedules { get; } =
     [
-        new(
-            typeof(WeeklyPmDeadlinesRunner),
-            WeeklyPmDeadlinesRunner.Name,
-            typeof(WeeklyPmDeadlinesJob),
-            WeeklyPmDeadlinesRunner.Name + "-trigger",
-            "0 0 5 ? * MON"),
         new(
             typeof(ConcreteTestReportsRunner),
             ConcreteTestReportsRunner.Name,

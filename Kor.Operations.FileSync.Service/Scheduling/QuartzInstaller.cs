@@ -5,7 +5,6 @@ using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
 using Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch;
 using Kor.Operations.FileSync.Service.Jobs.RenameReportsUploads;
-using Kor.Operations.FileSync.Service.Jobs.WeeklyPmDeadlines;
 using Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 using Microsoft.Extensions.DependencyInjection;
 using Quartz;
@@ -22,7 +21,7 @@ internal static class QuartzInstaller
             //   WithMisfireHandlingInstructionFireAndProceed = if the scheduler
             //   was down at fire-time (host reboot, deploy), fire ONCE on
             //   recovery instead of dropping the firing silently. Without this,
-            //   a Mon 05:00 reboot quietly skips the WeeklyPmDeadlines email.
+            //   a Fri 07:00 reboot quietly skips the WorkloadFridayReminder email.
 
             // Cadences live in FileSyncSchedulingCatalog so the coverage test
             // can prove every real IJobRunner is cron-scheduled or explicitly
@@ -52,11 +51,7 @@ internal static class QuartzInstaller
 
     private static void AddScheduledJob(IServiceCollectionQuartzConfigurator q, QuartzScheduledJob schedule)
     {
-        if (schedule.JobType == typeof(WeeklyPmDeadlinesJob))
-        {
-            AddScheduledJob<WeeklyPmDeadlinesJob>(q, schedule);
-        }
-        else if (schedule.JobType == typeof(ConcreteTestReportsJob))
+        if (schedule.JobType == typeof(ConcreteTestReportsJob))
         {
             AddScheduledJob<ConcreteTestReportsJob>(q, schedule);
         }

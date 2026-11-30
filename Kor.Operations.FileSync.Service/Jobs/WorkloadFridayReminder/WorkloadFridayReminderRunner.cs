@@ -12,8 +12,8 @@ namespace Kor.Operations.FileSync.Service.Jobs.WorkloadFridayReminder;
 // Deltek." Ian's decisions the same day: to the PMs and drafting managers who have a job on the
 // Deltek hot list, Fridays 07:00, from Jim.
 //
-// One email, everyone in To. Built on the pattern of WeeklyPmDeadlinesRunner (knobs, Shadow vs
-// Live, Graph SendMail) with two deliberate differences:
+// One email, everyone in To. Built on the pattern of the other emailing runners (knobs, Shadow
+// vs Live, the one mail sender) with two deliberate differences:
 //   - recipients come from Deltek on every run (WorkloadFridayReminderAudience), not from the
 //     hard-coded Jobs/Shared/PmDirectory, so a leaver drops off and a new PM is picked up;
 //   - only Mode 'Live' sends. Anything else is treated as Shadow.

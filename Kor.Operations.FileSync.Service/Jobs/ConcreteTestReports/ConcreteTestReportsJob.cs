@@ -6,7 +6,7 @@ using Quartz;
 
 namespace Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
 
-// Cron shim. Same shape as WeeklyPmDeadlinesJob: looks up the current
+// Cron shim. Same shape as the other cron jobs: looks up the current
 // FileSync.Jobs row (so Mode/Enabled flips take effect on the next fire)
 // and hands off to JobDispatcher. PS1 cadence: 1st of month @ 00:30 PT.
 [DisallowConcurrentExecution]

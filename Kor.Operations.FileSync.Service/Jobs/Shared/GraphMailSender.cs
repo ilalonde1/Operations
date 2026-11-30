@@ -7,14 +7,15 @@ namespace Kor.Operations.FileSync.Service.Jobs.Shared;
 
 // THE one place this service sends mail (board row 8519). Before it, the alert notifier and six
 // jobs each built their own Graph SendMail request; the seven differed in exactly the things
-// OutgoingMail makes each caller state, and in nothing else:
+// OutgoingMail makes each caller state, and in nothing else. Six callers remain: the seventh,
+// the WeeklyPmDeadlines job (one To, GlobalCc split, subject on one line, HTML, Sent Items),
+// was deleted with its runner (board row 2445).
 //
 //   caller                  To    Cc              subject      body  attachment  Sent Items
 //   GraphMailAlertNotifier  one   none            as given     text  -           no
 //   ProjectFolderWatch      one   none            as given     text  -           no
 //   MoveReportsToEor        one   GlobalCc split  on one line  text  -           no
 //   MoveReportsToToSend     one   GlobalCc split  as given     text  -           no
-//   WeeklyPmDeadlines       one   GlobalCc split  on one line  HTML  -           yes
 //   ConcreteTestReports     one   GlobalCc split  on one line  HTML  one CSV     yes
 //   WorkloadFridayReminder  many  GlobalCc split  on one line  HTML  -           yes
 //
