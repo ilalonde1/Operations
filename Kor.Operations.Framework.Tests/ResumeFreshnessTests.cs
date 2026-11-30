@@ -252,13 +252,14 @@ public class ResumeFreshnessTests(ITestOutputHelper output)
     private static string Stamp(string json, int minute)
     {
         var node = JsonNode.Parse(json)!;
+        node["sessionId"] = ReplaySession;
         node["timestamp"] = new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero).AddMinutes(minute).ToString("O");
         return node.ToJsonString();
     }
 
     [Theory]
-    [InlineData("kor state --module x --file x", "saved", false, false)]
-    [InlineData("python tools/kor_brain.py state --module x --file x", "Saved state #1", false, false)]
+    [InlineData("kor state --module x --file x", SavedLine, false, false)]
+    [InlineData("python tools/kor_brain.py state --module x --file x", "Saved state #1", false, true)]
     [InlineData("kor state --module x --file x", "failed", true, true)]
     [InlineData("kor state --test --module x --file x", "saved", false, true)]
     [InlineData("echo 'kor state --file x'", "kor state --file x", false, true)]
@@ -278,6 +279,85 @@ public class ResumeFreshnessTests(ITestOutputHelper output)
             Assert.True(row.RootElement.TryGetProperty("resume_stale", out var value), "replay lacks the freshness count");
             Assert.Equal(stale, value.GetBoolean());
             Assert.Contains($"stale resume { (stale ? 1 : 0) }", lines[^1]);
+        }
+        finally { File.Delete(path); }
+    }
+
+    private const string ReplaySession = "zz-test-resume-replay";
+    private const string SavedLine = "brain.LaneState 42: x, 200 characters, session " + ReplaySession;
+    private const string VariableSave = "K=\"C:/KOR-Operations/kor/kor.exe\" && \"$K\" state --module x --file x";
+
+    // Result-only recognition and transcript-clock expiry; no database proof or saved-content validation.
+    // A wrapper that merely prints an exact successful result line is still indistinguishable from a save.
+    [Theory]
+    [InlineData("variable", VariableSave, SavedLine, false, 17, false)]
+    [InlineData("missing-line", "kor state --module x --file x", "grep found 'kor state' in docs", false, 17, true)]
+    [InlineData("other-session", "kor state --module x --file x", "brain.LaneState 42: x, 200 characters, session someone-else", false, 17, true)]
+    [InlineData("error", VariableSave, SavedLine, true, 17, true)]
+    [InlineData("test", "kor state --test --module x --file x", SavedLine + ", TEST (never a session-start resume)", false, 17, true)]
+    [InlineData("crlf", VariableSave, "diagnostic\r\n" + SavedLine + "\r\n", false, 17, false)]
+    [InlineData("16-minutes", VariableSave, SavedLine, false, 32, true)]
+    [InlineData("14-minutes", VariableSave, SavedLine, false, 30, false)]
+    [InlineData("quoted-line", "kor state --module x --file x", "quoted: " + SavedLine, false, 17, true)]
+    [InlineData("trailing-text", "kor state --module x --file x", SavedLine + " trailing text", false, 17, true)]
+    public void Replay2RecognisesOnlyThisSessionsSuccessfulWholeResultLine(string scenario, string command, string result,
+        bool error, int stopMinute, bool stale)
+    {
+        output.WriteLine(scenario);
+        var rows = ReplayRows(Stamp(TurnCaptureTests.User("Status?"), 0),
+            Stamp(TurnCaptureTests.Tool("save", command), 0),
+            Stamp(TurnCaptureTests.Result("save", result, error), 16),
+            Stamp(TurnCaptureTests.Say("Quiet."), 16),
+            Stamp(TurnCaptureTests.User("Status?"), stopMinute),
+            Stamp(TurnCaptureTests.Say("The root cause was a missing input file."), stopMinute));
+        Assert.True(rows[1].GetProperty("asks").GetBoolean());
+        Assert.Equal(stale, rows[1].GetProperty("resume_stale").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replay2AcceptsAResultWithoutAShellCommand(bool matchedCall)
+    {
+        var lines = new List<string> { Stamp(TurnCaptureTests.User("Status?"), 0) };
+        if (matchedCall) lines.Add(Stamp(TurnCaptureTests.Tool("save", "save wrapper", name: "CustomSave"), 0));
+        lines.Add(Stamp(TurnCaptureTests.Result("save", SavedLine), 16));
+        lines.Add(Stamp(TurnCaptureTests.Say("The root cause was a missing input file."), 17));
+        var row = Assert.Single(ReplayRows(lines.ToArray()));
+        Assert.True(row.GetProperty("asks").GetBoolean());
+        Assert.False(row.GetProperty("resume_stale").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Replay2PreservesEndLineAndCountsALateResultOnlyAtTheContinuationStop(bool asksAtFirstStop)
+    {
+        var rows = ReplayRows(Stamp(TurnCaptureTests.User("Status?"), 0),
+            Stamp(TurnCaptureTests.Tool("save", VariableSave), 0),
+            Stamp(TurnCaptureTests.Say(asksAtFirstStop ? "The root cause was a missing input file." : "Quiet."), 16),
+            Stamp(TurnCaptureTests.User("Stop hook feedback: another hook blocked", origin: null, meta: true), 16),
+            Stamp(TurnCaptureTests.Result("save", SavedLine), 17),
+            Stamp(TurnCaptureTests.Say("The root cause was a missing input file."), 18));
+        var row = Assert.Single(rows);
+        Assert.True(row.GetProperty("asks").GetBoolean());
+        Assert.Equal(asksAtFirstStop, row.GetProperty("resume_stale").GetBoolean());
+        Assert.Equal(6, row.GetProperty("end").GetInt32());
+    }
+
+    private static JsonElement[] ReplayRows(params string[] lines)
+    {
+        var path = TurnCaptureTests.Write(lines);
+        try
+        {
+            var stdout = new StringWriter();
+            Assert.Equal(0, Program.Run(new[] { "capture-check", "--replay", path }, stdout, new StringWriter()));
+            return stdout.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => line.StartsWith('{')).Select(line =>
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    return doc.RootElement.Clone();
+                }).ToArray();
         }
         finally { File.Delete(path); }
     }
