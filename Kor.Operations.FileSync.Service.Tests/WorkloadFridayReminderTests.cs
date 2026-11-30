@@ -420,7 +420,7 @@ public sealed class WorkloadFridayReminderTests
         }
     }
 
-    private sealed class FakeDeltek(WorkloadReminderDeltekData data) : IWorkloadReminderDeltekReader
+    internal sealed class FakeDeltek(WorkloadReminderDeltekData data) : IWorkloadReminderDeltekReader
     {
         public Task<WorkloadReminderDeltekData> ReadAsync(WorkloadFridayReminderOptions opts, CancellationToken ct)
             => Task.FromResult(data);
@@ -438,7 +438,7 @@ public sealed class WorkloadFridayReminderTests
 
     // The runner asks the control plane for its knobs and nothing else; every other call is a
     // test fault, so it throws.
-    private sealed class KnobsOnlyStore(IReadOnlyDictionary<string, string?> knobs) : IControlPlaneStore
+    internal sealed class KnobsOnlyStore(IReadOnlyDictionary<string, string?> knobs) : IControlPlaneStore
     {
         public Task<IReadOnlyDictionary<string, string?>> GetKnobsAsync(string jobName, CancellationToken ct)
         {
