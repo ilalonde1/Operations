@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Context;
 
 namespace Kor.Operations.Framework.Capture;
 
@@ -88,6 +89,8 @@ public static class TurnCapture
         /// <summary>Transcript clock only, for the offline freshness estimate.</summary>
         public DateTimeOffset? EndAt { get; init; }
         public DateTimeOffset? FirstStopAt { get; init; }
+        /// <summary>Successful result lines for this session, on the transcript's clock; replay only.</summary>
+        public IReadOnlyList<(int Line, DateTimeOffset At)> ResumeSaves { get; init; } = Array.Empty<(int, DateTimeOffset)>();
         /// <summary>The pipeline failure lines (<see cref="GateFailSeen"/>) already in a tool result of an EARLIER turn of
         /// what was read - a re-read of one is history, not news (the lead, 3 Nov; dry run: 24 of 70 such asks).</summary>
         public IReadOnlySet<string> SeenBefore { get; init; } = new HashSet<string>();
@@ -108,7 +111,7 @@ public static class TurnCapture
             Tools = Tools.Where(c => c.Line < at).ToList(),
             Notifications = Notifications.Where(n => n.Line < at).ToList(),
             FinalReply = FirstStopReply ?? "",
-            EndLine = at - 1,
+            ResumeSaves = ResumeSaves.Where(s => s.Line < at).ToList(),
             EndAt = FirstStopAt,
             FirstStopLine = null,
         };
@@ -194,6 +197,7 @@ public static class TurnCapture
         public readonly List<ToolCall> Tools = new();
         public readonly Dictionary<string, int> ToolIndex = new();
         public readonly List<Notification> Notes = new();
+        public readonly List<(int Line, DateTimeOffset At)> ResumeSaves = new();
         public readonly StringBuilder Reply = new();
         public int ReplyLine;
         public int End;
@@ -213,6 +217,7 @@ public static class TurnCapture
         var turns = new List<Turn>();
         var p = new Pending();
         string? lastReply = null;
+        string? sessionId = null;
         bool? sidechainMode = null;
         void Close()
         {
@@ -220,7 +225,8 @@ public static class TurnCapture
             {
                 var reply = p.Reply.ToString().Trim();
                 turns.Add(new Turn(p.Start, p.PrevReply, p.Tools.ToList(), p.Notes.ToList(), reply, p.ReplyLine, p.End)
-                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply, EndAt = p.EndAt, FirstStopAt = p.FirstStopAt });
+                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply, EndAt = p.EndAt, FirstStopAt = p.FirstStopAt,
+                            ResumeSaves = p.ResumeSaves.ToList() });
                 if (reply.Length > 0) lastReply = reply;
             }
         }
@@ -239,6 +245,7 @@ public static class TurnCapture
                 var side = d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True;
                 sidechainMode ??= side;
                 if (side != sidechainMode) continue;
+                sessionId ??= S(d, "sessionId");
                 if (!d.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) continue;
                 msg.TryGetProperty("content", out var content);
                 DateTimeOffset? at = DateTimeOffset.TryParse(S(d, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var ts) ? ts : null;
@@ -278,12 +285,17 @@ public static class TurnCapture
                     foreach (var b in content.EnumerateArray())
                     {
                         if (S(b, "type") != "tool_result") continue;
+                        var result = Text(b.TryGetProperty("content", out var c) ? c : default);
+                        var error = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True;
+                        // The result is evidence even when its call was a wrapper, or is absent from this transcript.
+                        if (at is { } savedAt && ContextTranscript.StateSaveSucceeded(!error, result, sessionId))
+                            p.ResumeSaves.Add((no, savedAt));
                         var id = S(b, "tool_use_id") ?? "";
                         if (!p.ToolIndex.TryGetValue(id, out var k)) continue;
                         p.Tools[k] = p.Tools[k] with
                         {
-                            Output = Text(b.TryGetProperty("content", out var c) ? c : default),
-                            IsError = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True,
+                            Output = result,
+                            IsError = error,
                             BackgroundTaskId = bgTask ?? p.Tools[k].BackgroundTaskId,
                             CompletedAt = at, ResultLine = no,
                         };
@@ -666,26 +678,12 @@ public static class TurnCapture
     private static string Clip(string s, int n) => s.Length <= n ? s : s[..(n - 3)] + "...";
 
     // ---- was something recorded in the turn (replay) -------------------------------------------------------------------
-    // Offline estimate only. Anchor the executable at a shell command boundary, so echo/grep/quoted prose is not a save.
-    // A non-failing result is required, but NOT "brain.LaneState" in its output: kor_brain.py does not print that.
-    private static readonly Regex ResumeCommand = new(
-        """(?:^|[;&|\n])\s*&?\s*(?:(?:"[^"\r\n]*[/\\]kor(?:\.exe)?"|'[^'\r\n]*[/\\]kor(?:\.exe)?'|(?:[^\s"';&|]*[/\\])?kor(?:\.exe)?)|(?:python(?:3|\.exe)?|py(?:\.exe)?)(?:\s+-[\w]+)*\s+(?:"[^"\r\n]*kor_brain\.py"|'[^'\r\n]*kor_brain\.py'|[^\s"';&|]*kor_brain\.py))\s+state\b(?<args>[^;&|\r\n]*)""", I);
-    private static readonly Regex TestResumeOption = new(@"(?:^|\s)--test(?:\s|$)", I);
-
-    /// <summary>Replay only: last completed save command seen by this Stop on the transcript's clock. This is not
+    /// <summary>Replay only: last successful state result seen by this Stop on the transcript's clock. This is not
     /// evidence of a database row, and is never used by SessionCapture.Check.</summary>
     public static DateTimeOffset? ReplayResumeSavedAt(Turn t, DateTimeOffset? previous)
     {
-        foreach (var c in t.Tools)
-        {
-            if (c.Name is not ("Bash" or "PowerShell") || c.Command is null || c.Output is null || c.IsError
-                || c.Background || c.BackgroundTaskId is not null || c.CompletedAt is not { } at
-                || c.ResultLine is not { } line || line > t.EndLine || ToolClassifier.ExitCodeOf(c.Output) is > 0 or < 0) continue;
-            var scan = ToolClassifier.Scan(c.Command);
-            if (scan.Unproved is not null) continue;
-            if (ResumeCommand.Matches(scan.Neutral).Any(m => !TestResumeOption.IsMatch(m.Groups["args"].Value)))
-                previous = previous is { } old && old > at ? old : at;
-        }
+        foreach (var (_, at) in t.ResumeSaves)
+            previous = previous is { } old && old > at ? old : at;
         return previous;
     }
 

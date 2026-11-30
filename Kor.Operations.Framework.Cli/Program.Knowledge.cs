@@ -58,7 +58,7 @@ public static partial class Program
     /// kor_brain.py note that did not fail), because the DB rows of an old turn are not tied to it by time here. One JSON
     /// line per turn at or after --since, then one summary line. Reads only; writes nothing anywhere. The commit ask is not
     /// replayed (it is unchanged, and keyed on DB events). Resume freshness is an ESTIMATE from completed non-test save
-    /// commands and transcript timestamps, not evidence that a LaneState row exists; live Stop reads only the database.
+    /// results and transcript timestamps, not evidence that a LaneState row exists; live Stop reads only the database.
     /// </summary>
     private static int CaptureCheckReplay(string what, string? sinceText, TextWriter output)
     {
