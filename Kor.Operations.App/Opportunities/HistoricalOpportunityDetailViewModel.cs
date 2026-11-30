@@ -124,7 +124,7 @@ public sealed class HistoricalOpportunityDetailViewModel : INotifyPropertyChange
                 return;
             }
 
-            Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {

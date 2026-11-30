@@ -69,11 +69,7 @@ public partial class MajorProjectsInventoryWindow : Window
     {
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = e.Uri.AbsoluteUri,
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Path(e.Uri.AbsoluteUri);
             e.Handled = true;
         }
         catch (Exception ex)

@@ -150,11 +150,7 @@ namespace Kor.Operations
                 return;
             }
 
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
+            Kor.Operations.Shared.ShellOpen.Path(url);
         }
 
         // ===== Autocomplete for SearchBox =====

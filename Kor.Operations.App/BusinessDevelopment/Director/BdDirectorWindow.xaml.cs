@@ -546,7 +546,7 @@ public partial class BdDirectorWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo(full) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(full);
             if (bodyCopied)
                 MessageBox.Show(this, "The message is long, so its text is on your clipboard. Paste it into the new message.", "Draft in Outlook",
                     MessageBoxButton.OK, MessageBoxImage.Information);
@@ -802,7 +802,7 @@ public partial class BdDirectorWindow : Window
     private void FolderLink_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Hyperlink { DataContext: BdDirectorPendingBidRow row } || !row.HasFolderLink) return;
-        try { Process.Start(new ProcessStartInfo(row.Bid.FolderLink!) { UseShellExecute = true }); }
+        try { Kor.Operations.Shared.ShellOpen.Path(row.Bid.FolderLink!); }
         catch (Exception ex)
         {
             Log.Warning(ex, "BD Director could not open the folder link.");

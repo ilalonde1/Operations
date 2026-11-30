@@ -213,7 +213,7 @@ namespace Kor.Operations.App.FeeProposal
                 var proposal = _vm.CurrentProposal;
                 await renderer.RenderAsync(proposal, staff, dlg.FileName, cts.Token);
                 await _vm.NotifyProposalRenderedAsync(proposal.Id, dlg.FileName, "application/pdf");
-                Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Path(dlg.FileName);
             }
             catch (Exception ex)
             {
@@ -244,7 +244,7 @@ namespace Kor.Operations.App.FeeProposal
                 var proposal = _vm.CurrentProposal;
                 await renderer.RenderAsync(proposal, staff, dlg.FileName, cts.Token);
                 await _vm.NotifyProposalRenderedAsync(proposal.Id, dlg.FileName, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-                Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Path(dlg.FileName);
             }
             catch (Exception ex)
             {

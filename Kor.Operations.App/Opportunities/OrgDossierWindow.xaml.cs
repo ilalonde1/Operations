@@ -115,7 +115,7 @@ public partial class OrgDossierWindow : Window
                 await Task.Run(() => docx.WriteOrgBrief(data, path)).ConfigureAwait(true);
             }
 
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {

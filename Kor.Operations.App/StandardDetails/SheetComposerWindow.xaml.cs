@@ -425,7 +425,7 @@ public partial class SheetComposerWindow : Window
             await File.WriteAllBytesAsync(path, bytes);
             try
             {
-                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Path(path);
                 SummaryText.Text = $"Created personal PDF sheet: {path}";
             }
             catch (Exception openEx)

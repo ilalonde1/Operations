@@ -84,7 +84,7 @@ namespace Kor.Operations.PMTools
             try
             {
                 System.IO.Directory.CreateDirectory(DemosFolder);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + DemosFolder + "\"") { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Explorer("\"" + DemosFolder + "\"");
                 Close();
             }
             catch (Exception ex)

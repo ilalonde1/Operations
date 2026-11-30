@@ -77,7 +77,7 @@ public partial class OpportunityDetailWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(uri.AbsoluteUri);
         }
         catch (Exception ex)
         {

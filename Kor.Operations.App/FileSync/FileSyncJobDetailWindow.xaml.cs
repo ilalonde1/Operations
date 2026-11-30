@@ -142,12 +142,7 @@ public partial class FileSyncJobDetailWindow : Window
             // means "Open shadow folder" works even before the runner has
             // ever produced a Shadow run -- the folder just appears empty.
             Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = $"\"{path}\"",
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Explorer($"\"{path}\"");
         }
         catch (Exception ex)
         {

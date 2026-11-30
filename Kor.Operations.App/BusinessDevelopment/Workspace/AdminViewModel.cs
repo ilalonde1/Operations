@@ -257,12 +257,7 @@ public sealed class AdminViewModel : INotifyPropertyChanged, Kor.Operations.Serv
 
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = row.LastReportPath,
-                UseShellExecute = true,
-            };
-            Process.Start(psi);
+            Kor.Operations.Shared.ShellOpen.Path(row.LastReportPath);
         }
         catch (Exception ex)
         {

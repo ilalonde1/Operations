@@ -138,7 +138,7 @@ namespace Kor.Operations
             var errors = _workflowService.ValidateRequiredFields(ProjectSearchBox.Text, ToBox.Text, SubjectBox.Text, _state.Files);
             if (_isExecuting || errors.Count > 0) { if (errors.Count > 0) MessageBox.Show(this, string.Join("\n", errors), "Email Filer — Missing Information", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
             _isExecuting = true; SendButton.IsEnabled = false; PreviewButton.IsEnabled = false;
-            try { await PrepareHeaderAsync(); var tempPath = Path.Combine(Path.GetTempPath(), $"{(string.IsNullOrWhiteSpace(_state.Header.TransmittalNo) ? "Preview" : _state.Header.TransmittalNo)}-CoverPreview.pdf"); SetStatus("Generating preview..."); await _workflowService.RenderPreviewAsync(tempPath, _state.Header, _state.Files, CancellationToken.None); SetStatus("Preview ready."); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = tempPath, UseShellExecute = true }); }
+            try { await PrepareHeaderAsync(); var tempPath = Path.Combine(Path.GetTempPath(), $"{(string.IsNullOrWhiteSpace(_state.Header.TransmittalNo) ? "Preview" : _state.Header.TransmittalNo)}-CoverPreview.pdf"); SetStatus("Generating preview..."); await _workflowService.RenderPreviewAsync(tempPath, _state.Header, _state.Files, CancellationToken.None); SetStatus("Preview ready."); Kor.Operations.Shared.ShellOpen.Path(tempPath); }
             catch (Exception ex) { MessageBox.Show(this, "Unable to generate preview:\n" + ex.Message, "Email Filer — Preview Error", MessageBoxButton.OK, MessageBoxImage.Error); SetStatus("Preview failed."); }
             finally { _isExecuting = false; SendButton.IsEnabled = true; PreviewButton.IsEnabled = true; }
         }

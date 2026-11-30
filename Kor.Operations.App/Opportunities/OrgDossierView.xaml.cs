@@ -74,11 +74,7 @@ public partial class OrgDossierView : UserControl
                 return;
             }
 
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = e.Uri.ToString(),
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Path(e.Uri.ToString());
             e.Handled = true;
         }
         catch (Exception ex)

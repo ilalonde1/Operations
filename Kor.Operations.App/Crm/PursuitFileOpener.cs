@@ -100,6 +100,6 @@ public sealed class PursuitFileOpener : IPursuitFileOpener
         public void CreateDirectory(string path) => Directory.CreateDirectory(path);
         public void Move(string source, string destination) => File.Move(source, destination, overwrite: true);
         public void Delete(string path) => File.Delete(path);
-        public void ShellOpen(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        public void ShellOpen(string path) => Kor.Operations.Shared.ShellOpen.Path(path);
     }
 }

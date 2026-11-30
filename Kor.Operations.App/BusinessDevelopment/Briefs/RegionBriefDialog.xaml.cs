@@ -68,7 +68,7 @@ public partial class RegionBriefDialog : Window
             }
 
             StatusText.Text = "Saved: " + path;
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {

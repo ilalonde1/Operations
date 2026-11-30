@@ -727,10 +727,7 @@ internal sealed class StandardDetailsSheetComposer
 
     private static void OpenTempPdf(string tempPath)
     {
-        Process.Start(new ProcessStartInfo(tempPath)
-        {
-            UseShellExecute = true
-        });
+        Kor.Operations.Shared.ShellOpen.Path(tempPath);
     }
 
     private static void CleanOldTempPdfs(string tempFolder)

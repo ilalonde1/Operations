@@ -247,7 +247,7 @@ namespace Kor.Operations.Brochures
                 AttachmentMessage = "";
                 await NotifyProposalRenderedAsync(pdfPath);
 
-                Process.Start(new ProcessStartInfo { FileName = pdfPath, UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Path(pdfPath);
 
                 try
                 {
@@ -319,7 +319,7 @@ namespace Kor.Operations.Brochures
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 var docxPath = await _docxRenderer.RenderAsync(content, outputPath, cts.Token);
 
-                Process.Start(new ProcessStartInfo { FileName = docxPath, UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Path(docxPath);
 
                 MessageBox.Show(
                     "Word document exported successfully.",

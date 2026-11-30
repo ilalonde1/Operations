@@ -60,11 +60,7 @@ public partial class EventsView : UserControl
         {
             if (e.Uri is { IsAbsoluteUri: true })
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = e.Uri.AbsoluteUri,
-                    UseShellExecute = true,
-                });
+                Kor.Operations.Shared.ShellOpen.Path(e.Uri.AbsoluteUri);
                 e.Handled = true;
             }
         }

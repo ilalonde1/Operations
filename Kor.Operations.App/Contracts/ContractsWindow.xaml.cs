@@ -45,9 +45,9 @@ public partial class ContractsWindow : Window
             var folder = Path.GetDirectoryName(path) ?? path;
             // Select the file when it is a loose file; an email attachment's "file" is the .msg/.eml, which is still the right thing to open.
             if (File.Exists(path))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Explorer($"/select,\"{path}\"");
             else
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+                Kor.Operations.Shared.ShellOpen.Explorer($"\"{folder}\"");
         }
         catch (Exception ex)
         {

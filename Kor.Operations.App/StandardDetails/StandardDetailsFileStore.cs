@@ -116,7 +116,7 @@ internal sealed class StandardDetailsFileStore
             StatusWatermarkRenderer.TryPrepareOpenCopy(storagePath, $"TYPICAL  {detailNumber}", out launchPath, out note);
         }
 
-        Process.Start(new ProcessStartInfo { FileName = launchPath, UseShellExecute = true });
+        Kor.Operations.Shared.ShellOpen.Path(launchPath);
         return new StandardDetailsOpenFileResult(false, string.IsNullOrWhiteSpace(note) ? null : note);
     }
 

@@ -187,7 +187,7 @@ public partial class OpportunitiesView : UserControl
             }
 
             _vm.StatusMessage = "Brief saved: " + path;
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {
@@ -393,11 +393,7 @@ public partial class OpportunitiesView : UserControl
 
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Path(url);
         }
         catch (Exception ex)
         {

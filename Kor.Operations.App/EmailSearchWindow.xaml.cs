@@ -417,11 +417,7 @@ namespace Kor.Operations
                 try
                 {
                     // Fallback: shell open
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = path,
-                        UseShellExecute = true
-                    });
+                    Kor.Operations.Shared.ShellOpen.Path(path);
                 }
                 catch (Exception ex)
                 {

@@ -166,11 +166,7 @@ public partial class ClientIntelligenceWindow : Window
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = e.Uri.AbsoluteUri,
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Path(e.Uri.AbsoluteUri);
             e.Handled = true;
         }
         catch

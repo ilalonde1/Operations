@@ -522,11 +522,7 @@ public partial class BriefsMakerWindow : Window, Kor.Operations.Services.IAiCont
                 return;
             }
 
-            System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo(path)
-                {
-                    UseShellExecute = true,
-                });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {

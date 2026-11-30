@@ -126,7 +126,7 @@ public partial class CrmView : UserControl
             await Task.Run(() => pdf.WriteOpportunityBrief(data, path)).ConfigureAwait(true);
 
             _vm.SetStatusMessage("Brief saved: " + path);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
         catch (Exception ex)
         {

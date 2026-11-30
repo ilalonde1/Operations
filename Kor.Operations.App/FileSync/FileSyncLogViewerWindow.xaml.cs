@@ -82,12 +82,7 @@ public partial class FileSyncLogViewerWindow : Window
             if (!folder.StartsWith(@"\\", StringComparison.Ordinal))
                 Directory.CreateDirectory(folder);
 
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = $"\"{folder}\"",
-                UseShellExecute = true,
-            });
+            Kor.Operations.Shared.ShellOpen.Explorer($"\"{folder}\"");
         }
         catch (Exception ex)
         {
