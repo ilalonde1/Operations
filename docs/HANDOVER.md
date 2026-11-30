@@ -1,138 +1,57 @@
 # Operations - HANDOVER
 
-## STATE NOW - V34 is on 27 PCs (read back 14:34); 5 reachable PCs wait for Ian's word - 29 Nov 14:36 (session b29f5df2, Operations lead). Read first.
+## STATE NOW - 29 Nov 18:25 (session b29f5df2, Operations lead). Read first.
 
-READ THE TWO UPDATE PARAGRAPHS FIRST: they are newer than the rest of this block, which was written at 14:09. In the
-"Next, in order" list below, steps 1-4 are now all done except the five PCs named in the 14:35 update; step 5 (close row
-2444) waits for Ian's word on those five. The guide v2 can now go to Jim: KOR-204 is on V34. The 27 are the PCs with the
-app and an agent, other than KOR-1001 (Ian's own, which has the app and is still on its 28 Nov copy).
+Every fact here was read in this session on 29 Nov (git, board, live DB, the share, APP01, the fleet through NetworkOps),
+or cites its commit or record. The day's longer account is in git history of this file (c76e7d55) and in the records.
+Ian, 29 Nov: questions go to the Framework coordinator (framework-15) FIRST; to Ian directly only for what needs his
+hands or when he is talking in this window. Anything he must paste or run is given in full where it is asked (#141703).
 
-Every fact here was read in this session on 29 Nov between 13:49 and 14:09 (git, board, live DB, the share, APP01), or cites
-its commit or record. The 28 Nov block this replaces is in git history (c17be6f6).
+**Live now**
+- **V34** (app 2026.11.29.1, V34.zip SHA256 3FD41917...7A4273E, built from e14dbf36) is on 27 fleet PCs by the Deploy op,
+  each read back; row 2444 closed. Left off on Ian's word: KOR-302N, BOARDROOM, KOR-BK01, KOR-PERFORM2. Six PCs have no
+  agent. No server was sent the op. The no-window deploy route: POST /api/deploy/run on the NetworkOps service with a
+  `netops token` bearer, certificate pinned as the CLI pins it, device list as an array.
+- **KOR-1001** is AHEAD of the fleet under the same stamp: develop bebbe464 (V34 + the Drafting Mgr column), copied
+  16:31, no purge, config kept; rollback `_Publish\_Ops\App\rollback_20261129_163103`. Ian has looked: "all good".
+- **FileSync 1.0.13+6b8ce89f** on APP01 since 16:49 (rollback `_Publish\_Ops\FileSync\20261129_140708`). It carries the
+  report-list append (N4) and the new job WorkloadFridayReminder, which is LIVE (Mode Live since 16:53): Fridays 07:00,
+  one email from jdesroches@ to the PMs and drafting managers of the Deltek hot list (16 people, 61 jobs on 29 Nov).
+  Send-as proven: a test send from Jim's mailbox to Ian arrived.
+- **BD Worker 1.0.9829.1099 (fee92ab9)** on APP01 since 18:20, by tools/publish-opportunities.ps1 then
+  tools/deploy-opportunities.ps1 from the clean worktree: 5 of 5 assemblies changed and verified, production config
+  untouched (79 bytes, 4 Sep), 0 errors in 393 log lines after the restart, 0 failed and 0 unfinished ingestion runs.
+  It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
+- NetworkOps service redeployed by its lead from e14dbf36 (their row 8514, done).
 
-**Update 29 Nov 14:21 (same session):** steps 1 and 2 below are DONE; steps 3 and 4 wait. At 14:19 framework-15 pushed
-17 Framework commits (7 files, all under Kor.Operations.Framework* or docs/codex); local develop was fast-forwarded to
-4780d768 before this was written.
+**Owed, in order**
+1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
+   (`\\KOR-APP01\C$\ProgramData\KorOperations\Opportunities\logs\opportunities-20261130.log`) a line with `deactivated=`
+   and the keys; expect opportunities.BdStaff to go from 64 active deltek:emmain rows to 25 (39 deactivated - the list
+   was read 18:17; Mark Bakhtavar stays active now that Ian put his email on Deltek record E0062). All 12 BD owners are
+   among the 25. If the count is far off, STOP and read before anything else. Review 4037 MINORs not fixed: a
+   firstname-match row for a leaver is not deactivated; no floor on how many one run may deactivate.
+2. **Tue 1 Dec - read the first MoveReportsToEor run on the new FileSync build (row 8515):** the month's
+   Move_Reports_Audit CSV has exactly 1 header and that run's rows; cron is midnight on the 1st.
+3. **Fri 4 Dec after 07:00 - read the first real Friday reminder (row 8517):** FileSync.JobRuns and the service log,
+   recipient count, 0 left out; then close 8517.
+4. **V35 app release, on Ian's word:** carries the Drafting Mgr column (row 8516, bebbe464) and the app half of row 2462
+   (the report maps active directory rows only, fee92ab9). Same procedure as V34 (version commit in three places,
+   tools/deploy-newerforma-app.ps1 from a clean worktree, provenance, NetworkOps service redeploy by its lead, then the
+   Deploy op). The op closes Outlook and does not reopen it.
+5. **Row 8519:** seven private copies of the Graph SendMail request in FileSync; one tested sender. Not started.
+6. Then rows 1573 (dismiss the 10 BDALERTS rows; no new one after the next digest), 2445 (only one Monday emailer runs;
+   the disabled FileSync one and its hard-coded PmDirectory remain; the live IIS sender is outside git), 2446, 2449, 2431.
 
-**Update 29 Nov 16:52 (same session): two new asks from Jim (by text, through Ian), both built.**
-- Row 8516, Drafting Mgr column beside PM in the "Due in the next N weeks" list: `bebbe464` on origin/develop (review
-  4021, PM Tools tests 190 of 190), copied into Ian's install 16:31 on his "2 yes" (through the Framework coordinator;
-  rollback `_Publish\_Ops\App\rollback_20261129_163103`). KOR-1001 is therefore one change ahead of the fleet under the
-  same 2026.11.29.1 stamp. Ian has not said he has looked. Closes with the next app release (V35).
-- Row 8517, Friday reminder email: job WorkloadFridayReminder, `6b8ce89f` on origin/develop (review 4027, FileSync tests
-  75 of 75), built by a worktree helper and checked by the lead. Ian applied `db/KorTransmittals/014` as sa and typed
-  "deploy filesync": FileSync 1.0.13+6b8ce89f is live on APP01 since 16:49 (0 ERR/FTL after restart; rollback
-  `_Publish\_Ops\FileSync\20261129_140708`). One manual SHADOW run at 16:50 (trigger 26, run 44515) read back: would
-  send 1 email from jdesroches@ to 16 people, the PMs and drafting managers of 61 hot-list jobs, 0 left out; the log shows
-  1 WOULD SEND line and 0 sent. **LIVE since 16:53** on Ian's typed "go live" (Mode Live in FileSync.Jobs, read back;
-  set with the Command Center's own statement). The first send is Friday 4 Dec 07:00 - READ THAT RUN BACK
-  (FileSync.JobRuns and the service log). SEND-AS TESTED 16:55 on Ian's choice: one test email sent from
-  jdesroches@ to Ian alone with the service's own Graph app, in place on APP01 (netops action 12424): Graph answered 202
-  Accepted, and the app's token carries the Mail.Send role. Not checked: that it reached Ian's inbox (his to say). Before
-  the test, read 16:53: the
-  service is configured to send from two other mailboxes (app-admin@ for ConcreteTestReports, ilalonde@ for the report
-  moves), and no "Sent From=" line survives in the logs on APP01, so there is no proof either way for jdesroches@ until
-  a real send or an Exchange read (Test-ApplicationAccessPolicy for the FileSync Graph app).
-- Row 2462 is WIDER than its first text (now on the row, record #141727): the staff directory marks about 40 terminated
-  Deltek employees active; the right test is EMCompany.Status = 'A'. My 14:2x line that no leaver sat among the 64 was
-  wrong. Row 2445 corrected: only one Monday emailer runs. Row 8519 (new): seven private SendMail copies in FileSync.
-- Ian 29 Nov: questions go to the Framework coordinator (framework-15) first; to Ian directly only for what needs his
-  hands or when he is talking in this window.
+**Handed to others:** NetworkOps row 8527 - KOR-101 has none of the four machine settings the app needs to start.
 
-**Update 29 Nov 16:10 (same session): THE V34 RELEASE IS CLOSED.** Ian typed "leave them" (#141710) for KOR-302N,
-BOARDROOM, KOR-BK01 and KOR-PERFORM2; row 2444 is done on the board (read back 16:10). 28 PCs are on V34. What is left
-is on rows, not here: row 8515 (see the report-move job append on its first run on the new FileSync build, expected
-about 1 Dec - read 16:10: it has not run since the 14:20 restart, the November list still has 204 lines and 1 header;
-and KOR-101's missing Inspections setting), row 2462 (report email to a leaver, deeper than its text - #141702), then
-2445, 2446, 2449, 2431. The "Still waiting for Ian's word" lines in the updates below are answered by this one.
-
-**Update 29 Nov 14:46 (same session): KOR-1001 is on V34 too**, on Ian's typed "update my PC": V34.zip (hash checked)
-extracted to `_Publish\_Ops\App\stage_20261129_144604` and copied over C:\KOR-Operations with no purge; exe 2026.11.29.1,
-dll hash equal to the staged build; kor\, cli\ and push-exceptions.txt still there; the installed dll.config kept, 6 of 6
-connection names present; rollback `_Publish\_Ops\App\rollback_20261129_144604`. Not launched after the copy. So 28 PCs
-are on V34. No server has it: the 27 fleet targets were all kind Workstation in the NetworkOps fleet reading, and none of
-KOR-APP01, KOR-DC01, KOR-FS01, KOR-MESH01, KOR-RDS01 or KOR-BK01 was sent the op. Still waiting for Ian's word: KOR-302N,
-BOARDROOM, KOR-BK01, KOR-PERFORM2.
-
-**Update 29 Nov 14:35 (same session): V34 is on 27 of 27 PCs that had the app and an agent connected.** Ian 14:2x:
-"Everyone gets V34" (#141704). Step 3 below is DONE: the NetworkOps lead redeployed the service at 14:26 from e14dbf36
-(row 8514 closed by them; I read the live Core.dll and the service's own GET /api/deploy/ops: V34.zip, app 2026.11.29.1).
-Step 4 is DONE for those 27: one PC first (KOR-204, action 12369, 18 s, 2026.11.27.1 -> 2026.11.29.1), then the other 26
-(actions 12371-12396, all Done by 14:34). Read back by me at 14:34 through netops run: 27 of 27 exe 2026.11.29.1, 27 of
-27 dll sha256 32D32A94...5222F46 (the staged build), 27 of 27 with 1,519 files. The route, with no app window: POST
-/api/deploy/run on the service with a `netops token` bearer and the certificate pinned as the CLI pins it (scratchpad
-Invoke-V34Deploy.ps1; pass the device list as an array - a comma string is refused as one unknown name).
-NOT on V34, each waiting for Ian's word: KOR-1001 (his PC; the op replaces C:\KOR-Operations, where kor\ lives - do it
-by the local no-purge copy), KOR-302N (protected, not read), BOARDROOM, KOR-BK01, KOR-PERFORM2 (no app installed).
-No agent connected, not reachable: KOR-100, KOR-1000, KOR-315, KOR-EDMONTON-01, KOR-LAPTOP01, KOR-SPARE100.
-Found: KOR-101 has no machine-level KOR_DB_USER (26 of 27 have it), so the Inspections card may not read there - not
-tried on screen. The op closes Outlook and does not reopen it. Row 2444 is still OPEN until Ian rules on the five above.
-
-**Ian's go, 29 Nov:** "PUBLISH V34 ... This is my go for the release and for the app package going out", with "Stop and ask
-me before the fleet deploy step - I will confirm who gets it", then "Look at all of this and then VERIFY it ALL. No
-SHORTCUTS", "Especially the Board entries", "There is staleness that I need removed".
-
-**Done, with proof:**
-- V34.zip is on `\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New`, SHA256
-  3FD41917D542C9E1AFC2133C5B294F48E66227B1B455BBD4BF60AE8897A4273E (read back on the share), provenance beside it, V33.zip
-  kept as rollback. App 2026.11.29.1. Built from develop `e14dbf36` in the clean worktree `_Publish\_Ops\src-V34`; logs
-  `_Publish\_Ops\v34-stage.log`, `v34-ship.log`. Staged exe launched to Home in 6 s.
-- develop = origin/develop = `e14dbf36` (0 ahead, `git status` 0 lines at 14:09). Two commits by this session, reviews
-  4001 and 4002 approve: `7bdccbf5` guide v2, `e14dbf36` version stamps (AssemblyInfo, migrate-to-korops $PkgGen 34 /
-  $AppVersion, DeployCatalog V34.zip and its Explain text, which had described V31).
-- Reviews: 90 of 90 commits 26fd271f..7a33dd0e carry an approve in oversight.Review. Tests: PM Tools filter 188 of 188,
-  NetworkOps Deploy filter 15 of 15, FileSync.Service.Tests 56 of 56.
-- Rows 2433-2442 each verified against the code at e14dbf36 (file and line in the close script named in step 1, and in brain record v34-rows-2433-2442-verified-29-nov). Migration 013 is
-  live: CK_WorkloadMeetingProjects_Priority is the one CHECK on dbo.WorkloadMeetingProjects (definition not readable by
-  the app login). V34 runs without 013 too; the note on an unprioritised job is then disabled.
-- Guide: `docs/KOR-Workload-Meeting-Guide-2026-11-27-v2.*` (the Underwater / "10% of fee" row is gone, the 26 Nov
-  numbers and "last meeting 19 October" are gone, V34's columns are named; one page). Copy on Ian's Desktop\PM Tools; the
-  old PDF kept beside it as `.old-27Nov1048.pdf`. It describes V34, so it goes to Jim only once KOR-204 has V34.
-- NetworkOps board row 8514 asks its lead to redeploy the service from e14dbf36.
-
-**Next, in order (1 and 2 done):**
-1. DONE 14:19 - rows 2433-2442 and 1981 are closed on the board (read back done). Per-row evidence: record #141697
-   (v34-rows-2433-2442-verified-29-nov). kor whole refused the close twice in the turn that opened the flagged items
-   and passed it in the next turn, once each key had its OPENED / NOT CHECKED line in the reply (GuardRefusal
-   12412-12416, judged by framework-15).
-2. DONE 14:20 - FileSync redeployed (N4, 652a9995) on Ian's typed "deploy FileSync". Live exe on APP01 is
-   1.0.12+e14dbf36 (was +e769f92d, the 30 Sep build); stopped in 2 s, 8 files copied, service RUNNING, heartbeat
-   StartedAt 14:20:40, 0 ERR/FTL lines in the 28 log lines after the restart. Log:
-   `_Publish\_Ops\v34-filesync-deploy.log`. Rollback: `_Publish\_Ops\FileSync\20260930_154929`. Runbook: record
-   reference_filesync_deploy_runbook. Not checked: the next MoveReportsToEor run appending to the month's CSV.
-3. **NetworkOps service redeploy** (their lead, row 8514). Read 14:05: the live service's Core.dll (12 Nov 15:09) still
-   names V31.zip and carries $PkgGen 31. No NetworkOps session was running at 14:05. NEVER run the Deploy op before
-   this: it would put PCs on V31.
-4. **Fleet deploy: STOP and ask Ian who gets it.** Then Command Center > Deploy, "Migrate / update to KOR Operations".
-   Proof owed: FileVersion 2026.11.29.1 read back from a PC other than KOR-1001, X of Y reachable (row 2444's DoneWhen
-   says 2026.11.30.x - written for a Monday release; the stamp is 2026.11.29.1).
-5. Close row 2444 when 2-4 are read back. Then 2445, 2446, 2449.
-
-**Open faults:**
-- Row 2462 is NOT fixed in V34. Read at e14dbf36: WorkloadMeetingReport.EmailsByName maps every directory row with a
-  mailbox, active first. Deeper than the row says: BdStaffDirectorySyncJob upserts today's active Deltek staff as
-  active and nothing ever marks a person who left inactive (0 code paths; only migration 359 did). Live 29 Nov: 64 of 64
-  deltek:emmain rows were re-upserted at 05:15 today, so none is a leaver today; 6 rows are inactive (4
-  firstname-match, 2 ian-verified) and 1 of them has a name no active row shares. The fix is two parts: the app filters
-  IsActive (an app release), and the Worker sync deactivates emmain rows missing from the active read (a Worker deploy).
-- KOR-1001's own install is still the 28 Nov 12:42 copy of 3b020e9f (FileVersion 2026.11.27.1), not V34.zip.
-- Not on a row: the notes-save race at New Meeting (review 3842 MINOR); no UI test for OpenExportedWorkbook, ExportMeeting
-  or the scroll restore; 38 inline UseShellExecute sites in 33 app files not folded into ShellOpen.Path; whitespace-only
-  notes already live; Architecture tests not re-run (#140514); whether every fleet PC has KOR_DB_USER/PASSWORD for
-  KorInspections (the Inspections card needs it - check on the first PC that gets V34); the SQL side of 013 untested
-  (LocalDB blocked on this PC); the Demos folder has two empty subfolders; the spec's section 4 Status column still shows
-  pre-build NO/PART (carried from the 28 Nov block, not re-read 29 Nov).
-- Row 2443 (Monday auto-send) stays BLOCKED on Ian's hold: read at e14dbf36, the report's only caller is the "Email the
-  report" button. Row 2431 still open (Ian's call, 28 Nov).
-
-**Board, Operations (read 14:09):** 51 open, 30 blocked, 0 doing.
-**Data facts (records):** 26 of the 62 jobs prioritised on 27 Nov are off the Deltek hot list (#140506). The 27 Nov
-review call, every item: `docs/KOR-PMTools-Redesign-Spec-2026-11-26-sources/Jim-2026-11-27-Review-Call-Items.md`.
-**Who else:** framework-15 (Framework coordinator), idle at 14:05. No NetworkOps or Inspections session listed.
-**Traps:** a PowerShell helper named H runs Get-History (alias); an oq.py -i path must be literal, not a variable, or the
-budget guard cannot read it; the local install keeps the old dll.config - diff it for new connection names (#140517);
-never run `tools/release-kor-ops-app-local.ps1` as-is (its /MIR deletes `kor\` and push-exceptions.txt); raw call
-transcripts stay out of git; a relayed "Ian says" is not Ian's word (#132627).
+**Traps learned today:** a path written through a non-raw Python string is mangled silently (rule 7 - it happened in
+this file; use Edit, or raw strings and count control characters after); a PowerShell helper named H runs Get-History;
+an oq.py -i path must be literal or the budget guard cannot read it; kor whole takes OPENED / NOT CHECKED accounting
+from the reply text and only from the NEXT turn - do not re-read the flagged output to "open" it; `pwsh -File` passes a
+comma list as one string; the staff directory's old "active" meant "has an email" - a count that only says "re-upserted
+today" proves nothing about who left; the local install keeps the old dll.config - diff connection names (#140517);
+never run tools/release-kor-ops-app-local.ps1 as-is; raw call transcripts stay out of git.
 
 ## STATE NOW (older, SUPERSEDED 28 Nov by a block now in git history at c17be6f6) - V34 (PM Tools revisions + Inspections), 27 Nov 23:0x (session 0f673f6a).
 
