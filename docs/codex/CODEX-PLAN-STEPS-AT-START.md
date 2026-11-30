@@ -24,14 +24,18 @@ It does not look at decision records or compare a row's done-when to his words.
 - The CLI: `Kor.Operations.Framework.Cli/Program.Start.cs` (`--part board`, `--owner`, `--tag` at 166-171).
 
 ## The change
-1. A repeatable option on `kor start --part board`: `--plan "<path in the repo>#<heading words>"`. On any other part
-   it is refused with a plain message. Without `--plan` every byte of the board part is as today.
+1. A repeatable option on `kor start --part board` and `--part all` (which runs the board too):
+   `--plan "<path in the repo>#<heading words>"`. On any other part it is refused with a plain message. It is also
+   refused on a tag-only board (`--tag` with no `--owner`): `BoardState.LoadTagged` keeps that board behind a
+   confidentiality wall and a plan's step titles are not filtered by tag. Without `--plan` every byte of the board
+   part is as today.
 2. For each `--plan`: read the file at HEAD of the start folder's repo (as `HandoverState.Read` does). The section is
    the `## ` heading whose text STARTS WITH the given words, through the line before the next `## ` heading.
 3. A step is a line in that section that begins, after at most 3 spaces, with a number, an optional lower-case
    letter, a full stop and a space (`5. `, `4a. `). Its text runs to the line before the next step or the section's
    end. Its title is its first `**bold**` run if it has one, else its first 60 characters.
-4. A step NAMES A ROW when its text holds `row` or `rows` followed by a number, and any further numbers joined to it
+4. A step NAMES A ROW when its text holds the WHOLE WORD `row` or `rows`, in any letter case, followed by a number
+   (`arrow 5` and `narrow 12` name no row - one case for each in commit A), and any further numbers joined to it
    by `, ` or ` and ` (`row 2007`; `rows 1997, 1998`; `Rows 2240, 1933`). A step HAS a row when at least one number it
    names is an Id in `oversight.Commitment`, in any state, for any owner (ONE query for all the numbers of all plans).
 5. Listed = a step that has no row, unless its FIRST line holds the whole word `DONE` (a finished step needs none).
@@ -41,7 +45,10 @@ It does not look at decision records or compare a row's done-when to his words.
    Over 700 characters: keep the step numbers, drop titles from the end, and say how many titles were dropped.
 7. Never silence, never a guess (office rule: an absence claim says what was read): file missing at HEAD, heading
    not found, git timed out, or the row query failed -> ONE line `!! PLAN NOT READ: <path>#<heading> (<why>)` in the
-   same place. A section with no numbered step says so the same way.
+   same place. A section with no numbered step says so the same way. The board part can also be shown from its
+   cache when the live read is late (`StartPart.Run`; the cache name is `BoardRender.CachePart`, keyed on the tag
+   only): make the `--plan` options part of that cache name, so a cached board never carries another wiring's plan
+   line or none - one case; if that cannot be done in place, say so and list it under "does not cover".
 8. Nothing is refused anywhere. No enroll-check change. No new table.
 9. From the plan review of this brief (30 Nov), each with a case in commit A:
    - `Render` (195-203) builds the tail only when `s.OwedApplies` is true, so an owner other than Framework has no
