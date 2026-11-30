@@ -11,18 +11,18 @@ made in the worktree `Operations-budget-warn`) has 47 failed results under 44 na
 always red hides the next real failure. This job takes the ones whose cause is the test's environment, not the product.
 
 ## The four parts
-1. **EnrollCheckTests - 14 methods, 38 of the 47 results, all `NullReferenceException`.** Cause, read in the code:
+1. **EnrollCheckTests - 13 methods, 40 of the 47 results, all `NullReferenceException`.** Cause, read in the code:
    `EnrollCheckTests.This` (EnrollCheckTests.cs:34) is `EnrollCheck.RepoOf(RepoRoot())!`, and `RepoOf`
    (Kor.Operations.Framework/Enroll/EnrollCheck.cs:382) matches the checkout folder's LEAF against `KorRepo.Folder`. In a
    worktree the leaf is `Operations-budget-warn` (or `Operations-red-tests`), so `RepoOf` returns null and every test that
-   reads `This.Module` throws. Every suite run on this PC tonight was made in a worktree. Fix: resolve a worktree to the
-   repo it belongs to - `git rev-parse --git-common-dir` of `C:\VIsual Studio Projects\Operations-red-tests` is
-   `C:/VIsual Studio Projects/Operations/.git`, whose parent leaf is `Operations`. Decide whether this belongs in `RepoOf`
-   itself (then `kor enroll-check`, and every other caller of `RepoOf`, gets it too - list the callers and say what each
-   gains or risks) or only in the test's `This`; prefer the product if no caller is harmed, because a session started in
-   a worktree is a real case. Keep it cheap: no extra process per call if the `.git` FILE of a worktree
-   (`gitdir: <main>/.git/worktrees/<name>`) can be read directly. Add tests: a worktree folder resolves to its main repo;
-   a plain folder whose leaf matches no repo still returns null; the main checkout still resolves as before.
+   reads `This.Module` throws. Every suite run on this PC tonight was made in a worktree. Fix IN THE TEST ONLY: `This`
+   resolves the repo through the existing `Git.ModuleOf` (Kor.Operations.Framework/Capture/Git.cs:134-156), which already
+   maps a linked worktree to its main checkout's leaf by reading the `.git` file and `commondir`, with no git process -
+   reuse it, do not parse `gitdir:` a second time. Do NOT change `EnrollCheck.RepoOf` or any product code for this part:
+   `docs/codex/CODEX-WORKTREE-MODULE-RESPONSE.md:181` left `RepoOf` an exact checkout reader on purpose, and this job ships
+   without an install. In the response, list `RepoOf`'s callers and say in one line each whether a session started in a
+   worktree is harmed by it today (a finding for a later row, not a change here). Check: in this worktree the 13 methods
+   run green; and `This` still fails loudly (not silently skips) for a folder that is no KOR repo.
 2. **CoordinatorRoleRound2Tests.ProjectWorkAndUnresolvedTargetsStillRefuse(Bash, `rm -rf '{R}-coordinator-role'`)** -
    expects a refusal, gets an allow. `{R}` is `C:/VIsual Studio Projects/Operations`; the folder
    `C:/VIsual Studio Projects/Operations-coordinator-role` EXISTS on this PC (a worktree of Operations). The other
@@ -49,8 +49,8 @@ StartSplitLiveTests. Do not touch them or the code they test.
 ## Proof and hand-back
 - Red first: before any fix, run `dotnet test Kor.Operations.Framework.Tests --filter "FullyQualifiedName~EnrollCheckTests|FullyQualifiedName~CoordinatorRoleRound2Tests|FullyQualifiedName~BrainRecallTests"`
   in this worktree and quote its totals. A test commit before a fix commit where a new test is red on its own is fine.
-- After: the same filter, all green, totals quoted; plus `FullyQualifiedName~Enroll` if part 1 touched `RepoOf`'s
-  callers. Every build/test command you pipe must set `set -o pipefail` or not be piped.
+- After: the same filter, all green, totals quoted (EnrollCheckTests: 40 results that failed in the base trx now pass).
+  Every build/test command you pipe must set `set -o pipefail` or not be piped.
 - `git diff --stat develop..HEAD` (vs 424e52f2) holds only what these four parts need and the response file.
 - Hand back `docs/codex/CODEX-RED-TESTS-WORKTREE-RESPONSE.md`: the commits; before/after totals; for each of the four
   parts the cause in one sentence with file:line, what changed, and what the change covers and does NOT cover (at least
