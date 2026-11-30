@@ -228,3 +228,128 @@ zero `testdiff` runs. One initial test-file compile error (the nested `Program.O
 caught and corrected before commit A. The new tests caught the 20 missing behaviors; no user
 correction was needed. Token/dollar cost was not available. Final source review and `git diff --check`
 found no whitespace errors or edits outside the requested implementation, tests, and response.
+
+## Round 2
+
+Replay now recognises a save from kor state's successful result line for this transcript's session,
+using the existing `ContextTranscript.StateSaveSucceeded` detector from develop. No second regex
+was added. `ResumeCommand` and `TestResumeOption` were removed. The result may come from a variable,
+wrapper, non-shell tool, or a call absent from the transcript. Its timestamp is the **tool_result's
+transcript timestamp**, never the command timestamp or the database clock. The whole-line detector
+accepts CRLF and rejects another session, an error result, and the CLI's `, TEST ...` suffix.
+
+The round-1 replay description above is historical: its command-based recognition and its claim
+that a generic `kor_brain.py` result clears replay freshness are superseded by this section.
+The live database query still recognises both writers.
+
+### Commits and scope
+
+| Commit | Contents |
+|---|---|
+| Merge: `472d0a69` | Merged `origin/develop` at `3bc87583` into `resume-freshness`; no conflicts. |
+| A2: `a4a691f5` | Tests first, including the revised round-1 fixtures; red run before any production edit. |
+| B2: `98b95882` | Shared result detector, result timestamps and Stop filtering; restored `EndLine`. |
+| C2: this response commit (`docs: record resume freshness round 2 evidence (C2)`) | This appended hand-back; its hash is the commit containing this section. |
+
+The pre-fix run used merge `472d0a69` plus A2's tests: round-1 production code from `81ef2a91`
+with the requested develop changes. Initial HEAD `af7f448c` added only the round-2 brief above
+`81ef2a91`. Prior-art searches covered `tools/`, `docs/codex/`, `../KOR.Drafter/db/tools/`, and
+the capture/context implementations. The reusable detector was already public in
+`ContextTranscript`; no helper or parallel implementation was needed.
+
+`SessionCapture.cs`, `BrainEvents.cs` (including `BrainStore.ResumeAge`), `ContextTranscript.cs`,
+`CaptureTests.cs`, `TurnCaptureTests.cs` and `ContextTests.cs` have zero diff against the merge.
+The CLI change is a comment describing the corrected replay evidence. All work stayed in this
+worktree. No push, install, deployment, persistent setting or hook-file edit. Commits used the same
+command-scoped `core.hooksPath=NUL` override as round 1 to avoid the post-commit database event.
+Database writes occurred only inside the existing tests' rolled-back transactions.
+
+### Red then green
+
+Both commands were run unpiped, sequentially, in Debug. Only these four classes were selected:
+
+```powershell
+dotnet test 'Kor.Operations.Framework.Tests\Kor.Operations.Framework.Tests.csproj' -c Debug -nologo --filter 'FullyQualifiedName~.ResumeFreshnessTests.|FullyQualifiedName~.CaptureTests.|FullyQualifiedName~.TurnCaptureTests.|FullyQualifiedName~.ContextTests.' --logger 'trx;LogFileName=round2-red.trx' --results-directory 'TestResults\resume-freshness'
+dotnet test 'Kor.Operations.Framework.Tests\Kor.Operations.Framework.Tests.csproj' -c Debug -nologo --filter 'FullyQualifiedName~.ResumeFreshnessTests.|FullyQualifiedName~.CaptureTests.|FullyQualifiedName~.TurnCaptureTests.|FullyQualifiedName~.ContextTests.' --logger 'trx;LogFileName=round2-green.trx' --results-directory 'TestResults\resume-freshness'
+```
+
+| Class | Before passed / failed | After passed / failed |
+|---|---:|---:|
+| ResumeFreshnessTests | 29 / 12 | 41 / 0 |
+| CaptureTests | 141 / 0 | 141 / 0 |
+| TurnCaptureTests | 51 / 0 | 51 / 0 |
+| ContextTests | 192 / 0 | 192 / 0 |
+| Total | 413 / 12 | 425 / 0 |
+
+No skipped tests. The pre-fix command exited 1; the fixed command exited 0. Reported test durations
+were 16 seconds and 14 seconds. The built Framework DLL contains `get_ResumeSaves` and no longer
+contains `ResumeCommand`, confirming that the tested binary carries the change.
+
+| Replay case | Before -> after |
+|---|---|
+| (a) Variable command, real result line, next asking Stop fresh | Red -> green |
+| (b) Literal `kor state` command but result only quotes the words, still stale | Red -> green |
+| (c) Result line belongs to another session, still stale | Red -> green |
+| (d) Error result contains the real line, still stale | Green -> green |
+| (e) Real CLI `--test` result suffix, still stale | Green -> green |
+| (f) Variable command, diagnostic plus CRLF result line, fresh | Red -> green |
+| (g) 16 minutes after the result, stale again | Green -> green |
+| (g) 14 minutes after the result, fresh | Red -> green |
+| Quoted prefix before the result line, still stale | Red -> green |
+| Trailing text after the result line, still stale | Red -> green |
+| Non-shell tool result, fresh | Red -> green |
+| Result with no matching tool call, fresh | Red -> green |
+| First Stop asks: late result excluded, original whole-turn `end` retained | Red -> green |
+| First Stop quiet: continuation asks and counts the intervening result | Red -> green |
+| Revised round-1 generic `kor_brain.py` result, still stale | Red -> green |
+
+Eleven of the fourteen added cases failed before the fix; the revised legacy-writer expectation
+was the twelfth failure. The three initially green cases are preservation checks, not newly fixed
+failures. The expiry pair puts the command at minute 0, its result at minute 16, and the next asking
+Stop at minute 30 or 32, proving that the result timestamp starts the 15-minute window.
+
+All **27 round-1 cases pass** after the fix. Two theory inputs changed:
+
+- The successful `kor state` fixture now supplies its actual `brain.LaneState ... session ...`
+  output instead of the placeholder `saved`; its expected fresh result is unchanged.
+- The legacy `kor_brain.py` fixture still emits `Saved state #1`, but now expects stale because
+  round 2 explicitly requires kor state's own result line. This changes replay only.
+
+The shared timestamp helper now also stamps `sessionId` onto the replay transcript lines. No live
+test expectations changed. Local ignored evidence is in
+`TestResults/resume-freshness/round2-{red,green}.trx`.
+**No full suite, whole-solution build or `kor testdiff` was run.**
+
+### EndLine
+
+Round 1 set `EndLine = at - 1` to keep a result arriving after the first Stop from being counted
+at that Stop. That reused a public turn-boundary field and changed the CLI's existing JSON `end`.
+It is now **put back**: `AtFirstStop()` preserves the whole turn's original `EndLine`, as before
+round 1. Recognised saves carry their own result line numbers; `AtFirstStop()` filters those
+independently with `Line < firstStopLine`. `EndAt` still uses the first Stop's timestamp.
+
+A repository search for `EndLine`/`AtFirstStop` found the turn declaration, the projection, replay's
+JSON output, and the round-1 save filter. After this fix, the only production read of `EndLine`
+is the original JSON `end` output; save recognition no longer reads it. The two new Stop cases
+assert `end == 6` for a six-line turn, while separately asserting that a line-5 result cannot clear
+the line-4 first Stop but can clear a later continuation Stop. Before the fix the first case
+returned `end == 3`. This restores compatibility instead of relying on unknown external consumers.
+
+### Remaining replay limits
+
+Replay observes text, not committed database rows or saved content. An exact successful output
+line copied or forged by another tool still clears the estimate; a saved block may also be stale
+or unrelated to the current module. Tests do not establish the semantic quality of the resume.
+
+A real save that emits no matching line, including the legacy Python writer, is missed. A background
+save is visible only if its result line reaches a parsed `tool_result`; a notification or external
+file alone is insufficient. Missing session identity, missing result timestamps, or a transcript
+truncated before its prompt can prevent recognition. The parser uses the first session ID in its
+accepted transcript stream and assumes a single session, as normal transcript files provide.
+The first dated prompt may postdate the actual session start. Replay still does not model commit
+asks and remains a transcript-clock estimate; live freshness still uses the database exclusively.
+
+Process: one session, no delegated agents, two filtered test runs, zero full-suite/testdiff runs.
+The coordinator found the original variable-command miss; the new tests reproduce it and also
+catch false saves and the `end` regression. No test failure remained after B2. Token/dollar cost
+was unavailable. Final source review and `git diff --check` passed.
