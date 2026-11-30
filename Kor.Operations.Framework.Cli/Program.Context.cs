@@ -18,7 +18,7 @@ public static partial class Program
     /// Reads the hook JSON, then the session's own transcript tail (the subagent's file when agent_id is given) and the
     /// auto-compact settings the session sees (from its cwd), and decides by hook_event_name:
     /// PreToolUse - deny at STOP unless the call is a handover step (one oversight.GuardRefusal row, Guard kor-context),
-    /// additionalContext once per warning line in WARN; UserPromptSubmit - additionalContext in WARN (once per line) and at STOP
+    /// additionalContext in WARN until a successful state save; UserPromptSubmit - additionalContext in WARN until saved and at STOP
     /// (always); Stop - block once at STOP until the handover is written (main sessions only; one GuardRefusal row per block).
     /// Bad input or another event: nothing printed; no transcript: nothing either, except the spend line on a first prompt. A
     /// prompt and, at most once per ten minutes, a tool call also carry the spend line (G6, row 1559), read with the newest reading
@@ -128,9 +128,10 @@ public static partial class Program
                     return 0;
                 }
                 var callSay = JoinSay(JoinSay(d.Say, sub ? null : OutputWarningOf(path)), hook ? SpendLineForHook(o, session, prompt: false, hookErrorLog) : null);
+                // Escape the text directly: repeated warnings need no serializer metadata setup in each hook process.
                 if (callSay is not null)
                     output.WriteLine(hook
-                        ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = callSay } })
+                        ? "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"" + JsonEncodedText.Encode(callSay) + "\"}}"
                         : $"{head}\nallow + warn: {callSay}");
                 else if (!hook) output.WriteLine($"{head}\nallow: {d.Why}");
                 return 0;
@@ -141,7 +142,7 @@ public static partial class Program
                 string? say = level switch
                 {
                     ContextLevel.Stop => ContextGuard.StopText(r, sub, module, r.HandoverWritten, cs),
-                    ContextLevel.Warn when ContextGuard.ShouldWarn(r.Tokens, ceiling, r.LastWarned) => ContextGuard.WarnText(r, cs, module),
+                    ContextLevel.Warn when ContextGuard.ShouldWarn(r.Tokens, ceiling, r.LastWarned, r.StateSavedSinceWarn) => ContextGuard.WarnText(r, cs, module),
                     _ => null,
                 };
                 say = JoinSay(JoinSay(say, sub ? null : OutputWarningOf(path)), hook ? SpendLineForHook(o, session, prompt: true, hookErrorLog) : null);
@@ -265,7 +266,8 @@ public static partial class Program
                 var raw = lines[i];
                 var isA = raw.Contains("\"type\":\"assistant\"", StringComparison.Ordinal);
                 var isC = raw.Contains("\"compact_boundary\"", StringComparison.Ordinal);
-                if (!isA && !isC) continue;
+                var isResult = raw.Contains("\"type\":\"user\"", StringComparison.Ordinal) && raw.Contains("\"tool_result\"", StringComparison.Ordinal);
+                if (!isA && !isC && !isResult) continue;
                 JsonDocument doc;
                 try { doc = JsonDocument.Parse(raw); } catch (JsonException) { continue; }
                 using (doc)
@@ -273,6 +275,12 @@ public static partial class Program
                     var d = doc.RootElement;
                     if (d.ValueKind != JsonValueKind.Object) continue;
                     if (!sub && d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True) continue;
+                    if (Str(d, "type") == "user" && d.TryGetProperty("message", out var resultMessage) && resultMessage.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var (id, ok, result) in ContextTranscript.ToolResults(resultMessage))
+                            if (seg.StateCalls.Remove(id) && ContextTranscript.StateSaveSucceeded(ok, result)) seg.StateSavedSinceWarn = true;
+                        continue;
+                    }
                     DateTimeOffset? at = DateTimeOffset.TryParse(Str(d, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var ts) ? ts : null;
                     if (at is not null) lastAt = at;
                     if (Str(d, "type") == "system" && Str(d, "subtype") == "compact_boundary")
@@ -297,17 +305,21 @@ public static partial class Program
                     var usage = ContextTranscript.Usage(m);
                     if (usage > seg.Peak) { seg.Peak = usage; seg.Model = Str(m, "model") ?? seg.Model; }
                     if (since is not null && (at is null || at < since)) continue;
-                    foreach (var (tool, text, _) in ContextTranscript.ToolUses(m))
+                    foreach (var (tool, text, id) in ContextTranscript.ToolUses(m))
                     {
                         judged++;
-                        var r = ContextTranscript.Read(lines, i + 1, sub, seg.LastWarned, cs, handover: false);
+                        var r = ContextTranscript.Read(lines, i + 1, sub, seg.LastWarned, cs, handover: false)
+                            with { StateSavedSinceWarn = seg.StateSavedSinceWarn };
                         var dec = ContextGuard.Decide(r, tool, text, null, sub, "M", cs);
                         if (dec.Level == ContextLevel.Warn && dec.Say is not null)
                         {
                             warnSays++;
                             seg.LastWarned = r.Tokens;
+                            seg.StateSavedSinceWarn = false;
+                            seg.StateCalls.Clear();   // a call before this warning cannot satisfy it, even if its result arrives later
                             if (seg.WarnLine is null) { seg.WarnLine = i + 1; seg.WarnAt = at; seg.WarnTokens = r.Tokens; }
                         }
+                        if (dec.Level == ContextLevel.Warn && ContextTranscript.IsStateCall(tool, text)) seg.StateCalls.Add(id);
                         if (dec.Level == ContextLevel.Stop)
                         {
                             if (seg.WarnLine is null) { seg.WarnLine = i + 1; seg.WarnAt = at; seg.WarnTokens = r.Tokens; }   // a jump straight past WARN
@@ -338,6 +350,8 @@ public static partial class Program
     private sealed class Seg
     {
         public long Peak; public string? Model; public bool Cliff; public long? LastWarned;
+        public bool StateSavedSinceWarn = true;
+        public HashSet<string> StateCalls = new(StringComparer.Ordinal);
         public int? WarnLine; public DateTimeOffset? WarnAt; public long WarnTokens;
         public int? StopLine; public DateTimeOffset? StopAt; public long StopTokens; public string? FirstDenied;
         public int Denied; public int AllowedAtStop;

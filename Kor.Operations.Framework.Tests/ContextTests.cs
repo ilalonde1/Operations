@@ -16,7 +16,7 @@ namespace Kor.Operations.Framework.Tests;
 /// <item>The reading: the four usage fields summed; a compaction resets it to postTokens; "Prompt is too long" puts it
 /// past the cliff; a main transcript's sidechain is skipped; the hook's own WARN is read back from an attachment and not
 /// from a tool result.</item>
-/// <item>WARN said once per line (300k, then every 100k), telling the session to save its state with kor state and carry
+/// <item>WARN at each line (300k, then every 100k), repeated until a successful kor state after the warning, telling the session to save and carry
 /// on; no tool refused below STOP. Every work tool refused at STOP. Every handover step allowed, each lookalike that does
 /// work refused.</item>
 /// <item>The Stop block: once, only until the handover is written, and each block logs one oversight.GuardRefusal row.</item>
@@ -143,7 +143,7 @@ public class ContextTests
     [InlineData(145_000, 200_000, 140_000L, true)]
     [InlineData(1, 1, 0L, true)]                      // the smallest --ceiling divides by nothing
     public void TheWarningIsSaidOncePerLine(long tokens, long ceiling, long? last, bool warn) =>
-        Assert.Equal(warn, ContextGuard.ShouldWarn(tokens, ceiling, last));
+        Assert.Equal(warn, ContextGuard.ShouldWarn(tokens, ceiling, last, stateSavedSinceWarn: true));
 
     [Fact]
     public void AWarningTellsTheSessionToSaveItsStateAndCarryOn()

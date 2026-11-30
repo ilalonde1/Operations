@@ -14,8 +14,9 @@ namespace Kor.Operations.Framework.Context;
 /// <param name="LastWarned">the tokens G5's last WARN named, read back off the transcript (null = none since the last compaction).</param>
 /// <param name="HandoverWritten">a successful kor state AND a successful Edit/Write of a *HANDOVER*.md or *RESUME*.md, both after the
 /// reading crossed STOP (main sessions); a successful SendMessage after it (subagents).</param>
+/// <param name="StateSavedSinceWarn">a successful kor state after the newest warning; true when there is no warning in this context.</param>
 public sealed record ContextReading(long Tokens, string? Model, DateTimeOffset? At, int Line, bool OverCliff = false,
-                                    long? LastWarned = null, bool HandoverWritten = false, string Basis = "usage");
+                                    long? LastWarned = null, bool HandoverWritten = false, string Basis = "usage", bool StateSavedSinceWarn = false);
 
 /// <summary>
 /// G5 (board row 1474): the reading the hook takes, from the TAIL of the session's own transcript. It scans back from the
@@ -37,7 +38,7 @@ public static class ContextTranscript
     /// <summary>The live reading of a transcript file (a missing file reads as nothing: Tokens 0).</summary>
     public static ContextReading ReadFile(string? path, CompactSettings cs)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return new ContextReading(0, null, null, 0, Basis: "none");
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return new ContextReading(0, null, null, 0, Basis: "none", StateSavedSinceWarn: true);
         var sub = IsSubagentPath(path);
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var len = fs.Length;
@@ -98,17 +99,14 @@ public static class ContextTranscript
             var hasMarker = wantWarn && warned is null && raw.Contains(ContextGuard.WarnMarker, StringComparison.Ordinal)
                             && raw.Contains("\"type\":\"attachment\"", StringComparison.Ordinal);
             if (hasMarker) warned = MarkerTokens(raw);
+            // At WARN, no save before this attachment can satisfy the warning. Keep the same scan boundary.
+            if (tokens is not null && level == ContextLevel.Warn && warned is not null) { complete = true; break; }
             if (!isSystem && !isAssistant && !isUser) continue;
-            if (tokens is not null && level == ContextLevel.Warn)
-            {
-                if (warned is not null) { complete = true; break; }
-                if (!isSystem) continue;   // in WARN only the marker and a compaction (the end of this context) matter
-            }
 
             JsonElement d;
             JsonDocument? doc = null;
-            // a tool result is read while the reading is not yet found (it may answer the newest message's calls) or at STOP
-            var wantResult = isUser && raw.Contains("\"tool_result\"", StringComparison.Ordinal) && (tokens is null || level == ContextLevel.Stop);
+            // At WARN, also match saves to results on the existing tail, only as far back as the newest marker.
+            var wantResult = isUser && raw.Contains("\"tool_result\"", StringComparison.Ordinal) && (tokens is null || level is ContextLevel.Warn or ContextLevel.Stop);
             if (isSystem || isAssistant || wantResult)
             {
                 try { doc = JsonDocument.Parse(raw); } catch (JsonException) { continue; }
@@ -128,7 +126,7 @@ public static class ContextTranscript
                         long post = 0;
                         if (d.TryGetProperty("compactMetadata", out var cm) && cm.ValueKind == JsonValueKind.Object
                             && cm.TryGetProperty("postTokens", out var pt) && pt.ValueKind == JsonValueKind.Number) post = pt.GetInt64();
-                        return Done(new ContextReading(post, model, Ts(d), no, over, null, false, "compact"), out complete);
+                        return Done(new ContextReading(post, model, Ts(d), no, over, null, false, "compact", StateSavedSinceWarn: true), out complete);
                     }
                     // older than the compaction is another context: nothing before it counts
                     complete = true;
@@ -137,14 +135,9 @@ public static class ContextTranscript
 
                 if (type == "user")
                 {
-                    if (d.TryGetProperty("message", out var um) && um.ValueKind == JsonValueKind.Object
-                        && um.TryGetProperty("content", out var uc) && uc.ValueKind == JsonValueKind.Array)
-                        foreach (var b in uc.EnumerateArray())
-                            if (b.ValueKind == JsonValueKind.Object && S(b, "type") == "tool_result" && S(b, "tool_use_id") is { } id && !results.ContainsKey(id))
-                            {
-                                var err = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True;
-                                results[id] = (!err, ResultText(b));
-                            }
+                    if (d.TryGetProperty("message", out var um) && um.ValueKind == JsonValueKind.Object)
+                        foreach (var (id, ok, text) in ToolResults(um))
+                            results.TryAdd(id, (ok, text));
                     continue;
                 }
 
@@ -163,19 +156,19 @@ public static class ContextTranscript
                     var probe = new ContextReading(usage, mod, at, no, over);
                     level = ContextGuard.LevelOf(probe, cs);
                     stopAt = ContextGuard.StopAt(ContextGuard.CeilingOf(mod, cs));
-                    if (level == ContextLevel.Ok || (level == ContextLevel.Stop && !handover)) return Done(probe with { LastWarned = warned }, out complete);
+                    if (level == ContextLevel.Ok || (level == ContextLevel.Stop && !handover)) return Done(probe with { LastWarned = warned, StateSavedSinceWarn = warned is null }, out complete);
                 }
                 else if (level == ContextLevel.Stop && usage > 0 && usage < stopAt && !over)
                 {
                     crossed = true;   // the request before the crossing: what came after it is "since STOP"
                 }
-                if (level == ContextLevel.Stop && !crossed)
+                if (level == ContextLevel.Stop && !crossed || level == ContextLevel.Warn && wantWarn && warned is null)
                     foreach (var (tool, text, id) in ToolUses(m))
                     {
                         if (!results.TryGetValue(id, out var res) || !res.Ok) continue;
-                        if (tool is "Edit" or "Write" or "MultiEdit" && ContextGuard.IsHandoverFile(text)) edited = true;
-                        if (tool is "Bash" or "PowerShell" && KorState.IsMatch(text) && res.Text.Contains("brain.LaneState", StringComparison.Ordinal)) recorded = true;
-                        if (tool == "SendMessage") reported = true;
+                        if (level == ContextLevel.Stop && tool is "Edit" or "Write" or "MultiEdit" && ContextGuard.IsHandoverFile(text)) edited = true;
+                        if (IsStateCall(tool, text) && StateSaveSucceeded(res.Ok, res.Text)) recorded = true;
+                        if (level == ContextLevel.Stop && tool == "SendMessage") reported = true;
                     }
                 if (level == ContextLevel.Warn && (!wantWarn || warned is not null)) { complete = true; break; }
                 if (level == ContextLevel.Stop && crossed) { complete = true; break; }
@@ -183,14 +176,30 @@ public static class ContextTranscript
         }
         // no usage in what was read: not complete, so ReadFile widens a tail that is not the whole file. A partial tail with no
         // usage (one huge tool result) must not read as a fresh session (review row 514)
-        if (tokens is null) return new ContextReading(0, null, null, 0, over, Basis: "none");
-        return new ContextReading(tokens.Value, model, at, line, over, warned, subagent ? reported : edited && recorded, basis);
+        if (tokens is null) return new ContextReading(0, null, null, 0, over, Basis: "none", StateSavedSinceWarn: warned is null);
+        return new ContextReading(tokens.Value, model, at, line, over, warned, subagent ? reported : edited && recorded, basis,
+                                  StateSavedSinceWarn: warned is null || recorded);
     }
 
     private static ContextReading Done(ContextReading r, out bool complete) { complete = true; return r; }
 
     private static readonly Regex KorState = new(@"(?:^|[\s""'/\\&;(|])kor(?:\.exe)?[""']?\s+state\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex MarkerNumber = new(Regex.Escape(ContextGuard.WarnMarker) + @"([\d,]+)", RegexOptions.CultureInvariant);
+
+    public static bool IsStateCall(string tool, string text) => tool is "Bash" or "PowerShell" && KorState.IsMatch(text);
+
+    public static bool StateSaveSucceeded(bool ok, string result) => ok && result.Contains("brain.LaneState", StringComparison.Ordinal);
+
+    public static IEnumerable<(string Id, bool Ok, string Text)> ToolResults(JsonElement message)
+    {
+        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) yield break;
+        foreach (var b in content.EnumerateArray())
+            if (b.ValueKind == JsonValueKind.Object && S(b, "type") == "tool_result" && S(b, "tool_use_id") is { } id)
+            {
+                var error = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True;
+                yield return (id, !error, ResultText(b));
+            }
+    }
 
     private static long? MarkerTokens(string raw)
     {
