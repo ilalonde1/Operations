@@ -293,6 +293,8 @@ public static class EnrollCheck
         var pages = mem.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var lost = Enumerable.Range(1, declared).Where(p => !pages.Contains(p)).ToList();
         if (lost.Count > 0) findings.Add($"missing SessionStart kor start --part memory --page {string.Join(",", lost)} of {declared}");
+        if (mem.Any(c => c.Has("--index")) && mem.Any(c => !c.Has("--index")))
+            findings.Add("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)");
         // records pages: every page 1..M of the M the hooks declare; none at all only on THE PAGES or the small start (kor recall --hook
         // on UserPromptSubmit, row 1893) - without either, the records reach the session nowhere
         var rec = calls.Where(c => c.Event == "SessionStart" && c.Verb == "start" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();

@@ -36,6 +36,8 @@ public static partial class Program
         var part = o.Get("--part") ?? "all";
         if (part is not ("record" or "state" or "memory" or "records" or "pages" or "board" or "all"))
             throw new ArgumentException($"--part is record, state, memory, records, pages, board or all, not '{part}'");
+        var index = o.Get("--index") is not null;
+        if (index && part != "memory") throw new ArgumentException("--index belongs to --part memory");
         if (hook && o.Get("--text") is not null)
             throw new ArgumentException("--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)");
         if (hook && part == "all")
@@ -150,14 +152,14 @@ public static partial class Program
             var records = part == "records";
             int? pageBudget = budget ?? (records && paged ? StartRender.HookBudget : null);
             string Render(StartSide side) => state ? StartRender.State(side, budget)
-                : records ? StartRender.RecordsPage(side, page, pages, pageBudget, exe) : StartRender.Memory(side, page, pages, budget, exe);
-            var r = StartPart.Run(() => (db is not null ? Render(ModuleState.ReadSide(db, module, dir, state))
-                                         : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state))),
+                : records ? StartRender.RecordsPage(side, page, pages, pageBudget, exe) : StartRender.Memory(side, page, pages, budget, exe, index);
+            var r = StartPart.Run(() => (db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index))
+                                         : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state, readChecks: index))),
                                          (IReadOnlyList<string>)Array.Empty<string>()),
-                StartCache.PathFor(cacheDir, module, state ? "state" : records ? $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}", hook), budget, deadline,
+                StartCache.PathFor(cacheDir, module, state ? "state" : records ? $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}{(index ? "-index" : "")}", hook), budget, deadline,
                 state ? $"read the handover's STATE NOW by hand (kor start --module \"{module}\" --part state --text)"
                       : records ? $"read the lane's records by hand: kor start --module \"{module}\" --part records --text (or \"{exe}\" memory --module \"{module}\")"
-                      : $"read the lane's memory by hand: kor start --module \"{module}\" --part memory --text", () => DateTime.Now, Log);
+                      : $"read the lane's memory by hand: kor start --module \"{module}\" --part memory{(index ? " --index" : "")} --text", () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);
         }
         if (part is "board" or "all")
