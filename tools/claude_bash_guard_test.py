@@ -1814,45 +1814,76 @@ def run_owner_round2_cases():
 def preflight_cases():
     """Rule 8: a slow Core run is denied when an input is missing; the fast filter never needs inputs; the
     unfiltered App EngineeringTools suite is denied (it hangs headless), filtered it runs."""
+    import shutil
     import tempfile as _t
-    empty = _t.mkdtemp()
-    core = 'dotnet test "Kor.Operations.EngineeringTools.Core.Tests/Kor.Operations.EngineeringTools.Core.Tests.csproj"'
-    app = 'dotnet test "Kor.Operations.App/EngineeringTools.Tests/Kor.Operations.EngineeringTools.Tests.csproj"'
-    # Row 1985 (9 Nov): the Core tests moved to KOR.Drafter, so the six-set file the gate names is read there. With
-    # every input present in temp mirrors, an unfiltered Core run is ALLOWED - before the fix it was denied because
-    # the guard still looked in Operations, where the file no longer is.
-    sys.path.insert(0, os.path.dirname(GUARD))
-    import claude_bash_guard as g
-    import re as _re
-    drafter_six = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(GUARD))), "KOR.Drafter",
-                               "Kor.Operations.EngineeringTools.Core.Tests", "Intake", "SixSetsBuildAsBankedTests.cs")
-    sticks, mirror_root = _t.mkdtemp(), _t.mkdtemp()
-    for job in g.STICK_JOBS:
-        open(os.path.join(sticks, job + ".pdf"), "wb").close()
-    old_root = os.environ.get("KOR_GUARD_MIRROR_ROOT")
-    os.environ["KOR_GUARD_MIRROR_ROOT"] = mirror_root
+    empty = sticks = mirror_root = missing_root = None
     try:
-        sources = _re.findall(r'@"(\\\\Kor-fs01[^"]+\.pdf)"', open(drafter_six, encoding="utf-8").read())
-        for remote in sources:
-            local = g.mirror_copy_of(remote)
-            os.makedirs(os.path.dirname(local), exist_ok=True)
-            open(local, "wb").close()
+        empty = _t.mkdtemp()
+        core = 'dotnet test "Kor.Operations.EngineeringTools.Core.Tests/Kor.Operations.EngineeringTools.Core.Tests.csproj"'
+        app = 'dotnet test "Kor.Operations.App/EngineeringTools.Tests/Kor.Operations.EngineeringTools.Tests.csproj"'
+        # Row 1985 (9 Nov): the Core tests moved to KOR.Drafter, so the six-set file the gate names is read there. With
+        # every input present in temp mirrors, an unfiltered Core run is ALLOWED - before the fix it was denied because
+        # the guard still looked in Operations, where the file no longer is.
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import claude_bash_guard as g
+        import re as _re
+        drafter_six = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(GUARD))), "KOR.Drafter",
+                                   "Kor.Operations.EngineeringTools.Core.Tests", "Intake", "SixSetsBuildAsBankedTests.cs")
+        sticks = _t.mkdtemp()
+        mirror_root = _t.mkdtemp()
+        for job in g.STICK_JOBS:
+            open(os.path.join(sticks, job + ".pdf"), "wb").close()
+        old_root = os.environ.get("KOR_GUARD_MIRROR_ROOT")
+        os.environ["KOR_GUARD_MIRROR_ROOT"] = mirror_root
+        try:
+            sources = _re.findall(r'@"(\\\\Kor-fs01[^"]+\.pdf)"', open(drafter_six, encoding="utf-8").read())
+            for remote in sources:
+                local = g.mirror_copy_of(remote)
+                os.makedirs(os.path.dirname(local), exist_ok=True)
+                open(local, "wb").close()
+        finally:
+            if old_root is None:
+                os.environ.pop("KOR_GUARD_MIRROR_ROOT", None)
+            else:
+                os.environ["KOR_GUARD_MIRROR_ROOT"] = old_root
+        present = {"KOR_GUARD_STICKFILES": sticks, "KOR_GUARD_MIRROR_ROOT": mirror_root}
+        probes = [
+            ("full Core run, all inputs present (KOR.Drafter six-set file)", core, present, "allow"),
+            ("full Core run, mirror empty",       core,                                        {"KOR_GUARD_STICKFILES": empty}, "deny"),
+            ("SixSets filter, mirror empty",       core + " --filter FullyQualifiedName~SixSets", {"KOR_GUARD_STICKFILES": empty}, "deny"),
+            ("fast filter, mirror empty",          core + ' --filter "Speed!=Slow"',             {"KOR_GUARD_STICKFILES": empty}, "allow"),
+            ("App engineering suite, unfiltered",  app,                                         None,                            "deny"),
+            ("App engineering suite, filtered",    app + ' --filter "FullyQualifiedName~PdfToSafe"', None,                       "allow"),
+        ]
+        found = [(f"six-set sources found in KOR.Drafter file: {len(sources)}", "some", "some" if sources else "none")]
+        found += [(label, expected, verdict(cmd, env=env)) for label, cmd, env, expected in probes]
+
+        # Isolate the fail-closed branch: all PDFs exist, but the copied guard has no sibling six-set file.
+        missing_root = _t.mkdtemp()
+        copied_guard = os.path.join(missing_root, "Operations", "tools", "claude_bash_guard.py")
+        os.makedirs(os.path.dirname(copied_guard))
+        shutil.copyfile(GUARD, copied_guard)
+        missing_six = os.path.join(missing_root, "KOR.Drafter", "Kor.Operations.EngineeringTools.Core.Tests",
+                                   "Intake", "SixSetsBuildAsBankedTests.cs")
+        payload = json.dumps({"tool_name": "Bash", "session_id": f"guard-test-{os.getpid()}",
+                              "tool_input": {"command": core}})
+        result = subprocess.run([sys.executable, copied_guard], input=payload, capture_output=True, text=True,
+                                timeout=30, env={**os.environ, "LOCALAPPDATA": TEST_TEMP.name,
+                                                 "KOR_GUARD_PROCS": NO_PROCS, "KOR_GUARD_SLOT": NO_PROCS + ".absent",
+                                                 **present})
+        if result.returncode or result.stderr:
+            raise AssertionError(f"guard failed: {result.returncode} {result.stderr}")
+        h = json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else {}
+        got = h.get("permissionDecision", "allow")
+        reason = h.get("permissionDecisionReason", "")
+        if got == "deny" and (missing_six not in reason or ".pdf" in reason.lower()):
+            got = f"wrong deny reason: {reason}"
+        found.append(("full Core run, only the six-set file missing (fail closed)", "deny", got))
+        return found
     finally:
-        if old_root is None:
-            os.environ.pop("KOR_GUARD_MIRROR_ROOT", None)
-        else:
-            os.environ["KOR_GUARD_MIRROR_ROOT"] = old_root
-    present = {"KOR_GUARD_STICKFILES": sticks, "KOR_GUARD_MIRROR_ROOT": mirror_root}
-    probes = [
-        ("full Core run, all inputs present (KOR.Drafter six-set file)", core, present, "allow"),
-        ("full Core run, mirror empty",       core,                                        {"KOR_GUARD_STICKFILES": empty}, "deny"),
-        ("SixSets filter, mirror empty",       core + " --filter FullyQualifiedName~SixSets", {"KOR_GUARD_STICKFILES": empty}, "deny"),
-        ("fast filter, mirror empty",          core + ' --filter "Speed!=Slow"',             {"KOR_GUARD_STICKFILES": empty}, "allow"),
-        ("App engineering suite, unfiltered",  app,                                         None,                            "deny"),
-        ("App engineering suite, filtered",    app + ' --filter "FullyQualifiedName~PdfToSafe"', None,                       "allow"),
-    ]
-    found = [(f"six-set sources found in KOR.Drafter file: {len(sources)}", "some", "some" if sources else "none")]
-    return found + [(label, expected, verdict(cmd, env=env)) for label, cmd, env, expected in probes]
+        for folder in (empty, sticks, mirror_root, missing_root):
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def main():
