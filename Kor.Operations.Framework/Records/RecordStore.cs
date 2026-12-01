@@ -53,6 +53,10 @@ public sealed class RecordRefusedException(string message) : InvalidOperationExc
 /// brain.Event is never updated (migration 173 refuses multi-row issue writes and any brain.Event UPDATE by brain_rw).
 /// Same-class miss: a writer that bypasses RecordStore (kor_brain.py note) is checked only by the table's CHECKs and
 /// triggers, and is not protected from the same-name race the app lock closes.
+/// Git coverage: At/BlobAt/Verify distinguish confirmed absence from timeout, start failure, fatal errors and malformed
+/// answers at top-level, commit, blob and type reads. BlobAt returns SHA / null (confirmed non-file) / throws
+/// RecordRefusedException (unknown); boolean callers must propagate that third outcome. Does not prove the content's
+/// meaning or guard external writers. Same-class miss: a git that answers wrongly but in time is still believed.
 /// </summary>
 public static class RecordStore
 {
@@ -75,10 +79,10 @@ public static class RecordStore
     /// <summary>The source at a revision. Throws <see cref="RecordRefusedException"/> when the path is not in that tree.</summary>
     public static GitSource At(string dirOrRepo, string path, string rev)
     {
-        var top = Git.TopLevel(dirOrRepo) ?? throw new RecordRefusedException($"{dirOrRepo} is not inside a git work tree");
+        var top = Git.TopLevelChecked(dirOrRepo, path, rev) ?? throw new RecordRefusedException($"{dirOrRepo} is not inside a git work tree");
         var rel = Relative(top, path);
-        var lines = Git.Run(top, "rev-parse", "--verify", "--quiet", rev + "^{commit}")?.Trim();
-        var commit = Lower(lines) ?? throw new RecordRefusedException($"'{rev}' is not a commit in {Git.Leaf(top)}");
+        var commit = Git.VerifiedSha(top, rev + "^{commit}", rel, rev, Git.DefaultTimeout)
+            ?? throw new RecordRefusedException($"'{rev}' is not a commit in {Git.Leaf(top)}");
         var blob = BlobAt(top, commit, rel)
                    ?? throw new RecordRefusedException($"{rel} is not tracked at {commit[..10]} in {Git.Leaf(top)} - commit it, then cite the commit");
         return new GitSource(Git.Leaf(top)!, top, commit, rel, blob);
@@ -104,12 +108,20 @@ public static class RecordStore
     /// <summary>
     /// The lowercase blob of <c>rev:path</c>, or null when the path is not a FILE at that revision. <c>rev-parse
     /// rev:path</c> alone also resolves a directory (a tree - review row 150), so the object's type is read too.
+    /// Unknown throws RecordRefusedException: callers must not translate that into null/false/absence.
     /// </summary>
     public static string? BlobAt(string top, string rev, string relPath)
     {
-        var sha = Lower(Git.Run(top, "rev-parse", "--verify", "--quiet", $"{rev}:{relPath}")?.Trim());
+        var limit = Git.DefaultTimeout;
+        var sha = Git.VerifiedSha(top, $"{rev}:{relPath}", relPath, rev, limit);
         if (sha is null) return null;
-        return Git.Run(top, "cat-file", "-t", sha)?.Trim() == "blob" ? sha : null;
+        var type = Git.Exec(top, limit, "cat-file", "-t", sha);
+        if (type.Ok)
+        {
+            if (type.Stdout!.Trim() == "blob") return sha;
+            if (type.Stdout.Trim() is "tree" or "commit" or "tag") return null;
+        }
+        throw Git.CouldNotCheck(top, relPath, rev, type, limit);
     }
 
     /// <summary>Lowercased 40-hex, or null (git output is lowercased before any compare or write - review row 102).</summary>
@@ -120,10 +132,10 @@ public static class RecordStore
     {
         if (BrainStore.Sha(g.Commit) is null) throw new RecordRefusedException($"commit '{g.Commit}' is not 40 lowercase hex");
         if (BrainStore.Sha(g.Blob) is null) throw new RecordRefusedException($"blob '{g.Blob}' is not 40 lowercase hex");
-        var top = Git.TopLevel(g.RepoDir) ?? throw new RecordRefusedException($"{g.RepoDir} is not inside a git work tree");
+        var top = Git.TopLevelChecked(g.RepoDir, g.Path, g.Commit) ?? throw new RecordRefusedException($"{g.RepoDir} is not inside a git work tree");
         if (!string.Equals(Git.Leaf(top), g.Repo, StringComparison.Ordinal))
             throw new RecordRefusedException($"{g.RepoDir} is repo {Git.Leaf(top)}, not {g.Repo}");
-        var commit = Lower(Git.Run(top, "rev-parse", "--verify", "--quiet", g.Commit + "^{commit}")?.Trim());
+        var commit = Git.VerifiedSha(top, g.Commit + "^{commit}", g.Path, g.Commit, Git.DefaultTimeout);
         if (commit != g.Commit) throw new RecordRefusedException($"{g.Commit} is not a commit in {g.Repo}");
         var blob = BlobAt(top, g.Commit, g.Path);
         if (blob is null) throw new RecordRefusedException($"{g.Path} is not tracked at {g.Commit[..10]} in {g.Repo}");

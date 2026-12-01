@@ -116,10 +116,12 @@ public sealed class CoordinatorRoleRound2Tests
     [InlineData("Bash", "mkdir '{R}-round2-absent'")]
     public void ProjectWorkAndUnresolvedTargetsStillRefuse(string tool, string input) => Assert.True(Decide(tool, input).Refuse);
 
-    /// <summary>Checks round 3's cleanup rule against owned Git states in three shell/path forms, collecting every
-    /// mismatch. Commands are evaluated, never executed. TEMP covers only the four conforming allow states; its
-    /// refusal leaks are findings in CODEX-RED-TESTS-WORKTREE-RESPONSE.md (Round 2), not asserted behavior here.
-    /// Does not cover filesystem races or links, nor deletion through an arbitrary program.</summary>
+    /// <summary>Checks all 15 owned cleanup states in scratch and TEMP in three shell/path forms, collecting every
+    /// mismatch. Existing sibling directories must satisfy round 3 before TEMP or declared output can allow removal.
+    /// Missing paths, sibling-named files, non-sibling repositories and plain folders retain their ordinary path rules.
+    /// Commands are evaluated, never executed. Does not cover filesystem races, links or arbitrary program effects.
+    /// Parent/subfolder removal and moving a dirty sibling under TEMP still pass its allowance; for example deleting
+    /// the TEMP parent can still remove a dirty checkout without this root-only gate catching it.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -131,24 +133,55 @@ public sealed class CoordinatorRoleRound2Tests
             ("published", false), ("relative-pointer", false), ("unpushed", true), ("dirty", true),
             ("untracked", true), ("pruned", false), ("pruned-source", true), ("pruned-ignored-data", true),
             ("pruned-not-ignored", true), ("clone", true), ("empty", false), ("ordinary", true),
-            ("missing", true), ("wrong-owner", true), ("bad-entry", true) })
+            ("missing", !systemTemp), ("wrong-owner", true), ("bad-entry", true) })
         {
-            // On 424e52f2 the general TEMP allowance bypasses all eleven refusing states (red control recorded).
-            // Keep those expectations in scratch; do not enshrine the TEMP leak as the cleanup rule.
-            if (systemTemp && state is not ("published" or "relative-pointer" or "pruned" or "empty")) continue;
             var path = sandbox.CleanupPath(state);
-            foreach (var (tool, command) in new[] {
-                ("Bash", "rm -rf '" + path + "'"),
-                ("Bash", "rm -rf " + CoordinatorRoleRound3Sandbox.Msys(path).Replace(" ", "\\ ")),
-                ("PowerShell", "Remove-Item -LiteralPath '" + path + "' -Recurse -Force") })
-            {
-                var decision = Decide(tool, command);
-                var evidence = $"{state} / {tool}: {command} => {decision}; expected Refuse = {refuse}";
-                _output.WriteLine(evidence);
-                if (decision.Refuse != refuse) mismatches.Add(evidence);
-            }
+            // The new refusal is explicitly for existing directories. "missing" is absent, not a pruned worktree.
+            if (state == "missing") Assert.False(Path.Exists(path));
+            else Assert.True(Directory.Exists(path), state);
+            CheckRemoval(state, path, refuse, systemTemp && refuse);
         }
+
+        var plain = sandbox.Root + "/plain-temp";
+        Directory.CreateDirectory(plain);
+        File.WriteAllText(plain + "/keep.txt", "ordinary temp data");
+        var file = sandbox.Repo + "-notes.txt";
+        File.WriteAllText(file, "a file, not a sibling directory");
+        CheckRemoval("non-sibling-git-init", sandbox.Repo, !systemTemp);
+        CheckRemoval("plain-folder", plain, !systemTemp);
+        CheckRemoval("sibling-named-file", file, !systemTemp);
+
+        // A declared TEMP output parent must not restore permission to remove the dirty sibling. Evaluate only.
+        if (systemTemp)
+        {
+            var dirty = sandbox.CleanupPath("dirty");
+            foreach (var (tool, removal) in RemovalCommands(dirty))
+                Check("declared-output-dirty", tool,
+                    $"dotnet test --results-directory '{sandbox.Root}'; {removal}", true, dirty);
+        }
+
         Assert.True(mismatches.Count == 0, "Round-3 cleanup mismatches:\n" + string.Join("\n", mismatches));
+
+        void CheckRemoval(string state, string path, bool refuse, bool checkoutRule = false)
+        {
+            foreach (var (tool, command) in RemovalCommands(path))
+                Check(state, tool, command, refuse, checkoutRule ? path : null);
+        }
+
+        static (string Tool, string Command)[] RemovalCommands(string path) => new[] {
+            ("Bash", "rm -rf '" + path + "'"),
+            ("Bash", "rm -rf " + CoordinatorRoleRound3Sandbox.Msys(path).Replace(" ", "\\ ")),
+            ("PowerShell", "Remove-Item -LiteralPath '" + path + "' -Recurse -Force") };
+
+        void Check(string state, string tool, string command, bool refuse, string? checkoutPath = null)
+        {
+            var decision = Decide(tool, command);
+            var evidence = $"{state} / {tool}: {command} => {decision}; expected Refuse = {refuse}";
+            _output.WriteLine(evidence);
+            if (decision.Refuse != refuse || checkoutPath is not null
+                && (decision.Rule != "checkout removal"
+                    || !string.Equals(decision.Target, checkoutPath, StringComparison.OrdinalIgnoreCase))) mismatches.Add(evidence);
+        }
     }
 
     [Theory]

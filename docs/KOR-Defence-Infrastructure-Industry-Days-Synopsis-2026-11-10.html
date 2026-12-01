@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defence Infrastructure Industry Days &mdash; Synopsis, Day 2, 10 November 2026</title>
+<style>
+  :root {
+    --ground: #FBFAF9;
+    --surface: #FFFFFF;
+    --surface-2: #F4F2F0;
+    --ink: #1C2530;
+    --ink-soft: #55636F;
+    --ink-faint: #8A97A2;
+    --line: #E5E4E1;
+    --line-strong: #D3D2CE;
+    --slate: #3F5364;
+    --slate-deep: #2C3A47;
+    --accent: #FF5B35;
+    --accent-ink: #C6360F;
+    --good: #1E7D3A;   --good-bg: #E7F3EB;
+    --warn: #A9741A;   --warn-bg: #FBF1DE;
+    --crit: #C0392B;   --crit-bg: #FBE9E7;
+    --blue: #3E7CB1;   --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+    --radius: 10px;
+    --maxread: 44rem;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #13171C;
+      --surface: #1A2027;
+      --surface-2: #212A33;
+      --ink: #E9ECEF;
+      --ink-soft: #A6B2BC;
+      --ink-faint: #6E7C87;
+      --line: #29323B;
+      --line-strong: #38434E;
+      --slate: #7E97AC;
+      --slate-deep: #C4D3DF;
+      --accent: #FF7150;
+      --accent-ink: #FF9276;
+      --good: #6BD08A;   --good-bg: #16281C;
+      --warn: #E3B25A;   --warn-bg: #2C2413;
+      --crit: #F0938A;   --crit-bg: #2E1815;
+      --blue: #7FB1D9;   --blue-bg: #14212C;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #FBFAF9; --surface: #FFFFFF; --surface-2: #F4F2F0;
+    --ink: #1C2530; --ink-soft: #55636F; --ink-faint: #8A97A2;
+    --line: #E5E4E1; --line-strong: #D3D2CE; --slate: #3F5364; --slate-deep: #2C3A47;
+    --accent: #FF5B35; --accent-ink: #C6360F;
+    --good: #1E7D3A; --good-bg: #E7F3EB; --warn: #A9741A; --warn-bg: #FBF1DE;
+    --crit: #C0392B; --crit-bg: #FBE9E7; --blue: #3E7CB1; --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+  }
+  :root[data-theme="dark"] {
+    --ground: #13171C; --surface: #1A2027; --surface-2: #212A33;
+    --ink: #E9ECEF; --ink-soft: #A6B2BC; --ink-faint: #6E7C87;
+    --line: #29323B; --line-strong: #38434E; --slate: #7E97AC; --slate-deep: #C4D3DF;
+    --accent: #FF7150; --accent-ink: #FF9276;
+    --good: #6BD08A; --good-bg: #16281C; --warn: #E3B25A; --warn-bg: #2C2413;
+    --crit: #F0938A; --crit-bg: #2E1815; --blue: #7FB1D9; --blue-bg: #14212C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.68;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    background:
+      radial-gradient(120% 140% at 88% -20%, rgba(255,91,53,.20), transparent 55%),
+      linear-gradient(180deg, var(--slate-deep), var(--slate));
+    color: #EAF0F5; padding: clamp(2.4rem, 6vw, 4.2rem) 1.5rem clamp(2rem, 5vw, 3.4rem);
+    border-bottom: 3px solid var(--accent);
+  }
+  .hero__wrap { max-width: 62rem; margin: 0 auto; }
+  .hero__eyebrow {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .22em;
+    text-transform: uppercase; color: #FFB59F; margin: 0 0 .9rem;
+  }
+  .hero h1 {
+    font-size: clamp(2rem, 5.2vw, 3.35rem); line-height: 1.05; margin: 0 0 .8rem;
+    font-weight: 700; letter-spacing: -.02em; text-wrap: balance; color: #FFFFFF;
+  }
+  .hero__lede {
+    font-size: clamp(1.05rem, 2.2vw, 1.3rem); max-width: 34rem; margin: 0;
+    color: #CBD8E2; line-height: 1.5;
+  }
+  .hero__meta {
+    margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: .5rem .7rem;
+    font-family: var(--mono); font-size: .74rem; color: #9FB3C4;
+  }
+  .hero__meta span { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    padding: .28rem .6rem; border-radius: 999px; }
+  /* Bold text inside the hero, on the dark ground. Without this it inherits the
+     accent colour and prints as dim amber on navy — barely legible, and the
+     emphasised words are usually the numbers the page exists to carry. Lives
+     OUTSIDE @media print on purpose so screen and print agree. Documented in
+     this directory's CLAUDE.md; it had gone missing from the style block and
+     was caught by looking at a rendered PDF page on 2026-09-04. */
+  .hero strong, .hero b { color: #FFFFFF; font-weight: 700; }
+
+  /* ---------- Shell ---------- */
+  .shell { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem;
+    display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.6rem; }
+  @media (max-width: 940px) { .shell { grid-template-columns: 1fr; gap: 0; } }
+
+  /* ---------- Table of contents ---------- */
+  .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+    padding: 2.2rem 0; }
+  @media (max-width: 940px) { .toc { position: static; max-height: none; padding: 1.4rem 0 0; } }
+  .toc__title { font-family: var(--mono); font-size: .68rem; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 .8rem; }
+  .toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  .toc li { margin: 0; }
+  .toc a { display: flex; gap: .6rem; align-items: baseline; text-decoration: none;
+    color: var(--ink-soft); padding: .32rem 0; font-size: .93rem; line-height: 1.3;
+    border-left: 2px solid transparent; padding-left: .7rem; transition: color .15s, border-color .15s; }
+  .toc a::before { counter-increment: toc; content: counter(toc, decimal-leading-zero);
+    font-family: var(--mono); font-size: .7rem; color: var(--ink-faint); }
+  .toc a:hover { color: var(--accent-ink); }
+  .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  /* ---------- Content ---------- */
+  main { padding: 2.2rem 0 5rem; min-width: 0; }
+  section { scroll-margin-top: 1.2rem; padding: 2.2rem 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; padding-top: 1.4rem; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent-ink); margin: 0 0 .5rem; font-weight: 600; }
+  h2 { font-size: clamp(1.45rem, 3.4vw, 1.95rem); line-height: 1.15; margin: 0 0 .9rem;
+    letter-spacing: -.015em; font-weight: 700; text-wrap: balance; }
+  h3 { font-size: 1.14rem; margin: 1.8rem 0 .5rem; font-weight: 650; letter-spacing: -.01em; }
+  p { max-width: var(--maxread); margin: 0 0 1rem; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: var(--maxread); }
+  strong { font-weight: 650; color: var(--ink); }
+  a.inline { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
+    text-decoration-thickness: 1px; }
+
+  ul.plain { max-width: var(--maxread); margin: 0 0 1rem; padding-left: 0; list-style: none; }
+  ul.plain li { position: relative; padding-left: 1.5rem; margin: 0 0 .55rem; }
+  ul.plain li::before { content: ""; position: absolute; left: .25rem; top: .62em;
+    width: .42rem; height: .42rem; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+
+  /* keycap + click chips */
+  kbd { font-family: var(--mono); font-size: .82em; background: var(--surface);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px;
+    padding: .08em .5em; color: var(--ink); box-shadow: 0 1px 0 rgba(0,0,0,.04); white-space: nowrap; }
+  .btn { font-family: var(--mono); font-size: .82em; background: var(--slate); color: #fff;
+    border-radius: 6px; padding: .12em .55em; white-space: nowrap; }
+  :root[data-theme="dark"] .btn, .btn { }
+  @media (prefers-color-scheme: dark) { .btn { color: #0f141a; background: var(--slate); } }
+  :root[data-theme="dark"] .btn { color: #0f141a; }
+  :root[data-theme="light"] .btn { color: #fff; }
+  .path { font-family: var(--mono); font-size: .84em; color: var(--ink-soft); white-space: nowrap; }
+  .path b { color: var(--accent-ink); font-weight: 600; }
+
+  /* status pills that mirror the app */
+  .pill { display: inline-flex; align-items: center; gap: .35em; font-family: var(--mono);
+    font-size: .72rem; font-weight: 600; padding: .18em .6em; border-radius: 999px; color: #fff;
+    letter-spacing: .01em; vertical-align: middle; }
+  .pill--won { background: #228B22; } .pill--sub { background: #E5A800; }
+  .pill--draft { background: #609BD1; } .pill--lost { background: #808080; }
+  .pill--fresh { background: #228B22; } .pill--watch { background: #E5A800; } .pill--cold { background: #C11E1E; }
+  .pill--live { background: var(--slate); }
+
+  /* callout boxes */
+  .box { border-radius: var(--radius); padding: 1.05rem 1.15rem; margin: 1.2rem 0;
+    max-width: var(--maxread); border: 1px solid var(--line); background: var(--surface);
+    box-shadow: var(--shadow); }
+  .box__label { font-family: var(--mono); font-size: .68rem; letter-spacing: .14em;
+    text-transform: uppercase; margin: 0 0 .5rem; font-weight: 700; display: flex; align-items: center; gap: .45rem; }
+  .box p, .box ul.plain { margin-bottom: .5rem; }
+  .box p:last-child, .box ul.plain:last-child { margin-bottom: 0; }
+  .box--screen { border-left: 3px solid var(--slate); background: var(--surface-2); }
+  .box--screen .box__label { color: var(--slate); }
+  .box--tip { border-left: 3px solid var(--good); background: var(--good-bg); }
+  .box--tip .box__label { color: var(--good); }
+  .box--dont { border-left: 3px solid var(--crit); background: var(--crit-bg); }
+  .box--dont .box__label { color: var(--crit); }
+  .box--auto { border-left: 3px solid var(--accent); }
+  .box--auto .box__label { color: var(--accent-ink); }
+
+  /* lifecycle sequence */
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: 1.4rem 0 .5rem;
+    max-width: var(--maxread); }
+  @media (max-width: 620px) { .flow { grid-template-columns: 1fr; } }
+  .flow__step { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1rem; box-shadow: var(--shadow); }
+  .flow__n { font-family: var(--mono); font-size: .72rem; color: #fff; background: var(--accent);
+    width: 1.5rem; height: 1.5rem; border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
+  .flow__step h4 { margin: .6rem 0 .3rem; font-size: 1rem; }
+  .flow__step p { font-size: .9rem; color: var(--ink-soft); margin: 0; }
+
+  /* map grid */
+  .map { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55rem .9rem;
+    max-width: var(--maxread); margin: 1rem 0; }
+  @media (max-width: 620px) { .map { grid-template-columns: 1fr; } }
+  .map div { display: flex; gap: .6rem; align-items: baseline; padding: .5rem .2rem;
+    border-bottom: 1px solid var(--line); }
+  .map dt { font-family: var(--mono); font-size: .82rem; color: var(--accent-ink);
+    font-weight: 600; min-width: 6.6rem; }
+  .map dd { margin: 0; font-size: .92rem; color: var(--ink-soft); }
+
+  /* cheat table */
+  .table-wrap { max-width: var(--maxread); overflow-x: auto; margin: 1rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { text-align: left; padding: .6rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-faint); font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+  footer { border-top: 1px solid var(--line); padding: 1.8rem 0 3rem; color: var(--ink-faint);
+    font-size: .86rem; max-width: var(--maxread); }
+  footer .path { font-size: .8em; }
+  .fade { opacity: 0; transform: translateY(8px); animation: rise .6s ease forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .fade { opacity: 1; transform: none; animation: none; } }
+
+  /* ---------- Print / PDF ---------- */
+  /* Side margins ZERO so a hero can bleed to the paper edge; top/bottom real so
+     pages 2..n never jam (container padding does NOT repeat per page). */
+  @page { size: Letter; margin: 11mm 0 13mm; }
+  @media print {
+    :root {
+      /* Force the light palette regardless of viewer theme. */
+      --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+      --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+      --accent:#FF5B35; --accent-ink:#C6360F;
+      --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --warn-bg:#FBF1DE;
+      --crit:#C0392B; --crit-bg:#FBE9E7; --blue:#3E7CB1; --blue-bg:#E8F0F7;
+      --shadow: none;
+    }
+    /* --maxread is a SCREEN reading measure; left as-is it leaves a dead band
+       down the right of every printed page. */
+    :root { --maxread: 100%; }
+    html { font-size: 16.5px; }
+    body { background:#fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; }
+    .fade { opacity:1 !important; transform:none !important; animation:none !important; }
+
+    .hero { margin: -11mm 0 0; padding: 13mm 13mm 10mm; border-bottom-width: 2px; }
+    .hero h1 { font-size: 30pt; }
+    .hero__lede { font-size: 12.5pt; color:#D4E0EA; }
+    .hero__meta { display:none; }
+
+    /* Single reading column; contents becomes a printed page-1 index. */
+    .shell { display:block; max-width: none; padding: 0 13mm; }
+    .toc { position: static; max-height: none; padding: 5mm 0 1mm; break-after: auto; }
+    .toc a { color: var(--ink-soft) !important; border-left-color: var(--line-strong); }
+    main { padding: 6mm 0 0; }
+    section:first-of-type { padding-top: 4mm; }
+
+    /* Keep blocks whole across page breaks. */
+    h2, h3, h4 { break-after: avoid; }
+    section { break-inside: auto; }
+    .box, .flow, .flow__step, .chip-row, .map { break-inside: avoid; }
+    tr, li { break-inside: avoid; }
+    /* Tables MAY break across pages, and their header repeats when they do.
+       `break-inside: avoid` on a table taller than a page does not keep it
+       whole — the renderer bumps the whole block to the next page and leaves
+       the current one two-thirds empty. That cost six wasted pages in the
+       Island who's-who v4 (a 15-row door list and a 13-row permit register),
+       and it is the same class as the wide-table column loss above: the print
+       CSS assumed every block fits on one page. Rows and list items still
+       stay whole, which is the part that actually matters to a reader. */
+    .table-wrap { break-inside: auto; }
+    table { break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    a.inline, .toc a { text-decoration: none; }
+    footer { break-inside: avoid; }
+  }
+</style>
+<style>
+  /* Page-specific layout (README step 1): no table of contents, so the
+     reference's two-column TOC grid becomes a single reading column on screen. */
+  @media screen { .shell { grid-template-columns: minmax(0, 1fr); max-width: 50rem; } }
+  /* Page-specific print density only — no brand changes. This is a briefing
+     document read in one sitting, not a handbook, so it prints tighter than
+     the reference and keeps the hero key-figures the reference hides. */
+  /* Measured 9 Nov 2026 on Edge Skia/PDF m157: the reference's .hero{margin:-11mm 0 0}
+     does NOT escape the @page top margin. The hero's top 11mm (its padding) was clipped
+     away, leaving a white band above it and the eyebrow jammed against its top edge.
+     Page 1 alone gets a zero top margin, so the hero starts at the paper edge; pages
+     2..n keep the reference's 11mm. */
+  @page :first { margin-top: 0; }
+  @media print {
+    .hero { margin-top: 0; }
+    html { font-size: 12.4px; }
+    /* The reference sets body{font-size:17px} in absolute px, so its own
+       html{font-size:15px} print rule never reaches the body text. */
+    body { font-size: 10.4pt; line-height: 1.48; }
+    .hero { padding: 11mm 14mm 8mm; }
+    .hero h1 { font-size: 21pt; }
+    .hero__lede { font-size: 10.5pt; }
+    .hero__meta { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: 8.4pt; }
+    .shell { padding: 0 14mm; }
+    main { padding: 4mm 0 0; }
+    section { margin-bottom: 0; }
+    h2 { margin-top: 1.1rem; }
+    .box { padding: .7rem .9rem; margin: .7rem 0; }
+    .table-wrap { margin: .6rem 0; }
+    table { font-size: 8.6pt; }
+    th { font-size: 7.8pt; }
+    .flow__step p { font-size: 8.8pt; }
+    /* The reference keeps h2 with what follows but lets the kicker above it
+       orphan at a page foot. Bind the kicker to its heading. */
+    .kicker { break-after: avoid; }
+    /* Day 2: a session opening (heading, lede, speaker line) stays with the box that follows it. */
+    section > .lede, section > .lede + p { break-after: avoid; }
+    footer { margin-top: 1rem; break-before: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero__wrap fade">
+    <p class="hero__eyebrow">KOR Structural &middot; Business Development &middot; Event synopsis</p>
+    <h1>Defence Infrastructure Industry Days, day 2 &mdash; what was said</h1>
+    <p class="hero__lede">National Defence and Defence Construction Canada industry days, second day, recorded 10 November 2026. Seven sessions across four recordings, synopsis from full transcripts and the presenters&rsquo; slides. English only; passages spoken in French are given in English.</p>
+    <div class="hero__meta">
+      <span>$22B of contracts under DCC management</span>
+      <span>~$11B of opportunities expected in 2026&ndash;27</span>
+      <span>Housing phase 2: 25 sites, up to 6,682 units</span>
+      <span>7 northern sites for permanent infrastructure</span>
+    </div>
+  </div>
+</header>
+<div class="shell">
+  <main>
+    <section id="overview">
+      <p class="kicker">The day in brief</p>
+      <h2>Seven sessions, one message</h2>
+      <p class="lede">The money is already moving &mdash; DCC paid out about $1.9 billion last year and expects about $3.2 billion this year &mdash; and the worry has shifted from funding to delivery: cost, capacity and coordination. Day 1 named the projects; day 2 was about how the work is bought and who Defence wants beside it.</p>
+      <ul class="plain">
+        <li><strong><a class="inline" href="#s1">DCC in numbers.</a></strong> About 3,000 active contracts worth $22 billion, $7 billion awarded last year, about $11 billion of opportunities expected in 2026&ndash;27, and 18% of construction contracts this fiscal year won by firms new to DCC.</li>
+        <li><strong><a class="inline" href="#s2">The Deputy Minister&rsquo;s keynote.</a></strong> An estimated $59 billion of infrastructure-related spending; her stated worries are coordination across government, cost overruns and keeping public support.</li>
+        <li><strong><a class="inline" href="#s3">Military housing.</a></strong> A 10,000-home plan. Phase 2 construction covers 25 sites and up to 6,682 units, bought region by region &mdash; as modified design-build, by the speaker&rsquo;s account (slide: a majority, with some design-bid-build) &mdash; with the Ontario and Western RFPs still to be posted.</li>
+        <li><strong><a class="inline" href="#s4">Resilience.</a></strong> A panel of principle, not projects: energy assurance, protected building systems and room to adapt, not fortification everywhere.</li>
+        <li><strong><a class="inline" href="#s5">The northern plan.</a></strong> Seven places get permanent infrastructure; much of the rest is to come through dual-use projects on other owners&rsquo; assets, four of them named.</li>
+        <li><strong><a class="inline" href="#s6">Working in the North.</a></strong> Northern partners on what they expect of a southern firm: Indigenous ownership, engagement before scope is fixed, and logistics planned two years out.</li>
+        <li><strong><a class="inline" href="#s7">Industry&rsquo;s questions answered.</a></strong> Defence says it needs more consulting at the front end &mdash; business cases, siting, feasibility, costing &mdash; and the stated way in is MERX, the advance procurement notices and a conversation with DCC.</li>
+      </ul>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ Where KOR should look first</p>
+        <ul class="plain">
+          <li>⭐ <strong>Housing phase 2, Ontario and Western RFPs: to be posted &ldquo;imminently&rdquo;</strong> (slide: Alberta, Manitoba, Ontario and Dundurn, &ldquo;in the Fall&rdquo;), mostly as modified design-build. Alberta sites in the slide table: Edmonton up to 840 units, Cold Lake 200, Wainwright 18, Suffield 12. The Pacific RFP has closed, with first awards expected &ldquo;in December&rdquo; (slide: award target end of October 2026 for Pacific and the National Capital Region); the British Columbia sites in the table are Comox (up to 200) and Esquimalt (up to 160), and phase 1 still shows 208 units at Esquimalt in procurement. (<a class="inline" href="#s3">Session 3</a>)</li>
+          <li><strong>Front-end consulting is where Defence says it needs help.</strong> Sattar wants to put out &ldquo;some more vehicles&rdquo; for surge support on business cases, siting and studies (an intention; no new contract vehicle was announced); Thompson sees &ldquo;no shortage&rdquo; of site studies and feasibility work for the North; Fortin, whose space is base maintenance and operation below $25 million, pointed subcontractors to the technical services and construction management contracts. (<a class="inline" href="#s7">Session 7</a>)</li>
+          <li><strong>Use DCC&rsquo;s two lists.</strong> Opportunities and the new advance procurement notice tab at merx.com/dcc; contract awards, published monthly, at dcc-cdc.gc.ca/industry/contract-activity &mdash; the list of who is winning, and so who to team with. (<a class="inline" href="#s1">Session 1</a>)</li>
+          <li><strong>The North: seven sites and four named projects.</strong> Permanent infrastructure at Inuvik, Yellowknife, Iqaluit, Goose Bay, Resolute Bay, Whitehorse and Alert. Dual-use projects named on the slide: the Inuvik Runway Extension (in implementation), and the Yellowknife Water Treatment Plant, Yellowknife Fueling Depot and Rankin Inlet Airport Improvements (all in design). (<a class="inline" href="#s5">Session 5</a>)</li>
+          <li><strong>In the North, partner first.</strong> The panel treated the federal 5% Indigenous procurement target as a floor; sealift and barge logistics need about two years of planning, and one consortium that applied for security clearances in March still had none. (<a class="inline" href="#s6">Session 6</a>)</li>
+          <li><strong>Standard designs may take repeat work away.</strong> Sattar wants to explore Defence owning standard designs for kitchens, gyms, fire halls and accommodations and reproducing them quickly; for larger, complex work he said he will always need design support. (<a class="inline" href="#s7">Session 7</a>)</li>
+        </ul>
+      </div>
+    </section>
+    <section id="s1">
+      <p class="kicker">Session 1 &middot; Presentation &middot; recording 1, 0:03&ndash;0:30</p>
+      <h2>Building defence infrastructure with industry</h2>
+      <p class="lede">Defence Construction Canada on itself, in numbers: how big the contract book is, how fast it awards, who wins, and how steeply the spending is climbing.</p>
+      <p><strong>Speaker:</strong> Nicolas Forget, Vice-President, Operations&ndash;Procurement, Defence Construction Canada (also the event&rsquo;s emcee). Figures below were checked against his slides.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>DCC is managing about 3,000 active contracts worth $22 billion, awarded $7 billion of project value last year, and expects about $11 billion of procurement opportunities in 2026&ndash;27.</strong> Forget: <em>&ldquo;it&rsquo;s not in the future. We&rsquo;re in the future. And it&rsquo;s going to grow for another couple of years.&rdquo;</em> (0:28)</p>
+      </div>
+
+      <h3>The size of the book</h3>
+      <ul class="plain">
+        <li><strong>About 3,000 active contracts, $22 billion in project value</strong> (slide: 2,972 contracts). Two or three years ago it was about $13 billion. (0:08)</li>
+        <li><strong>Project value awarded per year:</strong> about $1.8 billion &ldquo;three years ago&rdquo; (2022&ndash;23, &ldquo;if I&rsquo;m correct&rdquo;), $2.6 billion the year after, and <strong>$7 billion last year</strong>. This year about $11 billion is his &ldquo;fair estimate&rdquo; (slide: approximately $11B in procurement opportunities anticipated in 2026&ndash;27); part is already approved, with more to come before fiscal year end. The NNBI contract Sattar spoke of on day 1 (the Inuvik RFP, &ldquo;end of November&rdquo;) &ldquo;could be a big part of that number&rdquo;. (0:26&ndash;0:27)</li>
+        <li><strong>Money actually paid out to contractors, consultants and suppliers:</strong> $1.1 billion in 2021&ndash;22 (slide: $1,158M), <strong>about $1.9 billion last year</strong> &mdash; &ldquo;500 million more than the year before&rdquo; (slide: $1,516M to $1,911M) &mdash; <strong>about $3.2 billion this year</strong>, and $4.2 billion and $5.5 billion shown for the next two years, &ldquo;mostly to illustrate growth. These numbers could be more than that.&rdquo; Spending follows procurement by a year or two, so what is being procured now drives those later years. (0:24&ndash;0:26)</li>
+        <li><strong>Staff:</strong> close to 1,900 (slide: 1,864), about 500 hired in the last year. About 115 people run all procurement; about 850 are on work sites managing contracts. DCC is on every base and wing and deployed abroad (Latvia was named). (0:07&ndash;0:10)</li>
+        <li><strong>Estimated 16,800 jobs</strong>, direct and indirect, supported by the programme. (0:08)</li>
+      </ul>
+
+      <h3>How DCC buys &mdash; the numbers he wants remembered (0:13&ndash;0:17)</h3>
+      <ul class="plain">
+        <li><strong>99% of contracts go to Canadian companies</strong>, and not only large ones: &ldquo;we have a lot of projects that are 100 grand, 200 grand.&rdquo;</li>
+        <li><strong>Over 99% of opportunities are publicly accessible</strong> (slide: 99.7%).</li>
+        <li><strong>Six bidders per solicitation on average</strong>, and growing.</li>
+        <li><strong>18% of construction contracts this fiscal year went to contractors new to DCC.</strong></li>
+        <li><strong>Average time to award after close:</strong> 4 days for quick response tenders from source lists, 13 days for open tenders, <strong>53 days for the complex proposal-based procurements</strong>, which include security and integrity checks &mdash; &ldquo;and we&rsquo;re talking about billion-dollar contracts.&rdquo; DCC has 453 procurement tools in place (slide: &ldquo;SL/SOA/SO&rdquo;; he named source lists).</li>
+      </ul>
+
+      <h3>Delivery models and contract management (0:17&ndash;0:20)</h3>
+      <ul class="plain">
+        <li><strong>Design-bid-build stays</strong>, but DCC describes itself as the federal leader in collaborative models. <strong>Modified design-build</strong> has been used since 2007 on &ldquo;over 50&hellip; probably 60&rdquo; contracts and is the model for large projects.</li>
+        <li><strong>IPD:</strong> DCC awarded the federal government&rsquo;s first integrated project delivery contract, for the Royal Canadian Dragoons, delivered early and under cost. The slide also lists construction management and public-private partnership, and claims 95% of projects delivered on time over the last three fiscal years.</li>
+        <li><strong>After award, a DCC representative manages every contract</strong> &mdash; changing requirements, change orders, security, payments, conflicts: &ldquo;this is where we bring a lot of value.&rdquo; (0:12)</li>
+        <li><strong>&ldquo;DCC is not a black box.&rdquo;</strong> Every APN names a contact; he asked firms to use it. (0:20)</li>
+        <li>Recognition he cited: the Achievement of Excellence in Procurement award 13 years running, and the first federal organisation certified as a Gold Seal Employer by the CCA.</li>
+      </ul>
+
+      <h3>Indigenous business (0:20&ndash;0:23)</h3>
+      <ul class="plain">
+        <li><strong>17% of awarded value last year &mdash; over $262 million</strong> &mdash; went to Indigenous firms directly or through subcontracts, against the federal 5% target. DCC and DND have worked on this since 2017. (His figures: $262 million at 17% implies a base of about $1.5 billion, not the $7 billion of project value above; the difference was not explained.)</li>
+        <li><strong>35 Indigenous business-to-business sessions since 2021</strong>, advertised on DCC&rsquo;s site. His advice: build the relationships with Indigenous businesses at each site <em>before</em> an award, not after.</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Where to look (0:28&ndash;0:30)</p>
+        <p><strong>Opportunities:</strong> merx.com/dcc, which now has an <strong>Advance Procurement Notice tab</strong> added this year. <strong>Awards:</strong> published monthly at dcc-cdc.gc.ca/industry/contract-activity &mdash; Forget pointed subconsultants, subcontractors and suppliers to it: &ldquo;If you don&rsquo;t know who&rsquo;s winning contracts, how are you doing your business?&rdquo;</p>
+      </div>
+    </section>
+    <section id="s2">
+      <p class="kicker">Session 2 &middot; Keynote &middot; recording 1, 0:32&ndash;0:48</p>
+      <h2>Building from policy to construction</h2>
+      <p class="lede">The Deputy Minister on why the money is there, what it is expected to do for the economy, and &mdash; candidly &mdash; what worries her about delivering it: coordination, cost overruns and public support.</p>
+      <p><strong>Speaker:</strong> the Deputy Minister of National Defence, introduced as Christine Fox (name as heard in the machine transcript; the agenda gives only the keynote title). No slides.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>Defence estimates $59 billion in infrastructure-related spending that could create 340,000 jobs; the Deputy Minister&rsquo;s stated worries are coordination, cost overruns and keeping public support &mdash; and she asked the room for ideas on doing it differently.</strong> Fox: <em>&ldquo;execution has to be the driver of all our activities.&rdquo;</em> (0:39, 0:46)</p>
+      </div>
+
+      <h3>The numbers she gave</h3>
+      <ul class="plain">
+        <li><strong>The largest real property portfolio in the federal government:</strong> approximately 21,000 buildings, over 5,500 km of roads, 3,000 km of water and storm pipes (as heard), and 2.25 million hectares of land. (0:33)</li>
+        <li><strong>$59 billion in infrastructure-related spending</strong> is the department&rsquo;s estimate, which &ldquo;could lead to the creation of 340,000 jobs&rdquo;. With US tariffs hitting other industries, she called it a chance to &ldquo;pivot our economic profile&rdquo;. (0:39)</li>
+        <li><strong>NATO:</strong> the 2% target has been reached; next is <strong>the build-up to 5% by 2035, 1.5% of that dual-use</strong>. (0:36&ndash;0:37)</li>
+        <li><strong>Investments she named:</strong> $328 million for defence research and development at Valcartier; $1.2 million (as heard) for municipal services and essential electricity in Halifax; over $816 million (as heard) for surveillance of Canadian waters, now that the Coast Guard is part of Defence. She also cited four new long-range radar sites (as heard). (0:37&ndash;0:39)</li>
+        <li><strong>The Arctic:</strong> &ldquo;significant investments&rdquo; in NORAD modernization, the forward operating locations and the Northern Operational Support Hubs and nodes (heard as &ldquo;noshes and nodes&rdquo;) will allow a more permanent Forces presence. Operation Nanook, once two weeks a year, is approaching 11 months. (0:38)</li>
+        <li><strong>Defence Industrial Strategy objectives:</strong> 125,000 jobs; more defence exports, &ldquo;beyond what is currently at 50%&rdquo; (as heard; what the 50% measures is unclear); growing small and medium firms &ldquo;to above $6 billion in revenue in 10 years&rdquo; (as heard). A new <strong>Defence Investment Agency</strong>, a Crown corporation within the defence portfolio, is &ldquo;to allow us to execute more nimbly&rdquo;. (0:44&ndash;0:45)</li>
+        <li><strong>Policy frame:</strong> all the infrastructure spending is &ldquo;anchored on two things&rdquo; &mdash; the defence policy and the Defence Industrial Strategy. A national security strategy, the first since 2004, was published last week (said in French); a new defence policy is being worked on under it. Critical infrastructure &mdash; power grids, desalination plants (heard as &ldquo;salination&rdquo;), wastewater systems &mdash; is at risk from cyber attack: <em>&ldquo;our geography will not protect us.&rdquo;</em> (0:41&ndash;0:43)</li>
+      </ul>
+
+      <h3>Her worries, and what she asked of industry</h3>
+      <ul class="plain">
+        <li><strong>Defence&rsquo;s own structures are not yet built for speed.</strong> Governance has to be broken down, and she wants <strong>single points of contact</strong> in DND and the Forces for partners on major projects. (0:37, 0:39)</li>
+        <li><strong>Competition for the same people.</strong> The Major Projects Office, Transport Canada and defence are all spending at once: <em>&ldquo;If we don&rsquo;t coordinate amongst ourselves, we&rsquo;re going to run into challenges and we&rsquo;re going to compete for the same talent, for the same space.&rdquo;</em> (0:40)</li>
+        <li><strong>Cost overruns mean hard choices.</strong> <em>&ldquo;We are seeing across the country a significant cost overrun. We need to work with you to better understand that.&rdquo;</em> She asked: <em>&ldquo;How can we be more explicit about our requirements? How can we be maybe more transparent around our planning&hellip;?&rdquo;</em> Later: <em>&ldquo;The department needs to be transparent and stick to our timelines.&rdquo;</em> (0:40&ndash;0:41, 0:45)</li>
+        <li><strong>Indigenous partnership beyond the duty to consult:</strong> planning, coordination and execution done together. (0:33&ndash;0:34)</li>
+        <li><strong>The North has to serve northerners too</strong> &mdash; energy, roads, ports, connectivity: <em>&ldquo;if we fail to build our north in particular, and if it doesn&rsquo;t meet the needs of our northern population, then that will be on us.&rdquo;</em> To industry: <em>&ldquo;we need you to be part of that effort.&rdquo;</em> (0:45)</li>
+        <li><strong>Public support is not guaranteed.</strong> Canadians back the spending now, but in an affordability crisis that will be lost without transparency on the threat and on the economic benefits &ldquo;in their communities, in their backyards&rdquo;. (0:47)</li>
+        <li><strong>Her ask of the room:</strong> ideas on how to do this differently, and an action plan out of the day &mdash; <em>&ldquo;What do you need from us? What do we need from you?&rdquo;</em> (0:46, 0:48)</li>
+      </ul>
+    </section>
+    <section id="s3">
+      <p class="kicker">Session 3 &middot; Presentation and questions &middot; recording 1, 0:50&ndash;1:11</p>
+      <h2>DND residential housing program</h2>
+      <p class="lede">Military housing has gone from a small construction programme to a 10,000-home plan. Phase 2 construction covers 25 sites, tendered region by region as modified design-build, and the Ontario and Western RFPs are still to come.</p>
+      <p><strong>Speaker:</strong> Paola Zurro, Chief Executive Officer, Canadian Forces Housing Agency (CFHA), a professional engineer. Figures below were checked against her slides. One sentence of the talk and one answer were in French; they are given here in English.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>CFHA plans access to 10,000 more homes &mdash; 7,500 by construction and acquisition, 2,500 by leases and other flexible routes &mdash; with Phase 2 construction covering 25 sites and up to 6,682 units (slide), and affordability is the challenge she named.</strong> Zurro: <em>&ldquo;if you have any ideas and suggestions on how to build cheaper, please come talk to me&rdquo;</em>. (0:53&ndash;0:57)</p>
+      </div>
+
+      <h3>The agency and the target (0:52&ndash;0:54)</h3>
+      <ul class="plain">
+        <li><strong>CFHA manages nearly 12,000 homes at 27 bases</strong> (said in French; the slide map shows 11,794 homes at 27 locations) &mdash; the largest custodian of Crown housing in the Government of Canada. Until two years ago it was an operator &ldquo;with a very small construction program&rdquo;.</li>
+        <li><strong>The response: 10,000 homes</strong> (slide: DND needs 19,000&ndash;22,000 against a portfolio of 11,700). 7,500 through construction and acquisition, 2,500 through flexible solutions: leasing, reserved rental units, dual-use pathfinders and others. The slide adds that delivery timelines will be &ldquo;determined based on industry response&rdquo;.</li>
+      </ul>
+
+      <h3>Phase 1 &mdash; nine sites, in construction and procurement (0:54)</h3>
+      <ul class="plain">
+        <li><strong>Launched to build 668 units at nine priority locations; now on track for more than 800</strong> (slide: 818 units, total cost $635M, complete by 2029&ndash;30). Built from CFHA&rsquo;s own six-plex designs, site-adapted (slide: mostly two-bedroom units in 6- and 12-unit apartment buildings and row houses).</li>
+        <li><strong>First buildings delivered in Edmonton this summer</strong> &mdash; she called them the first net-zero apartment buildings in the Government of Canada (slide: 36 units, marked complete).</li>
+        <li><strong>In construction</strong> (slide table, by its colour key): Valcartier 54, Borden 48, Halifax 48, Esquimalt 36, Kingston 12.</li>
+        <li><strong>Still in procurement</strong> (slide table): <strong>Esquimalt 208</strong>, Trenton 92, Petawawa 80, Borden 72, Gagetown 48, Kingston 48, <strong>Edmonton 36</strong>. Trenton is shown for 2029&ndash;30; the rest for 2027&ndash;28 or 2028&ndash;29.</li>
+      </ul>
+
+      <h3>Phase 2 &mdash; 25 sites, up to 6,682 units (0:55&ndash;0:56)</h3>
+      <ul class="plain">
+        <li><strong>Launched by the Minister in February this year</strong>, expanding construction to 25 sites and &ldquo;thousands&rdquo; of units (slide: maximum 6,682 planned).</li>
+        <li><strong>Maximum units by site</strong> (slide): Valcartier 1,000; Petawawa 920; <strong>Edmonton 840</strong>; Kingston 760; Gagetown 600; Halifax 280; Trenton 280; Bagotville, Borden, <strong>Cold Lake</strong>, <strong>Comox</strong>, Greenwood and Ottawa 200 each; <strong>Esquimalt</strong>, Montreal, Shilo and Winnipeg 160 each; North Bay 48; Yellowknife 32; <strong>Wainwright 18</strong>; Dundurn 16; Gander, Goose Bay, Moose Jaw and <strong>Suffield</strong> 12 each.</li>
+        <li><strong>Contracting method, as spoken: modified design-build.</strong> Phase 1 used it in a limited way; &ldquo;on our phase two we have launched all of our contracts through modified design build&rdquo; (slide: &ldquo;majority Modified-Design-Build and some Design-Bid-Build&rdquo;). Her reason: designer and contractor together early in the process. (1:06)</li>
+        <li><strong>RFPs already closed:</strong> Pacific, National Capital Region, Yellowknife, Atlantic and Quebec (slide: Atlantic and Quebec closed 15 October). On 10 November she said CFHA was &ldquo;about to award&rdquo; the first ones &ldquo;in December&rdquo;, then go into a planning phase (slide: award target end of October 2026 for Pacific and NCR, December 2026 for Yellowknife). (0:55&ndash;0:56, 1:03)</li>
+        <li>⭐ <strong>Still to come: &ldquo;Ontario and Western Region, which we are going to be posting imminently&rdquo;</strong> (slide: &ldquo;Alberta, Manitoba, Ontario, Dundurn: RFP to be posted in the Fall&rdquo;). The Alberta sites in the slide table are Edmonton 840, Cold Lake 200, Wainwright 18 and Suffield 12. (0:56)</li>
+      </ul>
+
+      <h3>Cost, modular and other methods</h3>
+      <ul class="plain">
+        <li><strong>Affordability is the stated challenge.</strong> Prices for housing construction are high, and <em>&ldquo;everybody inside and outside of this room knows how much a house costs&rdquo;</em>, so CFHA has to be &ldquo;very solid&rdquo; when it awards contracts and will negotiate prices. Phase 1 put speed first; <em>&ldquo;cost is at the top of our minds now&rdquo;</em>. (0:56, 1:08)</li>
+        <li><strong>Modular: the Phase 1 lesson.</strong> CFHA went to market with 100% designs believing it was method-neutral; modular firms did not bid. <em>&ldquo;We learned that if our designs are not modular first, modular companies will not come.&rdquo;</em> (1:01)</li>
+        <li><strong>Phase 2 decides site by site, at the planning phase after award</strong>, whether to go modular. CFHA intends to &ldquo;lean forward in modular&rdquo;, is advised by Build Canada Homes and its modern-methods-of-construction (MMC) advisory committee, now has the results of Build Canada Homes&rsquo; RFI, and already does some panelized construction. <em>&ldquo;You will be seeing more MMC conducive projects out there through our phase two.&rdquo;</em> (1:02&ndash;1:03, 1:07&ndash;1:08)</li>
+        <li><strong>Mass timber, single-point-access blocks, flat-pack modular, zero operational carbon</strong> &mdash; asked how to pitch these if they are not in the RFP: &ldquo;we would consider it&rdquo;, and those decisions are made at the planning and design stage. (1:07)</li>
+      </ul>
+
+      <h3>Alternative solutions &mdash; acquisitions, leases, land lease (0:57&ndash;0:59)</h3>
+      <ul class="plain">
+        <li><strong>Acquisitions &mdash; &ldquo;almost 200 units&rdquo; in the past year</strong>, through an Alternative Solutions and Partnerships division set up a year ago: the first closed in November (name heard as &ldquo;Squire Mountain&rdquo;), then Comox, then Halifax, &ldquo;and we&rsquo;re going to continue&rdquo;. The slide shows three purchases: 37 units at Esquimalt, 3 at Comox and 140 at Halifax. CFHA works with brokers across the country to find properties to buy or lease. (0:57, 1:00)</li>
+        <li><strong>Transfer and leases, Yellowknife:</strong> almost 200 units came from PSPC two years ago (slide: 189). The first leases were also there (slide: 10 units); the market had more than expected and <strong>another call for leasing is being prepared</strong>. The slide also shows 6 leased units at Masset.</li>
+        <li><strong>Reserved units, Trenton:</strong> a pilot holding a first right of refusal on landlords&rsquo; units &mdash; 15 units now, up to 75; to be replicated across the country.</li>
+        <li><strong>Dual-Use Pathfinder, Halifax</strong> (slide: land-lease development, Windsor Park): the first one has gone to market &mdash; a developer designs, builds and operates housing on underused DND land under a long-term lease. &ldquo;You will see this being expanded.&rdquo;</li>
+      </ul>
+
+      <h3>Operating the portfolio (1:03&ndash;1:05, answer in French)</h3>
+      <ul class="plain">
+        <li><strong>Repair and maintenance is bought through standing offers at each site</strong>, posted on CanadaBuys through PSPC.</li>
+        <li><strong>First property management contract is being negotiated in Halifax</strong>, for the building most recently acquired, as a test of the concept. Facilities management contracts already run at Petawawa and Gagetown, the two largest sites; Valcartier and possibly others are being considered.</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Who they want to hear from, and how (0:57&ndash;1:00)</p>
+        <p><strong>DCC is CFHA&rsquo;s procurement arm</strong> for new construction, renovation and recapitalization, <strong>including standing offers for architecture and engineering services</strong>; larger projects are on MERX through DCC, and the slide says upcoming tenders, including alternative solutions, will be posted to MERX.com. Trades and general contractors for repairs go to CanadaBuys. <strong>Unsolicited acquisition and lease proposals</strong> go to an acquisitions mailbox (slide: acquisitions@dcc-cdc.gc.ca). The slide lists who CFHA wants, among them <strong>urban planning, architectural and engineering consultants</strong>, pre-fab and modular companies, general and specialized contractors, developers and Indigenous businesses. Zurro asked for cost ideas in person and said her construction team was at the conference booth; she speaks with a company or association about once a week. (0:57, 1:06)</p>
+      </div>
+    </section>
+    <section id="s4">
+      <p class="kicker">Session 4 &middot; Panel &middot; recording 2, 0:05&ndash;1:10</p>
+      <h2>Resilience in defence infrastructure</h2>
+      <p class="lede">A panel of principle, not projects. No upcoming project, dollar figure or tender was named, and seismic, permafrost, blast and codes did not come up. What it gives a designer is how Defence frames resilience.</p>
+      <p><strong>On the panel</strong> (names as heard; none on the agenda, no slides): moderator Tracy St. Dennis, Assistant Deputy Minister, Defence Coordination, Government of the Northwest Territories; Colonel Guy Parisien, commander of 7 Communication Group (introduced as &ldquo;Digital Services Group&rdquo;); Chris Knowlton, Director of Portfolio Innovation, Real Property Branch (introduced as &ldquo;Director, Infrastructure and Environment&rdquo;); Dr. Van Fong, chief scientist, Defence Research and Development Canada (DRDC); Mikola Polnyev (surname as heard), a director, Canadian Institute of Quantity Surveyors.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>Resilience here means energy assurance, protected building systems and room to adapt &mdash; not fortification everywhere &mdash; and the cost question is the consequence of failure.</strong> Polnyev: <em>&ldquo;what is the cost of an asset going dark for six hours?&rdquo;</em> (0:47&ndash;0:48)</p>
+      </div>
+
+      <h3>The owner &mdash; Chris Knowlton, National Defence</h3>
+      <ul class="plain">
+        <li><strong>Climate: &ldquo;one in a hundred year events happening every five, ten years&rdquo;</strong>, and &ldquo;we&rsquo;re moving further north&rdquo;. Two aims: more adaptable infrastructure, and the ability &ldquo;to stand back up on your feet quickly&rdquo; after losing critical infrastructure. (0:28&ndash;0:29)</li>
+        <li><strong>Energy assurance is the practical challenge named:</strong> keep operating if the grid is lost or &ldquo;maxed out&rdquo;. Defence is looking at energy diversification and <strong>microgrids</strong>, for resilience and decarbonization together. (0:29&ndash;0:30)</li>
+        <li><strong>Building automation is an attack vector.</strong> The example was an attack on the refrigeration system of France&rsquo;s blood bank service (as heard). (0:30)</li>
+        <li><strong>The aim is to get these considerations into projects early</strong> &mdash; stated as a challenge, not a requirement. <em>&ldquo;We don&rsquo;t have all the solutions&rdquo;</em>: Defence wants industry&rsquo;s ideas. (0:31&ndash;0:32)</li>
+        <li><strong>Maintenance:</strong> current investment is reaching deferred maintenance and renewal &ldquo;that might have not been kept up to date&rdquo;. For detail Knowlton pointed to General Fortin (heard as &ldquo;from the real operations group&rdquo;; BGen &Eacute;ric Fortin of the Real Property Operations Group presented on day 1) and, for contracting, Kevin Horgan of DCC (name as heard). (1:03&ndash;1:04)</li>
+      </ul>
+
+      <h3>The operator &mdash; Colonel Guy Parisien</h3>
+      <ul class="plain">
+        <li><strong>Assume the facility will be degraded</strong> &mdash; by cyber intrusion, extreme weather or attack. <em>&ldquo;My greatest concern is brittleness.&rdquo;</em> The test: if primary power is lost, <em>&ldquo;can the facility degrade gracefully?&rdquo;</em> (0:10)</li>
+        <li><strong>Not every site will be hardened.</strong> The Air Force is adopting Agile Combat Employment (ACE): dispersed, sometimes austere locations. <em>&ldquo;We simply do not have the budget, nor does it make tactical sense, to gold plate or heavily fortify every single dispersed location&rdquo;</em>. (0:24&ndash;0:26)</li>
+        <li><strong>Networked HVAC, fire alarm and intrusion monitoring systems get &ldquo;very little time&rdquo; from cyber defenders.</strong> An adversary need only turn off the air conditioning so servers overheat, or disrupt their power. <em>&ldquo;I don&rsquo;t think that we&rsquo;re doing a good job at that&rdquo;</em>. (0:54&ndash;0:55)</li>
+      </ul>
+
+      <h3>Cost and design decisions &mdash; Mikola Polnyev, quantity surveyors</h3>
+      <ul class="plain">
+        <li><strong>How much resilience is enough?</strong> The example was backup power for a critical facility: <em>&ldquo;six hours, 12 hours, 24 hours, 48 hours, 72 hours&rdquo;</em>. No duration was set: Polnyev wants operators setting the parameters at the outset; requirements often arrive late or uncoordinated. (0:43&ndash;0:44)</li>
+        <li><strong>Price the consequence, on life cycle cost</strong> &mdash; safety, data security and mission delay, not the generator rental. Targets proposed: operational availability, recovery time, and ability to adapt &ldquo;without major reconstruction&rdquo;. (0:44&ndash;0:47)</li>
+        <li><strong>Protect the plant space.</strong> Mechanical and electrical rooms sized for redundancy (the example: a natural gas boiler and an electric boiler) get cut when a budget &ldquo;set five years ago&rdquo; is exceeded. Polnyev argued for the oversized electrical room, and for documenting why it was sized that way. (0:49&ndash;0:50)</li>
+        <li><strong>Maintenance in the procurement:</strong> Polnyev has seen &ldquo;a few&rdquo; major procurements where the same contractor &ldquo;may be required to do the maintenance&rdquo;, and backs the approach, with contractor KPIs; none was named. A 50-year asset life was cited as the design benchmark. (1:00&ndash;1:02)</li>
+      </ul>
+
+      <h3>Research and how to reach it &mdash; Dr. Van Fong, DRDC</h3>
+      <ul class="plain">
+        <li><strong>DRDC:</strong> over 1,600 civilian researchers and seven research centres; the Valcartier Research Centre was &ldquo;recently completed last year, thanks to DCC&rdquo;. (0:14&ndash;0:15)</li>
+        <li><strong>Powering the North programme, project AMAZE 2.0</strong> (Advanced Microgrids Towards Arctic Zero Emission, renewed &ldquo;very recently&rdquo;), with NRCan, NRC and others: trials of microgrid configurations to cut fuel resupply. (0:39&ndash;0:40)</li>
+        <li><strong>Modular infrastructure is a research area:</strong> a module designed today should still &ldquo;plug and play&rdquo; in five or ten years. (0:58)</li>
+        <li><strong>Routes in for industry:</strong> IDEaS open calls, open to small and medium businesses; Borealis, a Government of Canada-wide initiative, &ldquo;one year old&rdquo;; and three defence innovation secure hubs &mdash; maritime in Halifax, quantum, and uncrewed systems &mdash; which Fong said were announced in Budget 2026 and where, once stood up, firms can &ldquo;even get cleared&rdquo;. Or approach a local DRDC research centre directly. (0:15&ndash;0:17, 1:05&ndash;1:07)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Questions of substance (0:51&ndash;0:56)</p>
+        <p><strong>Who is responsible for the civilian power, telecom and supply chains that bases depend on?</strong> Knowlton: still being worked out, base by base, with provinces and territories, the Canadian Centre for Cyber Security, and power generators, transmitters and regulators (0:52&ndash;0:53). A panelist, apparently Knowlton, added that a commercial partner may be the &ldquo;soft underbelly&rdquo; an attacker picks over a well-defended network (0:55&ndash;0:56). A panelist (speaker not clear in the transcript) said some northern power grids are single points of failure, shut down for maintenance with no redundant system in place (0:56).</p>
+      </div>
+    </section>
+    <section id="s5">
+      <p class="kicker">Session 5 &middot; Presentation and one question &middot; recording 3, 0:08&ndash;0:32</p>
+      <h2>Setting the scene in the North</h2>
+      <p class="lede">Defence&rsquo;s northern plan in outline: seven named places get permanent infrastructure, a second tier gets limited permanent or semi-permanent, and the rest is to come mainly through dual-use projects on other owners&rsquo; assets &mdash; four of them named.</p>
+      <p><strong>Speaker:</strong> David Thompson, Director General Portfolio Requirements, ADM Infrastructure and Environment (slide spelling). He spoke no dollar figure; every amount below is from his slides, most of them marked DRAFT. Parts of the talk were in French and are given in English.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>Permanent infrastructure goes to Inuvik, Yellowknife, Iqaluit, Goose Bay, Resolute Bay, Whitehorse and Alert; work is sequenced in four planning horizons from 2026 to 10+ years.</strong> Thompson, on the horizons: <em>&ldquo;These are not commitments.&rdquo;</em> (0:19, 0:26&ndash;0:27)</p>
+      </div>
+
+      <h3>The three-tier site hierarchy (0:18&ndash;0:20)</h3>
+      <ul class="plain">
+        <li><strong>Tier 1, Full-Service Establishments &mdash; permanent infrastructure</strong> for a full range of personnel support: Inuvik, Yellowknife, Iqaluit, Goose Bay, Resolute Bay, Whitehorse and Canadian Forces Station Alert. Both dual-use and multi-purpose infrastructure are planned there. (0:19)</li>
+        <li><strong>Tier 2, Specialized Establishments &mdash; limited permanent and semi-permanent infrastructure</strong> (slide: &ldquo;or semi-permanent&rdquo;). The slide names &ldquo;NWS LRR sites, Rankin Inlet, Cambridge Bay&rdquo; (NWS is the North Warning System; LRR is not expanded). They support the Forces and the Coast Guard. (0:20)</li>
+        <li><strong>Tier 3, Satellite Locations &mdash; mainly temporary and limited-use infrastructure, provided primarily through dual-use.</strong> No places are named: the slide says &ldquo;Locations being reviewed&rdquo;. (0:19&ndash;0:20)</li>
+      </ul>
+
+      <h3>How the plan was built (0:15&ndash;0:25)</h3>
+      <ul class="plain">
+        <li><strong>One demand signal for the whole North</strong>, a first: <em>&ldquo;We were no longer looking at a single site, a single base, but the entire needs across the north.&rdquo;</em> Plans are to be shared early and updated regularly. (0:15&ndash;0:16)</li>
+        <li><strong>Coast Guard now in the plan.</strong> Its requirements are being integrated into Defence&rsquo;s real property portfolio. Slide: 498 sites across Canada, 17,360 hectares of land, approximately $32 million annual O&amp;M. He showed southern sites on purpose: assets in the south can support the North. (0:16&ndash;0:17)</li>
+        <li><strong>Four planning areas:</strong> transportation access (air, land and marine); operational support (warehousing, maintenance facilities, logistics hubs, secure storage, accommodations); people and services (health services, training facilities); essential systems (fuel, power generation, communications networks, water and wastewater). (0:24&ndash;0:25)</li>
+      </ul>
+
+      <h3>The money and the horizons (0:26&ndash;0:27)</h3>
+      <ul class="plain">
+        <li><strong>Four funding sources &mdash; he named them and gave no amounts; the figures are the slide&rsquo;s.</strong>
+          NORAD Modernization (2022): <strong>$32B</strong> for NORAD northern basing at three forward operating locations (Inuvik, Yellowknife, Iqaluit) and the deployed operating base at Goose Bay.
+          Fighter Infrastructure (2022): <strong>$7.3B</strong> for fighter aircraft-specific infrastructure across Canada.
+          Our North Strong and Free (2024): <strong>&ldquo;$1.98B over five years/ $17.2 over 20 years&rdquo;</strong> (as printed; the second figure has no unit), including the Northern Operational Support Hubs and general sustainment across Canada.
+          NATO 2% (2025): <strong>$14.1B over five years / $104.8B over 20 years</strong>, for five specific programs (not named) and general sustainment across Canada. (0:26)</li>
+        <li><strong>Four planning horizons</strong> (slide): <strong>Horizon 0, Immediate (2026)</strong> &mdash; planning, studies and &ldquo;lean-forward&rdquo; activities; <strong>Horizon 1, 1&ndash;5 years</strong>; <strong>Horizon 2, 5&ndash;10 years</strong>; <strong>Horizon 3, 10+ years</strong>. The slide assigns no project or site to any horizon. (0:26&ndash;0:27)</li>
+      </ul>
+
+      <h3>Dual-use and the named projects (0:27&ndash;0:29)</h3>
+      <ul class="plain">
+        <li><strong>Dual-use</strong> = infrastructure <em>not</em> owned by DND/CAF that directly supports known current or future Forces needs (slide: owned by other federal departments, provinces, territories, municipalities, Indigenous governments or private entities). <strong>Multi-purpose</strong> = DND-owned or occupied facilities others may also use. (0:28)</li>
+        <li><strong>Four named projects, &ldquo;ongoing work right now through our capital assistance program&rdquo;</strong> (slide title: &ldquo;CAP/Vote 10&rdquo;; he did not read the names or explain the mechanism):
+          <strong>Inuvik Runway Extension</strong>, NT &mdash; phase: Implementation.
+          <strong>Yellowknife Water Treatment Plant</strong>, NT &mdash; phase: Definition (Design).
+          <strong>Yellowknife Fueling Depot</strong>, NT &mdash; phase: Definition (Design).
+          <strong>Rankin Inlet Airport Improvements</strong>, NU &mdash; phase: Definition (Design).
+          The slide gives no dates, values, owners or designers. (0:28)</li>
+        <li><strong>More to come:</strong> &ldquo;This is just a small selection of the&hellip; projects underway right now.&rdquo; Slide: dual-use projects will span airfields, water/wastewater, fuel systems, roads/access, power and health services; the list is &ldquo;a mix of funded, unfunded, project-specific and CAP/ V10&rdquo;; opportunities &ldquo;continue to be assessed by ADM(IE) and CAF&rdquo;. (0:29)</li>
+      </ul>
+
+      <h3>What industry told DND, and the response (0:29&ndash;0:30)</h3>
+      <ul class="plain">
+        <li><strong>Predictability:</strong> industry wants earlier notice, even of undefined requirements. <em>&ldquo;We are committed to share as much as we can, as early as we can, and as often as we can&rdquo;</em>. Slide: publish and regularly refresh a long-term infrastructure outlook.</li>
+        <li><strong>Procurement flexibility:</strong> &ldquo;no single way&rdquo;; he committed to &ldquo;agile procurement throughout&rdquo;. Slide: early market engagement, collaborative delivery models, modular or phased solutions.</li>
+        <li><strong>Indigenous partnership: &ldquo;It&rsquo;s a must&rdquo;.</strong> Slide: Indigenous Participation Plans, unbundling and set-asides where appropriate.</li>
+        <li><strong>Workforce development</strong> (slide only; he ran out of time): earlier demand signals so industry can plan labour, security clearances and supply chains.</li>
+      </ul>
+
+      <h3>The one question: where is the biggest delivery gap? (0:31&ndash;0:32)</h3>
+      <ul class="plain">
+        <li><strong>Logistics, not any one capability.</strong> <em>&ldquo;I&rsquo;m concerned about areas like sea lift, air lift, the ability to move material, equipment, and workforces.&rdquo;</em> Poor partnering risks &ldquo;competing in the space, which may drive up costs&rdquo;; and without precise demand and timelines, <em>&ldquo;we may miss construction seasons, and years will go by.&rdquo;</em></li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Against Day 1, and who to contact</p>
+        <p><strong>No dates, APNs or RFPs were given in this session</strong>, so nothing here is starred. <strong>Side by side:</strong> Day 1 gave about $40 billion tracked in the North and roughly $5&ndash;8 billion per NORAD site; this deck prints <strong>$32B</strong> against the four NORAD sites together. Day 1 spoke of seven Northern Operational Support Hubs; nothing here calls the seven full-service establishments the hubs. <strong>Contact</strong> (closing slide): Dave Thompson, David.Thompson3@forces.gc.ca. He asked for input: &ldquo;we want to hear from you how you may help us deliver on this significant demand.&rdquo; (0:29, 0:32)</p>
+      </div>
+    </section>
+    <section id="s6">
+      <p class="kicker">Session 6 &middot; Panel &middot; recording 3, 0:34&ndash;1:35</p>
+      <h2>Building more than infrastructure in the North</h2>
+      <p class="lede">What northern partners expect of a southern firm: Indigenous ownership, engagement before scope is fixed, and logistics planned two years out. No Defence project, tender or date was named; permafrost and NNBI contract terms did not come up.</p>
+      <p><strong>On the panel</strong> (names as heard; no slides): moderator Tracy Fleck, Director General for Indigenous Affairs; &ldquo;Brooks Gibbons&rdquo; (addressed as Brooke), Director of Intergovernmental Relations and Head Negotiator, Executive Council Office, Government of Yukon; Christopher Adams, Vice President, &ldquo;Nudevit Operations&rdquo; (as heard; probably Nunavut), Agnico Eagle; Paul Gruner, Chief Executive Officer, &ldquo;Tolicho Investment Corporation&rdquo;, the corporation of the &ldquo;Tolicho First Nation&rdquo; (as heard; the introduction has &ldquo;Klitschko&rdquo;; probably Tlicho); Marty Harris, Executive Board Member, Canadian Construction Association, who also spoke for a contractor heard as &ldquo;ACON&rdquo;.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>The panel&rsquo;s message: in the North the federal 5% Indigenous procurement target is a floor; the model Gruner held up is Giant Mine, where most contracts are designated for Indigenous procurement.</strong> Gruner: <em>&ldquo;I like to think of that as a minimum threshold&hellip; that&rsquo;s the floor. Let&rsquo;s work aggressively up from there&rdquo;</em> (1:13)</p>
+      </div>
+
+      <h3>The development corporation &mdash; Paul Gruner (Northwest Territories)</h3>
+      <ul class="plain">
+        <li><strong>5% is a floor, not a target.</strong> Indigenous share of population: Yukon about 25%, NWT about 52%, Nunavut about 85&ndash;90%. (1:12&ndash;1:15)</li>
+        <li><strong>Giant Mine is the model Gruner asked Defence to bring to Yellowknife and other regions</strong>. A federal reclamation project of about $2 billion over the next 8&ndash;10 years, with a regional &ldquo;PSIP&rdquo; (as heard; probably PSIB) for the impacted Indigenous groups, settled and not: the vast majority of contracts are 100% eligible, not 5%. The programme is presented annually and coming RFPs updated quarterly. (0:55, 1:05&ndash;1:06, 1:13, 1:22)</li>
+        <li><strong>Land claim:</strong> Tolicho is settled; Chapter 26 of its agreement sets out procurement and engagement. &ldquo;Yellowknife&rsquo;s Dene First Nations&rdquo; (as heard) is not settled. (0:37, 1:05)</li>
+        <li><strong>Ownership, not one-time contracts:</strong> Indigenous groups to design, finance, build and operate revenue-generating assets &mdash; fuel, tank farms, logistics. Tolicho&rsquo;s partner Deton Cho (as heard) has its own logistics company. A community heard as &ldquo;Bechico&rdquo;, about 100 km from Yellowknife, has an airstrip Gruner offered as dual-use support for Yellowknife. (0:37&ndash;0:38, 0:50)</li>
+        <li><strong>A capacity gap of &ldquo;probably 36 plus months&rdquo;.</strong> The diamond mines are closing; De Beers runs the last one. About 1,000 NWT residents work in the sector, about 250 of them Tolicho. Gruner asked Ottawa to preserve that workforce and logistics capacity until Defence work starts. (0:51, 0:54)</li>
+        <li><strong>Sequence Yellowknife as one programme:</strong> Giant Mine, &ldquo;MPO&rdquo; (the Major Projects Office), the Arctic Economic Security Corridor, &ldquo;Tolstin&rdquo; (as heard) and Defence &mdash; <em>&ldquo;That&rsquo;s 15 plus billion dollars&rdquo;</em> (1:00). A panelist, apparently Gruner, also named the Grays Bay port (1:26).</li>
+        <li><strong>Security clearances are a long-lead item:</strong> the consortium with Deton Cho applied in March and still has none. (1:23)</li>
+        <li><strong>To tier-one contractors: scale down.</strong> No <em>&ldquo;70, 80 page contracts to a small mom and pop or community based business&rdquo;</em>; look past the development corporations too. (1:31&ndash;1:32)</li>
+      </ul>
+
+      <h3>The operator &mdash; Christopher Adams, Agnico Eagle (Nunavut)</h3>
+      <ul class="plain">
+        <li><strong>65% of its contracts are with registered Inuit businesses, about $950 million a year</strong>; many of its contractors are partly owned with Inuit firms. (0:41, 1:30&ndash;1:31)</li>
+        <li><strong>Sealift:</strong> 570,000 &ldquo;cubes&rdquo; of material this year, its largest, against a typical 300,000; one vessel holds about 22,000. At Hope Bay logistics was a top risk and planning began two years before approval: <em>&ldquo;there&rsquo;s not a lot out there when we&rsquo;re talking about barges and vessels and ports&rdquo;</em>. (0:48, 1:28&ndash;1:29)</li>
+        <li><strong>Modular housing by sealift:</strong> a 2025 pilot for Nunavut Housing Corp moved 20 modular homes from the south, 10 to Baker Lake and 10 to Rankin. A five-year MOU followed in 2026: this year 10 homes to &ldquo;Katipmiut&rdquo; (probably Kitikmeot) and 8 to &ldquo;Kevalik&rdquo; (probably Kivalliq). (0:49)</li>
+        <li><strong>Hope Bay, a $2.4 billion project:</strong> an Inuit firm will own and operate a wind turbine; Agnico only buys the power. One turbine could cut three million litres of fuel and power a community like Cambridge Bay. (0:41&ndash;0:42)</li>
+        <li><strong>What is left behind:</strong> a mine complex heard as &ldquo;metal bank&rdquo; (probably Meadowbank), due to close in 2028, now 2030, leaves Baker Lake a multi-purpose building, camps that could be repurposed and, it hopes, roads. (0:39&ndash;0:40)</li>
+      </ul>
+
+      <h3>The territory &mdash; Gibbons, Government of Yukon</h3>
+      <ul class="plain">
+        <li><strong>11 of Yukon&rsquo;s 14 First Nations have final and self-government agreements</strong>, constitutionally protected. A proponent must know which First Nations are involved, and their rights and land arrangements, <em>&ldquo;before major choices are fixed&rdquo;</em>. (0:44, 1:07)</li>
+      </ul>
+
+      <h3>The contractor &mdash; Marty Harris</h3>
+      <ul class="plain">
+        <li><strong>Right-size the packages.</strong> <em>&ldquo;It just can&rsquo;t be here is a $400 million package of work.&rdquo;</em> Pull early work out, do not &ldquo;bundle everything together at once&rdquo;, and tell unsuccessful firms why. (0:52&ndash;0:53, 1:17)</li>
+        <li><strong>&ldquo;it takes two years to plan things to move into the north.&rdquo;</strong> Barging capacity must be built now, but money flows only after procurement &mdash; &ldquo;a chicken and egg problem&rdquo;. (0:52, 1:24&ndash;1:25)</li>
+        <li><strong>Train before the work:</strong> <em>&ldquo;Let&rsquo;s train them now before we need them.&rdquo;</em> Harris&rsquo;s company does some of the Giant Mine work, has more than 10 businesses with First Nation groups across Canada, and spends over 10% with Indigenous-owned businesses. (0:58&ndash;0:59, 1:03, 1:16&ndash;1:17)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ What Defence said, and the questions (0:47, 1:02, 1:12&ndash;1:30)</p>
+        <p><strong>Fleck:</strong> Indigenous groups want in <em>&ldquo;sooner rather than at the RFP stage&rdquo;</em> (1:02); a colleague, Inez Neville (as heard), works with capital planning tables (0:47). The Crown&rsquo;s target is 5%: <em>&ldquo;We tell DCC, please achieve this for us through Indigenous participation plans and Indigenous benefits agreements&rdquo;</em> (1:12). A speaker, apparently Fleck, said DCC has &ldquo;been achieving 17% on their projects&rdquo; (1:17). <strong>What can a general contractor do north of 60 before award?</strong> Gibbons: contact Yukon&rsquo;s economic development team; a speaker, Gibbons or Fleck, pointed to DCC&rsquo;s outreach to industry (1:30).</p>
+      </div>
+    </section>
+    <section id="s7">
+      <p class="kicker">Session 7 &middot; Questions and answers, and close &middot; recording 4, 0:07&ndash;1:17</p>
+      <h2>Open industry dialogue</h2>
+      <p class="lede">Fourteen audience questions, taken through Slido. No tender date or named project came up; the only dollar figure was a $25 million ceiling, the only site named Yellowknife. Nobody asked about security clearances, fee evaluation or payment.</p>
+      <p><strong>On the panel</strong> (names as heard; none on the agenda, no slides): moderator Peter Hammersmith (as heard), Assistant Deputy Minister, Infrastructure and Environment; David Thompson, Director General, Portfolio Requirements; Salim Sattar, Director General, Engineering Services; BGen &Eacute;ric Fortin, Commander, Real Property Operations; Paola Zurro, Chief Executive Officer, Canadian Forces Housing Agency (CFHA); Grant Sears (as heard), Vice President, Operations Business Management, DCC. The transcript does not label speakers; &ldquo;apparently&rdquo; marks a speaker nobody named.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>Defence expects to buy more consulting at the front end &mdash; business cases, siting, feasibility, costing &mdash; and the stated ways in are MERX, the advance procurement notices (APNs) and a conversation with DCC. No new contract vehicle was announced.</strong> Sattar: <em>&ldquo;that early development space is where I&rsquo;m going to need a lot more consulting support.&rdquo;</em> (0:34)</p>
+      </div>
+
+      <h3>Consultants and smaller firms: getting in</h3>
+      <ul class="plain">
+        <li><strong>Small specialized consulting firm: subcontract to larger firms, or win small contracts directly?</strong> Sears: both. Firms can team through joint ventures or subcontracting, and <em>&ldquo;We do have a lot of smaller contracts that go out, small consulting contracts&rdquo;</em>. Watch MERX and the APNs. Hammersmith: also bring Defence your capabilities directly. Fortin, to subcontractors: the technical services (TSS) and construction management (CM) contracts <em>&ldquo;will be leveraging a lot&rdquo;</em>. (0:18&ndash;0:21, 0:27)</li>
+        <li><strong>Is there an appetite for consultants in early planning, feasibility, costing and scheduling?</strong> Yes. Sattar: <em>&ldquo;I don&rsquo;t want to hire all the expertise&rdquo;</em>; cost consultants and real estate advisors are already on supply mechanisms. An intention, undated: <em>&ldquo;We do want to put out some more vehicles, some more opportunities to get a little bit more surge support in place&rdquo;</em> for business cases, siting and environmental, architectural and archaeological studies. Thompson: for northern site studies and feasibility assessments, <em>&ldquo;There is no shortage&rdquo;</em> and <em>&ldquo;we&rsquo;re looking to firms&rdquo;</em>. Base and wing plans, renewed every five years until now, will at times be reassessed faster: more studies, on bases and new sites. Defence is moving from project-by-project approvals to &ldquo;programs of work&rdquo; per base and <em>&ldquo;may need to bring in folks&rdquo;</em> to develop them. Fortin: his group needs to fund studies and concept designs, south and North. (0:32&ndash;0:38)</li>
+        <li><strong>Is ADM(IE) scaling up, and will it outsource owner-side programme management?</strong> Thompson: <em>&ldquo;we will always need both&rdquo;</em> staff and the private sector. Sattar: <em>&ldquo;we&rsquo;re gonna come out to the industry to get advice, to get expertise, to get help.&rdquo;</em> (1:01&ndash;1:04)</li>
+        <li><strong>Can Indigenous companies not located near a project take part?</strong> Sears: in certain cases. Base maintenance needs local presence; many services do not. Ask DCC. (1:10)</li>
+      </ul>
+
+      <h3>What to act on, and staying in touch</h3>
+      <ul class="plain">
+        <li><strong>The one thing to act on immediately?</strong> Zurro: respond to the tenders; CFHA&rsquo;s requirements go to MERX and CanadaBuys. Thompson: what is out is <em>&ldquo;still probably a fraction of the total demand&rdquo;</em>; he wants faster ways to deliver hangars and warehouses. Sattar: <em>&ldquo;I need you to help me understand the price of things&rdquo;</em>: why military hangars, jetties and accommodation blocks cost so much more than civilian work. Fortin: his space is maintenance and operation of bases, below $25 million. Watch the APNs: he wants them out <em>&ldquo;a couple of years in front&rdquo;</em>, with programming <em>&ldquo;about four or five years down the road&rdquo;</em> &mdash; an aim, <em>&ldquo;If we are able to achieve this&rdquo;</em>. (0:22&ndash;0:28)</li>
+        <li><strong>How will dialogue continue after the conference?</strong> Hammersmith: the links sent to attendees give the list of projects and plans and a forum for submitting ideas; Defence will look at a standing mechanism. Sears: call DCC, and attend its local business-to-business events. Fortin: last year&rsquo;s project brochure is still on the DND page and will be updated (as heard); unsolicited proposals are <em>&ldquo;Always welcome&rdquo;</em>, though not always answered. Sears: <em>&ldquo;DCC does not want unsolicited proposals&rdquo;</em>; it prefers a conversation. (0:50&ndash;0:55)</li>
+        <li><strong>How can industry offer value proposals before an APN or RFP?</strong> Sattar: there is more room when Defence asks for <em>&ldquo;a function to be delivered&rdquo;</em>, not a building. Thompson: expect more room to answer a requirement for X with a cheaper Y, especially in the North. (1:06&ndash;1:08)</li>
+      </ul>
+
+      <h3>Money, pipeline and priorities</h3>
+      <ul class="plain">
+        <li><strong>Is funding fenced so facilities are maintained?</strong> Thompson: each new capability now carries in-service sustainment funds, and money is earmarked for the portfolio, so Fortin can plan beyond one year and do preventive maintenance. (0:11&ndash;0:17)</li>
+        <li><strong>Project funding or multi-year programmes? And protecting a firm&rsquo;s IP?</strong> Sattar: the demand signal is <em>&ldquo;at least 10 years&rdquo;</em>. Each of the four Northern Basing sites (in his words, &ldquo;forward operating location, the four of them&rdquo;) goes whole to one contractor or consortium: <em>&ldquo;That&rsquo;s a 15 year commitment of work.&rdquo;</em> He wants to explore standard designs for low-complexity buildings &mdash; kitchens, gyms, fire halls, accommodations: <em>&ldquo;I hope to own some of that design and reproduce it quickly&rdquo;</em>, knowing it <em>&ldquo;might be taking business away from the design industry&rdquo;</em>. For larger, complex work: <em>&ldquo;I&rsquo;m always going to need&hellip; design support.&rdquo;</em> Sears (apparently): IP terms are written into each contract before tender. Fortin: <em>&ldquo;we&rsquo;re going to try&rdquo;</em> to publish APNs for future years. (0:56&ndash;0:59)</li>
+        <li><strong>Quality, speed or cost &mdash; pick two?</strong> Sattar (apparently): <em>&ldquo;right now affordability is dominating&rdquo;</em>; a year ago it was speed. (0:59&ndash;1:00)</li>
+      </ul>
+
+      <h3>Design, materials and housing</h3>
+      <ul class="plain">
+        <li><strong>Will Buy Canadian change design?</strong> Sears: yes where the policy applies: built into design contracts, limiting which products can be selected. Sattar: military specifications (NATO, NORAD, Canadian) come first. (0:39&ndash;0:41)</li>
+        <li><strong>Technology to extend life instead of replacing?</strong> Fortin (in French; garbled in the transcript): energy performance contracts are renewing central heating plants, with fast project approval and repayment over several years. Sattar: old buildings often lack the IT, security and cabling modern platforms need, so replacement often wins; technology that buys 10 or 15 years is of interest. (0:29&ndash;0:32)</li>
+        <li><strong>Modular manufacturers: when and with whom?</strong> Zurro: the industry is not standardized; she wants help writing requirements that do not unfairly disqualify firms. Sears: modular and prefabrication are encouraged, subject to the requirement and capacity near the site. (0:43&ndash;0:46)</li>
+        <li><strong>Existing buildings as temporary or overflow accommodation?</strong> Zurro: CFHA is leasing: tendered through PSPC in Yellowknife, and through brokers across the country; its acquisitions mailbox also assesses lease offers. (0:46&ndash;0:48)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Close of the conference (1:11&ndash;1:17)</p>
+        <p>Presentations will be posted on DCC&rsquo;s event website. Building Defence is planned again for 2027 (no date or place given). Floated for it, not promised: Fortin&rsquo;s &ldquo;industry hearing&rdquo; sessions on what blocks firms (0:44) and breakout discussions (0:46). Contract security came up only here: the Contract Security Program was among the &ldquo;Connect with Defence&rdquo; tables, with DND, DCC, PSPC and its Buy Canadian team (1:14). Nothing was said about clearances.</p>
+      </div>
+    </section>
+    <footer>
+      <p>KOR Structural &mdash; internal BD record. Synopsis of the second day of the National Defence / Defence Construction Canada industry days, 10 November 2026, from four recordings: (1) Building defence infrastructure with industry, the keynote, and the DND residential housing program, 1h 12m; (2) Panel: Resilience in defence infrastructure, 1h 11m; (3) Setting the scene in the North, and Panel: Building more than infrastructure in the North, 1h 38m; (4) Open industry dialogue and close, 1h 17m. Day 1 is a separate synopsis, dated 9 November 2026.</p>
+      <p class="muted">Source: full machine transcripts of the session recordings, checked against the presenters&rsquo; slides where a deck was issued (sessions 1, 3 and 5). Names are as heard and may be misspelt; where a name is marked &ldquo;probably&rdquo;, that is KOR&rsquo;s reading of a garbled word, not something said. Times in brackets are positions in each recording. ⭐ marks a dated, near-term opportunity. French passages are given in English.</p>
+    </footer>
+  </main>
+</div>
+</body>
+</html>

@@ -71,7 +71,13 @@ def main(argv, wide=False):
     # and exit", so -q is passed as -Q and stdin is closed: four background oq.py calls (10-25, 10-26 x2, 10-28 00:34)
     # sat idle for hours holding KOR-APP01:1433 because their stdin never closed - the silent-hang class, found by
     # NetworkOps' lister
-    cmd += ["-Q" if x == "-q" else x for x in args]
+    # sqlcmd on Windows misreads C:/... file paths. Normalize only -i/-o values, never query text;
+    # keep relative paths relative and existing backslashes intact.
+    for index, arg in enumerate(args):
+        if index and args[index - 1] in ("-i", "-o"):
+            cmd.append(arg.replace("/", "\\"))
+        else:
+            cmd.append("-Q" if arg == "-q" else arg)
     if dry:
         # proof that the child's argv holds no password: argv as it would run, plus the NAME of the variable that
         # carries it

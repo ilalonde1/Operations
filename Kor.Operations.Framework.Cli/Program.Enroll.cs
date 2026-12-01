@@ -20,7 +20,7 @@ public static partial class Program
 {
     private static int EnrollCheckVerb(Options o, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
     {
-        var here = Git.TopLevel(o.Get("--dir") ?? Environment.CurrentDirectory)
+        var here = Git.TopLevelChecked(o.Get("--dir") ?? Environment.CurrentDirectory, "work tree", "HEAD")
                    ?? throw new ArgumentException($"enroll-check: {o.Get("--dir") ?? Environment.CurrentDirectory} is not in a git repo");
         var days = o.Get("--days") is null ? EnrollCheck.DefaultDays
             : o.Int("--days") is int n && n > 0 ? n : throw new ArgumentException($"--days takes a whole number above 0, not '{o.Get("--days")}'");

@@ -1,6 +1,35 @@
 # Operations - HANDOVER
 
-## STATE NOW - 29 Nov 19:59 (session 1df6ab77, Operations lead, took over from b29f5df2 at 19:00). Read first.
+## STATE NOW - 30 Nov 16:43 (session b7ff4beb, Operations lead). Read first.
+
+**30 Nov, session b7ff4beb - one job, done, plus one read. Nothing is asked of Ian; nothing is running.**
+- **DCC webinar Day 2 synopsis (row 8931, closed 13:58).** `docs/KOR-Defence-Infrastructure-Industry-Days-Synopsis-2026-11-10.html`
+  and `-web.pdf` (16 pages, seven sessions from four recordings), built as Day 1 was; each section checked against its
+  transcript and slides by a separate helper, every page looked at. On origin/develop as ONE commit 389a6367 (review
+  4284 approve, five minors not fixed - they are in its Summary). Server
+  `\\KOR-FS01\Management\Business Development\DCC Webinar - 11-09-2026` (Ian's M:): `Day 1` = the three 9 Nov recordings
+  and the Day 1 PDF; `Day 2` = the four 10 Nov recordings and the Day 2 PDF; the agenda PDF and `Presentations` are at
+  the top level (they cover both days; Ian did not rule on moving them). Transcripts sit beside the recordings in
+  `C:\Users\ilalonde\Videos`.
+- **The synopsis tools are in the repo now** (same commit): `tools/transcribe_recordings.py` (also .mkv and others, an
+  optional name prefix), `tools/regroup_transcript.py`, `tools/BdReportBuilders/build-event-synopsis.ps1` and the helper
+  brief `event-synopsis-brief.md` beside it. Day 1's scripts had lived only in a scratchpad and were lost.
+- **Owed item 1 below is READ, 16:42:** the Worker log line at 05:15:01 says `staff=25 registered=25 deactivated=39
+  firstNameBridged=0 ambiguousNames=1`, and `opportunities.BdStaff` holds 25 active and 39 inactive `deltek:emmain` rows
+  (plus 4 `deltek:firstname-match` and 2 `ian-verified`, inactive, last touched 15 Oct). That is the 64 to 25 expected.
+  NOT checked: that the 12 BD owners are among the 25. Row 2462 stays open: its finish line also wants the next report's
+  live recipient list read back with 0 former staff.
+- **Ian's rules from today:** a superseded edition of a deliverable is not kept as `-v1` when he says drop it ("Get rid
+  of the v1"); scratch work is cleaned up and anything reusable goes into the repo; one clean commit.
+- **TRAP - this checkout, before any pull or push:** local develop carries 8 unpushed commits of ANOTHER session (Orion
+  dossier; first 73d9b75d, last 05298972) and is far behind origin. My synopsis commit sits on top of them locally as 032062d5,
+  patch-identical to the pushed 389a6367, so a rebase onto origin drops it. To push only your own work past someone
+  else's unpushed commits: cherry-pick it onto origin/develop in a temporary worktree, run kor_review there, `git push
+  origin HEAD:develop`, remove the worktree (record #145173).
+
+Everything below is the 29 Nov block, unchanged except where the line above says so.
+
+### 29 Nov 19:59 (session 1df6ab77, Operations lead, took over from b29f5df2 at 19:00)
 
 Every fact here was read on 29 Nov by one of those two sessions (git, board, live DB, the share, APP01, the fleet
 through NetworkOps), or cites its commit or record. The day's longer account is in git history of this file (c76e7d55)
@@ -47,7 +76,9 @@ hands or when he is talking in this window. Anything he must paste or run is giv
   It replaces the 21 Oct build, so it also carries the V29/V30 Worker-side fixes row 1573 was waiting for.
 
 **Owed, in date order**
-1. **Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462).** Expect in the Worker log
+1. **READ 30 Nov 16:42, counts as expected (see the 30 Nov block above); still owed on row 2462: the 12 BD owners among
+   the 25, and the next report's live recipient list with 0 former staff.** As written 29 Nov:
+   Mon 30 Nov after 05:15 - read the staff sync's first run (row 2462). Expect in the Worker log
    (`\\KOR-APP01\C$\ProgramData\KorOperations\Opportunities\logs\opportunities-20261130.log`) a line with `deactivated=`
    and the keys; expect opportunities.BdStaff to go from 64 active deltek:emmain rows to 25 (39 deactivated - the list
    was read 18:17; Mark Bakhtavar stays active now that Ian put his email on Deltek record E0062). All 12 BD owners are
