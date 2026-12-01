@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Records;
 using Xunit;
 
@@ -9,7 +10,7 @@ namespace Kor.Operations.Framework.Tests;
 /// <summary>
 /// Folder-derived module/lane identity must name the main checkout; source identity must keep the worktree.
 /// Covers real git worktrees, capture/Stop asks, compact, start/end, explicit-record refusal (including deleted
-/// names), and the nine refusal-log conversion sites. SQL is rolled back, with post-disposal checks.
+/// names), new-Python refusal module identity, and the nine refusal-log conversion sites. SQL is rolled back, with post-disposal checks.
 /// Does not cover hook installation, historical-row migration, Python writers, or arbitrary explicit module overrides.
 /// Same-class miss: an external writer can still insert a worktree lane directly into SQL.
 /// </summary>
@@ -225,20 +226,30 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
         Assert.Equal(0, count.ExecuteScalar());
     }
 
+    [Fact]
+    public void NewPythonRefusalInWorktreeNamesMainRepo()
+    {
+        var wt = repos.PathOf("KOR.Drafter-etabs");
+        var refusal = DrafterPythonGuard.Decide("Write", Path.Combine(wt, "work", "newjob", "x.py"), wt);
+        Assert.Equal("KOR.Drafter", refusal?.Module);
+    }
+
     [Theory]
-    [InlineData("Program.Enforce.cs", 3)]
-    [InlineData("Program.Context.cs", 2)]
-    [InlineData("Program.Start.cs", 1)]
-    [InlineData("Program.Stall.cs", 1)]
-    [InlineData("Program.Repeat.cs", 1)]
-    [InlineData("Program.Whole.cs", 1)]
-    public void EveryKnownGuardRepoWriterUsesTheSharedResolver(string file, int sites)
+    [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 2)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Context.cs", "repo", 2)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Start.cs", "repo", 1)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Stall.cs", "repo", 1)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Repeat.cs", "repo", 1)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Whole.cs", "repo", 1)]
+    [InlineData("Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs", "module", 1)]
+    public void EveryKnownGuardRepoWriterUsesTheSharedResolver(string file, string variable, int sites)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "Kor.Operations.Framework.Cli"))) root = root.Parent;
         Assert.NotNull(root);
-        var lines = File.ReadAllLines(Path.Combine(root.FullName, "Kor.Operations.Framework.Cli", file));
-        var writers = lines.Where(l => l.Contains("var repo =")).ToArray();
+        var lines = File.ReadAllLines(Path.Combine(root.FullName, file));
+        // The Python guard resolves the target's module before the CLI logs Refusal.Module as Repo.
+        var writers = lines.Where(l => l.Contains($"var {variable} =")).ToArray();
         Assert.Equal(sites, writers.Length);
         Assert.All(writers, l => Assert.Contains("Git.ModuleOf(", l));
     }
