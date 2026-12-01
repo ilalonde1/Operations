@@ -44,14 +44,28 @@ public class StartHookFailureTests
         Assert.NotEmpty(log);
     }
 
-    private static (int Code, string Output, string Error, string Log) Run(string[] args)
+    [Fact]
+    public void AFailureAfterValidationIsOneLineAndJsonEscaped()
+    {
+        var (code, output, error, log) = Run(new[] { "--module", "M", "start", "--part", "board", "--hook" },
+            () => throw new IOException("read \"problem\"\nnext"));
+        Assert.Equal(0, code);
+        Assert.Equal("", error);
+        Assert.NotEmpty(log);
+        using var json = JsonDocument.Parse(output);
+        Assert.Equal("!! kor start --part board FAILED - read \"problem\" next (logged). This start page is MISSING from this session.",
+            json.RootElement.GetProperty("hookSpecificOutput").GetProperty("additionalContext").GetString());
+        Assert.Single(output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static (int Code, string Output, string Error, string Log) Run(string[] args, Func<string?>? stdin = null)
     {
         var path = Path.Combine(Path.GetTempPath(), $"kor-start-failure-{Guid.NewGuid():N}.log");
         try
         {
             var output = new StringWriter();
             var error = new StringWriter();
-            var code = Program.Run(args, () => "{}", output, error, path);
+            var code = Program.Run(args, stdin ?? (() => "{}"), output, error, path);
             return (code, output.ToString(), error.ToString(), File.Exists(path) ? File.ReadAllText(path) : "");
         }
         finally { File.Delete(path); }
@@ -65,6 +79,14 @@ public class StartHookFailureTests
         foreach (var args in ArgumentCases())
         foreach (var hook in new[] { false, true })
         {
+            var tokens = new[] { "start" }.Concat(args.Where(a => a != "--hook")).ToArray();
+            var oldOptions = OriginalOptions.Parse(tokens);
+            var newOptions = Program.Options.Parse(tokens);
+            Assert.Equal(oldOptions.Positional, newOptions.Positional);
+            Assert.Equal(oldOptions.Named.OrderBy(x => x.Key), newOptions.Named.OrderBy(x => x.Key));
+            Assert.Equal(oldOptions.Owners, newOptions.Owners);
+            Assert.Equal(oldOptions.Many.Keys.Order(), newOptions.Many.Keys.Order());
+            foreach (var key in oldOptions.Many.Keys) Assert.Equal(oldOptions.Many[key], newOptions.Many[key]);
             var expected = OriginalValidation(args, hook);
             var actual = (string?)method!.Invoke(null, new object[] { args, hook });
             Assert.True(expected == actual, $"hook={hook}, [{string.Join(" | ", args)}]: expected {expected ?? "valid"}, actual {actual ?? "valid"}");
@@ -113,7 +135,7 @@ public class StartHookFailureTests
     // Frozen pre-fix StartVerb checks (267bfdba), with throws converted to reasons. Uses the CLI's Options semantics.
     private static string? OriginalValidation(string[] args, bool hook)
     {
-        var o = Program.Options.Parse(new[] { "start" }.Concat(args.Where(a => a != "--hook")).ToArray());
+        var o = OriginalOptions.Parse(new[] { "start" }.Concat(args.Where(a => a != "--hook")).ToArray());
         if (o.Positional.Skip(1).FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal)) is { } unknown)
             return $"unknown option '{unknown}'";
         if (o.Get("--module") is null) return "start needs --module <lane>";
@@ -140,10 +162,65 @@ public class StartHookFailureTests
         }
         catch (ArgumentException e) { return e.Message; }
     }
+
+    // Frozen 267bfdba parser: keeps the old/new comparison independent of the production parser move.
+    private sealed record OriginalOptions(List<string> Positional, Dictionary<string, string> Named)
+    {
+        private static readonly string[] Valued =
+        {
+            "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
+            "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
+            "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
+            "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
+            "--budget", "--top", "--as-of", "--floor", "--job",
+            "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
+        };
+
+        /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
+        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
+
+        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+
+        /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
+        public List<string> Owners { get; init; } = new();
+
+        /// <summary>Every value of a repeated option (--refuse, --allow), in order.</summary>
+        public Dictionary<string, List<string>> Many { get; init; } = new();
+
+        public List<string> All(string name) => Many.TryGetValue(name, out var v) ? v : new List<string>();
+
+        public static OriginalOptions Parse(string[] args)
+        {
+            var pos = new List<string>();
+            var named = new Dictionary<string, string>();
+            var owners = new List<string>();
+            var many = new Dictionary<string, List<string>>();
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--owner" && i + 1 < args.Length) { owners.Add(args[++i]); continue; }
+                if (Repeated.Contains(args[i]) && i + 1 < args.Length)
+                {
+                    if (!many.TryGetValue(args[i], out var list)) many[args[i]] = list = new List<string>();
+                    list.Add(args[++i]);
+                    continue;
+                }
+                if (Valued.Contains(args[i]) && i + 1 < args.Length) { named[args[i]] = args[++i]; continue; }
+                if (Flags.Contains(args[i])) { named[args[i]] = "1"; continue; }
+                pos.Add(args[i]);
+            }
+            return new OriginalOptions(pos, named) { Owners = owners, Many = many };
+        }
+
+        public string? Get(string name) => Named.TryGetValue(name, out var v) ? v : null;
+        public int? Int(string name) => int.TryParse(Get(name), out var n) ? n : null;
+    }
+
 }
 
-/// <summary>One successful records-page fixture through the real hook: a page past its contents remains exactly zero
-/// bytes. Does not freeze a live clock or SQL content; a change to a nonempty page's JSON could escape this fixture.</summary>
+/// <summary>Successful records fixtures through the real hook: nonempty JSON matches pre-fix bytes with its clock/path
+/// supplied at runtime, and a page past its contents remains zero bytes. Does not cover populated records or watchPaths;
+/// a serializer change affecting only record-part watchPaths would escape these fixtures.</summary>
 [Collection(LiveDb.Name)]
 public class StartHookSuccessTests
 {

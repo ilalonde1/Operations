@@ -19,6 +19,8 @@ namespace Kor.Operations.Framework.Cli;
 /// the content prints nothing). 3 Nov: <c>--part records --page N --pages M</c> carries the module's records the same way
 /// (the record part names them with their counts); with <c>--text</c> and a --page it prints that one page, without one
 /// every record. <c>--text</c> and <c>--part all</c> stay one page with every section.
+/// Pre-read validation is shared with enrollment; exceptions reach HookFailure's missing-page JSON. Read failures
+/// handled by StartPart still use its UNREADABLE/cache fallback. Neither path repairs or proves shell hook execution.
 /// </summary>
 public static partial class Program
 {
@@ -27,34 +29,31 @@ public static partial class Program
 
     private static readonly JsonSerializerOptions HookJson = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
+    /// <summary>The start verb's existing payload and serializer, shared by success and HookFailure; no hand-built JSON.</summary>
+    private static void WriteStartHook(TextWriter output, string context, IReadOnlyList<string>? watch = null)
+    {
+        var payload = new
+        {
+            hookSpecificOutput = new
+            {
+                hookEventName = "SessionStart",
+                additionalContext = context,
+                watchPaths = watch,
+            },
+        };
+        output.WriteLine(JsonSerializer.Serialize(payload, HookJson));
+    }
     private static int StartVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
     {
+        if (StartOptions.Validate(o.Arguments, hook) is { } reason) throw new ArgumentException(reason);
         StartTrace.Mark("begin");
-        if (o.Positional.Skip(1).FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal)) is { } unknown)
-            throw new ArgumentException($"unknown option '{unknown}'");
-        var module = o.Get("--module") ?? throw new ArgumentException("start needs --module <lane>");
+        var module = o.Get("--module")!;
         var part = o.Get("--part") ?? "all";
-        if (part is not ("record" or "state" or "memory" or "records" or "board" or "all"))
-            throw new ArgumentException($"--part is record, state, memory, records, board or all, not '{part}'");
         var plans = o.All("--plan");
-        if (plans.Count > 0 && part is not ("board" or "all"))
-            throw new ArgumentException("--plan belongs to --part board or all");
-        if (plans.Count > 0 && o.Get("--tag") is not null && o.Owners.Count == 0)
-            throw new ArgumentException("--plan needs --owner on a tagged board: plan titles are not filtered by tag");
         var index = o.Get("--index") is not null;
-        if (index && part != "memory") throw new ArgumentException("--index belongs to --part memory");
-        if (hook && o.Get("--text") is not null)
-            throw new ArgumentException("--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)");
-        if (hook && part == "all")
-            throw new ArgumentException("--hook prints ONE part's SessionStart JSON: --part record, state, memory, records or board (one hook entry each)");
-        int Count(string name) => o.Get(name) is null ? 1
-            : o.Int(name) ?? throw new ArgumentException($"{name} takes a whole number, not '{o.Get(name)}'");
-        var pages = Count("--pages");
-        var page = Count("--page");
+        var pages = o.Int("--pages") ?? 1;
+        var page = o.Int("--page") ?? 1;
         var paged = o.Get("--page") is not null || o.Get("--pages") is not null;
-        if (part is not ("memory" or "records") && paged)
-            throw new ArgumentException("--page and --pages belong to --part memory or records");
-        if (pages < 1 || page < 1 || page > pages) throw new ArgumentException($"--page {page} --pages {pages}: need 1 <= page <= pages");
         string? session = o.Get("--session"), source = o.Get("--start-source"), transcript = null;
         var dir = o.Get("--dir");
         if (hook && stdin() is { } raw)
@@ -177,19 +176,7 @@ public static partial class Program
         // After every part, so it reads the one part this hook ran (review row 247: placed before the board block it threw
         // on --part board, whose failure a hook logs and exits 0 on - THE BOARD would have vanished from every start).
         if (hook && part is "memory" or "records" && texts.Count == 1 && texts[0].Length == 0) return 0;
-        if (hook)
-        {
-            var payload = new
-            {
-                hookSpecificOutput = new
-                {
-                    hookEventName = "SessionStart",
-                    additionalContext = texts[0],
-                    watchPaths = part == "record" && watch is { Count: > 0 } ? watch : null,
-                },
-            };
-            output.WriteLine(JsonSerializer.Serialize(payload, HookJson));
-        }
+        if (hook) WriteStartHook(output, texts[0], part == "record" && watch is { Count: > 0 } ? watch : null);
         else output.WriteLine(string.Join("\n\n", texts));
         return 0;
     }

@@ -437,7 +437,7 @@ public class StartTests
     }
 
     [Fact]
-    public void HookWithTextIsRefusedQuietlyAndExitsZero()
+    public void HookWithTextReportsMissingPageAndExitsZero()
     {
         var output = new StringWriter();
         var log = Path.Combine(Path.GetTempPath(), $"kor-k6-{Guid.NewGuid():N}.log");
@@ -445,7 +445,8 @@ public class StartTests
         {
             Assert.Equal(0, Program.Run(new[] { "start", "--module", "zz", "--part", "record", "--hook", "--text" }, () => "{}", output,
                                         new StringWriter(), log));
-            Assert.Equal("", output.ToString());
+            using var json = JsonDocument.Parse(output.ToString());
+            Assert.Contains("MISSING", json.RootElement.GetProperty("hookSpecificOutput").GetProperty("additionalContext").GetString());
             Assert.Contains("--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)", File.ReadAllText(log));
         }
         finally { File.Delete(log); }
@@ -488,12 +489,13 @@ public class StartTests
     }
 
     [Fact]
-    public void HookAllPartsIsRefusedQuietlyAndExitsZero()
+    public void HookAllPartsReportsMissingPageAndExitsZero()
     {
         var output = new StringWriter();
         Assert.Equal(0, Program.Run(new[] { "start", "--module", "zz", "--part", "all", "--hook" }, () => "{}", output, new StringWriter(),
                                     Path.Combine(Path.GetTempPath(), $"kor-k6-{Guid.NewGuid():N}.log")));
-        Assert.Equal("", output.ToString());
+        using var json = JsonDocument.Parse(output.ToString());
+        Assert.Contains("MISSING", json.RootElement.GetProperty("hookSpecificOutput").GetProperty("additionalContext").GetString());
     }
 
     [Fact]

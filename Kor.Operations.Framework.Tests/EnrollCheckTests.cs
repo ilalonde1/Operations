@@ -64,6 +64,19 @@ public class EnrollCheckTests
     }
 
     [Theory]
+    [InlineData("memory")]
+    [InlineData("records")]
+    public void InvalidPageCountsReturnFindingsWithoutRunningStart(string part)
+    {
+        var settings = System.Text.Json.JsonSerializer.Serialize(new { hooks = new { SessionStart = new[] { new { hooks = new[]
+        {
+            new { type = "command", command = $"kor.exe start --module M --part {part} --pages -1 --hook" }
+        } } } } });
+        Assert.Contains($"SessionStart kor start --part {part}: --page 1 --pages -1: need 1 <= page <= pages",
+                        EnrollCheck.SettingsFindings(settings, "M"));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]

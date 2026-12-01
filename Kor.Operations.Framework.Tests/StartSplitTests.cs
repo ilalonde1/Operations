@@ -359,7 +359,8 @@ public class StartSplitTests
             Assert.Equal("", output.ToString());
             Assert.Contains("--index belongs to --part memory", error.ToString());
             Assert.Equal(0, Program.Run(args.Append("--hook").ToArray(), () => "{}", output, error, log));
-            Assert.Equal("", output.ToString());
+            using var json = JsonDocument.Parse(output.ToString());
+            Assert.Contains("MISSING", json.RootElement.GetProperty("hookSpecificOutput").GetProperty("additionalContext").GetString());
             Assert.Contains("--index belongs to --part memory", File.ReadAllText(log));
         }
         finally { File.Delete(log); }

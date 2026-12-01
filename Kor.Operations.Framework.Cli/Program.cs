@@ -10,8 +10,9 @@ namespace Kor.Operations.Framework.Cli;
 /// kor.exe - verb dispatch in the netops.exe style (Kor.Operations.NetworkOps.Cli/Program.cs).
 /// <c>--hook</c> mode: it prints only when it has something to say and ALWAYS exits 0 - a hook must never fail the
 /// session (or a git command) because the command hiccupped. A failure in hook mode is appended to
-/// %LOCALAPPDATA%\KOR\kor-hook-errors.log so a lost capture is findable. Without <c>--hook</c>: 0 = ok, 1 = a check
-/// failed, 2 = usage.
+/// %LOCALAPPDATA%\KOR\kor-hook-errors.log so a lost capture is findable. Start failures also emit SessionStart JSON
+/// naming the missing page; fresh/enroll-check retain their verdict lines. This cannot report a hook that never runs kor.
+/// Without <c>--hook</c>: 0 = ok, 1 = a check failed, 2 = usage.
 /// </summary>
 public static partial class Program
 {
@@ -98,10 +99,13 @@ public static partial class Program
         }
     }
 
-    /// <summary>A hook-mode failure: logged, exit 0; the fresh hook also says so in one line (review row 146).</summary>
+    /// <summary>The single hook failure path: logged, exit 0; start emits SessionStart JSON naming its missing page,
+    /// fresh/enroll-check emit their existing lines. Does not retry, repair wiring, or replace StartPart's cache fallback.</summary>
     private static int HookFailure(Options o, Exception e, TextWriter output, string hookErrorLog)
     {
         LogHookError(hookErrorLog, o, e);
+        if (o.Positional.FirstOrDefault() == "start")
+            WriteStartHook(output, $"!! kor start --part {OneLine(o.Get("--part") ?? "all")} FAILED - {OneLine(e.Message)} (logged). This start page is MISSING from this session.");
         if (IsFreshModule(o)) output.WriteLine($"kor fresh: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // row 1209: the enrolment check says it could not check, never nothing (a silent hook reads as a pass)
         if (o.Positional.FirstOrDefault() == "enroll-check") output.WriteLine($"kor enroll-check: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
@@ -130,56 +134,22 @@ public static partial class Program
         return 0;
     }
 
+    // Keep the CLI's existing internal type for its callers; parsing has one implementation in the library.
     internal sealed record Options(List<string> Positional, Dictionary<string, string> Named)
     {
-        private static readonly string[] Valued =
-        {
-            "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
-            "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
-            "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
-            "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
-            "--budget", "--top", "--as-of", "--floor", "--job",
-            "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
-        };
-
-        /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
-
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
-
-        /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();
-
-        /// <summary>Every value of a repeated option (--refuse, --allow), in order.</summary>
         public Dictionary<string, List<string>> Many { get; init; } = new();
-
+        public IReadOnlyList<string> Arguments { get; init; } = Array.Empty<string>();
         public List<string> All(string name) => Many.TryGetValue(name, out var v) ? v : new List<string>();
+        public string? Get(string name) => Named.TryGetValue(name, out var v) ? v : null;
+        public int? Int(string name) => int.TryParse(Get(name), out var n) ? n : null;
 
         public static Options Parse(string[] args)
         {
-            var pos = new List<string>();
-            var named = new Dictionary<string, string>();
-            var owners = new List<string>();
-            var many = new Dictionary<string, List<string>>();
-            for (var i = 0; i < args.Length; i++)
-            {
-                if (args[i] == "--owner" && i + 1 < args.Length) { owners.Add(args[++i]); continue; }
-                if (Repeated.Contains(args[i]) && i + 1 < args.Length)
-                {
-                    if (!many.TryGetValue(args[i], out var list)) many[args[i]] = list = new List<string>();
-                    list.Add(args[++i]);
-                    continue;
-                }
-                if (Valued.Contains(args[i]) && i + 1 < args.Length) { named[args[i]] = args[++i]; continue; }
-                if (Flags.Contains(args[i])) { named[args[i]] = "1"; continue; }
-                pos.Add(args[i]);
-            }
-            return new Options(pos, named) { Owners = owners, Many = many };
+            var parsed = CommandOptions.Parse(args);
+            return new Options(parsed.Positional, parsed.Named)
+                { Owners = parsed.Owners, Many = parsed.Many, Arguments = parsed.Arguments };
         }
-
-        public string? Get(string name) => Named.TryGetValue(name, out var v) ? v : null;
-        public int? Int(string name) => int.TryParse(Get(name), out var n) ? n : null;
     }
 
     // ---- capture verbs (K3) ---------------------------------------------------------------------------------------
