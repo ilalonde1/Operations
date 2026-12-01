@@ -154,13 +154,17 @@ public class StartRetirementTests
     }
 
     [Fact]
-    public void EnrollIgnoresRetiredPagesWiring()
+    public void EnrollReportsRetiredPagesAsAnInvalidStart()
     {
-        // No new enrollment policy: obsolete entries have the same findings as empty settings.
+        // The retired part is still refused by start, and the shared validation now reports that refusal at enrollment.
         var settings = JsonSerializer.Serialize(new { hooks = new { SessionStart = new[] { new { hooks = new[]
         {
             new { type = "command", command = "kor.exe start --module zz --part pages --page 2 --pages 3 --hook" },
         } } } } });
-        Assert.Equal(EnrollCheck.SettingsFindings("{\"hooks\":{}}", "zz"), EnrollCheck.SettingsFindings(settings, "zz"));
+        var baseline = EnrollCheck.SettingsFindings("{\"hooks\":{}}", "zz");
+        var findings = EnrollCheck.SettingsFindings(settings, "zz");
+        Assert.Equal(baseline.Count + 1, findings.Count);
+        Assert.Equal("SessionStart kor start --part pages: --part is record, state, memory, records, board or all, not 'pages'",
+                     Assert.Single(findings.Except(baseline)));
     }
 }

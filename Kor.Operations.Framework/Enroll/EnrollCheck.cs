@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Start;
 
 namespace Kor.Operations.Framework.Enroll;
 
@@ -21,7 +22,8 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// transcript - an entry left at the old 15 s fails, naming the timeout); capture-compact; capture-end; kor enforce; kor stall on PreToolUse
 /// covering Bash, PowerShell, WebFetch and MCP tools (G1, board row 1308); kor context on PreToolUse covering every tool,
 /// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; and this
-/// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module.</item>
+/// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module. Every parsed start
+/// call also passes StartOptions' shared pre-read option checks, without ever running a start.</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
 /// each call <c>kor capture-git &lt;that hook&gt;</c>; pre-push calls <c>capture-git pre-push</c>, still runs each of the
 /// repo's guards and exits with their result (<c>exit $rc</c>). Comment lines never count.</item>
@@ -35,7 +37,8 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// the session check reads what was BUILT, and only for session-start); hooks outside the framework list (the Python
 /// guards); settings.local.json or user settings, which could add or shadow a hook; a guard line that runs but whose
 /// exit code is thrown away by something other than the shim's last line. Same-class fault it would miss: a SessionStart
-/// hook whose command is right but whose timeout is too short to finish.
+/// hook whose command is right but whose timeout is too short to finish. A database read failing at start is reported
+/// only then; a mistyped executable path that never invokes kor is not validated as a start call.
 /// </summary>
 public static class EnrollCheck
 {
@@ -235,12 +238,18 @@ public static class EnrollCheck
         catch (ArgumentException) { return string.Equals(matcher, tool, StringComparison.Ordinal); }
     }
 
-    /// <summary>The framework hooks missing from a settings.json, by name; [] = all there.</summary>
+    /// <summary>Missing framework hooks and invalid parsed start arguments, by name; [] = the static checks pass.
+    /// Uses KorCalls/SplitArgs and the CLI's shared validation. Does not execute starts or test database reads.</summary>
     public static List<string> SettingsFindings(string? settingsJson, string module)
     {
         var (calls, unreadable) = KorCalls(settingsJson);
         if (unreadable is not null) return new List<string> { unreadable };
         var findings = new List<string>();
+        var validStarts = new List<KorCall>();
+        foreach (var call in calls.Where(c => c.Verb == "start"))
+            if (StartOptions.Validate(call.Args, call.Has("--hook")) is { } reason)
+                findings.Add($"SessionStart kor start --part {call.Opt("--part") ?? "all"}: {reason}");
+            else validStarts.Add(call);
         foreach (var need in Required)
         {
             var fit = calls.Where(c => c.Event == need.Event && c.Verb == need.Verb && need.Fits(c)).ToList();
@@ -256,8 +265,9 @@ public static class EnrollCheck
             var uncovered = need.Tools.Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
             if (uncovered.Count > 0) findings.Add($"{need.Name} does not cover {string.Join(", ", uncovered)}");
         }
-        // memory pages: every page 1..M of the M the hooks declare
-        var mem = calls.Where(c => c.Event == "SessionStart" && c.Verb == "start" && c.Opt("--part") == "memory" && c.Has("--hook")).ToList();
+        // Invalid starts already have a finding; their page counts must not reach Enumerable.Range below.
+        // memory pages: every page 1..M of the M the valid hooks declare
+        var mem = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "memory" && c.Has("--hook")).ToList();
         var declared = mem.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
         var pages = mem.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var lost = Enumerable.Range(1, declared).Where(p => !pages.Contains(p)).ToList();
@@ -266,7 +276,7 @@ public static class EnrollCheck
             findings.Add("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)");
         // records pages: every page 1..M of the M the hooks declare; none at all only on the small start (kor recall --hook
         // on UserPromptSubmit, row 1893) - without it, the records reach the session nowhere
-        var rec = calls.Where(c => c.Event == "SessionStart" && c.Verb == "start" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();
+        var rec = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();
         var recDeclared = rec.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
         var recPages = rec.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var recall = calls.Any(c => c.Event == "UserPromptSubmit" && c.Verb == "recall" && c.Has("--hook"));
