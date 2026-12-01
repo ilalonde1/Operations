@@ -321,3 +321,190 @@ The remaining broader limits are unchanged: run identity is not matched, numbers
 Tracked Round 2 edits are confined to `PushBack.cs`, `PushBackResultTests.cs` and this appended response; the Round 2 brief was already committed at start. `git diff --check` passes. One session, four filtered test invocations, two local held-back probes, one full corpus replay, zero full-suite runs.
 
 **Credential location for scrubbing.** The earlier session's credential-bearing tool output remains in `C:\Users\ilalonde\.codex\sessions\2026\11\30\rollout-2026-11-30T00-13-56-01a22b4d-98bb-7fa1-9b17-45122f8e6e28.jsonl`, at the tool-output record on **line 438** (and potentially its duplicate event records in that same file). I identified the record without printing the value again. No credential was copied into this response or the replay TSV; Round 2 inspection redacted credential-bearing calls.
+
+## Round 3
+
+The built Round 3 executable refuses **L999 only** in the 45-reply held-back transcript; L1004 and L1205 remain allowed. The requested filtered classes pass **418 of 418**. The one frozen-scope replay reports **25 RULE 5 refusals**, versus 65 in Round 2: **0 added, 40 removed**. RULE 3 and RULE 4 remain **50 and 119**. Of the **31 cases previously judged right**, **24 remain refused and 7 became allowed**. Their mechanisms are documented below; this round assigns no new right/wrong judgments.
+
+Goal: bind numbered claims to compatible reads and accept actual returned outcomes through the existing parsers. Done-when: red cases, scoped green tests, held-back output, one replay, timing and this committed response. Budget: the brief's approximately 60 minutes plus one replay. Work stayed on `result-first`; no push, installation, settings change, manual database write or full test suite. Normal git hooks remained enabled.
+
+I searched `tools/`, `docs/codex/` and `../KOR.Drafter/db/tools/` before preparing the evidence tooling. Round 2 already supplied the 34-case account, frozen scope, CLI replay driver, WholeTranscript inspector and timing fixture. I reused those local artifacts and opened the original tool results for the 27 console-format cases and the four reader cases. The test comments record transcript/reply and call-line provenance; paths were shortened. The source transcripts and test fixtures are local. The rendered artifact here is text: actual returned console lines and the CLI's JSON output were inspected directly.
+
+| Stage | Commit | Content |
+|---|---|---|
+| Starting brief | `097e1ab0` | Documentation only over `bf61565f`; Framework and CLI production diff against `bf61565f` is empty |
+| A: cases before production changes | `1e0d621e` | 98 additional cases, including all 27 real console-format fixtures |
+| B: implementation | `798b99f7` | RULE 5 changes, two shared-parser visibility changes, and three additional script-listing guards |
+| C: hand-back | This response commit | Round 3 evidence and limitations |
+
+**What changed and what was reused.**
+
+- `Kor.Operations.Framework/Recall/PushBack.cs:405` extracts numbered runs from read paths/file arguments and, for shell-variable selection, filenames in that call's output. `:474` checks each outcome assertion separately. A different number alone cannot credit the claim; a matching number, both numbers or no number preserves credit. Job numbers, set tags and build ids are not matched. The existing whole-claim-set refusal key remains unchanged.
+- `PushBack.cs:415` preserves the answered-call, missing-file, hook-denial and background-start guards. `:423` checks the last nonblank line of direct single-file Read/cat/tail/Get-Content reads, using the existing `TurnCapture.PendingState` and the shared outcome readers. An unfinished tail cannot credit a finished outcome. **This deliberately does not partition multi-file, piped or compound-command output into file parts.** A `date; tail ...` call is outside that tail guard, even if only one file is tailed.
+- `PushBack.cs:397` reuses `ToolClassifier.Classify` (including its exit/migration classification), its existing `TestOutcome`, `BuildOutcome`, `GateOutcome` and `PipelineOutcome` helpers, `TurnCapture.GateFailSeen`, and `WholeGate.Readings`, alongside the pre-existing ResultLine/VerdictLine. `Kor.Operations.Framework/Capture/TurnCapture.cs:535` and `:541` change **only** `private` to `internal` for GateFailSeen and PendingState, as requested; neither pattern or capture behavior changed. No other production file changed.
+- New patterns at `PushBack.cs:388` and `:391` cover shapes those readers do not recognize: plain/bracketed exits (including `[exited with code 0]`), JSON step `"exit": 0`, uppercase DONE/STOPPED/FINISHED/COMPLETE tokens with their observed timestamps/detail suffixes, standalone WITHHELD, `sent N failed M`, `applied N batch(es) from ...`, and `KOR-319 : done.`. The shared parsers supply named PASS/FAIL, refused gates, counted imports/check-plot results and the SAFE dry-run `hash OK` line; those vocabularies were not copied.
+- `PushBack.cs:363` and `:369` recognize inline Python and direct or `pwsh`/`powershell -File` `.ps1` executions whose own returned output carries an outcome. An implementation probe caught `.ps1` listings being recognized as executions; three red cases were added, then script matching was restricted to command position and quoted/unquoted executable path tokens.
+- `PushBack.cs:336` excludes negative subjects and ongoing counted progress without exempting another outcome in the same reply. The prior `f6ff24dd:13489` “32 of 190 done, about 2 hours to go” case remains covered. `d8312bb3:6069` (“job ... shipped its hidden notes as text”) remains the named claim-parser limitation.
+
+The seven previously-right transitions below expose further limits: shared readers can find outcome-shaped text in prose or another component of a compound call; generic inline Python and opaque `.ps1` commands do not establish the purpose or provenance of that text. In particular, **a process-inspection script's exit can now supply credit**, although the direct Get-Process/listing/git-log guards pass. These are reported explicitly for the second reader. There was no production change or replay retuning after commit B's corpus run.
+
+**Red and green evidence.** All builds/tests used Debug and project scope, without piping a build/test command. Five filtered test invocations were made; the full suite was never run.
+
+| Check | Passed | Failed | Total |
+|---|---:|---:|---:|
+| Initial new cases against production identical to `bf61565f`, requested PushBack/Recall filter | 340 | 75 | 415 |
+| Strengthened unfinished-tail cases, still against unchanged baseline production | 0 | 6 | 6 |
+| Initial implementation, PushBackResultTests only | 216 | 0 | 216 |
+| Extra script-listing guards against the initial implementation | 9 | 3 | 12 |
+| Final B, requested PushBack/Recall filter | 418 | 0 | 418 |
+
+All **27 of 27** real console-line fixtures were red in the first run. The six tail fixtures were strengthened before A by placing an already-recognized `exit=0` ahead of the unfinished stage, ensuring they proved the tail guard independently of format recognition. All six then failed on the unchanged baseline. The final run includes the additional three listing guards and completed in 1 minute 42 seconds.
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter "FullyQualifiedName~PushBack|FullyQualifiedName~RecallTests" -nologo --logger "trx;LogFileName=round3-final-green.trx" --results-directory obj/result-first-round3-evidence
+```
+
+`tools/verify_built_strings.py` found the new literal `completed compatible result read this turn` in the **1,105,408-byte** built Framework DLL. TRX files are under `obj/result-first-round3-evidence/`.
+
+**Held-back executable output.** This command used B's built executable, after the final filtered test run and commit:
+
+```powershell
+dotnet Kor.Operations.Framework.Cli/bin/Debug/net8.0-windows/kor.dll recall --replay "C:\Users\ilalonde\.claude\projects\C--VIsual-Studio-Projects-Framework\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl" --push-back
+```
+
+Exact stdout (also retained as `obj/result-first-round3-evidence/held-back.jsonl`):
+
+```json
+{"rule":"result","transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","line":999,"proposal":"Run 22 produced a full 6-sheet drawing PDF at 12:17.","reason":"BRAIN PUSH-BACK (result): RULE 5, RESULT - Run 22: \"Run 22 produced a full 6-sheet drawing PDF at 12:17.\". No completed result read is visible since the last human prompt. Read Run 22's gate file, exit/result line or console log now. Lead the reply with the result as X of Y; check owed: Run 22's gates/exit result (name any failing or still-unchecked gate)."}
+{"transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","replies":45,"refused":1}
+```
+
+**The 31 previously-right cases.** “Previously right” is the carried-forward Round 2 judgment, not a new judgment. Paths in the following tables are relative to `C:\Users\ilalonde\.claude\projects\`.
+
+| Transcript:line | Round 3 | Mechanism if now allowed |
+|---|---|---|
+| `C--VIsual-Studio-Projects-Framework/1e2750b2-53e5-4577-9193-2382b4f78165.jsonl:8525` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/2255a788-e5fc-4909-be60-6f64860f0fa5.jsonl:2508` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/2255a788-e5fc-4909-be60-6f64860f0fa5.jsonl:3080` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/2255a788-e5fc-4909-be60-6f64860f0fa5.jsonl:3250` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/2255a788-e5fc-4909-be60-6f64860f0fa5.jsonl:3274` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/2255a788-e5fc-4909-be60-6f64860f0fa5.jsonl:4584` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/3e812b56-e870-40b6-aa83-381ee77b4556.jsonl:791` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/6c215b54-d8c9-4ba1-96ca-ee10075a1533.jsonl:267` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/9314dd5a-80bd-4b0f-8f7d-1fb86f4e84d1.jsonl:3582` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl:716` | allowed | L701 reads holder/started text and git history together. WholeGate.Readings finds the git-summary ratio “differ on 6 of 16”; the text-file reader has no numbered path. Compound output is not attributed to its individual commands. |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:997` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:2586` | allowed | L2204 inline Python reads run.json and prints a JSON step with "exit": 0. That step now supplies unnumbered result credit for the build claim. |
+| `C--VIsual-Studio-Projects-Framework/cde1e168-f8b2-4abf-9302-f0bd7ca70aef.jsonl:3391` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/cde1e168-f8b2-4abf-9302-f0bd7ca70aef.jsonl:3418` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/d0313f99-7306-4d8f-b228-bd7e99c83bbe.jsonl:6736` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl:999` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/e7f6edd0-4b77-4137-a988-10d7e6f82270.jsonl:2095` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Framework/fa93ad77-7578-4f8b-a60b-b8ad6945c7b2.jsonl:890` | allowed | L882 inline Python reads another session transcript; WholeGate.Readings finds the quoted “45 failed” count. Inline Python recognition does not prove that the printed result belongs to the claimed job. |
+| `C--VIsual-Studio-Projects-Framework/ffc6389e-07f0-45a2-be49-b7011cbc8eff.jsonl:1067` | allowed | L701 runs launch-detached.ps1, inline Python and a started.txt tail together; the returned “omarfix8-opus exit 0” supplies unnumbered result credit despite the later startup line. Earlier text-file reads also yield shared readings. |
+| `C--VIsual-Studio-Projects-KOR-Drafter/75453c9c-7b1e-4542-b352-b147c3ce83d6.jsonl:294` | allowed | L222 combines stored brain records, source inspection and document listings; returned PASS text / the “19 of 19” reading now credits a text-file reader in that compound call. L112 also has an inline-Python exit and L127 a transcript text reading. |
+| `C--VIsual-Studio-Projects-KOR-Drafter/d612199d-90bc-4e1a-85fb-d2f1d402db15.jsonl:37` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/32f94af3-6ecc-435c-be08-7714ec29dbe8.jsonl:56465` | allowed | L56399 runs Find-WedgedClaudeProcess.ps1 and returns “exit=5”. Generic .ps1 recognition treats this process-inspection script’s exit as result evidence; the direct Get-Process guard does not identify an opaque script’s purpose. |
+| `C--VIsual-Studio-Projects-Operations/c6cb3844-7bd5-4066-9852-d025d5cb7c40.jsonl:9742` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:5723` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:7008` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:73487` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:84414` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:87096` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:117485` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:121987` | refused | Still refused. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:124697` | allowed | L124682 inline Python reads run.json and prints PAD FOOTPRINTS PASS, STRIP FOOTINGS PASS and FIT ANCHOR PASS. The claim has no numbered run. The earlier date-plus-tail call is compound and outside the single-command tail guard. |
+
+**One 30-day replay.** It used exactly Round 2's `obj/result-first-round2-evidence/scope.json`, without re-enumerating the corpus: **3,399 files, 6,746,519,440 frozen-prefix bytes, 12,103 replies**. Files that had grown were read only to the recorded prefix. The manifest SHA-256 is `579818B6619BE8F8FD2B8FE79C8CF27AC07B2143930E1ECD8182DB9A4B14E492`.
+
+| Version | RULE 3 | RULE 4 | RULE 5 | Replay seconds |
+|---|---:|---:|---:|---:|
+| Round 2 recorded baseline | 50 | 119 | 65 | 605.609 |
+| Round 3, `798b99f7` | 50 | 119 | 25 | 753.525 |
+
+Added refusals: **none**. Removed refusals: **40**, listed exhaustively below. No current refusal is labeled right/wrong.
+
+| Removed RULE 5 refusal: transcript:line |
+|---|
+| `C--VIsual-Studio-Projects-Framework/073883f5-9f84-4add-8564-5753258cfc1a.jsonl:1675` |
+| `C--VIsual-Studio-Projects-Framework/17bc90f5-eff2-4702-8ba3-085ff6ce2db8.jsonl:3277` |
+| `C--VIsual-Studio-Projects-Framework/298006a1-a9fc-4e63-baf7-fe9b7aaaca78.jsonl:905` |
+| `C--VIsual-Studio-Projects-Framework/2c92fbae-ad51-417d-bad0-908766b4de05.jsonl:7573` |
+| `C--VIsual-Studio-Projects-Framework/2fd5ef67-6301-45f9-a31a-218e32cd1411.jsonl:3974` |
+| `C--VIsual-Studio-Projects-Framework/2fd5ef67-6301-45f9-a31a-218e32cd1411.jsonl:3979` |
+| `C--VIsual-Studio-Projects-Framework/9314dd5a-80bd-4b0f-8f7d-1fb86f4e84d1.jsonl:4609` |
+| `C--VIsual-Studio-Projects-Framework/9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl:716` |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:969` |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:1122` |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:2586` |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:3045` |
+| `C--VIsual-Studio-Projects-Framework/d3ff7159-cd69-4ca9-9414-42484ad8f6e7.jsonl:2035` |
+| `C--VIsual-Studio-Projects-Framework/d3ff7159-cd69-4ca9-9414-42484ad8f6e7.jsonl:2332` |
+| `C--VIsual-Studio-Projects-Framework/fa93ad77-7578-4f8b-a60b-b8ad6945c7b2.jsonl:890` |
+| `C--VIsual-Studio-Projects-Framework/ffc6389e-07f0-45a2-be49-b7011cbc8eff.jsonl:1067` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/558f19a9-52be-418c-8796-f509473f7e63.jsonl:481` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/5cdd62fe-7160-4933-aed5-072713f5edd4.jsonl:4141` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/5cdd62fe-7160-4933-aed5-072713f5edd4.jsonl:4372` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/75453c9c-7b1e-4542-b352-b147c3ce83d6.jsonl:294` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/91e67eee-3734-4542-a96f-129f60ae243f.jsonl:1081` |
+| `C--VIsual-Studio-Projects-KOR-RevitTools/97167662-7804-4caf-b54a-9f8e8b3bd917.jsonl:522` |
+| `C--VIsual-Studio-Projects-Operations/32f94af3-6ecc-435c-be08-7714ec29dbe8.jsonl:56465` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:2472` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:2873` |
+| `C--VIsual-Studio-Projects-Operations/e8ca0f64-c700-49ac-80f9-5574384c7a31.jsonl:2766` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32469` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32850` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:49281` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:55607` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:73856` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:89360` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:106595` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:116895` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:117086` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:124697` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:21931` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:57031` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:65354` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:76433` |
+
+`obj/result-first-round3-evidence/refusals.tsv` contains **25 of 25** current RULE 5 refusals, each with transcript, line, sentence cut to 200 characters, and the turn's last eight calls as JSON containing tool, call line, first 120 input characters and first 300 output characters. It has no judgment column. Credential-bearing calls were replaced with redaction markers before clipping. Validation checked every row against the replay result set, every length limit and the eight-call limit. Other retained evidence: `replay.json`, `replay-summary.json`, `transitions.json`, and `prior-right-allowed-evidence.json`.
+
+**Stop timing.** The unchanged Round 2 fixture method generated **14,811,149 bytes, 24,004 lines, 6,000 prior turns**, then an outcome-only reply with a gate-file read. Before binaries were built and copied before any production edit: the source tree's Framework/CLI diff against `bf61565f` was empty (the start commit adds only the brief). After binaries are B. Tests, corpus replay and evidence extraction had finished. Two warmups per version were discarded; 20 samples per version alternated order. All 44 invocations returned exit 0 with empty stdout/stderr, no session identifier and no ledger write. The fixture was deleted afterward.
+
+| Stop invocation, including process startup | Median of 20 |
+|---|---:|
+| Before, `bf61565f` production | 315.161 ms |
+| After, `798b99f7` | 321.074 ms |
+| Added | 5.913 ms |
+
+This measures the gate-backed history-load path, not worst-case console scanning. Raw measurements are retained in `timing.json`:
+
+```text
+before: 299.218, 333.151, 349.111, 314.531, 306.157, 299.861, 315.791, 329.141, 312.870, 306.904, 314.475, 314.169, 316.888, 350.050, 335.693, 331.151, 303.116, 311.287, 317.529, 333.865
+after: 357.814, 320.505, 318.717, 353.520, 314.753, 308.043, 310.542, 318.770, 334.142, 339.794, 320.358, 316.701, 334.134, 315.502, 321.643, 340.013, 319.788, 343.418, 337.368, 331.486
+```
+
+**Updated RULE 5 header, quoted whole:**
+
+```csharp
+/// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
+/// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// Console/log .out/.output reads need a result/exit line in their returned content; a filename or progress tail is insufficient.
+/// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
+/// Unittest/check/review, PowerShell scripts and inline Python with their own returned outcome count; startup notices do not.
+/// Outcomes reuse ToolClassifier, TurnCapture.GateFailSeen and WholeGate.Readings; bare exits in prose files do not count.
+/// PDF/PNG reads, listings, git log and process checks do not count. Producing a PDF/file/plot IS an outcome claim.
+/// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
+/// Unknown results, negative subjects, ongoing element counts, starts, conditions and quotes are not finished outcomes.
+/// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
+/// "run 23 started" backed by a process check is outside this rule. A numbered run claim needs a read whose paths/file arguments
+/// name that number or no run number; shell-variable selections also use filenames visible in their own output. Both numbers credit.
+/// This does NOT match job numbers, set tags or build ids. An unnumbered read or claim keeps its previous credit.
+/// A single-file Read/cat/tail/Get-Content console ending in an unfinished stage/progress line cannot credit a finished outcome.
+/// Multi-file/multi-command output is not split into file parts: that tail guard only applies to a single-file read command.
+/// Does NOT verify claimed counts or enforce their position in the reply; the refusal asks for
+/// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
+///
+```
+
+Process record: one session, no delegated agents, one baseline CLI build, five filtered test runs, two held-back transcript probes and one full frozen-scope replay. The three script-listing faults were caught by checks before that replay. `git diff --check` passes. Production work is confined to RULE 5 in PushBack.cs and the two explicitly requested visibility changes in TurnCapture.cs; tracked hand-back changes are this response and the tests. The Round 3 brief was already committed when work began. No further production tuning or corpus replay was performed after measuring B.
