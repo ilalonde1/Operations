@@ -186,14 +186,26 @@ public static class CommandSegments
     }
 
     /// <summary>The top-level split only: the segments' original text, in order (no unwrapping, no scripts).</summary>
-    public static IReadOnlyList<string> Split(string command, Shell shell)
+    public static IReadOnlyList<string> Split(string command, Shell shell, bool keepPipelines = false)
     {
         var neutral = ShellText.Neutralise(command, shell).Neutral;
         var text = command.Replace('\r', ' ');
         var list = new List<string>();
         var start = 0;
+        var depth = 0;
         for (var i = 0; i <= neutral.Length; i++)
         {
+            // Result attribution needs whole pipelines/substitutions; security callers still inspect every stage.
+            if (keepPipelines && i < neutral.Length)
+            {
+                var ch = neutral[i];
+                if (ch is '(' or '{') { depth++; continue; }
+                if (ch is ')' or '}') { depth = Math.Max(0, depth - 1); continue; }
+                if (depth > 0) continue;
+                if (ch == '|' && (i == 0 || neutral[i - 1] != '|') && (i + 1 == neutral.Length || neutral[i + 1] != '|')) continue;
+                if (ch == '&' && ((i > 0 && neutral[i - 1] == '>') ||
+                    (shell == Shell.PowerShell && string.IsNullOrWhiteSpace(neutral[start..i])))) continue;
+            }
             if (i < neutral.Length && !ShellText.IsSeparator(neutral[i], shell)) continue;
             var first = start;
             while (first < i && char.IsWhiteSpace(neutral[first])) first++;
@@ -203,7 +215,7 @@ public static class CommandSegments
                 var cont = shell switch { Shell.PowerShell => @"`[ \t]?\n[ \t]*", Shell.Bash => @"\\[ \t]?\n[ \t]*", _ => @"\^[ \t]?\n[ \t]*" };
                 var seg = Regex.Replace(text[first..i], cont, " ").TrimEnd();
                 var p = Prefix.Match(seg);
-                if (p.Success && p.Length < seg.Length) seg = seg[p.Length..];
+                if (p.Success && p.Length < seg.Length && !(keepPipelines && Regex.IsMatch(seg, @"^\s*\$?\w+\s*=\s*\$\("))) seg = seg[p.Length..];
                 if (seg.Length > 0) list.Add(seg);
             }
             start = i + 1;

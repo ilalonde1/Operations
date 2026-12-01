@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Recall;
 using Kor.Operations.Framework.Whole;
@@ -7,8 +8,8 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>RULE 5: outcome claims need a completed result read in this human turn, through Decide, Stop and replay.
-/// Checks numbered-run compatibility and unfinished single-file tails, not the truth of claimed counts or job/build identities.
-/// Same-class miss: an unnumbered unrelated result can still back a false report about run 22.</summary>
+/// Checks per-command provenance, numbered/named-run compatibility and unfinished results, not the truth of counts.
+/// Same-class miss: an unlabelled unrelated result can still back a false report about run 22.</summary>
 [Collection(LiveDb.Name)]
 public sealed class PushBackResultTests : IDisposable
 {
@@ -449,7 +450,6 @@ public sealed class PushBackResultTests : IDisposable
     [InlineData("& ./db/tools/Invoke-KorSqlScript.ps1 -Path ./db/116_NelsonsLegendsArePlaceableDetails.sql -Database KorStandards", "applied 3 batch(es) from ./db/116_NelsonsLegendsArePlaceableDetails.sql")]
     [InlineData("pwsh -NoProfile -File work/1-stage.ps1 -DryRun", "  8. L10  74 KB  hash OK  -> out/L10/out/ , out/L10/console.log  (lane 4 if none fails)")]
     [InlineData("python -I -c \"import json; r=json.load(open('run.json')); print(r['steps'])\"", "list [{\"step\": \"revit-to-dxf\", \"cmd\": [\"takeoff.exe\", \"revit-to-dxf\"], \"exit\": 0, \"tail\": \"LEVEL 20: 8 walls\"}]")]
-    [InlineData("python - <<'PY'\nimport json\nr=json.load(open('run.json'))\nprint('exit', r['steps'][0]['exit'])\nPY", "exit 0")]
     public void Round3CompletedScriptsAndInlineReadersAreAllowed(string command, string output) =>
         Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
 
@@ -575,6 +575,49 @@ public sealed class PushBackResultTests : IDisposable
     public void Round4UnfinishedStepListIsNotTheFinishedRun(string output) =>
         Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash",
             "python -c \"import json; print(json.dumps(json.load(open('run.json'))))\"", output)).ToArray()).Refuse);
+
+    [Fact]
+    public void Round4OneStepExitIsNotTheRunsExit() =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash",
+            "python - <<'PY'\nimport json\nr=json.load(open('run.json'))\nprint('exit', r['steps'][0]['exit'])\nPY", "exit 0")).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("cat run.json", "{\"steps\":[{\"step\":\"read\",\"exit\":0},{\"step\":\"build\",\"exit\":0}]}")]
+    [InlineData("python -c \"import json; print(json.dumps(json.load(open('run.json'))))\"", "{\"steps\":[{\"step\":\"build\",\"exit\":0}]}")]
+    public void Round4AllStepsFinishedIsAResult(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData(Shell.Bash, "cat 'a;b.log' | tail -3 && git log || cat last.log", 3)]
+    [InlineData(Shell.PowerShell, "Get-Content 'a;b.log' | Select-Object -Last 3; git log", 2)]
+    [InlineData(Shell.Bash, "f=$(ls -t runs/*.log | head -1); tail -4 $f", 2)]
+    [InlineData(Shell.Bash, "dotnet test 2>&1 | tail -3\ngit log", 2)]
+    public void Round4SharedSplitterKeepsResultPipelines(Shell shell, string command, int count)
+    {
+        var parts = CommandSegments.Split(command, shell, keepPipelines: true);
+        Assert.Equal(count, parts.Count);
+        Assert.Contains('|', parts[0]);
+        Assert.True(CommandSegments.Split(command, shell).Count > parts.Count);
+    }
+
+    // e4f103cf L1194 -> L1205: the status script's per-file summary is attributable inside a mixed call.
+    [Fact]
+    public void Round4StatusFileHeadersAttributeTheClaimedRun()
+    {
+        const string command = "bash tools/hotel_status.sh | cut -c1-170; python tools/oq.py -q 'SELECT Id FROM oversight.Commitment'; git status";
+        const string output = "== run23.console.log  shown: 0  PASS: 0  FAIL: 0\n" +
+            "== run22.console.log  shown: 16  PASS: 15  of which not applicable: 4  FAIL: 1\n" +
+            "== share\nChanged database context to 'KorStandards'.\nId|Owner|State|What";
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+        Assert.True(Decide(Claim.Replace("22", "23"), new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+    }
+
+    [Theory]
+    [InlineData("cd work/v5; cat gates.json", "18 of 20 gates passed")]
+    [InlineData("cd work/v5; python -c \"import json; print(json.dumps(json.load(open('run.json'))))\"", "{\"exit\":0}")]
+    public void Round4DirectoryNamesAlsoIdentifyTheReadRun(string command, string output) =>
+        Assert.True(Decide("The v4 Revit build finished. The next step is the engineering review of the package.",
+            new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
 
     public void Dispose() => Directory.Delete(_dir, true);
 }

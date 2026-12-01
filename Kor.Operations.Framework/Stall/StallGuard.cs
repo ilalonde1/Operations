@@ -159,7 +159,7 @@ public static class StallGuard
     // a line of data a reader printed: grep -n "file:12:" / "12-" / cat -n "   12\t"
     // ... but a TIME or DATE leading a status line is not ("12:34:56 ... Forbidden", "2026-11-03 ... Access is denied",
     // Python logging's default - review row 412): the number must not run on into another number
-    private static readonly Regex DataLine = new(@"\A(?:[^\s:]+:\d+[:-](?!\d)|\s*\d+(?:\t|[:-](?!\d)))", RegexOptions.CultureInvariant);
+    internal static readonly Regex DataLine = new(@"\A(?:[^\s:]+:\d+[:-](?!\d)|\s*\d+(?:\t|[:-](?!\d)))", RegexOptions.CultureInvariant);
 
     private static readonly HashSet<string> Readers = new(StringComparer.OrdinalIgnoreCase)
     {
