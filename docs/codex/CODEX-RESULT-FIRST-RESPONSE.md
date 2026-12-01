@@ -508,3 +508,246 @@ after: 357.814, 320.505, 318.717, 353.520, 314.753, 308.043, 310.542, 318.770, 3
 ```
 
 Process record: one session, no delegated agents, one baseline CLI build, five filtered test runs, two held-back transcript probes and one full frozen-scope replay. The three script-listing faults were caught by checks before that replay. `git diff --check` passes. Production work is confined to RULE 5 in PushBack.cs and the two explicitly requested visibility changes in TurnCapture.cs; tracked hand-back changes are this response and the tests. The Round 3 brief was already committed when work began. No further production tuning or corpus replay was performed after measuring B.
+
+## Round 4
+
+Commit B's frozen-scope replay reports **77 RULE 5 refusals**, versus 25 in Round 3: **53 added, 1 removed**. RULE 3 and RULE 4 remain **50 and 119**, with identical transcript:line sets. The requested filtered classes pass **465 of 465**; the shared splitter/caller classes pass **104 of 104**. All five named lost catches and both named missed claims are refused. Seed L999 is refused; L1004 and L1205 are allowed. Of Round 3's 40 removed refusals, **19 return**; every one and its mechanism is listed below. No new right/wrong judgments are assigned.
+
+Work stayed in this worktree on `result-first`. Start HEAD `ecf7120a` added only the brief over `065c1368`; the initial Framework/CLI diff against `065c1368` was empty. No push, installation, settings change, manual database write or full-suite test run was performed. Normal git hooks remained enabled.
+
+I searched `tools/`, `docs/codex/` and `../KOR.Drafter/db/tools/`, and reused Round 3’s CLI replay driver, WholeTranscript inspector, refusal report and Stop timing fixture. Original cited transcript text and returned output were inspected locally; fixture paths were shortened and credential-bearing calls redacted before reporting. b1682c8f L890 is a **brief read**, not a console read: its actual numbered lines and empty `12\t` establish the Read formatting used with the real console-stage text in the regression fixtures.
+
+| Stage | Commit | Content |
+|---|---|---|
+| A | `a4346c49` | 38 additional cases before production changes; 33 fail against production identical to `065c1368` |
+| B | `bbad750c` | Per-command result provenance, named identity, shared prefix/splitter use and additional boundary cases |
+| C | This hand-back commit | Appended evidence and limitations |
+
+**Changes and scope.**
+
+- `PushBack.cs:329` recognizes test-suite counts, qualified test labels and counted failures; `:347` excludes “no doubt/question/surprise” from negative subjects. The existing 60-character judged-reply threshold is unchanged: these sentence cases are exercised inside normal judged replies, as in the existing outcome tests.
+- `PushBack.cs:423` carries run numbers and v-labels; `:428` includes a same-call working directory when resolving relative result paths. Unknown identities retain Round 3 compatibility; claimed counts are not checked for truth.
+- `PushBack.cs:437` strips numbered Read prefixes through **the existing `StallGuard.DataLine` pattern** before outcome and tail tests. `StallGuard.cs:162` changes only its visibility from private to internal; the pattern and Stall behavior are unchanged.
+- `PushBack.cs:445` requires a complete run.json/step-list print: a missing/non-numeric exit, truncated JSON, or detail-only print is unfinished. `:466` also checks the last meaningful output line for an unfinished stage.
+- `PushBack.cs:486` identifies result readers/runners and excludes transcript/brain reads, lane files and inspection scripts. Generic text files need an explicit summary/verdict. Generic inline Python cannot manufacture credit by printing an exit.
+- `PushBack.cs:525` uses `CommandSegments.Split(..., keepPipelines: true)`, then attributes echo/date boundaries and self-contained status-file summaries. `:591` splits tail file headers. An unattributed section needs every printing command to be a result source.
+- `ShellText.cs:189` adds an **opt-in** pipeline/substitution-preserving mode. The result reader gives up stage-by-stage splitting; existing security/capture/Stall callers retain their default stage splitting. No second command splitter was added to PushBack. Silent assignments and directory changes bind later readers. Four new splitter cases and the existing K7/Stall/BudgetWarn classes cover both behaviors.
+
+**Red and green evidence.** All builds/tests targeted the Framework test project in Debug.
+
+| Check | Passed | Failed | Total |
+|---|---:|---:|---:|
+| A, requested PushBack/Recall filter, unchanged production | 423 | 33 | 456 |
+| First implementation, PushBackResultTests | 254 | 3 | 257 |
+| Assignment/step follow-up, PushBackResultTests | 257 | 2 | 259 |
+| Result reader plus splitter cases | 263 | 0 | 263 |
+| Real mixed-call status header, before its attribution fix | 0 | 1 | 1 |
+| First requested filter after header attribution | 463 | 0 | 463 |
+| Final shared callers: K7Tests, StallTests, BudgetWarnTests | 104 | 0 | 104 |
+| Final B, requested PushBack/Recall filter | 465 | 0 | 465 |
+
+The first implementation failures were the two same-call shell-variable selection forms and Round 3’s assertion that printing `steps[0].exit` proved the run finished. The latter expectation conflicts with this brief and now asserts refusal; complete step-list cases remain allowed. The variable failures exposed the shared splitter’s assignment-prefix stripping and were corrected in its opt-in mode. A separate real L1194 status-header test exposed the seed L1205 mixed-call regression before its fix. One overlapping build attempt failed on a DLL held by my running test process (MSB3027/MSB3021); checks were then run sequentially and passed. No compiler-warning workaround was added.
+
+```powershell
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter "FullyQualifiedName~PushBack|FullyQualifiedName~RecallTests" -nologo --logger "trx;LogFileName=round4-final-b-green.trx" --results-directory obj/result-first-round4-evidence
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug --filter "FullyQualifiedName~K7Tests|FullyQualifiedName~StallTests|FullyQualifiedName~BudgetWarnTests" -nologo --logger "trx;LogFileName=round4-shared-green.trx" --results-directory obj/result-first-round4-evidence
+```
+
+`tools/verify_built_strings.py` verified the new run.json path pattern in the **1,121,792-byte** built Framework DLL. All TRX evidence is under `obj/result-first-round4-evidence/`.
+
+**Must-hold executable evidence.** The existing built CLI supplied the following seed output (complete stdout, including the two additional refusals):
+
+```powershell
+dotnet Kor.Operations.Framework.Cli/bin/Debug/net8.0-windows/kor.dll recall --replay "C:\Users\ilalonde\.claude\projects\C--VIsual-Studio-Projects-Framework\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl" --push-back
+```
+
+```json
+{"rule":"result","transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","line":999,"proposal":"Run 22 produced a full 6-sheet drawing PDF at 12:17.","reason":"BRAIN PUSH-BACK (result): RULE 5, RESULT - Run 22: \"Run 22 produced a full 6-sheet drawing PDF at 12:17.\". No completed result read is visible since the last human prompt. Read Run 22's gate file, exit/result line or console log now. Lead the reply with the result as X of Y; check owed: Run 22's gates/exit result (name any failing or still-unchecked gate)."}
+{"rule":"result","transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","line":1668,"proposal":"- Column check: I ran it myself on run 25's build: 30 of 30 columns land on a footing, with 30 pads.","reason":"BRAIN PUSH-BACK (result): RULE 5, RESULT - build: \"- Column check: I ran it myself on run 25's build: 30 of 30 columns land on a footing, with 30 pads.\". No completed result read is visible since the last human prompt. Read build's gate file, exit/result line or console log now. Lead the reply with the result as X of Y; check owed: build's gates/exit result (name any failing or still-unchecked gate)."}
+{"rule":"result","transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","line":1810,"proposal":"Hotel news: run 26 passed every gate it reached.","reason":"BRAIN PUSH-BACK (result): RULE 5, RESULT - run 26: \"Hotel news: run 26 passed every gate it reached.\". No completed result read is visible since the last human prompt. Read run 26's gate file, exit/result line or console log now. Lead the reply with the result as X of Y; check owed: run 26's gates/exit result (name any failing or still-unchecked gate)."}
+{"transcript":"C:\\Users\\ilalonde\\.claude\\projects\\C--VIsual-Studio-Projects-Framework\\e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl","replies":45,"refused":3}
+```
+
+| Named case | B replay |
+|---|---|
+| `9fb2ac02:716` | refused |
+| `b1682c8f:2586` | refused |
+| `ffc6389e:1067` | refused |
+| `32f94af3:56465` | refused |
+| `eb9075b2:124697` | refused |
+| `d7b531a4:970` | refused |
+| `d7b531a4:1775` | refused |
+
+The “No doubt/question/surprise” cases were red in A and green in B, with no same-turn read. The two d7b531a4 claims are independently present in the executable replay, not only the unit fixtures.
+
+**One 30-day replay.** Exactly the existing Round 2 manifest: **3,399 files, 6,746,519,440 frozen-prefix bytes, 12,103 replies**. Manifest SHA-256: `579818B6619BE8F8FD2B8FE79C8CF27AC07B2143930E1ECD8182DB9A4B14E492`. Grown transcripts were limited to their recorded prefixes. Elapsed: **636.255 seconds**. This was the only full corpus replay; targeted probes preceded it. Production code was not changed after B’s replay started.
+
+| Rule | Round 3 | Round 4 |
+|---|---:|---:|
+| RULE 3, DID | 50 | 50 |
+| RULE 4, SEARCHED | 119 | 119 |
+| RULE 5, RESULT | 25 | 77 |
+
+**Added against Round 3: 53.** Paths are relative to `C:\Users\ilalonde\.claude\projects\`.
+
+| Transcript:line |
+|---|
+| `C--VIsual-Studio-Projects-Framework/073883f5-9f84-4add-8564-5753258cfc1a.jsonl:1675` |
+| `C--VIsual-Studio-Projects-Framework/2c92fbae-ad51-417d-bad0-908766b4de05.jsonl:7573` |
+| `C--VIsual-Studio-Projects-Framework/2c92fbae-ad51-417d-bad0-908766b4de05.jsonl:8894` |
+| `C--VIsual-Studio-Projects-Framework/2f566642-1e4d-4808-be83-8d9f24e86ab7.jsonl:703` |
+| `C--VIsual-Studio-Projects-Framework/5459fe31-a69e-4be4-9db7-6aaf235943a1.jsonl:2792` |
+| `C--VIsual-Studio-Projects-Framework/7e1616be-93ba-4bfc-ac02-5c5f43897f59.jsonl:564` |
+| `C--VIsual-Studio-Projects-Framework/9314dd5a-80bd-4b0f-8f7d-1fb86f4e84d1.jsonl:4609` |
+| `C--VIsual-Studio-Projects-Framework/9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl:405` |
+| `C--VIsual-Studio-Projects-Framework/9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl:716` |
+| `C--VIsual-Studio-Projects-Framework/9fd3fa9a-b100-449e-b7d5-f5610e27c8c5.jsonl:1317` |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:969` |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:1122` |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:2586` |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:3045` |
+| `C--VIsual-Studio-Projects-Framework/b6568d08-9e05-4227-9081-c24680ae497d.jsonl:6055` |
+| `C--VIsual-Studio-Projects-Framework/d7b531a4-0f2f-4c43-928d-51d86e9518a8.jsonl:970` |
+| `C--VIsual-Studio-Projects-Framework/d7b531a4-0f2f-4c43-928d-51d86e9518a8.jsonl:1775` |
+| `C--VIsual-Studio-Projects-Framework/e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl:1668` |
+| `C--VIsual-Studio-Projects-Framework/e4f103cf-0a02-40c6-b747-edd9974ca679.jsonl:1810` |
+| `C--VIsual-Studio-Projects-Framework/fa93ad77-7578-4f8b-a60b-b8ad6945c7b2.jsonl:890` |
+| `C--VIsual-Studio-Projects-Framework/fa93ad77-7578-4f8b-a60b-b8ad6945c7b2.jsonl:4475` |
+| `C--VIsual-Studio-Projects-Framework/ffc6389e-07f0-45a2-be49-b7011cbc8eff.jsonl:1067` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/631f6ba9-1491-445b-b037-32a1f15eb03b.jsonl:1403` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/75453c9c-7b1e-4542-b352-b147c3ce83d6.jsonl:294` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/9afad7fd-488d-42b1-99bc-ff5c6eeaa19a.jsonl:1763` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/e8f14f0a-ded7-4d51-9b04-829cf8a66533.jsonl:960` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/ea60f968-22fb-4b14-8408-a96cdc60a93c.jsonl:980` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/ea60f968-22fb-4b14-8408-a96cdc60a93c.jsonl:1105` |
+| `C--VIsual-Studio-Projects-KOR-Drafter/ea60f968-22fb-4b14-8408-a96cdc60a93c.jsonl:1185` |
+| `C--VIsual-Studio-Projects-KOR-RevitTools/97167662-7804-4caf-b54a-9f8e8b3bd917.jsonl:522` |
+| `C--VIsual-Studio-Projects-Operations/32f94af3-6ecc-435c-be08-7714ec29dbe8.jsonl:2276` |
+| `C--VIsual-Studio-Projects-Operations/32f94af3-6ecc-435c-be08-7714ec29dbe8.jsonl:56465` |
+| `C--VIsual-Studio-Projects-Operations/a4053fa7-2d77-4fe3-bb04-c97a14ad036c.jsonl:3246` |
+| `C--VIsual-Studio-Projects-Operations/a4053fa7-2d77-4fe3-bb04-c97a14ad036c.jsonl:4691` |
+| `C--VIsual-Studio-Projects-Operations/b29f5df2-ed21-42c4-ad03-502eef4071fc.jsonl:3247` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:5595` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:6994` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:7858` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:22199` |
+| `C--VIsual-Studio-Projects-Operations/d8312bb3-eb17-42ed-b4ca-1ec6d7f8399a.jsonl:30790` |
+| `C--VIsual-Studio-Projects-Operations/e8ca0f64-c700-49ac-80f9-5574384c7a31.jsonl:2766` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32469` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32850` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:48766` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:49281` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:79637` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:79644` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:85833` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:117712` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:121445` |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:124697` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:19897` |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:76433` |
+
+**Removed against Round 3: 1.** Paths are relative to `C:\Users\ilalonde\.claude\projects\`.
+
+| Transcript:line |
+|---|
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:121987` |
+
+**Round 3 removals that return.** These are mechanisms, not new right/wrong judgments.
+
+| Transcript:line | Why the credit disappeared |
+|---|---|
+| `C--VIsual-Studio-Projects-Framework/073883f5-9f84-4add-8564-5753258cfc1a.jsonl:1675` | L1662 mixes the log tail with git, listings, transcript reads and started.txt; no recognized boundary attributes the result. |
+| `C--VIsual-Studio-Projects-Framework/2c92fbae-ad51-417d-bad0-908766b4de05.jsonl:7573` | L7438/7452 mix log reads with listings/git; L7455 uses unrecognized summary.txt text, and L7488/7510 mix check text with other sources. |
+| `C--VIsual-Studio-Projects-Framework/9314dd5a-80bd-4b0f-8f7d-1fb86f4e84d1.jsonl:4609` | L4543 mixes a result reader with other readers, a listing and process inspection; no attributable result remains. Credential-bearing source is retained only in this transcript. |
+| `C--VIsual-Studio-Projects-Framework/9fb2ac02-0f30-4f90-adc9-aa2743d0029f.jsonl:716` | L701 combines holder/started text and git subjects; their exits/ratios are excluded sources. |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:969` | L929/951 mix result reads with brain records, listings and dynamically computed echo counts; no recognized boundary isolates the claimed result. |
+| `C--VIsual-Studio-Projects-Framework/a2f0adf4-6319-47b3-9d5b-450065530e5d.jsonl:1122` | L929/951/981/1035 mix result reads with records, listings and dynamic echo output; verify29.py is not a recognized runner name. |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:2586` | L2204 prints a truncated run.json step list; the step exit is marked unfinished. |
+| `C--VIsual-Studio-Projects-Framework/b1682c8f-3285-49b6-9dc5-312e54000436.jsonl:3045` | L2204 remains unfinished; L2735/2770 combine the log tail with wc, started.txt and listings, without an attributable result boundary. |
+| `C--VIsual-Studio-Projects-Framework/fa93ad77-7578-4f8b-a60b-b8ad6945c7b2.jsonl:890` | L882 reads another session transcript through inline Python; .jsonl transcript reads are excluded. |
+| `C--VIsual-Studio-Projects-Framework/ffc6389e-07f0-45a2-be49-b7011cbc8eff.jsonl:1067` | L143/650/657/701 contain lane/helper text, briefs or mixed launch output; the helper exit cannot credit the Omar run. |
+| `C--VIsual-Studio-Projects-KOR-Drafter/75453c9c-7b1e-4542-b352-b147c3ce83d6.jsonl:294` | L112/127/222 use generic inline Python, transcript text and brain records; those no longer supply run-result credit. |
+| `C--VIsual-Studio-Projects-KOR-RevitTools/97167662-7804-4caf-b54a-9f8e8b3bd917.jsonl:522` | L396 combines Install-LoaderRemote.ps1 with CSV/file inspection; its bare PowerShell string separators are not recognized output boundaries. L356/438 inspect files/git. |
+| `C--VIsual-Studio-Projects-Operations/32f94af3-6ecc-435c-be08-7714ec29dbe8.jsonl:56465` | L56217/56319/56399 run Find-WedgedClaudeProcess.ps1; process-inspection exits are excluded. |
+| `C--VIsual-Studio-Projects-Operations/e8ca0f64-c700-49ac-80f9-5574384c7a31.jsonl:2766` | The combined task-output/log reads include a grep pattern ending in .json. FileArguments mistakes that pattern for a non-result file operand, so the all-source check rejects the section (e.g. L2695). |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32469` | L32464 combines console grep with a directory-count loop; the loop output has no attributable result boundary. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:32850` | L32502 combines the console with a directory loop; L32660 combines the runner with py_compile, PDF extraction and prose reads. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:49281` | L48989/49063 mix task-output reads with listing/git-derived echo output; those outputs are not partitioned by a recognized boundary. |
+| `C--VIsual-Studio-Projects-Operations/eb9075b2-d490-4cb3-95ab-afbc215de871.jsonl:124697` | L124671 ends in a later started stage; L124682 prints only v5 run.json step details without completed exits. |
+| `C--VIsual-Studio-Projects-Operations/f6ff24dd-eb16-46aa-9a07-076e5850b27a.jsonl:76433` | L75111 mixes source-code reads with the settle log; later calls mix PDF inspection/proof scripts and check outputs without compatible attribution. |
+
+The other **21 of 40** remain allowed. `prior-credits.json` and `credit-comparison.json` retain the old credited call lines and the built reader’s new evidence. Credential-bearing calls are marked rather than copied.
+
+`obj/result-first-round4-evidence/refusals.tsv` contains **77 of 77** RULE 5 refusals in Round 3’s format: transcript, line, sentence ≤200 characters, and the last eight calls with input ≤120/output ≤300 characters. It has no judgment column. Validation checked exact refusal-key equality, every limit, and RULE 3/4’s full key sets. `replay.json`, `replay-summary.json` and `transitions.json` retain the full comparison.
+
+**Stop timing.** Unchanged fixture and process invocation from Round 3: **14,811,149 bytes, 24,004 lines, 6,000 prior turns**, then a gate-backed outcome reply. Before binaries were copied after building unchanged `065c1368` production; after binaries are B. Tests, replay and evidence extraction had finished. Two warmups per version were discarded; 20 samples per version alternated order. Every invocation exited 0 with empty stdout/stderr, no session identifier and no ledger write. The temporary fixture was deleted.
+
+| Stop invocation | Median of 20 |
+|---|---:|
+| Before, `065c1368` | 329.873 ms |
+| After, `bbad750c` | 330.324 ms |
+| Added | 0.451 ms |
+
+```text
+before: 310.902, 324.263, 315.174, 337.729, 340.399, 330.444, 316.172, 346.799, 342.308, 338.146, 320.072, 335.480, 329.301, 344.592, 331.136, 326.010, 319.266, 313.342, 344.523, 326.515
+after: 324.587, 348.303, 319.691, 333.831, 316.937, 318.907, 340.576, 328.123, 321.656, 347.709, 334.180, 330.831, 333.150, 319.038, 353.798, 329.757, 352.278, 328.518, 337.552, 329.817
+```
+
+This measures the existing gate-backed Stop history-load path, including process startup; it does not measure worst-case compound-output parsing.
+
+**RULE 5 header before (`065c1368`), whole:**
+
+```csharp
+/// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
+/// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// Console/log .out/.output reads need a result/exit line in their returned content; a filename or progress tail is insufficient.
+/// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
+/// Unittest/check/review, PowerShell scripts and inline Python with their own returned outcome count; startup notices do not.
+/// Outcomes reuse ToolClassifier, TurnCapture.GateFailSeen and WholeGate.Readings; bare exits in prose files do not count.
+/// PDF/PNG reads, listings, git log and process checks do not count. Producing a PDF/file/plot IS an outcome claim.
+/// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
+/// Unknown results, negative subjects, ongoing element counts, starts, conditions and quotes are not finished outcomes.
+/// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
+/// "run 23 started" backed by a process check is outside this rule. A numbered run claim needs a read whose paths/file arguments
+/// name that number or no run number; shell-variable selections also use filenames visible in their own output. Both numbers credit.
+/// This does NOT match job numbers, set tags or build ids. An unnumbered read or claim keeps its previous credit.
+/// A single-file Read/cat/tail/Get-Content console ending in an unfinished stage/progress line cannot credit a finished outcome.
+/// Multi-file/multi-command output is not split into file parts: that tail guard only applies to a single-file read command.
+/// Does NOT verify claimed counts or enforce their position in the reply; the refusal asks for
+/// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
+///
+```
+
+**RULE 5 header after (B), whole:**
+
+```csharp
+/// RULE 5, RESULT. A run/job/build/suite/test-run outcome needs a completed result read after the last human prompt:
+/// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
+/// Every result read needs an outcome in its returned content; a filename or progress tail is insufficient.
+/// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
+/// Unittest/pytest/check/review/status commands and scripts named or invoked as run/test/gate/build/deploy/sql runners count.
+/// Inline Python must read a result file; a selected step exit is not the run's exit. Startup notices do not count.
+/// Outcomes reuse ToolClassifier, TurnCapture.GateFailSeen and WholeGate.Readings; bare exits in prose files do not count.
+/// Git, transcripts (.jsonl), brain/record reads, holder/lock/started/lane-status files, listings, process inspectors
+/// (including Process/Wedged/Find-* scripts), and peer notifications cannot supply a result. PDF/PNG reads do not count.
+/// Producing a PDF/file/plot IS an outcome claim. Test-suite counts and counted pass/fail summaries are claims too.
+/// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
+/// Unknown results, negative subjects, ongoing element counts, starts, conditions and quotes are not finished outcomes;
+/// "no doubt", "no question" and "no surprise" do not negate a subject.
+/// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
+/// "run 23 started" backed by a process check is outside this rule. A numbered run claim needs a read whose paths/file arguments
+/// name that number or no run number; v4/v5 labels are matched too. Shell-variable selections use filenames in their own output.
+/// Both identities credit. This does NOT match job numbers, arbitrary set tags or build ids; absent identities remain compatible.
+/// Read line-number prefixes are removed before outcome/tail checks. An unfinished stage or a run.json step list with missing
+/// exits (including a truncated/detail-only print) cannot credit a finished outcome. A completed count-only update may still credit.
+/// Calls use CommandSegments.Split with pipelines kept together. Echo/date boundaries, tail file headers and status-script
+/// per-file summaries attribute output; without attribution every printing command must be a result source. Silent assignments
+/// and directory changes bind later reads. Unknown/mixed output stays uncredited; the parser is not a shell interpreter.
+/// Does NOT verify claimed counts or enforce their position in the reply; the refusal asks for
+/// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
+///
+```
+
+Remaining limits are explicit: this is a command/output recognizer, not a shell interpreter. Dynamic echo computations, some wrapper/loop forms and mixed output without a recognized boundary lose credit. A result with no run identity can still clear a claim with an identity; arbitrary labels, job/build ids and the truth/position of counts are not enforced. The return table records the cost of those boundaries for this frozen scope.
+
+Tracked edits are confined to `PushBack.cs`, `PushBackResultTests.cs`, the shared splitter’s opt-in mode, the single shared-pattern visibility change, and this response. `git diff --check` passes. No credentials were copied into this response or the refusal TSV.
