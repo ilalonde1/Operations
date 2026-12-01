@@ -1,17 +1,21 @@
 using System.Text.Json;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Enforce;
+using Kor.Operations.Framework.Enroll;
 using Xunit;
 
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Board row 1935: a new .py under KOR.Drafter tools/ is refused unless Ian's latest message carries the words. Runs against
+/// No new Python anywhere in an enrolled checkout unless Ian's latest message carries the words. Runs against
 /// a throwaway checkout (a folder named KOR.Drafter holding .git and tools/existing.py), never the real one, which a live job
 /// is using. The logged row is on live KorStandards in a rolled-back transaction.
 /// Covers: Write, Edit, MultiEdit; redirect, tee, cp, mv, git mv, New-Item, Set-Content, Out-File, Copy-Item, a cp into the
 /// folder, a sub-shell, a script the command runs, a relative path after cd; what passes; the lift; the fail-open; the row.
-/// Does NOT cover: Claude Code applying the deny (the live proof pipes real hook JSON through the built kor).
+/// Also covers enrolled scope, real linked worktrees, non-repos, target-based logging and the compiled CLI's hook seam.
+/// Does NOT cover: Claude Code applying the deny, installation, or programs generating Python files internally.
+/// Same-class miss: python generator.py can create another .py without naming it in a parsed creation command.
 /// </summary>
 [Collection(LiveDb.Name)]
 public sealed class DrafterPythonGuardTests : IDisposable
@@ -32,6 +36,8 @@ public sealed class DrafterPythonGuardTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
         try { Directory.Delete(_root, true); } catch (IOException) { }
     }
 
@@ -54,13 +60,86 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [Theory]
     [InlineData("Write", "{T}/existing.py")]            // a Write replacing an existing file
     [InlineData("Edit", "{T}/existing.py")]
-    [InlineData("Write", "{T}/../newscript.py")]        // the repo root, not tools/
     [InlineData("Write", "{T}/notes.txt")]
     [InlineData("Write", "{T}/new_tool.pyc")]
     [InlineData("Write", "{T}/new_tool.cs")]
     [InlineData("Write", "C:/elsewhere/tools/new_tool.py")]
     public void AFileToolThatIsNotANewToolPasses(string tool, string path) =>
         Assert.Null(D(tool, path.Replace("{T}", Tools)));
+
+    [Fact]
+    public void ANewPythonFileAtTheRepoRootIsRefused() =>
+        Assert.NotNull(D("Write", Tools + "/../newscript.py"));
+
+    public static IEnumerable<object[]> EnrolledRepos => EnrollCheck.Repos.Select(r => new object[] { r.Module });
+
+    private string Checkout(string name)
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_root, name)).FullName;
+        Assert.NotNull(Git.Run(repo, "init", "-q"));
+        Directory.CreateDirectory(Path.Combine(repo, "tools"));
+        File.WriteAllText(Path.Combine(repo, "tools", "existing.py"), "# existing\n");
+        return repo;
+    }
+
+    [Theory]
+    [MemberData(nameof(EnrolledRepos))]
+    public void ANewPythonFileAnywhereInEachEnrolledRepoIsRefused(string module)
+    {
+        var repo = Checkout(module);
+        Assert.NotNull(D("Write", Path.Combine(repo, "work", "31097-01-heather-lands", "x.py")));
+        Assert.NotNull(D("Write", Path.Combine(repo, "tools", "new.py")));
+        Assert.NotNull(D("Write", "work/newjob/x.py", repo)); // neither parent folder exists
+    }
+
+    [Theory]
+    [MemberData(nameof(EnrolledRepos))]
+    public void ExistingPythonAndScratchpadPassInEachEnrolledRepo(string module)
+    {
+        var repo = Checkout(module);
+        Assert.Null(D("Edit", Path.Combine(repo, "tools", "existing.py")));
+        Assert.Null(D("Write", Path.Combine(repo, "tools", "existing.py")));
+        Assert.Null(D("Write", Path.Combine(repo, "scratch", "new.py"), scratch: Path.Combine(repo, "scratch")));
+    }
+
+    [Theory]
+    [InlineData("Operations", "Operations-python-gate")]
+    [InlineData("KOR.Drafter", "unrelated-worktree-name")]
+    public void LinkedWorktreesUseTheirMainRepoEvenInMissingSubfolders(string module, string folder)
+    {
+        var repo = Checkout(module);
+        var tree = Git.Run(repo, "mktree"); // an empty tree; commit-tree runs no capture hook
+        Assert.NotNull(tree);
+        var commit = Git.Run(repo, "commit-tree", tree.Trim(), "-m", "python gate fixture");
+        Assert.NotNull(commit);
+        var worktree = Path.Combine(_root, folder);
+        Assert.NotNull(Git.Run(repo, "worktree", "add", "--detach", worktree, commit.Trim()));
+        Assert.Equal(module, Git.ModuleOf(worktree));
+        Assert.NotNull(D("Write", Path.Combine(worktree, "tools", "n.py")));
+        Assert.NotNull(D("Write", "work/newjob/x.py", worktree));
+    }
+
+    [Theory]
+    [InlineData("Operations")]
+    [InlineData("KOR.Drafter")]
+    [InlineData("ordinary-folder")]
+    public void APlainFolderIsNotEnrolled(string folder)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "plain", folder)).FullName;
+        Assert.Null(D("Write", Path.Combine(dir, "tools", "new.py")));
+    }
+
+    [Fact]
+    public void APersonalGitRepoIsNotEnrolled()
+    {
+        var repo = Checkout("JoeBrain");
+        Assert.Null(D("Write", Path.Combine(repo, "tools", "new.py")));
+        // A nested personal checkout wins over an enrolled outer checkout.
+        var nested = Path.Combine(_repo, "JoeBrain");
+        Directory.CreateDirectory(nested);
+        Assert.NotNull(Git.Run(nested, "init", "-q"));
+        Assert.Null(D("Write", Path.Combine(nested, "new.py")));
+    }
 
     [Fact]
     public void TheRepoMustBeACheckoutAndTheScratchpadPasses()
@@ -98,6 +177,7 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("PowerShell", "New-Item -Name new_tool.py -ItemType File -Path {T}")]
     [InlineData("Bash", "cp /tmp/a.py \"{T}/new_tool.py\" # copy it")]
     [InlineData("Bash", "git -C \"{R}\" mv tools/existing.py tools/renamed.py")]
+    [InlineData("Bash", "cp \"{T}/existing.py\" \"{T}/../backup.py\"")] // new non-tools Python is now in scope
     // review row 617: a named path after the text; a flag with a value; New-Item's positional path
     [InlineData("PowerShell", "Set-Content 'x' -Path {T}/new_tool.py")]
     [InlineData("PowerShell", "Add-Content 'x' -LiteralPath {T}/new_tool.py")]
@@ -136,7 +216,6 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("Bash", "cp \"{T}/existing.py\" /tmp/copy.py")]                          // out of tools/
     [InlineData("Bash", "cp /tmp/existing.py \"{T}/\"")]                                 // replaces an existing file
     [InlineData("Bash", "cp /tmp/a.py \"{T}/existing.py\"")]
-    [InlineData("Bash", "cp \"{T}/existing.py\" \"{T}/../backup.py\"")]
     [InlineData("Bash", "cp -r \"{T}\" /tmp/backup")]
     [InlineData("Bash", "echo x > /tmp/new_tool.py")]
     [InlineData("Bash", "git add \"{T}/existing.py\"")]
@@ -218,7 +297,7 @@ public sealed class DrafterPythonGuardTests : IDisposable
         }
         Assert.Equal(1, Rows());
 
-        // the Edit of an existing tool, and a new .py elsewhere, are not this guard's: no refusal from it, no row
+        // the Edit of an existing tool is not this guard's: no refusal from it, no row
         var ok = Enforce(HookJson("Edit", new { file_path = Tools + "/existing.py", old_string = "a", new_string = "b" }, session), asked, db, board);
         Assert.DoesNotContain(DrafterPythonGuard.Approval, ok);
         Assert.Equal(1, Rows());
@@ -227,6 +306,59 @@ public sealed class DrafterPythonGuardTests : IDisposable
         var lifted = Enforce(HookJson("Write", new { file_path = Tools + "/new_tool.py", content = "x" }, session), asked, db, board);
         Assert.DoesNotContain(DrafterPythonGuard.Approval, lifted);
         Assert.Equal(1, Rows());
+    }
+
+    [Theory]
+    [MemberData(nameof(EnrolledRepos))]
+    public void TheHookLogsTheTargetRepoRuleAndGuardAndLiftsInEveryRepo(string module)
+    {
+        var repo = Checkout(module);
+        var target = Path.Combine(repo, "tools", "new_guard.py");
+        using var db = BrainDb.OpenRolledBack();
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var session = $"zz-py-{Guid.NewGuid():N}";
+        var denied = Enforce(HookJson("Write", new { file_path = target, content = "x" }, session), _root, db, board);
+        var rule = $"no new Python in {module} (Ian 11 Nov #133115: new checks are C#)";
+        Assert.Contains(rule, denied);
+        using (var q = board.Command("SELECT Guard, [Rule], Repo FROM oversight.GuardRefusal WHERE [Session] = @s"))
+        {
+            q.Parameters.AddWithValue("@s", session);
+            using var rows = q.ExecuteReader();
+            Assert.True(rows.Read());
+            Assert.Equal(module == "KOR.Drafter" ? "kor-drafter-python" : "kor-no-new-python", rows.GetString(0));
+            Assert.Equal(rule, rows.GetString(1));
+            Assert.Equal(module, rows.GetString(2)); // hook cwd is outside the target checkout
+            Assert.False(rows.Read());
+        }
+        File.WriteAllText(Path.Combine(_root, session + ".jsonl"), JsonSerializer.Serialize(new { prompt = "IAN-APPROVED-PYTHON" }));
+        var lifted = Enforce(HookJson("Write", new { file_path = target, content = "x" }, session), _root, db, board);
+        Assert.DoesNotContain(DrafterPythonGuard.Approval, lifted);
+        using var count = board.Command("SELECT COUNT(*) FROM oversight.GuardRefusal WHERE [Session] = @s");
+        count.Parameters.AddWithValue("@s", session);
+        Assert.Equal(1, Convert.ToInt32(count.ExecuteScalar()));
+    }
+
+    [Theory]
+    [InlineData("Write", "C:/VIsual Studio Projects/Framework/tools/zz-python-gate-probe.py", true)]
+    [InlineData("Write", "C:/VIsual Studio Projects/Operations/tools/zz-python-gate-probe.py", true)]
+    [InlineData("Write", "C:/VIsual Studio Projects/KOR.Drafter/work/zz-python-gate-probe.py", true)]
+    [InlineData("Edit", "C:/VIsual Studio Projects/Framework/tools/guard_locks.py", false)]
+    public void CompiledHookProbesUseRolledBackBoard(string tool, string path, bool deny)
+    {
+        Assert.Equal(!deny, File.Exists(path));
+        using var db = BrainDb.OpenRolledBack();
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var session = $"zz-py-probe-{Guid.NewGuid():N}";
+        var result = Enforce(HookJson(tool, new { file_path = path, content = "# probe", old_string = "a", new_string = "b" }, session), _root, db, board);
+        if (deny)
+        {
+            using var json = JsonDocument.Parse(result);
+            Assert.Equal("deny", json.RootElement.GetProperty("hookSpecificOutput").GetProperty("permissionDecision").GetString());
+        }
+        else Assert.Equal("", result);
+        using var count = board.Command("SELECT COUNT(*) FROM oversight.GuardRefusal WHERE [Session] = @s");
+        count.Parameters.AddWithValue("@s", session);
+        Assert.Equal(deny ? 1 : 0, Convert.ToInt32(count.ExecuteScalar()));
     }
 
     [Fact]
