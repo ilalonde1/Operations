@@ -149,11 +149,9 @@ public static partial class Program
         int? logged = null;
         try
         {
-            var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
-            var repo = dir is null ? null : Git.TopLevelFast(dir) is { } top ? Git.ModuleOf(top) : null;
             logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, DrafterPythonGuard.GuardName, DrafterPythonGuard.RuleName, session, repo, $"{tool}: {r.How}: {r.Path}")
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, DrafterPythonGuard.GuardName, DrafterPythonGuard.RuleName, session, repo, $"{tool}: {r.How}: {r.Path}"));
+                ? Stall.StallStore.LogGuardRefusal(board, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}")
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}"));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
         output.WriteLine(hook

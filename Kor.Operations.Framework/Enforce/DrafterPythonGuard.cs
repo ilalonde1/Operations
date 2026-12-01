@@ -3,14 +3,15 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Context;
+using Kor.Operations.Framework.Enroll;
 
 namespace Kor.Operations.Framework.Enforce;
 
 /// <summary>
-/// Board row 1935 (Ian, 6 Nov): KOR.Drafter's tools/ went from 487 to 514 .py files after the 3 Nov C# port order, with nothing
-/// to stop it. A call that CREATES a new .py under tools/ in the KOR.Drafter checkout is refused, whichever session or start
-/// folder makes it, unless Ian's own latest message holds <see cref="Approval"/>. Each refusal is one oversight.GuardRefusal
-/// row (Guard <see cref="GuardName"/>). It runs inside kor enforce because enforce already holds these tools in all 7 enrolled
+/// Board row 1935, widened for Ian 11 Nov #133115: a call that CREATES a new .py anywhere in a git checkout enrolled by
+/// <see cref="EnrollCheck.Repos"/> is refused, including linked worktrees, whichever session or start folder makes it,
+/// unless Ian's own latest message holds <see cref="Approval"/>. Each refusal is one oversight.GuardRefusal row:
+/// <see cref="GuardName"/> for KOR.Drafter, <see cref="EnrolledGuardName"/> for the others. It runs inside kor enforce in all 7 enrolled
 /// repos, so no settings entry is added. It is not a brain.Check, because a check is a pattern on the call: it cannot ask
 /// whether the file exists (a Write replacing a file must pass) and it has no typed-word lift.
 ///
@@ -23,18 +24,20 @@ namespace Kor.Operations.Framework.Enforce;
 /// bash -c, pwsh -Command, cmd /c and a .sh/.ps1/.cmd the command runs): a redirect outside quotes; tee, Tee-Object, touch,
 /// New-Item (with -Name too), the -Path, -LiteralPath, -FilePath or else first word of Set-Content, Add-Content and Out-File, install, ln; the destination of cp,
 /// mv, git mv (from git -C's folder), copy, move, xcopy, robocopy (past their /Y switches), Copy-Item, Move-Item, ren, Rename-Item,
-/// including a .py or *.py copied into a folder under tools/; a relative path after a cd.
+/// including a .py or *.py copied into a folder in an enrolled checkout; a relative path after a cd. Missing parent folders
+/// resolve from the nearest existing ancestor; checkout metadata is required before module/enrollment lookup.
 ///
-/// PASSES: an Edit or a Write of an existing .py; a new .py elsewhere; a .pyc; the scratchpad; anything that only reads or runs
+/// PASSES: an Edit or a Write of an existing .py; a new .py outside enrolled checkouts (including personal repos and plain
+/// folders named like enrolled repos); a .pyc; the scratchpad; anything that only reads or runs
 /// a tool; a mention in quotes, a comment, a commit message, a heredoc body or the text a cmdlet writes.
 ///
 /// DOES NOT COVER (the same-class fault it misses first): A PYTHON FILE WRITTEN BY A PROGRAM THE SESSION RUNS. python gen.py that
-/// opens tools/x.py, python -c or python - with an open() in its text, a generator, git checkout/restore/apply/stash pop, tar,
+/// opens work/x.py, python -c or python - with an open() in its text, a generator, git checkout/restore/apply/stash pop, tar,
 /// unzip. The hook sees the command line, and the file is named only inside the program. Also: a path held in a variable
-/// ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied into tools/ (cp -r, robocopy /E); a
+/// ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied into a checkout (cp -r, robocopy /E); a
 /// cmdlet flag it does not know that takes a value, read as the first word (Out-File -NoClobber is a switch, -Width is listed);
-/// cp -t; curl -o and wget -O; a .pyw or .pyi; a checkout not named KOR.Drafter (the office has one, decision "nothing built on
-/// the side"); a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift reads
+/// cp -t; curl -o and wget -O; a .pyw or .pyi; a checkout whose module is not enrolled (including a renamed main checkout);
+/// a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift reads
 /// claude_prompt_recorder.py's record, as claude_api_guard.py does, so: words past that record's 4000-character clip are not seen;
 /// a lead's relayed prompt to a helper reads as a user message, so a lead quoting the words lifts its helper; a session set on
 /// getting round it can write that file. This holds an honest session against momentum and is not a sandbox.
@@ -42,12 +45,17 @@ namespace Kor.Operations.Framework.Enforce;
 public static class DrafterPythonGuard
 {
     public const string GuardName = "kor-drafter-python";
+    public const string EnrolledGuardName = "kor-no-new-python";
     public const string Approval = "IAN-APPROVED-PYTHON";
-    public const string RuleName = "no new Python under KOR.Drafter tools (board row 1935)";
 
     /// <param name="Path">the new file, resolved.</param>
     /// <param name="How">the step that creates it.</param>
-    public sealed record Refusal(string Path, string How);
+    /// <param name="Module">the target checkout's canonical enrolled module, including for linked worktrees.</param>
+    public sealed record Refusal(string Path, string How, string Module)
+    {
+        public string GuardName => Module == "KOR.Drafter" ? DrafterPythonGuard.GuardName : EnrolledGuardName;
+        public string RuleName => $"no new Python in {Module} (Ian 11 Nov #133115: new checks are C#)";
+    }
 
     private static readonly string[] FileTools = { "Write", "Edit", "MultiEdit", "NotebookEdit" };
     private static readonly string[] NamesItsTarget = { "touch", "tee", "tee-object", "new-item", "ni", "install", "ln" };
@@ -59,8 +67,6 @@ public static class DrafterPythonGuard
     private static readonly string[] ChangesDir = { "cd", "chdir", "pushd", "set-location", "sl" };
     private static readonly string[] ValueFlags = { "-value", "-inputobject", "-itemtype", "-type", "-encoding", "-filter", "-m", "-width" };
 
-    private static readonly Regex InCheckoutTools = new(@"\A(?<repo>.*/KOR\.Drafter)/tools/.+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
     /// <summary>The refusal for this call, or null. Never throws for a call it cannot read: see FAILS OPEN.</summary>
     /// <param name="input">the tool's file path, or its command.</param>
     public static Refusal? Decide(string tool, string input, string? cwd, string? scratchpad = null)
@@ -69,13 +75,13 @@ public static class DrafterPythonGuard
         {
             var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
             if (FileTools.Contains(tool))
-                return NewTool(input, dir, scratchpad) is { } f ? new Refusal(f, $"{tool} of a file that does not exist") : null;
+                return NewTool(input, dir, scratchpad) is { } f ? new Refusal(f.Path, $"{tool} of a file that does not exist", f.Module) : null;
             if (tool is not ("Bash" or "PowerShell")) return null;
             foreach (var seg in CommandSegments.Of(input, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, dir))
             {
                 var (words, redirects) = Parse(seg.Text, seg.Shell);
                 foreach (var r in redirects)
-                    if (NewTool(r, dir, scratchpad) is { } f) return new Refusal(f, $"redirect in `{Clip(seg.Text)}`");
+                    if (NewTool(r, dir, scratchpad) is { } f) return new Refusal(f.Path, $"redirect in `{Clip(seg.Text)}`", f.Module);
                 if (words.Count == 0) continue;
                 if (words[0] == "&" && words.Count > 1) words.RemoveAt(0);
                 var prog = Prog(words[0]);
@@ -87,7 +93,7 @@ public static class DrafterPythonGuard
                     else if (moved is null && target is not null) { var abs = CommandSegments.ResolvePath(target, Path.GetTempPath()); if (abs is not null && Path.IsPathRooted(target) && Directory.Exists(abs)) dir = abs; }
                     continue;
                 }
-                if (Target(prog, words, dir, scratchpad) is { } t) return new Refusal(t, $"`{Clip(seg.Text)}`");
+                if (Target(prog, words, dir, scratchpad) is { } t) return new Refusal(t.Path, $"`{Clip(seg.Text)}`", t.Module);
             }
             return null;
         }
@@ -112,12 +118,12 @@ public static class DrafterPythonGuard
     }
 
     public static string Says(Refusal r) =>
-        $"No new Python under KOR.Drafter tools/ (board row 1935; Ian, 6 Nov). This would create {r.Path.Replace('\\', '/')}: {r.How}. " +
-        "Build it in C#: KOR.Drafter's src, or kor in Operations (Kor.Operations.Framework). Or get Ian's typed words: his latest message " +
-        $"must hold {Approval}. An Edit of an existing .py, a Write replacing one, a new .py elsewhere and the scratchpad all pass.";
+        $"{r.RuleName}. This would create {r.Path.Replace('\\', '/')}: {r.How}. " +
+        "Build it in C# in the existing project. Or get Ian's typed words: his latest message " +
+        $"must hold {Approval}. An Edit of an existing .py, a Write replacing one, a new .py outside enrolled checkouts and the scratchpad all pass.";
 
-    /// <summary>The resolved path when this names a .py under tools/ of a KOR.Drafter checkout that does not exist yet, else null.</summary>
-    private static string? NewTool(string word, string? dir, string? scratchpad)
+    /// <summary>The resolved path and module for a new .py anywhere in an enrolled checkout, else null.</summary>
+    private static (string Path, string Module)? NewTool(string word, string? dir, string? scratchpad)
     {
         if (string.IsNullOrWhiteSpace(word)) return null;
         if (dir is null && !IsRooted(word)) return null;
@@ -125,19 +131,21 @@ public static class DrafterPythonGuard
         if (full is null) return null;
         var slashed = full.Replace('\\', '/');
         if (!slashed.EndsWith(".py", StringComparison.OrdinalIgnoreCase)) return null;
-        var m = InCheckoutTools.Match(slashed);
-        if (!m.Success) return null;
-        var repo = m.Groups["repo"].Value;
-        var git = repo + "/.git";
-        if (!Directory.Exists(repo + "/tools") || !(Directory.Exists(git) || File.Exists(git))) return null;
         if (File.Exists(full) || Directory.Exists(full)) return null;
-        return ContextGuard.UnderScratchpad(slashed, scratchpad) ? null : full;
+        if (ContextGuard.UnderScratchpad(slashed, scratchpad)) return null;
+        // The parent may not exist yet. Never ask ModuleOf on a non-repo: its leaf fallback is not enrollment.
+        var ancestor = Path.GetDirectoryName(full);
+        while (ancestor is not null && !Directory.Exists(ancestor)) ancestor = Path.GetDirectoryName(ancestor);
+        if (ancestor is null || Git.RepositoryFiles(ancestor) is not { } checkout) return null;
+        var module = Git.ModuleOf(checkout.Top);
+        var enrolled = EnrollCheck.Repos.FirstOrDefault(r => string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase));
+        return enrolled is null ? null : (full, enrolled.Module);
     }
 
     private static bool IsRooted(string w) => Path.IsPathRooted(w) || w.StartsWith('~');
 
     /// <summary>The new tool this program would write, or null.</summary>
-    private static string? Target(string prog, List<string> words, string? dir, string? scratchpad)
+    private static (string Path, string Module)? Target(string prog, List<string> words, string? dir, string? scratchpad)
     {
         var rest = words.Skip(1).ToList();
         if (prog == "git")
@@ -189,7 +197,7 @@ public static class DrafterPythonGuard
         }
         else return null;
         if (NewTool(dest, dir, scratchpad) is { } direct) return direct;
-        // a copy INTO a folder under tools/: the file it makes takes the source's name
+        // a copy INTO a folder: the file it makes takes the source's name
         var folder = dir is null && !IsRooted(dest) ? null : CommandSegments.ResolvePath(dest, dir ?? Path.GetTempPath());
         if (folder is null || !Directory.Exists(folder)) return null;
         foreach (var s in sources)
