@@ -5,7 +5,7 @@
 Two Operations sessions worked on 30 Nov: 18bfa6e7 (Orion, this block) and b7ff4beb (DCC synopsis, the block below).
 Nothing is running. Every fact was read on 30 Nov or cites its commit, record or board row.
 
-**Orion Construction for Rory Beirne - DONE, NOT PUSHED.** Rory asked (30 Nov email) what KOR has done with Orion.
+**Orion Construction for Rory Beirne - DONE AND PUSHED.** Rory asked (30 Nov email) what KOR has done with Orion.
 - **Use only v4:** `docs/dossiers/KOR-Dossier-Orion-Construction-2026-11-30-v4-web.pdf` (8 pages) with the claims ledger
   `docs/dossiers/orion-construction-2026-11-30-claims.md` (every claim, source, verdict). v1, v2, v3 sit beside it and
   are WRONG or incomplete; Ian has not said to delete them. Nobody has sent anything to Rory.
@@ -27,13 +27,11 @@ Nothing is running. Every fact was read on 30 Nov or cites its commit, record or
 - **Left on disk, not tidied:** the scratchpad of 18bfa6e7 (trim scripts, dry-run SQL) and TEMP folders orionpdf,
   orionpdf2, orionreg, orionqa*; nothing in them is needed - the ledger and migrations carry it.
 
-**PUSH - Ian's, and it needs care.** Local develop = 9443c001, 15 commits ahead of origin/develop (4d912970) and 94
-behind. Mine (12): 73d9b75d a09318e9 c134b7f9 b5018411 183f3f6d 5040501a e16f022e 05298972 be1250ef f30ce7da 543183db
-9443c001, all with an approve in oversight.Review (4259, 4271-4273, 4275-4278, 4298-4300, 4307). The other three are
-b7ff4beb's (032062d5, 11703a5c, 0018fe5d): the TRAP below says 032062d5 is patch-identical to the pushed 389a6367;
-the two handover commits were NOT checked against origin, and this file's history sits on them, so cherry-picking the
-handover commits may conflict - if it does, re-apply this STATE NOW block by hand. The TRAP's count of 8 Orion commits
-is superseded by the 12 above; its cherry-pick method stands.
+**PUSHED 30 Nov 19:26, on Ian's "OK - please push".** origin/develop = e0d66f77, a merge of origin into local develop
+made and pushed by session a0dd7e12 in this shared checkout. Read 19:3x: `git ls-remote` gives e0d66f77; the 14
+commits of 18bfa6e7 (12 Orion, 73d9b75d to 9443c001, reviews 4259, 4271-4273, 4275-4278, 4298-4300, 4307; 2 handover,
+ecd611d4 and 87d68d62) are all ancestors of it; local develop was 0 ahead. The TRAP below describes the state before
+that push; its cherry-pick method stands for the next time.
 
 **Lessons:** a firm-history answer reads filed email as well as Deltek (check owed: row 8958, record #145013). Three
 more with their check owed on **row 9001**: filed-email counts are DISTINCT messages with an address counted once; a
