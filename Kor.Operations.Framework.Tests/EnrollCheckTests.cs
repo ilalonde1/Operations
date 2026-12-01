@@ -31,6 +31,38 @@ public class EnrollCheckTests
 
     private static string RealSettings() => File.ReadAllText(Path.Combine(RepoRoot(), ".claude", "settings.json"));
 
+    // Add an extra start to a good settings file: required hooks remain intact, so exactly one new finding is owed.
+    // Validation reads arguments only; these cases must never execute a start or write a session record.
+    [Theory]
+    [InlineData("--part board --ownr Framework", "--ownr")]
+    [InlineData("--part all", "--part")]
+    public void AnInvalidExtraStartIsOneFinding(string tail, string badOption)
+    {
+        var baseline = EnrollCheck.SettingsFindings(RealSettings(), This.Module);
+        var settings = Mutate(r => r["hooks"]!["SessionStart"]![0]!["hooks"]!.AsArray().Add(new JsonObject
+        {
+            ["type"] = "command",
+            ["command"] = $"kor.exe start --module {This.Module} {tail} --hook"
+        }));
+        var findings = EnrollCheck.SettingsFindings(settings, This.Module);
+        Assert.Equal(baseline.Count + 1, findings.Count);
+        var added = Assert.Single(findings.Except(baseline));
+        Assert.StartsWith("SessionStart kor start ", added);
+        Assert.Contains(badOption, added);
+    }
+
+    [Fact]
+    public void AValidExtraStartLeavesFindingsUnchanged()
+    {
+        var baseline = EnrollCheck.SettingsFindings(RealSettings(), This.Module);
+        var settings = Mutate(r => r["hooks"]!["SessionStart"]![0]!["hooks"]!.AsArray().Add(new JsonObject
+        {
+            ["type"] = "command",
+            ["command"] = $"kor.exe start --module {This.Module} --part board --owner Framework --hook"
+        }));
+        Assert.Equal(baseline, EnrollCheck.SettingsFindings(settings, This.Module));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
