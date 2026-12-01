@@ -455,6 +455,9 @@ public sealed class PushBackResultTests : IDisposable
 
     [Theory]
     [InlineData("ls run22.log", "PASS 15 FAIL 0")]
+    [InlineData("ls tools/run.ps1", "exit 0")]
+    [InlineData("Get-ChildItem tools/run.ps1", "PASS 15 FAIL 0")]
+    [InlineData("git log -- tools/run.ps1", "STEP FAILED")]
     [InlineData("git log -5", "STEP FAILED")]
     [InlineData("Get-Process dotnet", "NATIVE32DONE")]
     [InlineData("cat notes.txt", "exit 0")]

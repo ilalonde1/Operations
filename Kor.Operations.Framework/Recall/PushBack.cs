@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Recall;
@@ -24,13 +25,18 @@ namespace Kor.Operations.Framework.Recall;
 /// a gate, console/log, trx/test-result, verdict, -last.txt or response file, or a build/test's own result/exit line.
 /// Console/log .out/.output reads need a result/exit line in their returned content; a filename or progress tail is insufficient.
 /// Text files carrying test summaries/verdicts and same-command shell-variable reads count too.
-/// Unittest/check/review commands with a completed summary or verdict count; startup notices and bare exits in prose files do not.
+/// Unittest/check/review, PowerShell scripts and inline Python with their own returned outcome count; startup notices do not.
+/// Outcomes reuse ToolClassifier, TurnCapture.GateFailSeen and WholeGate.Readings; bare exits in prose files do not count.
 /// PDF/PNG reads, listings, git log and process checks do not count. Producing a PDF/file/plot IS an outcome claim.
 /// Table cells and list items are separate sentences: an unknown-result admission never exempts a separate outcome sentence.
-/// Unknown results, starts, conditions and quotes are not outcomes.
+/// Unknown results, negative subjects, ongoing element counts, starts, conditions and quotes are not finished outcomes.
 /// An earlier-turn result recapped now and a status relayed from another session's message still need a result read THIS turn.
-/// "run 23 started" backed by a process check is outside this rule. Reads are NOT tied to the named run: another run's gate or
-/// an unrelated log containing a result clears the claim. Does NOT verify the numbers or enforce their position in the reply; the refusal asks for
+/// "run 23 started" backed by a process check is outside this rule. A numbered run claim needs a read whose paths/file arguments
+/// name that number or no run number; shell-variable selections also use filenames visible in their own output. Both numbers credit.
+/// This does NOT match job numbers, set tags or build ids. An unnumbered read or claim keeps its previous credit.
+/// A single-file Read/cat/tail/Get-Content console ending in an unfinished stage/progress line cannot credit a finished outcome.
+/// Multi-file/multi-command output is not split into file parts: that tail guard only applies to a single-file read command.
+/// Does NOT verify claimed counts or enforce their position in the reply; the refusal asks for
 /// X of Y first and the check owed. Same-class miss: "it is ready" without a run/job/build/suite reference is not recognised.
 ///
 /// RULE 4, SEARCHED. A proposal to build/add a named artifact needs a search call since the last human prompt AND an account
@@ -313,7 +319,7 @@ public static class PushBack
 
     private static readonly Regex RunOutcome = new(
         @"(?i)\b(?<run>(?:(?:the|this|that|our|current|latest|last|previous|full|filtered)\s+)*(?:" +
-        @"(?:test[- ]run|run|job)(?:\s*#?\d+(?:[-.]\d+)*)?|build|suite|\d{5}(?:-\d+)?\s+job))" +
+        @"(?:test[- ]run|run|job)(?:\s*#?\s*\d+(?:[-.]\d+)*)?|build|suite|\d{5}(?:-\d+)?\s+job))" +
         @"\s*(?:[:—–-]\s*)?(?:(?:has|have|had)\s+)?(?:already\s+)?" +
         @"(?:passed|failed|finished|completed|succeeded|produced|shipped|(?:is|was)\s+(?:done|green|red)|\d+\s+of\s+\d+)\b",
         RegexOptions.CultureInvariant);
@@ -330,6 +336,7 @@ public static class PushBack
     private static bool IsOutcomeAssertion(string sentence, Match match)
     {
         var before = sentence[..match.Index];
+        if (Regex.IsMatch(before, @"(?i)\b(?:no(?:\s+\w+){0,3}|none of(?:\s+the)?)\s*$")) return false;
         if (Regex.IsMatch(before, @"(?i)^\s*You (?:said|wrote)\b")) return false;
         if (Regex.IsMatch(before, @"(?i)\b(?:if|once|when|until|unless|whether|whenever|as soon as|the moment)\b[^,;.!?]*$")) return false;
         if (Regex.IsMatch(before, @"(?i)\b(?:not|never|cannot|can't|can’t|don't|don’t)\s+(?:\w+\s+){0,3}(?:claim(?:ing)?|confirm|say|know)\b[^,;.!?]*$")) return false;
@@ -337,7 +344,8 @@ public static class PushBack
         if (Regex.IsMatch(before, @"(?i)\bhow\s*$") && Regex.IsMatch(match.Value, @"(?i)\bwas done$")) return false;
         if (Regex.IsMatch(before, @"(?i)\b(?:reviews|tests|checks|commands)\s*$|\breplays?\s+[^,;.!?]*$")) return false;
         if (Regex.IsMatch(match.Value, @"\d+\s+of\s+\d+$") &&
-            Regex.IsMatch(sentence[(match.Index + match.Length)..], @"(?i)\b(?:hours?|minutes?) to go\b")) return false;
+            (Regex.IsMatch(sentence[(match.Index + match.Length)..], @"(?i)\b(?:hours?|minutes?) to go\b") ||
+             Regex.IsMatch(sentence[(match.Index + match.Length)..], @"(?i)\b(?:elements?\s+)?(?:done|placed|in)\b.*\b(?:so far|still|(?:is|are|was|were)\s+\w+ing)\b"))) return false;
         return !Regex.IsMatch(before, @"(?i)\b(?:check|guard|gate|test)\s+(?:before|after|for|of|during)\s+(?:\w+\s+){0,3}$");
     }
 
@@ -355,9 +363,13 @@ public static class PushBack
     private static readonly Regex ResultCommand = new(
         @"(?im)" + ShellCommandStart + @"(?:timeout\s+\d+\s+)?" + ShellProgramPath + @"(?:" +
         @"dotnet(?:\.exe)?[""']?\s+(?:test|build)\b|kor(?:\.exe)?[""']?\s+testdiff\b|" +
-        @"python3?(?:\.exe)?[""']?\s+(?:(?:-[a-z]+\s+)*[^\r\n;&|]*_(?:test|selftest|check|review)\.py[""']?(?=\s|$)|-m\s+(?:unittest|pytest)\b)|" +
+        @"python3?(?:\.exe)?[""']?\s+(?:(?:-[a-z]+\s+)*[^\r\n;&|]*_(?:test|selftest|check|review)\.py[""']?(?=\s|$)|-m\s+(?:unittest|pytest)\b|(?:-[a-z]+\s+)*(?:-c\b|-(?=\s|$)))|" +
         @"bash[""']?\s+[^\r\n;&|]*_status\.sh[""']?(?=\s|$))",
         RegexOptions.CultureInvariant);
+    private static readonly Regex ScriptCommand = new(
+        @"(?im)" + ShellCommandStart + @"(?:" + ShellProgramPath +
+        @"(?:pwsh|powershell)(?:\.exe)?[""']?\s+(?:-\w+\s+)*-File\s+)?" +
+        @"(?:""[^""\r\n]+\.ps1""|'[^'\r\n]+\.ps1'|[^\s""';|]+\.ps1)(?=\s|$)", RegexOptions.CultureInvariant);
     private const string ResultSummaryPattern =
         @"(?im)^\s*(?:\d+\s+)?(?:Passed!|Failed!|Build (?:succeeded|FAILED)\b|FIXTURES (?:PASS|FAIL):|(?:PASS|FAIL):\s*\d+\b|" +
         @"NO NEW FAILURES\b|NEW FAILURES\b|Ran \d+ tests?\b|FAILED\s*\(|Test Run (?:Successful|Failed|Aborted)\b|Test summary:|" +
@@ -371,36 +383,90 @@ public static class PushBack
         RegexOptions.CultureInvariant);
     private static readonly Regex VerdictLine = new(@"(?im)^\s*(?:\d+:)?[a-f0-9]{8,40}\s+(?:APPROVE|CHANGES|NO VERDICT)\b", RegexOptions.CultureInvariant);
 
-    private static bool IsResultRead(WholeEv call)
+    // Only shapes absent from the shared outcome readers: plain/bracketed exits, JSON step exits,
+    // completion tokens (including their observed timestamps), WITHHELD, and two script completion lines.
+    private static readonly Regex ExtraExitLine = new(
+        @"(?im)^\s*(?:[\w-]+\s+)?\[?(?:exit(?:ed with)?(?: code)?|rc)\s*[:=]?\s*-?\d+\b|" +
+        @"(?m)^\s*(?:(?:list\s+)?[\[{][^\r\n]*?)?""exit""\s*:\s*-?\d+\b", RegexOptions.CultureInvariant);
+    private static readonly Regex ExtraResultLine = new(
+        @"(?m)^\s*(?:\d{2}:\d{2}(?::\d{2})?\s+)?[A-Z][A-Z0-9_]*(?:DONE|STOPPED|FINISHED|COMPLETE)(?:\s+\d{2}:\d{2}(?::\d{2})?|:[^\r\n]*)?\s*$|" +
+        @"(?m)^\s*WITHHELD(?:\s*$|:[^\r\n]*)|" +
+        @"(?im)^\s*(?:sent\s+\d+\s+failed\s+\d+\b|applied\s+\d+\s+batch\(es\) from\s+\S|[\w.-]+\s*:\s+done\.)",
+        RegexOptions.CultureInvariant);
+
+    private static bool OutcomeSeen(string command, string output, bool exits = true) =>
+        (exits ? ResultLine.IsMatch(output) || ExtraExitLine.IsMatch(output) : ResultSummaryLine.IsMatch(output)) ||
+        VerdictLine.IsMatch(output) || ExtraResultLine.IsMatch(output) ||
+        ToolClassifier.Classify(command, output) is { Outcome: not "unknown" } ||
+        ToolClassifier.TestOutcome(output, null) != "unknown" || ToolClassifier.BuildOutcome(output, null) != "unknown" ||
+        ToolClassifier.GateOutcome(output, null) != "unknown" || ToolClassifier.PipelineOutcome(output, null) != "unknown" ||
+        TurnCapture.GateFailSeen.IsMatch(output) || WholeGate.Readings(output).Count != 0;
+
+    private static readonly Regex RunNumber = new(@"(?i)(?<![a-z0-9])(?:test[- ]run|run)\s*#?\s*(?<n>\d+)", RegexOptions.CultureInvariant);
+    private static string[] RunNumbers(string text) => RunNumber.Matches(text).Select(m => m.Groups["n"].Value.TrimStart('0')).Distinct().ToArray();
+    private static bool ConsolePath(string path) => Regex.IsMatch(path.Trim('"', '\''),
+        @"(?i)\.(?:console|log|out|output)$|(?:^|[-_/\\.])console(?:[-_.]|$)");
+    private static IEnumerable<string> FileArguments(string args) => Regex.Matches(args, @"""[^""]*""|'[^']*'|[^\s]+")
+        .Select(m => m.Value.Trim('"', '\''))
+        .Where(p => Regex.IsMatch(p, @"\.[\w*?]+$") && !p.StartsWith('-'));
+
+    private sealed record ResultRead(string[] Numbers, bool Unfinished);
+
+    private static ResultRead? ReadResult(WholeEv call)
     {
         if (call.Kind != WholeKind.Call || !call.Answered || string.IsNullOrWhiteSpace(call.Output) ||
             HookRefused.IsMatch(call.Output) || Regex.IsMatch(call.Output,
-                @"(?im)^\s*(?:Command running in background|Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return false;
+                @"(?im)^\s*(?:Command running in background|Error:.*(?:does not exist|not found)|cat:.*No such file|Get-Content\s*:.*Cannot find path)")) return null;
+        var paths = new List<string>();
+        var singleFile = false;
+        ResultRead Evidence()
+        {
+            var last = call.Output.Split('\n').LastOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
+            var unfinished = singleFile && paths.Count == 1 && ConsolePath(paths[0]) &&
+                (TurnCapture.PendingState.IsMatch(last) || (!OutcomeSeen("", last) &&
+                 Regex.IsMatch(last, @"(?i)^\s*(?:\[\d+/\d+\]|(?:stage|step)\s+\d+\b|progress\b)|(?:\.\.\.|\(minutes\))\s*$|\bstill (?:running|working)\b")));
+            return new ResultRead(RunNumbers(string.Join("\n", paths)), unfinished);
+        }
         bool ResultPath(string path) => (IsResultFile(path) &&
-            // A console can be read successfully while its run has only started. Inspect the returned content.
-            (!Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.(?:console|log|out|output)$|(?:^|[-_/\\.])console(?:[-_.]|$)") ||
-             ResultLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output))) ||
-            (Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.txt$") && (ResultSummaryLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output)));
-        if (call.Tool == "Read") return ResultPath(call.FilePath ?? call.Input);
-        if (call.Tool is not ("Bash" or "PowerShell")) return false;
-        if (ResultCommand.IsMatch(call.Input) && (ResultLine.IsMatch(call.Output) || VerdictLine.IsMatch(call.Output))) return true;
-        foreach (Match reader in ResultReader.Matches(call.Input))
+            (!ConsolePath(path) || OutcomeSeen("", call.Output))) ||
+            (Regex.IsMatch(path.Trim('"', '\''), @"(?i)\.txt$") && OutcomeSeen("", call.Output, exits: false));
+        if (call.Tool == "Read")
+        {
+            paths.Add(call.FilePath ?? call.Input);
+            singleFile = true;
+            return ResultPath(paths[0]) ? Evidence() : null;
+        }
+        if (call.Tool is not ("Bash" or "PowerShell")) return null;
+        if ((ResultCommand.IsMatch(call.Input) || ScriptCommand.IsMatch(call.Input)) && OutcomeSeen(call.Input, call.Output))
+        {
+            paths.AddRange(FileArguments(call.Input));
+            return Evidence();
+        }
+        var readers = ResultReader.Matches(call.Input);
+        // No attempt to assign parts of a compound command's stdout to individual files.
+        singleFile = readers.Count == 1 && Regex.IsMatch(call.Input,
+            @"(?i)^\s*(?:cat|tail|Get-Content|gc)(?:\.exe)?\s+[^;&|\r\n]+$");
+        foreach (Match reader in readers)
         {
             // A destination is not a read, even when the command's input is an ordinary source file.
             var args = reader.Groups["args"].Value.Split('>')[0];
             foreach (Match token in Regex.Matches(args, @"""[^""]*""|'[^']*'|[^\s]+"))
             {
-                if (ResultPath(token.Value)) return true;
+                if (FileArguments(token.Value).Any()) paths.Add(token.Value.Trim('"', '\''));
                 var variable = Regex.Match(token.Value.Trim('"', '\''), @"^\$\{?(?<name>[A-Za-z_][A-Za-z0-9_]*)\}?$");
                 if (!variable.Success) continue;
                 // Only a variable actually consumed by this reader, with its LAST assignment in this same command.
                 var assignment = Regex.Matches(call.Input[..reader.Index], @"(?:^|[;&\n])\s*\$?(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<value>[^;\r\n]+)")
                     .LastOrDefault(a => a.Groups["name"].Value.Equals(variable.Groups["name"].Value, StringComparison.Ordinal));
-                if (assignment is not null && Regex.Matches(assignment.Groups["value"].Value, @"[^\s""'|;()]+")
-                    .Any(p => ResultPath(p.Value))) return true;
+                if (assignment is not null)
+                    paths.AddRange(Regex.Matches(assignment.Groups["value"].Value, @"[^\s""'|;()]+")
+                        .Select(p => p.Value).Where(p => FileArguments(p).Any()));
+                // A dynamically selected filename must come from this call, never a later turn or a log's prose.
+                paths.AddRange(Regex.Matches(call.Output, @"(?im)^\s*(?:==\s*)?(?<path>[^\s""'<>|]+\.(?:console|log|out|output|json|txt))(?=\s|$)")
+                    .Select(m => m.Groups["path"].Value));
             }
         }
-        return false;
+        return paths.Any(ResultPath) ? Evidence() : null;
     }
 
     /// <summary>Only this human turn supplies result credit. The existing ledger records one key for the complete claim set,
@@ -410,16 +476,22 @@ public static class PushBack
         if (reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
         var claims = ResultClaims(reply);
         if (claims.Count == 0) return new Verdict(false, null, "no run outcome claim");
+        var pending = claims.SelectMany(s => RunOutcome.Matches(s).Where(m => IsOutcomeAssertion(s, m))
+            .Select(m => (Sentence: s, Run: m.Groups["run"].Value, Numbers: RunNumbers(m.Groups["run"].Value),
+                         Finished: !Regex.IsMatch(m.Value, @"\d+\s+of\s+\d+$")))).ToList();
         for (var i = history.Count - 1; i >= 0; i--)
         {
             if (history[i].Kind == WholeKind.Prompt && history[i].Tool == "human") break;
-            if (IsResultRead(history[i])) return new Verdict(false, null, "completed result read this turn");
+            if (ReadResult(history[i]) is not { } read) continue;
+            pending.RemoveAll(c => (!c.Finished || !read.Unfinished) &&
+                (c.Numbers.Length == 0 || read.Numbers.Length == 0 || c.Numbers.Any(read.Numbers.Contains)));
+            if (pending.Count == 0) return new Verdict(false, null, "completed compatible result read this turn");
         }
         var normal = string.Join("\n", claims.Select(ProposalKey).Distinct().Order(StringComparer.Ordinal));
         var key = "result:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normal)))[..16];
         if (alreadyRefused.Contains(key)) return new Verdict(false, null, "already refused these result claims");
-        var sentence = claims[0];
-        var run = RunOutcome.Match(sentence).Groups["run"].Value;
+        var sentence = pending[0].Sentence;
+        var run = pending[0].Run;
         return new Verdict(true, key,
             $"BRAIN PUSH-BACK (result): RULE 5, RESULT - {run}: \"{Cut(sentence, 300)}\". " +
             "No completed result read is visible since the last human prompt. " +

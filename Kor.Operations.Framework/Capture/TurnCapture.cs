@@ -532,13 +532,13 @@ public static class TurnCapture
     /// "NAME FAIL: N finding(s)". Anchored, so a grep of the SOURCE ("tools/v.py:86:  raise SystemExit(f"GATE FAILED...")
     /// or a print statement does not count.
     /// </summary>
-    private static readonly Regex GateFailSeen = new(
+    internal static readonly Regex GateFailSeen = new(
         @"^[ \t]*(?:GATE FAILED: \S[^\n]*|STEP FAILED: \S[^\n]*|FAIL [^\s:]+[^\n]*?: [^\n]*|stage_gate: (?:STOPPED|REFUSED)[^\n]*|[A-Z][A-Z0-9_ -]{2,40} FAIL: [1-9]\d* finding[^\n]*)$",
         RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     // a line that says something is not there YET is a pending state, not a failure (dry run 3 Nov: "FAIL KOR-D201-DET 01 |
     // text: Revit re-export DXF not available yet")
-    private static readonly Regex PendingState = new(@"\bnot (?:available|made|ready|run|built|exported) yet\b|\bnot yet\b", I);
+    internal static readonly Regex PendingState = new(@"\bnot (?:available|made|ready|run|built|exported) yet\b|\bnot yet\b", I);
 
     // ---- Ian's decisions -----------------------------------------------------------------------------------------------
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
