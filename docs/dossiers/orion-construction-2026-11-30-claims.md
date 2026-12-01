@@ -1,6 +1,6 @@
-# Orion Construction dossier, version 3: claims ledger
+# Orion Construction dossier, version 4: claims ledger
 
-Every factual statement in `KOR-Dossier-Orion-Construction-2026-11-30-v3-web.pdf`, with the source it was read
+Every factual statement in `KOR-Dossier-Orion-Construction-2026-11-30-v4-web.pdf`, with the source it was read
 from on 30 November 2026 and a verdict. Verdicts: **V** verified at the source by the lead; **V2** verified by a
 fact-check helper who fetched the page and quoted it; **A** single-source (Apollo, a LinkedIn-derived database);
 **S** said to us by a person; **OPEN** not verifiable from here. Board row 8959.
@@ -129,3 +129,29 @@ How the KOR-side numbers were produced: Deltek through the `DELTEK_VP` linked se
 | Titles and histories resting on Apollo alone | Own email signatures in KorEmailIndex: Udell "Project Manager" 40 of 40; Paquin "Senior Manager, Development" 16 of 20; Virani "Director, Multifamily Construction" 2 of 2; Baloc "Site Superintendent" 17 of 17; Kandola "Project Coordinator" 10 of 10; Teller "General Superintendent" 3 of 3. Virani also Castanet Kamloops 14 Jun 2026 and Orion team page (Wayback 10 Jan 2026). Bangma: Orion post "our Pre-Construction Manager", Surrey lobbyist registry 2021. Smith: Surrey land-use minutes 1 Oct 2018 (Integrated Construction), Surrey lobbyist registry 2 Jul 2019 (Orion), Orion team page Jan 2026 (Director, Development). Archer: ReNew Canada 28 Oct 2025 and team page Jan 2026 (Director of Sales and Marketing) | Titles confirmed. Removed from the dossier because no second source was found: Bangma at Bird Construction, Archer at Chandos and Fusion, Udell's start date, Theron's start date, Smith "since September 2018". Theron's title rests on Hunter and Apollo. |
 | Council action after 9 Nov 2026 | Council minutes 13 Jul to 9 Nov 2026; council agenda 23 Nov 2026; DPP agenda 25 Nov; Planning agenda 8 Dec; hearing 16 Nov; DP report condition (p.55) that the bylaw be adopted first | Bylaw 10693 not adopted and DP 24-012108 not issued in any posted document. First reading was 8 Sep 2025. |
 | Liens, lawsuits, WorkSafeBC orders | bccourts.ca judgment search, both courts, six queries, with a control that returned 137; news searches | No published BC Supreme Court or Court of Appeal judgment names Orion Commercial Construction, Orion Construction or Astria Properties; no news of a lien, lawsuit, stop-work order or incident. WorkSafeBC penalty summaries, Court Services Online and CanLII each require a CAPTCHA and were not searched by this session. |
+
+## Version 4: court and safety record (searched by Ian Lalonde at a browser, 30 Nov 2026)
+
+Court Services Online, civil search by organisation "Orion Commercial Construction": 10 of 10 results, read from
+`Screenshot 2026-11-30 170953.png`. The list gives parties, court, file number and dates; it does not give the nature of
+any claim. Not searched under the trade name "Orion Construction" or for Astria Properties.
+
+| File | Court | Opened | Last updated | Style of cause | Orion's side |
+|---|---|---|---|---|---|
+| 90201 | Provincial Small Claims, Surrey | 12 Jul 2023 | 24 Jul 2023 | Seaforth Systems Ltd. v Orion Commercial Construction Ltd. | Defendant |
+| 244361 | Supreme Civil, Vancouver | 28 Jun 2024 | 12 Jul 2024 | not listed | not shown |
+| 257329 | Supreme Civil, New Westminster | 1 Apr 2025 | 26 Jan 2026 | Dhami, Jaswinder v Orion Commercial Construction Ltd. | Defendant |
+| 254321 | Supreme Civil, Vancouver | 9 Jun 2025 | 9 Dec 2025 | Orion Commercial Construction Ltd. v Lodam Construction Ltd. | Plaintiff |
+| 255444 | Supreme Civil, Vancouver | 21 Jul 2025 | 26 Mar 2026 | Orion Commercial Construction Ltd. v NCSS Holdings Ltd. | Plaintiff |
+| 255533 | Supreme Civil, Vancouver | 23 Jul 2025 | 23 Jun 2026 | Orion Commercial Construction Ltd. v Maddalozzo, Brittany | Plaintiff |
+| 264333 | Supreme Civil, Vancouver | 10 Jun 2026 | 17 Nov 2026 | Orion Commercial Construction Ltd. v Rooted Properties Ltd. | Plaintiff |
+| 267824 | Supreme Civil, Vancouver | 21 Oct 2026 | 21 Oct 2026 | Orion Commercial Construction Ltd. v South Street (4 Road) Limited Partnership | Plaintiff |
+| 268369 | Supreme Civil, Vancouver | 9 Nov 2026 | 9 Nov 2026 | Herman, Samuel v City of Vancouver | A party; side not shown |
+| 268781 | Supreme Civil, Vancouver | 23 Nov 2026 | 23 Nov 2026 | 1563861 B.C. Ltd. v Orion Commercial Construction Ltd. | Defendant |
+
+- WorkSafeBC penalty summaries, Company "Orion": nothing found (Ian Lalonde, 30 Nov 2026).
+- South Street Development Group is a KOR client in Deltek with 3 jobs, all dormant (30592-01, 30618-01, 30639-01). That
+  "South Street (4 Road) Limited Partnership" is the same group is a name match only.
+- Lodam, NCSS Holdings, Rooted Properties, Seaforth Systems, 1563861 B.C. Ltd. and Maddalozzo: not in Deltek clients or the
+  BD brain (searched by name 30 Nov 2026).
+- CanLII: not searched (CAPTCHA to automated and scripted browsers alike).
