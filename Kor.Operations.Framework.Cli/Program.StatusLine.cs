@@ -66,9 +66,4 @@ public static partial class Program
         try { File.Delete(LoggedMarker(dir)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>The session's arguments before its settings and tools. It names its model (row 1892); --model picks another.</summary>
-    internal static List<string> StartProofArgs(string? model) => new()
-    {
-        "-p", "--model", model ?? "opus", "--output-format", "json", "--permission-mode", "dontAsk", "--strict-mcp-config", "--effort", "low", "--max-turns", "1",
-    };
 }

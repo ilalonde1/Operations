@@ -17,7 +17,7 @@ namespace Kor.Operations.Framework.Start;
 /// exclude superseded rows; a resolution is history and is only counted).
 /// THE HOOK SPLITS IT (board row 1198, 3 Nov): Claude Code caps each hook's additionalContext at 10,000 chars on its own,
 /// and one 9,900 page cut KOR.Drafter's STATE NOW at 3,000 of 7,330 and four modules' legacy index to a fraction. So
-/// the hook's record part (<see cref="Record(ModuleState, int?, bool)"/> split) carries everything but STATE NOW, the
+/// the hook's record part (<see cref="Record(ModuleState, int?, bool, string)"/> split) carries everything but STATE NOW, the
 /// RECORDS, OFFICE LESSONS and LEGACY MEMORY, and names them (the records with their counts); <see cref="State"/> carries
 /// STATE NOW whole (to 9,900), <see cref="RecordsPage"/> the records across pages of 9,900 (3 Nov: KOR.Drafter's 153 were
 /// one count line) and <see cref="Memory"/> office + legacy whole across pages of 9,900. --text and --part all stay one page.
@@ -32,9 +32,12 @@ public static partial class StartRender
     public const int ResumeKeep = 1500;
     public const int OfficeMax = 2500;
 
+    // The commit time is a PC's clock; the record time is KOR-APP01's. Inside two minutes their order is not known.
+    private static readonly TimeSpan StateNowClockAllowance = TimeSpan.FromMinutes(2);
+
     private sealed record Section(string Name, int MaxLevel, Func<int, string> Render);
 
-    public static string Record(ModuleState s, int? budget, string exe) => Record(s, budget, split: false, null, exe);
+    public static string Record(ModuleState s, int? budget, string exe) => Record(s, budget, split: false, exe);
 
     /// <summary>
     /// The record part. <paramref name="split"/> (the SessionStart hook, board row 1198): STATE NOW, the RECORDS, OFFICE
@@ -44,7 +47,7 @@ public static partial class StartRender
     /// those parts (<see cref="PartsLine"/>) and one line with the records' counts per group (RecordsLine). Without it, one
     /// page with every section (--text, --part all).
     /// </summary>
-    public static string Record(ModuleState s, int? budget, bool split, PagesWiring? pages, string exe, string? session = null)
+    public static string Record(ModuleState s, int? budget, bool split, string exe)
     {
         // mistake 138: every credential value in what was read is masked BEFORE any section clips it (a clipped value
         // could fall under the classifier's length rule), and each rendered section is masked again below
@@ -61,16 +64,14 @@ public static partial class StartRender
         {
             new("header", 0, _ => Header(s, exe)),
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
-            pages is not null ? new("state", 0, _ => PagesLine(m, pages, exe, session))
-            : split ? new("state", 0, _ => PartsLine(m))
-                  : new("state", 2, l => StateNow(s.Handover, m, l, whole: budget is null)),
-            new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l, whole: false, onPages: pages is not null)),
+            split ? new("state", 0, _ => PartsLine(m))
+                  : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
+            new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
             // the hook's record part (split): the records are on the RECORDS pages beside it (board row: 107 harvested
             // KOR.Drafter records were a count line at 4,783 of 9,900) - here one line with their counts and where they are
-            pages is not null ? new("records", 0, _ => "RECORDS (current): " + string.Join(", ", RecordGroups(sourced).Select(g => $"{g.Rows.Count} {Label(g.Title)}")) + " - each with its full description on THE PAGES.")
-            : split ? new("records", 0, _ => RecordsLine(m, sourced))
+            split ? new("records", 0, _ => RecordsLine(m, sourced))
                   : new("records", 4, l => Records(m, sourced, l)),
             new("events", 3, l => Events(m, s.Events, l)),
         };
@@ -357,12 +358,12 @@ public static partial class StartRender
     {
         var h = side.Handover is { } x ? x with { Section = SecretGuard.Mask(x.Section) } : null;
         var head = SideHead(side.Module, "STATE NOW", side.ReadAt);
-        var body = StateNow(h, side.Module, 0, whole: true);
+        var body = StateNow(h, side.Module, side.Records, 0, whole: true);
         if (body.Length == 0) body = "STATE NOW: not read - no handover state was read. Answer anything that needs the module's current state 'not checked'.";
         var text = head + "\n" + body;
         if (budget is null || text.Length <= budget || h?.Section is null) return SecretGuard.Mask(text)!;
         var room = budget.Value - (text.Length - h.Section.Length);
-        return SecretGuard.Mask(head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, 0, whole: true))!;
+        return SecretGuard.Mask(head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, side.Records, 0, whole: true))!;
     }
 
     /// <summary>
@@ -373,18 +374,19 @@ public static partial class StartRender
     /// print); content past the last wired page is cut there with a note. Measured 3 Nov: the longest is NetworkOps',
     /// 1,866 office + 21,617 legacy chars - 3 pages of the 4 wired.
     /// </summary>
-    public static string Memory(StartSide side, int page, int pages, int? budget, string exe)
+    public static string Memory(StartSide side, int page, int pages, int? budget, string exe, bool index = false)
     {
         if (page < 1 || pages < page) throw new ArgumentException($"--page {page} is not within 1..{pages}");
-        static StartRecord M(StartRecord r) => r with
+        StartRecord M(StartRecord r) => r with
         {
-            Description = SecretGuard.Mask(r.Description)!, Body = SecretGuard.Mask(r.Body), Name = SecretGuard.Mask(r.Name)!,
+            Description = SecretGuard.Mask(r.Description)!, Body = SecretGuard.Mask(r.Body),
+            Name = SecretGuard.Mask(index ? r.Name.ReplaceLineEndings(" ") : r.Name)!,
         };
         var legacy = side.Records.Where(r => r.FromFileMemory).Select(M).ToList();
         var office = side.Office.Select(M).ToList();
-        var blocks = new List<string> { WriteLine(side.Module) };
-        if (office.Count > 0) blocks.Add(Office(office, 0, exe, capOverride: int.MaxValue));
-        blocks.Add(legacy.Count > 0 ? Legacy(side.Module, legacy, null) : "LEGACY MEMORY: none - this lane has no imported file memory.");
+        var blocks = new List<string> { WriteLine(side.Module, exe, index) };
+        if (index || office.Count > 0) blocks.Add(Office(office, 0, exe, capOverride: int.MaxValue, index: index));
+        blocks.Add(index || legacy.Count > 0 ? Legacy(side.Module, legacy, null, index) : "LEGACY MEMORY: none - this lane has no imported file memory.");
         var body = string.Join("\n", blocks);
         if (budget is null) return SecretGuard.Mask(SideHead(side.Module, "MEMORY", side.ReadAt) + "\n" + body)!;
         // the head names "page N of M"; M is the count of pages the content needs, at most the wired ones
@@ -397,16 +399,18 @@ public static partial class StartRender
         if (page == pages && chunks.Count > pages)
         {
             var note = $"\n... [memory continues past page {pages} of the session start ({chunks.Count - pages} more page(s)) - " +
-                       $"kor start --module \"{side.Module}\" --part memory --text for all]";
+                       $"kor start --module \"{side.Module}\" --part memory{(index ? " --index" : "")} --text for all]";
             // cut at a whole line too (review row 247): the first chunk of this page that leaves room for the note
             text = (Chunk(text, Math.Max(1, budget.Value - headRoom - note.Length)).FirstOrDefault() ?? "").TrimEnd() + note;
         }
         return SecretGuard.Mask(head + "\n" + text)!;
     }
 
-    private static string WriteLine(string module) =>
-        "This is the module's memory, from the DB. A '[title](file.md)' line below names the record whose name is that file's stem: " +
-        $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" show --lane \"{module}\" --name <stem> (Office lines: --lane Office). " +
+    private static string WriteLine(string module, string exe = "kor", bool index = false) =>
+        (index ? "This is an index - an Office decision is whole; every other record is its id and name. One record's body: "
+               : "This is the module's memory, from the DB. A '[title](file.md)' line below names the record whose name is that file's stem: ") +
+        $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" show --lane \"{module}\" --name <{(index ? "name" : "stem")}> (Office lines: --lane Office). " +
+        (index ? $"Records for a task: \"{exe}\" recall --module \"{module}\" \"<task in plain words>\". " : "") +
         $"New memories go into the DB (kor record --module \"{module}\" ..., or as this repo's CLAUDE.md says), never into a memory file.";
 
     /// <summary>Whole lines into chunks of at most <paramref name="max"/> chars (a single longer line is split hard).</summary>
@@ -427,13 +431,32 @@ public static partial class StartRender
         void Flush() { if (cur.Length > 0) { chunks.Add(cur.ToString()); cur.Clear(); } }
     }
 
-    private static string StateNow(HandoverState? h, string module, int level, bool whole)
+    /// <summary>Age only, not a contradiction check. Stale means a changed source, not a withdrawn decision.</summary>
+    private static string? StateNowAge(HandoverState h, string module, IReadOnlyList<StartRecord> records)
+    {
+        if (h.Section is null) return null;
+        if (h.AgeWhy is { } why)
+            return $"STATE NOW's age could not be checked ({why}): a newer decision in this lane may overrule it.";
+        if (h.LastChangedAt is not { } at) return null;
+        var newer = records.Where(r => r.Lane == module && r.Kind == "decision" && r.Status is not ("retired" or "superseded")
+                                      && r.CreatedAtUtc is { } created && created - at > StateNowClockAllowance)
+                           .OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToList();
+        if (newer.Count == 0) return null;
+        var newest = newer[0];
+        // A database name is at most 120 chars. With five int ids and the true count, the whole line is under 400.
+        var name = newest.Name.ReplaceLineEndings(" ");
+        var others = newer.Count == 1 ? "" : $" and {newer.Count - 1} more: " + string.Join(", ", newer.Skip(1).Take(4).Select(r => $"#{r.Id}"));
+        return $"STATE NOW is older than decision #{newest.Id} {name} ({Stamp(newest.CreatedAtUtc!.Value)}){others}: that decision wins where they differ - read it.";
+    }
+
+    private static string StateNow(HandoverState? h, string module, IReadOnlyList<StartRecord> records, int level, bool whole)
     {
         if (h is null) return "";
         if (h.Section is null)
             return $"STATE NOW: not read - {h.Why}. Answer anything that needs the module's current state 'not checked'.";
         var head = $"STATE NOW - the module's current state, from its handover at HEAD ({h.Where}):";
         var lines = new List<string> { head };
+        if (StateNowAge(h, module, records) is { } age) lines.Add(age);
         if (h.Dirty) lines.Add("the handover has uncommitted changes - commit them to show them here");
         lines.Add(level switch
         {
@@ -461,9 +484,7 @@ public static partial class StartRender
         };
     }
 
-    /// <summary>The resume. Row 1569: <paramref name="whole"/> (THE PAGES) never cuts it and <paramref name="onPages"/> (the record part when the
-    /// pages are wired) leaves it to them; only the old wiring's record part still cuts it at <see cref="ResumeCap"/>.</summary>
-    private static string ResumeText(ResumeChoice c, StoredEvent? end, string module, int level, bool whole, bool onPages)
+    private static string ResumeText(ResumeChoice c, StoredEvent? end, string module, int level)
     {
         var lines = new List<string>();
         if (c.Chosen is { } r)
@@ -471,13 +492,11 @@ public static partial class StartRender
             var block = r.ResumeBlock.Trim();
             lines.Add((r.Id == 0 ? $"RESUME - not yet a LaneState: {r.WrittenBy}, written {Stamp(r.WrittenAtUtc)}"
                                  : $"RESUME - LaneState #{r.Id}, written {Stamp(r.WrittenAtUtc)} by {r.WrittenBy}") +
-                      (r.Session is null ? "" : $" (session {r.Session})") + $"; chosen: {c.Why}" +
-                      (onPages ? $" - {block.Length} chars, whole on THE PAGES." : ":"));
+                      (r.Session is null ? "" : $" (session {r.Session})") + $"; chosen: {c.Why}:");
             // the first ResumeKeep characters are a floor: kept whole, the note goes AFTER them
             var keep = level == 0 ? ResumeCap : ResumeKeep;
-            if (!onPages)
-                lines.Add(whole || block.Length <= keep ? block
-                    : block[..keep] + $" ... [resume cut at {keep} of {block.Length} chars - kor start --module \"{module}\" --text]");
+            lines.Add(block.Length <= keep ? block
+                : block[..keep] + $" ... [resume cut at {keep} of {block.Length} chars - kor start --module \"{module}\" --text]");
         }
         else lines.Add($"RESUME: {c.Why}.");
         if (end is { } e)
@@ -587,15 +606,38 @@ public static partial class StartRender
         return string.Join("\n", lines);
     }
 
-    private static string Office(IReadOnlyList<StartRecord> office, int level, string exe, int? capOverride = null)
+    private static string Office(IReadOnlyList<StartRecord> office, int level, string exe, int? capOverride = null, bool index = false)
     {
+        if (index)
+        {
+            var rows = office.Where(r => r.Name != ModuleState.IndexName).OrderByDescending(r => r.Id).ToList();
+            var groups = new List<string>();
+            void Group(string title, IEnumerable<StartRecord> records, string detail, Func<StartRecord, string> line)
+            {
+                var entries = records.Select(line).ToList();
+                groups.Add(entries.Count == 0 ? title + ": none."
+                    : $"{title} ({entries.Count}, {detail}newest first):\n" + string.Join("\n", entries));
+            }
+            Group("OFFICE DECISIONS", rows.Where(r => r.Kind == "decision"), "whole, ",
+                  r => $"- record #{r.Id} [decision] {r.Name} - {r.Description}");
+            var lessons = rows.Where(r => r.Kind == "lesson").ToList();
+            if (lessons.Any(r => r.HasLiveCheck is null))
+                Group("OFFICE LESSONS", lessons, "checks not read, ", r => $"- #{r.Id} {r.Name}");
+            else
+            {
+                Group("OFFICE LESSONS WITH A LIVE brain.Check", lessons.Where(r => r.HasLiveCheck == true), "", r => $"- #{r.Id} {r.Name}");
+                Group("OFFICE LESSONS WITH NO brain.Check", lessons.Where(r => r.HasLiveCheck == false), "", r => $"- #{r.Id} {r.Name}");
+            }
+            Group("OTHER OFFICE RECORDS", rows.Where(r => r.Kind is not ("decision" or "lesson")), "", r => $"- #{r.Id} [{r.Kind}] {r.Name}");
+            return string.Join("\n", groups);
+        }
         if (office.Count == 0) return "";
         var cap = capOverride ?? (level == 0 ? OfficeMax : 1200);
         var head = $"OFFICE LESSONS (lane '{ModuleState.OfficeLane}') - every KOR lead gets these, the same day they are learned. They bind here too. " +
                    $"Body: \"{exe}\" memory --module {ModuleState.OfficeLane}.";
         if (level >= 2) return head + " [cut at the session-start limit - kor start --text]";
-        var index = office.FirstOrDefault(r => r.Name == ModuleState.IndexName)?.Body;
-        var text = index is not null ? head + "\n" + index.Trim()
+        var indexBody = office.FirstOrDefault(r => r.Name == ModuleState.IndexName)?.Body;
+        var text = indexBody is not null ? head + "\n" + indexBody.Trim()
             : string.Join("\n", new[] { head }.Concat(office.Where(r => r.Name != ModuleState.IndexName)
                                                            .Select(r => $"- record #{r.Id} [{r.Kind}] {r.Name} - {r.Description}")));
         if (text.Length <= cap) return text;
@@ -626,18 +668,22 @@ public static partial class StartRender
               $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" list --lane \"{module}\"";
     }
 
-    private static string Legacy(string module, List<StartRecord> legacy, int? room)
+    private static string Legacy(string module, List<StartRecord> legacy, int? room, bool index = false)
     {
-        var index = legacy.FirstOrDefault(r => r.Name == ModuleState.IndexName);
         var rows = legacy.Where(r => r.Name != ModuleState.IndexName).ToList();
+        if (index)
+            return rows.Count == 0 ? "LEGACY MEMORY: none - this lane has no imported file memory."
+                : $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record; ids and names):\n" +
+                  string.Join("\n", rows.OrderByDescending(r => r.Id).Select(r => $"- #{r.Id} {r.Name}" + (r.Status == "stale" ? " [STALE]" : "")));
+        var indexRecord = legacy.FirstOrDefault(r => r.Name == ModuleState.IndexName);
         var head = $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record above; " +
                    "a row imported with its file's SHA-256 goes stale when the file changes, one imported before 168 has no source)";
         // with an index: the STALE names on a line of their own, the index whole, then the rows it does not name. Without
         // one: every row on its own line, a stale one marked there (review row 268: never a name twice, never "...: a, b:")
-        var full = index?.Body is { } b
+        var full = indexRecord?.Body is { } b
             ? head + Names("STALE - the memory file changed since it was imported (read the file, or re-import the lane)",
                            rows.Where(r => r.Status == "stale").Select(r => r.Name).ToList(), module) +
-              $"\nThe lane's curated index, record #{index.Id}:\n" + b.Trim() +
+              $"\nThe lane's curated index, record #{indexRecord.Id}:\n" + b.Trim() +
               Names("Imported, not named in the index", rows.Where(r => !NamedIn(b, r.Name)).Select(r => r.Name).ToList(), module)
             : string.Join("\n", new[] { head + ":" }.Concat(rows.Select(r => $"- record #{r.Id} [{r.Kind}] {r.Name} - {r.Description}" +
                 (r.Status == "stale" ? " [STALE - the memory file changed since it was imported]" : ""))));

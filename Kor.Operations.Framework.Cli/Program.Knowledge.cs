@@ -32,7 +32,8 @@ public static partial class Program
     /// can be read is judged - SessionCapture.Check). Otherwise one unit of work: read the marker and the
     /// commits, write the capture-ask, commit; only then print the block. Any failure allows (hook mode exits 0 silent).
     /// </summary>
-    private static int CaptureCheck(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
+    private static int CaptureCheck(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog,
+                                    Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null)
     {
         if (o.Get("--replay") is { } replay) return CaptureCheckReplay(replay, o.Get("--since"), output);
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-check reads the Stop JSON on stdin"));
@@ -43,7 +44,8 @@ public static partial class Program
             if (!hook) output.WriteLine("allow: stop_hook_active - no database call");
             return 0;
         }
-        var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module")));
+        var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module"), readResumeAge: readResumeAge));
+        if (d.FreshnessError is { } fault) LogHookError(hookErrorLog, o, fault);
         if (d.Block) output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
         else if (!hook) output.WriteLine($"allow: {d.Why}");
         return 0;
@@ -55,7 +57,8 @@ public static partial class Program
     /// (<see cref="TurnCapture.Evaluate"/>); "recorded" is read off the turn's own commands (a kor record / kor issue /
     /// kor_brain.py note that did not fail), because the DB rows of an old turn are not tied to it by time here. One JSON
     /// line per turn at or after --since, then one summary line. Reads only; writes nothing anywhere. The commit ask is not
-    /// replayed (it is unchanged, and keyed on DB events).
+    /// replayed (it is unchanged, and keyed on DB events). Resume freshness is an ESTIMATE from completed non-test save
+    /// results and transcript timestamps, not evidence that a LaneState row exists; live Stop reads only the database.
     /// </summary>
     private static int CaptureCheckReplay(string what, string? sinceText, TextWriter output)
     {
@@ -63,7 +66,7 @@ public static partial class Program
             ? File.ReadAllLines(what).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
             : new List<string> { what };
         DateTimeOffset? since = sinceText is null ? null : DateTimeOffset.Parse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
-        int turns = 0, asked = 0, recorded = 0, unreadable = 0;
+        int turns = 0, asked = 0, recorded = 0, unreadable = 0, staleResumes = 0;
         var byKind = new Dictionary<string, int>();
         foreach (var f in files)
         {
@@ -73,8 +76,12 @@ public static partial class Program
             try { all = TurnCapture.Turns(f); }
             catch (Exception e) { unreadable++; output.WriteLine(JsonSerializer.Serialize(new { transcript = f, error = e.Message })); continue; }
             var launches = all.SelectMany(t => t.Tools).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
+            var startedAt = all.Select(t => t.Start.At).FirstOrDefault(at => at is not null);
+            DateTimeOffset? lastSavedAt = null;
             foreach (var whole in all)
             {
+                var previousSave = lastSavedAt;
+                lastSavedAt = TurnCapture.ReplayResumeSavedAt(whole, previousSave); // keep history before --since too
                 if (since is { } s && (whole.Start.At is null || whole.Start.At < s)) continue;
                 // as the live hook sees it: first at the turn's FIRST Stop (what was done and said up to the first Stop-hook
                 // feedback); if nothing is asked there and another hook blocked, again at the continuation's Stop, over the
@@ -93,6 +100,10 @@ public static partial class Program
                 }
                 if (rec) recorded++;
                 var asks = reasons.Count > 0 && !rec;
+                var savedAtStop = TurnCapture.ReplayResumeSavedAt(t, previousSave);
+                var resumeFrom = savedAtStop ?? startedAt;
+                var resumeStale = asks && t.EndAt is { } stopAt && resumeFrom is { } from && stopAt - from > SessionCapture.ResumeStaleAfter;
+                if (resumeStale) staleResumes++;
                 if (asks)
                 {
                     asked++;
@@ -101,7 +112,7 @@ public static partial class Program
                 output.WriteLine(JsonSerializer.Serialize(new
                 {
                     transcript = f, line = t.Start.Line, end = t.EndLine, at = t.Start.At, origin = t.Start.Origin, peer = t.Start.PeerName, entry = t.Start.Entrypoint,
-                    asks, recorded = rec,
+                    asks, recorded = rec, resume_stale = resumeStale, resume_clock = "transcript",
                     // masked like the prompt and reply heads: a replay prints transcript text, never a credential value
                     reasons = reasons.Select(r => new { kind = r.Kind, line = r.Line, text = SecretGuard.Mask(r.Text) }),
                     prompt = Head(t.Start.Text, 300), reply = Head(t.FinalReply, 300), runs = runs.Count,
@@ -109,7 +120,7 @@ public static partial class Program
             }
         }
         output.WriteLine($"replay: {files.Count} transcript(s), {unreadable} unreadable; {turns} turn(s){(since is null ? "" : $" since {since:O}")}; " +
-                         $"asked {asked} of {turns}; {recorded} recorded something themselves; by reason (a turn can have several): " +
+                         $"asked {asked} of {turns}; stale resume {staleResumes} (transcript clock estimate); {recorded} recorded something themselves; by reason (a turn can have several): " +
                          string.Join(", ", byKind.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}")));
         return 0;
     }
@@ -218,10 +229,17 @@ public static partial class Program
             throw new RecordRefusedException($"--check {c} is not a file ({full}): name the hook, guard, gate or test that enforces the lesson, " +
                                              "row:<board row> that builds it, or check:<brain.Check id>");
         var dir = Path.GetDirectoryName(full)!;
-        var top = Git.TopLevel(dir) ?? throw new RecordRefusedException($"--check {c} is not in a git repo: a check is code the office keeps");
+        var top = Git.TopLevelChecked(dir, c, "index") ?? throw new RecordRefusedException($"--check {c} is not in a git repo: a check is code the office keeps");
         var rel = Path.GetRelativePath(top, full).Replace('\\', '/');
-        if (Git.Run(top, "ls-files", "--error-unmatch", "--", rel) is null)
-            throw new RecordRefusedException($"--check {c} is not tracked by git in {top}: commit the check, then cite it");
+        var tracked = Git.Exec(top, Git.DefaultTimeout, "ls-files", "--error-unmatch", "--", rel);
+        if (!tracked.Ok)
+        {
+            if (tracked is { Expired: false, ExitCode: 1, Stdout: "" } && tracked.Stderr?.ReplaceLineEndings("\n") ==
+                $"error: pathspec '{rel}' did not match any file(s) known to git\nDid you forget to 'git add'?\n")
+                throw new RecordRefusedException($"--check {c} is not tracked by git in {top}: commit the check, then cite it");
+            throw Git.CouldNotCheck(top, rel, "index", tracked, Git.DefaultTimeout);
+        }
+        if (string.IsNullOrWhiteSpace(tracked.Stdout)) throw Git.CouldNotCheck(top, rel, "index", tracked, Git.DefaultTimeout);
         return $"{Git.Leaf(top) ?? top}:{rel}";
     }
 
@@ -234,8 +252,10 @@ public static partial class Program
         {
             var (path, rev) = SplitGitSource(src[4..], TrackedIn(where));
             var g = RecordStore.At(where, path, rev);
-            var head = RecordStore.Lower(Git.Run(g.RepoDir, "rev-parse", "HEAD")?.Trim());
-            if (g.Commit == head && !string.IsNullOrWhiteSpace(Git.Run(g.RepoDir, "status", "--porcelain", "--", g.Path)))
+            var raw = Git.CheckedOutput(g.RepoDir, g.Path, "HEAD", Git.DefaultTimeout, "rev-parse", "HEAD");
+            var head = RecordStore.Lower(raw);
+            if (head is null) throw Git.CouldNotCheck(g.RepoDir, g.Path, "HEAD", new Git.Result(0, raw, false), Git.DefaultTimeout);
+            if (g.Commit == head && !string.IsNullOrWhiteSpace(Git.CheckedOutput(g.RepoDir, g.Path, g.Commit, Git.DefaultTimeout, "status", "--porcelain", "--", g.Path)))
                 throw new RecordRefusedException($"{g.Path} has uncommitted changes - commit it, then cite the commit");
             return new Src(g, null, null, null, null);
         }
@@ -328,7 +348,7 @@ public static partial class Program
         if (o.Get("--source-path") is { } p)
         {
             git = RecordStore.AtHead(where, p);
-            if (!string.IsNullOrWhiteSpace(Git.Run(git.RepoDir, "status", "--porcelain", "--", git.Path)))
+            if (!string.IsNullOrWhiteSpace(Git.CheckedOutput(git.RepoDir, git.Path, git.Commit, Git.DefaultTimeout, "status", "--porcelain", "--", git.Path)))
                 throw new RecordRefusedException($"{git.Path} has uncommitted changes - commit it, then cite the commit");
         }
         var issue = new NewRecord(lane, name, "issue", description, body, by, git,
@@ -389,7 +409,8 @@ public static partial class Program
     public static List<int> IssueIds(string? message) =>
         message is null ? new List<int>() : IssueTag.Matches(message).Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).Distinct().ToList();
 
-    private static List<int> IssuesNamedInHead(string dir) => IssueIds(Git.Run(dir, "log", "-1", "--format=%B", "HEAD"));
+    private static List<int> IssuesNamedInHead(string dir) =>
+        IssueIds(Git.CheckedOutput(dir, "commit message", "HEAD", Git.DefaultTimeout, "log", "-1", "--format=%B", "HEAD"));
 
     /// <summary>kor resolve --issue N --because "..." [--session S] [--dir D]: a source-checked issue, by its changed file.</summary>
     private static int Resolve(Options o, TextWriter output, BrainDb? db)

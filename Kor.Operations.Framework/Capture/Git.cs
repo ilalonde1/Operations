@@ -1,24 +1,33 @@
 using System.Diagnostics;
 using System.Text;
+using Kor.Operations.Framework.Records;
 
 namespace Kor.Operations.Framework.Capture;
 
 /// <summary>
 /// Runs git as a child process (argv, no shell) with a hard timeout. A git that fails, exits non-zero or overruns gives
-/// null - the caller records what it can; a hook must never hang or fail because git did.
+/// null from Run - suitable only for best-effort capture, never evidence of absence. Source checks use Exec and
+/// verb-specific exit/stdout/stderr signatures; timeout, start failure, other errors and malformed output refuse as
+/// "could not check". Covers the process/output deadline, not the truth of git's answer or filesystem-only probes.
+/// Same-class miss: a git that answers wrongly but in time with a plausible success/absence signature is still believed.
 /// </summary>
 public static class Git
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>Best effort only: null means unknown, NOT absent. Use Exec for absence/staleness decisions.</summary>
     public static string? Run(string dir, params string[] args) => Run(dir, DefaultTimeout, args);
 
     /// <summary>One git run as <see cref="Exec"/> saw it. <paramref name="ExitCode"/> null = it never reached an exit
     /// (could not start, threw, or ran out of time); <paramref name="Expired"/> = its time ran out, process or output.</summary>
     public sealed record Result(int? ExitCode, string? Stdout, bool Expired)
     {
+        public string? Stderr { get; init; }
         public bool Ok => ExitCode == 0 && !Expired && Stdout is not null;
     }
+
+    // Test-only, execution-context-local fault injection. Null delegates/results use the real process runner.
+    internal static readonly AsyncLocal<Func<string, TimeSpan, string[], Result?>?> TestRunner = new();
 
     public static string? Run(string dir, TimeSpan timeout, params string[] args) =>
         Exec(dir, timeout, args) is { Ok: true } r ? r.Stdout : null;
@@ -32,6 +41,7 @@ public static class Git
     /// </summary>
     public static Result Exec(string dir, TimeSpan timeout, params string[] args)
     {
+        if (TestRunner.Value?.Invoke(dir, timeout, args) is { } injected) return injected;
         var sw = Stopwatch.StartNew();
         var psi = new ProcessStartInfo("git")
         {
@@ -44,6 +54,8 @@ public static class Git
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        // Keep command-specific absence diagnostics in English, independent of the user's locale.
+        psi.Environment["LC_ALL"] = "C";
         foreach (var a in args) psi.ArgumentList.Add(a);
         Process? p = null;
         try
@@ -65,7 +77,7 @@ public static class Git
             var left = timeout - sw.Elapsed;
             if (!Task.WaitAll(new Task[] { stdout, stderr }, Ms(left < StreamGrace ? StreamGrace : left)))
                 return new Result(null, null, true);
-            return new Result(p.ExitCode, stdout.Result, false);
+            return new Result(p.ExitCode, stdout.Result, false) { Stderr = stderr.Result };
         }
         catch
         {
@@ -105,18 +117,60 @@ public static class Git
     // a negative TimeSpan would be -1 ms = wait forever to WaitForExit; clamp it, and cap at int.MaxValue
     private static int Ms(TimeSpan t) => t <= TimeSpan.Zero ? 0 : (int)Math.Min(t.TotalMilliseconds, int.MaxValue);
 
-    /// <summary>The repo's top-level folder, or null when dir is not inside a git work tree.</summary>
+    /// <summary>Best-effort repo discovery: the top-level folder, or null on any git failure. Null is not proof of absence.</summary>
     public static string? TopLevel(string dir)
     {
-        var t = Run(dir, "rev-parse", "--show-toplevel")?.Trim();
-        return string.IsNullOrEmpty(t) ? null : t;
+        var top = Run(dir, "rev-parse", "--show-toplevel")?.Trim();
+        return string.IsNullOrEmpty(top) ? null : top;
+    }
+
+    /// <summary>For absence decisions: top-level folder, null for a proven non-worktree, or refusal when git could not check.</summary>
+    public static string? TopLevelChecked(string dir, string path, string rev)
+    {
+        var r = Exec(dir, DefaultTimeout, "rev-parse", "--show-toplevel");
+        if (NotARepository(r) || r is { Expired: false, ExitCode: 128, Stdout: "" } &&
+            r.Stderr?.Contains("this operation must be run in a work tree", StringComparison.OrdinalIgnoreCase) == true) return null;
+        if (r.Ok && r.Stdout!.Trim() is { Length: > 0 } top && Path.IsPathFullyQualified(top)) return top;
+        throw CouldNotCheck(dir, path, rev, r, DefaultTimeout);
+    }
+
+    // Shared only by rev-parse's --show-toplevel and --git-path queries. Other fatal exits remain unknown.
+    internal static bool NotARepository(Result result) =>
+        result is { Expired: false, ExitCode: 128, Stdout: "" } &&
+        result.Stderr?.Contains("not a git repository", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Quiet rev-parse's three outcomes: SHA, null for its exact negative answer, or a refusal on unknown.</summary>
+    public static string? VerifiedSha(string dir, string spec, string path, string rev, TimeSpan timeout)
+    {
+        var r = Exec(dir, timeout, "rev-parse", "--verify", "--quiet", spec);
+        if (r is { Expired: false, ExitCode: 1, Stdout: "", Stderr: "" }) return null;
+        if (r.Ok && r.Stdout!.Trim() is { } sha && IsSha(sha)) return sha.ToLowerInvariant();
+        throw CouldNotCheck(dir, path, rev, r, timeout);
+    }
+
+    /// <summary>A command with no negative-answer exit: output (including empty), or an unknown refusal.</summary>
+    public static string CheckedOutput(string dir, string path, string rev, TimeSpan timeout, params string[] args)
+    {
+        var r = Exec(dir, timeout, args);
+        if (r.Ok) return r.Stdout!;
+        throw CouldNotCheck(dir, path, rev, r, timeout);
+    }
+
+    public static RecordRefusedException CouldNotCheck(string dir, string path, string rev, Result result, TimeSpan timeout)
+    {
+        var why = result.Expired ? $"timed out after {Freshness.Secs(timeout)} s"
+            : result.ExitCode is null ? "could not start or complete"
+            : result.ExitCode == 0 ? "returned an invalid answer (exit 0)"
+            : $"failed (exit {result.ExitCode})";
+        // Do not echo arbitrary stderr: it can contain secrets, or misleading absence wording from a fatal error.
+        return new RecordRefusedException($"could not check {path} at {rev} in {dir}: git {why} - nothing is claimed about the file; run it again");
     }
 
     /// <summary>
     /// The repo's top-level folder without starting git (~120 ms a process on this machine, 3 Nov - K6's start budget): the
     /// nearest folder at or above <paramref name="dir"/> holding a <c>.git</c> directory or valid gitdir file,
     /// with forward slashes as git prints it. Keeps the WORKTREE location, including when git would refuse ownership.
-    /// Unreadable or unsupported layouts still ask git (<see cref="TopLevel"/>).
+    /// Unreadable or unsupported layouts still ask git (<see cref="TopLevel"/>); any git failure returns null, not a refusal.
     /// </summary>
     public static string? TopLevelFast(string dir)
     {
@@ -155,7 +209,7 @@ public static class Git
         return Leaf(repo.Value.Top);
     }
 
-    private static (string Top, string GitDir)? RepositoryFiles(string dir)
+    internal static (string Top, string GitDir)? RepositoryFiles(string dir)
     {
         try
         {

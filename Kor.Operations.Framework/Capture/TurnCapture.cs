@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Context;
 
 namespace Kor.Operations.Framework.Capture;
 
@@ -73,7 +74,11 @@ public static class TurnCapture
     public sealed record Prompt(int Line, DateTimeOffset? At, string Origin, string? PeerName, string Text, string? Entrypoint = null);
 
     public sealed record ToolCall(int Line, string Id, string Name, string? Command, string? Cwd, bool Background, string? Output,
-                                  bool IsError, string? BackgroundTaskId);
+                                  bool IsError, string? BackgroundTaskId)
+    {
+        public DateTimeOffset? CompletedAt { get; init; }
+        public int? ResultLine { get; init; }
+    }
 
     public sealed record Notification(int Line, string TaskId, string? ToolUseId, string Status, int? ExitCode, string? OutputFile,
                                       string Summary);
@@ -81,6 +86,11 @@ public static class TurnCapture
     public sealed record Turn(Prompt Start, string? PreviousReply, IReadOnlyList<ToolCall> Tools,
                               IReadOnlyList<Notification> Notifications, string FinalReply, int FinalReplyLine, int EndLine)
     {
+        /// <summary>Transcript clock only, for the offline freshness estimate.</summary>
+        public DateTimeOffset? EndAt { get; init; }
+        public DateTimeOffset? FirstStopAt { get; init; }
+        /// <summary>Successful result lines for this session, on the transcript's clock; replay only.</summary>
+        public IReadOnlyList<(int Line, DateTimeOffset At)> ResumeSaves { get; init; } = Array.Empty<(int, DateTimeOffset)>();
         /// <summary>The pipeline failure lines (<see cref="GateFailSeen"/>) already in a tool result of an EARLIER turn of
         /// what was read - a re-read of one is history, not news (the lead, 3 Nov; dry run: 24 of 70 such asks).</summary>
         public IReadOnlySet<string> SeenBefore { get; init; } = new HashSet<string>();
@@ -101,6 +111,8 @@ public static class TurnCapture
             Tools = Tools.Where(c => c.Line < at).ToList(),
             Notifications = Notifications.Where(n => n.Line < at).ToList(),
             FinalReply = FirstStopReply ?? "",
+            ResumeSaves = ResumeSaves.Where(s => s.Line < at).ToList(),
+            EndAt = FirstStopAt,
             FirstStopLine = null,
         };
     }
@@ -185,10 +197,13 @@ public static class TurnCapture
         public readonly List<ToolCall> Tools = new();
         public readonly Dictionary<string, int> ToolIndex = new();
         public readonly List<Notification> Notes = new();
+        public readonly List<(int Line, DateTimeOffset At)> ResumeSaves = new();
         public readonly StringBuilder Reply = new();
         public int ReplyLine;
         public int End;
+        public DateTimeOffset? EndAt;
         public int? FirstStop;
+        public DateTimeOffset? FirstStopAt;
         public string? FirstStopReply;
     }
 
@@ -202,6 +217,7 @@ public static class TurnCapture
         var turns = new List<Turn>();
         var p = new Pending();
         string? lastReply = null;
+        string? sessionId = null;
         bool? sidechainMode = null;
         void Close()
         {
@@ -209,7 +225,8 @@ public static class TurnCapture
             {
                 var reply = p.Reply.ToString().Trim();
                 turns.Add(new Turn(p.Start, p.PrevReply, p.Tools.ToList(), p.Notes.ToList(), reply, p.ReplyLine, p.End)
-                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply });
+                          { FirstStopLine = p.FirstStop, FirstStopReply = p.FirstStopReply, EndAt = p.EndAt, FirstStopAt = p.FirstStopAt,
+                            ResumeSaves = p.ResumeSaves.ToList() });
                 if (reply.Length > 0) lastReply = reply;
             }
         }
@@ -228,6 +245,7 @@ public static class TurnCapture
                 var side = d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True;
                 sidechainMode ??= side;
                 if (side != sidechainMode) continue;
+                sessionId ??= S(d, "sessionId");
                 if (!d.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object) continue;
                 msg.TryGetProperty("content", out var content);
                 DateTimeOffset? at = DateTimeOffset.TryParse(S(d, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var ts) ? ts : null;
@@ -256,6 +274,7 @@ public static class TurnCapture
                         }
                     }
                     p.End = no;
+                    p.EndAt = at;
                     continue;
                 }
                 // user
@@ -266,16 +285,23 @@ public static class TurnCapture
                     foreach (var b in content.EnumerateArray())
                     {
                         if (S(b, "type") != "tool_result") continue;
+                        var result = Text(b.TryGetProperty("content", out var c) ? c : default);
+                        var error = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True;
+                        // The result is evidence even when its call was a wrapper, or is absent from this transcript.
+                        if (at is { } savedAt && ContextTranscript.StateSaveSucceeded(!error, result, sessionId))
+                            p.ResumeSaves.Add((no, savedAt));
                         var id = S(b, "tool_use_id") ?? "";
                         if (!p.ToolIndex.TryGetValue(id, out var k)) continue;
                         p.Tools[k] = p.Tools[k] with
                         {
-                            Output = Text(b.TryGetProperty("content", out var c) ? c : default),
-                            IsError = b.TryGetProperty("is_error", out var e) && e.ValueKind == JsonValueKind.True,
+                            Output = result,
+                            IsError = error,
                             BackgroundTaskId = bgTask ?? p.Tools[k].BackgroundTaskId,
+                            CompletedAt = at, ResultLine = no,
                         };
                     }
                     p.End = no;
+                    p.EndAt = at;
                     continue;
                 }
                 var text = Text(content);
@@ -289,17 +315,18 @@ public static class TurnCapture
                 if (kind is null)
                 {
                     p.End = no;
+                    p.EndAt = at;
                     // Claude Code's own text inside the turn (Stop hook feedback, images, reminders). After Stop-hook feedback
                     // the reply that follows is the turn's reply, not the one the hook answered.
                     if (text.TrimStart().StartsWith("Stop hook feedback", StringComparison.Ordinal))
                     {
-                        if (p.FirstStop is null) { p.FirstStop = no; p.FirstStopReply = p.Reply.ToString().Trim(); }
+                        if (p.FirstStop is null) { p.FirstStop = no; p.FirstStopReply = p.Reply.ToString().Trim(); p.FirstStopAt = at; }
                         p.Reply.Clear();
                     }
                     continue;
                 }
                 Close();
-                p = new Pending { PrevReply = lastReply, End = no };
+                p = new Pending { PrevReply = lastReply, End = no, EndAt = at };
                 var peer = kind == "peer" && o.ValueKind == JsonValueKind.Object ? S(o, "name") : null;
                 p.Start = new Prompt(no, at, kind, peer, text, S(d, "entrypoint"));
                 if (kind == "task-notification")
@@ -651,6 +678,15 @@ public static class TurnCapture
     private static string Clip(string s, int n) => s.Length <= n ? s : s[..(n - 3)] + "...";
 
     // ---- was something recorded in the turn (replay) -------------------------------------------------------------------
+    /// <summary>Replay only: last successful state result seen by this Stop on the transcript's clock. This is not
+    /// evidence of a database row, and is never used by SessionCapture.Check.</summary>
+    public static DateTimeOffset? ReplayResumeSavedAt(Turn t, DateTimeOffset? previous)
+    {
+        foreach (var (_, at) in t.ResumeSaves)
+            previous = previous is { } old && old > at ? old : at;
+        return previous;
+    }
+
     private static readonly Regex RecordCommand = new(@"(?:^|[;&|(\n]|\s)(?:[^\s""';&|]*[\\/])?[""']?kor(?:\.exe)?[""']?\s+(?:record|issue)\b|kor_brain\.py[""']?\s+note\b", I);
 
     /// <summary>Replay only: the turn ran a `kor record` / `kor issue` (or the older kor_brain.py note) that did not fail.</summary>

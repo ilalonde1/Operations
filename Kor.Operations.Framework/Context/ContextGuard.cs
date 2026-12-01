@@ -73,8 +73,10 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// nothing, because the writers of brain.LaneState a search of the kor CLI found take text it does not have (kor state: a block
 /// the session writes; capture-compact: the compactor's summary).
 ///
-/// The warning is said once per line crossed. Live, the hook reads its own last warning (<see cref="WarnMarker"/>) back off the
-/// transcript tail; the replay keeps it in memory.
+/// Each new line gets the full warning, then each call gets a short reminder until a non-error kor state result for this
+/// session appears after that FULL warning. Repeats do not reset it. The command-recognised save call itself is silent;
+/// shell-variable calls may get a repeat before running. Live reads the full warning and result back off the tail;
+/// replay keeps them in memory. The whole output line is checked, not the command that produced it.
 ///
 /// WHERE IT IS SAID: PreToolUse hookSpecificOutput.additionalContext (WARN) and permissionDecision deny with its reason
 /// (STOP), both of which the model reads; UserPromptSubmit additionalContext (WARN and STOP, so a prompt to a stopped
@@ -98,7 +100,8 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// A session that grows without calling a tool (a long text answer: no PreToolUse fires; the next
 /// prompt's UserPromptSubmit still says STOP); one call whose result jumps past the line (a subagent once grew 191,340 in
 /// one request: a call allowed at 849k would land near 1,040k, past the cliff, with no handover); whether a session
-/// obeys a warning (G5 does not check that its state was saved); a
+/// saves useful state (G5 checks the success line for this session after the full warning, never what was saved;
+/// a cat of an old log with that exact line also counts); a
 /// model the docs do not list, judged on 200k (warned at 140k, stopped at 170k even if its window is 1M); a transcript that
 /// lags behind the session (the reading is the last line ON DISK: a result not yet written is not counted); history
 /// beyond the tail read (<see cref="ContextTranscript.MaxScan"/>), so a STOP crossing older than that counts the whole
@@ -107,7 +110,8 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// does it, the decision in docs/G5-CONTEXT-STOPS.md); a handover that is written but says nothing useful (G5 checks that it was written, not what it says); an auto-compact
 /// window set by managed settings or by a --settings/--autocompact flag at launch (not read: see
 /// <see cref="CompactSettings"/>).
-/// Same-class fault it would miss: a session at 290k that answers one prompt with one large Read and then a text-only reply:
+/// Same-class fault it would miss: kor state with an empty or stale file still silences the warning: the guard checks
+/// that a save happened, never its contents. Also, a session at 290k that answers one prompt with one large Read and then a text-only reply:
 /// nothing warned before the Read, a text reply fires no PreToolUse, so only its next prompt hears of it.
 /// </summary>
 public static class ContextGuard
@@ -142,6 +146,8 @@ public static class ContextGuard
     }
 
     public const string WarnMarker = "[kor context] WARN at ";
+    private const string RepeatText = "tokens of context; state not saved since the warning at ";
+    public static bool IsRepeatWarning(string text) => text.Contains(RepeatText, StringComparison.Ordinal);
     public const string StopMarker = "[kor context] STOP at ";
 
     private static readonly Regex OneMillionModel = new(
@@ -179,9 +185,9 @@ public static class ContextGuard
     private static long WarnLineOf(long tokens, long ceiling) =>
         tokens < WarnAt(ceiling) ? -1 : (tokens - WarnAt(ceiling)) / WarnStep(ceiling);
 
-    /// <summary>Warn again only on crossing a new line since the last warning (or when there was none, or the reading fell).</summary>
-    public static bool ShouldWarn(long tokens, long ceiling, long? lastWarned) =>
-        lastWarned is not { } last || tokens < last || WarnLineOf(tokens, ceiling) > WarnLineOf(last, ceiling);
+    /// <summary>Warn at a new line, a first/fallen reading, or until state has been saved since the last warning.</summary>
+    public static bool ShouldWarn(long tokens, long ceiling, long? lastWarned, bool stateSavedSinceWarn) =>
+        lastWarned is not { } last || !stateSavedSinceWarn || tokens < last || WarnLineOf(tokens, ceiling) > WarnLineOf(last, ceiling);
 
     public static string N(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
@@ -193,6 +199,15 @@ public static class ContextGuard
     {
         var w = CeilingOf(r.Model, cs);
         var m = string.IsNullOrWhiteSpace(module) ? "<module>" : module;
+        if (!r.StateSavedSinceWarn && !ShouldWarn(r.Tokens, w, r.LastWarned, stateSavedSinceWarn: true))
+            return $"{WarnMarker}{N(r.Tokens)} {RepeatText}{N(r.LastWarned!.Value)}: " +
+                   $"run `kor state --module {m} --file <file>` now.";
+        return FullWarnText(r, cs, w, m);
+    }
+
+    // Keep the full handover text off the repeat path, including its first-call JIT cost in each hook process.
+    private static string FullWarnText(ContextReading r, CompactSettings cs, long w, string m)
+    {
         return $"{WarnMarker}{N(r.Tokens)} tokens of context ({Of(r.Model, w, cs)}). " +
                "Save your state now: write what is done, what is half-done and the next step to a file, " +
                $"run `kor state --module {m} --file <file>`, then carry on working. Nothing is refused at this line. " +
@@ -243,7 +258,8 @@ public static class ContextGuard
                 return new ContextDecision(level, false, null, $"{N(r.Tokens)} is under WARN ({N(WarnAt(CeilingOf(r.Model, cs)))})");
             case ContextLevel.Warn:
                 var w = CeilingOf(r.Model, cs);
-                return ShouldWarn(r.Tokens, w, r.LastWarned)
+                if (ContextTranscript.IsStateCall(tool, text)) return new ContextDecision(level, false, null, "saving state at WARN");
+                return ShouldWarn(r.Tokens, w, r.LastWarned, r.StateSavedSinceWarn)
                     ? new ContextDecision(level, false, WarnText(r, cs, module), "WARN")
                     : new ContextDecision(level, false, null, $"WARN already said at {N(r.LastWarned ?? 0)}");
         }

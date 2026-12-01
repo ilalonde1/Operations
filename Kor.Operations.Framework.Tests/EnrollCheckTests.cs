@@ -31,7 +31,61 @@ public class EnrollCheckTests
 
     private static string RealSettings() => File.ReadAllText(Path.Combine(RepoRoot(), ".claude", "settings.json"));
 
-    private static KorRepo This => EnrollCheck.RepoOf(RepoRoot())!;
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void MemoryPagesMustAllUseTheSameIndexMode(bool first, bool second)
+    {
+        string Settings(bool a, bool b) => System.Text.Json.JsonSerializer.Serialize(new
+        {
+            hooks = new { SessionStart = new[] { new { hooks = new[]
+            {
+                new { type = "command", command = "kor.exe start --module zz --part memory --page 1 --pages 2 --hook" + (a ? " --index" : "") },
+                new { type = "command", command = "kor.exe start --module zz --part memory --page 2 --pages 2 --hook" + (b ? " --index" : "") },
+            } } } },
+        });
+        var baseline = EnrollCheck.SettingsFindings(Settings(false, false), "zz");
+        var findings = EnrollCheck.SettingsFindings(Settings(first, second), "zz");
+        if (first == second) Assert.Equal(baseline, findings);
+        else
+        {
+            Assert.Equal(baseline.Count + 1, findings.Count);
+            Assert.Equal("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)",
+                         Assert.Single(findings.Except(baseline)));
+        }
+        Assert.DoesNotContain(baseline, f => f.Contains("--index", StringComparison.Ordinal));
+    }
+
+    private static KorRepo This => RepoFor(RepoRoot());
+
+    private static KorRepo RepoFor(string dir)
+    {
+        var module = Git.ModuleOf(dir);
+        var repo = EnrollCheck.Repos.SingleOrDefault(r => string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase));
+        Assert.True(repo is not null, $"No enrolled KOR repo for '{dir}' (module '{module}').");
+        return repo!;
+    }
+
+    /// <summary>The test resolver must fail, never skip, for an unenrolled folder with or without Git metadata.
+    /// Does not cover damaged linked-worktree metadata; Git.ModuleOf owns that resolution.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnenrolledFolderFailsLoudly(bool gitRepo)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-unenrolled-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            if (gitRepo) Assert.NotNull(Git.Run(dir, "init", "-q"));
+            var error = Assert.Throws<Xunit.Sdk.TrueException>(() => RepoFor(dir));
+            Assert.Contains("No enrolled KOR repo", error.Message);
+            Assert.Contains(dir, error.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 
     /// <summary>(description, settings JSON with that one kor hook removed) for every kor hook entry in the real file.</summary>
     public static IEnumerable<object[]> EachKorHookRemoved()

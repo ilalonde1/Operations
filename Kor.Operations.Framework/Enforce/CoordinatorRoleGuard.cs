@@ -10,10 +10,15 @@ namespace Kor.Operations.Framework.Enforce;
 /// COVERS: named file tools, literal shell targets including directory changes/previous directory/stack, redirects,
 /// common write/copy/move/delete commands, named product runners and shell wrappers within CommandSegments' depth/size
 /// limits. Checks every segment, including after an allowed verb. The named install-kor.ps1 check is exempt from inspection.
+/// Removal of an existing sibling directory root requires CleanupRoot evidence before TEMP/build/declared-output allowances.
+/// Missing targets, sibling-named files and non-sibling directories keep their ordinary path rules.
 /// DOES NOT COVER: arbitrary program effects, variables/aliases/functions generated at runtime, symlinks/junctions, shell
 /// grammar beyond CommandSegments, or tools not enrolled in enforce. In particular dotnet test can rewrite fixtures, and
 /// python -c can write files. This holds ordinary work against momentum; it is not a sandbox. Self-demotion requires the
 /// same typed lift as project work. Unresolved write targets refuse; unknown programs pass.
+/// The sibling-root check does not extend to removing its parent or a subfolder under TEMP, or moving a dirty sibling
+/// within TEMP (mv TEMP/Repo-dirty TEMP/x); those still pass the TEMP allowance. A symlink or a program that deletes by
+/// itself is not covered. Same-class fault still missed: removing a TEMP parent can delete a dirty sibling inside it.
 /// </summary>
 public static partial class CoordinatorRoleGuard
 {
@@ -135,7 +140,12 @@ public static partial class CoordinatorRoleGuard
                     targets = new List<string> { (named ?? args.FirstOrDefault(a => a != name) ?? ".") + "/" + name };
                 foreach (var target in targets)
                 {
-                    if (IsRemoval(program) && Resolve(target, dir) is { } path && CleanupRoot(path)) continue;
+                    if (IsRemoval(program) && Resolve(target, dir) is { } path)
+                    {
+                        if (CleanupRoot(path)) continue;
+                        if (Directory.Exists(path) && MainSibling(path) is not null)
+                            return new(true, "checkout removal", path);
+                    }
                     if (Target(target, "shell write") is { } r) return r;
                 }
             }

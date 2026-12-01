@@ -34,7 +34,7 @@ public class WholeGateRound7Tests
         AddCall(lines, 1368, 1375, SecondCommand, SecondOutput);
         var events = WholeTranscript.Parse(lines, 1);
         Assert.True(events.Single(e => e.Line == 1368).ReadsOwnResult);
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         foreach (var e in events) ledger.Add(e);
         return ledger;
     }
@@ -68,7 +68,7 @@ public class WholeGateRound7Tests
     [InlineData("NOT OPENED: turbine bearings")]
     public void ThirdPrintPreservesAccounting(string disclosure)
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Hole);
         var first = Assert.Single(ledger.Flags);
         Run(ledger, 2, Hole);
@@ -84,10 +84,10 @@ public class WholeGateRound7Tests
     [Fact]
     public void WhitespaceAndCaseMatchButDuplicatesWithinTheFirstCallStayUnchanged()
     {
-        var sameCall = new WholeLedger();
+        var sameCall = new WholeLedger(WholeEnforcement.All);
         Run(sameCall, 1, Hole + "\n" + Hole);
         Assert.Equal(2, sameCall.Flags.Count); // Earlier CALL, not another line in the same result.
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Hole);
         Run(ledger, 2, "  NOT CHECKED:  TURBINE   BEARINGS.  ");
         Assert.Single(ledger.Flags);
@@ -98,7 +98,7 @@ public class WholeGateRound7Tests
     [Fact]
     public void ReprintedOpenHoleRenewsItsWindowInANewTurnAndOpenedHoleStaysOpen()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Hole);
         var first = Assert.Single(ledger.Flags);
         for (var i = 2; i <= WholeGate.Window + 2; i++) Run(ledger, i, "unrelated", "cat unrelated.txt");
@@ -122,7 +122,7 @@ public class WholeGateRound7Tests
     [Fact]
     public void DifferentSentenceOnRereadStillCreatesANewHole()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Hole);
         Assert.False(ledger.Decide(Reply("NOT CHECKED: turbine bearings")).Refuse);
         Run(ledger, 2, Hole + "\nNot checked: gearbox seals.");
@@ -135,7 +135,7 @@ public class WholeGateRound7Tests
     [Fact]
     public void RepeatedFailingCountRemainsAFreshUnaccountedResult()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, "3 failed");
         Assert.False(ledger.Decide(Reply("NOT OPENED: 3 failed")).Refuse);
         Run(ledger, 2, "3 failed");
@@ -151,7 +151,7 @@ public class WholeGateRound7Tests
     public void RepeatedNamedRecordCutsKeepRound62IdentityAndWholeReadDischarges()
     {
         const string reader = "python -I \"C:/tools/kor_brain.py\" show --lane Operations --name alpha";
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, "first\nsecond\nthird", reader + " | head -3");
         Run(ledger, 2, "first\nsecond\nthird", reader + " | head -3");
         Assert.True(Assert.Single(ledger.Flags).R.Hole);
@@ -165,13 +165,13 @@ public class WholeGateRound7Tests
     public void PrintedKeyMatchesAnEqualBriefKeyButNotAClippedPrefix()
     {
         const string briefHole = "OUT OF SCOPE: turbine bearings.";
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         ledger.Add(new WholeEv(1, WholeKind.Call, "Write", briefHole, "written", "plan.md", false));
         Run(ledger, 2, briefHole);
         Assert.True(Assert.Single(ledger.Flags).Brief);
 
         var longHole = "OUT OF SCOPE: " + string.Join(" ", Enumerable.Repeat("turbine", 30));
-        var clipped = new WholeLedger();
+        var clipped = new WholeLedger(WholeEnforcement.All);
         clipped.Add(new WholeEv(1, WholeKind.Call, "Write", longHole, "written", "plan.md", false));
         Run(clipped, 2, longHole);
         Assert.Equal(2, clipped.Flags.Count);
@@ -190,7 +190,7 @@ public class WholeGateRound7Tests
     public void PlanGuardKeepsReviewerHoleAcrossChangedFilesAndSuppressesOnlyItsSettleLine(string quote)
     {
         var command = "python -I " + quote + "C:/tools/plan_review_guard.py" + quote + " review plan.md";
-        var attributed = new WholeLedger();
+        var attributed = new WholeLedger(WholeEnforcement.All);
         Run(attributed, 1, "The brief says 6 of 14 PASS but my check shows 3 failed.", command);
         Assert.Equal(3, Assert.Single(attributed.Flags).R.Flagged);
         Run(attributed, 2, GuardSettlement("the source was not checked") + "\nOur check reports 2 failed. Not checked: gearbox seals.", command);
@@ -198,7 +198,7 @@ public class WholeGateRound7Tests
         Assert.Contains(attributed.Flags, f => !f.R.Hole && f.R.Flagged == 2);
         Assert.Contains(attributed.Flags, f => f.R.Hole && f.R.Key.Contains("gearbox", StringComparison.Ordinal));
 
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Reviewer + "\n" + GuardSettlement("not checked"), command);
         Assert.Equal(Reviewer, Assert.Single(ledger.Flags).R.Key);
         Run(ledger, 2, Reviewer + "\n" + GuardSettlement("the source was not checked"), command.Replace("plan.md", "changed-plan.md", StringComparison.Ordinal));
@@ -215,7 +215,7 @@ public class WholeGateRound7Tests
     [InlineData("couldn't check")]
     public void RealGuardSettlementLeavesOnlyTheReviewerHoleAccountedOnce(string why)
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, Reviewer + "\n" + GuardSettlement(why), PlanReview);
         var hole = Assert.Single(ledger.Flags);
         Assert.True(hole.R.Hole);
@@ -232,7 +232,7 @@ public class WholeGateRound7Tests
     [Fact]
     public void RealGuardSettlementWithoutAReviewerHoleHasNoHole()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, "The search completed.\n" + GuardSettlement("not checked"), PlanReview);
         Assert.Empty(ledger.Flags);
         Assert.False(ledger.Decide(Reply()).Refuse);
@@ -243,7 +243,7 @@ public class WholeGateRound7Tests
     public void UnprovenOutsideTheGuardSettleLineStillCountsInAReview()
     {
         const string unproven = "absence of existing work is unproven.";
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, unproven, PlanReview);
         var hole = Assert.Single(ledger.Flags);
         Assert.True(hole.R.Hole);
@@ -254,7 +254,7 @@ public class WholeGateRound7Tests
     [Fact]
     public void RealGuardSettlementOutsideAReviewKeepsItsUnprovenHole()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         Run(ledger, 1, GuardSettlement("not checked"));
         var hole = Assert.Single(ledger.Flags);
         Assert.True(hole.R.Hole);

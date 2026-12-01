@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Start;
 using Xunit;
 
@@ -9,9 +10,8 @@ namespace Kor.Operations.Framework.Tests;
 /// together count; a compaction after the read loses it; a #Section needs only its own lines; a section heading not in the
 /// doc is refused; a doc not on disk is REFUSED, named; a Bash cat (a tool result with no toolUseResult.file) does not count; a
 /// Read of ANOTHER file of the same name does not count.
-/// DOES NOT COVER: the hook verb's stdin, markers and MaxDenials (StartGateVerb's tested pattern; replayed by hand 19 Nov on
-/// session a0ed29c9's real transcript: cut before its BUILD-PLAN Read -> deny naming both docs, a Read allowed, whole
-/// transcript after its STATE NOW Read -> allow); whether the session understood what it read.
+/// Also pins the verb's stdin, markers and MaxDenials in plain mode (no refusal database writes).
+/// DOES NOT COVER: whether the session understood what it read.
 /// Same-class fault it would miss: a session that reads the doc and then acts against it.
 /// </summary>
 public class StartDocsTests : IDisposable
@@ -38,6 +38,63 @@ public class StartDocsTests : IDisposable
 
     private const string Compaction = "{\"type\":\"user\",\"isCompactSummary\":true,\"message\":{\"content\":\"summary\"}}";
     private const string BashCat = "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t2\",\"content\":\"plan line 1\"}]},\"toolUseResult\":{\"stdout\":\"plan line 1\"}}";
+
+    private string RunGate(string transcript, string session)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var input = JsonSerializer.Serialize(new { session_id = session, transcript_path = transcript, tool_name = "Bash", cwd = _dir });
+        Assert.Equal(0, Program.Run(new[] { "start-docs", "--doc", Plan, "--cache-dir", _dir },
+            () => input, output, error, Path.Combine(_dir, "hook-errors.log")));
+        Assert.Equal("", error.ToString());
+        return output.ToString();
+    }
+
+    [Fact]
+    public void TheDocsVerbRefusesUnreadThenLiftsAfterReadAndRearms()
+    {
+        var transcript = Path.Combine(_dir, "t.jsonl");
+        File.WriteAllText(transcript, "nothing read yet\n");
+        var refused = RunGate(transcript, "read-test");
+        Assert.StartsWith("deny: ", refused);
+        Assert.Contains(Plan + " (not read)", refused);
+        File.WriteAllLines(transcript, new[] { ReadResult(Plan, 1, 20, 20) });
+        Assert.Equal("allow: start docs read: " + Plan + "." + Environment.NewLine, RunGate(transcript, "read-test"));
+        Assert.True(File.Exists(StartDocs.OpenMarker(_dir, "read-test")));
+        File.WriteAllText(transcript, "nothing read now\n");
+        Assert.Equal("allow: this session's start docs are read" + Environment.NewLine, RunGate(transcript, "read-test"));
+        StartDocs.Rearm(_dir, "read-test");
+        Assert.Equal(refused, RunGate(transcript, "read-test"));
+    }
+
+    [Fact]
+    public void TheDocsVerbStopsRefusingAtMaxDenials()
+    {
+        var transcript = Path.Combine(_dir, "t.jsonl");
+        File.WriteAllText(transcript, "nothing read yet\n");
+        var denied = StartDocs.DeniedMarker(_dir, "limit-test");
+        Assert.Equal(6, StartGate.MaxDenials);
+        for (var n = 1; n <= StartGate.MaxDenials; n++)
+        {
+            if (n > 1) File.SetLastWriteTime(denied, DateTime.Now - StartGate.SameRefusal - TimeSpan.FromSeconds(1));
+            Assert.StartsWith("deny: ", RunGate(transcript, "limit-test"));
+            Assert.Equal(n.ToString(), File.ReadAllText(denied));
+        }
+        Assert.StartsWith("allow: START DOCS GATE OPENED after 6 refusals WITHOUT the read it asks for: ", RunGate(transcript, "limit-test"));
+        Assert.Equal("6", File.ReadAllText(denied));
+        Assert.True(File.Exists(StartDocs.OpenMarker(_dir, "limit-test")));
+    }
+
+    [Fact]
+    public void TranscriptReadLinesAllowsAnOpenWriterAndPreservesWholeLines()
+    {
+        var transcript = Path.Combine(_dir, "shared.jsonl");
+        using var writer = new FileStream(transcript, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        var bytes = System.Text.Encoding.UTF8.GetBytes("first\r\nsecond\nlast");
+        writer.Write(bytes);
+        writer.Flush();
+        Assert.Equal(new[] { "first", "second", "last" }, StartGate.ReadLines(transcript));
+    }
 
     // JSON spacing must not preserve pre-compaction coverage. Malformed result metadata earns no coverage.
     // Does not prove comprehension or content identity after a same-length file edit.
@@ -150,5 +207,41 @@ public class StartDocsTests : IDisposable
         File.WriteAllLines(Handover, new[] { "# H", "## STATEMENT of work", "x", "## STATE NOW", "now", "## Other", "y" });
         var d = Decide(new[] { ReadResult(Handover, 4, 2, 7) }, "docs/HANDOVER.md#STATE");
         Assert.True(d.Allow, d.Reason);
+    }
+
+    private static string GateInput(string transcript, string tool, string command) =>
+        System.Text.Json.JsonSerializer.Serialize(new { session_id = "gate-test", transcript_path = transcript, tool_name = tool, tool_input = new { command } });
+
+    [Fact]
+    public void AStartDocsRefusalIsOneGuardRefusalRow()   // W7 (Framework handover 19 Nov): live refusals can be cited
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-docs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var transcript = Path.Combine(dir, "t.jsonl");
+            File.WriteAllLines(transcript, new[] { "nothing read yet" });
+            var handover = Path.Combine(dir, "HANDOVER.md");
+            File.WriteAllLines(handover, new[] { "# H", "", "## STATE NOW", "one", "two" });
+            using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+            int Logged()
+            {
+                using var c = board.Command("SELECT COUNT(*) FROM oversight.GuardRefusal WHERE Guard = N'kor start-docs' AND [Rule] = N'start docs unread' AND [Session] = N'gate-test'");
+                return Convert.ToInt32(c.ExecuteScalar());
+            }
+            string Docs(string tool)
+            {
+                var o = new StringWriter();
+                Assert.Equal(0, Program.Run(new[] { "start-docs", "--doc", handover + "#STATE NOW", "--cache-dir", dir, "--hook" },
+                                            () => GateInput(transcript, tool, "git status"), o, new StringWriter(), Path.Combine(dir, "log.txt"), board: board));
+                return o.ToString();
+            }
+            var before = Logged();
+            Assert.Contains("\"permissionDecision\":\"deny\"", Docs("Bash"));
+            Assert.Equal(before + 1, Logged());
+            Assert.DoesNotContain("deny", Docs("Read"));   // a reading tool is never refused, so never logged
+            Assert.Equal(before + 1, Logged());
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

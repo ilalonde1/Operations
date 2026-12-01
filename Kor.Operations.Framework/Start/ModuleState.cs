@@ -11,6 +11,12 @@ public sealed record StartRecord(int Id, string Lane, string Name, string Kind, 
                                  string? SourceKind, string? SourceRepo, string? SourceCommit, string? SourcePath, string? SourceRef,
                                  string? CheckKind, string? CheckRef, int? RegressionOf)
 {
+    /// <summary>When the decision/record was recorded in the database; null when the read did not supply it.</summary>
+    public DateTimeOffset? CreatedAtUtc { get; init; }
+
+    /// <summary>Membership in brain.vw_LiveCheck by MemoryId; null when not asked or the read failed.</summary>
+    public bool? HasLiveCheck { get; init; }
+
     /// <summary>
     /// A Claude Code memory file moved into the DB, known by WHAT IT CITES, never by a field beside it (3 Nov: the
     /// rule was "SourceKind is null", so 121 Framework rows imported after 168 - written 'session' - were in no section):
@@ -307,7 +313,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
 
     private const string RecordColumns =
         "Id, Module, Name, Kind, Description, CASE WHEN Name IN (N'_five-questions', N'_index') THEN Body END AS Body, Status, " +
-        "SourceKind, SourceRepo, SourceCommit, SourcePath, SourceRef, CheckKind, CheckRef, RegressionOf";
+        "SourceKind, SourceRepo, SourceCommit, SourcePath, SourceRef, CheckKind, CheckRef, RegressionOf, CreatedAtUtc";
 
     private const string EventColumns = "Id, AtUtc, Module, Kind, Repo, [Commit], Ref, Outcome, Detail, Actor, Session, IssueId";
 
@@ -316,11 +322,12 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     /// <c>_five-questions</c> and <c>_index</c>) and, when <paramref name="handover"/>, the handover's STATE NOW at HEAD
     /// (git). It writes nothing and runs no check: freshness and query checks are the record part's.
     /// </summary>
-    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover)
+    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover, bool readChecks = false)
     {
         using var c = db.Command(
             $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @m AND Kind <> N'issue' ORDER BY Kind, Name; " +
-            $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name;", 30);
+            $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name;" +
+            (readChecks ? OfficeChecksSql : ""), 30);
         c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
         c.Parameters.Add("@office", SqlDbType.NVarChar, 60).Value = OfficeLane;
         List<StartRecord> records, office;
@@ -329,43 +336,38 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
             records = ReadRecords(r, issues: false);
             r.NextResult();
             office = ReadRecords(r, issues: false);
+            if (readChecks) office = ReadOfficeChecks(office, () =>
+            {
+                if (!r.NextResult()) return null;
+                var ids = new List<int>();
+                while (r.Read())
+                {
+                    if (r.IsDBNull(0)) return null;
+                    ids.Add(r.GetInt32(0));
+                }
+                return ids;
+            });
         }
         var h = handover ? HandoverState.Read(records.FirstOrDefault(x => x.Name == FiveQuestionsName), module, fromDir) : null;
         return new StartSide(module, DateTimeOffset.Now, records, h) { Office = office };
     }
 
-    /// <summary>
-    /// Row 1569: what THE PAGES render, read once for a start: the lane's records and Office (<see cref="ReadSide"/>, with the
-    /// handover), the resume chosen as the record part chooses it, and the last session-end. Writes nothing.
-    /// </summary>
-    public static (StartSide Side, ResumeChoice Resume, StoredEvent? LastEnd) ReadPages(BrainDb db, string module, Start start, string? fromDir)
-    {
-        var side = ReadSide(db, module, fromDir, handover: true);
-        using var c = db.Command(ResumeSql + $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Module = @m AND Kind = N'session-end' ORDER BY Id DESC;", 30);
-        c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
-        c.Parameters.Add("@me", SqlDbType.NVarChar, 64).Value = (object?)start.SessionId ?? DBNull.Value;
-        using var r = c.ExecuteReader();
-        var resumes = new List<ResumeRow>();
-        while (r.Read())
-            resumes.Add(new ResumeRow(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDateTimeOffset(3), S(r, 4),
-                                      r.GetInt32(5) == 1, r.GetInt32(6) == 1));
-        r.NextResult();
-        var end = ReadEvents(r).FirstOrDefault();
-        var transcript = start.Source == "compact" ? NewestCompactSummary(start.TranscriptPath) : null;
-        return (side, ChooseResume(resumes, start, transcript), end);
-    }
+    // One extra result set on the same connection, only for the opt-in index. The inner SELECT compiles at a
+    // lower scope so even a missing view/denied login is caught without losing the preceding record sets.
+    // NULL is NOT READ; an empty successful set means no checks. MemoryLane is the record's lane, not the
+    // check's Module (which says where it applies). Liveness belongs entirely to the view.
+    private const string OfficeChecksSql =
+        " BEGIN TRY EXEC sys.sp_executesql N'SELECT DISTINCT MemoryId FROM brain.vw_LiveCheck WHERE MemoryLane = @office;', " +
+        "N'@office nvarchar(60)', @office = @office; END TRY " +
+        "BEGIN CATCH SELECT CAST(NULL AS int) AS MemoryId; END CATCH;";
 
-    /// <summary>Row 1569: every live row of the lane and of Office with its body (kor read).</summary>
-    public static List<BodyRead.Row> ReadBodies(BrainDb db, string module)
+    /// <summary>Consume the whole read before setting any flag: a failed/partial read is unknown for every row.</summary>
+    internal static List<StartRecord> ReadOfficeChecks(IReadOnlyList<StartRecord> office, Func<IEnumerable<int>?> read)
     {
-        using var c = db.Command("SELECT Id, Module, Name, Kind, Description, Body FROM brain.vw_ModuleState " +
-                                 "WHERE Module IN (@m, @office) AND Kind <> N'issue' AND Name NOT IN (N'_five-questions', N'_index');", 60);
-        c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
-        c.Parameters.Add("@office", SqlDbType.NVarChar, 60).Value = OfficeLane;
-        using var r = c.ExecuteReader();
-        var rows = new List<BodyRead.Row>();
-        while (r.Read()) rows.Add(new BodyRead.Row(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), S(r, 5)));
-        return rows;
+        HashSet<int>? ids;
+        try { ids = read()?.ToHashSet(); }
+        catch (Exception) { ids = null; } // the records remain usable even when the optional check read fails
+        return office.Select(row => row with { HasLiveCheck = ids is null ? null : ids.Contains(row.Id) }).ToList();
     }
 
     /// <summary>The resume candidates: the 12 newest of the lane, and this session's newest, each with its session and whether
@@ -407,7 +409,11 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         while (r.Read())
             list.Add(new StartRecord(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), S(r, 5), r.GetString(6),
                                      S(r, 7), S(r, 8), S(r, 9)?.Trim(), S(r, 10), S(r, 11), S(r, 12), S(r, 13),
-                                     r.IsDBNull(14) ? null : r.GetInt32(14)));
+                                     r.IsDBNull(14) ? null : r.GetInt32(14))
+            {
+                // vw_OpenIssues has its own 15-column projection; only the record sets carry the added timestamp.
+                CreatedAtUtc = issues || r.IsDBNull(15) ? null : r.GetDateTimeOffset(15),
+            });
         return list;
     }
 

@@ -38,6 +38,26 @@ public static class BrainStore
 
     public static bool IsTestState(string? writtenBy) => writtenBy?.EndsWith(TestStateWrittenBy, StringComparison.Ordinal) == true;
 
+    /// <summary>Age on the database's clock of this session's newest real save, or its OLDEST session-start if never
+    /// saved. One read on the caller's connection/transaction, including its uncommitted rows. Neither a test state nor
+    /// compaction is a save; both kor state and kor_brain.py state are. No history returns null.</summary>
+    public static (int AgeSeconds, bool NeverSaved)? ResumeAge(string session, BrainDb db)
+    {
+        using var c = db.Command("""
+            SELECT DATEDIFF(second, COALESCE(s.SavedAt, e.StartedAt), SYSDATETIMEOFFSET()),
+                   CAST(CASE WHEN s.SavedAt IS NULL THEN 1 ELSE 0 END AS bit)
+            FROM (SELECT MAX(WrittenAtUtc) AS SavedAt FROM brain.LaneState
+                  WHERE Session = @s AND WrittenBy NOT LIKE '%' + @test AND WrittenBy NOT LIKE 'compaction %') s
+            CROSS APPLY (SELECT MIN(AtUtc) AS StartedAt FROM brain.Event
+                         WHERE s.SavedAt IS NULL AND Session = @s AND Kind = 'session-start') e
+            WHERE COALESCE(s.SavedAt, e.StartedAt) IS NOT NULL;
+            """);
+        c.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
+        c.Parameters.Add("@test", System.Data.SqlDbType.NVarChar, 100).Value = TestStateWrittenBy;
+        using var r = c.ExecuteReader();
+        return r.Read() ? (r.GetInt32(0), r.GetBoolean(1)) : null;
+    }
+
     /// <summary>THE 16 kinds of 171's CK_Event_Kind (168's 12 + K4's 3 + K5b's check).</summary>
     public static readonly string[] Kinds =
     {

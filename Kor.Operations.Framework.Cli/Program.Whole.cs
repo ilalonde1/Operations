@@ -11,15 +11,24 @@ namespace Kor.Operations.Framework.Cli;
 /// no settings line is added (plan review 66e8ff5d). A call that is not a door costs one regex pass; a door reads the transcript tail.
 /// Every refusal is a row in oversight.GuardRefusal (guard <see cref="WholeGate.GuardName"/>). Fails OPEN: any fault allows, logged.
 /// <c>kor whole --hook</c>: the same decision alone (hook JSON on stdin). <c>kor whole --replay &lt;transcript.jsonl | list.txt&gt;
-/// [--until LINE] [--quiet]</c>: every door moment of a real transcript through the same ledger - what the hook would have decided.
+/// [--until LINE] [--quiet] [--enforce all|cut-record]</c>: every door moment through the same ledger.
+/// Both hook entry points and replay default to cut-record enforcement; all preserves the original rules.
 /// </summary>
 public static partial class Program
 {
+    private static WholeEnforcement WholeEnforcementOf(Options o) => o.Get("--enforce") switch
+    {
+        null or "cut-record" => WholeEnforcement.CutRecordOnly,
+        "all" => WholeEnforcement.All,
+        _ => throw new ArgumentException("--enforce takes all or cut-record"),
+    };
+
     private static int WholeVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? board, string hookErrorLog)
     {
+        var enforcement = WholeEnforcementOf(o);
         if (o.Get("--replay") is { } replay)
             return WholeReplay(replay, o.Get("--until") is { } u ? int.Parse(u, System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue,
-                               o.Get("--quiet") is not null || o.Positional.Contains("--quiet"), output);
+                               o.Get("--quiet") is not null || o.Positional.Contains("--quiet"), output, enforcement);
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
         try
@@ -31,7 +40,7 @@ public static partial class Program
             var input = root.TryGetProperty("tool_input", out var ti) ? ti : default;
             var path = StallTranscript.PathFor(Str(root, "transcript_path"), Str(root, "session_id"), Str(root, "agent_id"));
             var stopActive = root.TryGetProperty("stop_hook_active", out var sa) && sa.ValueKind == JsonValueKind.True;
-            var v = WholeDecide(ev, tool, input, path, Str(root, "cwd"), stopActive);
+            var v = WholeDecide(ev, tool, input, path, Str(root, "cwd"), stopActive, enforcement);
             if (v is null || !v.Value.Verdict.Refuse) { if (!hook) output.WriteLine("allow"); return 0; }
             var logged = WholeLog(board, v.Value, Str(root, "session_id"), Str(root, "cwd"), hookErrorLog, o);
             output.WriteLine(hook ? WholeJson(ev, v.Value.Verdict.Reason!) : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {v.Value.Verdict.Reason}");
@@ -41,7 +50,8 @@ public static partial class Program
     }
 
     /// <summary>The verdict for one hook moment, or null when it is not a door (or the gate is off, or the Stop is a retry).</summary>
-    internal static (WholeLedger.Verdict Verdict, WholeGate.Door Door)? WholeDecide(string? ev, string? tool, JsonElement input, string? transcript, string? cwd, bool stopActive)
+    internal static (WholeLedger.Verdict Verdict, WholeGate.Door Door)? WholeDecide(string? ev, string? tool, JsonElement input, string? transcript, string? cwd, bool stopActive,
+                                                                               WholeEnforcement enforcement = WholeEnforcement.CutRecordOnly)
     {
         if (WholeGate.Off || transcript is null || !File.Exists(transcript)) return null;
         WholeGate.Door door;
@@ -54,7 +64,7 @@ public static partial class Program
         }
         else if (ev == "Stop" && !stopActive) door = new WholeGate.Door(WholeGate.DoorKind.Reply, "", true, false, false);
         else return null;
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(enforcement);
         foreach (var e in WholeTranscript.ReadTail(transcript)) ledger.Add(e);
         // a PreToolUse door's text carries the narration written just before it; a Stop's is the turn's assistant text
         door = door.Kind == WholeGate.DoorKind.Reply ? door with { Text = ledger.TurnText } : door with { Text = ledger.Narration + "\n" + door.Text };
@@ -67,7 +77,7 @@ public static partial class Program
     {
         try
         {
-            if (WholeDecide(ev, tool, input, path, cwd, stopActive) is not { } v || !v.Verdict.Refuse) return null;
+            if (WholeDecide(ev, tool, input, path, cwd, stopActive, WholeEnforcementOf(o)) is not { } v || !v.Verdict.Refuse) return null;
             WholeLog(board, v, session, cwd, hookErrorLog, o);
             return v.Verdict.Reason;
         }
@@ -105,7 +115,7 @@ public static partial class Program
     /// <summary>The dry run: each transcript's moments in order; before each PreToolUse door its verdict, and at each turn's end (the next
     /// human or peer prompt, or the end of the file) the Stop verdict on that turn's text. A Stop that was refused is judged once (the
     /// retry is allowed). Prints each refusal (unless --quiet) and one summary line per transcript and in total. Reads only.</summary>
-    private static int WholeReplay(string what, int until, bool quiet, TextWriter output)
+    private static int WholeReplay(string what, int until, bool quiet, TextWriter output, WholeEnforcement enforcement)
     {
         var files = what.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
             ? File.ReadAllLines(what).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
@@ -117,7 +127,7 @@ public static partial class Program
             List<WholeEv> evs;
             try { evs = WholeTranscript.ReadAll(f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { output.WriteLine($"UNREADABLE {f}: {e.Message}"); continue; }
-            var ledger = new WholeLedger();
+            var ledger = new WholeLedger(enforcement);
             int fd = 0, fr = 0;
             var turnHasText = false;
             void Judge(WholeGate.Door door, int line, string tool)

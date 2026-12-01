@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.Recall;
 /// source and as-of date. A ranked search always returns something, so the head says which module was searched, which terms of the task
 /// are found nowhere in it and which were ignored as stop words, and the tail names what the budget left out.
 /// Scope: the module's rows in brain.vw_ModuleState (live, including stale ones, which carry their status), without issues, _index and
-/// _five-questions, the rows kor read leaves out. Office and other lanes are NOT searched. The score is SQL Server's rank, whose term statistics
+/// _five-questions. Office and other lanes are NOT searched. The score is SQL Server's rank, whose term statistics
 /// are over the WHOLE table, every lane and retired rows too: it orders one result list and means nothing across two.
 /// A section is chosen inside a row by counting task terms from a word's start, cut to a rough stem: that choice is this code's, not SQL
 /// Server's, so a row can rank on a word form this count misses, and then its first section is delivered.

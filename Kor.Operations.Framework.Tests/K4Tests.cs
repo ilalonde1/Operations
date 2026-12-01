@@ -204,15 +204,16 @@ public class K4Tests
     [Fact]
     public void LiveAGitSourceCarriesCommitPathAndBlob()
     {
+        var source = RecordStore.AtHead(FrameworkDir(), "docs/KNOWLEDGE-IDE.md"); // pin once; other sessions may commit
         using var db = BrainDb.OpenRolledBack();
         var (code, o, e) = Run(db, null, "record", "--module", Module, "--session", NewSession(), "--kind", "finding",
-                               "--name", "k4-git", "--says", "k4 git source", "--source", "git:docs/KNOWLEDGE-IDE.md", "--dir", FrameworkDir());
+                               "--name", "k4-git", "--says", "k4 git source", "--source", $"git:docs/KNOWLEDGE-IDE.md@{source.Commit}", "--dir", FrameworkDir());
         Assert.True(code == 0, e);
         var id = int.Parse(Regex.Match(o, @"brain\.Memory #(\d+)").Groups[1].Value);
         var r = RecordStore.Get(db, id)!;
         Assert.Equal(("git", "Framework", "docs/KNOWLEDGE-IDE.md"), (r.SourceKind, r.SourceRepo, r.SourcePath));
-        Assert.Equal(Git.Run(FrameworkDir(), "rev-parse", "HEAD")!.Trim(), r.SourceCommit);
-        Assert.Equal(Git.Run(FrameworkDir(), "rev-parse", $"{r.SourceCommit}:docs/KNOWLEDGE-IDE.md")!.Trim(), r.SourceBlob);
+        Assert.Equal(source.Commit, r.SourceCommit);
+        Assert.Equal(source.Blob, r.SourceBlob);
     }
 
     // 9
@@ -394,13 +395,14 @@ public class K4Tests
     [Fact]
     public void LiveKorMemoryShowsTheSource()
     {
+        var source = RecordStore.AtHead(FrameworkDir(), "docs/KNOWLEDGE-IDE.md"); // the citation, not a later live HEAD
         using var db = BrainDb.OpenRolledBack();
         Run(db, null, "record", "--module", Module, "--kind", "finding", "--name", "k4-memory", "--says", "memory read-back",
-            "--source", "git:docs/KNOWLEDGE-IDE.md", "--dir", FrameworkDir());
+            "--source", $"git:docs/KNOWLEDGE-IDE.md@{source.Commit}", "--dir", FrameworkDir());
         var (code, o, _) = Run(db, null, "memory", "--module", Module, "--last", "5");
         Assert.Equal(0, code);
         Assert.Contains("finding k4-memory [current]", o);
-        Assert.Contains($"source=git Framework:docs/KNOWLEDGE-IDE.md commit={Git.Run(FrameworkDir(), "rev-parse", "HEAD")!.Trim()}", o);
+        Assert.Contains($"source=git Framework:docs/KNOWLEDGE-IDE.md commit={source.Commit}", o);
     }
 }
 

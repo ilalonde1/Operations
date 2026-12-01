@@ -78,7 +78,12 @@ public static class TestRunIssues
     /// </summary>
     private static CheckResult Evidence(string repoDir, BrainEvent test, string? command, string? output, string outcome)
     {
-        var (head, dirty) = IssueCheck.HeadAndDirty(repoDir);
+        string? head, dirty;
+        try { (head, dirty) = IssueCheck.HeadAndDirty(repoDir); }
+        catch (RecordRefusedException e)
+        {
+            return new CheckResult("error", test.Repo, null, $"capture-tool: {command} - {e.Message}", Total(output));
+        }
         if (head is null)
             return new CheckResult("error", test.Repo, null, $"capture-tool: {command} - git could not read {repoDir}: not evidence", Total(output));
         return new CheckResult(dirty is null ? outcome : "dirty", test.Repo, head,

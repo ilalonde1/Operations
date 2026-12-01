@@ -20,7 +20,7 @@ public class WholeGateRound4Tests
     }
     private WholeLedger Ledger()
     {
-        var ledger = new WholeLedger();
+        var ledger = new WholeLedger(WholeEnforcement.All);
         foreach (var e in WholeTranscript.Parse(_lines, 1)) ledger.Add(e);
         return ledger;
     }
