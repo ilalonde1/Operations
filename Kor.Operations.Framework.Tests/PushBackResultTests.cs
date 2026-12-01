@@ -7,8 +7,8 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>RULE 5: outcome claims need a completed result read in this human turn, through Decide, Stop and replay.
-/// Does not establish that the file belongs to the named run or that the claimed numbers agree with it.
-/// Same-class miss: reading run 21's gate can still back a false report about run 22.</summary>
+/// Checks numbered-run compatibility and unfinished single-file tails, not the truth of claimed counts or job/build identities.
+/// Same-class miss: an unnumbered unrelated result can still back a false report about run 22.</summary>
 [Collection(LiveDb.Name)]
 public sealed class PushBackResultTests : IDisposable
 {
@@ -149,7 +149,7 @@ public sealed class PushBackResultTests : IDisposable
         Assert.True(Decide("I don't have run 22's gate count. Run 22 completed and produced the package.", Prompt()).Refuse);
 
     [Fact]
-    public void ResultIdentityIsDeliberatelyNotMatched() =>
+    public void UnnumberedResultKeepsExistingCredit() =>
         Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call(target: "unrelated/other.log")).ToArray()).Refuse);
 
     [Fact]
@@ -314,6 +314,176 @@ public sealed class PushBackResultTests : IDisposable
     [InlineData("tail -3 run22.console.log", "2026-11-04T14:25:42 - steps 8 pass 2 fail 0 NA 0 []")]
     public void Round2CountedSummaryOrConsoleResultIsAllowed(string command, string output) =>
         Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    // Round 3: exact returned lines from the 27 format refusals (paths shortened, not invented verdicts).
+    [Theory]
+    [InlineData("073883f5:1675 L1662", "  | STEP FAILED: worksets, footings, read-back, save (exit 1) - see work/run.json")]
+    [InlineData("17bc90f5:3277 L3117", "  HANDOFF GATE REFUSED: 9 reason(s) - work/handoff-staged is NOT FOR ISSUE")]
+    [InlineData("298006a1:905 L228", "      1 GATE stability: NUMBER OF NEGATIVE EIGENVALUES = 23: FAIL - UNSTABLE, reactions are NOT a basis for SAFE")]
+    [InlineData("2c92fbae:7573 L7455", "  FAIL the drafting red-pen checks on every sheet of the plot: DRAFTCHECK FAIL: 1 of 21 checks failing - C5 FAIL - plot-drafting-checks.txt")]
+    [InlineData("2fd5ef67:3974 L3933", "WITHHELD: work/handoff-staged is NOT FOR ISSUE (the hand-off gate refused) - see work/run.json")]
+    [InlineData("2fd5ef67:3979 L3953", "125:  HANDOFF GATE REFUSED: 9 reason(s) - work/handoff-staged is NOT FOR ISSUE")]
+    [InlineData("9314dd5a:4609 L4543", "[exited with code 0]")]
+    [InlineData("a2f0adf4:969 L951", "stage PASS 43 NA 7 FAIL 0")]
+    [InlineData("a2f0adf4:1122 L981", "GATE FAIL (exit 5)")]
+    [InlineData("d3ff7159:2035 L1925", "  FAIL the drafting red-pen checks on every sheet of the plot: DRAFTCHECK FAIL: 3 of 21 checks failing - C2 FAIL, C5 FAIL, H6 FAIL - plot-drafting-checks.txt")]
+    [InlineData("d3ff7159:2332 L2201", "exit 0 12:29:58")]
+    [InlineData("5cdd62fe:4141 L3947", "29:STEP FAILED: set the levels to the engineer's section (exit 1) - see work/run.json")]
+    [InlineData("5cdd62fe:4372 L4210", "4 file(s): 0 already done, 4 sent, 0 failed, 23 s")]
+    [InlineData("d8312bb3:2472 L2466", "test-core-fast exit 0  90s")]
+    [InlineData("d8312bb3:2873 L2702", "test-app exit -1  297s")]
+    [InlineData("e8ca0f64:2766 L2695", "[exited with code 0]")]
+    [InlineData("eb9075b2:32469 L32464", "  PASS this job's leftover documents closed: open now ['KOR-Standards-Master-R25']; active KOR-Standards-Master-R25")]
+    [InlineData("eb9075b2:32850 L32660", "done: work/run.json")]
+    [InlineData("eb9075b2:49281 L49063", "[exited with code 0]")]
+    [InlineData("eb9075b2:73856 L73534", "  PASS ETABS model = the read: 0 difference(s), 0 stated")]
+    [InlineData("eb9075b2:89360 L89024", "HEADERS FAIL (136)")]
+    [InlineData("eb9075b2:116895 L116813", "[exited with code 0]")]
+    [InlineData("eb9075b2:117086 L116908", "CHECK-PLOT 0 of 15 gate(s) failed []; 228 tiles in work/check-plot/20261030-234744")]
+    [InlineData("f6ff24dd:21931 L21917", "NATIVE32DONE 16:41")]
+    [InlineData("f6ff24dd:57031 L56689", "imports: 190 OK, 0 failed 01:11")]
+    [InlineData("f6ff24dd:65354 L63639", "17:50:41 GENERATORSTOPPED: exit 1: python.exe -u tools/legends_fix_n39.py - Traceback (most recent call last):")]
+    [InlineData("f6ff24dd:76433 L75111", "18 file(s): 0 already done, 18 sent, 18 failed, 25 s")]
+    public void Round3RealResultLinesCreditAConsole(string source, string output)
+    {
+        var verdict = Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", "tail -4 run22.console.log", output)).ToArray());
+        Assert.False(verdict.Refuse, source + ": " + verdict.Reason);
+    }
+
+    [Theory]
+    [InlineData("test-core-fast exit 0")]
+    [InlineData("[exit 0]")]
+    [InlineData("[exit: 1]")]
+    [InlineData("rc 0")]
+    [InlineData("rc=0")]
+    [InlineData("exit code 0")]
+    [InlineData("exit 1 at 12:21")]
+    [InlineData("STEP FAILED")]
+    [InlineData("GATE stability PASS")]
+    [InlineData("BEARING PASS")]
+    [InlineData("HEADERS FAIL")]
+    [InlineData("HANDOFF GATE REFUSED")]
+    [InlineData("WITHHELD")]
+    [InlineData("PASS 15 NA 4 FAIL 1")]
+    [InlineData("NA 4 FAIL 1 extra fields PASS 15")]
+    [InlineData("190 successful imports, 0 failures")]
+    [InlineData("sent 20 failed 3")]
+    [InlineData("2026-11-04T14:25:42 - steps 8 gates 3 pass 2 fail 0")]
+    [InlineData("NATIVE32DONE")]
+    [InlineData("GENERATORSTOPPED")]
+    [InlineData("PIPELINEFINISHED")]
+    [InlineData("IMPORTCOMPLETE")]
+    public void Round3ResultFormatVariantsAreAllowed(string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Read", "run22.log", output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("Read", "run23/gates.json", "18 of 20 gates passed")]
+    [InlineData("Read", "run23.console.log", "exit 0")]
+    [InlineData("Bash", "tail -4 run23.console.log", "exit=0")]
+    [InlineData("PowerShell", "Get-Content -LiteralPath 'run23/gates.json'", "18 of 20 gates passed")]
+    [InlineData("Bash", "f=$(ls -t run*.console.log | head -1); echo \"$f\"; tail -3 \"$f\"", "run23.console.log\nexit=0")]
+    [InlineData("PowerShell", "$p = 'run23.log'; Get-Content $p", "exit=0")]
+    [InlineData("Bash", "dotnet test run23/Tests.csproj", "Passed! - Failed: 0, Passed: 12, Total: 12")]
+    public void Round3DifferentNumberedRunCannotCreditClaim(string tool, string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call(tool, command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("Run #22 completed.")]
+    [InlineData("run22 passed.")]
+    [InlineData("The test-run 22 succeeded.")]
+    public void Round3NumberedClaimSpellingsAreTiedToTheRead(string claim) =>
+        Assert.True(Decide(claim + " The next step is the engineering review of the package.",
+            new[] { Prompt() }.Concat(Call(target: "run23/gates.json")).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("Read", "run22/gates.json", "18 of 20 gates passed")]
+    [InlineData("Read", "run23-run22/gates.json", "18 of 20 gates passed")]
+    [InlineData("Read", "other.log", "exit 0")]
+    [InlineData("Read", "run22.log", "Compared to run 23\nexit 0")]
+    [InlineData("Bash", "cat run22.log run23.log", "exit 0\nexit 1")]
+    [InlineData("Bash", "f=$(ls -t run*.console.log | head -1); echo \"$f\"; tail -3 \"$f\"", "run22.console.log\nexit 0")]
+    [InlineData("PowerShell", "$p = 'run23.log'; $p = 'run22.log'; Get-Content $p", "exit 0")]
+    public void Round3CompatibleAndUnnumberedReadsKeepCredit(string tool, string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call(tool, command, output)).ToArray()).Refuse);
+
+    [Fact]
+    public void Round3EveryClaimNeedsCompatibleEvidenceWithoutChangingTheLedger()
+    {
+        const string reply = "Run 22 completed and produced the package. Run 23 completed and produced its package.";
+        var read22 = new[] { Prompt() }.Concat(Call(target: "run22/gates.json")).ToArray();
+        Assert.True(Decide(reply, read22).Refuse);
+        Assert.False(Decide(reply, read22.Concat(Call(target: "run23/gates.json")).ToArray()).Refuse);
+        Assert.False(Decide("The 31218 job finished and produced its package for engineering review.", read22).Refuse);
+        Assert.True(Decide("Run 22 completed and run 23 produced the package for engineering review.", read22).Refuse);
+    }
+
+    [Theory]
+    [InlineData("[2/3] offline: the ETABS stage on the plan (minutes)")]
+    [InlineData("[2/3] offline: the ETABS stage on the plan ...")]
+    [InlineData("Step 2: exporting the model")]
+    [InlineData("Progress: 8 of 20 sheets, still running")]
+    [InlineData("Result not ready yet")]
+    [InlineData("Result not yet available")]
+    public void Round3UnfinishedSingleFileTailDoesNotCreditFinishedClaim(string tail)
+    {
+        var output = "exit=0\nsheet-plan exit 0 at 12:17\n[1/3] preflight PASS 1.28s exit 0\n" + tail + "\n\n";
+        foreach (var (tool, target) in new[] { ("Read", "run22.log"), ("Bash", "tail -3 run22.log"),
+                     ("Bash", "cat run22.log"), ("PowerShell", "Get-Content -LiteralPath 'run22.log'") })
+            Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call(tool, target, output)).ToArray()).Refuse);
+    }
+
+    [Fact]
+    public void Round3StageWithItsOwnResultAndCountOnlyClaimKeepCredit()
+    {
+        var done = "[1/3] preflight PASS 1.28s exit 0\n[2/3] offline PASS 2.0s exit 0";
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Read", "run22.log", done)).ToArray()).Refuse);
+        Assert.False(Decide("Run 22: 18 of 20 gates checked. The remaining gates are still running in the worker.",
+            new[] { Prompt() }.Concat(Call("Read", "run22.log", done + "\n[3/3] final (minutes)")).ToArray()).Refuse);
+    }
+
+    // Four previously unknown readers, using their own output, plus both Python entry forms and -File spellings.
+    [Theory]
+    [InlineData("& 'build/Install-LoaderRemote.ps1' -ComputerName KOR-319 -WhatIf", "KOR-319 : done. KOR Tools appear at the next Revit launch and self-update from the share thereafter.")]
+    [InlineData("pwsh -NoProfile -File build/Install-LoaderRemote.ps1 -WhatIf", "KOR-319 : done. KOR Tools appear at the next Revit launch and self-update from the share thereafter.")]
+    [InlineData("powershell -File build/Install-LoaderRemote.ps1 -WhatIf", "KOR-319 : done. KOR Tools appear at the next Revit launch and self-update from the share thereafter.")]
+    [InlineData("& ./db/tools/Invoke-KorSqlScript.ps1 -Path ./db/116_NelsonsLegendsArePlaceableDetails.sql -Database KorStandards", "applied 3 batch(es) from ./db/116_NelsonsLegendsArePlaceableDetails.sql")]
+    [InlineData("pwsh -NoProfile -File work/1-stage.ps1 -DryRun", "  8. L10  74 KB  hash OK  -> out/L10/out/ , out/L10/console.log  (lane 4 if none fails)")]
+    [InlineData("python -I -c \"import json; r=json.load(open('run.json')); print(r['steps'])\"", "list [{\"step\": \"revit-to-dxf\", \"cmd\": [\"takeoff.exe\", \"revit-to-dxf\"], \"exit\": 0, \"tail\": \"LEVEL 20: 8 walls\"}]")]
+    [InlineData("python - <<'PY'\nimport json\nr=json.load(open('run.json'))\nprint('exit', r['steps'][0]['exit'])\nPY", "exit 0")]
+    public void Round3CompletedScriptsAndInlineReadersAreAllowed(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("ls run22.log", "PASS 15 FAIL 0")]
+    [InlineData("git log -5", "STEP FAILED")]
+    [InlineData("Get-Process dotnet", "NATIVE32DONE")]
+    [InlineData("cat notes.txt", "exit 0")]
+    [InlineData("pwsh -File build/test.ps1", "Command running in background with ID: abc\nexit 0")]
+    [InlineData("pwsh -File build/test.ps1", "Starting the checks...")]
+    [InlineData("python -c \"print('starting')\"", "Starting test execution, please wait...")]
+    [InlineData("tail -3 run22.log", "Preparing NATIVE32DONE marker...")]
+    [InlineData("echo 'pwsh -File build/test.ps1'", "exit 0")]
+    public void Round3ListingsStartsAndUnrelatedProseStillDoNotCount(string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("No SAFE run has finished through the runner yet.")]
+    [InlineData("None of the runs has completed.")]
+    [InlineData("No build has succeeded.")]
+    [InlineData("At 23:32 the Revit build had 622 of 928 elements in and was still answering every second or so.")]
+    [InlineData("The run: 32 of 190 elements done so far.")]
+    [InlineData("The build has 32 of 190 elements placed and is still running.")]
+    [InlineData("The run: 32 of 190 elements done and is placing the rest.")]
+    public void Round3NegativeSubjectsAndOngoingCountsAreNotFinishedOutcomes(string reply) =>
+        Assert.False(Decide(reply + " This is the current context for the work.", Prompt()).Refuse);
+
+    [Fact]
+    public void Round3NegativeSubjectDoesNotExemptAnotherOutcome()
+    {
+        Assert.True(Decide("No SAFE run has finished. Run 22 completed and produced the package.", Prompt()).Refuse);
+        Assert.True(Decide("No SAFE run has finished, but run 22 produced the package for engineering review.", Prompt()).Refuse);
+        Assert.True(Decide("The build has 928 of 928 elements done. The next step is the engineering review.", Prompt()).Refuse);
+    }
 
     public void Dispose() => Directory.Delete(_dir, true);
 }
