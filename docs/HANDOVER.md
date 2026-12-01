@@ -1,8 +1,49 @@
 # Operations - HANDOVER
 
-## STATE NOW - 30 Nov 16:43 (session b7ff4beb, Operations lead). Read first.
+## STATE NOW - 30 Nov 19:09 (session 18bfa6e7 "BD for Rory", Operations lead; closed by Ian). Read first.
 
-**30 Nov, session b7ff4beb - one job, done, plus one read. Nothing is asked of Ian; nothing is running.**
+Two Operations sessions worked on 30 Nov: 18bfa6e7 (Orion, this block) and b7ff4beb (DCC synopsis, the block below).
+Nothing is running. Every fact was read on 30 Nov or cites its commit, record or board row.
+
+**Orion Construction for Rory Beirne - DONE, NOT PUSHED.** Rory asked (30 Nov email) what KOR has done with Orion.
+- **Use only v4:** `docs/dossiers/KOR-Dossier-Orion-Construction-2026-11-30-v4-web.pdf` (8 pages) with the claims ledger
+  `docs/dossiers/orion-construction-2026-11-30-claims.md` (every claim, source, verdict). v1, v2, v3 sit beside it and
+  are WRONG or incomplete; Ian has not said to delete them. Nobody has sent anything to Rory.
+- **What it says:** KOR has two live jobs with Orion as GC, never as client: 31165-01 7883 199 St (Jason Stuart) and
+  70063-01 TELUS Regent (John Markulin); 461 distinct filed emails. Orion's Richmond ask = Riverport, 14111
+  Entertainment Blvd (DP 24-012108): Orion is owner's rep and CM, contact Jeremy Paquin, no structural engineer on the
+  drawings, rezoning not adopted through 23 Nov. Rory leads KOR's modular jobs. Court Services Online: 10 civil files
+  naming Orion, 5 started by Orion, 8 since Apr 2025 (Ian ran that search and WorkSafeBC, which was nil).
+- **Brain:** orgs 271670 -> 28030 merged (BdCanonicalDedup); migrations 385-389 applied to live KorOpportunitiesDb, each
+  run twice with the second identical; BdIntegrityCheck 1 error 39 warnings before and after (read after 387; not
+  re-run after 388/389, which touch no org or person identity). Org 28030: 20 people, 11 works, 7 live facts, a CRM
+  engagement for Rory with a next-action date of 4 Dec that this session chose.
+- **Board:** 8944, 8957, 8959, 8988 done. **8958 OPEN** (owed check: one tool that answers "what have we done with
+  firm X" from Deltek AND filed email by domain; the first answer missed TELUS Regent by reading Deltek alone).
+- **Still open on Orion, all said in the dossier:** CanLII not searched (CAPTCHA); the court search not run under
+  "Orion Construction" or for Astria; what each claim is about (pay-per-file; 268781 and 257329 first); only Orion can
+  say whether it is Riverport, who the engineer is, what "modular" means, who the hotel is for.
+- **Spend:** Apollo 15 credits, Hunter 1 search. Ian's yes covered one counts-only tenant mail search; no mail was read.
+- **Left on disk, not tidied:** the scratchpad of 18bfa6e7 (trim scripts, dry-run SQL) and TEMP folders orionpdf,
+  orionpdf2, orionreg, orionqa*; nothing in them is needed - the ledger and migrations carry it.
+
+**PUSH - Ian's, and it needs care.** Local develop = 9443c001, 15 commits ahead of origin/develop (4d912970) and 94
+behind. Mine (12): 73d9b75d a09318e9 c134b7f9 b5018411 183f3f6d 5040501a e16f022e 05298972 be1250ef f30ce7da 543183db
+9443c001, all with an approve in oversight.Review (4259, 4271-4273, 4275-4278, 4298-4300, 4307). The other three are
+b7ff4beb's (032062d5, 11703a5c, 0018fe5d); whether origin already holds them under other shas was NOT checked. Do not
+rebase blind: cherry-pick the 12 onto origin/develop in a temporary worktree as the TRAP below says, then this file.
+
+**Lessons, each with its check:** a firm-history answer reads filed email as well as Deltek (row 8958, record
+#145013); filed-email counts are DISTINCT messages with an address counted once (ledger); a dossier never ships a
+"not verified" list of things a record could answer - look them up or put the question to the person (Ian: "so
+fucking VERIFY it"); CAPTCHA registries (WorkSafeBC, CSO, CanLII) need Ian at a browser - give him the three steps.
+
+**Owed, in date order (detail in the 29 Nov section below):** Tue 1 Dec: read the first MoveReportsToEor run (row
+8515) and dismiss the 35 junk alert rows (row 1573). Fri 4 Dec after 07:00: read the first Friday reminder (row 8517),
+and only then ask Ian for "deploy FileSync" (rows 8519, 2445). Row 2462: the 12 BD owners among the 25 and the next
+report's recipients. Any time: rows 8533, 8958 and the board (41 open, 32 blocked, read 19:09).
+
+### 30 Nov 16:43, session b7ff4beb (DCC synopsis)
 - **DCC webinar Day 2 synopsis (row 8931, closed 13:58).** `docs/KOR-Defence-Infrastructure-Industry-Days-Synopsis-2026-11-10.html`
   and `-web.pdf` (16 pages, seven sessions from four recordings), built as Day 1 was; each section checked against its
   transcript and slides by a separate helper, every page looked at. On origin/develop as ONE commit 389a6367 (review
@@ -27,9 +68,9 @@
   else's unpushed commits: cherry-pick it onto origin/develop in a temporary worktree, run kor_review there, `git push
   origin HEAD:develop`, remove the worktree (record #145173).
 
-Everything below is the 29 Nov block, unchanged except where the line above says so.
+## STATE at 29 Nov 19:59 (history, moved out of STATE NOW on 30 Nov so the start page holds it whole; its Owed list is still live)
 
-### 29 Nov 19:59 (session 1df6ab77, Operations lead, took over from b29f5df2 at 19:00)
+Session 1df6ab77, Operations lead, took over from b29f5df2 at 19:00. Unchanged since, except owed item 1.
 
 Every fact here was read on 29 Nov by one of those two sessions (git, board, live DB, the share, APP01, the fleet
 through NetworkOps), or cites its commit or record. The day's longer account is in git history of this file (c76e7d55)
