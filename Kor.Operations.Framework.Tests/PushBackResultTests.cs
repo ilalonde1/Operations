@@ -488,5 +488,93 @@ public sealed class PushBackResultTests : IDisposable
         Assert.True(Decide("The build has 928 of 928 elements done. The next step is the engineering review.", Prompt()).Refuse);
     }
 
+    // Round 4: transcript-derived counterexamples before changing the result reader. Paths are shortened.
+    [Theory]
+    [InlineData("No doubt the build passed.")]
+    [InlineData("No question the build passed.")]
+    [InlineData("No surprise the build passed.")]
+    [InlineData("Test suites: 210 of 210, 41 of 41 and 11 of 11 pass.")] // d7b531a4 L970
+    [InlineData("Budget tests, database reachable: 149 of 149 pass.")] // d7b531a4 L1775
+    [InlineData("Full suite, live: 47 failed on base and 47 on the new code.")] // same reply
+    public void Round4UnsupportedAssertionsAreRefused(string claim)
+    {
+        Assert.NotEmpty(PushBack.ResultClaims(claim));
+        Assert.True(Decide(claim + " The rest is the helper's report and the result has not been checked here.",
+            Prompt(), Prompt("Helper notification: 210 of 210 pass.", "peer")).Refuse);
+    }
+
+    [Theory]
+    // 9fb2ac02 L701 -> L716: git's ratio and a lane exit are not ETABS run 11's result.
+    [InlineData("L='lanes'; date; grep -E '^HOLDER' $L/KOR210-HOLDER.txt; tail -4 $L/started.txt; git log -2 | cut -c1-150",
+        "HOLDER: FREE\nomar6r-opus exit 0\nomarsample-opus started\n3c620388 settle plans differ on 6 of 16 sheets")]
+    // b1682c8f L2204 -> L2586: the actual step-list print is truncated, before the build finished.
+    [InlineData("python -I -c \"import json; r=json.load(open('run.json')); print(list(r.keys())); print(json.dumps(r['steps'])[:900])\"",
+        "['started', 'steps', 'takeoff_build', 'columns_as_read']\nlist [{\"step\": \"revit-to-dxf\", \"exit\": 0, \"tail\": \"LEVEL 23: 8 walls")]
+    // ffc6389e L701/704 -> L1067: this exit belongs to the helper, not the first Omar run.
+    [InlineData("S=lanes; pwsh -NoProfile -File $S/launch-detached.ps1 jmtext3a brief.txt repo | tail -5; python -I -c \"import time; time.sleep(20)\"; tail -2 $S/started.txt",
+        "launched jmtext3a bash pid 6392\nomarfix8-opus exit 0 at Thu Nov 12 02:32:35 BCDT 2026\njmtext3a-opus started Thu Nov 12 03:32:37 BCDT 2026")]
+    // 32f94af3 L56399 -> L56465: the inspector's exit is not the long test run's result.
+    [InlineData("date; pwsh -NoProfile -File tools/Find-WedgedClaudeProcess.ps1 -MinMinutes 60 | grep suspect; echo \"exit=${PIPESTATUS[0]}\"",
+        "5 suspect(s) of 16 Claude descendant(s)\nexit=5\n26400 gone")]
+    // eb9075b2 L124682 -> L124697: no run exit is printed, only v5 step details.
+    [InlineData("cd work/halifax-v5; python -c \"import json; r=json.load(open('run.json'))['runs'][-1]; print('keys:',list(r)); [print(s.get('stage'), '|', s.get('status'), '|', s.get('detail')) for s in r['steps'][-25:]]\"",
+        "keys: ['started', 'steps', 'read', 'takeoff_build', 'acceptanceStatus', 'revit']\nNone | None | PAD FOOTPRINTS PASS\nNone | None | STRIP FOOTINGS PASS\nNone | None | FIT ANCHOR PASS\nNone | PENDING_V3 | retained step")]
+    public void Round4LostCatchSourcesDoNotCreditFinishedRun(string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    // Stage text from e4f103cf; numbering and the empty final numbered line from b1682c8f L890.
+    [InlineData("10\texit=0\n11\t[2/3] offline: the ETABS stage on the plan (minutes)\n12\t")]
+    [InlineData("10\t[1/3] preflight PASS 1.28s exit 0\n11\t[2/3] offline: the ETABS stage on the plan ...\n12\t")]
+    [InlineData("10\texit=0\n11\tResult not ready yet\n12\t")]
+    public void Round4RealNumberedReadCannotHideAnUnfinishedTail(string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Read", "run22.console.log", output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("Read", "gate-history.jsonl", "18 of 20 gates passed")]
+    [InlineData("Read", "started.txt", "PASS 15 FAIL 0")]
+    [InlineData("Read", "holder.txt", "PASS 15 FAIL 0")]
+    [InlineData("Read", "lane-status.txt", "PASS 15 FAIL 0")]
+    [InlineData("Bash", "python -c \"print('exit 0')\"", "exit 0")]
+    [InlineData("Bash", "python tools/kor_brain.py show run22", "PASS 15 FAIL 0")]
+    [InlineData("Bash", "python -c \"print(open('run22-transcript.jsonl').read())\"", "PASS 15 FAIL 0")]
+    [InlineData("Bash", "pwsh -File tools/Find-TestRun.ps1", "exit 0")]
+    [InlineData("Bash", "pwsh -File tools/TestProcess.ps1", "exit 0")]
+    [InlineData("Read", "gates.json", "checks starting")]
+    public void Round4NonResultsCannotSupplyCredit(string tool, string target, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call(tool, target, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("git log -1; cat run22.log", "differ on 6 of 16\nstarting")]
+    [InlineData("cat started.txt; cat run22.log", "helper exit 0\nstarting")]
+    [InlineData("echo BEGIN-GIT; git log -1; echo BEGIN-RESULT; cat run22.log", "BEGIN-GIT\nPASS 15 FAIL 0\nBEGIN-RESULT\nstarting")]
+    [InlineData("cat run22.log run23.log", "==> run22.log <==\n[2/3] still running\n==> run23.log <==\nexit 0")]
+    public void Round4OtherCommandOrFileCannotLendItsOutcome(string command, string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("echo BEGIN-GIT; git log -1; echo BEGIN-RESULT; cat run22.log", "BEGIN-GIT\nold notes\nBEGIN-RESULT\nexit 0")]
+    [InlineData("tail -3 run22.log run23.log", "==> run22.log <==\nexit 0\n==> run23.log <==\n[2/3] still running")]
+    [InlineData("cat run22.log; cat run23.log", "exit 0\nexit 1")]
+    [InlineData("dotnet test App.Tests.csproj | sort | uniq -c", "1 Passed! - Failed: 0, Passed: 602, Total: 602")]
+    [InlineData("python tools/run_build.py", "exit 0")]
+    public void Round4AttributedResultsAndActualRunnersKeepCredit(string command, string output) =>
+        Assert.False(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash", command, output)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("The v4 run finished.", "v5/gates.json")]
+    [InlineData("Run v4 finished.", "v5/gates.json")]
+    [InlineData("The run29 build finished.", "run30/gates.json")]
+    public void Round4DifferentNamedRunCannotCreditTheClaim(string claim, string path) =>
+        Assert.True(Decide(claim + " The next step is the engineering review of the package.",
+            new[] { Prompt() }.Concat(Call(target: path)).ToArray()).Refuse);
+
+    [Theory]
+    [InlineData("{\"steps\":[{\"step\":\"read\",\"exit\":0},{\"step\":\"build\"}]}")]
+    [InlineData("{\"steps\":[{\"step\":\"read\",\"exit\":0},{\"step\":\"build\",\"exit\":null}]}")]
+    public void Round4UnfinishedStepListIsNotTheFinishedRun(string output) =>
+        Assert.True(Decide(Claim, new[] { Prompt() }.Concat(Call("Bash",
+            "python -c \"import json; print(json.dumps(json.load(open('run.json'))))\"", output)).ToArray()).Refuse);
+
     public void Dispose() => Directory.Delete(_dir, true);
 }
