@@ -20,8 +20,8 @@ Nothing is running. Every fact was read on 30 Nov or cites its commit, record or
   engagement for Rory with a next-action date of 4 Dec that this session chose.
 - **Board:** 8944, 8957, 8959, 8988 done. **8958 OPEN** (owed check: one tool that answers "what have we done with
   firm X" from Deltek AND filed email by domain; the first answer missed TELUS Regent by reading Deltek alone).
-- **Still open on Orion, all said in the dossier:** CanLII not searched (CAPTCHA); the court search not run under
-  "Orion Construction" or for Astria; what each claim is about (pay-per-file; 268781 and 257329 first); only Orion can
+- **Still open on Orion (in the dossier, except the second, which only the ledger says):** CanLII not searched
+  (CAPTCHA); the court search not run under "Orion Construction" or for Astria; what each claim is about (pay-per-file; 268781 and 257329 first); only Orion can
   say whether it is Riverport, who the engineer is, what "modular" means, who the hotel is for.
 - **Spend:** Apollo 15 credits, Hunter 1 search. Ian's yes covered one counts-only tenant mail search; no mail was read.
 - **Left on disk, not tidied:** the scratchpad of 18bfa6e7 (trim scripts, dry-run SQL) and TEMP folders orionpdf,
@@ -30,18 +30,20 @@ Nothing is running. Every fact was read on 30 Nov or cites its commit, record or
 **PUSH - Ian's, and it needs care.** Local develop = 9443c001, 15 commits ahead of origin/develop (4d912970) and 94
 behind. Mine (12): 73d9b75d a09318e9 c134b7f9 b5018411 183f3f6d 5040501a e16f022e 05298972 be1250ef f30ce7da 543183db
 9443c001, all with an approve in oversight.Review (4259, 4271-4273, 4275-4278, 4298-4300, 4307). The other three are
-b7ff4beb's (032062d5, 11703a5c, 0018fe5d); whether origin already holds them under other shas was NOT checked. Do not
-rebase blind: cherry-pick the 12 onto origin/develop in a temporary worktree as the TRAP below says, then this file.
+b7ff4beb's (032062d5, 11703a5c, 0018fe5d): the TRAP below says 032062d5 is patch-identical to the pushed 389a6367;
+the two handover commits were NOT checked against origin, and this file's history sits on them, so cherry-picking the
+handover commits may conflict - if it does, re-apply this STATE NOW block by hand. The TRAP's count of 8 Orion commits
+is superseded by the 12 above; its cherry-pick method stands.
 
-**Lessons, each with its check:** a firm-history answer reads filed email as well as Deltek (row 8958, record
-#145013); filed-email counts are DISTINCT messages with an address counted once (ledger); a dossier never ships a
-"not verified" list of things a record could answer - look them up or put the question to the person (Ian: "so
-fucking VERIFY it"); CAPTCHA registries (WorkSafeBC, CSO, CanLII) need Ian at a browser - give him the three steps.
+**Lessons:** a firm-history answer reads filed email as well as Deltek (check owed: row 8958, record #145013). Three
+more with their check owed on **row 9001**: filed-email counts are DISTINCT messages with an address counted once; a
+dossier never ships a "not verified" list of things a record could answer (Ian: "so fucking VERIFY it"); the CAPTCHA
+registries (WorkSafeBC, CSO, CanLII) need Ian at a browser - give him the three steps before calling a dossier final.
 
 **Owed, in date order (detail in the 29 Nov section below):** Tue 1 Dec: read the first MoveReportsToEor run (row
 8515) and dismiss the 35 junk alert rows (row 1573). Fri 4 Dec after 07:00: read the first Friday reminder (row 8517),
 and only then ask Ian for "deploy FileSync" (rows 8519, 2445). Row 2462: the 12 BD owners among the 25 and the next
-report's recipients. Any time: rows 8533, 8958 and the board (41 open, 32 blocked, read 19:09).
+report's recipients. Any time: rows 8533, 8958, 9001 and the board (41 open, 32 blocked, read 19:09, before 9001).
 
 ### 30 Nov 16:43, session b7ff4beb (DCC synopsis)
 - **DCC webinar Day 2 synopsis (row 8931, closed 13:58).** `docs/KOR-Defence-Infrastructure-Industry-Days-Synopsis-2026-11-10.html`
