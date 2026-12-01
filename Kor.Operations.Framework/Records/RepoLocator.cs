@@ -13,18 +13,21 @@ namespace Kor.Operations.Framework.Records;
 public static class RepoLocator
 {
     /// <summary>The repo's top-level folder (as git prints it, forward slashes), or null.</summary>
-    public static string? Find(string repoLeaf, string? fromDir = null)
+    public static string? Find(string repoLeaf, string? fromDir = null) => Find(repoLeaf, fromDir, Git.TopLevelFast);
+
+    /// <summary>The same resolver with a caller-budgeted top-level read (board waits share the start deadline).</summary>
+    internal static string? Find(string repoLeaf, string? fromDir, Func<string, string?> topLevel)
     {
         if (string.IsNullOrWhiteSpace(repoLeaf) || repoLeaf.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || repoLeaf is "." or "..")
             return null;
-        var top = Git.TopLevelFast(fromDir ?? Environment.CurrentDirectory);
+        var top = topLevel(fromDir ?? Environment.CurrentDirectory);
         if (top is null) return null;
         if (string.Equals(Git.Leaf(top), repoLeaf, StringComparison.Ordinal)) return top;
         var parent = Path.GetDirectoryName(top.TrimEnd('/', '\\'));
         if (parent is null) return null;
         var candidate = Path.Combine(parent, repoLeaf);
         if (!Directory.Exists(candidate)) return null;
-        var candidateTop = Git.TopLevelFast(candidate);
+        var candidateTop = topLevel(candidate);
         return candidateTop is not null && string.Equals(Git.Leaf(candidateTop), repoLeaf, StringComparison.Ordinal)
             ? candidateTop
             : null;

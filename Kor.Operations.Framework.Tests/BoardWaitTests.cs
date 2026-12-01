@@ -110,6 +110,34 @@ public class BoardWaitTests
         finally { Git.TestRunner.Value = null; }
     }
 
+    [Fact]
+    public void MixedTargetsRequireBothAndRepeatedGitTargetIsReadOnce()
+    {
+        var calls = 0;
+        Git.TestRunner.Value = (_, _, _) => { calls++; return new Git.Result(0, "", false); };
+        try
+        {
+            var s = Check(State(Row(1000, "row 1390 and git:repo:abcdef1@main"), Row(1001, "git:repo:abcdef1@main")),
+                new Dictionary<int, (string, string?)> { [1390] = ("open", null) }, new Dictionary<string, string> { ["repo"] = "repo" });
+            Assert.Equal(1, calls);
+            var top = Top(Render(s));
+            Assert.Contains("UNBLOCKED (1):", top);
+            Assert.DoesNotContain("row 1000", top);
+            Assert.Contains("row 1001 waits on git:repo:abcdef1@main", top);
+        }
+        finally { Git.TestRunner.Value = null; }
+    }
+
+    [Fact]
+    public void OwnerTagFilterAlsoFiltersTheWaitResults()
+    {
+        var s = Check(State(Row(1000, "human decision"), Row(1001, "human decision") with { What = "[other]" }));
+        var top = Top(Render(s.FilterByTag("test")));
+        Assert.Contains("WAIT AS PROSE (1):", top);
+        Assert.Contains("row 1000", top);
+        Assert.DoesNotContain("row 1001", top);
+    }
+
     [Theory]
     [InlineData(true, null, "timeout")]
     [InlineData(false, 128, "exit 128")]
@@ -239,6 +267,58 @@ public class BoardWaitTests
 
 public class BoardWaitLiveTests
 {
+    [Fact]
+    public void NamedRowsAreReadOnTheExistingTransactionWithoutTheirOwnerOrWhat()
+    {
+        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var tag = "wait-test-" + Guid.NewGuid().ToString("N");
+        int Insert(string what, string state, string? wait)
+        {
+            using var c = db.Command("INSERT INTO oversight.Commitment (Owner, What, DoneWhen, State, BlockedOn, Budget, Evidence, ClosedAtUtc, RecordedBy) " +
+                "VALUES (N'Other private owner', @what, N'proof', @state, @wait, N'1 min', N'test proof', '2026-11-28', N'BoardWaitLiveTests'); SELECT CAST(SCOPE_IDENTITY() AS int)");
+            c.Parameters.AddWithValue("@what", what);
+            c.Parameters.AddWithValue("@state", state);
+            c.Parameters.AddWithValue("@wait", (object?)wait ?? DBNull.Value);
+            return (int)c.ExecuteScalar()!;
+        }
+        var first = Insert("Private target title", "done", null);
+        var second = Insert("Another private title", "dropped", null);
+        var waiter = Insert($"[{tag}] work", "blocked", $"rows {first} and {second}");
+        // These uncommitted rows are visible only on this transaction. Reading target states on a new connection fails.
+        var s = BoardState.LoadTagged(db, tag);
+        var text = BoardRender.Render(s, DateTime.Now, null, "cmd");
+        Assert.Contains("UNBLOCKED (1):", text);
+        Assert.Contains($"row {waiter} waits on row {first} ({first} done 2026-11-28) and row {second} ({second} dropped 2026-11-28)", text);
+        Assert.DoesNotContain("Other private owner", text);
+        Assert.DoesNotContain("Private target title", text);
+        Assert.DoesNotContain("Another private title", text);
+    }
+
+    [Fact]
+    public void RepoDiscoveryAlsoUsesTheRemainingBoardBudget()
+    {
+        using var db = BrainDb.OpenRead(KorStandardsConnection.Login.Board, snapshot: true);
+        var row = new BoardRow(1000, "irrelevant owner", "blocked", null, "work", "proof", null, "git:repo:abcdef1@main", null);
+        var state = new BoardState(new[] { "irrelevant owner" }, new[] { row }, false,
+            Array.Empty<OwedRow>(), "live", Array.Empty<GuardRow>(), "live");
+        var calls = 0;
+        Git.TestRunner.Value = (_, timeout, args) =>
+        {
+            calls++;
+            Assert.InRange(timeout.TotalMilliseconds, 1, 100);
+            Assert.Equal(new[] { "rev-parse", "--show-toplevel" }, args);
+            return new Git.Result(null, null, true);
+        };
+        try
+        {
+            var s = BoardWaits.Read(db, state, () => TimeSpan.FromMilliseconds(100), Path.GetTempPath());
+            Assert.Equal(1, calls);
+            Assert.Contains("git: could not check - repo discovery timeout", BoardRender.Render(s, DateTime.Now, null, "cmd"));
+            Assert.Contains("UNBLOCKED (0):", BoardRender.Render(s, DateTime.Now, null, "cmd"));
+        }
+        finally { Git.TestRunner.Value = null; }
+    }
+
     [Fact]
     public void FrameworkRow2471IsProseOnTheLiveRead()
     {

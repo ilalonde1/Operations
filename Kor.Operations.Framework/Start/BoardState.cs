@@ -26,6 +26,9 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 
     public IReadOnlyList<string> PlanLines { get; init; } = Array.Empty<string>();
 
+    /// <summary>Null on historical render-only snapshots; live board reads always evaluate their BlockedOn waits.</summary>
+    public IReadOnlyList<BoardWait>? Waits { get; init; }
+
     /// <summary>
     /// The lead, 3 Nov (ONE owner for the product: Revit Tools' rows re-owned to 'Virtual Drafter' with "[was Revit Tools] "
     /// before What; a new RevitTools row carries "[Revit Tools]"): a row is TAGGED T when its What starts with "[was T]"
@@ -36,17 +39,25 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 
     /// <summary>The same board with only the rows tagged <paramref name="tag"/>; the owners' full open count kept beside it.</summary>
     public BoardState FilterByTag(string tag) =>
-        this with { Rows = Rows.Where(r => Tagged(r.What, tag)).ToList(), Tag = tag, OpenBeforeTag = Rows.Count };
+        this with
+        {
+            Rows = Rows.Where(r => Tagged(r.What, tag)).ToList(), Tag = tag, OpenBeforeTag = Rows.Count,
+            Waits = Waits?.Where(w => Rows.Any(r => r.Id == w.Id && Tagged(r.What, tag))).ToArray(),
+        };
 
     /// <summary>
     /// The lead, 3 Nov ("one product owner, tag-filtered board"): <c>kor start --part board --tag T</c> with NO --owner -
     /// every OPEN row of ANY owner tagged T (<see cref="Tagged"/>), and nothing else: no owner list and no count of anyone's
     /// other rows, so a session behind a confidentiality wall never reads another owner's name from the board part (Owners
-    /// is empty; <see cref="BoardRender.Rows"/> names no owner when it is). One read (vw_Board holds only the rows still to
-    /// do), ORDER BY What then Id; CHARINDEX narrows it in SQL, <see cref="Tagged"/> decides.
+    /// is empty; <see cref="BoardRender.Rows"/> names no owner when it is). One board read (vw_Board holds only the rows
+    /// still to do), ORDER BY What then Id; CHARINDEX narrows it in SQL, <see cref="Tagged"/> decides. The selected rows'
+    /// named wait targets share one additional state/date read on this connection.
     /// </summary>
-    public static BoardState LoadTagged(BrainDb db, string tag)
+    public static BoardState LoadTagged(BrainDb db, string tag) => LoadTagged(db, tag, null, null);
+
+    public static BoardState LoadTagged(BrainDb db, string tag, Func<TimeSpan>? remaining, string? fromDir)
     {
+        remaining ??= WaitBudget();
         var rows = new List<BoardRow>();
         using (var c = db.Command(
                    "SELECT Id, Owner, State, Flag, What, DoneWhen, CONVERT(nvarchar(30), DueLocal, 120) AS DueLocal, BlockedOn, Budget " +
@@ -57,7 +68,7 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
             while (r.Read())
                 rows.Add(new BoardRow(r.GetInt32(0), S(r, 1), S(r, 2), S(r, 3), S(r, 4), S(r, 5), S(r, 6), S(r, 7), S(r, 8)));
         }
-        return TagOnly(rows, tag);
+        return BoardWaits.Read(db, TagOnly(rows, tag), remaining, fromDir);
     }
 
     /// <summary>The tag-only board over these rows: the tagged ones kept, no owners, no count of the untagged.</summary>
@@ -86,9 +97,15 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
     /// ONE opportunities_app unit of work (the caller's, never committed - it only reads): the board rows for every owner
     /// (one read per owner, each ORDER BY What, as board_render), then - when Framework is one of the GIVEN owners - the
     /// owed mistakes and the guards' week, each its own read so one failing is said loudly without losing the board.
+    /// Named wait targets are then read together, on this same unit of work.
     /// </summary>
-    public static BoardState Load(BrainDb db, IReadOnlyList<string> givenOwners, bool withHelpers)
+    public static BoardState Load(BrainDb db, IReadOnlyList<string> givenOwners, bool withHelpers) =>
+        Load(db, givenOwners, withHelpers, null, null);
+
+    public static BoardState Load(BrainDb db, IReadOnlyList<string> givenOwners, bool withHelpers,
+                                  Func<TimeSpan>? remaining, string? fromDir)
     {
+        remaining ??= WaitBudget();
         var given = Distinct(givenOwners);
         var owedApplies = given.Contains(OwedLead, StringComparer.Ordinal);
         var owners = withHelpers ? WithHelpers(given) : given;
@@ -127,7 +144,13 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
                 return (IReadOnlyList<GuardRow>)l;
             });
         }
-        return new BoardState(owners, rows, owedApplies, owed, owedStatus, guards, guardsStatus);
+        return BoardWaits.Read(db, new BoardState(owners, rows, owedApplies, owed, owedStatus, guards, guardsStatus), remaining, fromDir);
+    }
+
+    private static Func<TimeSpan> WaitBudget()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        return () => StartPart.Deadline - TimeSpan.FromMilliseconds(250) - clock.Elapsed;
     }
 
     /// <summary>A read that may fail on its own: its rows, or none and "UNREADABLE: &lt;first line of the reason, 200&gt;".</summary>
@@ -157,10 +180,10 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 }
 
 /// <summary>
-/// board_render.py's render, owed_block and guards_line, ported line for line (Framework tools/board_render.py, 2 Nov):
-/// the same text for the same rows. ONE deliberate difference: the COMPACT line names the kor command that prints the
-/// full board (<see cref="FullBoardCommand"/>), not the Python script K6 retires. Everything else - wording, order, the
-/// 9,900 budget, the width ladder, "None" for a missing value, hours in Python's <c>:g</c> - is board_render's.
+/// board_render.py's rows, owed_block and guards_line (Framework tools/board_render.py, 2 Nov), with the kor full-board
+/// command in COMPACT. Historical snapshots without Waits retain that golden text. Live reads add the two wait blocks
+/// immediately below the board's source header; their full/compact forms participate in the existing width ladder.
+/// The 9,900 budget, "None" for a missing value and hours in Python's <c>:g</c> remain board_render's.
 /// </summary>
 public static class BoardRender
 {
@@ -199,7 +222,7 @@ public static class BoardRender
               $"FROM oversight.vw_Board WHERE What LIKE N'[[]was {tag.Replace("'", "''")}]%' OR CHARINDEX(N'[{tag.Replace("'", "''")}]', What) > 0"
             : "read the board by hand (Operations tools/SqlQuery/oq.py: oversight.vw_Board)";
 
-    /// <summary>The whole board part: the rows, then (Framework) the owed block and the guards line, which keep their room.</summary>
+    /// <summary>The whole board part: wait blocks and rows, then the owed/guards/plan tail, which keeps its room.</summary>
     public static string Render(BoardState s, DateTime now, int? budget, string fullBoardCommand)
     {
         string? tail = null;
@@ -211,16 +234,17 @@ public static class BoardRender
         }
         if (s.PlanLines.Count > 0)
             tail = (tail is null ? "" : tail + "\n") + string.Join("\n", s.PlanLines);
-        return Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag);
+        return Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag, s.Waits);
     }
 
     public static string Rows(IReadOnlyList<string> owners, IReadOnlyList<BoardRow> rows, string status, int? budget, string? tail,
-                              DateTime now, string fullBoardCommand, string? tag = null, int openBeforeTag = 0)
+                              DateTime now, string fullBoardCommand, string? tag = null, int openBeforeTag = 0,
+                              IReadOnlyList<BoardWait>? waits = null)
     {
         if (!string.IsNullOrEmpty(tail))
         {
             var head = Rows(owners, rows, status, budget is null ? null : budget - PyText.Len(tail) - 1, null, now, fullBoardCommand,
-                            tag, openBeforeTag);
+                            tag, openBeforeTag, waits);
             return head + "\n" + tail;
         }
         var stamp = now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
@@ -240,16 +264,21 @@ public static class BoardRender
                         "; the rest are the same product's, on the unfiltered board";
         if (status != "live")
             headLine = $"!! BOARD {status} !! Read the board by hand (oq.py) before any work.\n" + headLine;
-        var lines = new List<string>
+        List<string> Prefix(bool compact)
         {
-            headLine,
+            var prefix = new List<string> { headLine };
+            if (waits is not null) prefix.Add(BoardWaits.Render(waits, compact));
+            prefix.Add(
             $"{rows.Count} open row(s). THE GOAL IS NONE (Ian, 2 Nov): this is YOUR board - add every new item as a row, " +
             "cross a row off (done, with evidence) the moment it is finished, and change a row on the board, never " +
             "only in chat. A new row needs What (goal), DoneWhen and Budget (time, runs, what it may read) - the " +
-            "board refuses one without a Budget (F2, 2 Nov).",
-        };
-        if (multi)
-            lines.Add("Per owner: " + string.Join("; ", owners.Select(o => $"'{o}' {rows.Count(r => r.Owner == o)}")));
+            "board refuses one without a Budget (F2, 2 Nov).");
+            if (multi)
+                prefix.Add("Per owner: " + string.Join("; ", owners.Select(o => $"'{o}' {rows.Count(r => r.Owner == o)}")));
+            return prefix;
+        }
+        // Both full and compact prefixes participate in the width ladder's budget, as the tail does above.
+        var lines = Prefix(compact: false);
         foreach (var r in rows)
         {
             var flag = PyText.Truthy(r.Flag) ? $" {r.Flag}" : "";
@@ -265,7 +294,7 @@ public static class BoardRender
         var text = full;
         foreach (var width in new[] { 160, 120, 90, 60, 40, 20, 0 })
         {
-            var shortLines = lines.Take(multi ? 3 : 2).ToList();
+            var shortLines = Prefix(compact: true);
             shortLines.Add($"COMPACT ({PyText.Len(full)} chars would not fit the session-start limit): done-when, blocked-on and due " +
                            $"are left out and titles cut to {width} chars. The full board: {fullBoardCommand}");
             foreach (var r in rows)

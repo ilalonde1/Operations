@@ -157,12 +157,15 @@ public static partial class Program
             if (tagOnly && noHelpers) throw new ArgumentException("--no-helpers belongs with --owner: --tag alone reads every owner's tagged rows");
             var owners = o.Owners.Count > 0 ? o.Owners : tagOnly ? new List<string>() : new List<string> { module };
             var command = BoardRender.FullBoardCommand(module, BoardState.Distinct(owners), noHelpers, tag);
+            var boardClock = System.Diagnostics.Stopwatch.StartNew();
+            TimeSpan WaitRemaining() => StartPart.Deadline - TimeSpan.FromMilliseconds(250) - boardClock.Elapsed;
             var r = StartPart.Run(() =>
                 {
                     // the board is only READ: SNAPSHOT (READ COMMITTED if refused), never committed
                     var state = BrainDb.Read(KorStandardsConnection.Login.Board, b =>
                     {
-                        var loaded = tagOnly ? BoardState.LoadTagged(b, tag!) : BoardState.Load(b, owners, withHelpers: !noHelpers);
+                        var loaded = tagOnly ? BoardState.LoadTagged(b, tag!, WaitRemaining, dir)
+                            : BoardState.Load(b, owners, withHelpers: !noHelpers, WaitRemaining, dir);
                         return plans.Count == 0 ? loaded : loaded with { PlanLines = PlanSteps.Load(plans, dir, ids => PlanSteps.ExistingRows(b, ids)) };
                     });
                     if (tag is not null && !tagOnly) state = state.FilterByTag(tag);
