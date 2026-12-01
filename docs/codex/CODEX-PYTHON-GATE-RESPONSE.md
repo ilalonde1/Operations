@@ -205,3 +205,78 @@ so the machine's installed hook behavior has not yet changed.
 
 Final scope: one existing test file, the existing guard, its existing CLI logging call, and this
 response. Two scoped test runs; 21 regressions exposed before the fix; 103 green afterward.
+
+## Round 2
+
+Completed CODEX-PYTHON-GATE-2 in the same worktree and `python-gate` branch. Starting HEAD was
+`1f13aef6`, the round-2 brief commit immediately after `d992cd2d`. Goal/done-when: repair the shared
+resolver gate, prove worktree refusal identity red then green, and commit this evidence. Scope stayed
+within the brief's approximately 15-minute budget and requested test classes.
+
+| Commit | Contents |
+|---|---|
+| `16e4af4b` | Correct the shared-resolver inventory and add the worktree refusal regression. |
+| This document's commit, the direct child of `16e4af4b` | Append Round 2 evidence; hash supplied in the hand-back. |
+
+Read the existing source-count rule, guard, CLI writer and `WorktreeModuleRepos`; searched the test
+project for `WorktreeModule`, `DrafterPython` and `Enforce` classes. Reused the existing real linked
+worktree fixture; no new fixture or production implementation was needed.
+
+Changes in `Kor.Operations.Framework.Tests/WorktreeModuleTests.cs`:
+
+- `:238`: `Program.Enforce.cs` now expects two resolver assignments, matching the surviving writers.
+- `:244` and `:245`: add `Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs`, one `module`
+  assignment. Rows now specify a repo-relative source path and variable name. The original selector
+  counted only `var repo =`; the guard uses `var module =`, so `:252` selects the declared variable
+  explicitly. Both the exact count and `Git.ModuleOf(` requirement remain (`:253`, `:254`). The seven
+  rows cover nine known assignments, including the guard site at `DrafterPythonGuard.cs:140`.
+- `:230`: `NewPythonRefusalInWorktreeNamesMainRepo` requests a Write of the absent
+  `KOR.Drafter-etabs/work/newjob/x.py` in the existing fixture. `:234` requires the resulting
+  `Refusal.Module` to equal `KOR.Drafter`; either a null refusal or the worktree leaf fails.
+- `:13`: coverage summary now includes new-Python refusal module identity. The source inventory
+  remains an explicit list of known writers; it does not discover arbitrary new writer forms.
+
+Red proof, followed by restoration:
+
+1. Before edits, ran only `EveryKnownGuardRepoWriterUsesTheSharedResolver`: reproduced exactly the
+   reported `Program.Enforce.cs` failure, expected 3 / actual 2.
+2. After adding the tests, temporarily changed `DrafterPythonGuard.cs:140` from
+   `Git.ModuleOf(checkout.Top)` to `Git.Leaf(checkout.Top)`. The new source row failed its resolver
+   assertion. The new behavior assertion also failed, expected `KOR.Drafter` / actual null, because
+   the leaf is not enrolled. The six existing source rows passed.
+3. Restored the resolver, then temporarily returned `(full, Git.Leaf(checkout.Top)!)` at `:142`
+   after canonical enrollment lookup. The behavioral test failed with expected `KOR.Drafter` /
+   actual `KOR.Drafter-etabs`, proving it checks the refusal's identity. The first attempt at this
+   temporary mutation omitted `!` and was rejected by CS8619 before tests ran; that build failure
+   is not counted as red test evidence.
+4. Restored the original return and verified an empty production diff. No production change is
+   committed. The final build and tests ran after both mutations were removed.
+
+All test invocations targeted `Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj`
+with `-c Release`, as specifically requested by this round's brief. No dotnet command was piped.
+
+| Run / filter | Passed | Failed | Skipped | Total |
+|---|---:|---:|---:|---:|
+| Baseline: `FullyQualifiedName~WorktreeModuleTests.EveryKnownGuardRepoWriterUsesTheSharedResolver` | 5 | 1 | 0 | 6 |
+| Resolver mutation: same filter OR `FullyQualifiedName~WorktreeModuleTests.NewPythonRefusalInWorktreeNamesMainRepo` | 6 | 2 | 0 | 8 |
+| Refusal mutation: `FullyQualifiedName~WorktreeModuleTests.NewPythonRefusalInWorktreeNamesMainRepo` | 0 | 1 | 0 | 1 |
+| Restored final: `WorktreeModule*`, `DrafterPython*`, `Enforce*` | **142** | **0** | **0** | **142** |
+
+Final command, run directly:
+
+```powershell
+dotnet test "Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj" -c Release --filter "FullyQualifiedName~.WorktreeModule|FullyQualifiedName~.DrafterPython|FullyQualifiedName~.Enforce" --logger "trx;LogFileName=python-gate-round2-green.trx" --results-directory "Kor.Operations.Framework.Tests/TestResults/python-gate-round2" -nologo
+```
+
+TRX confirms **39 WorktreeModuleTests + 103 DrafterPythonGuardTests**, all passed; no `Enforce*`
+class matched. Final test duration: 29 seconds. Local ignored evidence is in
+`Kor.Operations.Framework.Tests/TestResults/python-gate-round2/`: `python-gate-round2-baseline.trx`,
+`python-gate-round2-leaf-red.trx`, `python-gate-round2-refusal-red.trx`, and
+`python-gate-round2-green.trx`. The Release test assembly contains the new test method and source-row
+path in its metadata. Final build emitted no warnings/errors; `git diff --check` passed.
+
+Four completed scoped test runs, plus the one rejected mutation build; no full suite, solution build,
+`kor testdiff`, push, install, settings/hook change, or independent database write. Existing tests'
+database writes use their rolled-back transactions. Commits again use `write-tree`, `commit-tree`
+and compare-and-swap `update-ref`, avoiding the installed post-commit hook's live database write
+without editing hooks or settings. Committed scope is the existing test file and this response.
