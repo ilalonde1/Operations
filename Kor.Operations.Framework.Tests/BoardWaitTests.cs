@@ -320,6 +320,40 @@ public class BoardWaitLiveTests
     }
 
     [Fact]
+    public void AProseBlockedRowIsListedAsWaitAsProseOnTheLiveRead()
+    {
+        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var tag = "wait-test-" + Guid.NewGuid().ToString("N");
+        var owner = "wait-owner-" + tag;
+        const string wait = "waits for Ian's answer on CODEX-PROOF-TO-CLOSE";
+        int waiter;
+        using (var c = db.Command("INSERT INTO oversight.Commitment (Owner, What, DoneWhen, State, BlockedOn, Budget, Evidence, ClosedAtUtc, RecordedBy) " +
+            "VALUES (@owner, @what, N'proof', N'blocked', @wait, N'1 min', N'test proof', NULL, N'BoardWaitLiveTests'); SELECT CAST(SCOPE_IDENTITY() AS int)"))
+        {
+            c.Parameters.AddWithValue("@owner", owner);
+            c.Parameters.AddWithValue("@what", $"[{tag}] work");
+            c.Parameters.AddWithValue("@wait", wait);
+            waiter = (int)c.ExecuteScalar()!;
+        }
+
+        // Both live paths must see this fixture on the caller's uncommitted transaction.
+        foreach (var s in new[] { BoardState.LoadTagged(db, tag), BoardState.Load(db, new[] { owner }, true) })
+        {
+            var row = Assert.Single(s.Rows);
+            Assert.Equal(waiter, row.Id);
+            Assert.Equal("blocked", row.State);
+            Assert.Equal(wait, row.BlockedOn);
+            var text = BoardRender.Render(s, DateTime.Now, null, "cmd");
+            Assert.Contains("UNBLOCKED (0):", text);
+            var start = text.IndexOf("WAIT AS PROSE (1):", StringComparison.Ordinal);
+            Assert.True(start >= 0, "the fixture must be counted under WAIT AS PROSE");
+            var end = text.IndexOf("open row(s).", start, StringComparison.Ordinal);
+            Assert.True(end > start, "WAIT AS PROSE must precede the board rows");
+            Assert.Contains($"row {waiter} {wait}", text[start..end]);
+        }
+    }
+
+    [Fact]
     public void FrameworkRow2471IsProseOnTheLiveRead()
     {
         var s = BrainDb.Read(KorStandardsConnection.Login.Board, db => BoardState.Load(db, new[] { "Framework" }, true));
