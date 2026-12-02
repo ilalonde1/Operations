@@ -2,25 +2,28 @@ namespace Kor.Operations.Framework;
 
 /// <summary>kor's existing argument parser, shared by CLI dispatch and start validation. Known valued options consume
 /// the next word even when it starts with --; unknown words stay positional; repeated owners keep their order.
-/// Does not validate a verb or tokenize shell command text. The enrollment tokenizer remains EnrollCheck.SplitArgs.</summary>
+/// Does not validate a verb or tokenize shell command text. The enrollment tokenizer remains EnrollCheck.SplitArgs.
+/// --resume-part is a flag; StartOptions owns its record-only scope.
+/// A known valued option can still consume a following option as its value; verb validation must reject it.</summary>
 public sealed record CommandOptions(List<string> Positional, Dictionary<string, string> Named)
 {
     private static readonly string[] Valued =
     {
         "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
         "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
-        "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
+        "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--newest", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
         "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
         "--budget", "--top", "--as-of", "--floor", "--job",
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
+        "--machine", "--holder", "--purpose", "--wait-seconds",
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

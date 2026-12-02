@@ -7,6 +7,10 @@ namespace Kor.Operations.Framework.Start;
 /// K6: every good render of a start part is kept at %LOCALAPPDATA%\KOR\start_&lt;module&gt;_&lt;part&gt;[_text].txt. When the
 /// database cannot be read (or the part is not back by the deadline) the session is TOLD, loudly - "!! UNREADABLE:
 /// &lt;reason&gt; !!" or "!! PART LATE !!" - and given the cached render with its age; never silent, never a guess.
+/// Preserves a saved near-full warning verbatim inside the budget even when the fallback banner needs room. Does not
+/// re-read settings or recalculate the warning; a changed hook declaration can leave the cached wiring advice stale.
+/// RESUME hashes module/session to isolate fallback even for names that sanitize alike. No session means no reusable
+/// cache (a per-call key). The record cache is unchanged and can still serve another session's old chosen resume.
 /// </summary>
 public static class StartCache
 {
@@ -16,6 +20,16 @@ public static class StartCache
     /// <summary>A hook render (cut to the budget) and a --text render are kept apart: one is never served for the other.</summary>
     public static string PathFor(string dir, string module, string part, bool hook) =>
         Path.Combine(dir, $"start_{Safe(module)}_{Safe(part)}{(hook ? "" : "_text")}.txt");
+
+    public static string ResumePathFor(string dir, string module, string? session, bool hook)
+    {
+        // no session: ONE fixed key (review 4443: a new Guid per call left a never-reused cache file behind on every
+        // `--part resume --text` and every hook without a session_id). Safe to share: with no session the resume choice
+        // is the module's newest, the same for every caller without one.
+        var identity = System.Text.Json.JsonSerializer.Serialize(new[] { module, session ?? "no-session" });
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        return PathFor(dir, module, "resume-" + hash, hook);
+    }
 
     private static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' ? c : '_').ToArray());
 
@@ -52,7 +66,14 @@ public static class StartCache
         {
             text = $"{banner} The cached render could not be read ({e.Message}) - {byHand} before any work.";
         }
-        return budget is not null && text.Length > budget ? text[..budget.Value] : text;
+        if (budget is not null && text.Length > budget)
+        {
+            var last = text.LastIndexOf('\n');
+            if (last >= 0 && text[(last + 1)..].StartsWith(StartRender.NearFullPrefix, StringComparison.Ordinal))
+                return StartRender.WithWarning(text[..last], text[(last + 1)..], budget.Value);
+            return text[..budget.Value];
+        }
+        return text;
     }
 
     public static string Age(TimeSpan t) =>
