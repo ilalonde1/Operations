@@ -214,7 +214,8 @@ public class EnrollCheckTests
     [Fact]
     public void TheSmallStartNeedsNoRecordsPagesButRecallOrAllFour()
     {
-        Assert.Empty(RecordsFindings("", recall: true));                                   // the small start
+        // 1 Dec (row 2092 start-page): recall alone is no longer enough - the records need the --newest summary with it
+        Assert.Contains(RecordsFindings("", recall: true), f => f.Contains("--part records --newest", StringComparison.Ordinal));
         Assert.Empty(RecordsFindings("1,2,3,4", recall: false));                           // the old start
         Assert.Contains(RecordsFindings("", recall: false), f => f.Contains("kor recall --hook", StringComparison.Ordinal));
         Assert.Contains(RecordsFindings("1,2,4", recall: true), f => f.Contains("--page 3 of 4", StringComparison.Ordinal));
