@@ -37,7 +37,7 @@ public static class EphemeralReadScan
 
     public static IReadOnlyList<Allow> Allowlist { get; } = Array.AsReadOnly(new[]
     {
-        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "owed", "Context meter also gates PreToolUse; the meter exemption does not clearly cover those decisions.", "row 2092 (context meter gating PreToolUse), no job open"),
+        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "support", "Context meter reads its OWN session's transcript from the hook payload (line 47) to size that session; no other session's or machine's state.", "context meter (row 2092 item 3, verified 2 Dec)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "owed", "Role enforcement falls back to the local transcript for the session origin.", "row 2092 (session origin from a transcript), no job open"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Recall.cs", 3, 1, "support", "Stop guard reads its own session to check repeated proposals and claims.", "Stop guard"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Role.cs", 3, 1, "owed", "Role assignment searches local project transcripts for the session origin.", "row 2092 (session origin from a transcript), no job open"),
@@ -62,15 +62,15 @@ public static class EphemeralReadScan
         new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
         new Allow("Operations", "tools/claude_prompt_recorder.py", 2, 1, "owed", "Maintains the local prompt state consumed by permission guards.", "row 2092 item 5 (typed approvals), no job open"),
         new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 3, "support", "Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read.", "write protection"),
-        new Allow("Framework", "tools/board_time_guard.py", 3, 7, "owed", "PreToolUse permits messages based on identifiers present in a local transcript.", "row 2092 (board_time_guard message gate), no job open"),
+        new Allow("Framework", "tools/board_time_guard.py", 3, 7, "support", "Message gate reads its OWN session's transcript (payload transcript_path, _given_text) for ids Ian gave it; no other session's state.", "own-session gate (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/claude_board_guard.py", 3, 2, "support", "Stop guard reads its own session for board evidence.", "Stop guard"),
         new Allow("Framework", "tools/claude_promise_guard.py", 3, 2, "support", "Stop guard checks promises in the current session's transcript.", "Stop guard"),
-        new Allow("Framework", "tools/commit_scope_guard.py", 3, 8, "owed", "PreToolUse gates commits and attributes dirty files using local session transcripts.", "row 2092 (commit_scope_guard attribution), no job open"),
+        new Allow("Framework", "tools/commit_scope_guard.py", 3, 8, "support", "judge() gates a commit on its OWN session's transcript; dirty_warning reads same-PC transcripts only for a warn-only owner hint (#140940) that decides nothing.", "own-session gate + warn-only hint (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/kor_brain_import.py", 3, 1, "support", "Documents the memory source ingested into durable brain records.", "capture/ingest"),
         new Allow("Framework", "tools/kor_handover.py", 1, 1, "support", "Historical provenance prose; the hit does not construct or read a scratch path.", "lexical false positive"),
-        new Allow("Framework", "tools/kor_review.py", 3, 2, "owed", "Reparse creates review verdicts from local transcripts; a capture-only exemption is uncertain.", "row 2092 (kor_review reparse), no job open"),
+        new Allow("Framework", "tools/kor_review.py", 3, 2, "support", "Reparse recovers a reviewer session's verdict from that reviewer's own transcript into oversight.Review: capture into the DB, not a decision read from local state.", "capture/ingest (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/scorecard.py", 3, 1, "support", "Process scorecard meters local transcript spend and session statistics.", "spend meter"),
-        new Allow("KOR.Drafter", "tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1", 1, 1, "owed", "Archived runner stages bridge inputs in a fixed session path; retirement is not established.", "row 2092 (archived runner retirement), no job open")
+        new Allow("KOR.Drafter", "tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1", 1, 1, "support", "Archived scratch runner of 27 Oct, run by nothing (its 3 references are 31 Oct audit listings); kept, not deleted.", "archived, not run (row 2092 item 3, verified 2 Dec)")
     });
 
     private const string SessionPath = @"claude[\\/]+[0-9a-f]{16}[\\/]+[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]+scratchpad";
