@@ -20,6 +20,9 @@ namespace Kor.Operations.Framework.Proof;
 /// both sides alike); an abort worded otherwise than vstest's English 'aborted' / 'crashed' / 'inactivity time' (RunInfo
 /// outcome="Error" alone is not read: test output errors carry it too). Same-class fault it would miss: a test that silently
 /// returns early (passes, asserts nothing) on one side.
+/// Baseline mode compares the new run with live reviewed allowed failures for one repo/line/project, not another TRX.
+/// It does not establish coverage of tests absent from that run. Its output deliberately cannot serve as WholeGate's
+/// two-file attestation. Same-class miss: a filtered run supplied as a full TRX can hide failures it never executed.
 /// </summary>
 public static class TestDiff
 {
@@ -31,6 +34,9 @@ public static class TestDiff
         IReadOnlyList<string>? Unfinished,              // from the blame sequence; null = not measured
         int? CountersTotal = null)                      // ResultSummary/Counters total, as the trx states it; null = absent
     {
+        /// <summary>One test assembly inferred by the existing TRX reader; null means absent or ambiguous.</summary>
+        public string? Project { get; init; }
+
         /// <summary>Why this run cannot stand as complete beyond an abort or an unfinished case (review row 2267): no result at all
         /// (a filter that matched nothing reads as '0 of 0 failing'), or the trx's own counters disagreeing with its results.</summary>
         public IEnumerable<string> Gaps
@@ -79,7 +85,12 @@ public static class TestDiff
             .Distinct().ToList();
         var counters = doc.Descendants(Ns + "Counters").FirstOrDefault();
         int? total = int.TryParse((string?)counters?.Attribute("total"), out var t) ? t : null;
-        return new Run(trxPath, all, defined, aborts, sequencePath is null ? null : ReadUnfinished(sequencePath), total);
+        var projects = doc.Descendants(Ns + "UnitTest").Select(t =>
+                (string?)t.Attribute("storage") ?? (string?)t.Element(Ns + "TestMethod")?.Attribute("codeBase"))
+            .OfType<string>().Select(p => System.IO.Path.GetFileNameWithoutExtension(p.Replace('\\', '/')))
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new Run(trxPath, all, defined, aborts, sequencePath is null ? null : ReadUnfinished(sequencePath), total)
+            { Project = projects.Length == 1 ? projects[0] : null };
     }
 
     /// <summary>A blame collector's Sequence_*.xml: every test it saw start, in order; Completed="False" = started, never finished.</summary>
@@ -87,6 +98,40 @@ public static class TestDiff
         XDocument.Load(sequencePath).Descendants().Where(e => e.Name.LocalName == "Test")
             .Where(e => string.Equals((string?)e.Attribute("Completed"), "False", StringComparison.OrdinalIgnoreCase))
             .Select(e => (string?)e.Attribute("Name") ?? "").Distinct().ToList();
+
+    /// <summary>Reviewed allowlist comparison; intentionally different summary grammar from two-file Compare.</summary>
+    public static Result CompareBaseline(Run run, string repo, string line, string project,
+        IReadOnlyList<TestBaselineRow> reviewed, IReadOnlyList<TestBaselineRow> unreviewed)
+    {
+        var allowed = reviewed.Where(r => r.RetiredAtUtc is null && r.ReviewedSession is not null
+            && r.Repo == repo && r.Line == line && r.Project == project).ToArray();
+        var names = allowed.Select(r => r.TestName).ToHashSet(StringComparer.Ordinal);
+        var failures = run.Failed.OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        var added = failures.Where(n => !names.Contains(n)).ToArray();
+        var lines = new List<string>
+        {
+            $"reviewed baseline: {TestBaselineService.OneLine(repo)}:{TestBaselineService.OneLine(line)} / {TestBaselineService.OneLine(project)}",
+            $"run: {run.Path}",
+            $"  {run.Outcomes.Count} distinct test names; {failures.Length} failing; {allowed.Length} reviewed allowances",
+            "  compares reported names and outcomes; does not prove absent tests ran or test assertions are sufficient",
+            "  WholeGate two-file attestation: NOT PROVIDED (this baseline has no base TRX)",
+            run.Unfinished is null ? "  started-but-unfinished: NOT MEASURED (no blame sequence)"
+                : $"  started-but-unfinished: {run.Unfinished.Count}"
+        };
+        foreach (var abort in run.Aborts) lines.Add("  RUN ABORTED: " + TestBaselineService.OneLine(abort));
+        foreach (var unfinished in run.Unfinished ?? Array.Empty<string>()) lines.Add("  UNFINISHED: " + TestBaselineService.OneLine(unfinished));
+        foreach (var gap in run.Gaps) lines.Add("  " + gap);
+        foreach (var name in added) lines.Add("  NEW FAILURE: " + TestBaselineService.OneLine(name));
+        foreach (var row in allowed.Where(r => run.Outcomes.TryGetValue(r.TestName, out var outcome) && outcome == "Passed").OrderBy(r => r.Id))
+            lines.Add($"  NOW PASSES: {TestBaselineService.OneLine(row.TestName)}; retire it: kor baseline retire {row.Id}");
+        foreach (var row in unreviewed.Where(r => r.RetiredAtUtc is null && r.ReviewedSession is null).OrderBy(r => r.Id))
+            lines.Add($"  UNREVIEWED {row.Id}: {TestBaselineService.OneLine(row.TestName)}; row {row.BoardRowId}; not counted until reviewed");
+        var verdict = !run.Complete ? "INCOMPLETE - the new run has aborts, unfinished cases or gaps; absent results are not compared"
+            : added.Length != 0 ? $"NEW FAILURES - {added.Length} failing names outside the reviewed baseline"
+            : $"NO NEW FAILURES - {failures.Length} of {run.Outcomes.Count} test names failing; all are in the reviewed baseline";
+        lines.Add("VERDICT: " + verdict);
+        return new Result(verdict, verdict.StartsWith("NO NEW FAILURES", StringComparison.Ordinal) ? 0 : 1, lines);
+    }
 
     public static Result Compare(Run b, Run n)
     {

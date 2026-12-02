@@ -139,7 +139,7 @@ public static class Freshness
         {
             if (Over()) { results.Add(Result(r, null, Verdict.Unverifiable, CapWhy())); continue; }
             string? hash;
-            try { hash = r.Ref is not null && File.Exists(r.Ref) ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(r.Ref))).ToLowerInvariant() : null; }
+            try { hash = r.Ref is not null && File.Exists(r.Ref) ? FileSha256(r.Ref) : null; }
             catch (Exception e) { results.Add(Result(r, null, Verdict.Unverifiable, $"cannot read {r.Ref}: {e.Message}")); continue; }
             var cited = r.Hash?.Trim().ToLowerInvariant();
             results.Add(hash is null ? Result(r, null, Verdict.Stale, $"{r.Ref} is gone")
@@ -224,6 +224,13 @@ public static class Freshness
             if (meta.Length < 3 || meta[1] != "blob") continue;
             if (Lower(meta[2]) is { } blob) yield return (entry[(tab + 1)..], blob);
         }
+    }
+
+    /// <summary>The shared file SHA-256, lowercase as the brain's hash columns require.</summary>
+    public static string FileSha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
     private static string? Lower(string? s) => s?.Trim().ToLowerInvariant();

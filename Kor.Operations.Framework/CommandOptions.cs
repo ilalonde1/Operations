@@ -14,6 +14,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
         "--budget", "--top", "--as-of", "--floor", "--job",
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
+        "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
@@ -45,7 +46,9 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
                 list.Add(args[++i]);
                 continue;
             }
-            if (Valued.Contains(args[i]) && i + 1 < args.Length) { named[args[i]] = args[++i]; continue; }
+            // --test is a boolean for existing verbs; only baseline add gives it a test-name value.
+            if ((Valued.Contains(args[i]) || args[i] == "--test" && pos.Count >= 2 && pos[0] == "baseline" && pos[1] == "add")
+                && i + 1 < args.Length) { named[args[i]] = args[++i]; continue; }
             if (Flags.Contains(args[i])) { named[args[i]] = "1"; continue; }
             if (pos.Count == 0) verbIndex = i;
             pos.Add(args[i]);
