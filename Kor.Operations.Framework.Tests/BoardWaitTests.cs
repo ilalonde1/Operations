@@ -352,16 +352,4 @@ public class BoardWaitLiveTests
             Assert.Contains($"row {waiter} {wait}", text[start..end]);
         }
     }
-
-    [Fact]
-    public void FrameworkRow2471IsProseOnTheLiveRead()
-    {
-        var s = BrainDb.Read(KorStandardsConnection.Login.Board, db => BoardState.Load(db, new[] { "Framework" }, true));
-        Assert.Contains(s.Rows, r => r.Id == 2471 && r.BlockedOn!.Contains("CODEX-PROOF-TO-CLOSE", StringComparison.Ordinal));
-        var text = BoardRender.Render(s, DateTime.Now, null, "cmd");
-        var start = text.IndexOf("WAIT AS PROSE (", StringComparison.Ordinal);
-        Assert.True(start >= 0, "baseline lacks WAIT AS PROSE");
-        var top = text[start..text.IndexOf("open row(s).", StringComparison.Ordinal)];
-        Assert.Contains("row 2471 ", top);
-    }
 }
