@@ -18,6 +18,32 @@ namespace Kor.Operations.Framework.Tests;
 /// </summary>
 public class WholeGateTests
 {
+
+    [Fact]
+    public void TestBaseline_TwoFileOutputStillAttests()
+    {
+        var rows = new[] { ("Known", "Failed"), ("Passing", "Passed") };
+        var result = Kor.Operations.Framework.Proof.TestDiff.Compare(
+            new("C:/proof/base.trx", rows, 2, Array.Empty<string>(), null),
+            new("C:/proof/new.trx", rows, 2, Array.Empty<string>(), null));
+        var evidence = WholeGate.TestdiffAttestation(new WholeEv(1, WholeKind.Call, "Bash",
+            "kor testdiff C:/proof/base.trx C:/proof/new.trx", string.Join("\n", result.Lines), null, false));
+        Assert.NotNull(evidence);
+        Assert.Equal(1, evidence.Failures);
+    }
+
+    [Fact]
+    public void TestBaseline_LineOutputDeliberatelyDoesNotAttest()
+    {
+        using var fixture = new BaselineFixture();
+        fixture.Seed("Known");
+        var path = fixture.Trx(("Known", "Failed"));
+        var result = fixture.Compare(path);
+        Assert.Equal(0, result.Exit);
+        Assert.Null(WholeGate.TestdiffAttestation(new WholeEv(1, WholeKind.Call, "Bash",
+            "kor testdiff --line R:main " + path, string.Join("\n", result.Lines), null, false)));
+    }
+
     private int _n;
     private readonly List<string> _lines = new();
 
