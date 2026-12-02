@@ -100,7 +100,7 @@ One entry per file/rule, with its exact expected count. An owed entry is retired
 | Operations | `tools/claude_instrument_guard.py` | 3 | 2 | support | Stop guard reads its own session to check instrumentation evidence. | Stop guard |
 | Operations | `tools/claude_look_guard.py` | 3 | 2 | support | Stop guard checks its own session's evidence that output was viewed. | Stop guard |
 | Operations | `tools/claude_prompt_recorder.py` | 2 | 1 | owed | Maintains the local prompt state consumed by permission guards. | row 2092 item 5 (typed approvals), no job open |
-| Operations | `tools/claude_run_sample_guard.py` | 3 | 5 | owed | PreToolUse lifts execution restrictions from typed approval in a local transcript. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
+| Operations | `tools/claude_run_sample_guard.py` | 3 | 3 | support | Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read. | write protection |
 | Framework | `tools/board_time_guard.py` | 3 | 7 | owed | PreToolUse permits messages based on identifiers present in a local transcript. | row 2092 (board_time_guard message gate), no job open |
 | Framework | `tools/claude_board_guard.py` | 3 | 2 | support | Stop guard reads its own session for board evidence. | Stop guard |
 | Framework | `tools/claude_promise_guard.py` | 3 | 2 | support | Stop guard checks promises in the current session's transcript. | Stop guard |
@@ -109,10 +109,7 @@ One entry per file/rule, with its exact expected count. An owed entry is retired
 | Framework | `tools/kor_handover.py` | 1 | 1 | support | Historical provenance prose; the hit does not construct or read a scratch path. | lexical false positive |
 | Framework | `tools/kor_review.py` | 3 | 2 | owed | Reparse creates review verdicts from local transcripts; a capture-only exemption is uncertain. | row 2092 (kor_review reparse), no job open |
 | Framework | `tools/scorecard.py` | 3 | 1 | support | Process scorecard meters local transcript spend and session statistics. | spend meter |
-| KOR.Drafter | `Kor.Operations.EngineeringTools.Core/Review/HandoffGate.cs` | 3 | 1 | owed | Handoff approval searches local transcripts for Ian's typed authorization. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
-| KOR.Drafter | `Kor.Operations.EngineeringTools.TakeoffCli/Verbs/HandoffGateVerb.cs` | 3 | 1 | owed | Builds the local transcript root passed to the handoff approval gate. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
 | KOR.Drafter | `tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1` | 1 | 1 | owed | Archived runner stages bridge inputs in a fixed session path; retirement is not established. | row 2092 (archived runner retirement), no job open |
-| KOR.Drafter | `tools/virtual_drafter.py` | 3 | 2 | owed | Run and ship approvals are found by searching machine-local transcripts. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
 
 Uncertain exemptions were kept **owed**:
 
@@ -121,6 +118,12 @@ Uncertain exemptions were kept **owed**:
 - `KOR.Drafter/.../cadtest/run-c2r.ps1`: it writes and submits its own bridge inputs, but the path is fixed to a particular old session. Its archive name is not proof it can never run; retain debt until it is retired or relocated.
 
 FIX ROUND, 2 Dec (Framework worker, after kor-drafter-a8's second read parked round 1): approvals from DB shipped (Operations develop 818c30f1) and Framework moved, so four allowances went stale and were removed - `BudgetApproval.cs` rules 2 and 3, `CoordinatorApproval.cs` rule 2, Framework `tools/lane_row.py` rule 1 - and `ApprovalStore.cs` rule 3 (the calling session's own transcript, ingested into brain.Event) was added as support. The table above is the allowlist after this round: 37 file/rule allowances, 22 support and 15 owed; the census table above is round 1's, at its recorded refs. Owner labels now name only open work: every owed entry names row 2092 (open), with job 1b where kor-drafter-a8's LaneState assigns it; "no job open" says no job exists yet. Round 1's "job 1" labels named a job that has shipped, and its "job 6 ... follow-up" labels named jobs that were never opened.
+
+JOB 1B, 2 Dec 01:2x (same worker): the typed-approval transcript readers moved to `kor approval find` - KOR.Drafter fs01
+standard-details-rendered-image-store 31c3f8ed (`virtual_drafter.py`, `HandoffGate.cs`, `HandoffGateVerb.cs`: 0 hits now, their
+three owed entries removed) and Operations `tools/claude_run_sample_guard.py` (Codex c767f459: 5 hits -> 3, every one a DENY of a
+write into a transcript, so it is support, "write protection"). The table above is the allowlist after job 1b: 34 file/rule
+allowances, 23 support and 11 owed (`--owed` 15 -> 11).
 
 The row 2092 labels assign this debt to row 2092 for triage; they do not claim separate board jobs were created. `board_time_guard.py` and `commit_scope_guard.py` are clearly PreToolUse decision paths, not the stated Stop-only exception. `Program.Enforce.cs` and `Program.Role.cs` use transcript-derived session origin in role decisions. The local prompt recorder is owed with its consumers because it maintains their permission state rather than ingesting into the DB.
 

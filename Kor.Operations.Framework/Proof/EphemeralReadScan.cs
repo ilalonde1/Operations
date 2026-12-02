@@ -61,7 +61,7 @@ public static class EphemeralReadScan
         new Allow("Operations", "tools/claude_instrument_guard.py", 3, 2, "support", "Stop guard reads its own session to check instrumentation evidence.", "Stop guard"),
         new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
         new Allow("Operations", "tools/claude_prompt_recorder.py", 2, 1, "owed", "Maintains the local prompt state consumed by permission guards.", "row 2092 item 5 (typed approvals), no job open"),
-        new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 5, "owed", "PreToolUse lifts execution restrictions from typed approval in a local transcript.", "row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard"),
+        new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 3, "support", "Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read.", "write protection"),
         new Allow("Framework", "tools/board_time_guard.py", 3, 7, "owed", "PreToolUse permits messages based on identifiers present in a local transcript.", "row 2092 (board_time_guard message gate), no job open"),
         new Allow("Framework", "tools/claude_board_guard.py", 3, 2, "support", "Stop guard reads its own session for board evidence.", "Stop guard"),
         new Allow("Framework", "tools/claude_promise_guard.py", 3, 2, "support", "Stop guard checks promises in the current session's transcript.", "Stop guard"),
@@ -70,10 +70,7 @@ public static class EphemeralReadScan
         new Allow("Framework", "tools/kor_handover.py", 1, 1, "support", "Historical provenance prose; the hit does not construct or read a scratch path.", "lexical false positive"),
         new Allow("Framework", "tools/kor_review.py", 3, 2, "owed", "Reparse creates review verdicts from local transcripts; a capture-only exemption is uncertain.", "row 2092 (kor_review reparse), no job open"),
         new Allow("Framework", "tools/scorecard.py", 3, 1, "support", "Process scorecard meters local transcript spend and session statistics.", "spend meter"),
-        new Allow("KOR.Drafter", "Kor.Operations.EngineeringTools.Core/Review/HandoffGate.cs", 3, 1, "owed", "Handoff approval searches local transcripts for Ian's typed authorization.", "row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard"),
-        new Allow("KOR.Drafter", "Kor.Operations.EngineeringTools.TakeoffCli/Verbs/HandoffGateVerb.cs", 3, 1, "owed", "Builds the local transcript root passed to the handoff approval gate.", "row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard"),
-        new Allow("KOR.Drafter", "tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1", 1, 1, "owed", "Archived runner stages bridge inputs in a fixed session path; retirement is not established.", "row 2092 (archived runner retirement), no job open"),
-        new Allow("KOR.Drafter", "tools/virtual_drafter.py", 3, 2, "owed", "Run and ship approvals are found by searching machine-local transcripts.", "row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard")
+        new Allow("KOR.Drafter", "tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1", 1, 1, "owed", "Archived runner stages bridge inputs in a fixed session path; retirement is not established.", "row 2092 (archived runner retirement), no job open")
     });
 
     private const string SessionPath = @"claude[\\/]+[0-9a-f]{16}[\\/]+[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]+scratchpad";
