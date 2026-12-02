@@ -192,7 +192,10 @@ public class StartAgeTests
         var text = StartRender.State(side, StartRender.HookBudget);
         Assert.True(text.Length <= StartRender.HookBudget, $"{text.Length} chars");
         Assert.Contains(unknown ? Unknown : Expected(), text);
-        Assert.StartsWith("... [STATE NOW cut at", text.Split('\n')[^1]);
+        // row 2092 start-page: a cut STATE NOW is near full, so the cut note is followed by the near-full warning line
+        var lines = text.Split('\n');
+        Assert.StartsWith("... [STATE NOW cut at", lines[^2]);
+        Assert.StartsWith("!! START PART NEAR FULL:", lines[^1]);
     }
 
     [Fact]

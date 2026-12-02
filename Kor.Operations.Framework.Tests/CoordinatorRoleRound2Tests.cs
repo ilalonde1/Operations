@@ -247,7 +247,7 @@ public sealed class CoordinatorRoleRound2IntegrationTests : IDisposable
         void Approve(DateTimeOffset at)
         {
             File.WriteAllText(Path.Combine(_root, _session + ".jsonl"), JsonSerializer.Serialize(new { prompt = CoordinatorRoleGuard.Approval }));
-            File.AppendAllText(transcript, JsonSerializer.Serialize(new { type = "user", sessionId = _session, timestamp = at,
+            File.AppendAllText(transcript, JsonSerializer.Serialize(new { type = "user", uuid = Guid.NewGuid(), sessionId = _session, timestamp = at,
                 entrypoint = "cli", promptSource = "typed", message = new { role = "user", content = CoordinatorRoleGuard.Approval } }) + "\n");
         }
         using var db = BrainDb.OpenRolledBack();
@@ -277,6 +277,6 @@ public sealed class CoordinatorRoleRound2IntegrationTests : IDisposable
         Assert.Equal("", Enforce(demote));
         Assert.Equal(2, Lifts());
         File.WriteAllText(Path.Combine(_root, _session + ".jsonl"), "");
-        Assert.Contains("Coordinator role refuses", Enforce(demote));
+        Assert.Equal("", Enforce(demote)); // recorder rotation no longer revokes a stored, unexpired approval
     }
 }

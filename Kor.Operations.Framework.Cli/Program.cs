@@ -44,7 +44,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "board" or "baseline" or "testrun" or "ephemeral-reads")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "budget" or "board" or "baseline" or "testrun" or "lane" or "machine" or "ephemeral-reads")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -69,6 +69,7 @@ public static partial class Program
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "role" => RoleVerb(o, output, db),
+                "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),
                 "check-retire" => CheckRetire(o, output, db),
                 "check-test" => CheckTest(o, output, db),
@@ -83,6 +84,7 @@ public static partial class Program
                 "ephemeral-reads" => EphemeralReadsVerb(args, output, error),
                 "testrun" => TestRunVerb(o, output, db),
                 "baseline" => BaselineVerb(o, output, db),
+                "machine" => MachineVerb(o, output, db),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "stall" => StallVerb(o, stdin, output, hook, db, board, hookErrorLog),
@@ -91,6 +93,7 @@ public static partial class Program
                 "spend" => SpendVerb(o, output, db),
                 "budget" => BudgetVerb(o, output, board ?? db),
                 "board" => BoardVerb(args, output, error, board),
+                "lane" => LaneVerb(args, output, error, board),
                 "statusline" => StatusLineVerb(o, stdin, output, db, hookErrorLog),
                 _ => hook ? UnknownInHook(o, output) : Usage(error),
             };
@@ -98,7 +101,7 @@ public static partial class Program
         catch (Exception e)
         {
             if (hook) return HookFailure(o, e, output, hookErrorLog);
-            error.WriteLine($"kor: {(o.Positional.FirstOrDefault() is "testrun" or "baseline"
+            error.WriteLine($"kor: {(o.Positional.FirstOrDefault() is "testrun" or "baseline" or "machine"
                 || o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null ? OneLine(e.Message) : e.Message)}");
             return 1;
         }
@@ -385,6 +388,7 @@ public static partial class Program
     private static int CaptureTool(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
     {
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
+        ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
         var e = ClaudeCapture.Tool(h, o.Get("--module"));
         if (e is null)
         {
@@ -535,6 +539,7 @@ public static partial class Program
         error.WriteLine("usage: kor --version | kor ping [--hook]");
         error.WriteLine("       kor capture-git <post-commit|post-merge|post-checkout|pre-push> [git's hook args] [--result N] [--module M] [--dir D] [--hook]");
         error.WriteLine("       kor capture-tool|capture-compact|capture-end [--module M] [--hook]   (hook JSON on stdin)");
+        error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
@@ -561,7 +566,9 @@ public static partial class Program
         error.WriteLine("       kor testdiff <base.trx> <new.trx> [--base-sequence <Sequence.xml>] [--new-sequence <Sequence.xml>]   (W2: compares two test runs by name; INCOMPLETE on an abort or an unfinished case; exit 0 only for NO NEW FAILURES)");
         error.WriteLine("       kor testdiff --line R:L <new.trx> [--project P] | --line R:L --sha S --project P   (reviewed baseline; see testdiff --help)");
         error.WriteLine("       kor testrun record <file.trx> --repo R --sha S --project P [--filter F] [--sequence blame.xml] | landed --repo R --line L   (see testrun --help)");
+        error.WriteLine("       kor lane start|exit|show   (lane lifecycle in brain.Event and board Evidence; see lane --help)");
         error.WriteLine("       kor baseline add --repo R --line L --project P --test NAME --row N --reason TEXT | review ID | retire ID --because TEXT | list --repo R --line L   (see baseline --help)");
+        error.WriteLine("       kor machine take|free|show   (database machine ownership; see kor machine --help)");
         error.WriteLine("       kor stall --hook   (PreToolUse JSON on stdin; Bash|PowerShell|WebFetch|mcp__.*: G1 stall guard, board row 1308)");
         error.WriteLine("       kor stall --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--window-hours H] [--never-records]   (row 1308 dry run: every judged call through G1; reads only)");
         error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");

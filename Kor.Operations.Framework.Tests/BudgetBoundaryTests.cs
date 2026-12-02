@@ -109,7 +109,7 @@ public sealed class BudgetConcurrencyTests
                 File.WriteAllText(Path.Combine(root, "asked", session + ".jsonl"), JsonSerializer.Serialize(new { prompt = token }));
                 File.WriteAllText(Path.Combine(root, "projects", "repo", session + ".jsonl"), JsonSerializer.Serialize(new
                 {
-                    type = "user", sessionId = session, timestamp = DateTimeOffset.UtcNow, entrypoint = "cli", promptSource = "typed", message = new { role = "user", content = token }
+                    type = "user", uuid = Guid.NewGuid(), sessionId = session, timestamp = DateTimeOffset.UtcNow, entrypoint = "cli", promptSource = "typed", message = new { role = "user", content = token }
                 }));
             }
             Prompt("IAN-APPROVED-OVER-BUDGET 2248");

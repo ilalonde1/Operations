@@ -15,6 +15,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Does not force a real server deadlock or interpret arbitrary Python/SQL. A custom client raising Budget still escapes.
 /// Reflection lets the cases-only revision fail assertions against the original CLI instead of failing compilation.
 /// </summary>
+[Collection(LiveDb.Name)]
 public sealed class BudgetRoundTwoTests : IDisposable
 {
     private readonly string _root = Path.Combine(BudgetStopTests.Repo(), "obj", "budget-stop-2", "cases", Guid.NewGuid().ToString("N"));
@@ -144,6 +145,8 @@ public sealed class BudgetRoundTwoTests : IDisposable
     [InlineData("IAN-APPROVED-OVER-BUDGET", true)]
     [InlineData("IAN-APPROVED-BUDGET", false)]
     [InlineData("IAN-APPROVED-BUDGET", true)]
+    // Historical name retained for testdiff. A recorder alone still fails; the typed transcript now feeds the DB
+    // without needing the recorder, as required by approvals-from-db.
     public void ValidSessionNeedsBothPromptRecordAndCorroboratingTranscript(string token, bool promptOnly)
     {
         const string session = "valid-session";
@@ -155,15 +158,16 @@ public sealed class BudgetRoundTwoTests : IDisposable
         var record = Path.Combine(asked, session + ".jsonl");
         var transcript = Path.Combine(projects, "repo", session + ".jsonl");
         var now = DateTimeOffset.UtcNow;
-        var user = JsonSerializer.Serialize(new { type = "user", sessionId = session, timestamp = now.AddMinutes(-1),
+        var user = JsonSerializer.Serialize(new { type = "user", uuid = Guid.NewGuid(), sessionId = session, timestamp = now.AddMinutes(-1),
             entrypoint = "cli", promptSource = "typed", message = new { role = "user", content = prompt } });
         if (promptOnly) File.WriteAllText(record, JsonSerializer.Serialize(new { prompt }));
         else File.WriteAllText(transcript, user);
-        Assert.Null(BudgetApproval.Find(2248, token, session, asked, projects, now));
-        // The same valid session lifts once the missing half is supplied.
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Equal(!promptOnly, BudgetApproval.Find(2248, token, session, asked, projects, now, db, _root) is not null);
+        // A recorder alone is insufficient; a typed transcript is ingested without needing a recorder.
         File.WriteAllText(record, JsonSerializer.Serialize(new { prompt }));
         File.WriteAllText(transcript, user);
-        Assert.NotNull(BudgetApproval.Find(2248, token, session, asked, projects, now));
+        Assert.NotNull(BudgetApproval.Find(2248, token, session, asked, projects, now, db, _root));
     }
 
     public void Dispose()

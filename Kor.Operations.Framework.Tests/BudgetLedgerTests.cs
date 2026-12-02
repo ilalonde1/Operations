@@ -44,7 +44,7 @@ public sealed class BudgetLedgerTests
             File.WriteAllText(Path.Combine(prompts, "asked", session + ".jsonl"), JsonSerializer.Serialize(new { prompt = token }));
             File.WriteAllText(Path.Combine(prompts, "projects", "repo", session + ".jsonl"), JsonSerializer.Serialize(new
             {
-                type = "user", sessionId = session, timestamp = DateTimeOffset.UtcNow.AddMinutes(-1), entrypoint = "cli", promptSource = "typed",
+                type = "user", uuid = Guid.NewGuid(), sessionId = session, timestamp = DateTimeOffset.UtcNow.AddMinutes(-1), entrypoint = "cli", promptSource = "typed",
                 message = new { role = "user", content = token }
             }));
             try
@@ -60,7 +60,7 @@ public sealed class BudgetLedgerTests
             Assert.Contains("first-tag", show.Text);
             Assert.Contains("second-tag", show.Text);
             Assert.Contains("0 runs left", show.Text);
-            using (var events = db.Command("SELECT Outcome, Detail FROM brain.Event WHERE Session=@session ORDER BY Id"))
+            using (var events = db.Command("SELECT Outcome, Detail FROM brain.Event WHERE Session=@session AND Actor=N'kor budget' ORDER BY Id"))
             {
                 events.Parameters.AddWithValue("@session", session);
                 using var reader = events.ExecuteReader();
