@@ -3,11 +3,13 @@ r"""Tests for claude_run_sample_guard.py (board row 2014, record #132764).
 COVERS: decide() on planted files laid out as KOR.Drafter/tools/virtual_drafter.py and its test (an Edit, MultiEdit and Write
 inside, across and outside the SAMPLE-FIRST STOP markers; a marker added or removed), the guard's own files, settings.json
 losing the guard line, transcript writes; Bash/PowerShell segments (bypass variables, the phrase written, redirects, sed -i,
-Set-Content, cp/mv onto, git checkout/restore, reads and runs that must pass); main() end to end through stdin with a
-transcript: Ian's typed phrase lifts it, the phrase in a lane brief, a peer's message, a tool result or an assistant's
-text does not, a phrase older than the last LOOKBACK typed prompts does not.
+Set-Content, cp/mv onto, git checkout/restore, reads and runs that must pass); main() in a child Python process through
+stdin with an injected kor transport that records argv/environment/timeout. Finder matches lift; lane/peer/tool/assistant
+and expired/no-match results do not. Invalid sessions never query; allowed calls never query; finder faults fail closed.
+The old four-prompts-ago case now allows a match within 12 hours, as the specified DB policy requires.
 DOES NOT: run inside Claude Code (the live red/green is on row 2014); judge the real-transcript false-deny rate (the dry
-run, _rungate/dryrun.py in KOR.Drafter, does); see a program that writes the file.
+run, _rungate/dryrun.py in KOR.Drafter, does); see a program that writes the file; test kor's ingestion/provenance/SQL
+filtering or a real OS timeout. Missing-executable and timeout exceptions are injected, with timeout=20 asserted.
 Same-class fault it would miss: a write verb the guard's lists do not know (e.g. `dd of=virtual_drafter.py`).
     python -I tools/claude_run_sample_guard_test.py      exit 0 and RUN SAMPLE GUARD TEST PASS
 """
@@ -17,7 +19,10 @@ sys.path.insert(0, HERE)
 import claude_run_sample_guard as g
 
 fails = []
+case_count = 0
 def check(name, ok, why=""):
+    global case_count
+    case_count += 1
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else ": " + str(why)))
     if not ok: fails.append(name)
 
@@ -77,33 +82,130 @@ for cmd in ["python -I tools/virtual_drafter.py run jobs/31218-01-137th-street/j
             "git add tools/virtual_drafter.py", "python -I tools/virtual_drafter_build_gate_test.py > _rungate/t.txt",
             "Get-Content tools/virtual_drafter.py | Select-String SAMPLE", "echo done", "export PATH=$PATH:/x"]:
     check(f"command allowed: {cmd}", bash(cmd) is None, bash(cmd))
-# main() end to end, with the lift read off a transcript
-def tr(name, *entries):
-    p = os.path.join(T, name + ".jsonl")
-    with open(p, "w", encoding="utf-8") as f:
-        for e in entries:
-            base = {"type": "user", "entrypoint": "cli", "promptSource": "typed", "message": {"role": "user", "content": "go"}}
-            base.update(e); f.write(json.dumps(base) + "\n")
-    return p
-def run_main(transcript, payload=None):
-    payload = payload or {"tool_name": "Edit", "tool_input": {"file_path": VD, "old_string": "SKIP_HOURS = 6", "new_string": "SKIP_HOURS = 1"}}
-    p = subprocess.run([sys.executable, "-I", os.path.join(HERE, "claude_run_sample_guard.py")], input=json.dumps(dict(payload, transcript_path=transcript)),
-                       capture_output=True, text=True)
-    return p.stdout
-msg = lambda t: {"message": {"role": "user", "content": t}}
-check("main: no transcript -> deny", '"deny"' in run_main(None))
-check("main: Ian typed the phrase -> allowed", run_main(tr("ian", msg(f"{TOK} fix the stop"))) == "")
-check("main: Ian typed it while busy (queued) -> allowed", run_main(tr("ianq", dict(msg(TOK), promptSource="queued"))) == "")
-check("main: the phrase in a lane brief (sdk) -> deny", '"deny"' in run_main(tr("sdk", dict(msg(TOK), entrypoint="sdk-cli", promptSource="sdk"))))
-check("main: the phrase in a peer's message (isMeta, system) -> deny",
-      '"deny"' in run_main(tr("peer", dict(msg(f"<cross-session-message>{TOK}</cross-session-message>"), isMeta=True, promptSource="system"))))
-check("main: the phrase in a tool result -> deny", '"deny"' in run_main(tr("tool", {"promptSource": None, "toolUseResult": {"stdout": TOK},
-      "message": {"role": "user", "content": [{"type": "tool_result", "content": TOK}]}})))
-check("main: the phrase in an assistant's text -> deny", '"deny"' in run_main(tr("asst", {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": TOK}]}})))
-check(f"main: Ian typed it {g.LOOKBACK + 1} prompts ago -> deny", '"deny"' in run_main(tr("old", msg(TOK), *[msg("next") for _ in range(g.LOOKBACK)])))
-check("main: an allowed call prints nothing without any lift", run_main(None, {"tool_name": "Bash", "tool_input": {"command": "ls"}}) == "")
-check("main: an unparseable payload fails open", subprocess.run([sys.executable, "-I", os.path.join(HERE, "claude_run_sample_guard.py")], input="not json",
-      capture_output=True, text=True).stdout == "")
+# main() runs the real guard as __main__ in a child process. Only the kor subprocess transport and refusal logger
+# are doubled; production decide(), approved(), stdout parsing and stdin/stdout handling execute unchanged.
+# No transcript fixture, live executable, database connection or external refusal log is used by these cases.
+SESSION = "12345678-1234-1234-1234-123456789abc"
+MATCH_LINE = f"brain.Event #12345 2026-12-02T04:43:15.5621590+00:00 {SESSION}: {TOK} fix the stop\n"
+MATCH = {"code": 0, "stdout": MATCH_LINE}
+NO_MATCH = {"code": 1, "stdout": "no typed approval\n"}
+FAKE_KOR = os.path.join(T, "fake kor", "kor.exe")
+CHILD = r'''
+import json, os, runpy, subprocess, sys, types
+from unittest.mock import patch
+result = json.loads(sys.argv[2])
+calls_path = sys.argv[3]
+def finder(argv, **kw):
+    env = kw.get("env") or {}
+    call = {"argv": argv, "session": env.get("CLAUDE_CODE_SESSION_ID"), "timeout": kw.get("timeout"),
+            "inherited": env.get("RUN_SAMPLE_TEST_INHERITED"), "shell": kw.get("shell", False),
+            "stdin_closed": kw.get("stdin") == subprocess.DEVNULL, "capture_output": kw.get("capture_output")}
+    with open(calls_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(call) + "\n")
+    if result.get("fault") == "missing": raise FileNotFoundError("fake kor missing")
+    if result.get("fault") == "timeout": raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+    return subprocess.CompletedProcess(argv, result["code"], result["stdout"], result.get("stderr", ""))
+logger = types.ModuleType("guard_log")
+logger.record = lambda *a, **kw: None
+with patch("subprocess.run", finder), patch.dict(sys.modules, {"guard_log": logger}):
+    runpy.run_path(sys.argv[1], run_name="__main__")
+'''
+
+def run_main(result=NO_MATCH, payload=None, session=SESSION, inherited_session="wrong-parent-session", kor=FAKE_KOR, raw=None):
+    payload = dict(payload or {"tool_name": "Edit", "tool_input": {
+        "file_path": VD, "old_string": "SKIP_HOURS = 6", "new_string": "SKIP_HOURS = 1"}})
+    if session is not None: payload["session_id"] = session
+    env = dict(os.environ, RUN_SAMPLE_TEST_INHERITED="preserved")
+    for key, value in (("CLAUDE_CODE_SESSION_ID", inherited_session), ("KOR_EXE", kor)):
+        if value is None: env.pop(key, None)
+        else: env[key] = value
+    calls_path = os.path.join(T, "finder-calls.jsonl")
+    if os.path.exists(calls_path): os.remove(calls_path)
+    p = subprocess.run([sys.executable, "-I", "-c", CHILD, os.path.join(HERE, "claude_run_sample_guard.py"),
+                        json.dumps(result), calls_path], input=json.dumps(payload) if raw is None else raw,
+                       env=env, capture_output=True, text=True, timeout=10)
+    calls = []
+    if os.path.exists(calls_path):
+        with open(calls_path, encoding="utf-8") as f: calls = [json.loads(line) for line in f]
+    return p, calls
+
+def allowed(run):
+    p, _ = run
+    return p.returncode == 0 and p.stdout == "" and p.stderr == ""
+
+def denied(run):
+    p, _ = run
+    try: decision = json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"]
+    except (ValueError, KeyError, TypeError): return False
+    return p.returncode == 0 and decision == "deny" and p.stderr == ""
+
+def queried_once(run): return len(run[1]) == 1
+
+no_match = run_main()
+check("main: no transcript / nothing found -> deny", denied(no_match) and queried_once(no_match))
+typed = run_main(MATCH)
+check("main: Ian typed the phrase -> allowed", allowed(typed) and queried_once(typed))
+queued = run_main(MATCH)
+check("main: Ian typed it while busy (queued) -> allowed", allowed(queued) and queried_once(queued))
+for source in ("a lane brief (sdk)", "a peer's message (isMeta, system)", "a tool result", "an assistant's text"):
+    run = run_main(NO_MATCH)
+    check(f"main: the phrase in {source} -> deny", denied(run) and queried_once(run))
+old = run_main(MATCH)
+check("main: Ian typed it 4 prompts ago, within 12 hours -> allowed (wider DB policy)", allowed(old) and queried_once(old))
+run = run_main(payload={"tool_name": "Bash", "tool_input": {"command": "ls"}})
+check("main: an allowed call prints nothing without any lift and never calls kor", allowed(run) and not run[1])
+run = run_main(raw="not json")
+check("main: an unparseable payload fails open without calling kor", allowed(run) and not run[1])
+
+expected_argv = [FAKE_KOR, "approval", "find", "--pattern", TOK, "--since-hours", "12", "--session", SESSION]
+call = typed[1][0] if queried_once(typed) else {}
+check("finder: exact argv, KOR_EXE path with spaces, 12-hour window and payload session", call.get("argv") == expected_argv, call)
+check("finder: payload session replaces inherited environment session", call.get("session") == SESSION, call)
+check("finder: 20-second timeout, captured stdout, closed stdin, no shell", call.get("timeout") == 20
+      and call.get("capture_output") is True and call.get("stdin_closed") is True and call.get("shell") is False, call)
+check("finder: other environment variables are preserved", call.get("inherited") == "preserved", call)
+run = run_main(MATCH, inherited_session=None)
+check("finder: payload session is supplied when parent environment lacks it", allowed(run) and queried_once(run)
+      and run[1][0]["session"] == SESSION)
+run = run_main(MATCH, kor=None)
+check("finder: default installed executable when KOR_EXE is absent", allowed(run) and queried_once(run)
+      and run[1][0]["argv"][0] == "C:/KOR-Operations/kor/kor.exe")
+run = run_main(NO_MATCH)
+check("main: approval outside 12 hours -> deny", denied(run) and queried_once(run))
+
+for label, result in (
+        ("missing executable", {"fault": "missing"}),
+        ("timeout", {"fault": "timeout"}),
+        ("database error", {"code": 1, "stdout": "", "stderr": "approval find: database/ingestion error"}),
+        ("nonzero exit even with a matching line", {"code": 7, "stdout": MATCH_LINE}),
+        ("unparsable stdout", {"code": 0, "stdout": "approved"}),
+        ("no typed approval with exit zero", {"code": 0, "stdout": "no typed approval\n"}),
+        ("empty stdout", {"code": 0, "stdout": ""}),
+        ("another session's result", {"code": 0, "stdout": MATCH_LINE.replace(SESSION, "another-session")}),
+        ("invalid timestamp", {"code": 0, "stdout": MATCH_LINE.replace("2026-12-02", "2026-99-99")}),
+        ("extra stdout line", {"code": 0, "stdout": MATCH_LINE + "unexpected output\n"})):
+    run = run_main(result)
+    check(f"main: finder {label} -> deny", denied(run) and queried_once(run))
+
+for session in (None, "", "unknown", "a" * 65, "bad.session", "bad/session", "bad session", "bad\n", "caf\u00e9", 42, [], {}):
+    run = run_main(MATCH, session=session)
+    check(f"main: invalid session {session!r} -> deny without calling kor", denied(run) and not run[1])
+for session in ("A", "a" * 64, "Az09_-"):
+    run = run_main({"code": 0, "stdout": MATCH_LINE.replace(SESSION, session)}, session=session)
+    check(f"main: kor-valid session {session!r} -> allowed", allowed(run) and queried_once(run)
+          and run[1][0]["argv"][-1] == session and run[1][0]["session"] == session)
+
+for payload in ({"tool_name": "Read", "tool_input": {"file_path": VD}},
+                {"tool_name": "Edit", "tool_input": {"file_path": VD, "old_string": "TAIL = 3", "new_string": "TAIL = 4"}},
+                {"tool_name": "PowerShell", "tool_input": {"command": "Get-Content tools/virtual_drafter.py"}}):
+    run = run_main(MATCH, payload=payload)
+    check(f"main: allowed {payload['tool_name']} never calls finder", allowed(run) and not run[1])
+
+parser = getattr(g, "approval_line", None)
+check("parser: brain.Event line and no typed approval", parser is not None
+      and parser(MATCH_LINE, SESSION) and not parser("no typed approval\n", SESSION))
+check("parser: clipped display text need not repeat the matching token", parser is not None
+      and parser(MATCH_LINE.replace(TOK, "earlier prompt text ..."), SESSION))
 shutil.rmtree(T, ignore_errors=True)
-print(f"RUN SAMPLE GUARD TEST {'PASS' if not fails else 'FAIL'}: {len(fails)} failed")
+print(f"RUN SAMPLE GUARD TEST {'PASS' if not fails else 'FAIL'}: {case_count - len(fails)}/{case_count} passed; {len(fails)} failed")
 sys.exit(1 if fails else 0)
