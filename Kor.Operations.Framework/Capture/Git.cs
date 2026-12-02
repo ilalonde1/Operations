@@ -39,7 +39,10 @@ public static class Git
     /// the streams were read unbounded once the process exited, so a child holding the pipe open could hang a hook); the
     /// streams get at least <see cref="StreamGrace"/> once the process has exited inside its time.
     /// </summary>
-    public static Result Exec(string dir, TimeSpan timeout, params string[] args)
+    public static Result Exec(string dir, TimeSpan timeout, params string[] args) =>
+        ExecWithEnvironment(dir, timeout, null, args);
+
+    private static Result ExecWithEnvironment(string dir, TimeSpan timeout, IReadOnlyDictionary<string, string>? environment, params string[] args)
     {
         if (TestRunner.Value?.Invoke(dir, timeout, args) is { } injected) return injected;
         var sw = Stopwatch.StartNew();
@@ -56,6 +59,8 @@ public static class Git
         };
         // Keep command-specific absence diagnostics in English, independent of the user's locale.
         psi.Environment["LC_ALL"] = "C";
+        if (environment is not null)
+            foreach (var (key, value) in environment) psi.Environment[key] = value;
         foreach (var a in args) psi.ArgumentList.Add(a);
         Process? p = null;
         try
@@ -154,6 +159,20 @@ public static class Git
         var r = Exec(dir, timeout, args);
         if (r.Ok) return r.Stdout!;
         throw CouldNotCheck(dir, path, rev, r, timeout);
+    }
+
+    /// <summary>Exactly the tracked paths in a tree, independent of the checkout/index. With an absent private index,
+    /// ls-files --with-tree has no current-index paths to union into the tree. This read creates no index or lock file.</summary>
+    public static IReadOnlyList<string> FilesAt(string dir, string sha, TimeSpan timeout)
+    {
+        var environment = new Dictionary<string, string>
+        {
+            ["GIT_INDEX_FILE"] = Path.Combine(Path.GetTempPath(), "kor-scan-index-" + Guid.NewGuid().ToString("N"))
+        };
+        var r = ExecWithEnvironment(dir, timeout, environment, "ls-files", "-z", "--with-tree=" + sha, "--");
+        if (!r.Ok || r.Stdout!.Length > 0 && !r.Stdout.EndsWith('\0'))
+            throw CouldNotCheck(dir, "tracked paths", sha, r, timeout);
+        return r.Stdout!.Split('\0', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     public static RecordRefusedException CouldNotCheck(string dir, string path, string rev, Result result, TimeSpan timeout)
