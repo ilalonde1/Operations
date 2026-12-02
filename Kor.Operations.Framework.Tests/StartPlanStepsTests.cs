@@ -7,8 +7,9 @@ using Xunit;
 
 namespace Kor.Operations.Framework.Tests;
 
-// Commit A runs against the old assembly: reflection makes missing behavior an assertion failure,
-// rather than a build failure that would hide all the other baseline results. All data is invented.
+/// <summary>Pure plan parsing, board tails, cache identities and option validation on invented data. Reflection keeps
+/// the original test-first contract executable against its base. Does not prove live row existence or installed hooks;
+/// a missing plan hook can still omit the entire tail without these tests noticing.</summary>
 public class StartPlanStepsTests
 {
     private const string Spec = "docs/sample.md#Steps";
@@ -278,13 +279,13 @@ public class StartPlanStepsTests
     [InlineData("all")]
     public void BoardAndAllAcceptRepeatedPlansInOrder(string part)
     {
-        var args = new[] { "start", "--module", "Sample", "--part", part, "--plan", Spec, "--plan", "docs/second.md#Steps", "--page", "1" };
+        var args = new[] { "start", "--module", "Sample", "--part", part, "--plan", Spec, "--plan", "docs/second.md#Steps", "--page", "0" };
         var options = Program.Options.Parse(args);
         Assert.Equal(new[] { Spec, "docs/second.md#Steps" }, options.All("--plan"));
         // Deliberately stop at the next validation, before all's record part could write a database.
         var error = new StringWriter();
         Assert.Equal(1, Program.Run(args, new StringWriter(), error));
-        Assert.Contains("--page and --pages belong", error.ToString());
+        Assert.Contains(part == "board" ? "--page 0 --pages 1: need 1 <= page <= pages" : "--page and --pages belong", error.ToString());
         var lines = Load(options.All("--plan").ToArray(), p => $"## Steps\n1. **{p}**");
         Assert.EndsWith(string.Join("\n", lines), BoardRender.Render(WithLines(State(), lines), Now, null, "cmd"));
     }

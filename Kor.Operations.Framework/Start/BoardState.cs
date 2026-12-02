@@ -184,6 +184,9 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 /// command in COMPACT. Historical snapshots without Waits retain that golden text. Live reads add the two wait blocks
 /// immediately below the board's source header; their full/compact forms participate in the existing width ladder.
 /// The 9,900 budget, "None" for a missing value and hours in Python's <c>:g</c> remain board_render's.
+/// Explicit pages pack whole rows before narrowing, with the prefix first and owed/guards/plans last. Unpaged calls
+/// keep their old text. Does not prove hook wiring or SQL completeness. A single full row longer than a page cannot
+/// stay whole at that width: it forces COMPACT; even width-zero rows or an oversized tail can exceed all wired pages.
 /// </summary>
 public static class BoardRender
 {
@@ -203,13 +206,19 @@ public static class BoardRender
     /// shows, so a tag-only board keeps a cache of its own - one keyed on "board" alone would serve the last owner-filtered
     /// render, owner names and all, through the confidentiality wall. The untagged board keeps "board" (unchanged).
     /// </summary>
-    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans = null)
+    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans = null) =>
+        CachePart(tag, tagOnly, plans, null, 1);
+
+    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans, int? page, int pages)
     {
         var part = tag is null ? "board" : tagOnly ? $"board-tagonly-{tag}" : $"board-owners-tag-{tag}";
-        if (plans is not { Count: > 0 }) return part;
-        // JSON preserves order and boundaries; the digest survives StartCache's filename sanitizing intact.
-        var bytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plans));
-        return part + "-plans-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        if (plans is { Count: > 0 })
+        {
+            // JSON preserves order and boundaries; the digest survives StartCache's filename sanitizing intact.
+            var bytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plans));
+            part += "-plans-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        }
+        return page is null ? part : part + $"-page{page}of{pages}";
     }
 
     /// <summary>
@@ -223,7 +232,8 @@ public static class BoardRender
             : "read the board by hand (Operations tools/SqlQuery/oq.py: oversight.vw_Board)";
 
     /// <summary>The whole board part: wait blocks and rows, then the owed/guards/plan tail, which keeps its room.</summary>
-    public static string Render(BoardState s, DateTime now, int? budget, string fullBoardCommand)
+    public static string Render(BoardState s, DateTime now, int? budget, string fullBoardCommand, int? page = null, int pages = 1,
+                                bool warn = false)
     {
         string? tail = null;
         if (s.OwedApplies)
@@ -234,14 +244,17 @@ public static class BoardRender
         }
         if (s.PlanLines.Count > 0)
             tail = (tail is null ? "" : tail + "\n") + string.Join("\n", s.PlanLines);
-        return Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag, s.Waits);
+        var text = Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag, s.Waits, page, pages);
+        return warn ? StartRender.NearFull(text, "board", page ?? 1, pages, budget,
+            text.Contains("\nCOMPACT (", StringComparison.Ordinal) || text.Contains("board continues past page", StringComparison.Ordinal)) : text;
     }
 
     public static string Rows(IReadOnlyList<string> owners, IReadOnlyList<BoardRow> rows, string status, int? budget, string? tail,
                               DateTime now, string fullBoardCommand, string? tag = null, int openBeforeTag = 0,
-                              IReadOnlyList<BoardWait>? waits = null)
+                              IReadOnlyList<BoardWait>? waits = null, int? page = null, int pages = 1)
     {
-        if (!string.IsNullOrEmpty(tail))
+        if (page is not null && (page < 1 || pages < page)) throw new ArgumentException($"--page {page} is not within 1..{pages}");
+        if (page is null && !string.IsNullOrEmpty(tail))
         {
             var head = Rows(owners, rows, status, budget is null ? null : budget - PyText.Len(tail) - 1, null, now, fullBoardCommand,
                             tag, openBeforeTag, waits);
@@ -279,17 +292,98 @@ public static class BoardRender
         }
         // Both full and compact prefixes participate in the width ladder's budget, as the tail does above.
         var lines = Prefix(compact: false);
+        var entries = new List<string>();
         foreach (var r in rows)
         {
             var flag = PyText.Truthy(r.Flag) ? $" {r.Flag}" : "";
             var who = multi ? $" (Owner: {(PyText.Truthy(r.Owner) ? r.Owner : "?")})" : "";
-            lines.Add($"- row {r.Id} [{PyText.Str(r.State)}{flag}]{who} {PyText.Str(r.What)}");
-            lines.Add($"    done when: {PyText.Str(r.DoneWhen)}");
-            if (PyText.Truthy(r.Budget)) lines.Add($"    budget: {r.Budget}");
-            if (PyText.Truthy(r.BlockedOn)) lines.Add($"    blocked on: {r.BlockedOn}");
-            if (PyText.Truthy(r.DueLocal)) lines.Add($"    due: {r.DueLocal}");
+            var entry = new List<string> { $"- row {r.Id} [{PyText.Str(r.State)}{flag}]{who} {PyText.Str(r.What)}",
+                $"    done when: {PyText.Str(r.DoneWhen)}" };
+            if (PyText.Truthy(r.Budget)) entry.Add($"    budget: {r.Budget}");
+            if (PyText.Truthy(r.BlockedOn)) entry.Add($"    blocked on: {r.BlockedOn}");
+            if (PyText.Truthy(r.DueLocal)) entry.Add($"    due: {r.DueLocal}");
+            entries.Add(string.Join("\n", entry));
         }
+        lines.AddRange(entries);
         var full = string.Join("\n", lines);
+        string CompactRow(BoardRow r, int width)
+        {
+            var flag = PyText.Truthy(r.Flag) ? $" {r.Flag}" : "";
+            var who = multi ? $" (Owner: {(PyText.Truthy(r.Owner) ? r.Owner : "?")})" : "";
+            var what = r.What ?? "";
+            what = PyText.Len(what) <= width ? what : PyText.RStrip(PyText.Head(what, width)) + "...";
+            return PyText.RStrip($"- row {r.Id} [{PyText.Str(r.State)}{flag}]{who} {what}");
+        }
+        if (page is { } requested)
+        {
+            var limit = budget ?? StartRender.HookBudget;
+            // One declared page retains the established ladder and wording, with only the required page suffix added.
+            if (pages == 1)
+            {
+                var single = Rows(owners, rows, status, limit, tail, now, fullBoardCommand, tag, openBeforeTag, waits);
+                // Reserve the warning and suffix before the row ladder, so appending them cannot cut the tail.
+                if (single.Length + 400 > limit)
+                    single = Rows(owners, rows, status, limit - 400, tail, now, fullBoardCommand, tag, openBeforeTag, waits);
+                var first = single.Split('\n').ToList();
+                var header = status == "live" ? 0 : 1;
+                first[header] += " - page 1 of 1";
+                return string.Join("\n", first);
+            }
+            // Head room also leaves space for a last-wired-page warning without splitting its final row.
+            var cap = limit - 400;
+            var label = owners.Count == 0 && tag is not null ? $"the open rows tagged [{tag}]"
+                : (multi ? "Owners " + string.Join(", ", owners.Select(o => $"'{o}'")) : $"Owner '{owners[0]}'") +
+                  (tag is null ? "" : $" - FILTERED to the rows tagged [{tag}]");
+            var statusLine = status == "live" ? "" : $"!! BOARD {status} !! Read the board by hand (oq.py) before any work.\n";
+            string Continued(int n, int count) => statusLine + $"THE BOARD (continued), page {n} of {count} - {label}";
+            (List<List<string>> Pages, bool Oversized) Pack(int width)
+            {
+                var compact = width != int.MaxValue;
+                var compactLine = $"COMPACT ({PyText.Len(full)} chars would not fit {pages} session-start pages): done-when, blocked-on and due " +
+                    $"are left out and titles cut to {width} chars. The full board: {fullBoardCommand}";
+                var packed = new List<List<string>> { Prefix(compact) };
+                if (compact) packed[0].Add(compactLine);
+                var current = packed[0];
+                var length = string.Join("\n", current).Length;
+                var oversized = length > cap;
+                void Add(string block)
+                {
+                    if (length + 1 + block.Length > cap)
+                    {
+                        current = new List<string> { Continued(packed.Count + 1, pages) };
+                        if (compact) current.Add(compactLine);
+                        packed.Add(current);
+                        length = string.Join("\n", current).Length;
+                    }
+                    current.Add(block);
+                    length += 1 + block.Length;
+                    if (length > cap) oversized = true;
+                }
+                foreach (var entry in compact ? rows.Select(r => CompactRow(r, width)) : entries) Add(entry);
+                if (!string.IsNullOrEmpty(tail)) Add(tail);
+                return (packed, oversized);
+            }
+            var packed = Pack(int.MaxValue);
+            foreach (var width in new[] { 160, 120, 90, 60, 40, 20, 0 })
+            {
+                if (packed.Pages.Count <= pages && !packed.Oversized) break;
+                packed = Pack(width);
+            }
+            if (requested > packed.Pages.Count) return "";
+            var shown = Math.Min(pages, packed.Pages.Count);
+            var blocks = packed.Pages[requested - 1];
+            if (requested == 1) blocks[0] += $" - page 1 of {shown}";
+            else blocks[0] = Continued(requested, shown);
+            if (requested == pages && packed.Pages.Count > pages)
+            {
+                // The width-zero floor itself exceeds the wired pages. Keep the tail and explicitly name the loss.
+                var note = $"... [board continues past page {pages} of the session start - {fullBoardCommand}]";
+                var end = string.IsNullOrEmpty(tail) ? note : tail + "\n" + note;
+                while (blocks.Count > 1 && string.Join("\n", blocks).Length + 1 + end.Length > cap) blocks.RemoveAt(blocks.Count - 1);
+                blocks.Add(end);
+            }
+            return string.Join("\n", blocks);
+        }
         if (budget is null || PyText.Len(full) <= budget) return full;
         var text = full;
         foreach (var width in new[] { 160, 120, 90, 60, 40, 20, 0 })
@@ -299,11 +393,7 @@ public static class BoardRender
                            $"are left out and titles cut to {width} chars. The full board: {fullBoardCommand}");
             foreach (var r in rows)
             {
-                var flag = PyText.Truthy(r.Flag) ? $" {r.Flag}" : "";
-                var who = multi ? $" (Owner: {(PyText.Truthy(r.Owner) ? r.Owner : "?")})" : "";
-                var what = r.What ?? "";
-                what = PyText.Len(what) <= width ? what : PyText.RStrip(PyText.Head(what, width)) + "...";
-                shortLines.Add(PyText.RStrip($"- row {r.Id} [{PyText.Str(r.State)}{flag}]{who} {what}"));
+                shortLines.Add(CompactRow(r, width));
             }
             text = string.Join("\n", shortLines);
             if (PyText.Len(text) <= budget) break;
