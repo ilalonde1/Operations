@@ -48,6 +48,14 @@ public static class ApprovalPrompt
     private static readonly Regex Token = new(@"\AIAN-APPROVED-[A-Z-]+(?:\s+.*)?\z", RegexOptions.CultureInvariant);
     public static bool CarriesToken(string text) => Lines(text).Any(Token.IsMatch);
 
+    /// <summary>Row 9490 (4a), Ian 2 Dec 11:1x "You were supposed to be the new coordinator that took over. This was
+    /// explicit." A typed prompt that names a session's ROLE is kept as an ian-typed row like an approval, so a later
+    /// `kor role set` on that session can see it. Words: coordinator, standby/stand-by, take(s) over, successor.
+    /// DOES NOT COVER a role given in other words ('you lead this now'). Same-class miss: 'you're the boss now'.</summary>
+    public static readonly Regex RoleWords = new(@"\b(?:coordinator|stand-?by|takes? over|successor)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    public static bool NamesRole(string text) => Lines(text).Any(RoleWords.IsMatch);
+
     /// <summary>The existing trimmed-line/fence policy. Quoted lines cannot satisfy even an unanchored CLI pattern.</summary>
     public static IEnumerable<string> Lines(string text)
     {

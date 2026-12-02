@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using Kor.Operations.Framework;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Records;
 
@@ -438,6 +440,11 @@ public static partial class Program
         if ((file is null) == (text is null)) throw new ArgumentException("state needs exactly one of --file F or --text T");
         var block = text ?? File.ReadAllText(file!, new UTF8Encoding(false));
         if (string.IsNullOrWhiteSpace(block)) throw new ArgumentException("state: the resume block is empty - nothing written");
+        if (KeepGoingRefusal(block, BrainStore.CurrentSession(), Environment.CurrentDirectory, DateTimeOffset.Now, db) is { } held)
+        {
+            output.WriteLine(held);
+            return 4;
+        }
         // --test (kor_handover hand --test): WrittenBy ends ' kor state TEST' and kor start never offers it as a resume
         var test = o.Get("--test") is not null;
         var by = test ? Environment.UserName + BrainStore.TestStateWrittenBy : $"{Environment.UserName} kor state";
@@ -446,6 +453,55 @@ public static partial class Program
         output.WriteLine($"brain.LaneState {id}: {module}, {block.Length} characters, session {BrainStore.CurrentSession() ?? "none (not in a Claude session)"}" +
                          (test ? ", " + BrainStore.TestStateSaid : ""));
         return 0;
+    }
+
+    /// <summary>Row 9490 (4b), Ian 1 Dec 21:4x (#147505) "Please keep this going ... intelligently and thoroughly" and
+    /// 2 Dec 11:1x "AND YOU STOPPED at ONE FORTY AM???". On 2 Dec 01:33 the coordinator 4f007e55 wrote `kor state` saying
+    /// "all workers stopped for the night" while #147505 was under 4 h old; nothing ran until 11:18.
+    /// A COORDINATOR's resume block that says its workers stopped/stood down/ended for the night is refused while a
+    /// current decision record whose name holds 'keep-going' is under 12 h old (CreatedAtUtc is a datetimeoffset).
+    /// A worker writing its own state is not judged. A database read failure refuses.
+    /// DOES NOT COVER: a stop said in other words ('nothing more tonight'), a stop told to workers by SendMessage, or a
+    /// keep-going instruction recorded under another name. SAME-CLASS MISS: the coordinator simply stops writing state
+    /// and goes idle - there is no text to refuse.</summary>
+    private static readonly Regex WorkersStopped = new(
+        @"\b(?:all\s+(?:\w+\s+)?workers?\s+(?:are\s+|were\s+)?(?:stopped|stood\s+down|ended|idle)|(?:stopped|stood\s+down|ended)\s+for\s+the\s+night|stand(?:ing)?\s+down\s+(?:all|every|the)\s+workers?|no\s+workers?\s+(?:running|left))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    internal static string? KeepGoingRefusal(string block, string? session, string cwd, DateTimeOffset now, BrainDb? db)
+    {
+        var stop = WorkersStopped.Match(block);
+        if (!stop.Success) return null;
+        try
+        {
+            string? role = null;
+            if (SessionRoles.ValidSession(session))
+                role = (db is not null ? SessionRoles.Read(db, session!) : BrainDb.Read3s(d => SessionRoles.Read(d, session!)))?.Name;
+            role ??= SessionRoles.DefaultRole(cwd);
+            if (role != "coordinator") return null;
+            (int Id, string Name)? Read(BrainDb d)
+            {
+                using var c = d.Command("""
+                    SELECT TOP (1) Id, Name FROM brain.Memory
+                    WHERE Kind=N'decision' AND RetiredAtUtc IS NULL AND Name LIKE N'%keep-going%'
+                      AND CreatedAtUtc > @since AND CreatedAtUtc <= @now
+                    ORDER BY CreatedAtUtc DESC
+                    """, 3);
+                c.Parameters.Add("@since", System.Data.SqlDbType.DateTimeOffset).Value = now.AddHours(-12);
+                c.Parameters.Add("@now", System.Data.SqlDbType.DateTimeOffset).Value = now;
+                using var r = c.ExecuteReader();
+                return r.Read() ? (r.GetInt32(0), r.GetString(1)) : null;
+            }
+            var keep = db is not null ? Read(db) : BrainDb.Read3s(Read);
+            if (keep is null) return null;
+            return $"refused (row 9490 (4b)): this coordinator state says \"{stop.Value}\" while Ian's keep-going decision " +
+                   $"#{keep.Value.Id} {keep.Value.Name} is under 12 h old. Keep the work going (hand to a successor or a " +
+                   "fresh worker Ian opens), or ask Ian in one line before stopping.";
+        }
+        catch (Exception e)
+        {
+            return $"refused (row 9490 (4b)): could not read the role or Ian's keep-going records ({e.GetType().Name}: {e.Message}); no 'workers stopped' state without that read.";
+        }
     }
 
     private static int CaptureEnd(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)

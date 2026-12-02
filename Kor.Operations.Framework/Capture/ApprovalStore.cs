@@ -99,7 +99,7 @@ public static class ApprovalStore
         {
             if (work is not null) work.BytesRead += count;
             var span = bytes.AsSpan(0, overlap + count);
-            hasToken |= span.IndexOf(token) >= 0;
+            hasToken |= span.IndexOf(token) >= 0 || RoleCandidate(span);
             foreach (var b in span[overlap..])
             {
                 position++;
@@ -111,6 +111,22 @@ public static class ApprovalStore
             span[^overlap..].CopyTo(bytes);
         }
         return (hasToken, line, complete);
+    }
+
+    // Row 9490 (4a): byte candidates for ApprovalPrompt.RoleWords (either case of the stem), so a typed role
+    // instruction reaches the typed-prompt parser. Over-matching only costs a parse of the appended tail; the parser
+    // and RoleWords decide. Longest token is 10 bytes, inside the IAN-APPROVED- overlap of 12.
+    private static readonly byte[][] RoleStems =
+    {
+        "oordinator"u8.ToArray(), "OORDINATOR"u8.ToArray(), "tandby"u8.ToArray(), "TANDBY"u8.ToArray(),
+        "tand-by"u8.ToArray(), "TAND-BY"u8.ToArray(), "ake over"u8.ToArray(), "AKE OVER"u8.ToArray(),
+        "akes over"u8.ToArray(), "AKES OVER"u8.ToArray(), "uccessor"u8.ToArray(), "UCCESSOR"u8.ToArray(),
+    };
+    private static bool RoleCandidate(ReadOnlySpan<byte> span)
+    {
+        foreach (var stem in RoleStems)
+            if (span.IndexOf(stem) >= 0) return true;
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -157,7 +173,8 @@ public static class ApprovalStore
                 {
                     var root = doc.RootElement;
                     if (!ApprovalPrompt.Typed(root, session!, now, out var at, out var text, out var source)
-                        || !Guid.TryParse(ApprovalPrompt.S(root, "uuid"), out var uuid) || !ApprovalPrompt.CarriesToken(text)) continue;
+                        || !Guid.TryParse(ApprovalPrompt.S(root, "uuid"), out var uuid)
+                        || !(ApprovalPrompt.CarriesToken(text) || ApprovalPrompt.NamesRole(text))) continue;
                     // Mask before truncating, so a credential straddling character 4000 cannot leak a prefix. Redact the
                     // value before serialization: a retained Password= marker must not destroy the whole Detail JSON.
                     text = Redact.Text(SecretGuard.Mask(text))!;
