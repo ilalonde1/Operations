@@ -21,6 +21,7 @@ namespace Kor.Operations.Framework.Proof;
 /// outcome="Error" alone is not read: test output errors carry it too). Same-class fault it would miss: a test that silently
 /// returns early (passes, asserts nothing) on one side.
 /// Baseline mode compares the new run with live reviewed allowed failures for one repo/line/project, not another TRX.
+/// Baseline project/repo/line match case-insensitively; test names match ordinally.
 /// It does not establish coverage of tests absent from that run. Its output deliberately cannot serve as WholeGate's
 /// two-file attestation. Same-class miss: a filtered run supplied as a full TRX can hide failures it never executed.
 /// </summary>
@@ -86,7 +87,7 @@ public static class TestDiff
         var counters = doc.Descendants(Ns + "Counters").FirstOrDefault();
         int? total = int.TryParse((string?)counters?.Attribute("total"), out var t) ? t : null;
         var projects = doc.Descendants(Ns + "UnitTest").Select(t =>
-                (string?)t.Attribute("storage") ?? (string?)t.Element(Ns + "TestMethod")?.Attribute("codeBase"))
+                (string?)t.Element(Ns + "TestMethod")?.Attribute("codeBase") ?? (string?)t.Attribute("storage"))
             .OfType<string>().Select(p => System.IO.Path.GetFileNameWithoutExtension(p.Replace('\\', '/')))
             .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return new Run(trxPath, all, defined, aborts, sequencePath is null ? null : ReadUnfinished(sequencePath), total)
@@ -104,7 +105,9 @@ public static class TestDiff
         IReadOnlyList<TestBaselineRow> reviewed, IReadOnlyList<TestBaselineRow> unreviewed)
     {
         var allowed = reviewed.Where(r => r.RetiredAtUtc is null && r.ReviewedSession is not null
-            && r.Repo == repo && r.Line == line && r.Project == project).ToArray();
+            && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(r.Line, line, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(r.Project, project, StringComparison.OrdinalIgnoreCase)).ToArray();
         var names = allowed.Select(r => r.TestName).ToHashSet(StringComparer.Ordinal);
         var failures = run.Failed.OrderBy(n => n, StringComparer.Ordinal).ToArray();
         var added = failures.Where(n => !names.Contains(n)).ToArray();
