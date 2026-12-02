@@ -37,10 +37,10 @@ namespace Kor.Operations.Framework.Enforce;
 /// ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied into a checkout (cp -r, robocopy /E); a
 /// cmdlet flag it does not know that takes a value, read as the first word (Out-File -NoClobber is a switch, -Width is listed);
 /// cp -t; curl -o and wget -O; a .pyw or .pyi; a checkout whose module is not enrolled (including a renamed main checkout);
-/// a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift reads
-/// claude_prompt_recorder.py's record, as claude_api_guard.py does, so: words past that record's 4000-character clip are not seen;
-/// a lead's relayed prompt to a helper reads as a user message, so a lead quoting the words lifts its helper; a session set on
-/// getting round it can write that file. This holds an honest session against momentum and is not a sandbox.
+/// a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift is Ian's typed
+/// IAN-APPROVED-PYTHON in brain.Event (row 2092 item 3, <see cref="Approved"/>), so a lead's relayed brief or a peer message
+/// no longer lifts a helper; a holder of the brain's INSERT rights could still forge one. This holds an honest session
+/// against momentum and is not a sandbox.
 /// </summary>
 public static class DrafterPythonGuard
 {
@@ -100,21 +100,27 @@ public static class DrafterPythonGuard
         catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or RegexMatchTimeoutException) { return null; }
     }
 
-    /// <summary>Does Ian's latest recorded message hold <see cref="Approval"/>? The record is claude_prompt_recorder.py's, the
-    /// file claude_api_guard.py reads. No record: no. A record that cannot be read: yes (fails open).</summary>
-    public static bool Approved(string? session, string? promptsDir = null)
+    /// <summary>Row 2092 item 3: did Ian TYPE <see cref="Approval"/> as its own line in THIS session within the last hour?
+    /// Read from brain.Event through ApprovalStore (the typed-prompt predicate shared by every lift), never from the
+    /// machine-local claude_prompt_recorder file. A lane brief or a peer message holding the words is not Ian's typed
+    /// prompt and does not lift. A database read failure REFUSES (was: the file reader failed open). The window is one
+    /// hour, standing in for the old 'latest message' rule. DOES NOT COVER the token typed mid-line ('yes IAN-APPROVED-
+    /// PYTHON') - it must open its line, as every IAN-APPROVED- token now must. Same-class miss: a typed lift is good for
+    /// every new .py in that hour, not only the one Ian meant.</summary>
+    public static bool Approved(string? session, DateTimeOffset now, BrainDb? db = null, string? transcript = null,
+        string? cacheDir = null, Action<Exception>? log = null)
     {
-        var path = Path.Combine(promptsDir ?? Path.Combine(Path.GetTempPath(), "claude-asked"), (string.IsNullOrWhiteSpace(session) ? "unknown" : session) + ".jsonl");
+        if (!SessionRoles.ValidSession(session) || session == "unknown") return false;
         try
         {
-            var last = File.ReadAllLines(path).LastOrDefault(l => l.Trim().Length > 0);
-            if (last is null) return false;
-            using var doc = JsonDocument.Parse(last);
-            return doc.RootElement.TryGetProperty("prompt", out var p) && p.ValueKind == JsonValueKind.String
-                   && (p.GetString() ?? "").Contains(Approval, StringComparison.Ordinal);
+            return ApprovalStore.Find("^" + Regex.Escape(Approval) + @"(?:\s|$)", now.AddHours(-1), session, db, now,
+                session, transcript, cacheDir) is not null;
         }
-        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException) { return true; }
+        catch (Exception e)
+        {
+            log?.Invoke(new InvalidOperationException("IAN-APPROVED-PYTHON unreadable from brain.Event; not lifted", e));
+            return false;
+        }
     }
 
     public static string Says(Refusal r) =>

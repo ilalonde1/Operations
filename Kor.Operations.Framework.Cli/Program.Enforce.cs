@@ -49,7 +49,7 @@ public static partial class Program
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log)) return 0;
+        if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log, db, transcript)) return 0;
         if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
         // Delay hook context until every guard allows. A later denial drops the warning and owns the sole JSON object.
         // Enforce currently emits no other allow context; join any future context here before serializing it.
@@ -69,7 +69,7 @@ public static partial class Program
         {
             var cacheDir = o.Get("--cache-dir") ?? CheckCache.DefaultDir;
             var start = CheckCache.LoadRole(cacheDir, session!)?.StartFolder
-                ?? Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") ?? RoleOrigin(transcript) ?? cwd;
+                ?? Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") ?? SessionOrigin(session!, db) ?? cwd;
             SessionRoles.Role? role;
             if (db is not null)
             {
@@ -134,17 +134,16 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>Board row 1935, <see cref="DrafterPythonGuard"/>: true when it answered (deny, and one GuardRefusal row). It reads
-    /// no database to decide; any fault in it is logged and allows.</summary>
-    private static bool DrafterPythonRefusal(Options o, string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook, BrainDb? board, Action<Exception> log)
+    /// <summary>Board row 1935, <see cref="DrafterPythonGuard"/>: true when it answered (deny, and one GuardRefusal row). A
+    /// fault in DECIDING is logged and allows; the lift is read from brain.Event only after a refusal is decided, and an
+    /// unreadable lift does not lift (row 2092 item 3).</summary>
+    private static bool DrafterPythonRefusal(Options o, string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, BrainDb? db = null, string? transcript = null)
     {
         DrafterPythonGuard.Refusal? r;
-        try
-        {
-            r = DrafterPythonGuard.Decide(tool, input, cwd, scratch);
-            if (r is null || DrafterPythonGuard.Approved(session, o.Get("--prompts-dir"))) return false;
-        }
+        try { r = DrafterPythonGuard.Decide(tool, input, cwd, scratch); }
         catch (Exception e) { log(e); return false; }
+        if (r is null || DrafterPythonGuard.Approved(session, DateTimeOffset.UtcNow, db, transcript,
+                o.Get("--cache-dir") ?? CheckCache.DefaultDir, log)) return false;
         var reason = DrafterPythonGuard.Says(r);
         int? logged = null;
         try

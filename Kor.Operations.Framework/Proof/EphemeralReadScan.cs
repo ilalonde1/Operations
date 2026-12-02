@@ -38,9 +38,8 @@ public static class EphemeralReadScan
     public static IReadOnlyList<Allow> Allowlist { get; } = Array.AsReadOnly(new[]
     {
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "support", "Context meter reads its OWN session's transcript from the hook payload (line 47) to size that session; no other session's or machine's state.", "context meter (row 2092 item 3, verified 2 Dec)"),
-        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "owed", "Role enforcement falls back to the local transcript for the session origin.", "row 2092 (session origin from a transcript), no job open"),
+        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "support", "Takes the hook payload's transcript field only as metadata (subagent detection) and to ingest the session's own typed prompts into brain.Event; the session origin now comes from brain.Event session-start.", "metadata + capture/ingest (row 2092 item 3)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Recall.cs", 3, 1, "support", "Stop guard reads its own session to check repeated proposals and claims.", "Stop guard"),
-        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Role.cs", 3, 1, "owed", "Role assignment searches local project transcripts for the session origin.", "row 2092 (session origin from a transcript), no job open"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Stall.cs", 3, 1, "support", "Stall detection reads the current session's progress and tool results.", "stall check"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Start.cs", 3, 1, "support", "Session start recovers its own latest compact summary before capture finishes.", "compact summary"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Whole.cs", 3, 1, "support", "Stop guard checks the ending session's evidence against its own transcript.", "Stop guard"),
@@ -50,7 +49,6 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework/Capture/TurnCapture.cs", 3, 1, "support", "Turn capture ingests the current session's ending assistant turn.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Context/ContextGuard.cs", 1, 1, "support", "Comment describes path recognition; this hit does not read scratch state.", "lexical false positive"),
         new Allow("Operations", "Kor.Operations.Framework/Enforce/CoordinatorRoleGuard.cs", 3, 1, "support", "Examines hook path metadata for subagent identity without opening that file.", "metadata only"),
-        new Allow("Operations", "Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs", 2, 1, "owed", "Python permission reads the machine-local prompt record.", "row 2092 item 5 (typed approvals), no job open"),
         new Allow("Operations", "Kor.Operations.Framework/Recall/BrainRecall.cs", 1, 1, "support", "Search stop-word vocabulary contains both tokens; no file is read.", "lexical false positive"),
         new Allow("Operations", "Kor.Operations.Framework/Spend/SpendMeter.cs", 3, 2, "support", "Spend meter sums transcript usage and documents its local scope.", "spend meter"),
         new Allow("Operations", "Kor.Operations.Framework/Stall/StallTranscript.cs", 3, 1, "support", "Stall check resolves its own session or subagent transcript.", "stall check"),
@@ -62,7 +60,7 @@ public static class EphemeralReadScan
         new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
         new Allow("Operations", "tools/claude_prompt_recorder.py", 2, 1, "owed", "Maintains the local prompt state consumed by permission guards.", "row 2092 item 5 (typed approvals), no job open"),
         new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 3, "support", "Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read.", "write protection"),
-        new Allow("Framework", "tools/board_time_guard.py", 3, 7, "support", "Message gate reads its OWN session's transcript (payload transcript_path, _given_text) for ids Ian gave it; no other session's state.", "own-session gate (row 2092 item 3, verified 2 Dec)"),
+        new Allow("Framework", "tools/board_time_guard.py", 3, 7, "support", "Message gate reads its OWN session's transcript (the payload's transcript field, _given_text) for ids Ian gave it; no other session's state.", "own-session gate (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/claude_board_guard.py", 3, 2, "support", "Stop guard reads its own session for board evidence.", "Stop guard"),
         new Allow("Framework", "tools/claude_promise_guard.py", 3, 2, "support", "Stop guard checks promises in the current session's transcript.", "Stop guard"),
         new Allow("Framework", "tools/commit_scope_guard.py", 3, 8, "support", "judge() gates a commit on its OWN session's transcript; dirty_warning reads same-PC transcripts only for a warn-only owner hint (#140940) that decides nothing.", "own-session gate + warn-only hint (row 2092 item 3, verified 2 Dec)"),

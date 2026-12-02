@@ -242,23 +242,26 @@ public sealed class DrafterPythonGuardTests : IDisposable
         Assert.Null(D("Bash", "git -C /c/elsewhere mv tools/existing.py tools/renamed.py", _repo));
     }
 
-    [Fact]
-    public void TheLiftIsIansLatestMessageOnly()
-    {
-        var dir = Path.Combine(_root, "asked");
-        Directory.CreateDirectory(dir);
-        var line = (string p) => JsonSerializer.Serialize(new { prompt = p });
-        Assert.False(DrafterPythonGuard.Approved("s1", dir));   // no record: no words
-        File.WriteAllLines(Path.Combine(dir, "s1.jsonl"), new[] { line("IAN-APPROVED-PYTHON go"), line("carry on") });
-        Assert.False(DrafterPythonGuard.Approved("s1", dir));   // an older message does not hold
-        File.WriteAllLines(Path.Combine(dir, "s1.jsonl"), new[] { line("carry on"), line("yes IAN-APPROVED-PYTHON for this one") });
-        Assert.True(DrafterPythonGuard.Approved("s1", dir));
-        File.WriteAllLines(Path.Combine(dir, "s2.jsonl"), new[] { line("ian-approved-python") });
-        Assert.False(DrafterPythonGuard.Approved("s2", dir));   // the exact token, as the API guard reads it
-    }
+    // The lift's cases moved to DrafterPythonApprovalTests (row 2092 item 3: brain.Event, not the local prompt record).
 
     private string HookJson(string tool, object input, string session) =>
         JsonSerializer.Serialize(new { session_id = session, cwd = _root, hook_event_name = "PreToolUse", tool_name = tool, tool_input = input });
+
+    /// <summary>Row 2092 item 3: Ian's typed IAN-APPROVED-PYTHON as a real transcript line the hook ingests into brain.Event.</summary>
+    private string LiftedHookJson(string tool, object input, string session)
+    {
+        var fixture = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "approval-prompts.jsonl"));
+        var p = System.Text.Json.Nodes.JsonNode.Parse(fixture[0])!.AsObject();
+        p["sessionId"] = session;
+        p["uuid"] = Guid.NewGuid().ToString();
+        p["timestamp"] = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O");
+        p["message"]!["content"] = "IAN-APPROVED-PYTHON";
+        var transcript = Path.Combine(_root, "transcripts", session + ".jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, p.ToJsonString() + "\n");
+        return JsonSerializer.Serialize(new { session_id = session, cwd = _root, hook_event_name = "PreToolUse", tool_name = tool,
+            tool_input = input, transcript_path = transcript });
+    }
 
     private string Enforce(string stdin, string asked, BrainDb db, BrainDb board, bool hook = true)
     {
@@ -302,8 +305,7 @@ public sealed class DrafterPythonGuardTests : IDisposable
         Assert.DoesNotContain(DrafterPythonGuard.Approval, ok);
         Assert.Equal(1, Rows());
 
-        File.WriteAllLines(Path.Combine(asked, session + ".jsonl"), new[] { JsonSerializer.Serialize(new { prompt = "IAN-APPROVED-PYTHON" }) });
-        var lifted = Enforce(HookJson("Write", new { file_path = Tools + "/new_tool.py", content = "x" }, session), asked, db, board);
+        var lifted = Enforce(LiftedHookJson("Write", new { file_path = Tools + "/new_tool.py", content = "x" }, session), asked, db, board);
         Assert.DoesNotContain(DrafterPythonGuard.Approval, lifted);
         Assert.Equal(1, Rows());
     }
@@ -330,8 +332,7 @@ public sealed class DrafterPythonGuardTests : IDisposable
             Assert.Equal(module, rows.GetString(2)); // hook cwd is outside the target checkout
             Assert.False(rows.Read());
         }
-        File.WriteAllText(Path.Combine(_root, session + ".jsonl"), JsonSerializer.Serialize(new { prompt = "IAN-APPROVED-PYTHON" }));
-        var lifted = Enforce(HookJson("Write", new { file_path = target, content = "x" }, session), _root, db, board);
+        var lifted = Enforce(LiftedHookJson("Write", new { file_path = target, content = "x" }, session), _root, db, board);
         Assert.DoesNotContain(DrafterPythonGuard.Approval, lifted);
         using var count = board.Command("SELECT COUNT(*) FROM oversight.GuardRefusal WHERE [Session] = @s");
         count.Parameters.AddWithValue("@s", session);
@@ -364,12 +365,10 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [Fact]
     public void AGuardFaultAllows()
     {
-        // an illegal path, a repo whose tools/ cannot be seen, an unreadable prompt record: nothing is refused for a fault
+        // an illegal path, a repo whose tools/ cannot be seen, nothing is refused for a fault in deciding
         Assert.Null(D("Write", "C:/x/KOR.Drafter/tools/\0bad.py"));
         Assert.Null(D("Write", "Z:/not/mounted/KOR.Drafter/tools/new_tool.py"));
         Assert.Null(D("Bash", "cat > \"unclosed"));
-        var asked = Path.Combine(_root, "asked");
-        Directory.CreateDirectory(Path.Combine(asked, "dir.jsonl"));   // a folder where the file should be: the read throws
-        Assert.True(DrafterPythonGuard.Approved("dir", asked));         // fails open: a read error never refuses
+        // an unreadable LIFT no longer allows: DrafterPythonApprovalTests.ADatabaseFailureDoesNotLift
     }
 }

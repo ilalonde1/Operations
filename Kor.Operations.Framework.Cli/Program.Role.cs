@@ -32,7 +32,7 @@ public static partial class Program
         if (verb != "show") throw new ArgumentException("role takes set, show or replay");
         var stored = db is not null ? SessionRoles.Read(db, session) : BrainDb.Read3s(d => SessionRoles.Read(d, session));
         var start = CheckCache.LoadRole(cache, session)?.StartFolder
-            ?? RoleOrigin(RoleTranscript(session, o.Get("--projects-dir"))) ?? o.Get("--cwd");
+            ?? SessionOrigin(session, db) ?? o.Get("--cwd");
         output.WriteLine($"{session}: {stored?.Name ?? SessionRoles.DefaultRole(start) ?? "none"}; source: {stored?.Source ?? (start is null ? "origin unknown; no role event" : "session start " + start)}");
         return 0;
     }
@@ -78,7 +78,8 @@ public static partial class Program
     {
         var decision = CoordinatorRoleGuard.Evaluate(raw, role, start);
         if (!decision.Refuse) return false;
-        transcript ??= RoleTranscript(session, o.Get("--projects-dir"));
+        // the transcript is only INGESTED into brain.Event before the approval query (capture); ApprovalStore owns that path
+        transcript ??= ApprovalStore.Transcript(session, o.Get("--projects-dir"));
         var cache = o.Get("--cache-dir") ?? CheckCache.DefaultDir;
         var lift = CoordinatorApproval.FindCached(session, o.Get("--prompts-dir"), transcript, DateTimeOffset.UtcNow, cache, db, log);
         if (lift is not null)
@@ -110,41 +111,14 @@ public static partial class Program
         return true;
     }
 
-    internal static string? RoleOrigin(string? transcript)
-    {
-        if (transcript is null) return null;
-        try
-        {
-            foreach (var line in File.ReadLines(transcript))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(line);
-                    var r = doc.RootElement;
-                    if (r.ValueKind == JsonValueKind.Object && !(r.TryGetProperty("isSidechain", out var side) && side.ValueKind == JsonValueKind.True)
-                        && Str(r, "cwd") is { } cwd) return cwd;
-                }
-                catch (JsonException) { /* a partial transcript line does not change the origin */ }
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-        return null;
-    }
-
-    private static string? RoleTranscript(string? session, string? projects)
+    /// <summary>Row 2092 item 3: a session's start folder from the database (SessionRoles.Origin, its oldest session-start
+    /// event), never from the first line of a transcript on this PC. A read failure gives null, so the caller falls back
+    /// to the hook's cwd exactly as a missing transcript did before.</summary>
+    internal static string? SessionOrigin(string? session, BrainDb? db)
     {
         if (!SessionRoles.ValidSession(session)) return null;
-        projects ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
-        try
-        {
-            foreach (var dir in Directory.EnumerateDirectories(projects))
-            {
-                var path = Path.Combine(dir, session + ".jsonl");
-                if (File.Exists(path)) return path;
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-        return null;
+        try { return db is not null ? SessionRoles.Origin(db, session!) : BrainDb.Read3s(d => SessionRoles.Origin(d, session!)); }
+        catch (Exception) { return null; }
     }
 
     /// <summary>Every main-thread tool_use once, at the original line number. Nothing is executed or logged. Role events

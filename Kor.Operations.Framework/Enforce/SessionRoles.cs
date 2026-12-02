@@ -47,6 +47,22 @@ public static class SessionRoles
         return ReadRow(reader);
     }
 
+    /// <summary>Row 2092 item 3: the folder a session STARTED in, from its OLDEST session-start brain.Event (Detail.cwd,
+    /// written by capture at SessionStart), instead of the first line of a transcript on this PC. Null when the session
+    /// has no such event (its capture hook was not installed) - callers then fall back to the hook's own cwd.
+    /// DOES NOT COVER a session whose start event was never written. Same-class miss: a session resumed from another
+    /// folder keeps the folder it first started in, as the transcript reader did.</summary>
+    public static string? Origin(BrainDb db, string session)
+    {
+        if (!ValidSession(session)) return null;
+        using var command = db.Command("""
+            SELECT TOP (1) JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail END, '$.cwd')
+            FROM brain.Event WHERE Session=@s AND Kind=N'session-start' ORDER BY Id
+            """, 5);
+        command.Parameters.Add("@s", SqlDbType.NVarChar, 64).Value = session;
+        return command.ExecuteScalar() as string;
+    }
+
     public static IReadOnlyList<Role> History(BrainDb db, string session)
     {
         if (!ValidSession(session)) throw new ArgumentException("Invalid session id");
