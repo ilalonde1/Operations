@@ -44,7 +44,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "board" or "baseline" or "testrun")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "board" or "baseline" or "testrun" or "ephemeral-reads")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -80,6 +80,7 @@ public static partial class Program
                 "recall" => RecallVerb(o, stdin, output, hook, db, board),
                 "repeat" => RepeatVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output, db),
+                "ephemeral-reads" => EphemeralReadsVerb(args, output, error),
                 "testrun" => TestRunVerb(o, output, db),
                 "baseline" => BaselineVerb(o, output, db),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
@@ -556,6 +557,7 @@ public static partial class Program
         error.WriteLine("       kor recall --job NNNNN   (row 2031: the job's fix list - the open rows on every board that quote Ian for that job; the recall hook adds it once per session when a moment names a job)");
         error.WriteLine("       kor start-docs --doc P [--doc P ...] --hook   (W1/W6, PreToolUse every tool: refused until each named doc - or for path#Heading, that section - is delivered by the Read tool; relative paths from CLAUDE_PROJECT_DIR; KOR_START_GATE=off lifts it)");
         error.WriteLine("       kor launch [--root R] [--list] [--pick N --dry-run]   (row 2188: the KOR repo menu - description, lead, open board rows read live - starting claude in the chosen folder; refused when elevated)");
+        error.WriteLine("       kor ephemeral-reads [--repo DIR]... [--owed]   (pinned main-line source scan; 1 = findings, 2 = could not scan)");
         error.WriteLine("       kor testdiff <base.trx> <new.trx> [--base-sequence <Sequence.xml>] [--new-sequence <Sequence.xml>]   (W2: compares two test runs by name; INCOMPLETE on an abort or an unfinished case; exit 0 only for NO NEW FAILURES)");
         error.WriteLine("       kor testdiff --line R:L <new.trx> [--project P] | --line R:L --sha S --project P   (reviewed baseline; see testdiff --help)");
         error.WriteLine("       kor testrun record <file.trx> --repo R --sha S --project P [--filter F] [--sequence blame.xml] | landed --repo R --line L   (see testrun --help)");

@@ -19,6 +19,8 @@ namespace Kor.Operations.Framework.Tests;
 /// Compares lexical hits (including comments and hook-key references, not data-flow-proven reads) against exact
 /// per-file/per-rule counts at each resolved main-line SHA, never the sibling working tree. Three context lines
 /// cover ordinary multiline joins, not arbitrarily separated pieces. This does not prove the run path is safe.
+/// TEST EXCLUSION: any path segment ending .Tests or Tests (a test project), a tests/ or test/ folder,
+/// files named test_*.py, *_test.py, *Tests.cs, *.Tests.ps1; plus docs/, work/, .claude/, obj/, bin/.
 /// </summary>
 public sealed class EphemeralReadGuardTests(ITestOutputHelper output)
 {

@@ -41,6 +41,15 @@ public sealed class EphemeralReadScanTests
         Assert.All(hits, h => Assert.True(h.Text.Length <= 240));
     }
 
+    [Fact]
+    public void MultilinePathDetectionDoesNotSwallowAnotherReaderOnTheNextLine()
+    {
+        const string source = "    first = os.path.join(os.environ['TEMP'],\n        'scratchpad', 'first')\n"
+            + "    second = os.path.join(os.environ['TEMP'], 'scratchpad', 'second')\n";
+        var hits = EphemeralReadScan.FindHits("repo", "a.py", source);
+        Assert.Equal(new[] { (1, 1), (3, 1) }, hits.Select(h => (h.Line, h.Rule)));
+    }
+
     [Theory]
     [InlineData("Thing.Tests/A.cs")]
     [InlineData("nested/WidgetTests/A.cs")]
