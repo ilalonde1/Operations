@@ -167,3 +167,108 @@ share, reviewing the nine seed rows, capture-tool wiring, and pasting rows into 
 The archive-cleanup$ share on KOR-FS01 was not used. No push, install, deployment, guard/settings/git-hook changes,
 edits in KOR.Drafter, or remote execution.
 
+## Round 2
+
+Goal: make vstest assembly inference and reviewed-baseline scope matching agree on project identity.
+Done when: cases fail against the original implementation, the requested changes pass the same filtered gate,
+and the real TRX's eight reviewed allowances count. Scope/budget: one fix round, two filtered Debug test runs,
+local source/TRX reads and read-only database verification; no full suite.
+
+**Commits and starting state.**
+
+- A: `69b2b1c5` — `test baseline 2 A: cases (codex)` (tests and their in-memory store only).
+- B: `f4c82b58` — `test baseline 2 B: infer codeBase first and match baseline scope ignoring case (codex)`.
+- C: this appended response, committed as `test baseline 2 C: response and filtered red-green evidence (codex)`.
+
+The worktree was clean on branch `test-baseline` at `cf9715d5`, whose only change from the requested
+`09f4d157` was the Round 2 brief. `git diff 09f4d157 HEAD -- Kor.Operations.Framework
+Kor.Operations.Framework.Tests Kor.Operations.Framework.Cli` was empty before edits. The red run therefore used
+production code identical to `09f4d157`. A was committed alone before B started; its cases were not amended or
+edited during B. Every commit used plain `git commit`; no hook bypass.
+
+**Verification and implementation.** Searched `docs/codex/`, `Kor.Operations.Framework*` and `tools/` for
+TestBaseline/TestDiff and existing SQL helpers. Reused `BaselineFixture.Trx`, its in-memory store, `TestDiff.ReadTrx`,
+`CompareBaseline`, and `tools/SqlQuery/oq.py`. The test store's `ListBaselines` now models case-insensitive
+repo/line/project lookup so it does not discard rows before the production comparison receives them.
+
+Read migration 193 from `KOR.Drafter` branch `test-baseline-193`; its eight Core seed names use Project
+`Kor.Operations.EngineeringTools.Core.Tests`. The seeds are initially UNREVIEWED, not live reviewed allowances.
+A read-only query confirmed KorStandards collation `SQL_Latin1_General_CP1_CI_AS` and NULL `OBJECT_ID` for
+`brain.TestBaseline`, `brain.TestRun` and `brain.TestResult`.
+
+Read the actual `C:\kor-suite\chunk0\m4-a85aaca9\Kor.Operations.EngineeringTools.Core.Tests.trx`:
+2,981 of 2,981 definitions have the lowercase storage path described in the brief, and all 2,981 codeBase paths
+retain `Kor.Operations.EngineeringTools.Core.Tests.dll`. There are 2,985 results: 2,977 passed and 8 failed.
+
+B changes only `Proof/TestDiff.cs`: each UnitTest chooses `TestMethod.codeBase ?? storage` before the existing
+case-insensitive distinct/exactly-one inference. Repo, Line and Project use `StringComparison.OrdinalIgnoreCase`
+in `CompareBaseline`; test names remain ordinal. The header states that distinction. The output grammar is unchanged,
+including printing project spelling as supplied/inferred. The entire two-file `Compare` method was checked identical
+to `09f4d157` after line-ending normalization and remains ordinal.
+
+**Filtered proof.** Both commands targeted only `Kor.Operations.Framework.Tests.csproj`, Debug, sequentially:
+
+```text
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo --filter "FullyQualifiedName~TestBaseline|FullyQualifiedName~TestDiffTests|FullyQualifiedName~WholeGateTests" --logger "trx;LogFileName=round2-cases-red.trx" --results-directory TestResults/test-baseline
+dotnet test Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj -c Debug -nologo --filter "FullyQualifiedName~TestBaseline|FullyQualifiedName~TestDiffTests|FullyQualifiedName~WholeGateTests" --logger "trx;LogFileName=round2-cases-green.trx" --results-directory TestResults/test-baseline
+```
+
+| Gate | Passed | Failed | Skipped | Total | Exit |
+|---|---:|---:|---:|---:|---:|
+| A cases, before production fix (identical to 09f4d157) | 210 | 8 | 3 | 221 | 1 |
+| Same cases with B implementation | 218 | 0 | 3 | 221 | 0 |
+
+No pipeline masked either exit. Both builds succeeded. All eight failures were assertions in the new cases,
+not compilation failures. The three live tests skipped in both runs with:
+`brain.TestBaseline does not exist (migration 193 not applied)`.
+
+All names below are in `Kor.Operations.Framework.Tests.TestBaselineProjectCases`:
+
+| Case | Before | After |
+|---|---|---|
+| `ReadTrxPrefersMixedCaseCodeBaseOverLowercaseStorage` | Fail | Pass |
+| `CompareFileWithoutProjectCountsReviewedFailuresFromVstestMetadata` | Fail | Pass |
+| `CompareBaselineCountsScopeThatDiffersOnlyInCase("r", "main", "P")` | Fail | Pass |
+| `CompareBaselineCountsScopeThatDiffersOnlyInCase("R", "MAIN", "P")` | Fail | Pass |
+| `CompareBaselineCountsScopeThatDiffersOnlyInCase("R", "main", "p")` | Fail | Pass |
+| `ExplicitProjectInAnotherCaseCountsRowsAndKeepsItsSpelling` | Fail | Pass |
+| `MixedCodeBaseAndStorageOnlyTestsInferOneProjectIgnoringCase` | Fail | Pass |
+| `CodeBaseTakesPrecedenceEvenWhenStorageNamesAnotherAssembly` | Fail | Pass |
+| `FailingTestNameThatDiffersOnlyInCaseIsStillNew` | Pass | Pass |
+| `CompareBaselineDoesNotBorrowFromAnotherScope("Other", "main", "P")` | Pass | Pass |
+| `CompareBaselineDoesNotBorrowFromAnotherScope("R", "other", "P")` | Pass | Pass |
+| `CompareBaselineDoesNotBorrowFromAnotherScope("R", "main", "Other")` | Pass | Pass |
+| `StorageOnlyTestInAnotherAssemblyMakesMixedMetadataAmbiguous` | Pass | Pass |
+| `AbsentAssemblyMetadataLeavesProjectNull` | Pass | Pass |
+| `StorageOnlyMetadataStillInfersProject` | Pass | Pass |
+
+The seven passing-before cases are preservation guards, not claimed as red gates. All other selected tests kept
+their passing/skipped outcomes. In particular, the failing test-name case still reports `NEW FAILURE: known`
+against reviewed `Known`, and WholeGate's two-file/baseline attestation cases pass.
+
+**Real-file replay.** Loaded the local Debug Framework assembly in PowerShell, read the real TRX with `ReadTrx`,
+and supplied its inferred project to `CompareBaseline`. The eight Core names were extracted from migration 193
+and marked reviewed only in memory. No database rows were created or reviewed. Before B the replay returned
+exit 1, lowercase project, 8 failing / 0 allowances and eight NEW FAILURE lines. After B it returned exit 0:
+
+```text
+reviewed baseline: KOR.Drafter:standard-details-rendered-image-store / Kor.Operations.EngineeringTools.Core.Tests
+  2985 distinct test names; 8 failing; 8 reviewed allowances
+VERDICT: NO NEW FAILURES - 8 of 2985 test names failing; all are in the reviewed baseline
+```
+
+This replay exercises the reader/comparator directly; `CompareFile` without a project is covered by the automated
+vstest-shaped fixture. It is not a live SQL-backed CLI replay. Local ignored evidence is in
+`TestResults/test-baseline/round2-cases-red.trx`, `round2-cases-green.trx`, `round2-real-before.txt`, and
+`round2-real-after.txt` (the latter three in the same directory); these artifacts are not archived on FS01.
+
+**Covers / does not / same-class miss.** Covers per-test codeBase preference and storage fallback, mixed metadata,
+absent/ambiguous projects, case-only repo/line/project differences, preserved display spelling, ordinal test names,
+and refusal to borrow allowances from unrelated scopes. Does not establish SQL writes/permissions, real reviews,
+coverage absent from a TRX, test assertion quality, or non-case collation equivalence. A DLL filename differing
+from the csproj or baseline Project spelling beyond case still does not match; an explicit project override is
+needed. The two-file Compare is unchanged and ordinal.
+
+No full suite, migration application, live test-fixture writes, push, install, deployment, hook change or source edit
+outside this worktree. The existing post-commit `capture-git` hook ran normally for commit-event recording.
+
