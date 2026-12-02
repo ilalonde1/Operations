@@ -19,6 +19,9 @@ namespace Kor.Operations.Framework.Capture;
 /// Same-class miss: a token is invisible elsewhere until its producer's next tool/reader call. Growing non-append
 /// transcript replacement preserving the checkpoint's last 256 bytes can evade the cache; truncation and equal-size
 /// rewrites reset it. The hashed checkpoint detects ordinary growing replacements without rereading the whole file.
+/// Since row 9490 (4a) an ian-typed row is either an approval (an IAN-APPROVED- line) or a typed ROLE instruction
+/// (ApprovalPrompt.RoleWords): every caller of Find must anchor its pattern to what it wants - an unanchored pattern
+/// now also searches role prompts (review 4523).
 /// </summary>
 public static class ApprovalStore
 {
@@ -99,7 +102,7 @@ public static class ApprovalStore
         {
             if (work is not null) work.BytesRead += count;
             var span = bytes.AsSpan(0, overlap + count);
-            hasToken |= span.IndexOf(token) >= 0;
+            hasToken |= span.IndexOf(token) >= 0 || RoleCandidate(span);
             foreach (var b in span[overlap..])
             {
                 position++;
@@ -111,6 +114,24 @@ public static class ApprovalStore
             span[^overlap..].CopyTo(bytes);
         }
         return (hasToken, line, complete);
+    }
+
+    // Row 9490 (4a): byte candidates for ApprovalPrompt.RoleWords, searched in an ASCII-lower-cased copy so any case
+    // ('Take Over', 'Stand-By') reaches the typed-prompt parser (review 4523). Over-matching only costs a parse of the
+    // appended tail; the parser and RoleWords decide. Longest stem is 10 bytes, inside the IAN-APPROVED- overlap of 12.
+    private static readonly byte[][] RoleStems =
+    {
+        "coordinator"u8[1..].ToArray(), "standby"u8[1..].ToArray(), "stand-by"u8[1..].ToArray(),
+        "take over"u8[1..].ToArray(), "takes over"u8[1..].ToArray(), "successor"u8[1..].ToArray(),
+    };
+    private static bool RoleCandidate(ReadOnlySpan<byte> span)
+    {
+        var lower = span.Length <= 8192 ? stackalloc byte[span.Length] : new byte[span.Length];
+        for (var i = 0; i < span.Length; i++)
+            lower[i] = span[i] is >= (byte)'A' and <= (byte)'Z' ? (byte)(span[i] + 32) : span[i];
+        foreach (var stem in RoleStems)
+            if (((ReadOnlySpan<byte>)lower).IndexOf(stem) >= 0) return true;
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -157,7 +178,8 @@ public static class ApprovalStore
                 {
                     var root = doc.RootElement;
                     if (!ApprovalPrompt.Typed(root, session!, now, out var at, out var text, out var source)
-                        || !Guid.TryParse(ApprovalPrompt.S(root, "uuid"), out var uuid) || !ApprovalPrompt.CarriesToken(text)) continue;
+                        || !Guid.TryParse(ApprovalPrompt.S(root, "uuid"), out var uuid)
+                        || !(ApprovalPrompt.CarriesToken(text) || ApprovalPrompt.NamesRole(text))) continue;
                     // Mask before truncating, so a credential straddling character 4000 cannot leak a prefix. Redact the
                     // value before serialization: a retained Password= marker must not destroy the whole Detail JSON.
                     text = Redact.Text(SecretGuard.Mask(text))!;

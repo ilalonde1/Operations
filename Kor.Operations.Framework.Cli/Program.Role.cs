@@ -17,6 +17,13 @@ public static partial class Program
         if (verb == "set")
         {
             var role = o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("role set takes worker or coordinator");
+            // The caller is this process's own CLAUDE_CODE_SESSION_ID, never an option: a --caller naming the target
+            // would turn every role change into a self-set and skip the check.
+            if (RoleChangeRefusal(session, BrainStore.CurrentSession(), DateTimeOffset.UtcNow, db, role) is { } refusal)
+            {
+                output.WriteLine(refusal);
+                return 4;
+            }
             var id = BrainDb.Use(db, d => SessionRoles.Set(d, session, role, o.Get("--because")));
             if (db is null) CheckCache.InvalidateRole(cache, session);
             output.WriteLine($"{session}: {role} (brain.Event #{id}, role:{role})");
@@ -28,6 +35,42 @@ public static partial class Program
             ?? RoleOrigin(RoleTranscript(session, o.Get("--projects-dir"))) ?? o.Get("--cwd");
         output.WriteLine($"{session}: {stored?.Name ?? SessionRoles.DefaultRole(start) ?? "none"}; source: {stored?.Source ?? (start is null ? "origin unknown; no role event" : "session start " + start)}");
         return 0;
+    }
+
+    internal const string RoleChangeApproval = "IAN-APPROVED-ROLE-CHANGE";
+
+    /// <summary>Row 9490 (4a), Ian 2 Dec 11:1x: "You were supposed to be the new coordinator that took over. This was
+    /// explicit." On 2 Dec 00:14 the outgoing coordinator ran `kor role set worker` on the session Ian had typed "You
+    /// are the next Framework Coordinator, on standby" into (60cc665e, 1 Dec 21:44). Another session may not set the role
+    /// of a session whose own typed prompts NAME a role (ApprovalPrompt.RoleWords, kept as ian-typed rows at ingest) in
+    /// the last 24 h, unless Ian typed IAN-APPROVED-ROLE-CHANGE in the CALLING session in the last 12 h. A session
+    /// setting its own role is not judged here (self-demotion has its own guard). A database read failure refuses.
+    /// DOES NOT COVER: a role instruction typed before the target's next tool call was captured (ingest runs on the
+    /// target's own PostToolUse), a role given in other words, an instruction older than 24 h, or a caller that names
+    /// no session (no CLAUDE_CODE_SESSION_ID: then the caller counts as 'other' and can never hold the lift).
+    /// SAME-CLASS MISS: Ian names the role in the CALLER's window ('make 2e coordinator') - that row is in the caller's
+    /// session, not the target's, so it neither blocks nor lifts.
+    /// DIRECTION (review 4523): RoleWords name the coordinator role, so setting the target TO coordinator (the
+    /// outgoing coordinator handing over to the named successor) is allowed; only a change to another role is judged.</summary>
+    internal static string? RoleChangeRefusal(string target, string? caller, DateTimeOffset now, BrainDb? db, string? newRole = null)
+    {
+        if (caller == target || string.Equals(newRole, "coordinator", StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            var named = ApprovalStore.Find("(?i)" + ApprovalPrompt.RoleWords, now.AddHours(-24), target, db, now);
+            if (named is null) return null;
+            var lift = caller is null ? null
+                : ApprovalStore.Find("^" + RoleChangeApproval + @"(?:\s|$)", now.AddHours(-12), caller, db, now);
+            if (lift is not null) return null;
+            var said = string.Join(" ", named.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            return $"refused (row 9490 (4a)): Ian typed a role instruction to session {target} at {named.At:O} " +
+                   $"(brain.Event #{named.Id}): \"{said[..Math.Min(said.Length, 200)]}\". Changing that session's " +
+                   $"role needs Ian's typed {RoleChangeApproval} in the calling session (12 h). Ask him in one line.";
+        }
+        catch (Exception e)
+        {
+            return $"refused (row 9490 (4a)): could not read Ian's typed role instructions for {target} ({e.GetType().Name}: {e.Message}); no role change without that read.";
+        }
     }
 
     private static bool CoordinatorRoleRefusal(Options o, string raw, string? role, string? start, string? cwd, string? session,

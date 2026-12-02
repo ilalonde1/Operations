@@ -56,8 +56,9 @@ public static partial class CoordinatorRoleGuard
         return ShellDecision(input, Rules.ShellOf(tool), cwd, session) ?? Allow;
     }
 
-    public static string Says(Decision d) =>
-        $"Coordinator role refuses {d.Rule}: {d.Target}. Delegate this work to a worker. " +
+    public static string Says(Decision d) => d.Rule == ClaudeStartRule
+        ? $"Coordinator role refuses {d.Rule}: {d.Target}. Ian opens worker windows (#146343, #148771); ask him in one line."
+        : $"Coordinator role refuses {d.Rule}: {d.Target}. Delegate this work to a worker. " +
         (d.Rule.StartsWith("unresolved", StringComparison.Ordinal) ? "Unresolved target: assign it in the same command or use a literal path. " : "") +
         "You may write briefs and handovers, run git/kor, read files, and check a worker with dotnet build/test or install-kor.ps1. " +
         $"Only Ian's typed {Approval} in this session lifts this boundary for 12 hours; the lift is logged.";
@@ -122,6 +123,7 @@ public static partial class CoordinatorRoleGuard
                 dir = stack.Count > 0 ? stack.Pop() : null;
                 continue;
             }
+            if (ClaudeStart(program, rest, input, seg.Text) is { } start) return new(true, ClaudeStartRule, start);
             if (Product(program, words, dir, session) is { } product) return new(true, "product run", product);
             var script = CommandSegments.ScriptOf(seg.Text);
             if (Resolve(script, dir)?.EndsWith("/tools/install-kor.ps1", StringComparison.OrdinalIgnoreCase) == true)
@@ -166,6 +168,57 @@ public static partial class CoordinatorRoleGuard
             }
         }
         return new(false, "coordinator work or check", dir);
+    }
+
+    /// <summary>Row 9490 (5), Ian 2 Dec 12:0x (#148771): a coordinator never starts a Claude session; Ian opens worker
+    /// windows. Refuses claude as the program (any args but --version/--help), `kor launch` (not --list/--help), and a
+    /// launcher (runas, Start-Process, start, cmd, powershell, pwsh, wt) whose arguments put claude in a program
+    /// position, run `kor launch`, or pass --dangerously-skip-permissions. DOES NOT COVER: a launcher reached through a
+    /// variable assigned in an earlier tool call, a script file that starts claude, node.exe running the CLI's JS.
+    /// SAME-CLASS MISS: a scratchpad .ps1 that runs `claude` inside it passes - the guard does not read scripts.
+    /// Also not covered (review 4525): a launcher continued onto the next line (PowerShell backtick, bash backslash) -
+    /// only the launcher's own line is read; and a launcher whose first 40 characters appear earlier in the command,
+    /// where the earlier line is read. Known false positive: `cmd /c echo "note" claude` (claude after a closing quote
+    /// and a space reads as a program, the form wt -d "x" claude needs).</summary>
+    internal const string ClaudeStartRule = "claude session start";
+    private static readonly string[] Launchers = { "runas", "start-process", "saps", "start", "cmd", "powershell", "pwsh", "wt" };
+    private static readonly Regex ClaudeProgram = new(
+        // claude in a PROGRAM position: after a path separator, after a launcher word / -FilePath / cmd's /c or /k /
+        // a command separator (each with an optional opening quote), or after a closing quote and a space (wt -d "x"
+        // claude). Not right after a bare quote ('-Name 'claude''), and not with only --version/--help (review 4523).
+        @"(?:[\\/]|(?:\b(?:start-process|saps|start|runas|wt)|-filepath|/[ck]|&&|\|\||;)\s+[""']?|[""']\s+)claude(?:\.exe|\.cmd)?(?=$|[\s""')])(?!\s+(?:--version|-v|--help|-h)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // --dangerously-skip-permissions as an ARGUMENT OF A PROGRAM: right after a closing quote (L4030's
+    // '\"' + $exe + '\" --dangerously-skip-permissions') or after claude itself; not inside a search ('/c:--...').
+    private static readonly Regex SkipPermissionsArg = new(@"(?:[""']|\bclaude(?:\.exe|\.cmd)?)\s+--dangerously-skip-permissions\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex KorLaunch = new(@"\bkor(?:\.exe)?[""']?\s+launch\b(?!\s+(?:--list|--help|-h)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string? ClaudeStart(string program, List<string> rest, string command, string segment)
+    {
+        if (program == "claude")
+            return rest.Count > 0 && rest.All(a => a is "--version" or "-v" or "--help" or "-h") ? null : "claude " + string.Join(" ", rest);
+        if (program == "kor" && rest.FirstOrDefault() == "launch")
+            return rest.Skip(1).Any(a => a is "--list" or "--help" or "-h") ? null : "kor " + string.Join(" ", rest);
+        if (!Launchers.Contains(program)) return null;
+        // The launcher's own LINE of the raw command, from the launcher on: a quoted -ArgumentList holding '&&' is split
+        // by CommandSegments (60cc665e L4030), so no single segment carries both the launcher and its claude payload; a
+        // line, not the whole command, so unrelated text elsewhere does not count (review 4523).
+        var text = LauncherLine(command, segment);
+        return ClaudeProgram.IsMatch(text) || KorLaunch.IsMatch(text)
+            || SkipPermissionsArg.IsMatch(text)
+            ? program + " (launcher with a claude payload)" : null;
+    }
+
+    private static string LauncherLine(string command, string segment)
+    {
+        var head = segment.Trim();
+        head = head[..Math.Min(head.Length, 40)];
+        var at = head.Length == 0 ? -1 : command.IndexOf(head, StringComparison.Ordinal);
+        if (at < 0) return segment;
+        var end = command.IndexOfAny(new[] { '\r', '\n' }, at);
+        return end < 0 ? command[at..] : command[at..end];
     }
 
     private static string? Product(string program, List<string> words, string? dir, string? session)
