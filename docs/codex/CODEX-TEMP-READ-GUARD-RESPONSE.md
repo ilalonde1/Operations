@@ -119,7 +119,7 @@ Uncertain exemptions were kept **owed**:
 
 FIX ROUND, 2 Dec (Framework worker, after kor-drafter-a8's second read parked round 1): approvals from DB shipped (Operations develop 818c30f1) and Framework moved, so four allowances went stale and were removed - `BudgetApproval.cs` rules 2 and 3, `CoordinatorApproval.cs` rule 2, Framework `tools/lane_row.py` rule 1 - and `ApprovalStore.cs` rule 3 (the calling session's own transcript, ingested into brain.Event) was added as support. The table above is the allowlist after this round: 37 file/rule allowances, 22 support and 15 owed; the census table above is round 1's, at its recorded refs. Owner labels now name only open work: every owed entry names row 2092 (open), with job 1b where kor-drafter-a8's LaneState assigns it; "no job open" says no job exists yet. Round 1's "job 1" labels named a job that has shipped, and its "job 6 ... follow-up" labels named jobs that were never opened.
 
-JOB 1B, 2 Dec 01:2x (same worker): the typed-approval transcript readers moved to `kor approval find` - KOR.Drafter fs01
+JOB 1B, 2 Dec 01:15 (same worker; commit b760e6ee's time): the typed-approval transcript readers moved to `kor approval find` - KOR.Drafter fs01
 standard-details-rendered-image-store 31c3f8ed (`virtual_drafter.py`, `HandoffGate.cs`, `HandoffGateVerb.cs`: 0 hits now, their
 three owed entries removed) and Operations `tools/claude_run_sample_guard.py` (Codex c767f459: 5 hits -> 3, every one a DENY of a
 write into a transcript, so it is support, "write protection"). The table above is the allowlist after job 1b: 34 file/rule
