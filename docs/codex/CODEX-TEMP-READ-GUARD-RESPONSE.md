@@ -30,6 +30,10 @@ NOT covered: ordinary temp files a process writes and reads back itself (`GetTem
 
 Rule 11 same-class miss: `File.ReadAllText(Path.Combine(desktop, "approval.txt"))` deciding whether to publish. Another miss: adding a second read through an existing `projectsDir` variable without adding a matching source line. Exchanging one matching read for another while keeping the count also requires review. The guard does not prove that a run path is safe.
 
+KNOWN MISSES, found by the second reader on 2 Dec (kor-drafter-a8's held-back cases, 19 of 21 caught) and left as stated misses, not fixed:
+1. `$env:TMP` (PowerShell) with session parts held in variables - held-back case `$p = "$env:TMP\claude\$h\$sid\scratchpad\x"`: rule 1's TEMP token is `\bTEMP\b|GetTempPath()|gettempdir()`, so `TMP` does not match, and `$h\$sid` are not the literal hex session path.
+2. `gettempdir()` held in a variable - held-back case `base = tempfile.gettempdir()` then, on the next unindented line, `p = os.path.join(base, ..., 'scratchpad', ...)`: the multiline form only follows indented continuation lines, so the TEMP token and the scratchpad word are never in one matched span.
+
 Both scanner and static-test headers state coverage, exclusions and the miss. The scanner's XML documentation uses character entities for its own forbidden spellings, and pattern definitions compose some literals; a test proves the scanner does not need a self-exemption when it lands.
 
 ## Git scope and census
@@ -72,46 +76,43 @@ One entry per file/rule, with its exact expected count. An owed entry is retired
 
 | Repo | Path | Rule | Count | Kind | Reason | Owning job/row |
 |---|---|---:|---:|---|---|---|
-| Operations | `Kor.Operations.Framework.Cli/Program.Context.cs` | 3 | 1 | owed | Context meter also gates PreToolUse; the meter exemption does not clearly cover those decisions. | row 2092 job 6 context follow-up |
-| Operations | `Kor.Operations.Framework.Cli/Program.Enforce.cs` | 3 | 1 | owed | Role enforcement falls back to the local transcript for the session origin. | row 2092 job 1 role origin |
+| Operations | `Kor.Operations.Framework.Cli/Program.Context.cs` | 3 | 1 | owed | Context meter also gates PreToolUse; the meter exemption does not clearly cover those decisions. | row 2092 (context meter gating PreToolUse), no job open |
+| Operations | `Kor.Operations.Framework.Cli/Program.Enforce.cs` | 3 | 1 | owed | Role enforcement falls back to the local transcript for the session origin. | row 2092 (session origin from a transcript), no job open |
 | Operations | `Kor.Operations.Framework.Cli/Program.Recall.cs` | 3 | 1 | support | Stop guard reads its own session to check repeated proposals and claims. | Stop guard |
-| Operations | `Kor.Operations.Framework.Cli/Program.Role.cs` | 3 | 1 | owed | Role assignment searches local project transcripts for the session origin. | row 2092 job 1 role origin |
+| Operations | `Kor.Operations.Framework.Cli/Program.Role.cs` | 3 | 1 | owed | Role assignment searches local project transcripts for the session origin. | row 2092 (session origin from a transcript), no job open |
 | Operations | `Kor.Operations.Framework.Cli/Program.Stall.cs` | 3 | 1 | support | Stall detection reads the current session's progress and tool results. | stall check |
 | Operations | `Kor.Operations.Framework.Cli/Program.Start.cs` | 3 | 1 | support | Session start recovers its own latest compact summary before capture finishes. | compact summary |
 | Operations | `Kor.Operations.Framework.Cli/Program.Whole.cs` | 3 | 1 | support | Stop guard checks the ending session's evidence against its own transcript. | Stop guard |
-| Operations | `Kor.Operations.Framework/Budget/BudgetApproval.cs` | 2 | 2 | owed | Budget decisions read the local prompt recorder, including its documented contract. | row 2092 job 1 approvals-from-db |
-| Operations | `Kor.Operations.Framework/Budget/BudgetApproval.cs` | 3 | 1 | owed | Budget approval falls back to searching local project transcripts. | row 2092 job 1 approvals-from-db |
+| Operations | `Kor.Operations.Framework/Capture/ApprovalStore.cs` | 3 | 1 | support | Ingests the calling session's own transcript into brain.Event before the approval query. | capture/ingest |
 | Operations | `Kor.Operations.Framework/Capture/ClaudeCapture.cs` | 3 | 2 | support | Hook payload parsing supplies the transcript to database capture. | capture/ingest |
 | Operations | `Kor.Operations.Framework/Capture/SessionCapture.cs` | 3 | 2 | support | Session capture ingests the ending turn into durable records. | capture/ingest |
 | Operations | `Kor.Operations.Framework/Capture/TurnCapture.cs` | 3 | 1 | support | Turn capture ingests the current session's ending assistant turn. | capture/ingest |
 | Operations | `Kor.Operations.Framework/Context/ContextGuard.cs` | 1 | 1 | support | Comment describes path recognition; this hit does not read scratch state. | lexical false positive |
-| Operations | `Kor.Operations.Framework/Enforce/CoordinatorApproval.cs` | 2 | 2 | owed | Coordinator permission reads the machine-local prompt record. | row 2092 job 1 approvals-from-db |
 | Operations | `Kor.Operations.Framework/Enforce/CoordinatorRoleGuard.cs` | 3 | 1 | support | Examines hook path metadata for subagent identity without opening that file. | metadata only |
-| Operations | `Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs` | 2 | 1 | owed | Python permission reads the machine-local prompt record. | row 2092 job 1 approvals-from-db |
+| Operations | `Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs` | 2 | 1 | owed | Python permission reads the machine-local prompt record. | row 2092 item 5 (typed approvals), no job open |
 | Operations | `Kor.Operations.Framework/Recall/BrainRecall.cs` | 1 | 1 | support | Search stop-word vocabulary contains both tokens; no file is read. | lexical false positive |
 | Operations | `Kor.Operations.Framework/Spend/SpendMeter.cs` | 3 | 2 | support | Spend meter sums transcript usage and documents its local scope. | spend meter |
 | Operations | `Kor.Operations.Framework/Stall/StallTranscript.cs` | 3 | 1 | support | Stall check resolves its own session or subagent transcript. | stall check |
 | Operations | `Kor.Operations.Framework/Start/ModuleState.cs` | 3 | 3 | support | Recognizes imported memory citations and reads the session's compact summary. | capture/compact summary |
 | Operations | `tools/claude_absence_guard.py` | 3 | 2 | support | Stop guard checks absence claims in its own session transcript. | Stop guard |
-| Operations | `tools/claude_api_guard.py` | 2 | 1 | owed | API permission reads approval from the local prompt recorder. | row 2092 job 1 approvals-from-db |
-| Operations | `tools/claude_asked_guard.py` | 2 | 1 | owed | Remote-action permission reads the local prompt recorder. | row 2092 job 1 approvals-from-db |
+| Operations | `tools/claude_api_guard.py` | 2 | 1 | owed | API permission reads approval from the local prompt recorder. | row 2092 item 5 (typed approvals), no job open |
+| Operations | `tools/claude_asked_guard.py` | 2 | 1 | owed | Remote-action permission reads the local prompt recorder. | row 2092 item 5 (typed approvals), no job open |
 | Operations | `tools/claude_instrument_guard.py` | 3 | 2 | support | Stop guard reads its own session to check instrumentation evidence. | Stop guard |
 | Operations | `tools/claude_look_guard.py` | 3 | 2 | support | Stop guard checks its own session's evidence that output was viewed. | Stop guard |
-| Operations | `tools/claude_prompt_recorder.py` | 2 | 1 | owed | Maintains the local prompt state consumed by permission guards. | row 2092 job 1 approvals-from-db |
-| Operations | `tools/claude_run_sample_guard.py` | 3 | 5 | owed | PreToolUse lifts execution restrictions from typed approval in a local transcript. | row 2092 job 1 approvals-from-db |
-| Framework | `tools/board_time_guard.py` | 3 | 7 | owed | PreToolUse permits messages based on identifiers present in a local transcript. | row 2092 job 6 message guard follow-up |
+| Operations | `tools/claude_prompt_recorder.py` | 2 | 1 | owed | Maintains the local prompt state consumed by permission guards. | row 2092 item 5 (typed approvals), no job open |
+| Operations | `tools/claude_run_sample_guard.py` | 3 | 5 | owed | PreToolUse lifts execution restrictions from typed approval in a local transcript. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
+| Framework | `tools/board_time_guard.py` | 3 | 7 | owed | PreToolUse permits messages based on identifiers present in a local transcript. | row 2092 (board_time_guard message gate), no job open |
 | Framework | `tools/claude_board_guard.py` | 3 | 2 | support | Stop guard reads its own session for board evidence. | Stop guard |
 | Framework | `tools/claude_promise_guard.py` | 3 | 2 | support | Stop guard checks promises in the current session's transcript. | Stop guard |
-| Framework | `tools/commit_scope_guard.py` | 3 | 8 | owed | PreToolUse gates commits and attributes dirty files using local session transcripts. | row 2092 job 6 commit guard follow-up |
+| Framework | `tools/commit_scope_guard.py` | 3 | 8 | owed | PreToolUse gates commits and attributes dirty files using local session transcripts. | row 2092 (commit_scope_guard attribution), no job open |
 | Framework | `tools/kor_brain_import.py` | 3 | 1 | support | Documents the memory source ingested into durable brain records. | capture/ingest |
 | Framework | `tools/kor_handover.py` | 1 | 1 | support | Historical provenance prose; the hit does not construct or read a scratch path. | lexical false positive |
-| Framework | `tools/kor_review.py` | 3 | 2 | owed | Reparse creates review verdicts from local transcripts; a capture-only exemption is uncertain. | row 2092 job 6 review reparse follow-up |
-| Framework | `tools/lane_row.py` | 1 | 1 | owed | Lane heartbeat reads a fixed old session's started file even if that file is gone. | row 2092 job 3 lanes |
+| Framework | `tools/kor_review.py` | 3 | 2 | owed | Reparse creates review verdicts from local transcripts; a capture-only exemption is uncertain. | row 2092 (kor_review reparse), no job open |
 | Framework | `tools/scorecard.py` | 3 | 1 | support | Process scorecard meters local transcript spend and session statistics. | spend meter |
-| KOR.Drafter | `Kor.Operations.EngineeringTools.Core/Review/HandoffGate.cs` | 3 | 1 | owed | Handoff approval searches local transcripts for Ian's typed authorization. | row 2092 job 1b HandoffGate/virtual_drafter |
-| KOR.Drafter | `Kor.Operations.EngineeringTools.TakeoffCli/Verbs/HandoffGateVerb.cs` | 3 | 1 | owed | Builds the local transcript root passed to the handoff approval gate. | row 2092 job 1b HandoffGate/virtual_drafter |
-| KOR.Drafter | `tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1` | 1 | 1 | owed | Archived runner stages bridge inputs in a fixed session path; retirement is not established. | row 2092 job 6 archived runner follow-up |
-| KOR.Drafter | `tools/virtual_drafter.py` | 3 | 2 | owed | Run and ship approvals are found by searching machine-local transcripts. | row 2092 job 1b HandoffGate/virtual_drafter |
+| KOR.Drafter | `Kor.Operations.EngineeringTools.Core/Review/HandoffGate.cs` | 3 | 1 | owed | Handoff approval searches local transcripts for Ian's typed authorization. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
+| KOR.Drafter | `Kor.Operations.EngineeringTools.TakeoffCli/Verbs/HandoffGateVerb.cs` | 3 | 1 | owed | Builds the local transcript root passed to the handoff approval gate. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
+| KOR.Drafter | `tools/catalogue/runs/2026-10-27-scratchpad-archive/cadtest/run-c2r.ps1` | 1 | 1 | owed | Archived runner stages bridge inputs in a fixed session path; retirement is not established. | row 2092 (archived runner retirement), no job open |
+| KOR.Drafter | `tools/virtual_drafter.py` | 3 | 2 | owed | Run and ship approvals are found by searching machine-local transcripts. | row 2092 job 1b HandoffGate/virtual_drafter/run_sample_guard |
 
 Uncertain exemptions were kept **owed**:
 
@@ -119,7 +120,9 @@ Uncertain exemptions were kept **owed**:
 - `Framework/tools/kor_review.py`: reparse ingests transcript output, but creates review verdicts that can permit work. Treating it as capture-only support is uncertain.
 - `KOR.Drafter/.../cadtest/run-c2r.ps1`: it writes and submits its own bridge inputs, but the path is fixed to a particular old session. Its archive name is not proof it can never run; retain debt until it is retired or relocated.
 
-The job-6 follow-up labels assign this newly found debt to row 2092 for triage; they do not claim separate board jobs were created. `board_time_guard.py` and `commit_scope_guard.py` are clearly PreToolUse decision paths, not the stated Stop-only exception. `Program.Enforce.cs` and `Program.Role.cs` use transcript-derived session origin in role decisions. The local prompt recorder is owed with its consumers because it maintains their permission state rather than ingesting into the DB.
+FIX ROUND, 2 Dec (Framework worker, after kor-drafter-a8's second read parked round 1): approvals from DB shipped (Operations develop 818c30f1) and Framework moved, so four allowances went stale and were removed - `BudgetApproval.cs` rules 2 and 3, `CoordinatorApproval.cs` rule 2, Framework `tools/lane_row.py` rule 1 - and `ApprovalStore.cs` rule 3 (the calling session's own transcript, ingested into brain.Event) was added as support. The table above is the allowlist after this round: 37 file/rule allowances, 22 support and 15 owed; the census table above is round 1's, at its recorded refs. Owner labels now name only open work: every owed entry names row 2092 (open), with job 1b where kor-drafter-a8's LaneState assigns it; "no job open" says no job exists yet. Round 1's "job 1" labels named a job that has shipped, and its "job 6 ... follow-up" labels named jobs that were never opened.
+
+The row 2092 labels assign this debt to row 2092 for triage; they do not claim separate board jobs were created. `board_time_guard.py` and `commit_scope_guard.py` are clearly PreToolUse decision paths, not the stated Stop-only exception. `Program.Enforce.cs` and `Program.Role.cs` use transcript-derived session origin in role decisions. The local prompt recorder is owed with its consumers because it maintains their permission state rather than ingesting into the DB.
 
 Three rule-1 textual false positives remain visible as support: `ContextGuard.cs`'s path-recognition comment, `BrainRecall.cs`'s stop-word list, and `kor_handover.py`'s historical provenance sentence. Metadata-only `CoordinatorRoleGuard.cs` is also support: it checks the supplied path for subagent identity without opening it.
 
