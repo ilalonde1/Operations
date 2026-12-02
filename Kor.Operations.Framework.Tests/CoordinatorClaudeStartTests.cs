@@ -73,6 +73,11 @@ public sealed class CoordinatorClaudeStartTests
     [InlineData("Bash", "grep -c claude docs/HANDOVER.md")]
     [InlineData("Bash", "python -I \"C:/VIsual Studio Projects/Framework/tools/kor_review.py\" review --shas 9dd5d01")]
     [InlineData("PowerShell", "Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | Select-Object ProcessId")]
+    // review 4523's false positives
+    [InlineData("Bash", "powershell -c \"Get-Process -Name 'claude'\"")]
+    [InlineData("Bash", "powershell -c Get-Date; claude --version")]
+    [InlineData("Bash", "cmd //c \"findstr /c:--dangerously-skip-permissions notes.txt\"")]
+    [InlineData("PowerShell", "Restart-Service x; cmd /c echo restart claude later")]
     // 60cc665e L4004 (2 Dec 12:05), verbatim: a process LIST through a powershell launcher; the first cut refused it
     [InlineData("Bash", "f=\"C:/Users/ilalonde/.claude/projects/C--VIsual-Studio-Projects-Framework/e4ab294e-2877-4283-8718-83ec8755ddf0.jsonl\"; head -c 300000 \"$f\" | grep -o '\"permissionMode\":\"[^\"]*\"' | sort | uniq -c; head -c 300000 \"$f\" | grep -o '\"entrypoint\":\"[^\"]*\"' | sort | uniq -c; powershell -NoProfile -Command \"Get-CimInstance Win32_Process -Filter \\\"Name='claude.exe'\\\" | Select-Object ProcessId, CreationDate, CommandLine | Format-List\" | grep -v \"^$\" | cut -c1-200")]
     public void ReadsListsAndReviewsByACoordinatorPass(string tool, string command)

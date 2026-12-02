@@ -19,6 +19,9 @@ namespace Kor.Operations.Framework.Capture;
 /// Same-class miss: a token is invisible elsewhere until its producer's next tool/reader call. Growing non-append
 /// transcript replacement preserving the checkpoint's last 256 bytes can evade the cache; truncation and equal-size
 /// rewrites reset it. The hashed checkpoint detects ordinary growing replacements without rereading the whole file.
+/// Since row 9490 (4a) an ian-typed row is either an approval (an IAN-APPROVED- line) or a typed ROLE instruction
+/// (ApprovalPrompt.RoleWords): every caller of Find must anchor its pattern to what it wants - an unanchored pattern
+/// now also searches role prompts (review 4523).
 /// </summary>
 public static class ApprovalStore
 {
@@ -113,19 +116,21 @@ public static class ApprovalStore
         return (hasToken, line, complete);
     }
 
-    // Row 9490 (4a): byte candidates for ApprovalPrompt.RoleWords (either case of the stem), so a typed role
-    // instruction reaches the typed-prompt parser. Over-matching only costs a parse of the appended tail; the parser
-    // and RoleWords decide. Longest token is 10 bytes, inside the IAN-APPROVED- overlap of 12.
+    // Row 9490 (4a): byte candidates for ApprovalPrompt.RoleWords, searched in an ASCII-lower-cased copy so any case
+    // ('Take Over', 'Stand-By') reaches the typed-prompt parser (review 4523). Over-matching only costs a parse of the
+    // appended tail; the parser and RoleWords decide. Longest stem is 10 bytes, inside the IAN-APPROVED- overlap of 12.
     private static readonly byte[][] RoleStems =
     {
-        "oordinator"u8.ToArray(), "OORDINATOR"u8.ToArray(), "tandby"u8.ToArray(), "TANDBY"u8.ToArray(),
-        "tand-by"u8.ToArray(), "TAND-BY"u8.ToArray(), "ake over"u8.ToArray(), "AKE OVER"u8.ToArray(),
-        "akes over"u8.ToArray(), "AKES OVER"u8.ToArray(), "uccessor"u8.ToArray(), "UCCESSOR"u8.ToArray(),
+        "coordinator"u8[1..].ToArray(), "standby"u8[1..].ToArray(), "stand-by"u8[1..].ToArray(),
+        "take over"u8[1..].ToArray(), "takes over"u8[1..].ToArray(), "successor"u8[1..].ToArray(),
     };
     private static bool RoleCandidate(ReadOnlySpan<byte> span)
     {
+        var lower = span.Length <= 8192 ? stackalloc byte[span.Length] : new byte[span.Length];
+        for (var i = 0; i < span.Length; i++)
+            lower[i] = span[i] is >= (byte)'A' and <= (byte)'Z' ? (byte)(span[i] + 32) : span[i];
         foreach (var stem in RoleStems)
-            if (span.IndexOf(stem) >= 0) return true;
+            if (((ReadOnlySpan<byte>)lower).IndexOf(stem) >= 0) return true;
         return false;
     }
 

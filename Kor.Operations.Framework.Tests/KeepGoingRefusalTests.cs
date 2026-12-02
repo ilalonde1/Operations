@@ -21,6 +21,8 @@ public sealed class KeepGoingRefusalTests
     private const string Framework = "C:/VIsual Studio Projects/Framework";
     private static readonly DateTimeOffset At0133 = new(2026, 12, 2, 1, 33, 0, TimeSpan.FromHours(-7));
 
+    // LIVE DEPENDENCY (review 4523): this case reads the real #147505. If it is retired or renamed without 'keep-going',
+    // this test goes red with no code change - which is the right signal: the real case no longer holds as recorded.
     [Fact]
     public void TheHeldBackRealStateIsRefusedNamingIansKeepGoing()
     {

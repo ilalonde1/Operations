@@ -19,7 +19,7 @@ public static partial class Program
             var role = o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("role set takes worker or coordinator");
             // The caller is this process's own CLAUDE_CODE_SESSION_ID, never an option: a --caller naming the target
             // would turn every role change into a self-set and skip the check.
-            if (RoleChangeRefusal(session, BrainStore.CurrentSession(), DateTimeOffset.UtcNow, db) is { } refusal)
+            if (RoleChangeRefusal(session, BrainStore.CurrentSession(), DateTimeOffset.UtcNow, db, role) is { } refusal)
             {
                 output.WriteLine(refusal);
                 return 4;
@@ -49,10 +49,12 @@ public static partial class Program
     /// target's own PostToolUse), a role given in other words, an instruction older than 24 h, or a caller that names
     /// no session (no CLAUDE_CODE_SESSION_ID: then the caller counts as 'other' and can never hold the lift).
     /// SAME-CLASS MISS: Ian names the role in the CALLER's window ('make 2e coordinator') - that row is in the caller's
-    /// session, not the target's, so it neither blocks nor lifts.</summary>
-    internal static string? RoleChangeRefusal(string target, string? caller, DateTimeOffset now, BrainDb? db)
+    /// session, not the target's, so it neither blocks nor lifts.
+    /// DIRECTION (review 4523): RoleWords name the coordinator role, so setting the target TO coordinator (the
+    /// outgoing coordinator handing over to the named successor) is allowed; only a change to another role is judged.</summary>
+    internal static string? RoleChangeRefusal(string target, string? caller, DateTimeOffset now, BrainDb? db, string? newRole = null)
     {
-        if (caller == target) return null;
+        if (caller == target || string.Equals(newRole, "coordinator", StringComparison.OrdinalIgnoreCase)) return null;
         try
         {
             var named = ApprovalStore.Find("(?i)" + ApprovalPrompt.RoleWords, now.AddHours(-24), target, db, now);

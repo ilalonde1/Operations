@@ -50,9 +50,12 @@ public static class ApprovalPrompt
 
     /// <summary>Row 9490 (4a), Ian 2 Dec 11:1x "You were supposed to be the new coordinator that took over. This was
     /// explicit." A typed prompt that names a session's ROLE is kept as an ian-typed row like an approval, so a later
-    /// `kor role set` on that session can see it. Words: coordinator, standby/stand-by, take(s) over, successor.
-    /// DOES NOT COVER a role given in other words ('you lead this now'). Same-class miss: 'you're the boss now'.</summary>
-    public static readonly Regex RoleWords = new(@"\b(?:coordinator|stand-?by|takes? over|successor)\b",
+    /// `kor role set` on that session can see it. An INSTRUCTION, not a mention (review 4523): 'you are / you're ...
+    /// coordinator' within one clause, 'on standby' / 'on stand-by', 'take(s) over', 'successor'. 'Tell the
+    /// coordinator X' is not kept. The role these name is coordinator. DOES NOT COVER a role given in other words
+    /// ('you lead this now'). Same-class miss: 'you're the boss now'.</summary>
+    public static readonly Regex RoleWords = new(
+        @"\b(?:you(?:'re|\s+are)\b[^.\n]{0,60}?\bcoordinator\b|on\s+stand-?by\b|takes?\s+over\b|successor\b)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     public static bool NamesRole(string text) => Lines(text).Any(RoleWords.IsMatch);
 

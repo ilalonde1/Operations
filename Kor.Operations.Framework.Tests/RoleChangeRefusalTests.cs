@@ -100,6 +100,28 @@ public sealed class RoleChangeRefusalTests : IDisposable
     }
 
     [Fact]
+    public void SettingTheNamedSessionToCoordinatorIsAllowed()
+    {
+        Typed(_target, IansStandbyWords);
+        Assert.Null(Program.RoleChangeRefusal(_target, _caller, _now, _db, "coordinator"));
+        Assert.NotNull(Program.RoleChangeRefusal(_target, _caller, _now, _db, "worker"));
+    }
+
+    [Fact]
+    public void AMereMentionOfTheCoordinatorDoesNotFreezeTheRole()
+    {
+        Typed(_target, "tell the coordinator the 302N run is cancelled");
+        Assert.Null(Program.RoleChangeRefusal(_target, _caller, _now, _db, "worker"));
+    }
+
+    [Fact]
+    public void MixedCaseRoleWordsAreCapturedAndBlock()
+    {
+        Typed(_target, "This Session Will Take Over When The Lead Stops.");
+        Assert.NotNull(Program.RoleChangeRefusal(_target, _caller, _now, _db, "worker"));
+    }
+
+    [Fact]
     public void ACallerWithNoSessionCanNeverHoldTheLift()
     {
         Typed(_target, IansStandbyWords);
