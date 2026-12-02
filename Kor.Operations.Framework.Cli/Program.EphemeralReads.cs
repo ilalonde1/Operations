@@ -34,7 +34,7 @@ public static partial class Program
                     foreach (var entry in stale) output.WriteLine(entry);
                     failed |= hits.Count > 0 || stale.Count > 0;
                     if (owed)
-                        foreach (var entry in EphemeralReadScan.Allowlist.Where(a => a.Repo == repo.Name && a.Kind == "owed"))
+                        foreach (var entry in EphemeralReadScan.Active.Where(a => a.Repo == repo.Name && a.Kind == "owed"))
                         {
                             var count = result.Hits.Count(h => h.Path == entry.Path && h.Rule == entry.Rule);
                             if (count > 0)

@@ -112,15 +112,62 @@ public sealed class EphemeralReadGitTests
         Assert.Contains("Operations:new.cs:1 rule 2:", output.ToString());
     }
 
+    // Row 2092 item 3 (2 Dec): the real list now holds no "owed" entry, so "--owed exits 0 for allowlisted present debt" -
+    // still real behaviour - is proven on a TEST-ONLY owed entry per repo (EphemeralReadScan.TestAllowlist), and the real
+    // list's emptiness of debt is its own case below.
+    private static readonly EphemeralReadScan.Allow[] TestOwed =
+    {
+        new("Operations", "tools/owed_probe.py", 2, 1, "owed", "test-only owed entry", "row 2092 test"),
+        new("Framework", "tools/owed_probe.py", 2, 1, "owed", "test-only owed entry", "row 2092 test"),
+    };
+
+    private static void WriteKnownReaders(ScanRepo repo, IEnumerable<EphemeralReadScan.Allow> list)
+    {
+        foreach (var entry in list.Where(a => a.Repo == repo.Spec.Name).GroupBy(a => a.Path))
+        {
+            var lines = entry.SelectMany(a => Enumerable.Repeat(a.Rule switch
+            {
+                1 => """Path.Combine(Path.GetTempPath(), "scratchpad");""",
+                2 => """read("claude-asked");""",
+                _ => """read("transcript_path");"""
+            }, a.Count));
+            repo.Write(entry.Key, string.Join("\n", lines));
+        }
+        repo.Commit("known readers");
+        repo.Git("branch", repo.Reference);
+    }
+
+    [Fact]
+    public void TheRealAllowlistOwesNothingAndOwedPrintsNoOwedLine()
+    {
+        Assert.DoesNotContain(EphemeralReadScan.Allowlist, a => a.Kind == "owed");
+        using var operations = new ScanRepo("Operations", "origin/develop");
+        using var framework = new ScanRepo("Framework", "fs01/main");
+        WriteKnownReaders(operations, EphemeralReadScan.Allowlist);
+        WriteKnownReaders(framework, EphemeralReadScan.Allowlist);
+        var output = new StringWriter();
+        var error = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "ephemeral-reads", "--repo", operations.Directory, "--repo", framework.Directory, "--owed" }, output, error));
+        Assert.Contains("Operations: origin/develop", output.ToString());
+        Assert.Contains("Framework: fs01/main", output.ToString());
+        Assert.DoesNotContain("OWED ", output.ToString());
+        Assert.Equal("", error.ToString());
+    }
+
     [Fact]
     public void CliAcceptsRepeatedReposAndOwedDoesNotFailForPresentDebt()
     {
-        // Synthetic counts correspond to the real manifest; no sibling files or approval records are read.
+        // Synthetic counts correspond to the real manifest plus one test-only owed entry per repo; no sibling files or
+        // approval records are read.
+        var list = EphemeralReadScan.Allowlist.Concat(TestOwed).ToArray();
+        EphemeralReadScan.TestAllowlist.Value = list;
+        try
+        {
         using var operations = new ScanRepo("Operations", "origin/develop");
         using var framework = new ScanRepo("Framework", "fs01/main");
         foreach (var repo in new[] { operations, framework })
         {
-            foreach (var entry in EphemeralReadScan.Allowlist.Where(a => a.Repo == repo.Spec.Name).GroupBy(a => a.Path))
+            foreach (var entry in list.Where(a => a.Repo == repo.Spec.Name).GroupBy(a => a.Path))
             {
                 var lines = entry.SelectMany(a => Enumerable.Repeat(a.Rule switch
                 {
@@ -138,10 +185,12 @@ public sealed class EphemeralReadGitTests
         Assert.Equal(0, Program.Run(new[] { "ephemeral-reads", "--repo", operations.Directory, "--repo", framework.Directory, "--owed" }, output, error));
         Assert.Contains("Operations: origin/develop", output.ToString());
         Assert.Contains("Framework: fs01/main", output.ToString());
-        Assert.Contains("OWED Operations:", output.ToString());
-        Assert.Contains("OWED Framework:", output.ToString());
+        Assert.Contains("OWED Operations:tools/owed_probe.py rule 2: 1 hit(s)", output.ToString());
+        Assert.Contains("OWED Framework:tools/owed_probe.py rule 2: 1 hit(s)", output.ToString());
         Assert.DoesNotContain("OWED Operations:Kor.Operations.Framework/Spend/SpendMeter.cs", output.ToString());
         Assert.Equal("", error.ToString());
+        }
+        finally { EphemeralReadScan.TestAllowlist.Value = null; }
     }
 
     [Theory]

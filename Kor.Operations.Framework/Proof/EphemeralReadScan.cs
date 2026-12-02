@@ -150,9 +150,16 @@ public static class EphemeralReadScan
         return new(repo, sha, scanned.Count, files.Count(IsSourcePath), hits.OrderBy(h => h.Path, StringComparer.Ordinal).ThenBy(h => h.Line).ThenBy(h => h.Rule).ToArray());
     }
 
+    /// <summary>Test seam (as Git.TestRunner): a test sets a list of its own here so the CLI's "--owed present debt" path
+    /// can be proven after the real list holds no owed entry (row 2092 item 3, 2 Dec). AsyncLocal: no other test sees it.</summary>
+    internal static readonly AsyncLocal<IReadOnlyList<Allow>?> TestAllowlist = new();
+
+    /// <summary>The list the scan and the CLI judge by: the real <see cref="Allowlist"/> unless a test set its own.</summary>
+    public static IReadOnlyList<Allow> Active => TestAllowlist.Value ?? Allowlist;
+
     public static IReadOnlyList<Hit> Unallowlisted(Result result, IReadOnlyList<Allow>? allowlist = null)
     {
-        var entries = allowlist ?? Allowlist;
+        var entries = allowlist ?? Active;
         // A count mismatch exposes the whole group; there is no arbitrary choice of which new line to hide.
         return result.Hits.GroupBy(h => (h.Repo, h.Path, h.Rule))
             .Where(g => !entries.Any(a => (a.Repo, a.Path, a.Rule) == g.Key && a.Count == g.Count()))
@@ -160,7 +167,7 @@ public static class EphemeralReadScan
     }
 
     public static IReadOnlyList<string> StaleAllowances(Result result, IReadOnlyList<Allow>? allowlist = null) =>
-        (allowlist ?? Allowlist).Where(a => a.Repo == result.Repository.Name)
+        (allowlist ?? Active).Where(a => a.Repo == result.Repository.Name)
         .Where(a => result.Hits.Count(h => h.Path == a.Path && h.Rule == a.Rule) < a.Count)
         .Select(a => $"{a.Repo}:{a.Path} rule {a.Rule}: expected {a.Count}, found {result.Hits.Count(h => h.Path == a.Path && h.Rule == a.Rule)}; remove it from the list or reduce its count.").ToArray();
 
