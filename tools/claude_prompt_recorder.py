@@ -1,45 +1,24 @@
-"""UserPromptSubmit hook: record what the user actually asked, so a later hook can check it.
+"""UserPromptSubmit hook, now INERT (row 2092 item 3, 2 Dec 2026).
 
-Companion to claude_asked_guard.py. Appends each user message to a per-session file; the
-guard reads the last few back and refuses actions on another machine (remote exec, services, c$ writes) whose
-verb never appeared in them. This file is the memory the guard checks against -- it holds
-nothing else and emits nothing.
+It used to append each user message to a per-session file in the machine's temp folder, the memory that
+claude_asked_guard.py, claude_api_guard.py and DrafterPythonGuard read their lifts from. That was state on one PC
+(Ian, 11 Nov: "IN THE CODE AND DB"). Those readers now take Ian's typed words from brain.Event (`kor approval find`)
+or from the session's own transcript named by the hook payload, so nothing reads this record any more.
 
-stdin  : the UserPromptSubmit payload ({"session_id", "prompt", ...})
+It stays registered in the enrolled repos' .claude/settings.json (28 registrations): removing a hook is a settings
+change, not this job. It reads its stdin so the hook pipe closes cleanly, writes nothing and prints nothing.
+
+stdin  : the UserPromptSubmit payload
 stdout : nothing
 """
-import json
-import os
 import sys
-import tempfile
-
-KEEP_LINES = 20
-MAX_CHARS = 4000
-
-
-def record_dir():
-    d = os.path.join(tempfile.gettempdir(), "claude-asked")
-    os.makedirs(d, exist_ok=True)
-    return d
 
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        sys.stdin.read()
     except Exception:
-        return
-    session = payload.get("session_id") or "unknown"
-    prompt = (payload.get("prompt") or "").strip()
-    if not prompt:
-        return
-    path = os.path.join(record_dir(), session + ".jsonl")
-    lines = []
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            lines = [ln for ln in f.read().splitlines() if ln.strip()]
-    lines.append(json.dumps({"prompt": prompt[:MAX_CHARS]}, ensure_ascii=False))
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines[-KEEP_LINES:]) + "\n")
+        pass
 
 
 if __name__ == "__main__":

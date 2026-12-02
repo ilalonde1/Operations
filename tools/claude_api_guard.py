@@ -22,9 +22,9 @@ What it checks:
   * A Bash or PowerShell acting segment that calls the live gateway's spending endpoints
     (:5500/ask, any .../run-now) or api.anthropic.com is denied. Reads (grep, cat, Get-*)
     pass, so looking for AskService in the code is never blocked.
-  * The only thing that lifts a denial is the literal token IAN-APPROVED-API-USE in one of the
-    last LOOKBACK user messages, which only Ian writes. Nothing in the tool call itself can
-    grant it.
+  * The only thing that lifts a denial is Ian's TYPED line opening with IAN-APPROVED-API-USE in
+    this session within the last hour, read from brain.Event through `kor approval find` (row 2092
+    item 3; it was the local prompt-recorder file). Nothing in the tool call itself can grant it.
 
 What it does not check: the existing `/ask` product and COO card (Kor.Operations.Mcp/Ai,
 Brief, Program.cs) -- those are Ian's call and are out of scope, not precedent; a command
@@ -40,10 +40,9 @@ stdout : nothing (allow), or a permissionDecision of "deny"
 import json
 import os
 import re
+import subprocess
 import sys
-import tempfile
 
-LOOKBACK = 3
 APPROVAL = "IAN-APPROVED-API-USE"
 
 # Repo rule 7: every pattern is a raw string.
@@ -85,22 +84,35 @@ def acting_segments(cmd):
     return [s for s in segments(cmd) if not READ_SEGMENT.match(s)]
 
 
-def recent_prompts(session):
-    path = os.path.join(tempfile.gettempdir(), "claude-asked", (session or "unknown") + ".jsonl")
-    if not os.path.exists(path):
-        return []
-    prompts = []
-    with open(path, encoding="utf-8") as f:
-        for ln in f.read().splitlines():
-            try:
-                prompts.append(json.loads(ln).get("prompt", ""))
-            except Exception:
-                pass
-    return prompts[-LOOKBACK:]
+# Row 2092 item 3: the lift is read from brain.Event through `kor approval find` (Ian's TYPED prompt, the shared
+# predicate), never from the machine-local claude_prompt_recorder file. The token must open its line, within
+# LIFT_HOURS (standing in for the old 'last three messages'). A lane brief or peer message holding the words does not
+# lift; kor unreachable, an error or an unparseable answer does not lift (fails closed). Same call shape as
+# claude_run_sample_guard (#148629): --session and CLAUDE_CODE_SESSION_ID are the payload's validated session.
+LIFT_HOURS = 1
+
+
+def approval_line(stdout, session):
+    """kor's single success line for this session, else False."""
+    match = re.fullmatch(
+        r"brain\.Event #[1-9][0-9]* "
+        r"(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}[+-][0-9]{2}:[0-9]{2}) "
+        r"(?P<session>[A-Za-z0-9_-]{1,64}): [^\r\n]+(?:\r?\n)?", stdout or "")
+    return match is not None and match.group("session") == session
 
 
 def approved(session):
-    return any(APPROVAL in p for p in recent_prompts(session))
+    if not isinstance(session, str) or session == "unknown" or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session):
+        return False
+    try:
+        found = subprocess.run(
+            [os.environ.get("KOR_EXE", "C:/KOR-Operations/kor/kor.exe"), "approval", "find", "--pattern",
+             "^" + APPROVAL + r"(?:\s|$)", "--since-hours", str(LIFT_HOURS), "--session", session],
+            env=dict(os.environ, CLAUDE_CODE_SESSION_ID=session), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+        return found.returncode == 0 and approval_line(found.stdout, session)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
 
 
 PAYLOAD = {}

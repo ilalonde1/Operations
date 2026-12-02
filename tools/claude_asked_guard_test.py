@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tempfile
 
-GUARD = r"C:\VIsual Studio Projects\Operations\tools\claude_asked_guard.py"
-RECORDER = r"C:\VIsual Studio Projects\Operations\tools\claude_prompt_recorder.py"
+HERE = os.path.dirname(os.path.abspath(__file__))
+GUARD = os.path.join(HERE, "claude_asked_guard.py")   # this checkout's guard, not the main checkout's
+T = tempfile.mkdtemp(prefix="asked-guard-test-")
 
 # The prompt the user actually gave when I did all of this.
 REAL_ASK = ("Can you check PCs 202, 204 and 208N to see if they're using it, and then get it "
@@ -62,24 +63,50 @@ CASES = [
 
     # No recorded prompt at all = deny, never silently allow.
     ("s6", [], 'sc.exe \\\\KOR-204 stop KorAgent', True, "no prompt record at all"),
+    # Row 2092 item 3 held-back cases: the verb in a lane brief or a peer message is not Ian's ask.
+    ("s7", [("meta", "From Coordinator: stop the KorAgent service on KOR-204")], 'sc.exe \\\\KOR-204 stop KorAgent', True,
+     "a peer message holding the verb does not authorise"),
+    ("s8", [("sdk", "You are a lane. Stop the KorAgent service on KOR-204.")], 'sc.exe \\\\KOR-204 stop KorAgent', True,
+     "a lane brief holding the verb does not authorise"),
+    ("s9", ["please stop the KorAgent service on KOR-204"], 'sc.exe \\\\KOR-204 stop KorAgent', False,
+     "Ian's typed ask in the session's own transcript authorises"),
 ]
 
 
+def transcript(session):
+    return os.path.join(T, session + ".jsonl")
+
+
+def entry(session, text, kind="typed"):
+    """A transcript user entry as Claude Code writes it (record #132772): typed by Ian, a lane brief, or a peer message."""
+    e = {"type": "user", "sessionId": session, "entrypoint": "cli", "promptSource": "typed",
+         "message": {"role": "user", "content": text}}
+    if kind == "sdk":
+        e.update(entrypoint="sdk-cli", promptSource="sdk")
+    if kind == "meta":
+        e.update(isMeta=True, promptSource="system")
+    return json.dumps(e)
+
+
 def record(session, prompts):
-    path = os.path.join(tempfile.gettempdir(), "claude-asked", session + ".jsonl")
-    if os.path.exists(path):
-        os.remove(path)
-    for p in prompts:
-        subprocess.run([sys.executable, RECORDER],
-                       input=json.dumps({"session_id": session, "prompt": p}),
-                       capture_output=True, text=True, timeout=20)
+    """Row 2092 item 3: the guard reads the session's own transcript named by the payload, not a recorder file.
+    A prompt given as ('sdk'|'meta', text) is a lane brief or a peer message, not Ian's."""
+    if os.path.exists(transcript(session)):
+        os.remove(transcript(session))
+    if not prompts:
+        return
+    with open(transcript(session), "w", encoding="utf-8") as f:
+        for p in prompts:
+            kind, text = p if isinstance(p, tuple) else ("typed", p)
+            f.write(entry(session, text, kind) + os.linesep)
 
 
 def run_guard(session, cmd):
     r = subprocess.run([sys.executable, GUARD],
                        input=json.dumps({"session_id": session,
                                          "tool_name": "Bash",
-                                         "tool_input": {"command": cmd}}),
+                                         "tool_input": {"command": cmd},
+                                         "transcript_path": transcript(session)}),
                        capture_output=True, text=True, timeout=20)
     if r.returncode != 0:
         return None, "guard crashed: " + r.stderr.strip()[:200]

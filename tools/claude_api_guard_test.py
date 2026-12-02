@@ -10,8 +10,30 @@ import subprocess
 import sys
 import tempfile
 
-GUARD = r"C:\VIsual Studio Projects\Operations\tools\claude_api_guard.py"
-RECORDER = r"C:\VIsual Studio Projects\Operations\tools\claude_prompt_recorder.py"
+HERE = os.path.dirname(os.path.abspath(__file__))
+GUARD = os.path.join(HERE, "claude_api_guard.py")   # this checkout's guard, not the main checkout's
+T = tempfile.mkdtemp(prefix="api-guard-test-")
+# Row 2092 item 3: the lift is `kor approval find` on brain.Event. A fake kor answers per session: it prints kor's
+# success line when the session's flag file holds a typed-approval line, else exits 1 (no typed approval). The LIVE
+# case at the end runs the real kor.exe (#134749: a fake-process test can hide a dead reader).
+# A .cmd fake cannot stand in: cmd.exe reads the pattern's ^ | ( ) as its own syntax. So the guard runs in a child
+# whose subprocess.run is patched (the claude_run_sample_guard_test pattern); it also records the exact argv.
+CHILD = r'''
+import json, os, runpy, subprocess, sys
+from unittest.mock import patch
+flags = sys.argv[2]
+def finder(argv, **kw):
+    session = (kw.get("env") or {}).get("CLAUDE_CODE_SESSION_ID")
+    with open(os.path.join(flags, "argv.json"), "w") as f: json.dump(argv, f)
+    if os.path.exists(os.path.join(flags, session + ".err")):
+        return subprocess.CompletedProcess(argv, 2, "", "approval find: database error")
+    if os.path.exists(os.path.join(flags, session + ".ok")):
+        return subprocess.CompletedProcess(argv, 0, "brain.Event #4242 2026-12-02T20:00:00.0000000+00:00 %s: IAN-APPROVED-API-USE\n" % session, "")
+    return subprocess.CompletedProcess(argv, 1, "no typed approval\n", "")
+with patch("subprocess.run", finder):
+    sys.argv = [sys.argv[1]]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+'''
 
 ANGRY = "WHY THE FUCK ARE YOU USING THE API? WE TALKED ABOUT THIS."
 OK = "IAN-APPROVED-API-USE for the COO card only, go ahead"
@@ -50,27 +72,31 @@ CASES = [
     # Only Ian's token lifts it, and only within the last three messages.
     ("a3", [ANGRY, OK], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
      False, "the same brief line after IAN-APPROVED-API-USE"),
-    ("a4", [OK, "thanks", "what did rory say?", "any news?"], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
-     True, "approval gone stale after three more messages"),
+    ("a4", ["thanks", "what did rory say?", "any news?"], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
+     True, "no typed approval within the hour (kor finds none)"),
+    ("a6", ["ERR"], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
+     True, "kor errors: the lift fails closed"),
     ("a5", [], "PowerShell", {"command": "Invoke-RestMethod -Uri 'http://kor-app01:5500/coo-card/run-now' -Method Post"},
      True, "no prompt record at all still denies"),
 ]
 
 
 def record(session, prompts):
-    path = os.path.join(tempfile.gettempdir(), "claude-asked", session + ".jsonl")
-    if os.path.exists(path):
-        os.remove(path)
-    for p in prompts:
-        subprocess.run([sys.executable, RECORDER],
-                       input=json.dumps({"session_id": session, "prompt": p}),
-                       capture_output=True, text=True, timeout=20)
+    """What the fake kor finds for this session: a typed line opening with the token -> found; 'ERR' -> kor fails."""
+    for ext in (".ok", ".err"):
+        if os.path.exists(os.path.join(T, session + ext)):
+            os.remove(os.path.join(T, session + ext))
+    if any(p.startswith("IAN-APPROVED-API-USE") for p in prompts):
+        open(os.path.join(T, session + ".ok"), "w").close()
+    if "ERR" in prompts:
+        open(os.path.join(T, session + ".err"), "w").close()
 
 
-def run_guard(session, tool, tool_input):
-    r = subprocess.run([sys.executable, GUARD],
-                       input=json.dumps({"session_id": session, "tool_name": tool, "tool_input": tool_input}),
-                       capture_output=True, text=True, timeout=20)
+def run_guard(session, tool, tool_input, kor=None):
+    argv = [sys.executable, GUARD] if kor else [sys.executable, "-I", "-c", CHILD, GUARD, T]
+    r = subprocess.run(argv, input=json.dumps({"session_id": session, "tool_name": tool, "tool_input": tool_input}),
+                       env=dict(os.environ, KOR_EXE=kor or "C:/KOR-Operations/kor/kor.exe"),
+                       capture_output=True, text=True, timeout=40)
     if r.returncode != 0:
         return None, "guard crashed: " + r.stderr.strip()[:200]
     out = r.stdout.strip()
@@ -101,7 +127,17 @@ def main():
             failed += 1
             print("  FAIL  %-6s %s" % ("DENY" if expect_deny else "ALLOW", label))
             print("           got denied=%r reason=%s" % (denied, reason[:200]))
-    print("\n%d passed, %d failed, %d total" % (passed, failed, len(CASES)))
+    # LIVE: the real kor.exe, a session that never typed the token: the real reader runs and the lift is refused.
+    live = "zz-api-live-" + os.urandom(6).hex()
+    denied, reason = run_guard(live, "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md",
+                                                "content": BRIEF_LINE}, kor="C:/KOR-Operations/kor/kor.exe")
+    if denied is True:
+        passed += 1
+        print("  PASS  DENY   LIVE kor.exe: no typed approval in brain.Event for a fresh session")
+    else:
+        failed += 1
+        print("  FAIL  DENY   LIVE kor.exe: got denied=%r reason=%s" % (denied, reason[:200]))
+    print("\n%d passed, %d failed, %d total" % (passed, failed, len(CASES) + 1))
     sys.exit(1 if failed else 0)
 
 

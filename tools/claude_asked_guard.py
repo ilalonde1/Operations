@@ -7,7 +7,8 @@ worktree, a Release build, transient services on a colleague's machine, a CIM sw
 event-log pull. Every one of those was a command in a class nobody had asked for. Saying
 "I will stop" did not stop it; CLAUDE.md rule 12 records that only a gate ever has.
 
-How it decides: claude_prompt_recorder.py keeps the last user messages of this session.
+How it decides: the session's own transcript (the hook payload names it) holds the messages Ian typed
+(row 2092 item 3; it was claude_prompt_recorder.py's local file).
 A command in one of the CLASSES below is allowed only if one of that class's verbs appears
 in the last LOOKBACK messages. Otherwise it is denied with a one-line reason, before the
 action -- the same moment claude_bash_guard.py fires.
@@ -28,7 +29,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 
 LOOKBACK = 3   # user messages; "go" after "unzip the new build" still carries the ask
 
@@ -84,18 +84,53 @@ def acting_segments(cmd):
     return [s for s in segments(cmd) if not READ_SEGMENT.match(s)]
 
 
-def recent_prompts(session):
-    path = os.path.join(tempfile.gettempdir(), "claude-asked", (session or "unknown") + ".jsonl")
-    if not os.path.exists(path):
+def typed_prompt(entry, session):
+    """Ian's TYPED prompt text, or None (record #132772): a user entry of THIS session, entrypoint cli, promptSource
+    typed or queued, not isMeta, not a sidechain, not a tool result. A lane brief (sdk) or a peer message (meta) is not."""
+    if not isinstance(entry, dict) or entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain"):
         return None
-    prompts = []
-    with open(path, encoding="utf-8") as f:
-        for ln in f.read().splitlines():
-            try:
-                prompts.append(json.loads(ln).get("prompt", ""))
-            except Exception:
-                pass
-    return prompts[-LOOKBACK:]
+    if entry.get("sessionId") != session or entry.get("entrypoint", "cli") != "cli":
+        return None
+    if entry.get("promptSource") not in (None, "typed", "queued") or entry.get("toolUseResult") is not None:
+        return None
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list) and content and all(isinstance(c, dict) and c.get("type") == "text" for c in content):
+        return "\n".join(c.get("text", "") for c in content)
+    return None
+
+
+def recent_prompts(session, transcript):
+    """The last LOOKBACK prompts Ian typed in THIS session, read from the session's own transcript named by the hook
+    payload (row 2092 item 3: no longer the machine-local claude_prompt_recorder file). None when it cannot be read.
+    Reads the file's tail (4 MB, then 32 MB) so a large transcript costs little. DOES NOT COVER a prompt typed
+    mid-turn and kept only as a queued_command attachment (#133556): it is not seen, so the guard may deny - fails
+    closed, never open."""
+    if not session or not transcript or not os.path.isfile(transcript):
+        return None
+    try:
+        size = os.path.getsize(transcript)
+        for window in (4 << 20, 32 << 20):
+            start = max(0, size - window)
+            with open(transcript, "rb") as f:
+                f.seek(start)
+                lines = f.read().decode("utf-8", "replace").splitlines()
+            if start > 0:
+                lines = lines[1:]                      # the first line of a tail window may be cut
+            prompts = []
+            for ln in lines:
+                try:
+                    text = typed_prompt(json.loads(ln), session)
+                except ValueError:
+                    continue
+                if text is not None:
+                    prompts.append(text)
+            if len(prompts) >= LOOKBACK or start == 0:
+                return prompts[-LOOKBACK:]
+        return prompts[-LOOKBACK:]
+    except OSError:
+        return None
 
 
 def deny(reason):
@@ -123,7 +158,7 @@ def main():
     if not hits:
         return
 
-    prompts = recent_prompts(payload.get("session_id"))
+    prompts = recent_prompts(payload.get("session_id"), payload.get("transcript_path"))
     if prompts is None:
         deny("NOT ASKED (no record of any user message this session). This command would "
              "%s. Ask the user first, then act." % hits[0][0])
