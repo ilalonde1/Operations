@@ -229,7 +229,22 @@ public class FileMemoryLiveTests
                                                          $"imported {stem}", File.ReadAllText(f), "filemem-test", SourceKind: "file",
                                                          SourceRef: f, SourceHash: Sha(f), Source: $"file memory {Path.GetFileName(f)}"));
                 }
-                string Pages() => string.Join("\n", Enumerable.Range(1, 4).Select(p => Part(db, "--part", "memory", "--page", $"{p}", "--pages", "4")));
+                // Every page until the content ends, not a fixed 4: the Office records ride on the same memory part and are live
+                // data that grows (2 Dec, row 2196: they filled pages 1-4 and pushed this lane's LEGACY MEMORY past page 4,
+                // so the test went red on data, not code). This test is about import and staleness; the wired page budget is
+                // StartSplitLiveTests' to check, with the arguments the settings wire.
+                string Pages()
+                {
+                    var all = new List<string>();
+                    for (var p = 1; p <= 30; p++)
+                    {
+                        var page = Part(db, "--part", "memory", "--page", $"{p}", "--pages", "30");
+                        if (page.Length == 0) break;                                       // past the content: nothing printed
+                        all.Add(page);
+                    }
+                    Assert.DoesNotContain("memory continues past page 30", all[^1]);        // the whole memory was read
+                    return string.Join("\n", all);
+                }
                 var pages = Pages();
                 Assert.DoesNotContain("LEGACY MEMORY: none", pages);
                 Assert.Contains("LEGACY MEMORY (4 rows imported from the file memories", pages);
