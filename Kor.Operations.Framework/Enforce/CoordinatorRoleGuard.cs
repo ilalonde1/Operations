@@ -56,8 +56,9 @@ public static partial class CoordinatorRoleGuard
         return ShellDecision(input, Rules.ShellOf(tool), cwd, session) ?? Allow;
     }
 
-    public static string Says(Decision d) =>
-        $"Coordinator role refuses {d.Rule}: {d.Target}. Delegate this work to a worker. " +
+    public static string Says(Decision d) => d.Rule == ClaudeStartRule
+        ? $"Coordinator role refuses {d.Rule}: {d.Target}. Ian opens worker windows (#146343, #148771); ask him in one line."
+        : $"Coordinator role refuses {d.Rule}: {d.Target}. Delegate this work to a worker. " +
         (d.Rule.StartsWith("unresolved", StringComparison.Ordinal) ? "Unresolved target: assign it in the same command or use a literal path. " : "") +
         "You may write briefs and handovers, run git/kor, read files, and check a worker with dotnet build/test or install-kor.ps1. " +
         $"Only Ian's typed {Approval} in this session lifts this boundary for 12 hours; the lift is logged.";
@@ -122,6 +123,7 @@ public static partial class CoordinatorRoleGuard
                 dir = stack.Count > 0 ? stack.Pop() : null;
                 continue;
             }
+            if (ClaudeStart(program, rest, input) is { } start) return new(true, ClaudeStartRule, start);
             if (Product(program, words, dir, session) is { } product) return new(true, "product run", product);
             var script = CommandSegments.ScriptOf(seg.Text);
             if (Resolve(script, dir)?.EndsWith("/tools/install-kor.ps1", StringComparison.OrdinalIgnoreCase) == true)
@@ -166,6 +168,34 @@ public static partial class CoordinatorRoleGuard
             }
         }
         return new(false, "coordinator work or check", dir);
+    }
+
+    /// <summary>Row 9490 (5), Ian 2 Dec 12:0x (#148771): a coordinator never starts a Claude session; Ian opens worker
+    /// windows. Refuses claude as the program (any args but --version/--help), `kor launch` (not --list/--help), and a
+    /// launcher (runas, Start-Process, start, cmd, powershell, pwsh, wt) whose arguments put claude in a program
+    /// position, run `kor launch`, or pass --dangerously-skip-permissions. DOES NOT COVER: a launcher reached through a
+    /// variable assigned in an earlier tool call, a script file that starts claude, node.exe running the CLI's JS.
+    /// SAME-CLASS MISS: a scratchpad .ps1 that runs `claude` inside it passes - the guard does not read scripts.</summary>
+    internal const string ClaudeStartRule = "claude session start";
+    private static readonly string[] Launchers = { "runas", "start-process", "saps", "start", "cmd", "powershell", "pwsh", "wt" };
+    private static readonly Regex ClaudeProgram = new(
+        @"(?:^|(?<!=)[""']|[\\/]|(?:/[ck]|&&|\|\||;|-filepath|start-process|saps|start|runas|wt)\s+|[""']\s+)claude(?:\.exe|\.cmd)?(?=$|[\s""')])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex KorLaunch = new(@"\bkor(?:\.exe)?[""']?\s+launch\b(?!\s+(?:--list|--help|-h)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static string? ClaudeStart(string program, List<string> rest, string command)
+    {
+        if (program == "claude")
+            return rest.Count > 0 && rest.All(a => a is "--version" or "-v" or "--help" or "-h") ? null : "claude " + string.Join(" ", rest);
+        if (program == "kor" && rest.FirstOrDefault() == "launch")
+            return rest.Skip(1).Any(a => a is "--list" or "--help" or "-h") ? null : "kor " + string.Join(" ", rest);
+        if (!Launchers.Contains(program)) return null;
+        // The WHOLE command, raw: a quoted -ArgumentList holding '&&' is split by CommandSegments (60cc665e L4030), so
+        // no single segment carries both the launcher and its claude payload.
+        var text = command;
+        return ClaudeProgram.IsMatch(text) || KorLaunch.IsMatch(text)
+            || text.Contains("--dangerously-skip-permissions", StringComparison.OrdinalIgnoreCase) ? program + " (launcher with a claude payload)" : null;
     }
 
     private static string? Product(string program, List<string> words, string? dir, string? session)
