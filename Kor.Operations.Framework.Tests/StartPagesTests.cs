@@ -225,6 +225,29 @@ public class StartPagesTests
         }
     }
 
+    [Fact]
+    public void UnpagedBoardStillMatchesTheExistingSyntheticGoldenIncludingCompactAndUnicode()
+    {
+        // Reuse the established golden verifier; no new fixture or copy of its serialization rules.
+        var golden = new StartTests();
+        golden.BoardEdgeCasesEqualBoardRender("text", null);
+        golden.BoardEdgeCasesEqualBoardRender("hook", 9900);
+        golden.BoardEdgeCasesEqualBoardRender("tight", 3000);
+        golden.OwedGuardsAndSingleOwnerEdgesEqualBoardRender();
+    }
+
+    [Fact]
+    public void OversizedSingleBoardRowCompactsWithoutSplittingAndTailStaysWhole()
+    {
+        var s = Board(1, 12000);
+        var one = BoardPage(s, 1, 2);
+        Assert.Contains("COMPACT", one);
+        Assert.Equal("", BoardPage(s, 2, 2));
+        Assert.Single(one.Split('\n'), l => l.StartsWith("- row 1 ["));
+        Assert.EndsWith("PLAN STEPS: synthetic tail", one);
+        Assert.InRange(one.Length, 1, StartRender.HookBudget);
+    }
+
     private static string Warn(string text, string part, int page, int pages, bool continues = false, int? budget = StartRender.HookBudget)
     {
         var method = typeof(StartRender).GetMethod("NearFull");
@@ -378,6 +401,29 @@ public class StartPagesTests
             Assert.EndsWith(warning, fallback);
             Assert.Single(fallback.Split('\n'), l => l.StartsWith("!! START PART NEAR FULL:"));
             Assert.InRange(fallback.Length, 1, StartRender.HookBudget);
+        }
+        finally { if (Directory.Exists(cache)) Directory.Delete(cache, true); }
+    }
+
+    [Fact]
+    public void CliWarnsForRecordsAndBoardOverflowButTextPagesNeverWarn()
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "kor-page-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var recArgs = new[] { "--part", "records", "--page", "1", "--pages", "1" };
+            var side = Side(Enumerable.Range(1, 1000).Select(i => Rec(i)));
+            var records = Cli(cache, recArgs, () => side);
+            Assert.Contains("are past page 1", records);
+            Assert.StartsWith("!! START PART NEAR FULL: records", records.Split('\n')[^1]);
+            Assert.InRange(records.Length, 1, StartRender.HookBudget);
+            Assert.DoesNotContain("START PART NEAR FULL", Cli(cache, recArgs, () => side, hook: false));
+            var boardArgs = new[] { "--part", "board", "--page", "2", "--pages", "2" };
+            var board = Cli(cache, boardArgs, board: () => Board(70));
+            Assert.StartsWith("!! START PART NEAR FULL: board", board.Split('\n')[^1]);
+            Assert.Contains("PLAN STEPS: synthetic tail", board);
+            Assert.InRange(board.Length, 1, StartRender.HookBudget);
+            Assert.DoesNotContain("START PART NEAR FULL", Cli(cache, boardArgs, board: () => Board(70), hook: false));
         }
         finally { if (Directory.Exists(cache)) Directory.Delete(cache, true); }
     }

@@ -9,7 +9,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// K6 - known at start (Framework docs/KNOWLEDGE-IDE-SPEC-K5-K6.md). It replaces board_render.py and kor_brain.py render
 /// in every KOR repo's SessionStart:
-/// <c>kor start --module M [--owner O]... [--no-helpers] [--tag T] [--part record|state|memory|records|board|all] [--page N --pages M] [--hook | --text] [--dir D]
+/// <c>kor start --module M [--owner O]... [--no-helpers] [--tag T] [--part record|state|memory|records|board|all] [--page N --pages M] [--newest N] [--hook | --text] [--dir D]
 /// [--session S] [--start-source startup|resume|clear|compact|fork] [--cache-dir D]</c>.
 /// <c>--hook</c> reads the SessionStart JSON on stdin (session_id, source; garbage is ignored) and prints ONE part's
 /// SessionStart JSON (additionalContext at most 9,900 chars; the record part adds watchPaths). Without it, plain text, uncut.
@@ -19,8 +19,13 @@ namespace Kor.Operations.Framework.Cli;
 /// the content prints nothing). 3 Nov: <c>--part records --page N --pages M</c> carries the module's records the same way
 /// (the record part names them with their counts); with <c>--text</c> and a --page it prints that one page, without one
 /// every record. <c>--text</c> and <c>--part all</c> stay one page with every section.
+/// <c>--newest N</c> is records-only and cannot be paged. Explicit board pages preserve full rows before COMPACT;
+/// <c>--text --part board --page N --pages M</c> shows that page, while unpaged board text stays whole.
 /// Pre-read validation is shared with enrollment; exceptions reach HookFailure's missing-page JSON. Read failures
 /// handled by StartPart still use its UNREADABLE/cache fallback. Neither path repairs or proves shell hook execution.
+/// Newest summaries and board pages have distinct cache entries; near-full warnings are saved with the live render.
+/// Injected reads/deadline exercise this CLI path without SQL. A hook not wired cannot run or report its warning;
+/// a board row longer than a page still requires the renderer's compact fallback.
 /// </summary>
 public static partial class Program
 {
@@ -43,7 +48,8 @@ public static partial class Program
         };
         output.WriteLine(JsonSerializer.Serialize(payload, HookJson));
     }
-    private static int StartVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
+    private static int StartVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog,
+                                 Func<StartSide>? readSide = null, Func<BoardState>? readBoard = null, TimeSpan? readDeadline = null)
     {
         if (StartOptions.Validate(o.Arguments, hook) is { } reason) throw new ArgumentException(reason);
         StartTrace.Mark("begin");
@@ -54,6 +60,7 @@ public static partial class Program
         var pages = o.Int("--pages") ?? 1;
         var page = o.Int("--page") ?? 1;
         var paged = o.Get("--page") is not null || o.Get("--pages") is not null;
+        var newest = o.Int("--newest");
         string? session = o.Get("--session"), source = o.Get("--start-source"), transcript = null;
         var dir = o.Get("--dir");
         if (hook && stdin() is { } raw)
@@ -71,7 +78,7 @@ public static partial class Program
         var cacheDir = o.Get("--cache-dir") ?? StartCache.DefaultDir;
         int? budget = hook ? StartRender.HookBudget : null;
         // A caller's unit of work (a test) is always waited out; the installed kor.exe gives each part 8 s.
-        var deadline = db is not null ? Timeout.InfiniteTimeSpan : StartPart.Deadline;
+        var deadline = readDeadline ?? (db is not null ? Timeout.InfiniteTimeSpan : StartPart.Deadline);
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         var texts = new List<string>();
         IReadOnlyList<string>? watch = null;
@@ -134,12 +141,21 @@ public static partial class Program
             // as the session reads it); --text without them prints every record
             var records = part == "records";
             int? pageBudget = budget ?? (records && paged ? StartRender.HookBudget : null);
-            string Render(StartSide side) => state ? StartRender.State(side, budget)
-                : records ? StartRender.RecordsPage(side, page, pages, pageBudget, exe) : StartRender.Memory(side, page, pages, budget, exe, index);
-            var r = StartPart.Run(() => (db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index))
+            string Render(StartSide side)
+            {
+                if (state) return StartRender.State(side, budget);
+                if (!records) return StartRender.Memory(side, page, pages, budget, exe, index);
+                if (newest is { } n) return StartRender.RecordsNewest(side, n, budget, exe);
+                var text = StartRender.RecordsPage(side, page, pages, pageBudget, exe);
+                return paged ? StartRender.NearFull(text, "records", page, pages, budget,
+                    text.Contains($"are past page {pages} of the session start", StringComparison.Ordinal)) : text;
+            }
+            var r = StartPart.Run(() => (readSide is not null ? Render(readSide())
+                                         : db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index))
                                          : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state, readChecks: index))),
                                          (IReadOnlyList<string>)Array.Empty<string>()),
-                StartCache.PathFor(cacheDir, module, state ? "state" : records ? $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}{(index ? "-index" : "")}", hook), budget, deadline,
+                StartCache.PathFor(cacheDir, module, state ? "state" : records ? newest is { } n ? $"records-newest{n}"
+                    : $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}{(index ? "-index" : "")}", hook), budget, deadline,
                 state ? $"read the handover's STATE NOW by hand (kor start --module \"{module}\" --part state --text)"
                       : records ? $"read the lane's records by hand: kor start --module \"{module}\" --part records --text (or \"{exe}\" memory --module \"{module}\")"
                       : $"read the lane's memory by hand: kor start --module \"{module}\" --part memory{(index ? " --index" : "")} --text", () => DateTime.Now, Log);
@@ -161,24 +177,25 @@ public static partial class Program
             var r = StartPart.Run(() =>
                 {
                     // the board is only READ: SNAPSHOT (READ COMMITTED if refused), never committed
-                    var state = BrainDb.Read(KorStandardsConnection.Login.Board, b =>
+                    var state = readBoard is not null ? readBoard() : BrainDb.Read(KorStandardsConnection.Login.Board, b =>
                     {
                         var loaded = tagOnly ? BoardState.LoadTagged(b, tag!, WaitRemaining, dir)
                             : BoardState.Load(b, owners, withHelpers: !noHelpers, WaitRemaining, dir);
                         return plans.Count == 0 ? loaded : loaded with { PlanLines = PlanSteps.Load(plans, dir, ids => PlanSteps.ExistingRows(b, ids)) };
                     });
                     if (tag is not null && !tagOnly) state = state.FilterByTag(tag);
-                    return (BoardRender.Render(state, DateTime.Now, budget, command), (IReadOnlyList<string>)Array.Empty<string>());
+                    return (BoardRender.Render(state, DateTime.Now, budget, command, paged ? page : null, pages, warn: hook && paged),
+                        (IReadOnlyList<string>)Array.Empty<string>());
                 },
                 // review row 311: a tag-only board has its own cache and its own by-hand line (never the whole vw_Board)
-                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, plans), hook), budget, deadline,
+                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, plans, paged ? page : null, pages), hook), budget, deadline,
                 BoardRender.ByHand(tag, tagOnly, command), () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);   // mistake 138: a page from the cache, written before the guard, is masked too
         }
         // a memory page past the lane's content has nothing to say: the hook prints nothing (Claude Code adds no context).
         // After every part, so it reads the one part this hook ran (review row 247: placed before the board block it threw
         // on --part board, whose failure a hook logs and exits 0 on - THE BOARD would have vanished from every start).
-        if (hook && part is "memory" or "records" && texts.Count == 1 && texts[0].Length == 0) return 0;
+        if (hook && part is "memory" or "records" or "board" && texts.Count == 1 && texts[0].Length == 0) return 0;
         if (hook) WriteStartHook(output, texts[0], part == "record" && watch is { Count: > 0 } ? watch : null);
         else output.WriteLine(string.Join("\n\n", texts));
         return 0;

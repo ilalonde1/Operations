@@ -7,6 +7,8 @@ namespace Kor.Operations.Framework.Start;
 /// K6: every good render of a start part is kept at %LOCALAPPDATA%\KOR\start_&lt;module&gt;_&lt;part&gt;[_text].txt. When the
 /// database cannot be read (or the part is not back by the deadline) the session is TOLD, loudly - "!! UNREADABLE:
 /// &lt;reason&gt; !!" or "!! PART LATE !!" - and given the cached render with its age; never silent, never a guess.
+/// Preserves a saved near-full warning verbatim inside the budget even when the fallback banner needs room. Does not
+/// re-read settings or recalculate the warning; a changed hook declaration can leave the cached wiring advice stale.
 /// </summary>
 public static class StartCache
 {
@@ -52,7 +54,14 @@ public static class StartCache
         {
             text = $"{banner} The cached render could not be read ({e.Message}) - {byHand} before any work.";
         }
-        return budget is not null && text.Length > budget ? text[..budget.Value] : text;
+        if (budget is not null && text.Length > budget)
+        {
+            var last = text.LastIndexOf('\n');
+            if (last >= 0 && text[(last + 1)..].StartsWith(StartRender.NearFullPrefix, StringComparison.Ordinal))
+                return StartRender.WithWarning(text[..last], text[(last + 1)..], budget.Value);
+            return text[..budget.Value];
+        }
+        return text;
     }
 
     public static string Age(TimeSpan t) =>

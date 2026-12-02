@@ -9,6 +9,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Start failures must reach SessionStart as JSON, while fresh/enroll-check retain their lines. Compares the extracted
 /// validator with the pre-fix checks on identical arguments, including Options' consumption of unknown-looking values.
 /// Does not execute shell wiring or prove database availability. A mistyped executable path never reaching kor is missed.
+/// Board paging is the explicit later exception to the frozen validator; newest option cases live in StartPagesTests.
 /// </summary>
 public class StartHookFailureTests
 {
@@ -88,6 +89,9 @@ public class StartHookFailureTests
             Assert.Equal(oldOptions.Many.Keys.Order(), newOptions.Many.Keys.Order());
             foreach (var key in oldOptions.Many.Keys) Assert.Equal(oldOptions.Many[key], newOptions.Many[key]);
             var expected = OriginalValidation(args, hook);
+            // Start-page extension: boards now accept paging; the frozen oracle otherwise remains unchanged.
+            if (expected == "--page and --pages belong to --part memory or records")
+                expected = oldOptions.Get("--part") == "board" ? null : "--page and --pages belong to --part memory, records or board";
             var actual = (string?)method!.Invoke(null, new object[] { args, hook });
             Assert.True(expected == actual, $"hook={hook}, [{string.Join(" | ", args)}]: expected {expected ?? "valid"}, actual {actual ?? "valid"}");
         }

@@ -291,8 +291,9 @@ public class StartSplitTests
         Assert.Equal("", MemoryIndex(side, 10, 10, budget));
         var cut = MemoryIndex(side, 1, 1, budget);
         Assert.InRange(cut.Length, 1, budget);
-        Assert.Matches(@"\.\.\. \[memory continues past page 1 of the session start \(\d+ more page\(s\)\) - kor start --module ""zz"" --part memory --index --text for all\]$", cut);
-        Assert.All(Body(cut).Split('\n').SkipLast(1), line => Assert.Contains(line, whole));
+        Assert.Matches(@"\.\.\. \[memory continues past page 1 of the session start \(\d+ more page\(s\)\) - kor start --module ""zz"" --part memory --index --text for all\]", cut);
+        Assert.StartsWith("!! START PART NEAR FULL:", cut.Split('\n')[^1]);
+        Assert.All(Body(cut).Split('\n').SkipLast(2), line => Assert.Contains(line, whole));
     }
 
     [Theory]
@@ -467,6 +468,7 @@ public class StartSplitTests
 /// nothing; --page outside --pages and --page on another part are refused; the parts write nothing (the module's
 /// brain.Memory and brain.Event counts equal before and after, read on their own connection).
 /// Does NOT cover: another module's content (the 6 modules of 3 Nov are measured by the cold test; KOR Website, added 9 Nov, passed its own cold kor start-proof 9 Nov: 6 of 6, 12 of 12 pages, session def864eb).
+/// Same-class miss: a valid board page option can still refer to a page whose hook was never installed.
 /// </summary>
 [Collection(LiveDb.Name)]
 public class StartSplitLiveTests

@@ -15,6 +15,8 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// <summary>
 /// <c>kor enroll-check</c> (Framework board row 1209, mistake 139: capture was wired only in Framework while "all repos" was
 /// claimed). Three checks per repo, each naming what is missing:
+/// Explicit board pages must be complete, and newest summaries satisfy the existing records-or-small-start choice.
+/// These are static settings checks, not proof a hook fires; a disabled matching entry can still hide a near-full page.
 /// <list type="number">
 /// <item>.claude/settings.json holds every framework hook (<see cref="Required"/>): the kor start parts record, state,
 /// memory (pages 1..M, every one), records (pages 1..4, every one - 3 Nov) and board (--owner or --tag); capture-start; capture-tool on PostToolUse AND PostToolUseFailure covering
@@ -136,7 +138,7 @@ public static class EnrollCheck
         new Hook("SessionStart kor start --part memory --page 1", "SessionStart", Array.Empty<string>(), "start", c => c.Opt("--part") == "memory"),
         // the RECORDS pages (the lead, 3 Nov) are checked after this list: all RecordsPages of them, unless the repo runs the SMALL
         // START (row 1893, RESET step 1, framework-84's ruling 10 Nov): kor recall --hook on UserPromptSubmit brings the records that
-        // match at the moment of acting instead of 4 pages at every start
+        // match at the moment of acting instead of 4 pages at every start. A records --newest summary also wires them.
         // --tag T alone is a board too (3 Nov: one product owner, tag-filtered board - the front-door repo's start)
         new Hook("SessionStart kor start --part board --owner ... (or --tag ...)", "SessionStart", Array.Empty<string>(), "start",
                  c => c.Opt("--part") == "board" && (c.Opt("--owner") is not null || c.Opt("--tag") is not null)),
@@ -274,17 +276,27 @@ public static class EnrollCheck
         if (lost.Count > 0) findings.Add($"missing SessionStart kor start --part memory --page {string.Join(",", lost)} of {declared}");
         if (mem.Any(c => c.Has("--index")) && mem.Any(c => !c.Has("--index")))
             findings.Add("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)");
+        var board = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "board" && c.Has("--hook")
+            && (c.Has("--page") || c.Has("--pages"))).ToList();
+        var boardDeclared = board.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
+        var boardPages = board.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
+        var boardLost = Enumerable.Range(1, boardDeclared).Where(p => !boardPages.Contains(p)).ToList();
+        if (boardLost.Count > 0) findings.Add($"missing SessionStart kor start --part board --page {string.Join(",", boardLost)} of {boardDeclared}");
         // records pages: every page 1..M of the M the hooks declare; none at all only on the small start (kor recall --hook
         // on UserPromptSubmit, row 1893) - without it, the records reach the session nowhere
         var rec = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();
-        var recDeclared = rec.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
-        var recPages = rec.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
+        var newest = rec.Any(c => c.Has("--newest"));
+        var recPaged = rec.Where(c => !c.Has("--newest")).ToList();
+        var recDeclared = recPaged.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
+        var recPages = recPaged.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var recall = calls.Any(c => c.Event == "UserPromptSubmit" && c.Verb == "recall" && c.Has("--hook"));
-        if (recDeclared == 0 && !recall)
+        if (recDeclared == 0 && !recall && !newest)
             findings.Add($"missing SessionStart kor start --part records --page 1..{RecordsPages} --pages {RecordsPages} --hook " +
-                         "(or the small start: UserPromptSubmit kor recall --hook)");
+                         "(or --part records --newest N --hook, or the small start: UserPromptSubmit kor recall --hook)");
         var recLost = Enumerable.Range(1, recDeclared).Where(p => !recPages.Contains(p)).ToList();
-        if (recLost.Count > 0) findings.Add($"missing SessionStart kor start --part records --page {string.Join(",", recLost)} of {recDeclared}");
+        if (newest && recPaged.Any(c => c.Has("--page") || c.Has("--pages")))
+            findings.Add("SessionStart kor start --part records entries mix --newest and --page/--pages (choose one records start)");
+        else if (recLost.Count > 0) findings.Add($"missing SessionStart kor start --part records --page {string.Join(",", recLost)} of {recDeclared}");
         return findings;
     }
 

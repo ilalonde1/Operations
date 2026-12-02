@@ -6,6 +6,7 @@ namespace Kor.Operations.Framework.Start;
 /// repeated --owner, last-value-wins and int.TryParse); --hook is removed before parsing, just as CLI dispatch does.
 /// Pure: no database, filesystem, shell execution or rendered output. Does not validate later board/data-dependent
 /// checks or prove a hook runs. A correctly parsed start can still fail its database read at session start.
+/// Accepts board paging and records-only newest summaries; it cannot detect a missing hook's near-full warning.
 /// </summary>
 public static class StartOptions
 {
@@ -33,7 +34,13 @@ public static class StartOptions
             var pages = Count("--pages");
             var page = Count("--page");
             var paged = o.Get("--page") is not null || o.Get("--pages") is not null;
-            if (part is not ("memory" or "records") && paged) return "--page and --pages belong to --part memory or records";
+            if (o.Get("--newest") is not null)
+            {
+                if (part != "records") return "--newest belongs to --part records";
+                if (paged) return "--newest cannot be combined with --page or --pages";
+                if (Count("--newest") < 1) return "--newest needs a whole number >= 1";
+            }
+            if (part is not ("memory" or "records" or "board") && paged) return "--page and --pages belong to --part memory, records or board";
             return pages < 1 || page < 1 || page > pages ? $"--page {page} --pages {pages}: need 1 <= page <= pages" : null;
         }
         catch (ArgumentException e) { return e.Message; }

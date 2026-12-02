@@ -2,14 +2,15 @@ namespace Kor.Operations.Framework;
 
 /// <summary>kor's existing argument parser, shared by CLI dispatch and start validation. Known valued options consume
 /// the next word even when it starts with --; unknown words stay positional; repeated owners keep their order.
-/// Does not validate a verb or tokenize shell command text. The enrollment tokenizer remains EnrollCheck.SplitArgs.</summary>
+/// Does not validate a verb or tokenize shell command text. The enrollment tokenizer remains EnrollCheck.SplitArgs.
+/// A known valued option can still consume a following option as its value; verb validation must reject it.</summary>
 public sealed record CommandOptions(List<string> Positional, Dictionary<string, string> Named)
 {
     private static readonly string[] Valued =
     {
         "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
         "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
-        "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
+        "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--newest", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
         "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
         "--budget", "--top", "--as-of", "--floor", "--job",

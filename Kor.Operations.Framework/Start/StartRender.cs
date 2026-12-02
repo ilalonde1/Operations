@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Start;
 /// K6 - the record part of a session's start (Framework docs/KNOWLEDGE-IDE-SPEC-K5-K6.md). Sections in priority order:
 /// header (its first line: <see cref="NotReadLine"/>; module, HEAD per repo, freshness counts, when read); FIVE QUESTIONS
 /// (the module's <c>_five-questions</c> record); STATE NOW (the handover's, at HEAD - <see cref="HandoverState"/>; cut
-/// LAST, after every other section is at its floor); RESUME (cap 3,000) + the last session-end + the other recent resumes one line each; OPEN ISSUES; STALE with the recheck
+/// LAST, after every other section is at its floor); RESUME (whole when there is room) + the last session-end + the other recent resumes one line each; OPEN ISSUES; STALE with the recheck
 /// commands; DECISIONS / DEAD ENDS / LESSONS / FINDINGS / OTHER (current only, each with repo:path@commit7); LAST EVENTS
 /// (10); OFFICE LESSONS (cap 2,500); LEGACY MEMORY (the imported rows).
 /// Over the hook budget it compacts FROM THE BOTTOM: legacy memory fills only the room left, then each section from the
@@ -24,6 +24,8 @@ namespace Kor.Operations.Framework.Start;
 /// Not covered: whether a record is TRUE; a section's floor overflowing the budget on its own (over ~1,000 open issues);
 /// memory past the pages wired in settings.json (cut on the last with a note); records past the wired pages even as ids
 /// and names (the last page says how many, and how to read them); a part whose hook entry is not wired.
+/// Newest summaries retain every kind's count if even its newest-ten names exceed the budget, omitting whole lists
+/// from the bottom. Near-full warnings apply only to the last wired hook page; an unwired hook cannot warn at all.
 /// </summary>
 public static partial class StartRender
 {
@@ -66,7 +68,7 @@ public static partial class StartRender
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
             split ? new("state", 0, _ => PartsLine(m))
                   : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
-            new("resume", 2, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
+            new("resume", 3, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
             // the hook's record part (split): the records are on the RECORDS pages beside it (board row: 107 harvested
@@ -79,7 +81,8 @@ public static partial class StartRender
         var levels = new int[sections.Count];
         // cut from the bottom up, except STATE NOW: it is cut last, after every other section is at its floor (only the
         // issue and stale ids and the resume's first 1,500 chars outlive it)
-        var cutOrder = Enumerable.Range(0, sections.Count).Reverse().OrderBy(i => sections[i].Name == "state" ? 1 : 0).ToList();
+        var cutOrder = Enumerable.Range(0, sections.Count).Reverse()
+            .OrderBy(i => sections[i].Name == "state" ? 2 : sections[i].Name == "resume" ? 1 : 0).ToList();
         string Compose()
         {
             var parts = sections.Select((x, i) => SecretGuard.Mask(x.Render(levels[i]))!).Where(t => t.Length > 0).ToList();
@@ -195,8 +198,41 @@ public static partial class StartRender
     /// <summary>The split record part's line in place of the records: their counts and the pages that carry them.</summary>
     private static string RecordsLine(string module, List<StartRecord> sourced) =>
         "RECORDS (current): " + string.Join(", ", RecordGroups(sourced).Select(g => $"{g.Rows.Count} {Label(g.Title)}")) +
-        " - on the session-start parts 'KNOWN AT START - RECORDS, page N of M' beside this one, newest first; all: " +
+        " - on the session-start part 'KNOWN AT START - RECORDS, newest N per kind' beside this one; all: " +
         $"kor start --module \"{module}\" --part records --text";
+
+    /// <summary>One summary: every kind's count and its newest N names, using RecordsPage's stored-current selection.
+    /// When names alone overflow, omit whole lists from the last kind upward, never a partial name or a count.</summary>
+    public static string RecordsNewest(StartSide side, int newest, int? budget, string exe)
+    {
+        if (newest < 1) throw new ArgumentException("--newest needs a whole number >= 1");
+        var sourced = side.Records.Where(r => !r.FromFileMemory && r.Name != ModuleState.FiveQuestionsName && r.Kind != "resolution"
+            && r.Status == "current").Select(r => r with { Name = SecretGuard.Mask(r.Name.ReplaceLineEndings(" "))! }).ToList();
+        var groups = RecordGroups(sourced);
+        var all = $"kor start --module \"{side.Module}\" --part records --text";
+        var head = SideHead(side.Module, $"RECORDS, newest {newest} per kind", side.ReadAt) + "\n" +
+            $"The module's current sourced records are not all listed at start: per kind, its count and the newest {newest}. " +
+            $"Records for a task: \"{exe}\" recall --module \"{side.Module}\" \"<task in plain words>\"; every record: {all}; " +
+            $"one body: \"{exe}\" memory --module \"{side.Module}\".";
+        string Compose(int keep)
+        {
+            var lines = new List<string> { head };
+            for (var i = 0; i < groups.Count; i++)
+            {
+                var (title, rows) = groups[i];
+                lines.Add(rows.Count == 0 ? $"{title}: 0 current." : $"{title} ({rows.Count} current, newest {Math.Min(newest, rows.Count)}):");
+                if (i >= keep) continue;
+                lines.AddRange(rows.OrderByDescending(r => r.Id).Take(newest).Select(r => $"- #{r.Id} {r.Name}"));
+                if (rows.Count > newest) lines.Add($"... and {rows.Count - newest} more ({all})");
+            }
+            if (keep < groups.Count) lines.Add($"... [newest-{newest} lists omitted from the bottom to fit the session-start limit; counts kept - {all}]");
+            return SecretGuard.Mask(string.Join("\n", lines))!;
+        }
+        var text = Compose(groups.Count);
+        for (var keep = groups.Count - 1; budget is not null && text.Length > budget && keep >= 0; keep--)
+            text = Compose(keep);
+        return text;
+    }
 
     /// <summary>
     /// The lead, 3 Nov: KOR.Drafter's 153 current records (107 just harvested) were ONE count line on a 4,783-char record
@@ -361,9 +397,15 @@ public static partial class StartRender
         var body = StateNow(h, side.Module, side.Records, 0, whole: true);
         if (body.Length == 0) body = "STATE NOW: not read - no handover state was read. Answer anything that needs the module's current state 'not checked'.";
         var text = head + "\n" + body;
-        if (budget is null || text.Length <= budget || h?.Section is null) return SecretGuard.Mask(text)!;
-        var room = budget.Value - (text.Length - h.Section.Length);
-        return SecretGuard.Mask(head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, side.Records, 0, whole: true))!;
+        var warning = budget is not null && text.Length > NearFullAt
+            ? $"{NearFullPrefix}the STATE NOW section is {h?.Section?.Length ?? body.Length} chars - shorten it" : null;
+        var cap = budget - (warning is null ? 0 : warning.Length + 1);
+        if (cap is not null && text.Length > cap && h?.Section is not null)
+        {
+            var room = cap.Value - (text.Length - h.Section.Length);
+            text = head + "\n" + StateNow(h with { Section = HandoverState.CapLines(h.Section, room, h.Path) }, side.Module, side.Records, 0, whole: true);
+        }
+        return SecretGuard.Mask(warning is null ? text : WithWarning(text, warning, budget!.Value))!;
     }
 
     /// <summary>
@@ -386,7 +428,8 @@ public static partial class StartRender
         var office = side.Office.Select(M).ToList();
         var blocks = new List<string> { WriteLine(side.Module, exe, index) };
         if (index || office.Count > 0) blocks.Add(Office(office, 0, exe, capOverride: int.MaxValue, index: index));
-        blocks.Add(index || legacy.Count > 0 ? Legacy(side.Module, legacy, null, index) : "LEGACY MEMORY: none - this lane has no imported file memory.");
+        blocks.Add(index || legacy.Count > 0 ? Legacy(side.Module, legacy, null, index, newest: index && budget is not null ? 10 : null)
+            : "LEGACY MEMORY: none - this lane has no imported file memory.");
         var body = string.Join("\n", blocks);
         if (budget is null) return SecretGuard.Mask(SideHead(side.Module, "MEMORY", side.ReadAt) + "\n" + body)!;
         // the head names "page N of M"; M is the count of pages the content needs, at most the wired ones
@@ -403,7 +446,44 @@ public static partial class StartRender
             // cut at a whole line too (review row 247): the first chunk of this page that leaves room for the note
             text = (Chunk(text, Math.Max(1, budget.Value - headRoom - note.Length)).FirstOrDefault() ?? "").TrimEnd() + note;
         }
-        return SecretGuard.Mask(head + "\n" + text)!;
+        return NearFull(SecretGuard.Mask(head + "\n" + text)!, "memory", page, pages, budget, chunks.Count > pages);
+    }
+
+    private const int NearFullAt = 9000;
+    internal const string NearFullPrefix = "!! START PART NEAR FULL: ";
+
+    /// <summary>Only a last wired hook page warns. Text mode and the record part never do. Call before saving the
+    /// live render, not on cache retrieval: its warning records the original size and wiring.</summary>
+    public static string NearFull(string text, string part, int page, int pages, int? budget, bool continues = false)
+    {
+        if (budget is null || part is not ("memory" or "records" or "board") || page != pages || text.Length == 0
+            || text.Length <= NearFullAt && !continues) return text;
+        var next = (long)pages + 1;
+        var warning = $"{NearFullPrefix}{part} page {pages} of {pages} is {text.Length} of 9,900 chars - wire page {next} " +
+            $"(--page {next} --pages {next} on every {part} hook in .claude/settings.json)";
+        return WithWarning(text, warning, budget.Value);
+    }
+
+    /// <summary>Reserve the warning inside the budget, dropping only whole lines and keeping an existing cut note.
+    /// Also used by cache fallback so its added banner cannot erase the original warning.</summary>
+    internal static string WithWarning(string text, string warning, int budget)
+    {
+        if (text.Length + 1 + warning.Length <= budget) return text + "\n" + warning;
+        var lines = text.Split('\n').ToList();
+        var note = "... [cut at the session-start limit - kor start --text for all]";
+        if (lines.Count > 0 && lines[^1].StartsWith("... [", StringComparison.Ordinal))
+        {
+            note = lines[^1];
+            lines.RemoveAt(lines.Count - 1);
+        }
+        var room = budget - note.Length - warning.Length - 2;
+        var used = lines.Sum(l => l.Length + 1) - 1;
+        while (lines.Count > 0 && used > room)
+        {
+            used -= lines[^1].Length + 1;
+            lines.RemoveAt(lines.Count - 1);
+        }
+        return string.Join("\n", lines.Append(note).Append(warning));
     }
 
     private static string WriteLine(string module, string exe = "kor", bool index = false) =>
@@ -494,14 +574,14 @@ public static partial class StartRender
                                  : $"RESUME - LaneState #{r.Id}, written {Stamp(r.WrittenAtUtc)} by {r.WrittenBy}") +
                       (r.Session is null ? "" : $" (session {r.Session})") + $"; chosen: {c.Why}:");
             // the first ResumeKeep characters are a floor: kept whole, the note goes AFTER them
-            var keep = level == 0 ? ResumeCap : ResumeKeep;
+            var keep = level == 0 ? int.MaxValue : level == 1 ? ResumeCap : ResumeKeep;
             lines.Add(block.Length <= keep ? block
                 : block[..keep] + $" ... [resume cut at {keep} of {block.Length} chars - kor start --module \"{module}\" --text]");
         }
         else lines.Add($"RESUME: {c.Why}.");
         if (end is { } e)
             lines.Add($"LAST SESSION END: event #{e.Id} {Stamp(e.AtUtc)} ({e.Outcome ?? "no reason"})" + (e.Session is null ? "" : $" session {e.Session}"));
-        if (level < 2 && c.Others.Count > 0)
+        if (level < 3 && c.Others.Count > 0)
         {
             lines.Add("Other recent resumes (NOT the resume - another session's, listed so none is lost):");
             foreach (var o in c.Others)
@@ -668,13 +748,15 @@ public static partial class StartRender
               $"python -I \"C:/VIsual Studio Projects/Framework/tools/kor_brain.py\" list --lane \"{module}\"";
     }
 
-    private static string Legacy(string module, List<StartRecord> legacy, int? room, bool index = false)
+    private static string Legacy(string module, List<StartRecord> legacy, int? room, bool index = false, int? newest = null)
     {
         var rows = legacy.Where(r => r.Name != ModuleState.IndexName).ToList();
         if (index)
             return rows.Count == 0 ? "LEGACY MEMORY: none - this lane has no imported file memory."
                 : $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record; ids and names):\n" +
-                  string.Join("\n", rows.OrderByDescending(r => r.Id).Select(r => $"- #{r.Id} {r.Name}" + (r.Status == "stale" ? " [STALE]" : "")));
+                  string.Join("\n", rows.OrderByDescending(r => r.Id).Take(newest ?? int.MaxValue)
+                      .Select(r => $"- #{r.Id} {r.Name}" + (r.Status == "stale" ? " [STALE]" : ""))) +
+                  (newest is { } n && rows.Count > n ? $"\n... and {rows.Count - n} more: kor start --module \"{module}\" --part memory --index --text" : "");
         var indexRecord = legacy.FirstOrDefault(r => r.Name == ModuleState.IndexName);
         var head = $"LEGACY MEMORY ({rows.Count} rows imported from the file memories - weigh them below every sourced record above; " +
                    "a row imported with its file's SHA-256 goes stale when the file changes, one imported before 168 has no source)";

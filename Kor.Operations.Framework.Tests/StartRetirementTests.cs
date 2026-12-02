@@ -11,6 +11,8 @@ namespace Kor.Operations.Framework.Tests;
 /// Row 2196 B: differential pins captured before the cut, plus refusal cases red before it.
 /// Covers the exact kept renders for one synthetic side, and public CLI exit codes/messages without a DB read.
 /// Does not prove every live lane, hook delivery order or long-content branches; existing budget tests cover those.
+/// The records summary referral is the later start-page change to the record golden. A very long newest-name list
+/// could still need compaction that this short fixture never exercises.
 /// </summary>
 public class StartRetirementTests
 {
@@ -54,7 +56,7 @@ public class StartRetirementTests
                 The next step stays here.
                 OPEN ISSUES: none.
                 STALE: none - every source-cited record read matches HEAD.
-                RECORDS (current): 0 decisions, 1 lessons, 0 findings, 0 dead ends, 0 other - on the session-start parts 'KNOWN AT START - RECORDS, page N of M' beside this one, newest first; all: kor start --module "zz" --part records --text
+                RECORDS (current): 0 decisions, 1 lessons, 0 findings, 0 dead ends, 0 other - on the session-start part 'KNOWN AT START - RECORDS, newest N per kind' beside this one; all: kor start --module "zz" --part records --text
                 LAST EVENTS: none recorded for this module.
                 """,
             "state" => """
