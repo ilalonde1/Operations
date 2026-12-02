@@ -10,12 +10,13 @@ namespace Kor.Operations.Framework.Tests;
 /// validator with the pre-fix checks on identical arguments, including Options' consumption of unknown-looking values.
 /// Does not execute shell wiring or prove database availability. A mistyped executable path never reaching kor is missed.
 /// Board paging is the explicit later exception to the frozen validator; newest option cases live in StartPagesTests.
+/// The supported-part error now names resume; the frozen oracle below remains untouched.
 /// </summary>
 public class StartHookFailureTests
 {
     [Theory]
     [InlineData("board", "--ownr", "unknown option '--ownr'")]
-    [InlineData("bogus", null, "--part is record, state, memory, records, board or all, not 'bogus'")]
+    [InlineData("bogus", null, "--part is record, resume, state, memory, records, board or all, not 'bogus'")]
     public void BadStartHookPrintsMissingPageJson(string part, string? badOption, string reason)
     {
         var args = new List<string> { "start", "--module", "Framework", "--part", part, "--hook" };
@@ -92,6 +93,8 @@ public class StartHookFailureTests
             // Start-page extension: boards now accept paging; the frozen oracle otherwise remains unchanged.
             if (expected == "--page and --pages belong to --part memory or records")
                 expected = oldOptions.Get("--part") == "board" ? null : "--page and --pages belong to --part memory, records or board";
+            expected = expected?.Replace("--part is record, state,", "--part is record, resume, state,", StringComparison.Ordinal)
+                .Replace("--part record, state,", "--part record, resume, state,", StringComparison.Ordinal);
             var actual = (string?)method!.Invoke(null, new object[] { args, hook });
             Assert.True(expected == actual, $"hook={hook}, [{string.Join(" | ", args)}]: expected {expected ?? "valid"}, actual {actual ?? "valid"}");
         }

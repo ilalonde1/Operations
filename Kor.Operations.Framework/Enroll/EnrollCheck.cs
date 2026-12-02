@@ -16,6 +16,7 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// <c>kor enroll-check</c> (Framework board row 1209, mistake 139: capture was wired only in Framework while "all repos" was
 /// claimed). Three checks per repo, each naming what is missing:
 /// Explicit board pages must be complete, and newest summaries satisfy the existing records-or-small-start choice.
+/// An opted-in record must have a RESUME hook in the same module, and a RESUME hook needs its record opted in.
 /// These are static settings checks, not proof a hook fires; a disabled matching entry can still hide a near-full page.
 /// <list type="number">
 /// <item>.claude/settings.json holds every framework hook (<see cref="Required"/>): the kor start parts record, state,
@@ -241,7 +242,8 @@ public static class EnrollCheck
     }
 
     /// <summary>Missing framework hooks and invalid parsed start arguments, by name; [] = the static checks pass.
-    /// Uses KorCalls/SplitArgs and the CLI's shared validation. Does not execute starts or test database reads.</summary>
+    /// Uses KorCalls/SplitArgs and the CLI's shared validation, pairing resume and record hooks per module.
+    /// Does not execute starts or test database reads: a syntactically paired hook can still fail at runtime.</summary>
     public static List<string> SettingsFindings(string? settingsJson, string module)
     {
         var (calls, unreadable) = KorCalls(settingsJson);
@@ -268,6 +270,16 @@ public static class EnrollCheck
             if (uncovered.Count > 0) findings.Add($"{need.Name} does not cover {string.Join(", ", uncovered)}");
         }
         // Invalid starts already have a finding; their page counts must not reach Enumerable.Range below.
+        var starts = validStarts.Where(c => c.Event == "SessionStart" && c.Has("--hook")).ToList();
+        foreach (var lane in starts.Where(c => c.Opt("--part") is "record" or "resume").GroupBy(c => c.Opt("--module")))
+        {
+            var record = lane.Where(c => c.Opt("--part") == "record").ToList();
+            var resume = lane.Any(c => c.Opt("--part") == "resume");
+            if (record.Any(c => c.Has("--resume-part")) && !resume)
+                findings.Add($"SessionStart kor start --module {lane.Key} --part record --resume-part has no --part resume --hook: the resume is on no part");
+            else if (resume && record.Any(c => !c.Has("--resume-part")))
+                findings.Add($"SessionStart kor start --module {lane.Key} --part resume has a record hook without --resume-part: the resume is printed twice");
+        }
         // memory pages: every page 1..M of the M the valid hooks declare
         var mem = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "memory" && c.Has("--hook")).ToList();
         var declared = mem.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();

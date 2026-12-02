@@ -7,6 +7,7 @@ namespace Kor.Operations.Framework.Start;
 /// Pure: no database, filesystem, shell execution or rendered output. Does not validate later board/data-dependent
 /// checks or prove a hook runs. A correctly parsed start can still fail its database read at session start.
 /// Accepts board paging and records-only newest summaries; it cannot detect a missing hook's near-full warning.
+/// RESUME is unpaged; --resume-part belongs only to record (ignored by its unsplit text renderer).
 /// </summary>
 public static class StartOptions
 {
@@ -17,8 +18,9 @@ public static class StartOptions
             return $"unknown option '{unknown}'";
         if (o.Get("--module") is null) return "start needs --module <lane>";
         var part = o.Get("--part") ?? "all";
-        if (part is not ("record" or "state" or "memory" or "records" or "board" or "all"))
-            return $"--part is record, state, memory, records, board or all, not '{part}'";
+        if (part is not ("record" or "resume" or "state" or "memory" or "records" or "board" or "all"))
+            return $"--part is record, resume, state, memory, records, board or all, not '{part}'";
+        if (o.Get("--resume-part") is not null && part != "record") return "--resume-part belongs to --part record";
         var plans = o.All("--plan");
         if (plans.Count > 0 && part is not ("board" or "all")) return "--plan belongs to --part board or all";
         if (plans.Count > 0 && o.Get("--tag") is not null && o.Owners.Count == 0)
@@ -27,7 +29,7 @@ public static class StartOptions
         if (hook && o.Get("--text") is not null)
             return "--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)";
         if (hook && part == "all")
-            return "--hook prints ONE part's SessionStart JSON: --part record, state, memory, records or board (one hook entry each)";
+            return "--hook prints ONE part's SessionStart JSON: --part record, resume, state, memory, records or board (one hook entry each)";
         int Count(string name) => o.Get(name) is null ? 1 : o.Int(name) ?? throw new ArgumentException($"{name} takes a whole number, not '{o.Get(name)}'");
         try
         {

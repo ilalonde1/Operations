@@ -26,6 +26,9 @@ namespace Kor.Operations.Framework.Start;
 /// and names (the last page says how many, and how to read them); a part whose hook entry is not wired.
 /// Newest summaries retain every kind's count if even its newest-ten names exceed the budget, omitting whole lists
 /// from the bottom. Near-full warnings apply only to the last wired hook page; an unwired hook cannot warn at all.
+/// Opt-in resumePart replaces only the split record's resume/end/others with one pointer; old calls keep their bytes.
+/// RESUME gets its own line-capped budget and warning. A resume longer than 9,900 is still cut, now with the whole page
+/// to itself; this does not prove hook wiring, and a missing RESUME hook still leaves that content unread.
 /// </summary>
 public static partial class StartRender
 {
@@ -49,7 +52,9 @@ public static partial class StartRender
     /// those parts (<see cref="PartsLine"/>) and one line with the records' counts per group (RecordsLine). Without it, one
     /// page with every section (--text, --part all).
     /// </summary>
-    public static string Record(ModuleState s, int? budget, bool split, string exe)
+    public static string Record(ModuleState s, int? budget, bool split, string exe) => Record(s, budget, split, exe, false);
+
+    public static string Record(ModuleState s, int? budget, bool split, string exe, bool resumePart)
     {
         // mistake 138: every credential value in what was read is masked BEFORE any section clips it (a clipped value
         // could fall under the classifier's length rule), and each rendered section is masked again below
@@ -66,9 +71,10 @@ public static partial class StartRender
         {
             new("header", 0, _ => Header(s, exe)),
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
-            split ? new("state", 0, _ => PartsLine(m))
+            split ? new("state", 0, _ => PartsLine(m, resumePart))
                   : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
-            new("resume", 3, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
+            split && resumePart ? new("resume", 0, _ => ResumeLine(s.Resume, m))
+                                : new("resume", 3, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
             // the hook's record part (split): the records are on the RECORDS pages beside it (board row: 107 harvested
@@ -189,10 +195,11 @@ public static partial class StartRender
         "receive from a real tool call is invented.";
 
     /// <summary>The record part's line, in the split hook, naming the start parts beside it (board row 1198).</summary>
-    public static string PartsLine(string module) =>
+    public static string PartsLine(string module, bool resumePart = false) =>
         "STATE NOW, the RECORDS (decisions, lessons, findings, dead ends), OFFICE LESSONS and LEGACY MEMORY are not on this part: " +
         "each is a session-start part of its own beside it (blocks headed 'KNOWN AT START - STATE NOW', 'KNOWN AT START - RECORDS, " +
-        "page N of M' and 'KNOWN AT START - MEMORY, page N of M'). A part not in your context was " +
+        "page N of M' and 'KNOWN AT START - MEMORY, page N of M'). " +
+        (resumePart ? "RESUME is also its own part ('KNOWN AT START - RESUME'). " : "") + "A part not in your context was " +
         $"not read - answer what it would hold 'not checked'; all of it: kor start --module \"{module}\" --text.";
 
     /// <summary>The split record part's line in place of the records: their counts and the pages that carry them.</summary>
@@ -407,6 +414,31 @@ public static partial class StartRender
         }
         return SecretGuard.Mask(warning is null ? text : WithWarning(text, warning, budget!.Value))!;
     }
+
+    /// <summary>Level-zero resume, last session end and other candidates on their own page. Mask before clipping;
+    /// reserve the cut note and near-full warning, removing only complete lines. Text mode stays whole.</summary>
+    public static string Resume(StartSide side, int? budget)
+    {
+        var text = SecretGuard.Mask(SideHead(side.Module, "RESUME", side.ReadAt) + "\n" +
+            ResumeText(side.Resume, side.LastSessionEnd, side.Module, 0))!;
+        var warning = budget is not null && text.Length > NearFullAt
+            ? $"{NearFullPrefix}the RESUME section is {side.Resume.Chosen?.ResumeBlock.Trim().Length ?? text.Length} chars - shorten it" : null;
+        var cap = budget - (warning is null ? 0 : warning.Length + 1);
+        if (cap is not null && text.Length > cap)
+        {
+            var note = $"... [resume cut at the session-start limit - kor start --module \"{side.Module}\" --text for all]";
+            var room = cap.Value - note.Length - 1;
+            var end = text.LastIndexOf('\n', Math.Max(0, Math.Min(room, text.Length - 1)));
+            text = (end < 0 ? "" : text[..end] + "\n") + note;
+        }
+        return SecretGuard.Mask(warning is null ? text : WithWarning(text, warning, budget!.Value))!;
+    }
+
+    private static string ResumeLine(ResumeChoice choice, string module) => (choice.Chosen is { } r
+        ? $"RESUME: {(r.Id == 0 ? "not yet a LaneState" : $"LaneState #{r.Id}")} (written {Stamp(r.WrittenAtUtc)} by {r.WrittenBy}, " +
+          $"session {r.Session ?? "not given"}) is on the session-start part 'KNOWN AT START - RESUME' beside this one; " +
+          $"all: kor start --module \"{module}\" --part resume --text"
+        : $"RESUME: {choice.Why}").ReplaceLineEndings(" ");
 
     /// <summary>
     /// One page of the MEMORY part (the SessionStart hook, board row 1198): OFFICE LESSONS whole, then the lane's imported

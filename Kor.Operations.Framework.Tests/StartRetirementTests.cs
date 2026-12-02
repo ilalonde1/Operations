@@ -13,6 +13,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Does not prove every live lane, hook delivery order or long-content branches; existing budget tests cover those.
 /// The records summary referral is the later start-page change to the record golden. A very long newest-name list
 /// could still need compaction that this short fixture never exercises.
+/// Invalid-part messages include the later RESUME side part; kept-render bytes remain unchanged.
 /// </summary>
 public class StartRetirementTests
 {
@@ -111,7 +112,7 @@ public class StartRetirementTests
     {
         // --index stops the old pages implementation before any database access in commit A.
         var result = Run("start", "--module", "zz", "--part", "pages", "--index");
-        Assert.Equal((1, "", "kor: --part is record, state, memory, records, board or all, not 'pages'" + Environment.NewLine), result);
+        Assert.Equal((1, "", "kor: --part is record, resume, state, memory, records, board or all, not 'pages'" + Environment.NewLine), result);
         var unknown = Run("start", "--module", "zz", "--part", "unknown-part", "--index");
         Assert.Equal(result, unknown with { Error = unknown.Error.Replace("unknown-part", "pages", StringComparison.Ordinal) });
     }
@@ -166,7 +167,7 @@ public class StartRetirementTests
         var baseline = EnrollCheck.SettingsFindings("{\"hooks\":{}}", "zz");
         var findings = EnrollCheck.SettingsFindings(settings, "zz");
         Assert.Equal(baseline.Count + 1, findings.Count);
-        Assert.Equal("SessionStart kor start --part pages: --part is record, state, memory, records, board or all, not 'pages'",
+        Assert.Equal("SessionStart kor start --part pages: --part is record, resume, state, memory, records, board or all, not 'pages'",
                      Assert.Single(findings.Except(baseline)));
     }
 }

@@ -9,7 +9,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// K6 - known at start (Framework docs/KNOWLEDGE-IDE-SPEC-K5-K6.md). It replaces board_render.py and kor_brain.py render
 /// in every KOR repo's SessionStart:
-/// <c>kor start --module M [--owner O]... [--no-helpers] [--tag T] [--part record|state|memory|records|board|all] [--page N --pages M] [--newest N] [--hook | --text] [--dir D]
+/// <c>kor start --module M [--owner O]... [--no-helpers] [--tag T] [--part record|resume|state|memory|records|board|all] [--resume-part] [--page N --pages M] [--newest N] [--hook | --text] [--dir D]
 /// [--session S] [--start-source startup|resume|clear|compact|fork] [--cache-dir D]</c>.
 /// <c>--hook</c> reads the SessionStart JSON on stdin (session_id, source; garbage is ignored) and prints ONE part's
 /// SessionStart JSON (additionalContext at most 9,900 chars; the record part adds watchPaths). Without it, plain text, uncut.
@@ -26,6 +26,9 @@ namespace Kor.Operations.Framework.Cli;
 /// Newest summaries and board pages have distinct cache entries; near-full warnings are saved with the live render.
 /// Injected reads/deadline exercise this CLI path without SQL. A hook not wired cannot run or report its warning;
 /// a board row longer than a page still requires the renderer's compact fallback.
+/// --resume-part moves the split record's resume to the read-only RESUME part, using the same Start and chooser.
+/// Its cache is session-specific; record's existing module-only cache is unchanged. Text stays whole. This cannot
+/// prove the side hook runs, and a resume over 9,900 is still cut even with a page of its own.
 /// </summary>
 public static partial class Program
 {
@@ -83,9 +86,9 @@ public static partial class Program
         var texts = new List<string>();
         IReadOnlyList<string>? watch = null;
         var exe = (Environment.ProcessPath ?? "kor").Replace('\\', '/');
+        var start = new ModuleState.Start(session, source, transcript);
         if (part is "record" or "all")
         {
-            var start = new ModuleState.Start(session, source, transcript);
             if (source == "compact" && session is not null)
             {
                 StartDocs.Rearm(cacheDir, session);   // ... and the start docs (W1/W6)
@@ -93,7 +96,7 @@ public static partial class Program
             (string, IReadOnlyList<string>) Show(ModuleState s)
             {
                 // the hook's record part is split (board row 1198): STATE NOW and LEGACY MEMORY are their own parts
-                var rendered = (StartRender.Record(s, budget, split: hook, exe), StartRender.WatchPaths(s.Fresh));
+                var rendered = (StartRender.Record(s, budget, split: hook, exe, resumePart: o.Get("--resume-part") is not null), StartRender.WatchPaths(s.Fresh));
                 StartTrace.Mark("rendered");
                 return rendered;
             }
@@ -133,10 +136,11 @@ public static partial class Program
             texts.Add(SecretGuard.Mask(r.Text)!);   // mistake 138: a page from the cache, written before the guard, is masked too
             watch = r.WatchPaths;
         }
-        if (part is "state" or "memory" or "records")
+        if (part is "state" or "memory" or "records" or "resume")
         {
             // board row 1198: a side part - its own hook entry, its own 9,900 - only READS (SNAPSHOT, never committed)
             var state = part == "state";
+            var resume = part == "resume";
             // records (the lead, 3 Nov): paged at the hook's 9,900 in the hook AND in --text when --page/--pages is given (one page
             // as the session reads it); --text without them prints every record
             var records = part == "records";
@@ -144,6 +148,7 @@ public static partial class Program
             string Render(StartSide side)
             {
                 if (state) return StartRender.State(side, budget);
+                if (resume) return StartRender.Resume(side, budget);
                 if (!records) return StartRender.Memory(side, page, pages, budget, exe, index);
                 if (newest is { } n) return StartRender.RecordsNewest(side, n, budget, exe);
                 var text = StartRender.RecordsPage(side, page, pages, pageBudget, exe);
@@ -151,12 +156,14 @@ public static partial class Program
                     text.Contains($"are past page {pages} of the session start", StringComparison.Ordinal)) : text;
             }
             var r = StartPart.Run(() => (readSide is not null ? Render(readSide())
-                                         : db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index))
-                                         : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state, readChecks: index))),
+                                         : db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index, start: resume ? start : null))
+                                         : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state, readChecks: index, start: resume ? start : null))),
                                          (IReadOnlyList<string>)Array.Empty<string>()),
-                StartCache.PathFor(cacheDir, module, state ? "state" : records ? newest is { } n ? $"records-newest{n}"
+                resume ? StartCache.ResumePathFor(cacheDir, module, session, hook)
+                    : StartCache.PathFor(cacheDir, module, state ? "state" : records ? newest is { } n ? $"records-newest{n}"
                     : $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}{(index ? "-index" : "")}", hook), budget, deadline,
                 state ? $"read the handover's STATE NOW by hand (kor start --module \"{module}\" --part state --text)"
+                      : resume ? $"read the resume by hand: kor start --module \"{module}\" --part resume --text"
                       : records ? $"read the lane's records by hand: kor start --module \"{module}\" --part records --text (or \"{exe}\" memory --module \"{module}\")"
                       : $"read the lane's memory by hand: kor start --module \"{module}\" --part memory{(index ? " --index" : "")} --text", () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Records;
 using Microsoft.Data.SqlClient;
@@ -52,10 +53,13 @@ public sealed record ResumeRow(int Id, string ResumeBlock, string WrittenBy, Dat
 /// <summary>THE resume and why, plus the other recent ones (listed one line each, never shown as the resume).</summary>
 public sealed record ResumeChoice(ResumeRow? Chosen, string Why, IReadOnlyList<ResumeRow> Others);
 
-/// <summary>What a side part (STATE NOW, MEMORY) renders: the lane's live non-issue records, the Office lane's, and the handover.</summary>
+/// <summary>Side-part reads, including RESUME's shared choice and last session-end. No freshness writes or query checks.
+/// Independent parts can read different snapshots; a concurrent LaneState insert can still change the chosen row.</summary>
 public sealed record StartSide(string Module, DateTimeOffset ReadAt, IReadOnlyList<StartRecord> Records, HandoverState? Handover)
 {
     public IReadOnlyList<StartRecord> Office { get; init; } = Array.Empty<StartRecord>();
+    public ResumeChoice Resume { get; init; } = new(null, "not read", Array.Empty<ResumeRow>());
+    public StoredEvent? LastSessionEnd { get; init; }
 }
 
 /// <summary>Everything the record part renders, read in one korbrain_app unit of work.</summary>
@@ -169,17 +173,12 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         r.NextResult();
         var office = ReadRecords(r, issues: false);
         r.NextResult();
-        var resumes = new List<ResumeRow>();
-        while (r.Read())
-            resumes.Add(new ResumeRow(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetDateTimeOffset(3), S(r, 4),
-                                      r.GetInt32(5) == 1, r.GetInt32(6) == 1));
-        r.NextResult();
-        var events = ReadEvents(r);
+        var resume = ReadResume(r, start);
         r.NextResult();
         var end = ReadEvents(r).FirstOrDefault();
+        r.NextResult();
+        var events = ReadEvents(r);
         StartTrace.Mark("batch read");
-        var transcript = start.Source == "compact" ? NewestCompactSummary(start.TranscriptPath) : null;
-        if (start.Source == "compact") StartTrace.Mark("transcript read");
         var verdicts = fresh.Rows.Where(x => x.Verdict != Verdict.Unverifiable)
                             .ToDictionary(x => x.Id, x => x.Verdict == Verdict.Current ? "current" : "stale");
         StartRecord AsChecked(StartRecord x) =>
@@ -188,7 +187,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         var handover = HandoverState.Read(five, module, fromDir);
         StartTrace.Mark("handover read");
         return new ModuleState(module, DateTimeOffset.Now, fresh, records.Select(AsChecked).ToList(), open, office,
-                               ChooseResume(resumes, start, transcript), end, events, checkLines)
+                               resume, end, events, checkLines)
         {
             Handover = handover,
             PendingChecks = pending,
@@ -321,16 +320,21 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     /// The READ of a side part (STATE NOW, LEGACY MEMORY - board row 1198): the lane's live non-issue records (bodies of
     /// <c>_five-questions</c> and <c>_index</c>) and, when <paramref name="handover"/>, the handover's STATE NOW at HEAD
     /// (git). It writes nothing and runs no check: freshness and query checks are the record part's.
+    /// When start is supplied (RESUME), run the same candidate/end batch and transcript-aware chooser as Read.
+    /// Does not coordinate snapshots between hooks; a new row between their reads can still produce different choices.
     /// </summary>
-    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover, bool readChecks = false)
+    public static StartSide ReadSide(BrainDb db, string module, string? fromDir, bool handover, bool readChecks = false, Start? start = null)
     {
         using var c = db.Command(
             $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @m AND Kind <> N'issue' ORDER BY Kind, Name; " +
             $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name;" +
-            (readChecks ? OfficeChecksSql : ""), 30);
+            (readChecks ? OfficeChecksSql : "") + (start is null ? "" : ResumeBatch), 30);
         c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = module;
         c.Parameters.Add("@office", SqlDbType.NVarChar, 60).Value = OfficeLane;
+        if (start is not null) c.Parameters.Add("@me", SqlDbType.NVarChar, 64).Value = (object?)start.SessionId ?? DBNull.Value;
         List<StartRecord> records, office;
+        var resume = new ResumeChoice(null, "not read", Array.Empty<ResumeRow>());
+        StoredEvent? end = null;
         using (var r = c.ExecuteReader())
         {
             records = ReadRecords(r, issues: false);
@@ -347,9 +351,28 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
                 }
                 return ids;
             });
+            if (start is not null)
+            {
+                r.NextResult();
+                resume = ReadResume(r, start);
+                r.NextResult();
+                end = ReadEvents(r).FirstOrDefault();
+            }
         }
         var h = handover ? HandoverState.Read(records.FirstOrDefault(x => x.Name == FiveQuestionsName), module, fromDir) : null;
-        return new StartSide(module, DateTimeOffset.Now, records, h) { Office = office };
+        return new StartSide(module, DateTimeOffset.Now, records, h) { Office = office, Resume = resume, LastSessionEnd = end };
+    }
+
+    // Both record and resume side reads consume the same result shape and use the same session/source/transcript path.
+    private static ResumeChoice ReadResume(DbDataReader r, Start start)
+    {
+        var rows = new List<ResumeRow>();
+        while (r.Read())
+            rows.Add(new ResumeRow(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetFieldValue<DateTimeOffset>(3),
+                r.IsDBNull(4) ? null : r.GetString(4), r.GetInt32(5) == 1, r.GetInt32(6) == 1));
+        var transcript = start.Source == "compact" ? NewestCompactSummary(start.TranscriptPath) : null;
+        if (start.Source == "compact") StartTrace.Mark("transcript read");
+        return ChooseResume(rows, start, transcript);
     }
 
     // One extra result set on the same connection, only for the opt-in index. The inner SELECT compiles at a
@@ -387,6 +410,10 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         "             COALESCE(s.Session, CASE WHEN s.WrittenBy LIKE N'compaction %' THEN LTRIM(RTRIM(SUBSTRING(s.WrittenBy, 12, 64))) END) AS Sess) x " +
         "ORDER BY s.WrittenAtUtc DESC, s.Id DESC; ";
 
+    // ONE shared pair of SELECTs for the record and RESUME side part, including the session's own candidate.
+    private const string ResumeBatch = ResumeSql +
+        $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Module = @m AND Kind = N'session-end' ORDER BY Id DESC; ";
+
     /// <summary>One round trip, six result sets (see <see cref="Load"/>).</summary>
     internal const string Batch =
         // 1. live records of the lane (not issues: those come from vw_OpenIssues), as kor_brain lists them: Kind, Name
@@ -396,12 +423,10 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         "SourceCommit, SourcePath, SourceRef, CheckKind, CheckRef, RegressionOf FROM brain.vw_OpenIssues WHERE Module = @m ORDER BY Id; " +
         // 3. the Office lane (every KOR lead gets it; never onto itself)
         $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @office AND @m <> @office AND Kind <> N'issue' ORDER BY Kind, Name; " +
-        // 4. resume candidates
-        ResumeSql +
-        // 5. the last 10 events of the module
-        $"SELECT TOP (10) {EventColumns} FROM brain.Event WHERE Module = @m ORDER BY Id DESC; " +
-        // 6. the last session-end
-        $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Module = @m AND Kind = N'session-end' ORDER BY Id DESC;";
+        // 4/5. resume candidates and last session-end (also read by the RESUME side part)
+        ResumeBatch +
+        // 6. the last 10 events of the module
+        $"SELECT TOP (10) {EventColumns} FROM brain.Event WHERE Module = @m ORDER BY Id DESC;";
 
     private static List<StartRecord> ReadRecords(SqlDataReader r, bool issues)
     {
