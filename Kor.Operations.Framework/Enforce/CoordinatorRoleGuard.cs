@@ -175,7 +175,11 @@ public static partial class CoordinatorRoleGuard
     /// launcher (runas, Start-Process, start, cmd, powershell, pwsh, wt) whose arguments put claude in a program
     /// position, run `kor launch`, or pass --dangerously-skip-permissions. DOES NOT COVER: a launcher reached through a
     /// variable assigned in an earlier tool call, a script file that starts claude, node.exe running the CLI's JS.
-    /// SAME-CLASS MISS: a scratchpad .ps1 that runs `claude` inside it passes - the guard does not read scripts.</summary>
+    /// SAME-CLASS MISS: a scratchpad .ps1 that runs `claude` inside it passes - the guard does not read scripts.
+    /// Also not covered (review 4525): a launcher continued onto the next line (PowerShell backtick, bash backslash) -
+    /// only the launcher's own line is read; and a launcher whose first 40 characters appear earlier in the command,
+    /// where the earlier line is read. Known false positive: `cmd /c echo "note" claude` (claude after a closing quote
+    /// and a space reads as a program, the form wt -d "x" claude needs).</summary>
     internal const string ClaudeStartRule = "claude session start";
     private static readonly string[] Launchers = { "runas", "start-process", "saps", "start", "cmd", "powershell", "pwsh", "wt" };
     private static readonly Regex ClaudeProgram = new(

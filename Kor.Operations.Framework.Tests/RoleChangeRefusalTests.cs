@@ -114,6 +114,15 @@ public sealed class RoleChangeRefusalTests : IDisposable
         Assert.Null(Program.RoleChangeRefusal(_target, _caller, _now, _db, "worker"));
     }
 
+    [Theory]
+    [InlineData("You were supposed to be the new coordinator that took over.")]
+    [InlineData("you’re the framework coordinator now")]
+    public void PastTenseAndCurlyApostropheRoleWordsAreCaptured(string said)
+    {
+        Typed(_target, said);
+        Assert.NotNull(Program.RoleChangeRefusal(_target, _caller, _now, _db, "worker"));
+    }
+
     [Fact]
     public void MixedCaseRoleWordsAreCapturedAndBlock()
     {
