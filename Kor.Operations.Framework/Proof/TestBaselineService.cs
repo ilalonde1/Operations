@@ -1,0 +1,198 @@
+using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Records;
+
+namespace Kor.Operations.Framework.Proof;
+
+/// <summary>
+/// Explicit recording and reviewed-baseline comparison. The caller encloses all store operations in one BrainDb
+/// transaction. Covers file integrity, review state, completeness and ancestry; does not prove test assertions or
+/// independently authenticate a supplied session ID. Same-class miss: a caller labels a filtered TRX as a full run.
+/// </summary>
+public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeOffset>? clock = null)
+{
+    private DateTimeOffset Now() => (clock ?? (() => DateTimeOffset.UtcNow))();
+
+    public static string RequireStore(string? root)
+    {
+        const string prefix = @"\\KOR-FS01\";
+        if (string.IsNullOrWhiteSpace(root) || !root.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            || root.Length <= prefix.Length || root.Contains("..", StringComparison.Ordinal)
+            || root[prefix.Length..].Split('\\').Any(p => p.Length > 0 && p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            || string.IsNullOrWhiteSpace(root[prefix.Length..].Split('\\')[0]))
+            throw new ArgumentException(@"KOR_TEST_STORE must name a share under \\KOR-FS01\");
+        return root.TrimEnd('\\');
+    }
+
+    private static string Text(string value, string name, int max, int min = 1)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.TrimEnd().Length < min || value.Length > max)
+            throw new ArgumentException($"{name} must contain {min} to {max} characters");
+        return value;
+    }
+
+    private static string Component(string value, string name, int max)
+    {
+        Text(value, name, max);
+        var stem = value.Split('.')[0];
+        if (value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || value.Contains("..", StringComparison.Ordinal)
+            || value.EndsWith('.') || value.EndsWith(' ') || value.StartsWith(' ')
+            || new[] { "CON", "PRN", "AUX", "NUL" }.Contains(stem, StringComparer.OrdinalIgnoreCase)
+            || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
+                || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) && char.IsDigit(stem[3]))
+            throw new ArgumentException($"{name} must be a single safe path component");
+        return value;
+    }
+
+    private static string Sha(string sha) => BrainStore.Sha(sha) is { } s && s == sha
+        ? s : throw new ArgumentException("sha must be exactly 40 lowercase hexadecimal characters");
+
+    /// <summary>The copy delegate is a local test seam; production returns the destination after File.Copy without overwrite.</summary>
+    public int Record(string path, string repo, string sha, string project, string? filter, string? sequence,
+        string? storeRoot, string session, Func<string, string, string>? copy = null)
+    {
+        var root = RequireStore(storeRoot); // before even reading a file or consulting the store
+        Component(repo, "repo", 160);
+        Component(project, "project", 200);
+        Sha(sha);
+        Text(session, "session", 128);
+        if (filter is not null) Text(filter, "filter", 800);
+        var destination = Path.Combine(root, repo, sha, $"{project}-{Now().UtcDateTime:yyyyMMddTHHmmssZ}.trx");
+        Text(destination, "trx path", 800);
+        // Parse first to refuse malformed input before copying, then parse the verified copy for the actual DB values.
+        var source = TestDiff.ReadTrx(path, sequence);
+        foreach (var name in source.Outcomes.Keys) Text(name, "test name", 800);
+        var sourceHash = Freshness.FileSha256(path);
+        var copied = (copy ?? Copy)(path, destination);
+        var copiedHash = Freshness.FileSha256(copied);
+        if (copiedHash != sourceHash || Freshness.FileSha256(path) != sourceHash)
+            throw new IOException("testrun record: copied TRX SHA-256 differs from the source; no database rows written");
+        var run = TestDiff.ReadTrx(copied, sequence);
+        foreach (var name in run.Outcomes.Keys) Text(name, "test name", 800);
+        var gaps = string.Join("\n", run.Aborts.Select(a => "RUN ABORTED: " + a)
+            .Concat(run.Unfinished?.Select(n => "UNFINISHED: " + n) ?? Array.Empty<string>()).Concat(run.Gaps));
+        // 193 allows 2,000 characters; retain the refusal and say when the detailed list does not fit.
+        if (gaps.Length > 2000) gaps = gaps[..1950] + "\n[remaining gap details in the original run]";
+        var id = store.InsertRun(new RecordedTestRun
+        {
+            Repo = repo, Sha = sha, Project = project, Filter = filter, Results = run.Results,
+            Passed = run.PassedResults, Failed = run.FailedResults, NotRun = run.NotRunResults,
+            Complete = run.Complete, Gaps = gaps.Length == 0 ? null : gaps, TrxPath = destination,
+            TrxSha256 = copiedHash, Session = session, RecordedAtUtc = Now()
+        });
+        var failed = run.Failed.ToHashSet(StringComparer.Ordinal);
+        var notRun = run.NotRun.ToHashSet(StringComparer.Ordinal);
+        foreach (var (name, outcome) in run.Outcomes)
+            store.UpsertResult(new StoredTestResult
+            {
+                Repo = repo, Sha = sha, Project = project, TestName = name, RunId = id,
+                Outcome = failed.Contains(name) ? "Failed" : notRun.Contains(name) ? "NotRun" : outcome == "Passed" ? "Passed" : "Other"
+            });
+        return id;
+    }
+
+    private static string Copy(string source, string destination)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(source, destination, overwrite: false); // a same-second collision refuses, never replaces evidence
+        return destination;
+    }
+
+    public int Add(string repo, string line, string project, string test, int row, string reason, string session)
+    {
+        Text(repo, "repo", 160); Text(line, "line", 200); Text(project, "project", 200);
+        Text(test, "test", 800); Text(reason, "reason", 800, 20); Text(session, "session", 128);
+        if (row <= 0) throw new ArgumentException("row must be a positive board row ID");
+        return store.AddBaseline(new TestBaselineRow
+        {
+            Repo = repo, Line = line, Project = project, TestName = test, BoardRowId = row,
+            Reason = reason, AddedSession = session
+        });
+    }
+
+    public void Review(int id, string session)
+    {
+        Text(session, "session", 128);
+        var row = LiveRow(id);
+        if (row.AddedSession == session)
+            throw new InvalidOperationException("CK_TestBaseline_Fresh: the adding session cannot review its own baseline row");
+        if (row.ReviewedSession is not null) throw new InvalidOperationException($"baseline {id} is already reviewed");
+        store.ReviewBaseline(id, session);
+    }
+
+    private TestBaselineRow LiveRow(int id)
+    {
+        var row = store.GetBaseline(id) ?? throw new InvalidOperationException($"baseline {id} does not exist");
+        if (row.RetiredAtUtc is not null) throw new InvalidOperationException($"baseline {id} is retired");
+        return row;
+    }
+
+    public void Retire(int id, string by, string because)
+    {
+        Text(by, "retired by", 200); Text(because, "because", 800, 20);
+        LiveRow(id);
+        store.RetireBaseline(id, by, because);
+    }
+
+    public IReadOnlyList<string> List(string repo, string line) =>
+        store.ListBaselines(Text(repo, "repo", 160), Text(line, "line", 200), null, false)
+            .Select(r => $"{r.Id}: {r.Project} / {OneLine(r.TestName)}; row {r.BoardRowId}; "
+                + (r.ReviewedSession is null ? "unreviewed (not counted until reviewed)" : "reviewed")
+                + $"; {OneLine(r.Reason)}").ToArray();
+
+    public TestDiff.Result CompareFile(string repo, string line, string path, string? project, string? sequence)
+    {
+        var run = TestDiff.ReadTrx(path, sequence);
+        project ??= run.Project ?? throw new ArgumentException("testdiff --line needs --project when the TRX does not identify exactly one test assembly");
+        return Compare(repo, line, project, run);
+    }
+
+    public TestDiff.Result CompareCommit(string repo, string line, string sha, string project)
+    {
+        Text(repo, "repo", 160); Text(project, "project", 200); Sha(sha);
+        var recorded = store.LatestFullRun(repo, sha, project)
+            ?? throw new InvalidOperationException("testdiff --line: no unfiltered TestRun for this repo, sha and project");
+        var results = store.ReadResults(repo, sha, project);
+        // TestResult is latest-by-name, not historical. A filtered rerun can displace the full run's rows. Do not
+        // combine generations or silently turn their absence into a green comparison (193 has no historical results).
+        var gaps = new List<string>();
+        if (!recorded.Complete) gaps.Add(recorded.Gaps ?? "recorded run was incomplete");
+        var own = results.Where(r => r.RunId == recorded.Id).Select(r => (r.TestName, r.Outcome == "NotRun" ? "NotExecuted" : r.Outcome)).ToArray();
+        if (own.Length < recorded.Results && results.Any(r => r.RunId > recorded.Id))
+            gaps.Add("stored full-run results may have been overwritten by a later run; rerun and record the full project");
+        var run = new TestDiff.Run(recorded.TrxPath, own, own.Length, gaps, null);
+        return Compare(repo, line, project, run);
+    }
+
+    private TestDiff.Result Compare(string repo, string line, string project, TestDiff.Run run)
+    {
+        Text(repo, "repo", 160); Text(line, "line", 200); Text(project, "project", 200);
+        var reviewed = store.ListBaselines(repo, line, project, true);
+        var unreviewed = store.ListBaselines(repo, line, project, false).Where(r => r.ReviewedSession is null).ToArray();
+        return TestDiff.CompareBaseline(run, repo, line, project, reviewed, unreviewed);
+    }
+
+    public int Landed(string repo, string line, string repoDir)
+    {
+        Text(repo, "repo", 160); Text(line, "line", 200);
+        var branch = "refs/heads/" + line;
+        var valid = Git.Exec(repoDir, Git.DefaultTimeout, "check-ref-format", branch);
+        if (!valid.Ok) throw new ArgumentException("testrun landed: invalid or unverifiable line");
+        var remote = Git.Exec(repoDir, Git.DefaultTimeout, "ls-remote", "--exit-code", "fs01", branch);
+        var heads = (remote.Stdout ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && p[1] == branch).ToArray();
+        if (!remote.Ok || heads.Length != 1 || BrainStore.Sha(heads[0][0]) is not { } tip)
+            throw new InvalidOperationException("testrun landed: could not read the line's fs01 tip");
+        var landed = new List<int>();
+        foreach (var run in store.UnlandedRuns(repo))
+        {
+            var result = Git.Exec(repoDir, Git.DefaultTimeout, "merge-base", "--is-ancestor", Sha(run.Sha), tip);
+            if (result.Expired || result.ExitCode is not (0 or 1) || result.Stdout is null)
+                throw new InvalidOperationException($"testrun landed: could not check ancestry of {run.Sha}; fetch fs01 if the tip is absent locally");
+            if (result.ExitCode == 0) landed.Add(run.Id);
+        }
+        foreach (var id in landed) store.MarkLanded(id);
+        return landed.Count;
+    }
+
+    internal static string OneLine(string value) => value.ReplaceLineEndings(" ");
+}
