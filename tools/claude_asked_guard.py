@@ -106,7 +106,8 @@ def recent_prompts(session, transcript):
     payload (row 2092 item 3: no longer the machine-local claude_prompt_recorder file). None when it cannot be read.
     Reads the file's tail (4 MB, then 32 MB) so a large transcript costs little. DOES NOT COVER a prompt typed
     mid-turn and kept only as a queued_command attachment (#133556): it is not seen, so the guard may deny - fails
-    closed, never open."""
+    closed, never open. Nor a prompt whose content mixes text with an image (a pasted screenshot): only an
+    all-text prompt counts, so a verb typed beside a screenshot denies (fails closed)."""
     if not session or not transcript or not os.path.isfile(transcript):
         return None
     try:

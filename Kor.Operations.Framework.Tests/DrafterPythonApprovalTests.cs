@@ -44,14 +44,25 @@ public sealed class DrafterPythonApprovalTests : IDisposable
     public void IansTypedLineLifts() => Assert.True(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON for the one probe")));
 
     [Fact]
-    public void ALaneBriefHoldingTheWordsDoesNotLift() => Assert.False(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON", "sdk")));
+    public void ALaneBriefHoldingTheWordsDoesNotLift()
+    {
+        Assert.False(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON", "sdk")));
+        Assert.True(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON")));   // control: the same fixture DOES lift when typed
+    }
 
     [Fact]
-    public void APeerMessageHoldingTheWordsDoesNotLift() => Assert.False(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON", "meta")));
+    public void APeerMessageHoldingTheWordsDoesNotLift()
+    {
+        Assert.False(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON", "meta")));
+        Assert.True(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON")));   // control
+    }
 
     [Fact]
-    public void ALineOverAnHourOldDoesNotLift() =>
+    public void ALineOverAnHourOldDoesNotLift()
+    {
         Assert.False(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON", at: _now.AddMinutes(-61))));
+        Assert.True(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON")));   // control
+    }
 
     [Fact]
     public void AnotherSessionsTypedLineDoesNotLiftThisOne()
@@ -60,6 +71,7 @@ public sealed class DrafterPythonApprovalTests : IDisposable
         var path = Prompt(other, "IAN-APPROVED-PYTHON");
         ApprovalStore.Ingest(other, path, _now, Path.Combine(_root, "cache2"), _db);
         Assert.False(Lifted(Prompt(_session, "carry on")));
+        Assert.True(Lifted(Prompt(_session, "IAN-APPROVED-PYTHON")));   // control
     }
 
     [Fact]

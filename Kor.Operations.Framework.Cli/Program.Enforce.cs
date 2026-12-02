@@ -69,6 +69,8 @@ public static partial class Program
         {
             var cacheDir = o.Get("--cache-dir") ?? CheckCache.DefaultDir;
             var start = CheckCache.LoadRole(cacheDir, session!)?.StartFolder
+                // reached only with no cached role AND no CLAUDE_PROJECT_DIR: then one brain read (up to 3 s) replaces the
+                // old local transcript read (review 4528)
                 ?? Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") ?? SessionOrigin(session!, db) ?? cwd;
             SessionRoles.Role? role;
             if (db is not null)

@@ -69,7 +69,7 @@ CASES = [
     ("a2", [ANGRY], "Edit", {"file_path": r"C:\VIsual Studio Projects\Operations\Kor.Operations.Mcp\Director\DirectorBriefGenerator.cs", "old_string": "x", "new_string": "public static bool TryParseAnswer(DirectorAnswer answer, ..."},
      False, "Director code without an API marker"),
 
-    # Only Ian's token lifts it, and only within the last three messages.
+    # Only Ian's typed token lifts it: a line opening with IAN-APPROVED-API-USE in this session within the hour, from brain.Event.
     ("a3", [ANGRY, OK], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
      False, "the same brief line after IAN-APPROVED-API-USE"),
     ("a4", ["thanks", "what did rory say?", "any news?"], "Write", {"file_path": r"C:\VIsual Studio Projects\Operations\docs\codex\CODEX-COO-CARD-10.md", "content": BRIEF_LINE},
