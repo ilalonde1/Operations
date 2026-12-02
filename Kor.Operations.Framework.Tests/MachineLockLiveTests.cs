@@ -74,6 +74,34 @@ public sealed class MachineLockLiveTests
         Assert.Equal(2, r.Exit); Assert.Contains("no machine", r.Text); Assert.Equal(0, Events(db, session));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExactKeysAndForceKeepTheRemovedOwnershipInTheEvent(bool force)
+    {
+        var session = Session();
+        using (var db = BrainDb.OpenRolledBack())
+        {
+            WhollyFree(db); var f = new MachineFixture(Store(db));
+            Assert.Equal(0, f.Call("Take", "KOR-302N", "original lane", "Exact set", session, "user", 0).Exit);
+            foreach (var wrong in new[] { "exact set", "Exact set ", "Exact" })
+                Assert.Equal(4, f.Call("Free", "KOR-302N", wrong, null, false, null, "user", session).Exit);
+            Assert.Equal(4, f.Call("Free", "KOR-302N", null, session + " ", false, null, "user", session).Exit);
+            Assert.Equal(1, Events(db, session));
+            const string reason = "Confirmed that the original run has stopped.";
+            Assert.Equal(0, f.Call("Free", "KOR-302N", null, force ? null : session, force,
+                force ? reason : null, "user", session).Exit);
+            WhollyFree(db); Assert.Equal(2, Events(db, session));
+            var freed = BrainStore.NewestOfSession(session, new[] { "gate" }, db)!;
+            using var detail = JsonDocument.Parse(freed.Detail!);
+            Assert.Equal(force, detail.RootElement.GetProperty("forced").GetBoolean());
+            Assert.Equal("original lane", detail.RootElement.GetProperty("holder").GetString());
+            Assert.Equal("Exact set", detail.RootElement.GetProperty("purpose").GetString());
+            if (force) Assert.Equal(reason, detail.RootElement.GetProperty("because").GetString());
+        }
+        NothingKept(session);
+    }
+
     [Fact]
     public void TwoConnectionsCannotTakeTheSameRowAndBothRollBack()
     {

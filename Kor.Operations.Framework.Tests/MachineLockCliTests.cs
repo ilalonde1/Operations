@@ -30,6 +30,8 @@ public sealed class MachineLockCliTests
     [InlineData("take --machine KOR-302N --holder lane --purpose")]
     [InlineData("show --machien KOR-302N")]
     [InlineData("take --machine KOR-302N --holder lane --purpose set --force")]
+    [InlineData("take --machine KOR-302N --machine KOR-210 --holder lane --purpose set")]
+    [InlineData("free --machine KOR-302N --purpose --force")]
     public void BadArgumentsStayExitTwoEvenWithHook(string arguments)
     {
         var output = new StringWriter(); var error = new StringWriter();
