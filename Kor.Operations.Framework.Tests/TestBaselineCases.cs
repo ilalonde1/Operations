@@ -337,8 +337,11 @@ public class BaselineMemory : DispatchProxy
         switch (method!.Name)
         {
             case "ListBaselines":
-                return List(Baselines.Where(r => G<string>(r, "Repo") == (string)a[0]! && G<string>(r, "Line") == (string)a[1]!
-                    && (a[2] is null || G<string>(r, "Project") == (string)a[2]!) && G<DateTimeOffset?>(r, "RetiredAtUtc") is null
+                // Model the SQL store's case-insensitive scope lookup; test names remain ordinal.
+                return List(Baselines.Where(r => string.Equals(G<string>(r, "Repo"), (string)a[0]!, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(G<string>(r, "Line"), (string)a[1]!, StringComparison.OrdinalIgnoreCase)
+                    && (a[2] is null || string.Equals(G<string>(r, "Project"), (string)a[2]!, StringComparison.OrdinalIgnoreCase))
+                    && G<DateTimeOffset?>(r, "RetiredAtUtc") is null
                     && (!(bool)a[3]! || G<string?>(r, "ReviewedSession") is not null)));
             case "GetBaseline": return Baselines.SingleOrDefault(r => G<int>(r, "Id") == (int)a[0]!);
             case "AddBaseline":
