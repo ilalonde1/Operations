@@ -23,7 +23,10 @@ public static class StartCache
 
     public static string ResumePathFor(string dir, string module, string? session, bool hook)
     {
-        var identity = System.Text.Json.JsonSerializer.Serialize(new[] { module, session ?? Guid.NewGuid().ToString("N") });
+        // no session: ONE fixed key (review 4443: a new Guid per call left a never-reused cache file behind on every
+        // `--part resume --text` and every hook without a session_id). Safe to share: with no session the resume choice
+        // is the module's newest, the same for every caller without one.
+        var identity = System.Text.Json.JsonSerializer.Serialize(new[] { module, session ?? "no-session" });
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
         return PathFor(dir, module, "resume-" + hash, hook);
     }

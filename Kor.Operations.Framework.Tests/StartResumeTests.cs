@@ -203,6 +203,18 @@ public class StartResumeTests
         }
         finally { if (Directory.Exists(cache)) Directory.Delete(cache, true); }
     }
+
+    [Fact]
+    public void AResumeCacheWithNoSessionIsOneFileNotANewOneEveryCall()
+    {
+        // review 4443: a Guid per call wrote a never-reused cache file every time
+        var a = StartCache.ResumePathFor("C:/cache", "Framework", null, hook: false);
+        Assert.Equal(a, StartCache.ResumePathFor("C:/cache", "Framework", null, hook: false));
+        Assert.NotEqual(a, StartCache.ResumePathFor("C:/cache", "Framework", "session-a", hook: false));
+        Assert.NotEqual(StartCache.ResumePathFor("C:/cache", "Framework", "session-a", hook: true),
+                        StartCache.ResumePathFor("C:/cache", "Framework", "session-b", hook: true));
+    }
+
     [Fact]
     public void ResumeOptionsAreScopedAndNotPaged()
     {
