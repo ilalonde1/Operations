@@ -32,6 +32,10 @@ public sealed class AppZipGuardTests
     [InlineData("PowerShell", "robocopy 'C:\\VIsual Studio Projects\\_Publish\\_Ops' '" + Share + "' V35.zip /R:2", 35)]
     [InlineData("PowerShell", "Compress-Archive -Path C:\\x\\V35 -DestinationPath C:\\x\\V35.zip", 35)]
     [InlineData("PowerShell", "[IO.Compression.ZipFile]::CreateFromDirectory('C:\\x\\V35', 'C:\\x\\V35.zip', 'Optimal', $true)", 35)]
+    // review 4582: dot-sourcing, a positional or abbreviated Compress-Archive destination
+    [InlineData("PowerShell", ". .\\tools\\deploy-newerforma-app.ps1 -Version 35", 35)]
+    [InlineData("PowerShell", "Compress-Archive C:\\x\\V35 C:\\x\\V35.zip", 35)]
+    [InlineData("PowerShell", "Compress-Archive -Path C:\\x\\V35 -Dest C:\\x\\V35.zip -Force", 35)]
     public void BuildOrSendIsRefusedWithItsVersion(string tool, string command, int version)
     {
         var r = AppZipGuard.Decide(tool, command);
@@ -62,6 +66,23 @@ public sealed class AppZipGuardTests
     }
 
     [Fact]
+    public void CreateFromDirectoryInsideAScriptTheCommandRunsIsRefused()
+    {
+        // review 4582: the method call sits in a script, not in the command line
+        var dir = Path.Combine(AppContext.BaseDirectory, "appzip-script-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "pack.ps1"),
+                "Add-Type -AssemblyName System.IO.Compression.FileSystem\n[IO.Compression.ZipFile]::CreateFromDirectory('C:\\x\\V36', 'C:\\x\\V36.zip')\n");
+            Assert.Equal(36, AppZipGuard.Decide("PowerShell", "& ./pack.ps1", dir)?.Version);
+            File.WriteAllText(Path.Combine(dir, "pack.ps1"), "Write-Host 'nothing zipped'\n");
+            Assert.Null(AppZipGuard.Decide("PowerShell", "& ./pack.ps1", dir));   // control: the same run, no zip
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void AScriptRunWithNoVersionIsRefusedAndCannotBeLifted()
     {
         var r = AppZipGuard.Decide("PowerShell", "& '.\\tools\\deploy-newerforma-app.ps1' -StageOnly")!;
@@ -79,8 +100,12 @@ public sealed class AppZipGuardTests
     [InlineData("IAN-APPROVED-APP-ZIP V3", 35, false)]
     [InlineData("IAN-APPROVED-APP-ZIP", 35, false)]
     [InlineData("yes IAN-APPROVED-APP-ZIP V35", 35, false)]
+    [InlineData("IAN-APPROVED-APP-ZIP\nV35", 35, false)]      // review 4582: the version on the next line is not the line
+    [InlineData("IAN-APPROVED-APP-ZIP\n35", 35, false)]
     public void ThePhraseIsKeyedToOneVersion(string line, int version, bool lifts) =>
-        Assert.Equal(lifts, System.Text.RegularExpressions.Regex.IsMatch(line, AppZipGuard.Phrase(version)));
+        // ApprovalStore matches with Multiline, so the test does too
+        Assert.Equal(lifts, System.Text.RegularExpressions.Regex.IsMatch(line, AppZipGuard.Phrase(version),
+            System.Text.RegularExpressions.RegexOptions.Multiline));
 
     [Fact]
     public void TheRefusalNamesThePhraseKeyAndWindow()
@@ -144,8 +169,11 @@ public sealed class AppZipApprovalTests : IDisposable
     [Fact]
     public void AnotherSessionsLineDoesNotLift()
     {
+        // review 4582: the other session's typed line is INGESTED into the (rolled-back) brain.Event first, and shown there,
+        // so only the session scope can stop it lifting this session
         var other = "zz-appzip-other-" + Guid.NewGuid().ToString("N");
-        Prompt(other, "IAN-APPROVED-APP-ZIP V35");
+        ApprovalStore.Ingest(other, Prompt(other, "IAN-APPROVED-APP-ZIP V35"), _now, Path.Combine(_root, "cache-other"), _db);
+        Assert.NotNull(ApprovalStore.Find(AppZipGuard.Phrase(35), _now - AppZipGuard.Window, other, _db, _now));
         Assert.False(Lifted(V35, Prompt(_session, "carry on")));
     }
 

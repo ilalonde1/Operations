@@ -11,12 +11,14 @@ namespace Kor.Operations.Framework.Enforce;
 /// for V35 does not lift V36. It runs inside kor enforce in every enrolled repo, beside <see cref="DrafterPythonGuard"/>.
 ///
 /// COVERS (Bash and PowerShell, on the segments kor enforce reads, so also inside bash -c, pwsh -Command and a script the
-/// command runs): tools/deploy-newerforma-app.ps1 run in command position - by its path, after &amp;, or as pwsh/powershell
-/// -File - in any mode (-StageOnly builds the zip; -SkipPublish sends it); its version from -Version N, -Version:N or the
-/// first bare number. The port of Operations tools/claude_bash_guard.py rule 9's command-position match, narrowed to this
-/// one script. A copy or move (cp, mv, copy, move, xcopy, robocopy, Copy-Item, Move-Item) whose destination is in the share's
-/// \Newerforma\New folder and that carries a V&lt;N&gt;.zip (as its source or its destination name). A Compress-Archive whose
-/// -DestinationPath is a V&lt;N&gt;.zip, and [IO.Compression.ZipFile]::CreateFromDirectory in a segment naming a V&lt;N&gt;.zip.
+/// command runs): tools/deploy-newerforma-app.ps1 run in command position - by its path, after &amp;, dot-sourced, or as
+/// pwsh/powershell -File - in any mode (-StageOnly builds the zip; -SkipPublish sends it); its version from -Version N,
+/// -Version:N or the first bare number. The port of Operations tools/claude_bash_guard.py rule 9's command-position match,
+/// narrowed to this one script. A copy or move (cp, mv, copy, move, xcopy, robocopy, Copy-Item, Move-Item) whose destination
+/// is in the share's \Newerforma\New folder and that carries a V&lt;N&gt;.zip (as its source or its destination name). A
+/// Compress-Archive whose destination (-DestinationPath, an abbreviation such as -Dest, or the second positional word) is a
+/// V&lt;N&gt;.zip. [IO.Compression.ZipFile]::CreateFromDirectory naming a V&lt;N&gt;.zip on its line, outside quotes, in the
+/// command or anywhere in a script the command runs (read whole).
 ///
 /// PASSES: reading the share (Get-ChildItem, ZipFile::OpenRead, Get-FileHash, ls), a V&lt;N&gt;.provenance.txt copied to it,
 /// other zips and other publish/deploy scripts (publish-opportunities.ps1, deploy-networkops-service.ps1), a mention in
@@ -55,10 +57,18 @@ public static class AppZipGuard
             var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
             var shell = tool == "PowerShell" ? Shell.PowerShell : Shell.Bash;
             if (CreateFromDirectory(input, shell) is { } zipped) return zipped;
+            var scripts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var seg in CommandSegments.Of(input, shell, dir))
             {
+                // review 4582: a script the command runs (Origin 'script <path>', already read by CommandSegments within its
+                // 1 MB cap) is searched WHOLE for CreateFromDirectory: its segments split the call at '(' as the command does
+                if (seg.Origin.StartsWith("script ", StringComparison.Ordinal) && scripts.Add(seg.Origin)
+                    && File.Exists(seg.Origin[7..]) && CreateFromDirectory(File.ReadAllText(seg.Origin[7..]), seg.Shell) is { } inScript)
+                    return inScript;
                 var (words, _) = DrafterPythonGuard.Parse(seg.Text, seg.Shell);
-                if (words.Count > 0 && words[0] == "&") words.RemoveAt(0);
+                // dot-sourcing ('. .\tools\deploy-newerforma-app.ps1') runs the script too (review 4582). A leading '&'
+                // never reaches here: ShellText splits a PowerShell segment at it.
+                if (words.Count > 1 && words[0] == ".") words.RemoveAt(0);
                 if (words.Count == 0) continue;
                 if (OfSegment(words, seg.Text) is { } r) return r;
             }
@@ -96,8 +106,16 @@ public static class AppZipGuard
                 zip = args.Skip(2).Select(a => Regex.Match(a, @"\AV(\d{1,4})\.zip\z", RegexOptions.IgnoreCase)).FirstOrDefault(m => m.Success) ?? Match.Empty;
             return zip.Success ? new Refusal(int.Parse(zip.Groups[1].Value), $"copies the zip to the share `{Clip(text)}`") : null;
         }
-        if (p == "compress-archive" && Flag(words, "-destinationpath") is { } to && ZipName.Match(to) is { Success: true } built)
-            return new Refusal(int.Parse(built.Groups[1].Value), $"builds the zip `{Clip(text)}`");
+        if (p == "compress-archive")
+        {
+            // review 4582: -DestinationPath, any abbreviation of it (-Dest, -D...), or the second positional word
+            string? to = null;
+            for (var i = 1; i + 1 < words.Count && to is null; i++)
+                if (words[i].Length > 2 && "-destinationpath".StartsWith(words[i].ToLowerInvariant(), StringComparison.Ordinal)) to = words[i + 1];
+            to ??= Args(words).Skip(1).FirstOrDefault();
+            if (to is not null && ZipName.Match(to) is { Success: true } built)
+                return new Refusal(int.Parse(built.Groups[1].Value), $"builds the zip `{Clip(text)}`");
+        }
         return null;
     }
 
@@ -140,7 +158,7 @@ public static class AppZipGuard
 
     /// <summary>The approval pattern for version <paramref name="v"/>: the token opens the line, then V&lt;v&gt; or &lt;v&gt; as
     /// a whole word (V35 does not match V350).</summary>
-    public static string Phrase(int v) => "^" + Regex.Escape(Approval) + @"\s+[Vv]?" + v + @"(?:\s|$)";
+    public static string Phrase(int v) => "^" + Regex.Escape(Approval) + @"[ \t]+[Vv]?" + v + @"(?:[ \t]|$)";   // review 4582: one line only
 
     public static string Says(Refusal r) =>
         $"{RuleName}: this call {r.How}. The firm-wide app zip is Ian's decision, never a session's ('deploy' means the Worker). " +
