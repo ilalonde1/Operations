@@ -294,8 +294,8 @@ public static class EnrollCheck
         var boardPages = board.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var boardLost = Enumerable.Range(1, boardDeclared).Where(p => !boardPages.Contains(p)).ToList();
         if (boardLost.Count > 0) findings.Add($"missing SessionStart kor start --part board --page {string.Join(",", boardLost)} of {boardDeclared}");
-        // records pages: every page 1..M of the M the hooks declare; none at all only on the small start (kor recall --hook
-        // on UserPromptSubmit, row 1893) - without it, the records reach the session nowhere
+        // records pages: every page 1..M of the M the hooks declare; with no pages, the --newest summary AND kor recall --hook on
+        // UserPromptSubmit (rule below) - without them, the records reach the session nowhere
         var rec = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();
         var newest = rec.Any(c => c.Has("--newest"));
         var recPaged = rec.Where(c => !c.Has("--newest")).ToList();
