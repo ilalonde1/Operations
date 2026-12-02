@@ -41,6 +41,15 @@ public sealed class ApprovalStoreFollowupTests : IDisposable
         Assert.NotNull(BudgetApproval.Find(2248, "IAN-APPROVED-BUDGET", _session, null, _root, _now, db, _root));
     }
 
+    [Fact]
+    public void TokenBeyondTheTextCapIsRecordedButCannotGrant()
+    {
+        File.WriteAllText(PathOf, Line(new string('x', 4000) + "\nIAN-APPROVED-BUDGET 2248"));
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Equal(1, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+        Assert.Null(ApprovalStore.Find("IAN-APPROVED-BUDGET 2248", _now.AddHours(-12), _session, db, _now));
+    }
+
     [Theory]
     [InlineData("> IAN-APPROVED-SKIP-SAMPLE 31218")]
     [InlineData("\"IAN-APPROVED-SKIP-SAMPLE 31218\"")]

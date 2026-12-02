@@ -83,7 +83,7 @@ public static class ApprovalStore
                     text = Redact.Text(SecretGuard.Mask(text))!;
                     var partialLastLine = text.Length > 4000 && text[4000] is not ('\n' or '\r');
                     text = text[..Math.Min(text.Length, 4000)];
-                    if (ApprovalPrompt.CarriesToken(CompleteText(text, partialLastLine))) pending.Add(new(uuid.ToString(), lineNumber, at, source, text, partialLastLine));
+                    pending.Add(new(uuid.ToString(), lineNumber, at, source, text, partialLastLine));
                 }
             }
             var end = stream.Position;
