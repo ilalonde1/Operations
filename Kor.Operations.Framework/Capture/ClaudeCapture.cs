@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -75,6 +76,15 @@ public static class ClaudeCapture
     /// known - with Detail saying so (source null, source_why, module_from).
     /// </summary>
     public static BrainEvent? Tool(HookInput h, string? moduleOverride, SourceResolver.Probe? probe = null)
+    {
+        // Classify returns null for these too. Avoid initializing its shell/result regexes for Read and other
+        // non-command hooks; approval ingestion still runs first at the capture-tool call site.
+        if (string.IsNullOrWhiteSpace(h.Command)) return null;
+        return CommandTool(h, moduleOverride, probe);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static BrainEvent? CommandTool(HookInput h, string? moduleOverride, SourceResolver.Probe? probe)
     {
         var output = h.Error is null ? h.Output : string.IsNullOrEmpty(h.Output) ? h.Error : h.Output + "\n" + h.Error;
         // row 1393: a background launch's response is "Command running in background" - nothing has run yet. Its result is

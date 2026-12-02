@@ -154,6 +154,222 @@ public sealed class ApprovalStoreFollowupTests : IDisposable
         Assert.All(errors, e => Assert.Contains("database", e.Message));
     }
 
+    // These measure actual work and stored physical lines, not wall-clock thresholds. They do not cover
+    // simultaneous writers or escaped token letters; a transcript encoding IAN-APPROVED- as Unicode escapes
+    // would evade the byte pre-check (Claude's literal-token encoding is the documented assumption).
+    [Fact]
+    public void NoTokenAppendReadsOnlyTheTailWithoutJsonParsingOrDatabaseCalls()
+    {
+        File.WriteAllText(PathOf, string.Concat(Enumerable.Repeat("{}\n", 10000)));
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root));
+        var old = CheckCache.LoadRole(_root, _session)!.ApprovalScan!;
+        const string block = "\r\n{not json}\r{}\n";
+        File.AppendAllText(PathOf, block);
+        var work = new ApprovalStore.ScanWork();
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, null, work));
+        Assert.Equal(Encoding.UTF8.GetByteCount(block), work.BytesRead);
+        Assert.Equal(0, work.ParsedLines);
+        Assert.Equal(0, work.DatabaseCalls);
+        var scan = CheckCache.LoadRole(_root, _session)!.ApprovalScan!;
+        Assert.Equal(old.Length + work.BytesRead, scan.Length);
+        Assert.Equal(old.Line + 3, scan.Line);
+        Assert.NotEqual(old.TailHash, scan.TailHash);
+        var unchanged = new ApprovalStore.ScanWork();
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, null, unchanged));
+        Assert.Equal(0, unchanged.BytesRead);
+        Assert.Equal(0, unchanged.ParsedLines);
+        Assert.Equal(0, unchanged.DatabaseCalls);
+    }
+
+    [Fact]
+    public void NoTokenAppendWorksWithAClosedDatabase()
+    {
+        File.WriteAllText(PathOf, "{}\n");
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+        db.Cn.Close();
+        File.AppendAllText(PathOf, Line("ordinary typed prompt"));
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+        File.AppendAllText(PathOf, Line("IAN-APPROVED-BUDGET 2248"));
+        Assert.ThrowsAny<Exception>(() => ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+    }
+
+    [Fact]
+    public void ReadHookRecordsItsTypedTokenBeforeTheNoCommandCaptureReturn()
+    {
+        File.WriteAllText(PathOf, Line("IAN-APPROVED-COORDINATOR-WORK"));
+        var payload = JsonSerializer.Serialize(new { tool_name = "Read", tool_input = new { file_path = "README.md" },
+            hook_event_name = "PostToolUse", session_id = _session, transcript_path = PathOf, cwd = _root });
+        using var db = BrainDb.OpenRolledBack();
+        var output = new StringWriter(); var error = new StringWriter();
+        Assert.Equal(0, Program.Run(["capture-tool", "--hook", "--cache-dir", _root], () => payload, output, error,
+            Path.Combine(_root, "errors.log"), db));
+        var row = Assert.Single(BrainStore.Last("Framework", 1000, null, db), e => e.Session == _session);
+        Assert.Equal("ian-typed", row.Outcome);
+        Assert.Equal("gate", row.Kind);
+        Assert.Empty(output.ToString());
+        Assert.Empty(error.ToString());
+    }
+
+    [Theory]
+    [InlineData("\n", 1)]
+    [InlineData("\r\n", 6)]
+    [InlineData("\r", 11)]
+    public void FindRecordsASplitTokenAfterSkippedBlocksWithTheFullScanLineNumber(string newline, int split)
+    {
+        const string token = "IAN-APPROVED-COORDINATOR-WORK";
+        File.WriteAllText(PathOf, "{}" + newline);
+        int incrementalLine;
+        using (var db = BrainDb.OpenRolledBack())
+        {
+            Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+            // CR/LF boundary inside the raw 4096-byte buffer, blank and malformed complete lines included.
+            File.AppendAllText(PathOf, new string(' ', 4095) + newline + "{bad}" + newline + "{}" + newline);
+            var work = new ApprovalStore.ScanWork();
+            Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db, work));
+            Assert.Equal(0, work.ParsedLines);
+            Assert.Equal(0, work.DatabaseCalls);
+            var prompt = Line(token);
+            var padding = new string(' ', 4096 - split - prompt.IndexOf(token, StringComparison.Ordinal));
+            File.AppendAllText(PathOf, padding + prompt);
+            // The reader must ingest the token (split across byte-search chunks) before deciding from the DB.
+            var found = ApprovalStore.Find("^" + token + "$", _now.AddHours(-12), _session, db, _now,
+                callingSession: _session, transcript: PathOf, cacheDir: _root)!;
+            Assert.NotNull(found);
+            using var detail = JsonDocument.Parse(BrainStore.EventById(found.Id, db)!.Detail!);
+            incrementalLine = detail.RootElement.GetProperty("line").GetInt32();
+            Assert.Equal(5, incrementalLine);
+            Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+        }
+        using var full = BrainDb.OpenRolledBack();
+        var rescanned = ApprovalStore.Find("^" + token + "$", _now.AddHours(-12), _session, full, _now,
+            callingSession: _session, transcript: PathOf, cacheDir: _root)!;
+        using var fullDetail = JsonDocument.Parse(BrainStore.EventById(rescanned.Id, full)!.Detail!);
+        Assert.Equal(incrementalLine, fullDetail.RootElement.GetProperty("line").GetInt32());
+    }
+
+    [Fact]
+    public void TokenFreePartialLineIsRetriedWhenTheRestOfItsTokenArrives()
+    {
+        const string token = "IAN-APPROVED-COORDINATOR-WORK";
+        File.WriteAllText(PathOf, "{}\n");
+        var prompt = Line(token);
+        var cut = prompt.IndexOf(token, StringComparison.Ordinal) + 5;
+        File.AppendAllText(PathOf, prompt[..cut]);
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root));
+        var scan = CheckCache.LoadRole(_root, _session)!.ApprovalScan!;
+        Assert.Equal(3, scan.Length);
+        Assert.Equal(1, scan.Line);
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, db));
+        File.AppendAllText(PathOf, prompt[cut..^1]); // valid JSON, still waiting for its newline
+        var work = new ApprovalStore.ScanWork();
+        Assert.Equal(1, ApprovalStore.Ingest(_session, PathOf, _now, _root, db, work));
+        Assert.Equal(1, work.ParsedLines);
+        Assert.Equal(1, work.DatabaseCalls);
+        File.AppendAllText(PathOf, "\n" + Line("IAN-APPROVED-BUDGET 2248"));
+        var found = ApprovalStore.Find("^IAN-APPROVED-BUDGET 2248$", _now.AddHours(-12), _session, db, _now,
+            callingSession: _session, transcript: PathOf, cacheDir: _root)!;
+        using var detail = JsonDocument.Parse(BrainStore.EventById(found.Id, db)!.Detail!);
+        Assert.Equal(3, detail.RootElement.GetProperty("line").GetInt32());
+    }
+
+    [Fact]
+    public void UpdatingOnlyTheCheckpointPreservesRoleAndApprovalLogState()
+    {
+        var role = new CheckCache.RoleSnapshot(_now, null, new SessionRoles.Role("worker", "explicit"), _root,
+            _now.AddSeconds(30), LoggedApproval: _now.AddMinutes(-1));
+        CheckCache.SaveRole(_root, _session, role);
+        File.WriteAllText(PathOf, "{}\n");
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root));
+        var saved = CheckCache.LoadRole(_root, _session)!;
+        Assert.Equal(role, saved with { ApprovalScan = null });
+        Assert.Equal(saved.ApprovalScan, CheckCache.LoadApprovalScan(_root, _session));
+    }
+
+    [Fact]
+    public void SessionValidationRetainsTheExactAsciiAndLengthPolicy()
+    {
+        var previous = new System.Text.RegularExpressions.Regex(@"\A[A-Za-z0-9_-]{1,64}\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        Assert.False(SessionRoles.ValidSession(null));
+        foreach (var length in new[] { 0, 1, 63, 64, 65 })
+            Assert.Equal(previous.IsMatch(new string('a', length)), SessionRoles.ValidSession(new string('a', length)));
+        for (var c = 0; c <= char.MaxValue; c++)
+        {
+            var session = "a" + (char)c + "0";
+            Assert.Equal(previous.IsMatch(session), SessionRoles.ValidSession(session));
+        }
+    }
+
+    [Fact]
+    public void Sha256CheckpointReusesTheTailWithoutAFullScan()
+    {
+        var prefix = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("{}\n", 1000)));
+        File.WriteAllBytes(PathOf, prefix);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(prefix.AsSpan(prefix.Length - 256)));
+        var old = new ApprovalStore.Scan(Path.GetFullPath(PathOf), prefix.Length, File.GetLastWriteTimeUtc(PathOf), 1000, hash);
+        CheckCache.SaveRole(_root, _session, new(_now, null, null, null, ApprovalScan: old));
+        File.AppendAllText(PathOf, "{}\n");
+        var work = new ApprovalStore.ScanWork();
+        Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root, null, work));
+        Assert.Equal(3, work.BytesRead);
+        var scan = CheckCache.LoadRole(_root, _session)!.ApprovalScan!;
+        Assert.Equal(1001, scan.Line);
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(PathOf)[^256..])), scan.TailHash);
+    }
+
+    [Fact]
+    public void CheckpointHashMatchesManagedSha256ForEmptyShortAndLongTails()
+    {
+        foreach (var length in new[] { 0, 1, 255, 256, 257, 4096 })
+        {
+            var bytes = Enumerable.Range(0, length).Select(i => (byte)('0' + i % 8)).ToArray();
+            if (length > 0) bytes[^1] = (byte)'\n';
+            File.WriteAllBytes(PathOf, bytes);
+            Assert.Equal(0, ApprovalStore.Ingest(_session, PathOf, _now, _root));
+            var scan = CheckCache.LoadRole(_root, _session)!.ApprovalScan!;
+            Assert.Equal(length, scan.Length);
+            var expected = System.Security.Cryptography.SHA256.HashData(bytes.AsSpan(Math.Max(0, length - 256)));
+            Assert.Equal(Convert.ToHexString(expected), scan.TailHash);
+        }
+    }
+
+    [Fact]
+    public void DirectFileStampMatchesFrameworkLengthAndUtcTimestamp()
+    {
+        File.WriteAllText(PathOf, "{}\n");
+        foreach (var at in new[] { _now.UtcDateTime, new DateTime(2020, 7, 1, 12, 30, 45, DateTimeKind.Utc) })
+        {
+            File.SetLastWriteTimeUtc(PathOf, at);
+            var expected = new FileInfo(PathOf);
+            var actual = ApprovalStore.ReadStamp(PathOf);
+            Assert.Equal(expected.Length, actual.Length);
+            Assert.Equal(expected.LastWriteTimeUtc, actual.LastWriteUtc);
+            Assert.Equal(DateTimeKind.Utc, actual.LastWriteUtc.Kind);
+        }
+        Assert.Throws<FileNotFoundException>(() => ApprovalStore.ReadStamp(PathOf + ".missing"));
+    }
+
+    [Fact]
+    public void CheckpointWritesPreserveEscapedJsonAndUnknownRoleFields()
+    {
+        var cachePath = Path.Combine(_root, "kor-role-" + _session + ".json");
+        var role = new CheckCache.RoleSnapshot(_now, null, new SessionRoles.Role("worker", "quoted \"é\""), _root);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(role))!;
+        node["future\"field"] = "line\n\\résumé";
+        File.WriteAllText(cachePath, node.ToJsonString());
+        var scan = new ApprovalStore.Scan("C:\\résumé\\\"quoted\".jsonl", 12, _now.UtcDateTime, 3, "escaped\n\"hash");
+        foreach (var next in new[] { scan, scan with { Length = 24, Line = 6 } })
+        {
+            CheckCache.SaveApprovalScan(_root, _session, next);
+            Assert.Equal(next, CheckCache.LoadApprovalScan(_root, _session));
+            Assert.Equal(role, CheckCache.LoadRole(_root, _session)! with { ApprovalScan = null });
+            using var actual = JsonDocument.Parse(File.ReadAllText(cachePath));
+            Assert.Equal("line\n\\résumé", actual.RootElement.GetProperty("future\"field").GetString());
+        }
+    }
+
     public void Dispose()
     {
         using var db = BrainDb.OpenRead(KorStandardsConnection.Login.Brain, true);

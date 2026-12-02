@@ -1,10 +1,12 @@
 using System.Data;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Enforce;
+using Microsoft.Win32.SafeHandles;
 
 namespace Kor.Operations.Framework.Capture;
 
@@ -24,38 +26,116 @@ public static class ApprovalStore
     public sealed record Scan(string Transcript, long Length, DateTime LastWriteUtc, int Line, string? TailHash = null);
     private sealed record Pending(string Uuid, int Line, DateTimeOffset At, string Source, string Text, bool PartialLastLine);
     // Caller-owned transactions must not persist offsets before the caller commits (or after a test rolls back).
-    private static readonly ConditionalWeakTable<BrainDb, Dictionary<string, Scan>> TransactionScans = new();
+    private static class TransactionState
+    {
+        internal static readonly ConditionalWeakTable<BrainDb, Dictionary<string, Scan>> Scans = new();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Dictionary<string, Scan> ScansFor(BrainDb db) => TransactionState.Scans.GetOrCreateValue(db);
+
+    // Per-call counters for the incremental-work regression cases; no shared state or production logging.
+    // BytesRead counts the candidate scan, excluding the bounded 256-byte checkpoint fingerprint reads.
+    internal sealed class ScanWork
+    {
+        internal long BytesRead;
+        internal int ParsedLines;
+        internal int DatabaseCalls;
+    }
 
     /// <summary>Reads the appended tail, opens SQL only for candidate prompts, and checkpoints only after successful
     /// writes. Caller-owned transactions keep offsets in memory for that unit of work; their disposal loses them.</summary>
     public static int Ingest(string? session, string? transcript, DateTimeOffset now, string? cacheDir = null, BrainDb? db = null)
+        => Ingest(session, transcript, now, cacheDir, db, null);
+
+    internal static int Ingest(string? session, string? transcript, DateTimeOffset now, string? cacheDir, BrainDb? db, ScanWork? work)
     {
         if (!SessionRoles.ValidSession(session) || session == "unknown" || transcript is null || !File.Exists(transcript)) return 0;
         cacheDir ??= CheckCache.DefaultDir;
-        var state = db is null ? CheckCache.LoadRole(cacheDir, session!) : null;
-        var local = db is null ? null : TransactionScans.GetOrCreateValue(db);
+        var local = db is null ? null : ScansFor(db);
         var key = Path.GetFullPath(transcript);
         var transactionKey = session + "|" + key;
-        var scan = local is null ? state?.ApprovalScan : local.GetValueOrDefault(transactionKey);
-        var info = new FileInfo(transcript);
+        var scan = local is null ? CheckCache.LoadApprovalScan(cacheDir, session!) : local.GetValueOrDefault(transactionKey);
+        var info = ReadStamp(transcript);
         var reuse = scan is not null && scan.TailHash is not null && scan.Transcript == key && info.Length >= scan.Length
-            && (info.Length == scan.Length ? info.LastWriteTimeUtc == scan.LastWriteUtc : TailHash(transcript, scan.Length) == scan.TailHash);
+            && (info.Length != scan.Length || info.LastWriteUtc == scan.LastWriteUtc);
         if (reuse && info.Length == scan!.Length) return 0;
-        var lineNumber = reuse ? scan!.Line : 0;
+        return IngestTail(session!, transcript, now, cacheDir, db, work, local, key, transactionKey, info, reuse ? scan : null);
+    }
+
+    // Keep the JSON/SQL reader and its JIT dependencies off the unchanged-file path.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int IngestTail(string session, string transcript, DateTimeOffset now, string cacheDir, BrainDb? db,
+        ScanWork? work, Dictionary<string, Scan>? local, string key, string transactionKey,
+        (long Length, DateTime LastWriteUtc) info, Scan? scan)
+    {
+        using var handle = File.OpenHandle(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (scan is not null && TailHash(handle, scan.Length) != scan.TailHash) scan = null;
+        var tail = InspectTail(handle, scan?.Length ?? 0, scan?.Line ?? 0, work);
+        var lineNumber = tail.Line;
+        var length = tail.Length;
+        var inserted = tail.HasToken ? RecordPrompts(session, transcript, now, db, scan, work, out lineNumber, out length) : 0;
+        var next = new Scan(key, length, info.LastWriteUtc, lineNumber, TailHash(handle, length));
+        if (local is not null) local[transactionKey] = next;
+        else CheckCache.SaveApprovalScan(cacheDir, session, next);
+        return inserted;
+    }
+
+    /// <summary>Search every appended byte, with overlap at buffer boundaries, without parsing token-free JSON.
+    /// Assumes Claude writes IAN-APPROVED- literally, never as Unicode escapes (\uXXXX). Counts CR/LF/CRLF like ReadLine
+    /// and retains the unfinished final line, including partial UTF-8, for the next call. This is a candidate filter,
+    /// never an approval decision: a hit always takes the original typed-prompt and database path.</summary>
+    private static (bool HasToken, int Line, long Length) InspectTail(SafeFileHandle handle, long start, int line, ScanWork? work)
+    {
+        ReadOnlySpan<byte> token = "IAN-APPROVED-"u8;
+        var bytes = new byte[4096 + token.Length - 1];
+        var overlap = 0;
+        var hasToken = false;
+        var previousCr = false;
+        var position = start;
+        var complete = start;
+        int count;
+        while ((count = RandomAccess.Read(handle, bytes.AsSpan(overlap, 4096), position)) > 0)
+        {
+            if (work is not null) work.BytesRead += count;
+            var span = bytes.AsSpan(0, overlap + count);
+            hasToken |= span.IndexOf(token) >= 0;
+            foreach (var b in span[overlap..])
+            {
+                position++;
+                if (b == '\r' || b == '\n' && !previousCr) line++;
+                if (b is (byte)'\r' or (byte)'\n') complete = position;
+                previousCr = b == '\r';
+            }
+            overlap = Math.Min(token.Length - 1, span.Length);
+            span[^overlap..].CopyTo(bytes);
+        }
+        return (hasToken, line, complete);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RecordPrompts(string session, string transcript, DateTimeOffset now, BrainDb? db, Scan? scan,
+        ScanWork? work, out int lineNumber, out long length)
+    {
+        var reuse = scan is not null;
+        lineNumber = reuse ? scan!.Line : 0;
         var pending = new List<Pending>();
         long? incompleteAt = null;
-        long length;
         // FindCached's incremental scan, moved to ingestion rather than keeping an approval decision in a file.
-        using (var stream = File.Open(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using var stream = File.Open(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        stream.Seek(scan?.Length ?? 0, SeekOrigin.Begin);
+        using (var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true))
         {
-            if (reuse) stream.Seek(scan!.Length, SeekOrigin.Begin);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
             while (reader.ReadLine() is { } line)
             {
                 lineNumber++;
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 JsonDocument doc;
-                try { doc = JsonDocument.Parse(line); }
+                try
+                {
+                    if (work is not null) work.ParsedLines++;
+                    doc = JsonDocument.Parse(line);
+                }
                 catch (JsonException)
                 {
                     // Checkpoint the complete prefix even on the first scan of a large transcript. An unfinished final
@@ -100,7 +180,9 @@ public static class ApprovalStore
             }
             length = incompleteAt ?? end;
         }
-        var inserted = pending.Count == 0 ? 0 : BrainDb.Use(db, d =>
+        if (pending.Count == 0) return 0;
+        if (work is not null) work.DatabaseCalls++;
+        var inserted = BrainDb.Use(db, d =>
         {
             var count = 0;
             foreach (var p in pending)
@@ -117,24 +199,62 @@ public static class ApprovalStore
             }
             return count;
         });
-        var next = new Scan(key, length, info.LastWriteTimeUtc, lineNumber, TailHash(transcript, length));
-        if (local is not null) local[transactionKey] = next;
-        else
-        {
-            state = CheckCache.LoadRole(cacheDir, session!) ?? new(DateTimeOffset.MinValue, null, null, null);
-            CheckCache.SaveRole(cacheDir, session!, state with { ApprovalScan = next });
-        }
         return inserted;
     }
 
-    private static string TailHash(string path, long length)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string TailHash(SafeFileHandle handle, long length)
     {
-        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var bytes = new byte[(int)Math.Min(256, length)];
-        stream.Seek(length - bytes.Length, SeekOrigin.Begin);
-        stream.ReadExactly(bytes);
-        return Convert.ToHexString(SHA256.HashData(bytes));
+        var read = 0;
+        while (read < bytes.Length)
+        {
+            var count = RandomAccess.Read(handle, bytes.AsSpan(read), length - bytes.Length + read);
+            if (count == 0) throw new EndOfStreamException("Transcript truncated while checking the approval offset");
+            read += count;
+        }
+        // Same SHA256 and cache representation. Windows' predefined provider avoids loading/JITting the managed
+        // crypto stack in each fresh hook; never persist raw transcript bytes in this convenience cache.
+        var hash = new byte[32];
+        const int sha256Algorithm = 0x41; // BCRYPT_SHA256_ALG_HANDLE (Windows 10+)
+        if (OperatingSystem.IsWindowsVersionAtLeast(10) && BCryptHash(sha256Algorithm, 0, 0, bytes, bytes.Length, hash, hash.Length) == 0)
+            return Convert.ToHexString(hash);
+        return ManagedTailHash(bytes);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string ManagedTailHash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    [DllImport("bcrypt.dll", ExactSpelling = true)]
+    private static extern int BCryptHash(nint algorithm, nint secret, int secretLength, byte[] input, int inputLength,
+        [Out] byte[] output, int outputLength);
+
+    // FileInfo's UTC getter goes through DateTimeOffset.FromFileTime (local time) on Windows. Reading the same
+    // attributes and converting the FILETIME directly to UTC avoids cold time-zone initialization on every hook.
+    internal static (long Length, DateTime LastWriteUtc) ReadStamp(string path)
+    {
+        if (OperatingSystem.IsWindows() && GetFileAttributesExW(path, 0, out var data))
+            return (((long)data.SizeHigh << 32) | data.SizeLow,
+                DateTime.FromFileTimeUtc(((long)data.WriteHigh << 32) | data.WriteLow));
+        return ReadStampFallback(path);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (long Length, DateTime LastWriteUtc) ReadStampFallback(string path)
+    {
+        var info = new FileInfo(path); // preserve the framework's fallback/error handling
+        return (info.Length, info.LastWriteTimeUtc);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileAttributesData
+    {
+        public uint Attributes, CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh, SizeHigh, SizeLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileAttributesExW(string path, int level, out FileAttributesData data);
 
     private static long LastLineStart(FileStream stream, long end)
     {

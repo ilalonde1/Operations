@@ -13,7 +13,14 @@ namespace Kor.Operations.Framework.Enforce;
 public static class SessionRoles
 {
     public sealed record Role(string Name, string Source, int? EventId = null, DateTimeOffset? AtUtc = null);
-    public static bool ValidSession(string? s) => s is not null && Regex.IsMatch(s, @"\A[A-Za-z0-9_-]{1,64}\z", RegexOptions.CultureInvariant);
+    public static bool ValidSession(string? s)
+    {
+        // Same ASCII predicate, used on every capture call; no cold regex initialization for an offset lookup.
+        if (s is null || s.Length is < 1 or > 64) return false;
+        foreach (var c in s)
+            if (c is not (>= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-')) return false;
+        return true;
+    }
     public static string? DefaultRole(string? startFolder) => startFolder is not null
         && Regex.IsMatch(startFolder.Replace('\\', '/').TrimEnd('/'), @"/Framework(?:/.*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
         ? "coordinator" : null;
