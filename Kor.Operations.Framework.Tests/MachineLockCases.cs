@@ -174,6 +174,19 @@ public sealed class MachineLockCases
     }
 
     [Fact]
+    public void AMachineFreedDuringTheFinalSleepIsStillTaken()
+    {
+        // review 4435: the loop returned HELD after the last sleep without one more take
+        var f = new MachineFixture(); f.Take();
+        var sleeps = 0;
+        f.Clock.OnSleep = () => { if (++sleeps == 2) f.Memory.Row = MachineFixture.Row(); };
+        var r = f.Take(holder: "next", wait: 20);
+        Assert.Equal(0, r.Exit);
+        Assert.Equal(new[] { TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5) }, f.Clock.Sleeps);
+        Assert.Equal(2, f.Memory.Events.Count);
+    }
+
+    [Fact]
     public void UnknownMachineIsUsageWithoutWaitingOrEvents()
     {
         var f = new MachineFixture(); f.Memory.Row = null;

@@ -17,7 +17,7 @@ public static partial class Program
         Take retries every 15 seconds, up to the requested wait. Each take and its gate event commit together.
         Free requires an exact purpose or session; force records the reason and the removed holder.
         There is no expiry: a holder that dies keeps the machine until an explicit --force free.
-        Times are shown in UTC. Skewed host clocks affect only printed minutes; the take time comes from the DB.
+        Times are shown in the reader's local time. Skewed host clocks affect only printed minutes; the take time comes from the DB.
         Does not stop runs started by hand or scripts that bypass take (same-class miss: an uncooperative runner).
         """;
 

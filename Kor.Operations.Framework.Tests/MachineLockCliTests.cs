@@ -15,7 +15,8 @@ public sealed class MachineLockCliTests
         Assert.Contains("--force", output.ToString());
         Assert.Contains("no expiry", output.ToString(), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("same-class", output.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("4", output.ToString());
+        Assert.Contains("4 held/not freed", output.ToString());
+        Assert.Contains("local time", output.ToString());
         Assert.Equal("", error.ToString());
     }
 

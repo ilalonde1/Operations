@@ -203,3 +203,16 @@ machines on free/show return 2, and an already-free forced free returns 4 withou
 Scorecard: one session, zero full-suite reruns, three targeted runs (red, intermediate, final); the intermediate
 rollback bug was caught by two tests and fixed once. No install, push, real machine take, persistent test database write,
 or change to an external script was performed.
+
+## Second reader (Framework Worker 2, 1 Dec 22:1x-22:3x)
+- Live on KOR-302N with the Debug build: two takes started at once gave exactly one TAKEN and one HELD (exit 4); a wrong-purpose
+  free exit 4; unknown machine and a short --force reason exit 2; gate events #85762 (take) and #85763 (free) correct; both
+  machines free afterwards.
+- 13efd9c0: a HELD line's "since" time was printed in UTC (05:16 at 22:16 BCDT); it is now the reader's local time
+  (TimeProvider.LocalTimeZone; the test clock pins UTC). New case red on the old line, green after.
+- Review 4435 minors fixed in the next commit: after the final sleep the loop now tries one more take (a machine freed in the
+  last gap was refused - new case AMachineFreedDuringTheFinalSleepIsStillTaken red on the old loop, green after); help says
+  local time; the help test checks "4 held/not freed" and "local time". Kept as is: --force/--purpose are global options
+  of the shared parser (no other kor verb uses them).
+- Full suite alone at 13efd9c0: 2511 of 2514 passed; kor testdiff vs base 09f31815 = NO NEW FAILURES (3 base failures).
+  MachineLock tests at the final commit: 43 of 43.

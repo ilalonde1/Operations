@@ -45,11 +45,8 @@ public sealed class MachineLockService(IMachineLockStore store, TimeProvider? cl
                 var remaining = budget - time.GetElapsedTime(start);
                 if (remaining <= TimeSpan.Zero) return Held(current);
                 delay(remaining < TimeSpan.FromSeconds(15) ? remaining : TimeSpan.FromSeconds(15));
-                if (time.GetElapsedTime(start) >= budget)
-                {
-                    current = store.Read(machine).SingleOrDefault();
-                    return current is null ? Missing(machine) : Held(current);
-                }
+                // after every sleep, the last one included, the loop tries the take again before giving up (review 4435:
+                // a machine freed during the final sleep was refused without one more attempt)
             }
         }
         catch (Exception e) when (BrainDb.IsBlockedWrite(e))
