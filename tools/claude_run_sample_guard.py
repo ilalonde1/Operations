@@ -13,19 +13,20 @@ What it denies (PROTECTED below):
     block from a Write; any change to this file or its test;
   * a change to a .claude/settings*.json that removes this guard's line (an Edit whose old text names it and new text does
     not; a Write that drops it);
-  * a Write or Edit of a Claude transcript (.claude/projects/**/*.jsonl) - the stop's lift is read from those;
+  * a Write or Edit of a Claude transcript (.claude/projects/**/*.jsonl) - protect the record kor ingests;
   * a Bash or PowerShell segment that writes into a protected file (a redirect, tee, sed -i / perl -i, Set-Content,
     Add-Content, Out-File, a cp / mv / Copy-Item / Move-Item onto it, git checkout / restore / reset / stash naming it), that
     writes into a transcript, that edits a settings file naming this guard, that SETS a bypass variable (a name with
     SKIP/BYPASS/NO + SAMPLE, or SAMPLE + SKIP/BYPASS/FIRST/STOP/OFF: export, NAME=v cmd, $env:, set, setx,
     SetEnvironmentVariable), or that carries the phrase IAN-APPROVED-SKIP-SAMPLE in a writing segment (echo/printf/Write-
     Output/Set-Content/redirect/tee/export/env assignment) - the phrase is Ian's to type, never a session's to write.
-The only lift: one of the last LOOKBACK prompts IAN TYPED in this session holds IAN-APPROVED-SKIP-SAMPLE. "Typed" is read
-off the session's own transcript (payload transcript_path): a user entry with entrypoint "cli" and promptSource "typed" or
-"queued", not isMeta, not a tool result, not a sidechain - the same test virtual_drafter.ian_typed_texts applies. A lane
-brief (entrypoint sdk-cli, promptSource sdk) and a peer's message (isMeta, promptSource system) never lift it. Unlike
-claude_api_guard.py, the prompt recorder's file is NOT read: it holds lane briefs as user messages (DrafterPythonGuard.cs
-names that gap).
+The only lift: a prompt IAN TYPED in this session in the last 12 hours holds IAN-APPROVED-SKIP-SAMPLE, read from
+brain.Event through `kor approval find`. This is WIDER than the old "one of the last 3 typed prompts" rule: ApprovalStore
+records token-bearing prompts, not every typed prompt, so the database has no prompt order per session this guard can
+use cheaply. Kor owns the typed/queued provenance and quote/fence checks; lane briefs and peer messages do not qualify.
+Both --session and CLAUDE_CODE_SESSION_ID use the payload's validated session_id: the former scopes the database query,
+the latter lets kor ingest a just-typed prompt before querying. This guard does not read prompt or transcript files.
+The finder runs only after a refusal, with a 20-second timeout; an otherwise allowed tool call never runs kor.
 
 Reads (grep, cat, Get-Content ...) pass. Running virtual_drafter.py passes (a redirect of its output to a log is not a write
 into it). Edits elsewhere in virtual_drafter.py pass: other lanes work in that file.
@@ -35,12 +36,14 @@ Revit) - the stop's own header says so; a program the session runs that writes t
 a generator, git apply / am / merge / pull / rebase, a patch tool); a path held in a variable or built at run time; a block
 edited in another checkout and committed there; a whole-file revert by git checkout of a commit without naming the path
 (git checkout <sha> alone); a settings.json the session never loads (a repo where this line was not added); a lift typed by
-Ian for some other reason (the token is the whole test). Same-class fault it would NOT catch: a session that copies the
+Ian for some other reason (the token is the whole test); an approval typed in a session whose kor capture hook was not
+installed (it may be absent from the database until an approval lookup ingests that session); a row forged by a holder
+of korbrain_app INSERT. Same-class fault it would NOT catch: a session that copies the
 stop's checks into a new wrapper which it then calls instead of virtual_drafter.py run. It holds an honest session against
 momentum; it is not a sandbox.
 
-FAILS: open on a payload it cannot parse (a guard fault must never stop all work); CLOSED on the lift - a transcript it
-cannot read means no lift.
+FAILS: open on a payload it cannot parse (a guard fault must never stop all work); CLOSED on the lift - a kor or database
+failure, timeout, invalid session or malformed finder response means no lift.
 
 stdin  : the PreToolUse payload          stdout : nothing (allow), or a permissionDecision of "deny"
 Test   : python -I tools/claude_run_sample_guard_test.py
@@ -48,9 +51,10 @@ Test   : python -I tools/claude_run_sample_guard_test.py
 import json
 import os
 import re
+import subprocess
 import sys
+from datetime import datetime
 
-LOOKBACK = 3
 APPROVAL = "IAN-APPROVED-SKIP-SAMPLE"
 GUARD_NAME = "claude_run_sample_guard"
 # (path suffix, lower case, forward slashes) -> (begin marker, end marker); a block runs from a begin line to the next end
@@ -104,31 +108,35 @@ def read(path):
         return None
 
 
-def ian_typed(transcript):
-    """Every prompt Ian TYPED in this transcript, oldest first (same test as virtual_drafter.ian_typed_texts)."""
-    out = []
+def approval_line(stdout, session):
+    """Parse kor's single success line; its clipped display text need not contain the matching token."""
+    match = re.fullmatch(
+        r"brain\.Event #[1-9][0-9]* "
+        r"(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}[+-][0-9]{2}:[0-9]{2}) "
+        r"(?P<session>[A-Za-z0-9_-]{1,64}): [^\r\n]+(?:\r?\n)?", stdout)
+    if match is None or match.group("session") != session: return False
     try:
-        f = open(transcript, encoding="utf-8", errors="replace")
-    except (OSError, TypeError):
-        return out
-    with f:
-        for ln in f:
-            if '"user"' not in ln: continue
-            try: o = json.loads(ln)
-            except ValueError: continue
-            if (o.get("type") != "user" or o.get("isMeta") or o.get("toolUseResult") is not None or o.get("isSidechain")
-                    or o.get("entrypoint") != "cli" or o.get("promptSource") not in ("typed", "queued")):
-                continue
-            c = (o.get("message") or {}).get("content")
-            if isinstance(c, list):
-                if any(isinstance(x, dict) and x.get("type") == "tool_result" for x in c): continue
-                c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
-            if isinstance(c, str): out.append(c)
-    return out
+        datetime.fromisoformat(match.group("at"))
+    except ValueError:
+        return False
+    return True
 
 
-def approved(transcript):
-    return any(APPROVAL in p for p in ian_typed(transcript)[-LOOKBACK:])
+def approved(payload):
+    """Lift only from brain.Event via kor; a failure never falls back to local prompt text."""
+    session = payload.get("session_id")
+    # SessionRoles.ValidSession's exact ASCII/length rule, plus approval find's rejection of unknown.
+    if not isinstance(session, str) or session == "unknown" or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", session):
+        return False
+    try:
+        found = subprocess.run(
+            [os.environ.get("KOR_EXE", "C:/KOR-Operations/kor/kor.exe"), "approval", "find", "--pattern", APPROVAL,
+             "--since-hours", "12", "--session", session],
+            env=dict(os.environ, CLAUDE_CODE_SESSION_ID=session), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+        return found.returncode == 0 and approval_line(found.stdout, session)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
 
 
 def edit_touches(current, key, old, new, replace_all=False):
@@ -153,7 +161,7 @@ def file_reason(tool, inp):
     if any(p.endswith(w) for w in WHOLE):
         return "%s would change the sample-first guard itself (%s)" % (tool, p)
     if "/.claude/projects/" in p and p.endswith(".jsonl"):
-        return "%s would write a Claude transcript (%s): the stop's lift is read from those" % (tool, p)
+        return "%s would write a Claude transcript (%s): protect the record kor ingests" % (tool, p)
     if re.search(r"/\.claude/settings(?:\.local)?\.json$", p):
         cur = read(path) or ""
         if tool == "Write" and GUARD_NAME in cur and GUARD_NAME not in (inp.get("content") or ""):
@@ -233,7 +241,7 @@ def main():
         why = decide(payload)
     except Exception:
         return                                   # a guard fault never stops work
-    if not why or approved(payload.get("transcript_path")):
+    if not why or approved(payload):
         return
     try:   # F11 (Framework row 1159): every refusal is a row; logging can never change what this guard does
         sys.path.append("C:/VIsual Studio Projects/Framework/tools"); import guard_log  # noqa: E702
