@@ -45,6 +45,16 @@ public sealed class MachineLockCases
         Assert.Single(f.Memory.Events);
     }
 
+    [Fact]
+    public void HeldSinceIsPrintedInTheReadersLocalTimeNotUtc()
+    {
+        // second reader 1 Dec 22:16 BCDT: a live HELD line said "since 05:16" (UTC) - the office reads local time
+        var f = new MachineFixture(); f.Take();
+        f.Clock.Zone = TimeZoneInfo.CreateCustomTimeZone("BC-7", TimeSpan.FromHours(-7), "BC-7", "BC-7");
+        var r = f.Take(holder: "other");
+        Assert.Equal("HELD: KOR-302N by lane (session-one) for set one since 05:00 (0 min)", r.Text);
+    }
+
     [Theory]
     [InlineData("set one", null)]
     [InlineData(null, "session-one")]
@@ -289,6 +299,10 @@ public sealed class MachineClock : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public override long GetTimestamp() => elapsed.Ticks;
     public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero) + elapsed;
+    // printed "since" times are the reader's LOCAL time: the fixture pins the zone (UTC unless a case sets another), so the
+    // expected text never depends on the PC that runs the tests
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+    public override TimeZoneInfo LocalTimeZone => Zone;
     public void Advance(TimeSpan time) => elapsed += time;
     public void Sleep(TimeSpan time) { BeforeSleep?.Invoke(); Sleeps.Add(time); Advance(time); OnSleep?.Invoke(); }
 }

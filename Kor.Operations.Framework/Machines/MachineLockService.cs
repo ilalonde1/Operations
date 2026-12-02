@@ -123,7 +123,8 @@ public sealed class MachineLockService(IMachineLockStore store, TimeProvider? cl
         var at = row.TakenAtUtc!.Value;
         var minutes = Math.Max(0, Math.Floor((time.GetUtcNow() - at).TotalMinutes));
         return $"by {row.Holder} ({row.HolderSession}) for {row.Purpose} since "
-            + at.ToUniversalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+            // the reader's local time (the office reads BCDT; 22:16 printed as 05:16 UTC misled, second reader 1 Dec 22:16)
+            + TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)
             + $" ({minutes.ToString("0", CultureInfo.InvariantCulture)} min)";
     }
 
