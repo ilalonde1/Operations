@@ -172,6 +172,17 @@ public sealed class LaneCases : IDisposable
     }
 
     [Fact]
+    public void MissingRowDoesNotLoseAnExitEvent()
+    {
+        f.Memory.State = null;
+        var r = f.Exit(9);
+        Assert.Equal(0, r.Code);
+        Assert.Single(f.Memory.Events);
+        Assert.Empty(f.Memory.Evidence);
+        Assert.Contains("without Evidence", r.Error);
+    }
+
+    [Fact]
     public void ShowDatabaseErrorReturnsOneWithoutPrintingAnEmptyList()
     {
         f.Memory.FailRead = true;
@@ -293,7 +304,12 @@ internal sealed class LaneFixture : IDisposable
     {
         var parent = Path.GetFullPath(Path.Combine(BudgetStopTests.Repo(), "obj", "lane-tests")) + Path.DirectorySeparatorChar;
         if (!Path.GetFullPath(Root).StartsWith(parent, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("fixture escaped workspace");
-        if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+        if (Directory.Exists(Root))
+        {
+            foreach (var file in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(Root, recursive: true);
+        }
     }
 }
 

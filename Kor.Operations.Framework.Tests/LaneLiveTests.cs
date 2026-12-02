@@ -12,13 +12,13 @@ namespace Kor.Operations.Framework.Tests;
 [Collection(LiveDb.Name)]
 public sealed class LaneLiveTests(ITestOutputHelper log)
 {
-    private static (int Events, int Length) Counts(BrainDb db)
+    private static (int Events, long Length) Counts(BrainDb db)
     {
         using var c = db.Command("SELECT (SELECT COUNT(*) FROM brain.Event WHERE Kind='gate' AND Outcome LIKE 'lane-%'), "
             + "(SELECT LEN(ISNULL(Evidence,N'')) FROM oversight.Commitment WHERE Id=2092)");
         using var r = c.ExecuteReader();
         Assert.True(r.Read());
-        return (r.GetInt32(0), r.GetInt32(1));
+        return (r.GetInt32(0), r.GetInt64(1));
     }
 
     [Fact]
@@ -27,7 +27,7 @@ public sealed class LaneLiveTests(ITestOutputHelper log)
         // Assert API before touching the database: this case is RED on the unchanged base too.
         var type = LaneFixture.Api("SqlLaneStore");
         var lane = "lane-live-" + Guid.NewGuid().ToString("N");
-        (int Events, int Length) before;
+        (int Events, long Length) before;
         using (var db = BrainDb.OpenRead(KorStandardsConnection.Login.Board, snapshot: true)) before = Counts(db);
         log.WriteLine($"before: lane gate events={before.Events}; row 2092 Evidence length={before.Length}");
         int startId;
@@ -54,7 +54,7 @@ public sealed class LaneLiveTests(ITestOutputHelper log)
                 var code = Cli.Program.Run(args, () => null, output, error, Path.Combine(f.Root, "hook-errors.txt"), board: db);
                 return (code, output.ToString() + error);
             }
-            var started = Run("lane", "start", "--name", lane, "--row", "2092", "--brief", f.Brief, "--cwd", f.Root);
+            var started = Run("lane", "--hook", "start", "--name", lane, "--row", "2092", "--brief", f.Brief, "--cwd", f.Root);
             Assert.True(started.Code == 0, started.Text);
             Assert.Contains("RUNNING", Run("lane", "show", "--row", "2092").Text);
             var exited = Run("lane", "exit", "--name", lane, "--row", "2092", "--rc", "8");
@@ -68,6 +68,7 @@ public sealed class LaneLiveTests(ITestOutputHelper log)
                 using var start = JsonDocument.Parse(r.GetString(2));
                 Assert.Equal(40, start.RootElement.GetProperty("brief").GetProperty("commit").GetString()!.Length);
                 Assert.True(start.RootElement.GetProperty("pid").GetInt32() > 0);
+                Assert.NotEqual(Environment.ProcessId, start.RootElement.GetProperty("pid").GetInt32());
                 Assert.True(r.Read()); exitId = r.GetInt32(0);
                 Assert.Equal("lane-exited", r.GetString(1));
                 using var exit = JsonDocument.Parse(r.GetString(2));
@@ -93,6 +94,21 @@ public sealed class LaneLiveTests(ITestOutputHelper log)
             Assert.Null(BrainStore.EventById(startId, db));
             Assert.Null(BrainStore.EventById(exitId, db));
         }
+    }
+
+    [Fact]
+    public void EvidenceFailureRollsBackTheEventWithinTheCallersUnit()
+    {
+        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var store = Activator.CreateInstance(LaneFixture.Api("SqlLaneStore"), db)!;
+        var reference = "lane rollback-" + Guid.NewGuid().ToString("N");
+        var entry = new BrainEvent("Framework", "gate", null, null, reference, "lane-exited", "{}", "lane test");
+        var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+            store.GetType().GetMethod("Record")!.Invoke(store, [entry, 2092, "invalid\nEvidence"]));
+        Assert.IsType<ArgumentException>(exception.InnerException);
+        using var c = db.Command("SELECT COUNT(*) FROM brain.Event WHERE Ref=@ref");
+        c.Parameters.AddWithValue("@ref", reference);
+        Assert.Equal(0, c.ExecuteScalar());
     }
 
     [Fact]
