@@ -521,13 +521,17 @@ public class StartSplitLiveTests
             Assert.StartsWith($"KNOWN AT START - STATE NOW - module '{Module}'", st);
             Assert.Contains("STATE NOW - the module's current state, from its handover at HEAD (KOR.RevitTools:docs/HANDOVER.md@", st);
             Assert.True(st.Length <= StartRender.HookBudget);
-            var p1 = Run(db, "--part", "memory", "--page", "1", "--pages", "4");
-            var p2 = Run(db, "--part", "memory", "--page", "2", "--pages", "4");
-            var p3 = Run(db, "--part", "memory", "--page", "3", "--pages", "4");
+            // The memory pages exactly as the settings wire them: every KOR repo's .claude/settings.json calls
+            // --part memory --index --page N --pages 4 (24 of 24 wired memory pages, read 2 Dec). Without --index the live
+            // Office records alone fill pages 1-4 and the legacy heading falls past page 4 (row 2196, 2 Dec) - that measured
+            // a page budget nobody wires. With --index this goes red when a real session start loses its legacy memory.
+            var p1 = Run(db, "--part", "memory", "--index", "--page", "1", "--pages", "4");
+            var p2 = Run(db, "--part", "memory", "--index", "--page", "2", "--pages", "4");
+            var p3 = Run(db, "--part", "memory", "--index", "--page", "3", "--pages", "4");
             // 3 Nov 12:53-12:55: 41 Office lessons were added and the lane's memory grew past 4 pages, so where the legacy
             // heading lands and whether page 4 is empty are the live data's, not the code's. The heading is on one of the
             // wired pages; "past the content prints nothing" is proved on a page no live lane reaches (20 of 20).
-            var p4 = Run(db, "--part", "memory", "--page", "4", "--pages", "4");
+            var p4 = Run(db, "--part", "memory", "--index", "--page", "4", "--pages", "4");
             var past = Run(db, "--part", "memory", "--page", "20", "--pages", "20");
             Assert.Equal((0, 0, 0, 0, 0), (p1.Exit, p2.Exit, p3.Exit, p4.Exit, past.Exit));
             var c1 = Context(p1.Out);
