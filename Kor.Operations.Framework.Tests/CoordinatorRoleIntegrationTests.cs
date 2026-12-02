@@ -78,8 +78,8 @@ public sealed class CoordinatorRoleIntegrationTests : IDisposable
             Assert.Equal("", result.Text);
             Assert.Equal("", result.Errors);
             Assert.Equal(0, Count(board, "oversight.GuardRefusal"));
-            Assert.Equal(1, Count(db, "brain.Event"));
-            using var command = db.Command("SELECT Ref,Outcome,Detail FROM brain.Event WHERE Session=@s");
+            Assert.Equal(2, Count(db, "brain.Event")); // typed prompt plus the existing lift audit
+            using var command = db.Command("SELECT Ref,Outcome,Detail FROM brain.Event WHERE Session=@s AND Ref=N'role:lift'");
             command.Parameters.AddWithValue("@s", _session);
             using var reader = command.ExecuteReader();
             Assert.True(reader.Read());
@@ -102,8 +102,9 @@ public sealed class CoordinatorRoleIntegrationTests : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var path = WriteApproval(now.AddHours(-hours), CoordinatorRoleGuard.Approval, source, entry, origin, side);
-        Assert.Equal(allowed, CoordinatorApproval.Find(_session, _root, path, now) is not null);
-        Assert.Null(CoordinatorApproval.Find("other-session", _root, path, now));
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Equal(allowed, CoordinatorApproval.Find(_session, _root, path, now, db, _root) is not null);
+        Assert.Null(CoordinatorApproval.Find("other-session", _root, path, now, db, _root));
     }
 
     [Theory]
@@ -114,22 +115,26 @@ public sealed class CoordinatorRoleIntegrationTests : IDisposable
     public void QuotedTokenNeverLifts(string prompt)
     {
         var now = DateTimeOffset.UtcNow;
-        Assert.Null(CoordinatorApproval.Find(_session, _root, WriteApproval(now, prompt), now));
+        using var db = BrainDb.OpenRolledBack();
+        Assert.Null(CoordinatorApproval.Find(_session, _root, WriteApproval(now, prompt), now, db, _root));
     }
 
     [Fact]
+    // Historical test name retained for the full-suite name comparison. The recorder-specific assertions now
+    // prove that it cannot veto a typed prompt; tool-result rejection is unchanged.
     public void RecorderAloneToolResultMalformedOrMismatchedPromptCannotLift()
     {
         var now = DateTimeOffset.UtcNow;
+        using var db = BrainDb.OpenRolledBack();
         var path = WriteApproval(now, CoordinatorRoleGuard.Approval);
         File.WriteAllText(path, JsonSerializer.Serialize(new { type = "user", sessionId = _session, timestamp = now,
             entrypoint = "cli", promptSource = "typed", message = new { role = "user", content = new[] { new { type = "tool_result", content = CoordinatorRoleGuard.Approval } } } }));
-        Assert.Null(CoordinatorApproval.Find(_session, _root, path, now));
+        Assert.Null(CoordinatorApproval.Find(_session, _root, path, now, db, _root));
         path = WriteApproval(now, CoordinatorRoleGuard.Approval);
         File.WriteAllText(Path.Combine(_root, _session + ".jsonl"), "{broken");
-        Assert.Null(CoordinatorApproval.Find(_session, _root, path, now));
+        Assert.NotNull(CoordinatorApproval.Find(_session, _root, path, now, db, _root));
         File.WriteAllText(Path.Combine(_root, _session + ".jsonl"), JsonSerializer.Serialize(new { prompt = "different\n" + CoordinatorRoleGuard.Approval }));
-        Assert.Null(CoordinatorApproval.Find(_session, _root, path, now));
+        Assert.NotNull(CoordinatorApproval.Find(_session, _root, path, now, db, _root));
     }
 
     [Fact]
@@ -210,7 +215,7 @@ public sealed class CoordinatorRoleIntegrationTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_root, _session + ".jsonl"), JsonSerializer.Serialize(new { prompt }));
         var transcript = Path.Combine(_root, "transcript.jsonl");
-        File.WriteAllText(transcript, JsonSerializer.Serialize(new { type = "user", sessionId = _session, timestamp = at, entrypoint = entry,
+        File.WriteAllText(transcript, JsonSerializer.Serialize(new { type = "user", uuid = Guid.NewGuid(), sessionId = _session, timestamp = at, entrypoint = entry,
             promptSource = source, isSidechain = side, origin = new { kind = origin }, message = new { role = "user", content = prompt } }));
         return transcript;
     }

@@ -12,7 +12,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
         "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
-        "--budget", "--top", "--as-of", "--floor", "--job",
+        "--budget", "--top", "--as-of", "--floor", "--job", "--since-hours",
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
     };

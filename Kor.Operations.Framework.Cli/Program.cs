@@ -44,7 +44,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("budget" or "board" or "baseline" or "testrun")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "budget" or "board" or "baseline" or "testrun")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -69,6 +69,7 @@ public static partial class Program
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "role" => RoleVerb(o, output, db),
+                "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),
                 "check-retire" => CheckRetire(o, output, db),
                 "check-test" => CheckTest(o, output, db),
@@ -384,6 +385,7 @@ public static partial class Program
     private static int CaptureTool(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
     {
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
+        ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
         var e = ClaudeCapture.Tool(h, o.Get("--module"));
         if (e is null)
         {
@@ -534,6 +536,7 @@ public static partial class Program
         error.WriteLine("usage: kor --version | kor ping [--hook]");
         error.WriteLine("       kor capture-git <post-commit|post-merge|post-checkout|pre-push> [git's hook args] [--result N] [--module M] [--dir D] [--hook]");
         error.WriteLine("       kor capture-tool|capture-compact|capture-end [--module M] [--hook]   (hook JSON on stdin)");
+        error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");

@@ -37,7 +37,7 @@ public static partial class Program
         if (!decision.Refuse) return false;
         transcript ??= RoleTranscript(session, o.Get("--projects-dir"));
         var cache = o.Get("--cache-dir") ?? CheckCache.DefaultDir;
-        var lift = CoordinatorApproval.FindCached(session, o.Get("--prompts-dir"), transcript, DateTimeOffset.UtcNow, cache);
+        var lift = CoordinatorApproval.FindCached(session, o.Get("--prompts-dir"), transcript, DateTimeOffset.UtcNow, cache, db, log);
         if (lift is not null)
         {
             try

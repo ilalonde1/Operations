@@ -50,7 +50,7 @@ public static partial class Program
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log)) return 0;
-        if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning)) return 0;
+        if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
         // Delay hook context until every guard allows. A later denial drops the warning and owns the sole JSON object.
         // Enforce currently emits no other allow context; join any future context here before serializing it.
         void Allow(string message)
@@ -185,11 +185,12 @@ public static partial class Program
         return true;
     }
 
-    private static bool SqlBudgetRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, out string? warning)
+    private static bool SqlBudgetRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, out string? warning, BrainDb? db, string? transcript)
     {
         warning = null;
         var r = SqlWriteCutGuard.DecideBudget(tool, input, cwd, row =>
-            Budget.BudgetApproval.Find(row, "IAN-APPROVED-BUDGET", session, o.Get("--prompts-dir"), o.Get("--projects-dir"), DateTimeOffset.UtcNow) is not null);
+            Budget.BudgetApproval.Find(row, "IAN-APPROVED-BUDGET", session, o.Get("--prompts-dir"), o.Get("--projects-dir"), DateTimeOffset.UtcNow,
+                db ?? board, o.Get("--cache-dir"), log, transcript) is not null);
         if (r is null) return false;
         if (r.IsWarning)
         {

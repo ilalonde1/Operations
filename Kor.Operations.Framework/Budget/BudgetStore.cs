@@ -57,7 +57,7 @@ public static class BudgetStore
     public static BudgetDecision Check(BrainDb db, int row, string step, string? reference, string session, string? promptsDir, string? projectsDir)
     {
         var snapshot = Read(db, row, forSpend: true);
-        var approval = snapshot.Exists ? BudgetApproval.Find(row, "IAN-APPROVED-OVER-BUDGET", session, promptsDir, projectsDir, snapshot.Now) : null;
+        var approval = snapshot.Exists ? BudgetApproval.Find(row, "IAN-APPROVED-OVER-BUDGET", session, promptsDir, projectsDir, snapshot.Now, db) : null;
         var decision = BudgetGuard.Decide(row, snapshot.Text, snapshot.Spends, step, snapshot.Now, approval);
         if (!snapshot.Exists) decision = decision with { Outcome = "refused", Message = $"refused: row {row} does not exist. " + decision.Message };
         var detail = JsonSerializer.Serialize(new

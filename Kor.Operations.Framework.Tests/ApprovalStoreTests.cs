@@ -196,7 +196,8 @@ public sealed class ApprovalStoreTests : IDisposable
     [Fact]
     public void CaptureMasksCredentialsCapsTextAndNeverRecordsAnOrdinarySecretPrompt()
     {
-        var secret = "ghp_" + new string('A', 36);
+        // Same recognized synthetic credential as SecretGuardTests; repeated 'A' is deliberately a placeholder there.
+        const string secret = "ghp_ABCDEFGHIJKLMNOPQRSTuvwxyz123456";
         Write(Prompt(text: "ordinary " + secret)); Run("capture-tool");
         Assert.Empty(Rows());
         Write(Prompt(text: Token + "\n" + secret + "\n" + new string('x', 5000))); Run("capture-tool");

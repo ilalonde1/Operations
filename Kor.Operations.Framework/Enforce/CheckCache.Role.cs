@@ -10,7 +10,7 @@ public static partial class CheckCache
     /// guarantee during an outage. Concurrent expiry can duplicate reads, as with the original check cache.</summary>
     public sealed record RoleSnapshot(DateTimeOffset ReadAtUtc, List<LiveCheck>? Checks, SessionRoles.Role? Role,
                                       string? StartFolder, DateTimeOffset? DownUntilUtc = null,
-                                      CoordinatorApproval.Scan? ApprovalScan = null, DateTimeOffset? LoggedApproval = null);
+                                      Capture.ApprovalStore.Scan? ApprovalScan = null, DateTimeOffset? LoggedApproval = null);
 
     internal static string RolePath(string dir, string session) => Path.Combine(dir, "kor-role-" + session + ".json");
     public static RoleSnapshot? LoadRole(string dir, string session)
