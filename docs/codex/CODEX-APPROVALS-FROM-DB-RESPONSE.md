@@ -272,3 +272,170 @@ accounting is unavailable. Checks found the CLI-option omission, fixture-mask mi
 was reported by Ian first. Specification review caught the over-restrictive token-after-cap recording condition.
 The budget fixture was missed because a filename was mistaken for its contained class set.
 The practical review lesson is to enumerate every test class in touched files before constructing class filters.
+
+## Round 2 — cold capture cost and token-free appends
+
+Implemented in **`897c7d95`**, on `approvals-from-db`. Starting HEAD was `d30834ba`, the supplied Round 2 brief
+on top of `a857f977`; its product code was unchanged. The benchmark base is `3f935f77`. A source comparison
+confirmed that its Framework and CLI product code matches `09f31815`. No branch reset was needed.
+
+Goal: remove the cold-process capture regression without changing approval decisions. Done-when: measure the
+individual costs, meet the requested 30-pair capture medians, preserve ingestion/reader cases, run the named
+class filters before and after, and commit this evidence last. Scope/budget: these Framework projects only;
+Debug filtered tests, isolated Release benchmark publishes, no full suite, push or installation. No numerical
+effort budget was supplied. Prior art searched: Framework capture/enforcement/tests, `tools/`, `docs/codex/`,
+and the existing local approval measurement artifacts. `obj/approvals/Measure.ps1` supplied the process-launch
+pattern; the existing cache, writer, reader and `testdiff` were reused.
+
+### Where the time went
+
+The regression reproduced before edits: unchanged capture added **36.83 ms** and ordinary growth **45.68 ms**.
+The brief's precise +44 ms unchanged result is machine/run dependent; the cold overhead itself was real.
+An instrumented, separately published copy collected timestamp boundaries and printed them after measurement.
+Each entry below is a median across 30 fresh processes, in milliseconds; medians of individual intervals do not
+necessarily sum to the median total. Repeated cache-read intervals on the grown path are summed per invocation.
+
+| Before: measured interval | Unchanged | Grown |
+|---|---:|---:|
+| Ingest entry, including cold call/JIT/static overhead | 1.31 | 1.41 |
+| Session validation and file-exists check | 3.23 | 3.51 |
+| Role cache file reads | 0.42 | 0.54 |
+| `RoleSnapshot` deserialization | **26.29** | **27.56** |
+| File metadata and checkpoint-reuse decision | 2.83 | 2.56 |
+| Appended JSON scan | — | 0.73 |
+| New checkpoint fingerprint | — | 2.74 |
+| Save after reloading the role cache | — | 5.24 |
+| **Whole Ingest call** | **35.04** | **45.09** |
+
+The dominant unchanged cost was reflection-based deserialization of the whole role/check object graph, before
+the unchanged-file return. A finer metadata probe measured about **2.75 ms** in `FileInfo.LastWriteTimeUtc`,
+versus 0.01 ms for construction and 0.09 ms for Length. The Windows .NET 8 implementation converts through local
+time before returning UTC: see [FileSystemInfo.Windows.cs](https://raw.githubusercontent.com/dotnet/runtime/v8.0.0/src/libraries/System.Private.CoreLib/src/System/IO/FileSystemInfo.Windows.cs)
+and [FILE_TIME](https://raw.githubusercontent.com/dotnet/runtime/v8.0.0/src/libraries/Common/src/Interop/Windows/Kernel32/Interop.FILE_TIME.cs).
+The cold classifier after ingestion also cost about 3.3–3.5 ms even for Read hooks whose Command is null.
+
+Final instrumented Ingest medians are **2.10 ms unchanged / 7.45 ms grown**. Their main intervals are:
+cache read/parse 0.71 / 0.72 ms; validation/file-exists 0.31 / 0.28 ms; metadata/reuse 0.36 / 0.34 ms;
+grown tail-method entry/open/old-hash 1.20 ms, byte inspection 0.95 ms, new hash 0.01 ms, save 2.89 ms.
+The final no-command capture dispatch costs 0.08 / 0.14 ms. These are diagnostics, not the end-to-end acceptance
+numbers: the final process delta also benefits from avoiding the classifier's pre-existing unnecessary work.
+
+### Implementation and preserved boundaries
+
+- `CheckCache.Approval.cs` reads only the Scan from the same per-session role-cache JSON. Its narrow writer
+  preserves role, approval-log and unknown properties, clears Checks as the existing writer does, and replaces
+  the same file through a temporary file. No cached approval decision or second cache was introduced.
+- Unchanged transcripts return after metadata comparison. Grown transcripts validate the preceding 256-byte
+  SHA256 checkpoint, then search appended bytes with span `IndexOf` and a 12-byte overlap between 4096-byte
+  chunks. Token-free blocks do no transcript JSON parsing and open no SQL connection. They still count
+  LF/CRLF/CR physical lines and save Length, Line, LastWriteUtc and TailHash. The unfinished final line,
+  including partial UTF-8, remains available to the next scan.
+- A candidate token calls the original typed-prompt parsing/masking/UUID/SQL path. `Find` still ingests before
+  querying; the capture-tool call site still ingests before the no-command return. Caller-owned transactions
+  retain offsets only within that transaction's `BrainDb`; persistent checkpoints follow successful owned
+  writes. Lane/peer exclusions, quote/fence handling, UUID deduplication and DB-error denial are unchanged.
+- Session validation now implements the identical ASCII/length predicate directly. Windows file metadata is
+  converted directly to UTC, with the original FileInfo fallback. The checkpoint is still the identical SHA256
+  hex digest: Windows 10+ uses documented [BCryptHash](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcrypthash)
+  with its [SHA256 pseudo-handle](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-algorithm-pseudo-handles),
+  falling back to managed SHA256. No transcript text is persisted in the fingerprint; no unsafe build flag was added.
+- `ClaudeCapture.Tool` returns immediately for the same null/whitespace Command that Classify already rejects.
+  A separate command handler keeps classifier initialization and command-handler JIT off Read hooks. Ingestion
+  remains ahead of this return, demonstrated by an actual capture-tool case that inspects the row before any Find.
+
+**Encoding assumption:** the transcript writes `IAN-APPROVED-` literally, never with those characters encoded
+as `\uXXXX`. The byte pre-check would miss an escaped prefix; this is stated in the code and test boundary comment.
+
+### Like-for-like process measurements
+
+Both sides were published only from `Kor.Operations.Framework.Cli.csproj`, with
+`-c Release -r win-x64 --self-contained false`. Each sample launched a fresh executable with the same benign
+Read hook payload and flags. A local immutable **8,723,543-byte** real transcript was copied per binary. The
+synthetic session differs from every real prompt's session, preventing benchmark approval writes. Grown cases
+append one ordinary assistant JSON line per call. There is one priming scan and three unmeasured launches per
+mode, then **30 measured runs per binary**, alternating base/candidate order. All samples are retained; no
+outliers were discarded. Median is the mean of sorted samples 15/16; p90 is sample 27.
+
+| Batch / path | Base median / p90 | Candidate median / p90 | Median delta |
+|---|---:|---:|---:|
+| Before: unchanged capture | 142.82 / 149.55 | 179.65 / 186.56 | +36.83 |
+| Before: grown capture | 148.59 / 154.68 | 194.27 / 213.15 | +45.68 |
+| Before: benign enforce | 144.81 / 154.18 | 141.83 / 150.47 | −2.98 |
+| Final, three-mode batch: unchanged capture | 176.50 / 262.10 | 166.49 / 289.41 | −10.01 |
+| Final, three-mode batch: grown capture | 143.85 / 174.02 | 145.93 / 195.59 | **+2.08** |
+| Final, three-mode batch: benign enforce | 159.00 / 183.88 | 165.78 / 253.35 | +6.78 |
+| Final, unchanged-only confirmation | 232.52 / 279.69 | 231.02 / 290.96 | **−1.49** |
+| Final, enforce-only confirmation | 138.97 / 158.94 | 139.13 / 182.29 | **+0.16** |
+
+Times are milliseconds. Both capture cases meet the requested 5 ms median margin in the final measurements;
+the separate confirmations use new 30-pair batches, not subsets of the three-mode batch. The benign enforce
+control confirms negligible added median cost in its repeat. Host contention is substantial: earlier batches
+had p90s above a second, and an earlier implementation still showed +6.06 ms on growth. Those results were
+retained rather than replaced with a claim of uniform speedup. The p90s above do **not** establish a tail-latency
+improvement. These measurements do not bound arbitrary append sizes, first full scans, token INSERTs, guarded
+enforce queries, DB outages or concurrent writers.
+
+Raw evidence is under ignored `obj/approvals/round2/`: `Measure-Round2.ps1`, `before-samples.json`,
+`handler-split-samples.json`, `after-unchanged-samples.json`, `after-enforce-samples.json`,
+`profile-before-samples.json`, `profile-fileinfo-samples.json`, `profile-classifier-before-samples.json`, and
+`profile-unchanged-grown-samples.json`; intermediate batches remain alongside them. Instrumentation was confined
+to the separate profile source/binary. The final published library contains the new handler/native methods and
+diagnostic literal, and contains no ColdProbe. Benchmark output/exit checks passed and its hook-error-log match
+count was zero; checking that log matters because `--hook` can otherwise hide a capture exception.
+
+### Filtered verification and exceptions
+
+All tests were Debug, only `Kor.Operations.Framework.Tests/Kor.Operations.Framework.Tests.csproj`. The requested
+class filter was:
+
+```text
+FullyQualifiedName~Tests.ApprovalStore|FullyQualifiedName~Tests.Budget|FullyQualifiedName~Tests.CoordinatorRole
+```
+
+The combined final check appended `|FullyQualifiedName~Tests.CaptureTests`. The final handler-only refactor was
+then checked with `FullyQualifiedName~Tests.ApprovalStore|FullyQualifiedName~Tests.CaptureTests`.
+
+| Local TRX under `obj/approvals/` | Passed / failed | Scope |
+|---|---:|---|
+| `round2-before-classes.trx` | 470 / 0 | Requested classes, before changes |
+| `round2-capture-before.trx` | 141 / 0 | CaptureTests before changing capture dispatch |
+| `round2-final.trx` | 624 / 0 | Requested classes + CaptureTests + 13 new cases |
+| `round2-final-capture.trx` | 195 / 0 | ApprovalStore + CaptureTests after the final handler split |
+
+`kor testdiff` reports **NO NEW FAILURES** and zero baseline tests missing for both before-classes → final and
+capture-before → final-capture. The first comparison adds 154 names: 141 separately baseline-tested capture
+cases and 13 new cases. The second adds the 54 approval cases. No full suite was run in Round 2.
+
+New cases cover appended-only work and zero SQL/transcript parsing, a closed-DB token-free append, recording
+before the Read hook's early return, Find across split token chunks with LF/CRLF/CR and matching full-scan line
+numbers, partial-token completion/late newline, role/log preservation, exact ASCII session validation, legacy
+SHA256 checkpoint reuse, native/managed hash parity, UTC file-stamp parity and escaped/unknown cache properties.
+The work counter excludes the explicitly bounded fingerprint reads. These supplementary cases were not red-run
+against unmodified base; the before/after baseline claim is for the existing classes. Test disposal verified zero
+approval rows for each synthetic session after rollback.
+
+Intermediate failures are preserved and disclosed:
+
+- The initial broad name filter also selected unrelated Start test methods: `round2-before.trx` was 484 passed /
+  2 failed **before edits**. These were StartSplitLiveTests' expected `LEGACY MEMORY (` text and StartLiveTests'
+  6.72-second budget assertion. The corrected class filter above excludes them.
+- `round2-verified.trx` was 478 passed / 4 failed. Two were explicit SQL execution timeouts. The attachment-positive
+  CLI case returned 1 in the same interval; its assertion alone does not prove the cause. The UUID case compared
+  `2026-12-02T04:43:15.5621590+00:00` with `2026-12-02T04:43:15.562159+00:00`: the same instant with different trailing
+  zero formatting. No existing assertion or date serialization was changed; all four passed in later checks.
+- A new test's xUnit analyzer rejected `Where` before `Assert.Single`; it was corrected to the predicate overload
+  before the passing runs. No warning suppression or compiler-setting workaround was added.
+
+The remaining trust, concurrent-insert and producer-hook timing limits in Round 1 still apply. A growing
+replacement that preserves the bounded fingerprint, an escaped token prefix, or a token awaiting its producer's
+next hook can escape these checks. The benign performance harness does not exercise guarded commands; the
+focused consumer tests supply the functional evidence for their DB decisions.
+
+Process scorecard: one session, no delegated agents, **zero full-suite runs**, nine completed filtered runs
+(including the overly broad initial filter and intermediate failure run), plus one rejected test compilation.
+Multiple Release/profile and 30-pair timing iterations were needed; raw evidence is retained. Checks found the
+serializer cost, validation/UTC/crypto initialization, unnecessary classifier work and the test analyzer issue;
+no new fault was reported by Ian during this round. Token/dollar accounting is unavailable. Review lesson:
+measure fresh-process paths through their caller, since warmed ingestion microbenchmarks hid both reflection
+startup and work immediately after ingestion. Code and this response use plain `git commit`; no hooks were
+bypassed, no push or install was performed.
