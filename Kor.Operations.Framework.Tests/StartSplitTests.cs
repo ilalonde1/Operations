@@ -17,6 +17,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Does NOT cover: the SQL read (StartSplitLiveTests); whether Claude Code orders the parts as wired (it need not - each
 /// part names itself); the settings.json wiring (proved by real sessions). Same-class miss: a part whose hook entry is
 /// missing from a repo's settings.json is silently absent - the record part's line names the parts, but cannot see them.
+/// Near-full notes are tested only on wired hook pages; the warning cannot fire for a hook that was never wired.
 /// </summary>
 public class StartSplitTests
 {
@@ -164,8 +165,8 @@ public class StartSplitTests
     {
         var s = State(Handover(LongSection(5)), ManySourced(40)) ;
         var split = StartRender.Record(s, StartRender.HookBudget, split: true, "kor");
-        Assert.Contains("RECORDS (current): 8 decisions, 8 lessons, 8 findings, 8 dead ends, 8 other - on the session-start parts " +
-                        "'KNOWN AT START - RECORDS, page N of M' beside this one", split);
+        Assert.Contains("RECORDS (current): 8 decisions, 8 lessons, 8 findings, 8 dead ends, 8 other - on the session-start part " +
+                        "'KNOWN AT START - RECORDS, newest N per kind' beside this one", split);
         Assert.DoesNotContain(EntryIds(split), id => id >= 200_000);
         Assert.Contains("the RECORDS (decisions, lessons, findings, dead ends)", StartRender.PartsLine("zz"));
         Assert.Equal(40, EntryIds(StartRender.Record(s, null, "kor")).Count(id => id >= 200_000));                   // --text: all on the one page
@@ -189,8 +190,9 @@ public class StartSplitTests
         var text = StartRender.State(Side(section, Array.Empty<StartRecord>()), StartRender.HookBudget);
         Assert.True(text.Length <= StartRender.HookBudget, $"{text.Length}");
         var lines = text.Split('\n');
-        Assert.StartsWith($"... [STATE NOW cut at ", lines[^1]);
-        Assert.Contains("the rest: git show HEAD:docs/HANDOVER.md]", lines[^1]);
+        Assert.StartsWith($"... [STATE NOW cut at ", lines[^2]);
+        Assert.Contains("the rest: git show HEAD:docs/HANDOVER.md]", lines[^2]);
+        Assert.StartsWith("!! START PART NEAR FULL:", lines[^1]);
         Assert.All(lines.Where(l => l.StartsWith("- state line", StringComparison.Ordinal)), l => Assert.Matches(@"^- state line \d{3} s{60}$", l));
     }
 
@@ -423,9 +425,10 @@ public class StartSplitTests
         var last = StartRender.Memory(side, 2, 2, StartRender.HookBudget, "kor");
         Assert.True(last.Length <= StartRender.HookBudget, $"{last.Length}");
         Assert.StartsWith("KNOWN AT START - MEMORY, page 2 of 2", last);
-        Assert.Matches(@"\.\.\. \[memory continues past page 2 of the session start \(\d+ more page\(s\)\) - kor start --module ""zz"" --part memory --text for all\]$", last);
+        Assert.Matches(@"\.\.\. \[memory continues past page 2 of the session start \(\d+ more page\(s\)\) - kor start --module ""zz"" --part memory --text for all\]", last);
         var lines = last.Split('\n');
-        Assert.Matches(@"^- \[entry \d{4}\]\(feedback_entry_\d+\.md\) - m{120}$", lines[^2]);   // the cut is at a whole line (review row 247)
+        Assert.Matches(@"^- \[entry \d{4}\]\(feedback_entry_\d+\.md\) - m{120}$", lines[^3]);   // the cut is at a whole line (review row 247)
+        Assert.StartsWith("!! START PART NEAR FULL:", lines[^1]);
     }
 
     [Fact]
@@ -605,7 +608,7 @@ public class StartSplitLiveTests
     [InlineData("--part", "memory", "--page", "x")]
     [InlineData("--part", "nonsense")]
     [InlineData("--part", "records", "--page", "5", "--pages", "4")]
-    [InlineData("--part", "board", "--page", "1")]
+    [InlineData("--part", "record", "--page", "1")]
     public void LiveABadPartOrPageIsRefused(params string[] args)
     {
         // without --hook (a hook-mode failure is logged and exits 0 by design, review row 146)
