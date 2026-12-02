@@ -323,15 +323,28 @@ public class StartPagesTests
     private static string Settings(params string[] starts) => JsonSerializer.Serialize(new
     { hooks = new { SessionStart = new[] { new { hooks = starts.Select(s => new { type = "command", command = "kor start --module zz --hook " + s }) } } } });
 
+    // the same, with UserPromptSubmit kor recall --hook: the --newest summary is half of a pair (1 Dec, row 2092 start-page)
+    private static string SettingsWithRecall(params string[] starts) => JsonSerializer.Serialize(new
+    {
+        hooks = new
+        {
+            SessionStart = new[] { new { hooks = starts.Select(s => new { type = "command", command = "kor start --module zz --hook " + s }) } },
+            UserPromptSubmit = new[] { new { hooks = new[] { new { type = "command", command = "kor recall --hook" } } } },
+        },
+    });
+
     [Fact]
     public void EnrollmentRequiresAllDeclaredBoardPagesAndAcceptsNewestAsRecordsWiring()
     {
-        var onlyTwo = EnrollCheck.SettingsFindings(Settings("--part board --owner Synthetic --page 2 --pages 2", "--part records --newest 10"), "zz");
+        var onlyTwo = EnrollCheck.SettingsFindings(SettingsWithRecall("--part board --owner Synthetic --page 2 --pages 2", "--part records --newest 10"), "zz");
         Assert.Equal(new[] { "missing SessionStart kor start --part board --page 1 of 2" }, onlyTwo.Where(f => f.Contains("--part board")));
         Assert.DoesNotContain(onlyTwo, f => f.Contains("--part records"));
-        var complete = EnrollCheck.SettingsFindings(Settings("--part board --owner Synthetic --page 1 --pages 2",
+        var complete = EnrollCheck.SettingsFindings(SettingsWithRecall("--part board --owner Synthetic --page 1 --pages 2",
             "--part board --owner Synthetic --page 2 --pages 2", "--part records --newest 10"), "zz");
         Assert.DoesNotContain(complete, f => f.Contains("--part board") || f.Contains("--part records"));
+        // --newest without recall is half the pair: a finding naming recall
+        var noRecall = EnrollCheck.SettingsFindings(Settings("--part records --newest 10"), "zz");
+        Assert.Contains(noRecall, f => f.Contains("kor recall --hook", StringComparison.Ordinal) && f.Contains("--newest", StringComparison.Ordinal));
         var mixed = EnrollCheck.SettingsFindings(Settings("--part records --newest 10", "--part records --page 1 --pages 1"), "zz");
         var finding = Assert.Single(mixed, f => f.Contains("--part records"));
         Assert.Contains("mix", finding);
