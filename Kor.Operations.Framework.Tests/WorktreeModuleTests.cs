@@ -235,7 +235,7 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
     }
 
     [Theory]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 2)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 3)]   // row 1215: AppZipRefusal's writer is the third
     [InlineData("Kor.Operations.Framework.Cli/Program.Context.cs", "repo", 2)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Start.cs", "repo", 1)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Stall.cs", "repo", 1)]

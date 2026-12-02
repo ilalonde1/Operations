@@ -50,6 +50,7 @@ public static partial class Program
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log, db, transcript)) return 0;
+        if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
         if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
         // Delay hook context until every guard allows. A later denial drops the warning and owns the sole JSON object.
         // Enforce currently emits no other allow context; join any future context here before serializing it.
@@ -153,6 +154,34 @@ public static partial class Program
             logged = board is not null
                 ? Stall.StallStore.LogGuardRefusal(board, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}")
                 : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}"));
+        }
+        catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
+        output.WriteLine(hook
+            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
+            : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
+        return true;
+    }
+
+    /// <summary>Board row 1215, <see cref="AppZipGuard"/>: true when it answered (deny, and one GuardRefusal row). A fault in
+    /// DECIDING is logged and allows; the version-keyed lift is read from brain.Event only after a refusal is decided, and an
+    /// unreadable lift does not lift.</summary>
+    private static bool AppZipRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook,
+        BrainDb? board, Action<Exception> log, BrainDb? db = null, string? transcript = null)
+    {
+        AppZipGuard.Refusal? r;
+        try { r = AppZipGuard.Decide(tool, input, cwd); }
+        catch (Exception e) { log(e); return false; }
+        if (r is null || AppZipGuard.Approved(r, session, DateTimeOffset.UtcNow, db, transcript,
+                o.Get("--cache-dir") ?? CheckCache.DefaultDir, log)) return false;
+        var reason = AppZipGuard.Says(r);
+        int? logged = null;
+        var matched = $"{tool}: V{r.Version?.ToString() ?? "?"}: {r.How}";
+        try
+        {
+            var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
+            logged = board is not null
+                ? Stall.StallStore.LogGuardRefusal(board, AppZipGuard.GuardName, AppZipGuard.RuleName, session, repo, matched)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, AppZipGuard.GuardName, AppZipGuard.RuleName, session, repo, matched));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
         output.WriteLine(hook
