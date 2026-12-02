@@ -60,10 +60,12 @@ public static class AppZipGuard
             var scripts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var seg in CommandSegments.Of(input, shell, dir))
             {
-                // review 4582: a script the command runs (Origin 'script <path>', already read by CommandSegments within its
-                // 1 MB cap) is searched WHOLE for CreateFromDirectory: its segments split the call at '(' as the command does
+                // review 4582: a script the command runs (Origin 'script <path>') is searched WHOLE for CreateFromDirectory -
+                // its segments split the call at '(' as the command does. Read again here, under the same
+                // CommandSegments.MaxScriptBytes cap (review 4583); a larger script is not searched.
                 if (seg.Origin.StartsWith("script ", StringComparison.Ordinal) && scripts.Add(seg.Origin)
-                    && File.Exists(seg.Origin[7..]) && CreateFromDirectory(File.ReadAllText(seg.Origin[7..]), seg.Shell) is { } inScript)
+                    && new FileInfo(seg.Origin[7..]) is { Exists: true } f && f.Length <= CommandSegments.MaxScriptBytes
+                    && CreateFromDirectory(File.ReadAllText(f.FullName), seg.Shell) is { } inScript)
                     return inScript;
                 var (words, _) = DrafterPythonGuard.Parse(seg.Text, seg.Shell);
                 // dot-sourcing ('. .\tools\deploy-newerforma-app.ps1') runs the script too (review 4582). A leading '&'
@@ -108,7 +110,7 @@ public static class AppZipGuard
         }
         if (p == "compress-archive")
         {
-            // review 4582: -DestinationPath, any abbreviation of it (-Dest, -D...), or the second positional word
+            // review 4582: -DestinationPath, an abbreviation of 3+ characters (-De, -Dest), or the second positional word
             string? to = null;
             for (var i = 1; i + 1 < words.Count && to is null; i++)
                 if (words[i].Length > 2 && "-destinationpath".StartsWith(words[i].ToLowerInvariant(), StringComparison.Ordinal)) to = words[i + 1];
@@ -158,7 +160,7 @@ public static class AppZipGuard
 
     /// <summary>The approval pattern for version <paramref name="v"/>: the token opens the line, then V&lt;v&gt; or &lt;v&gt; as
     /// a whole word (V35 does not match V350).</summary>
-    public static string Phrase(int v) => "^" + Regex.Escape(Approval) + @"[ \t]+[Vv]?" + v + @"(?:[ \t]|$)";   // review 4582: one line only
+    public static string Phrase(int v) => "^" + Regex.Escape(Approval) + @"[ \t]+[Vv]?" + v + @"(?:[ \t]|\r?$)";   // reviews 4582/4583: one line only; a CRLF line still lifts
 
     public static string Says(Refusal r) =>
         $"{RuleName}: this call {r.How}. The firm-wide app zip is Ian's decision, never a session's ('deploy' means the Worker). " +

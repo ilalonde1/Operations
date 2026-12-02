@@ -102,6 +102,7 @@ public sealed class AppZipGuardTests
     [InlineData("yes IAN-APPROVED-APP-ZIP V35", 35, false)]
     [InlineData("IAN-APPROVED-APP-ZIP\nV35", 35, false)]      // review 4582: the version on the next line is not the line
     [InlineData("IAN-APPROVED-APP-ZIP\n35", 35, false)]
+    [InlineData("IAN-APPROVED-APP-ZIP V35\r\nthanks", 35, true)]   // review 4583: a CRLF line still lifts
     public void ThePhraseIsKeyedToOneVersion(string line, int version, bool lifts) =>
         // ApprovalStore matches with Multiline, so the test does too
         Assert.Equal(lifts, System.Text.RegularExpressions.Regex.IsMatch(line, AppZipGuard.Phrase(version),
