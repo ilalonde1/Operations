@@ -464,6 +464,6 @@ public class K5bTests
         Assert.Equal(1, code);
         Assert.Contains("--check test|gate|query|source", e);
         var gate = TestIssue(RepoDir()) with { CheckKind = "gate", CheckRef = "powershell -c exit 0" };
-        Assert.Contains("is not one of kor, netops, dotnet", IssueCheck.Run(gate, TimeSpan.FromSeconds(5), RepoDir()).Detail);
+        Assert.Contains("is not one of kor, netops, dotnet, takeoff", IssueCheck.Run(gate, TimeSpan.FromSeconds(5), RepoDir()).Detail);   // row 1793 added takeoff
     }
 }

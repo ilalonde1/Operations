@@ -87,6 +87,7 @@ public static partial class Program
                 "testrun" => TestRunVerb(o, output, db),
                 "baseline" => BaselineVerb(o, output, db),
                 "machine" => MachineVerb(o, output, db),
+                "jobs" => JobsVerb(o, output, db),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "stall" => StallVerb(o, stdin, output, hook, db, board, hookErrorLog),
@@ -625,6 +626,7 @@ public static partial class Program
         error.WriteLine("       kor lane start|exit|show   (lane lifecycle in brain.Event and board Evidence; see lane --help)");
         error.WriteLine("       kor baseline add --repo R --line L --project P --test NAME --row N --reason TEXT | review ID | retire ID --because TEXT | list --repo R --line L   (see baseline --help)");
         error.WriteLine("       kor machine take|free|show   (database machine ownership; see kor machine --help)");
+        error.WriteLine("       kor jobs add|list|show|retire   (row 1793: a module's repeatable jobs, each a C# command, in brain.Job; see kor jobs --help)");
         error.WriteLine("       kor stall --hook   (PreToolUse JSON on stdin; Bash|PowerShell|WebFetch|mcp__.*: G1 stall guard, board row 1308)");
         error.WriteLine("       kor stall --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--window-hours H] [--never-records]   (row 1308 dry run: every judged call through G1; reads only)");
         error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");

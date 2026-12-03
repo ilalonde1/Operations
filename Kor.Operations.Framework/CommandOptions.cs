@@ -18,6 +18,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
         "--machine", "--holder", "--purpose", "--wait-seconds",
+        "--input", "--owed-row", "--card", "--id", "--superseded-by",   // kor jobs (row 1793)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>

@@ -31,7 +31,9 @@ public static class IssueCheck
     /// <summary>Runs a process: (exit code, stdout+stderr), or null when it could not start or overran.</summary>
     public delegate (int Exit, string Output)? ProcessRunner(string exe, IReadOnlyList<string> args, string dir, TimeSpan timeout);
 
-    public static readonly string[] GateAllowlist = { "kor", "netops", "dotnet" };
+    /// <summary>The C# programs a gate may run - also the programs a brain.Job's Command may start with (kor jobs add,
+    /// row 1793: "it MUST be C#/SQL based"). takeoff (KOR.Drafter's C# CLI) added for row 1793; it is C# as the others.</summary>
+    public static readonly string[] GateAllowlist = { "kor", "netops", "dotnet", "takeoff" };
 
     private static readonly Regex TotalLine = new(@"\bTotal(?: tests)?:\s*(\d+)", RegexOptions.CultureInvariant);
 

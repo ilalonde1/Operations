@@ -76,6 +76,7 @@ public static partial class StartRender
             split && resumePart ? new("resume", 0, _ => ResumeLine(s.Resume, m))
                                 : new("resume", 3, l => ResumeText(s.Resume, s.LastSessionEnd, m, l)),
             new("issues", 3, l => Issues(s.OpenIssues, l)),
+            new("jobs", 1, l => Jobs(s.JobLines, m, l, exe)),
             new("stale", 3, l => Stale(stale, unverifiable, l)),
             // the hook's record part (split): the records are on the RECORDS pages beside it (board row: 107 harvested
             // KOR.Drafter records were a count line at 4,783 of 9,900) - here one line with their counts and where they are
@@ -621,6 +622,20 @@ public static partial class StartRender
                           (o.Eligible ? "" : " - that session did no work in this module"));
         }
         return string.Join("\n", lines);
+    }
+
+    /// <summary>Row 1793 (Ian 5 Nov: "I should not have to search high and low"): the module's and Office's repeatable jobs
+    /// (brain.Job), one line each with its command - read in the record part's own batch, so no new part or process. Level
+    /// 1 (cut for room) is one count line naming the verb.</summary>
+    private static string Jobs(IReadOnlyList<string> jobs, string module, int level, string exe)
+    {
+        var how = $"\"{exe}\" jobs list --module \"{module}\"; a new one: \"{exe}\" jobs add --help";
+        // none: nothing printed, so a page with no jobs is byte-for-byte the page before row 1793 (StartRetirementTests,
+        // StartResumeTests hold the record part to its pre-change render)
+        if (jobs.Count == 0) return "";
+        if (level >= 1) return $"JOBS: {jobs.Count} repeatable job(s) for {module} and Office, each with its command (cut for room): {how}";
+        return string.Join("\n", new[] { $"JOBS ({jobs.Count}) - a repeatable job is run by its command, never rebuilt (row 1793, brain.Job; {how}):" }
+            .Concat(jobs.Select(j => "- " + j)));
     }
 
     private static string Issues(IReadOnlyList<StartRecord> open, int level)
