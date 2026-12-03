@@ -37,7 +37,40 @@ public static class IssueCheck
 
     private static readonly Regex TotalLine = new(@"\bTotal(?: tests)?:\s*(\d+)", RegexOptions.CultureInvariant);
 
-    public static CheckResult Run(StoredRecord issue, TimeSpan timeout, string? fromDir = null, ProcessRunner? runner = null)
+    /// <summary>
+    /// Row 9605: one run's reads of the repo a QUERY check cites - the lane's folder and its HEAD + dirty state - shared by
+    /// every query issue of that run (kor start's K5b loop), so N issues in one folder cost one <c>rev-parse HEAD</c> and
+    /// one <c>status</c> (0.4-0.5 s a pair on this PC) instead of N pairs. Only a query check reads it: a query runs no
+    /// process in the folder, so the tree cannot change between two of them; a test or gate check (it runs dotnet, kor or
+    /// netops there) always reads afresh. Only a successful read is kept - a failed one is tried again by the next issue, as
+    /// before. Not thread-safe: one run, one thread. Not covered: a commit made by another process DURING the run is seen
+    /// by none of the later issues of that run (they cite the HEAD the first one read, as one start reads one HEAD).
+    /// </summary>
+    public sealed class HeadCache
+    {
+        private readonly Dictionary<string, (string? Commit, string? Dirty)> _heads = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<(string Lane, string? From), string?> _dirs = new();
+
+        internal string? ModuleDir(StoredRecord issue, string? fromDir)
+        {
+            if (_dirs.TryGetValue((issue.Lane, fromDir), out var known)) return known;
+            var dir = IssueCheck.ModuleDir(issue, fromDir);
+            _dirs[(issue.Lane, fromDir)] = dir;
+            return dir;
+        }
+
+        internal (string? Commit, string? Dirty) HeadAndDirty(string dir)
+        {
+            var key = Path.GetFullPath(dir).TrimEnd('/', '\\');
+            if (_heads.TryGetValue(key, out var known)) return known;
+            var read = IssueCheck.HeadAndDirty(dir);
+            _heads[key] = read;
+            return read;
+        }
+    }
+
+    public static CheckResult Run(StoredRecord issue, TimeSpan timeout, string? fromDir = null, ProcessRunner? runner = null,
+                                  HeadCache? heads = null)
     {
         runner ??= RealRunner;
         if (issue.Kind != "issue" || issue.CheckKind is null || issue.CheckRef is null)
@@ -48,7 +81,7 @@ public static class IssueCheck
             {
                 "test" => Test(issue.CheckRef, timeout, fromDir, runner),
                 "gate" => Gate(issue, timeout, fromDir, runner),
-                "query" => Query(issue, timeout, fromDir),
+                "query" => Query(issue, timeout, fromDir, heads),
                 _ => new CheckResult("error", null, null, $"a {issue.CheckKind} check is not run: `kor resolve --issue {issue.Id}` once its file changed"),
             };
         }
@@ -124,11 +157,11 @@ public static class IssueCheck
     }
 
     // ---- query ------------------------------------------------------------------------------------------------------
-    private static CheckResult Query(StoredRecord issue, TimeSpan timeout, string? fromDir)
+    private static CheckResult Query(StoredRecord issue, TimeSpan timeout, string? fromDir, HeadCache? heads)
     {
-        var dir = ModuleDir(issue, fromDir);
+        var dir = heads is null ? ModuleDir(issue, fromDir) : heads.ModuleDir(issue, fromDir);
         var repo = dir is null ? null : Git.Leaf(dir);
-        var commit = dir is null ? null : HeadAndDirty(dir).Commit;
+        var commit = dir is null ? null : (heads is null ? HeadAndDirty(dir) : heads.HeadAndDirty(dir)).Commit;
         if (commit is null) return new CheckResult("error", repo, null, $"the repo of lane {issue.Lane} is not on this machine (a check event cites a commit)");
         var (login, sql) = ParseQueryRef(issue.CheckRef!);
         if (sql is null) return new CheckResult("error", repo, commit, "a query check ref is 'brain:SELECT ...' or 'board:SELECT ...'");

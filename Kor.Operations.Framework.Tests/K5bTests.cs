@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Records;
+using Kor.Operations.Framework.Start;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
@@ -309,6 +310,66 @@ public class K5bTests
         var cleanLine = Assert.Single(TestRunIssues.Map(db, test, "dotnet test", TestFailOut, repo.Dir, "k5b-test"));
         Assert.Equal("fail", BrainStore.ChecksOf(issue.Id, db).First().Outcome);
         Assert.Equal((int?)issue.Id, RecordStore.Get(db, Id(cleanLine, @"REGRESSION #(\d+) open"))!.RegressionOf);
+    }
+
+    /// <summary>Counts the real git calls of a block (the runner lets every call through to git).</summary>
+    private sealed class GitCount : IDisposable
+    {
+        private readonly GitFault _fault;
+        public int RevParseHead, Status, TopLevel;
+
+        public GitCount() => _fault = new GitFault(a =>
+        {
+            if (a.Length == 2 && a[0] == "rev-parse" && a[1] == "HEAD") RevParseHead++;
+            else if (a.Length > 0 && a[0] == "status") Status++;
+            else if (a.Contains("--show-toplevel")) TopLevel++;
+            return false;
+        });
+
+        public void Dispose() => _fault.Dispose();
+    }
+
+    // row 9605: kor start's K5b loop reads the lane's folder and its HEAD + dirty state ONCE for all its query issues
+    [Fact]
+    public void LiveNQueryIssuesInOneFolderCostOneRevParseAndOneStatusAtStart()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        using var repo = TempRepo.Create();
+        var ids = Enumerable.Range(1, 3).Select(n => Issue(db, $"q-once-{n}", "query", PassSql)).ToList();
+        var head = Git.Run(repo.Dir, "rev-parse", "HEAD")!.Trim().ToLowerInvariant();
+        ModuleState read;
+        int revParse, status, top;
+        using (var count = new GitCount())
+        {
+            read = ModuleState.Read(db, Lane, new ModuleState.Start(null, "startup"), repo.Dir, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30));
+            (revParse, status, top) = (count.RevParseHead, count.Status, count.TopLevel);
+        }
+        Assert.Equal(ids.OrderBy(i => i), read.PendingChecks.Select(p => p.Issue.Id).OrderBy(i => i));
+        Assert.All(read.PendingChecks, p => Assert.Equal(("pass", head), (p.Result.Outcome, p.Result.Commit)));
+        Assert.Equal(1, revParse);   // was 3: one per issue
+        Assert.Equal(1, status);     // was 3
+        Assert.Equal(1, top);        // the lane is no repo beside it: its folder is found once (TopLevelChecked), was 3
+    }
+
+    // row 9605: a test event touching N issues reads its folder once
+    [Fact]
+    public void LiveATestEventTouchingNIssuesCostsOneRevParseAndOneStatus()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        using var repo = TempRepo.Create();
+        var (first, test) = InTempRepo(db, repo, "event-once-1", resolve: false, "pass");
+        var others = new[] { "event-once-2", "event-once-3" }.Select(n => Issue(db, n, "test", first.CheckRef!)).ToList();
+        IReadOnlyList<string> lines;
+        int revParse, status;
+        using (var count = new GitCount())
+        {
+            lines = TestRunIssues.Map(db, test, $"dotnet test --filter FullyQualifiedName={Fqn}", TestPassOut, repo.Dir, "k5b-test");
+            (revParse, status) = (count.RevParseHead, count.Status);
+        }
+        Assert.Equal(3, lines.Count);
+        foreach (var id in others.Prepend(first.Id)) Assert.Equal("pass", BrainStore.ChecksOf(id, db).First().Outcome);
+        Assert.Equal(1, revParse);   // was 3: one per issue
+        Assert.Equal(1, status);     // was 3
     }
 
     // review rows 181, 186: when git cannot read the folder the run was in, nothing is recorded - never a clean tree

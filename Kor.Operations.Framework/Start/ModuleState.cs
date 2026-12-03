@@ -479,11 +479,12 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         var results = new List<(StoredRecord Issue, CheckResult Result)>();
         if (issues.Count == 0) return (lines, results);
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        var heads = new IssueCheck.HeadCache();   // row 9605: the lane's folder and HEAD read once for all its query issues
         foreach (var i in issues)
         {
             var left = cap - clock.Elapsed;
             if (left <= TimeSpan.Zero) { lines.Add($"#{i.Id} {i.Name}: not checked - the {Freshness.Secs(cap)} s start cap was spent"); continue; }
-            results.Add((i, IssueCheck.Run(i, left < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : left, fromDir)));
+            results.Add((i, IssueCheck.Run(i, left < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : left, fromDir, heads: heads)));
         }
         return (lines, results);
     }

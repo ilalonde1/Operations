@@ -48,11 +48,24 @@ public static class TestRunIssues
         if (test.Kind != "test" || test.Repo is null || test.Commit is null || repoDir is null) return lines;
         var issues = TestIssuesIn(db, test.Repo);
         if (issues.Count == 0) return lines;
+        // Row 9605: the folder's HEAD and dirty state are read ONCE for this event (one rev-parse + one status, 0.4-0.5 s a
+        // pair) and shared by every issue it touches - between two issues only DB writes happen, never a process in the
+        // folder. The first issue reads it (none is read when no issue matches); a failed read is shared as the same error.
+        (string? Head, string? Dirty, RecordRefusedException? Error)? read = null;
+        CheckResult EvidenceFor(string outcome)
+        {
+            if (read is null)
+            {
+                try { var (h, d) = IssueCheck.HeadAndDirty(repoDir); read = (h, d, null); }
+                catch (RecordRefusedException e) { read = (null, null, e); }
+            }
+            return Evidence(read.Value.Head, read.Value.Dirty, read.Value.Error, repoDir, test, command, output, outcome);
+        }
         if (test.Outcome == "pass" && FilterFqn(command) is { } fqn && Total(output) is >= 1)
         {
             foreach (var issue in issues.Where(i => i.OpenIssue && IssueCheck.ParseTestRef(i.CheckRef!)?.Fqn == fqn))
             {
-                var r = Evidence(repoDir, test, command, output, "pass");
+                var r = EvidenceFor("pass");
                 lines.Add(IssueResolver.CheckAndRecord(db, issue, r, actor, test.Session).Line);
             }
         }
@@ -64,7 +77,7 @@ public static class TestRunIssues
                 // The same rule as a pass and as IssueCheck (3 Nov, OverLORD: fail event #27272 cited a7d73d98 while the
                 // test had been broken in an UNCOMMITTED tree - a7d73d98 never held that code): a run in a tree with
                 // uncommitted tracked changes is 'dirty', and a dirty event never opens a regression.
-                var r = Evidence(repoDir, test, command, output, "fail");
+                var r = EvidenceFor("fail");
                 lines.Add(IssueResolver.CheckAndRecord(db, issue, r, actor, test.Session).Line);
             }
         }
@@ -76,14 +89,11 @@ public static class TestRunIssues
     /// tree is clean; 'dirty' when it has uncommitted tracked changes; 'error' when git cannot read it (review row 181: a
     /// failed read must never pass for a clean tree) - neither of the last two resolves or regresses anything.
     /// </summary>
-    private static CheckResult Evidence(string repoDir, BrainEvent test, string? command, string? output, string outcome)
+    private static CheckResult Evidence(string? head, string? dirty, RecordRefusedException? error, string repoDir, BrainEvent test,
+                                        string? command, string? output, string outcome)
     {
-        string? head, dirty;
-        try { (head, dirty) = IssueCheck.HeadAndDirty(repoDir); }
-        catch (RecordRefusedException e)
-        {
-            return new CheckResult("error", test.Repo, null, $"capture-tool: {command} - {e.Message}", Total(output));
-        }
+        if (error is not null)
+            return new CheckResult("error", test.Repo, null, $"capture-tool: {command} - {error.Message}", Total(output));
         if (head is null)
             return new CheckResult("error", test.Repo, null, $"capture-tool: {command} - git could not read {repoDir}: not evidence", Total(output));
         return new CheckResult(dirty is null ? outcome : "dirty", test.Repo, head,
