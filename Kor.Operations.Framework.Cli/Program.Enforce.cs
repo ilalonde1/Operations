@@ -49,13 +49,14 @@ public static partial class Program
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log, db, transcript)) return 0;
+        if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out var pythonWarning, db, transcript)) return 0;
         if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
         if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out var scratchWarning)) return 0;
         if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
         // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
-        // Every allow context is joined here before it is serialized (row 1793's netops-scratch warning, the budget warning).
-        var context = string.Join("\n", new[] { scratchWarning, budgetWarning }.Where(w => w is not null));
+        // Every allow context is joined here before it is serialized (row 9647's widened-Python warning, row 1793's
+        // netops-scratch warning, the budget warning).
+        var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning }.Where(w => w is not null));
         void Allow(string message)
         {
             if (!hook) output.WriteLine(message);
@@ -141,23 +142,35 @@ public static partial class Program
 
     /// <summary>Board row 1935, <see cref="DrafterPythonGuard"/>: true when it answered (deny, and one GuardRefusal row). A
     /// fault in DECIDING is logged and allows; the lift is read from brain.Event only after a refusal is decided, and an
-    /// unreadable lift does not lift (row 2092 item 3).</summary>
-    private static bool DrafterPythonRefusal(Options o, string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, BrainDb? db = null, string? transcript = null)
+    /// unreadable lift does not lift (row 2092 item 3). Row 9647: a WIDENED refusal (a new .py outside an enrolled checkout or
+    /// in the scratchpad, a new scratch .ps1, inline Python) follows <see cref="DrafterPythonGuard.WidenedRefuses"/>: in WARN
+    /// mode it sets the warning, writes one GuardRefusal row ("warned") and allows, as <see cref="NetopsScratchRefusal"/> does.</summary>
+    private static bool DrafterPythonRefusal(Options o, string sessionModule, string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook, BrainDb? board, Action<Exception> log,
+        out string? warning, BrainDb? db = null, string? transcript = null)
     {
+        warning = null;
         DrafterPythonGuard.Refusal? r;
-        try { r = DrafterPythonGuard.Decide(tool, input, cwd, scratch); }
+        try { r = DrafterPythonGuard.Decide(tool, input, cwd, scratch, sessionModule); }
         catch (Exception e) { log(e); return false; }
         if (r is null || DrafterPythonGuard.Approved(session, DateTimeOffset.UtcNow, db, transcript,
                 o.Get("--cache-dir") ?? CheckCache.DefaultDir, log)) return false;
         var reason = DrafterPythonGuard.Says(r);
+        var warns = r.Widened && !DrafterPythonGuard.WidenedRefuses;
+        var matched = $"{tool}: {(warns ? "warned: " : "")}{r.How}: {r.Path}";
         int? logged = null;
         try
         {
             logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}")
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, r.GuardName, r.RuleName, session, r.Module, $"{tool}: {r.How}: {r.Path}"));
+                ? Stall.StallStore.LogGuardRefusal(board, r.GuardName, r.RuleName, session, r.Module, matched)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, r.GuardName, r.RuleName, session, r.Module, matched));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
+        if (warns)
+        {
+            warning = "WARN " + reason;
+            if (!hook) output.WriteLine($"warn{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
+            return false;
+        }
         output.WriteLine(hook
             ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
             : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");

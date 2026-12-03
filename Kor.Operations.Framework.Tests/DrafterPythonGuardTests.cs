@@ -14,6 +14,10 @@ namespace Kor.Operations.Framework.Tests;
 /// Covers: Write, Edit, MultiEdit; redirect, tee, cp, mv, git mv, New-Item, Set-Content, Out-File, Copy-Item, a cp into the
 /// folder, a sub-shell, a script the command runs, a relative path after cd; what passes; the lift; the fail-open; the row.
 /// Also covers enrolled scope, real linked worktrees, non-repos, target-based logging and the compiled CLI's hook seam.
+/// Row 9647 (Ian 3 Dec): the scratchpad, plain-folder, personal-repo and outside-checkout PASSES are deliberately reversed into
+/// widened refusals (a new .py anywhere, a new scratch/temp .ps1, inline python -c / - / heredoc / pipe), with the brief's
+/// must-refuse and must-allow cases and the hook's WARN/REFUSE switch on a rolled-back board. DrafterPythonReplay (below) is
+/// the 7-day transcript dry run.
 /// Does NOT cover: Claude Code applying the deny, installation, or programs generating Python files internally.
 /// Same-class miss: python generator.py can create another .py without naming it in a parsed creation command.
 /// </summary>
@@ -41,8 +45,8 @@ public sealed class DrafterPythonGuardTests : IDisposable
         try { Directory.Delete(_root, true); } catch (IOException) { }
     }
 
-    private DrafterPythonGuard.Refusal? D(string tool, string input, string? cwd = null, string? scratch = null) =>
-        DrafterPythonGuard.Decide(tool, input, cwd ?? _root, scratch);
+    private DrafterPythonGuard.Refusal? D(string tool, string input, string? cwd = null, string? scratch = null, string? sessionModule = null) =>
+        DrafterPythonGuard.Decide(tool, input, cwd ?? _root, scratch, sessionModule);
 
     [Theory]
     [InlineData("Write")]
@@ -63,9 +67,19 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("Write", "{T}/notes.txt")]
     [InlineData("Write", "{T}/new_tool.pyc")]
     [InlineData("Write", "{T}/new_tool.cs")]
-    [InlineData("Write", "C:/elsewhere/tools/new_tool.py")]
     public void AFileToolThatIsNotANewToolPasses(string tool, string path) =>
         Assert.Null(D(tool, path.Replace("{T}", Tools)));
+
+    // ROW 9647 REVERSED: a new .py outside every enrolled checkout used to PASS here; it is refused now, as a widened refusal.
+    [Fact]
+    public void ANewPythonFileOutsideEnrolledCheckoutsIsAWidenedRefusal()
+    {
+        var r = D("Write", "C:/elsewhere/tools/new_tool.py", sessionModule: "Framework");
+        Assert.NotNull(r);
+        Assert.True(r!.Widened);
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, r.Kind);
+        Assert.Equal("Framework", r.Module);   // no checkout at the cwd (_root): the session's --module
+    }
 
     [Fact]
     public void ANewPythonFileAtTheRepoRootIsRefused() =>
@@ -94,12 +108,13 @@ public sealed class DrafterPythonGuardTests : IDisposable
 
     [Theory]
     [MemberData(nameof(EnrolledRepos))]
-    public void ExistingPythonAndScratchpadPassInEachEnrolledRepo(string module)
+    public void ExistingPythonPassesAndTheScratchpadIsWidenedInEachEnrolledRepo(string module)
     {
         var repo = Checkout(module);
         Assert.Null(D("Edit", Path.Combine(repo, "tools", "existing.py")));
         Assert.Null(D("Write", Path.Combine(repo, "tools", "existing.py")));
-        Assert.Null(D("Write", Path.Combine(repo, "scratch", "new.py"), scratch: Path.Combine(repo, "scratch")));
+        // ROW 9647 REVERSED: the scratchpad pass is gone - a new .py there is a widened refusal
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Write", Path.Combine(repo, "scratch", "new.py"), scratch: Path.Combine(repo, "scratch"))?.Kind);
     }
 
     [Theory]
@@ -123,32 +138,38 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("Operations")]
     [InlineData("KOR.Drafter")]
     [InlineData("ordinary-folder")]
-    public void APlainFolderIsNotEnrolled(string folder)
+    // ROW 9647 REVERSED (the next three): a plain folder, a personal repo and the scratchpad used to PASS. They are still not
+    // ENROLLED (the original rule does not fire), but a new .py there is now a widened refusal under the session's module.
+    public void APlainFolderIsNotEnrolledButIsWidened(string folder)
     {
         var dir = Directory.CreateDirectory(Path.Combine(_root, "plain", folder)).FullName;
-        Assert.Null(D("Write", Path.Combine(dir, "tools", "new.py")));
+        var r = D("Write", Path.Combine(dir, "tools", "new.py"), sessionModule: "Operations");
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, r?.Kind);
+        Assert.Equal("Operations", r!.Module);
     }
 
     [Fact]
-    public void APersonalGitRepoIsNotEnrolled()
+    public void APersonalGitRepoIsNotEnrolledButIsWidened()
     {
         var repo = Checkout("JoeBrain");
-        Assert.Null(D("Write", Path.Combine(repo, "tools", "new.py")));
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Write", Path.Combine(repo, "tools", "new.py"))?.Kind);
         // A nested personal checkout wins over an enrolled outer checkout.
         var nested = Path.Combine(_repo, "JoeBrain");
         Directory.CreateDirectory(nested);
         Assert.NotNull(Git.Run(nested, "init", "-q"));
-        Assert.Null(D("Write", Path.Combine(nested, "new.py")));
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Write", Path.Combine(nested, "new.py"))?.Kind);
+        // the session's module comes from its cwd's checkout before --module
+        Assert.Equal("JoeBrain", D("Write", Path.Combine(nested, "new.py"), nested, sessionModule: "Framework")!.Module);
     }
 
     [Fact]
-    public void TheRepoMustBeACheckoutAndTheScratchpadPasses()
+    public void TheRepoMustBeACheckoutAndTheScratchpadIsWidened()
     {
         // a folder that happens to be named KOR.Drafter with no .git is no checkout (a scratch copy, a fixture)
         var other = Path.Combine(_root, "scratch", "KOR.Drafter", "tools");
         Directory.CreateDirectory(other);
-        Assert.Null(D("Write", other.Replace('\\', '/') + "/new_tool.py"));
-        Assert.Null(D("Write", Tools + "/new_tool.py", scratch: _repo));
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Write", other.Replace('\\', '/') + "/new_tool.py")?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Write", Tools + "/new_tool.py", scratch: _repo)?.Kind);
     }
 
     [Theory]
@@ -193,7 +214,8 @@ public sealed class DrafterPythonGuardTests : IDisposable
     {
         Assert.NotNull(D("Bash", $"cd \"{_repo.Replace('\\', '/')}\" && cat > tools/new_tool.py <<'EOF'\nx\nEOF"));
         Assert.NotNull(D("Bash", "cp ../a.py tools/new_tool.py", _repo));
-        Assert.Null(D("Bash", "cp ../a.py tools/new_tool.py", _root));
+        // row 9647: from _root (no checkout) it is no longer a pass but the widened refusal (ARelativeTargetOutsideACheckoutIsWidened)
+        Assert.NotEqual(DrafterPythonGuard.Kind.EnrolledPython, D("Bash", "cp ../a.py tools/new_tool.py", _root)?.Kind);
     }
 
     [Fact]
@@ -213,11 +235,9 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("Bash", "echo '> {T}/new_tool.py'")]
     [InlineData("Bash", "git commit -m \"cp a.py {T}/new_tool.py\"")]
     [InlineData("Bash", "git commit -F - <<'EOF'\ncp a.py {T}/new_tool.py\ncat > {T}/new_tool.py\nEOF")]
-    [InlineData("Bash", "cp \"{T}/existing.py\" /tmp/copy.py")]                          // out of tools/
     [InlineData("Bash", "cp /tmp/existing.py \"{T}/\"")]                                 // replaces an existing file
     [InlineData("Bash", "cp /tmp/a.py \"{T}/existing.py\"")]
     [InlineData("Bash", "cp -r \"{T}\" /tmp/backup")]
-    [InlineData("Bash", "echo x > /tmp/new_tool.py")]
     [InlineData("Bash", "git add \"{T}/existing.py\"")]
     [InlineData("PowerShell", "Get-Content \"{T}/new_tool.py\"")]
     [InlineData("PowerShell", "Test-Path \"{T}/new_tool.py\"")]
@@ -225,21 +245,147 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("PowerShell", "Write-Output '> {T}/new_tool.py'")]
     // review row 615: a mention in a comment, or as the text a cmdlet writes; a bare name beside another folder
     [InlineData("Bash", "echo ok # > {T}/new_tool.py")]
-    [InlineData("Bash", "cp /tmp/a.py /tmp/b.py # {T}/new_tool.py")]
+    [InlineData("Bash", "cp /tmp/a.txt /tmp/b.txt # {T}/new_tool.py")]   // row 9647: was a.py/b.py, now itself a new .py
     [InlineData("PowerShell", "Set-Content C:/x/notes.txt '{T}/new_tool.py'")]
     [InlineData("PowerShell", "Add-Content C:/x/notes.txt '{T}/new_tool.py'")]
     [InlineData("PowerShell", "'x' | Out-File C:/x/notes.txt -Append")]
-    [InlineData("PowerShell", "cmd /c \"copy C:\\x\\a.py C:\\y\\b.py /Y\"")]
+    [InlineData("PowerShell", "cmd /c \"copy C:\\x\\a.txt C:\\y\\b.txt /Y\"")]          // row 9647: was a.py/b.py
     public void ACommandThatCreatesNoNewToolPasses(string tool, string command) =>
         Assert.Null(D(tool, command.Replace("{T}", Tools)));
+
+    // ROW 9647 REVERSED: these two used to sit in the pass list above, as Python created outside every enrolled checkout.
+    [Theory]
+    [InlineData("Bash", "cp \"{T}/existing.py\" /tmp/copy.py")]
+    [InlineData("Bash", "echo x > /tmp/new_tool.py")]
+    public void PythonCreatedOutsideEnrolledCheckoutsIsWidened(string tool, string command) =>
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D(tool, command.Replace("{T}", Tools))?.Kind);
 
     [Fact]
     public void AFolderNamedInTheCommandBeatsTheCwd()
     {
-        // each would be a new tool if the folder it names were ignored and the cwd used (review row 617)
-        Assert.Null(D("PowerShell", "New-Item -Path C:/x -Name new_tool.py -ItemType File", Tools));
-        Assert.Null(D("PowerShell", "New-Item C:/x -Name new_tool.py -ItemType File", Tools));
-        Assert.Null(D("Bash", "git -C /c/elsewhere mv tools/existing.py tools/renamed.py", _repo));
+        // each would be an ENROLLED refusal under tools/ if the folder it names were ignored and the cwd used (review row 617);
+        // row 9647: the folder it names is outside every checkout, so it is the widened refusal, at that folder
+        foreach (var (tool, cmd, cwd, at) in new[]
+        {
+            ("PowerShell", "New-Item -Path C:/x -Name new_tool.py -ItemType File", Tools, "C:/x/new_tool.py"),
+            ("PowerShell", "New-Item C:/x -Name new_tool.py -ItemType File", Tools, "C:/x/new_tool.py"),
+            ("Bash", "git -C /c/elsewhere mv tools/existing.py tools/renamed.py", _repo, "C:/elsewhere/tools/renamed.py"),
+        })
+        {
+            var r = D(tool, cmd, cwd);
+            Assert.Equal(DrafterPythonGuard.Kind.AnyPython, r?.Kind);
+            Assert.Equal(at, r!.Path.Replace('\\', '/'), ignoreCase: true);
+        }
+    }
+
+    // ---- row 9647: the brief's must-refuse and must-allow cases -------------------------------------------------------------
+
+    private static string RepoRoot()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "Kor.Operations.Framework.Cli"))) root = root.Parent;
+        Assert.NotNull(root);
+        return root!.FullName.Replace('\\', '/');
+    }
+
+    [Theory]
+    [InlineData("Write", "C:/Users/x/AppData/Local/Temp/claude/abc/scratchpad/jim/driver/drive.py", "AnyPython")]
+    [InlineData("Bash", "cat > /tmp/x.py <<EOF\nprint(1)\nEOF", "AnyPython")]
+    [InlineData("Bash", "python -c \"print(1)\"", "InlinePython")]
+    [InlineData("Bash", "python -I - a <<'EOF'\nprint(1)\nEOF", "InlinePython")]
+    [InlineData("Bash", "python3 <<'EOF'\nprint(1)\nEOF", "InlinePython")]
+    [InlineData("Bash", "echo 'print(1)' | python", "InlinePython")]
+    [InlineData("Bash", "cd /c/x && py -3 -Ic \"print(1)\"", "InlinePython")]
+    [InlineData("Bash", "timeout 60 python.exe -X utf8 -c \"print(1)\"", "InlinePython")]
+    [InlineData("PowerShell", "& python -c 'print(1)'", "InlinePython")]
+    [InlineData("PowerShell", "@'\nprint(1)\n'@ | python -", "InlinePython")]
+    [InlineData("Write", "C:/Users/x/AppData/Local/Temp/claude/abc/scratchpad/jim/run.ps1", "ScratchScript")]
+    public void Row9647MustRefuse(string tool, string input, string kind)
+    {
+        var r = D(tool, input, sessionModule: "Framework");
+        Assert.NotNull(r);
+        Assert.True(r!.Widened);
+        Assert.Equal(kind, r.Kind.ToString());
+        Assert.Equal("Framework", r.Module);
+        var says = DrafterPythonGuard.Says(r);
+        Assert.Contains("use the existing verbs (takeoff, kor, virtual_drafter run) or build it in C#", says, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(DrafterPythonGuard.Approval, says);
+    }
+
+    [Fact]
+    public void Row9647NewPs1InTheTempFolderIsRefused() =>
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript,
+            D("Write", Path.Combine(Path.GetTempPath(), $"zz-9647-{Guid.NewGuid():N}.ps1"))?.Kind);
+
+    [Fact]
+    public void Row9647MustAllow()
+    {
+        var repo = RepoRoot();
+        var scratch = "C:/Users/x/AppData/Local/Temp/claude/abc/scratchpad";
+        Directory.CreateDirectory(Path.Combine(_root, "sp"));
+        // running an existing .py stays allowed
+        Assert.Null(D("Bash", "python -I \"C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py\" review f"));
+        Assert.Null(D("Bash", "python -m pip --version"));
+        Assert.Null(D("Bash", "python --version"));
+        Assert.Null(D("Bash", "git diff | python -I tools/x.py"));
+        Assert.Null(D("Bash", "echo \"python -c 'print(1)'\""));                     // a mention
+        Assert.Null(D("Bash", "git commit -F - <<'EOF'\npython -c x\nEOF"));
+        // an Edit of an existing .py
+        Assert.Null(D("Edit", Tools + "/existing.py"));
+        // a new .ps1 inside a repo's tools/ (a real checkout, not under temp)
+        Assert.False(File.Exists(repo + "/tools/zz-9647-new-probe.ps1"));
+        Assert.Null(D("Write", repo + "/tools/zz-9647-new-probe.ps1", repo));
+        // a .md or .txt in the scratchpad
+        Assert.Null(D("Write", scratch + "/notes.md", scratch: scratch));
+        Assert.Null(D("Write", scratch + "/out.txt", scratch: scratch));
+        Assert.Null(D("Bash", $"echo x > {scratch}/out.txt", scratch: scratch));
+    }
+
+    [Fact]
+    public void InlinePythonInAKeptScriptPassesAndInATempScriptIsRefused()
+    {
+        // replay 3 Dec: bash tools/replay_four_jobs.sh (KOR.Drafter, tracked) runs python -c inside; the call runs a kept file
+        var kept = Path.Combine(AppContext.BaseDirectory, $"zz-9647-{Guid.NewGuid():N}.sh");
+        var temp = Path.Combine(_root, "zz-9647-temp.sh");
+        try
+        {
+            File.WriteAllText(kept, "python -X utf8 -c \"print(1)\"\n");
+            File.WriteAllText(temp, "python -X utf8 -c \"print(1)\"\n");
+            Assert.Null(D("Bash", $"bash \"{kept.Replace('\\', '/')}\" run"));
+            Assert.Equal(DrafterPythonGuard.Kind.InlinePython, D("Bash", $"bash \"{temp.Replace('\\', '/')}\" run")?.Kind);
+        }
+        finally { File.Delete(kept); }
+    }
+
+    [Fact]
+    public void ARelativeTargetOutsideACheckoutIsWidened() =>
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Bash", "cp ../a.py tools/new_tool.py", _root)?.Kind);
+
+    [Fact]
+    public void TheHookWarnsOrRefusesAWidenedFindingPerTheSwitchAndLogsOneRow()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var session = $"zz-py-{Guid.NewGuid():N}";
+        var result = Enforce(HookJson("Bash", new { command = "python -c \"print(1)\"" }, session), _root, db, board);
+        using var json = JsonDocument.Parse(result);
+        var h = json.RootElement.GetProperty("hookSpecificOutput");
+        if (DrafterPythonGuard.WidenedRefuses)
+            Assert.Equal("deny", h.GetProperty("permissionDecision").GetString());
+        else
+        {
+            Assert.False(h.TryGetProperty("permissionDecision", out _));
+            Assert.StartsWith("WARN no inline Python", h.GetProperty("additionalContext").GetString());
+        }
+        using var q = board.Command("SELECT Guard, [Rule], Repo, Matched FROM oversight.GuardRefusal WHERE [Session] = @s");
+        q.Parameters.AddWithValue("@s", session);
+        using var rows = q.ExecuteReader();
+        Assert.True(rows.Read());
+        Assert.Equal(DrafterPythonGuard.EnrolledGuardName, rows.GetString(0));
+        Assert.StartsWith("no inline Python", rows.GetString(1));
+        Assert.Equal("zz-test-py", rows.GetString(2));   // the cwd (_root) is in no checkout: kor enforce's --module
+        Assert.Equal(!DrafterPythonGuard.WidenedRefuses, rows.GetString(3).Contains("warned"));
+        Assert.False(rows.Read());
     }
 
     // The lift's cases moved to DrafterPythonApprovalTests (row 2092 item 3: brain.Event, not the local prompt record).
@@ -370,5 +516,122 @@ public sealed class DrafterPythonGuardTests : IDisposable
         Assert.Null(D("Write", "Z:/not/mounted/KOR.Drafter/tools/new_tool.py"));
         Assert.Null(D("Bash", "cat > \"unclosed"));
         // an unreadable LIFT no longer allows: DrafterPythonApprovalTests.ADatabaseFailureDoesNotLift
+    }
+}
+
+/// <summary>
+/// Row 9647's dry run (row 1793's rule: the widened refusals REFUSE only when the replay refuses no legitimate work). Every
+/// Write, Edit, MultiEdit, Bash and PowerShell call in this PC's Claude Code transcripts (%USERPROFILE%\.claude\projects, main
+/// sessions and subagents) dated within the last KOR_PY_REPLAY_DAYS days, through <see cref="DrafterPythonGuard.Decide"/>
+/// directly: nothing is written, no oversight.GuardRefusal row, no hook. A file counts as EXISTING only when an earlier call
+/// in the same transcript named its path (Program.Repeat.cs's seen-set rule), never by today's disk, so a file deleted since
+/// is not an undercount of creations. Prints each widened refusal (E when the session's start folder runs kor enforce, call or
+/// script for where the inline Python sits, session, time, tool, kind, command, target, how) and the totals.
+/// Skipped (passes, prints nothing) unless KOR_PY_REPLAY_DAYS is set: run it with
+/// dotnet test --filter "Category=Replay" --logger "console;verbosity=detailed".
+/// Does NOT cover: a path named only relatively in the earlier call (it counts as new: an overcount of refusals, the safe
+/// side), the cwd's checkout as it was then (read from today's disk), and the hook's scratchpad_dir (not in the transcript;
+/// the /scratchpad/ and temp tests still apply).
+/// </summary>
+[Trait("Category", "Replay")]
+public sealed class DrafterPythonReplay
+{
+    private readonly Xunit.Abstractions.ITestOutputHelper _out;
+    public DrafterPythonReplay(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
+
+    private static string Norm(string s) => s.Replace("\\\\", "/").Replace('\\', '/').ToLowerInvariant();
+
+    [Fact]
+    public void ReplayTheLastDaysOfTranscripts()
+    {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("KOR_PY_REPLAY_DAYS"), out var days)) return;
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-days);
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        int files = 0, calls = 0, old = 0, widened = 0, enforcedCalls = 0, widenedEnforced = 0;
+        var byKind = new Dictionary<string, int>();
+        foreach (var path in Directory.EnumerateFiles(root, "*.jsonl", SearchOption.AllDirectories))
+        {
+            if (File.GetLastWriteTimeUtc(path) < cutoff.UtcDateTime) continue;
+            files++;
+            bool? enforced = null;   // does kor enforce run in this session? Its start folder (first cwd) carries it, or not
+            var seen = new System.Text.StringBuilder();
+            bool Exists(string p)
+            {
+                var n = Norm(p);
+                var text = seen.ToString();
+                if (text.Contains(n, StringComparison.Ordinal)) return true;
+                return n.Length > 2 && n[1] == ':' && text.Contains("/" + n[0] + n[2..], StringComparison.Ordinal);
+            }
+            IEnumerable<string> lines;
+            try { lines = File.ReadLines(path).ToList(); } catch (IOException) { continue; }
+            foreach (var line in lines)
+            {
+                JsonDocument doc;
+                try { doc = JsonDocument.Parse(line); } catch (JsonException) { continue; }
+                using (doc)
+                {
+                    var e = doc.RootElement;
+                    if (e.ValueKind != JsonValueKind.Object) continue;
+                    var cwd = e.TryGetProperty("cwd", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                    if (enforced is null && cwd is not null) enforced = EnforcedAt(cwd);
+                    if (!e.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object
+                        || !msg.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) continue;
+                    var when = e.TryGetProperty("timestamp", out var ts) && ts.ValueKind == JsonValueKind.String
+                        && DateTimeOffset.TryParse(ts.GetString(), out var t) ? t : (DateTimeOffset?)null;
+                    var session = e.TryGetProperty("sessionId", out var sid) && sid.ValueKind == JsonValueKind.String ? sid.GetString() : "?";
+                    foreach (var item in content.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("type", out var ty) || ty.GetString() != "tool_use"
+                            || !item.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object) continue;
+                        var tool = item.TryGetProperty("name", out var nm) ? nm.GetString() : null;
+                        var field = tool is "Bash" or "PowerShell" ? "command" : tool is "Write" or "Edit" or "MultiEdit" ? "file_path" : null;
+                        var arg = field is not null && input.TryGetProperty(field, out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
+                        if (arg is not null && when is { } w && w >= cutoff)
+                        {
+                            var on = enforced == true;
+                            // an Edit that replaces text proves the file existed (Claude Code fails it otherwise): never a creation
+                            if (tool is "Edit" && input.TryGetProperty("old_string", out var os) && os.ValueKind == JsonValueKind.String && os.GetString()!.Length > 0
+                                || tool is "MultiEdit" && input.TryGetProperty("edits", out var ed) && ed.ValueKind == JsonValueKind.Array && ed.GetArrayLength() > 0
+                                   && ed[0].TryGetProperty("old_string", out var os0) && os0.GetString() is { Length: > 0 })
+                                seen.Append(Norm(arg)).Append('\n');
+                            calls++;
+                            if (on) enforcedCalls++;
+                            var r = DrafterPythonGuard.Decide(tool!, arg, cwd, null, "replay", Exists);
+                            if (r is not null && !r.Widened) old++;
+                            else if (r is not null)
+                            {
+                                widened++;
+                                if (on) widenedEnforced++;
+                                var key = $"{r.Kind}{(on ? "" : " (session runs no kor enforce)")}";
+                                byKind[key] = byKind.GetValueOrDefault(key) + 1;
+                                var one = arg.Replace("\r", "").Replace("\n", " \\n ");
+                                // where the refused text sits: the call itself, or a script / sub-shell it runs (not in the call's text)
+                                var where = r.Kind != DrafterPythonGuard.Kind.InlinePython || arg.Replace("\r", "").Contains(r.Path.Replace("...", ""), StringComparison.Ordinal) ? "call" : "script";
+                                _out.WriteLine($"NEW\t{(on ? "E" : "-")}\t{where}\t{session?[..Math.Min(8, session.Length)]}\t{w:MM-dd HH:mm}\t{tool}\t{r.Kind}\t" +
+                                               $"{(one.Length > 220 ? one[..217] + "..." : one)}\t=> {r.Path.Replace('\\', '/')}\t{r.How}");
+                            }
+                        }
+                        // the path (or command) is named from here on: a later Write or Edit of it is not a creation
+                        seen.Append(Norm(input.GetRawText())).Append('\n');
+                    }
+                }
+            }
+        }
+        _out.WriteLine($"REPLAY {days} days, {files} transcripts: {calls} Write/Edit/MultiEdit/Bash/PowerShell calls ({enforcedCalls} in sessions " +
+                       $"that run kor enforce), {old} refused by the original rule, {widened} new (widened) refusals ({widenedEnforced} in kor enforce " +
+                       $"sessions): {string.Join(", ", byKind.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"))}");
+    }
+
+    /// <summary>Does a session started here run kor enforce? Its .claude/settings.json names it; a start folder deleted since
+    /// (a removed worktree) counts when its name starts with an enrolled module's.</summary>
+    private static bool EnforcedAt(string start)
+    {
+        if (Directory.Exists(start))
+        {
+            var settings = Path.Combine(start, ".claude", "settings.json");
+            return File.Exists(settings) && File.ReadAllText(settings).Contains("enforce --module", StringComparison.Ordinal);
+        }
+        var leaf = Path.GetFileName(start.TrimEnd('/', '\\'));
+        return EnrollCheck.Repos.Any(r => leaf.StartsWith(r.Module, StringComparison.OrdinalIgnoreCase));
     }
 }

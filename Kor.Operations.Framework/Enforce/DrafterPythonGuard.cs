@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// repos, so no settings entry is added. It is not a brain.Check, because a check is a pattern on the call: it cannot ask
 /// whether the file exists (a Write replacing a file must pass) and it has no typed-word lift.
 ///
-/// FAILS OPEN: a read error, an illegal or unresolvable path, a folder that is not a checkout, an unreadable prompt record or
+/// FAILS OPEN: a read error, an illegal or unresolvable path, a path with no existing ancestor folder, an unreadable prompt record or
 /// any exception means ALLOW, because a guard fault must never stop a Revit run or a job's work. Nothing here runs the
 /// pipeline's tools or blocks them: only a call that would create a file is refused.
 ///
@@ -27,16 +27,30 @@ namespace Kor.Operations.Framework.Enforce;
 /// including a .py or *.py copied into a folder in an enrolled checkout; a relative path after a cd. Missing parent folders
 /// resolve from the nearest existing ancestor; checkout metadata is required before module/enrollment lookup.
 ///
-/// PASSES: an Edit or a Write of an existing .py; a new .py outside enrolled checkouts (including personal repos and plain
-/// folders named like enrolled repos); a .pyc; the scratchpad; anything that only reads or runs
-/// a tool; a mention in quotes, a comment, a commit message, a heredoc body or the text a cmdlet writes.
+/// ROW 9647 (Ian 3 Dec 11:4x: "THIS IS THE VERY CORE OF MY ISSUES ... WE'RE SUPPOSED TO BE CLOSING THESE"): 30816 sessions
+/// went round this guard through the two passes it named - the scratchpad and "a new .py outside enrolled checkouts" - and
+/// through python -c / python - with a heredoc, which it did not cover (a 121-line Revit driver, 27 scripts / 869 lines, all
+/// in %TEMP%\claude\...\scratchpad). kor enforce runs only in enrolled sessions, so the session IS enrolled wherever it writes.
+/// Widened (<see cref="Kind"/>): (a) a new .py WHEREVER it is created - scratchpad, %TEMP%, any folder, personal repos; (b) a
+/// new .ps1 in a scratchpad or the temp folder (<see cref="NetopsScratchGuard.Where"/>, the same place test as row 1793); (c)
+/// python / python3 / py run with -c, with - as its script, or with no script and a heredoc or a pipe as its program. Those
+/// three are <see cref="Refusal.Widened"/> and follow <see cref="WidenedRefuses"/> (REFUSE, or WARN with one row each); the
+/// original refusal (a new .py in an enrolled checkout, outside the scratchpad) always refuses. A widened refusal's module is
+/// the session's: the cwd's checkout, else kor enforce's --module.
+///
+/// PASSES: an Edit or a Write of an existing .py or .ps1; a .pyc; a new .ps1 anywhere but a scratchpad or the temp folder (a
+/// repo's tools/, row 1793's fix); running an EXISTING .py (python -I tools/x.py, python -m pkg, python &lt; x.py); a python -c
+/// inside a script KEPT outside a scratchpad and temp that the command runs (KOR.Drafter tools/replay_four_jobs.sh); anything that
+/// only reads; a mention in quotes, a comment, a commit message, a heredoc body or the text a cmdlet writes.
 ///
 /// DOES NOT COVER (the same-class fault it misses first): A PYTHON FILE WRITTEN BY A PROGRAM THE SESSION RUNS. python gen.py that
-/// opens work/x.py, python -c or python - with an open() in its text, a generator, git checkout/restore/apply/stash pop, tar,
-/// unzip. The hook sees the command line, and the file is named only inside the program. Also: a path held in a variable
-/// ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied into a checkout (cp -r, robocopy /E); a
-/// cmdlet flag it does not know that takes a value, read as the first word (Out-File -NoClobber is a switch, -Width is listed);
-/// cp -t; curl -o and wget -O; a .pyw or .pyi; a checkout whose module is not enrolled (including a renamed main checkout);
+/// opens work/x.py, a generator, git checkout/restore/apply/stash pop, tar, unzip. The hook sees the command line, and the file
+/// is named only inside the program. Also: python held in a variable ($py -c, & $python -); an interpreter it does not name
+/// (node -e, pwsh -Command with an inline script, uv run python is read but pipx/poetry/conda run are not); a .py or .ps1 path
+/// held in a variable ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied in (cp -r,
+/// robocopy /E); a cmdlet flag it does not know that takes a value, read as the first word (Out-File -NoClobber is a switch,
+/// -Width is listed); cp -t; curl -o and wget -O; a .pyw or .pyi; a .ps1 kept in an untracked work folder outside temp
+/// (C:\KOR.Drafter-work); a path on a drive with no existing ancestor (fails open);
 /// a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift is Ian's typed
 /// IAN-APPROVED-PYTHON in brain.Event (row 2092 item 3, <see cref="Approved"/>), so a lead's relayed brief or a peer message
 /// no longer lifts a helper; a holder of the brain's INSERT rights could still forge one. This holds an honest session
@@ -48,14 +62,53 @@ public static class DrafterPythonGuard
     public const string EnrolledGuardName = "kor-no-new-python";
     public const string Approval = "IAN-APPROVED-PYTHON";
 
-    /// <param name="Path">the new file, resolved.</param>
+    /// <summary>Row 9647: when true the widened refusals (<see cref="Refusal.Widened"/>) refuse; when false they warn (hook
+    /// additionalContext, one GuardRefusal row each, the call allowed). Chosen from the 7-day transcript replay
+    /// (DrafterPythonReplay): REFUSE only when it refused no legitimate work, else WARN (row 1793's rule).
+    /// REPLAY 3 Dec 12:04 (7 days, 981 transcripts, 17,068 Write/Edit/MultiEdit/Bash/PowerShell calls, 14,776 of them in
+    /// sessions that run kor enforce): 2,039 widened refusals in those sessions - 1,694 inline Python, 298 new .py (281 in a
+    /// scratchpad, 15 in temp, 2 a scratchpad path read from a deleted folder), 47 new scratchpad .ps1. ONE judged legitimate
+    /// work: session 6bc580ba 2 Dec 20:31, `git show "$M:tools/virtual_drafter.py" &gt; scratchpad/s2_vd.py`, a tracked file
+    /// copied out to be read (it was grepped and Read, never run). So the widened refusals ship as WARN.</summary>
+    public static readonly bool WidenedRefuses = false;
+
+    /// <summary>What a refusal is: the original rule, or one of row 9647's three widenings.</summary>
+    public enum Kind
+    {
+        /// <summary>A new .py in an enrolled checkout, outside the scratchpad (row 1935: always refuses).</summary>
+        EnrolledPython,
+        /// <summary>A new .py anywhere else: the scratchpad, %TEMP%, a plain folder, a personal repo.</summary>
+        AnyPython,
+        /// <summary>A new .ps1 in a scratchpad or the temp folder.</summary>
+        ScratchScript,
+        /// <summary>python -c, python -, or python fed a heredoc or a pipe as its program.</summary>
+        InlinePython,
+    }
+
+    /// <param name="Path">the new file, resolved (for <see cref="Kind.InlinePython"/>, the python command).</param>
     /// <param name="How">the step that creates it.</param>
-    /// <param name="Module">the target checkout's canonical enrolled module, including for linked worktrees.</param>
-    public sealed record Refusal(string Path, string How, string Module)
+    /// <param name="Module">the target checkout's canonical enrolled module, including for linked worktrees; for a widened
+    /// refusal, the session's module (its cwd's checkout, else kor enforce's --module).</param>
+    public sealed record Refusal(string Path, string How, string Module, Kind Kind = Kind.EnrolledPython)
     {
         public string GuardName => Module == "KOR.Drafter" ? DrafterPythonGuard.GuardName : EnrolledGuardName;
-        public string RuleName => $"no new Python in {Module} (Ian 11 Nov #133115: new checks are C#)";
+        public bool Widened => Kind != Kind.EnrolledPython;
+        public string RuleName => Kind switch
+        {
+            Kind.AnyPython => "no new Python anywhere, scratchpad and temp included (row 9647, Ian 3 Dec)",
+            Kind.ScratchScript => "no new PowerShell script in the scratchpad or temp (row 9647, Ian 3 Dec)",
+            Kind.InlinePython => "no inline Python: python -c, python - or a heredoc is a new program (row 9647, Ian 3 Dec)",
+            _ => $"no new Python in {Module} (Ian 11 Nov #133115: new checks are C#)",
+        };
     }
+
+    private sealed record Hit(string Path, string? Module, Kind Kind);
+
+    /// <summary>How a decision reads the world: the hook's scratchpad, and whether a path exists (the replay passes a
+    /// transcript's own record of the paths named so far instead of today's disk).</summary>
+    private sealed record Ctx(string? Scratchpad, Func<string, bool> Exists);
+
+    private static readonly Regex PythonProg = new(@"\A(?:python[0-9.]*w?|py|pyw)\z", RegexOptions.CultureInvariant);
 
     private static readonly string[] FileTools = { "Write", "Edit", "MultiEdit", "NotebookEdit" };
     private static readonly string[] NamesItsTarget = { "touch", "tee", "tee-object", "new-item", "ni", "install", "ln" };
@@ -69,19 +122,26 @@ public static class DrafterPythonGuard
 
     /// <summary>The refusal for this call, or null. Never throws for a call it cannot read: see FAILS OPEN.</summary>
     /// <param name="input">the tool's file path, or its command.</param>
-    public static Refusal? Decide(string tool, string input, string? cwd, string? scratchpad = null)
+    /// <param name="sessionModule">kor enforce's --module: the widened refusals' module when the cwd is in no checkout.</param>
+    /// <param name="exists">whether a path exists; default today's disk. The transcript replay passes "an earlier call named it".</param>
+    public static Refusal? Decide(string tool, string input, string? cwd, string? scratchpad = null, string? sessionModule = null,
+        Func<string, bool>? exists = null)
     {
         try
         {
             var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
+            var ctx = new Ctx(scratchpad, exists ?? (p => File.Exists(p) || Directory.Exists(p)));
+            // a widened refusal is the SESSION's: the hook's cwd names it (Git.ModuleOf, the shared resolver), else --module
+            string Session() => (dir is not null && Git.RepositoryFiles(dir) is { } top ? Git.ModuleOf(top.Top) : null) ?? sessionModule ?? "unknown";
+            Refusal Of(Hit h, string how) => new(h.Path, how, h.Module ?? Session(), h.Kind);
             if (FileTools.Contains(tool))
-                return NewTool(input, dir, scratchpad) is { } f ? new Refusal(f.Path, $"{tool} of a file that does not exist", f.Module) : null;
+                return NewTool(input, dir, ctx) is { } f ? Of(f, $"{tool} of a file that does not exist") : null;
             if (tool is not ("Bash" or "PowerShell")) return null;
             foreach (var seg in CommandSegments.Of(input, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, dir))
             {
                 var (words, redirects) = Parse(seg.Text, seg.Shell);
                 foreach (var r in redirects)
-                    if (NewTool(r, dir, scratchpad) is { } f) return new Refusal(f.Path, $"redirect in `{Clip(seg.Text)}`", f.Module);
+                    if (NewTool(r, dir, ctx) is { } f) return Of(f, $"redirect in `{Clip(seg.Text)}`");
                 if (words.Count == 0) continue;
                 if (words[0] == "&" && words.Count > 1) words.RemoveAt(0);
                 var prog = Prog(words[0]);
@@ -93,11 +153,69 @@ public static class DrafterPythonGuard
                     else if (moved is null && target is not null) { var abs = CommandSegments.ResolvePath(target, Path.GetTempPath()); if (abs is not null && Path.IsPathRooted(target) && Directory.Exists(abs)) dir = abs; }
                     continue;
                 }
-                if (Target(prog, words, dir, scratchpad) is { } t) return new Refusal(t.Path, $"`{Clip(seg.Text)}`", t.Module);
+                // replay 3 Dec: a KEPT script's own python -c (KOR.Drafter tools/replay_four_jobs.sh) is the kept file running, not a
+                // new program; the same text in a scratchpad or temp script is judged like the call's own
+                if (!KeptScript(seg.Origin, ctx.Scratchpad) && InlinePython(words, seg.Text, input) is { } inline)
+                    return new Refusal(Clip(seg.Text), inline, Session(), Kind.InlinePython);
+                if (Target(prog, words, dir, ctx) is { } t) return Of(t, $"`{Clip(seg.Text)}`");
             }
             return null;
         }
         catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or RegexMatchTimeoutException) { return null; }
+    }
+
+    /// <summary>Row 9647: how this segment runs Python that is not a file (-c, -, or no script with a heredoc or pipe as its
+    /// program), or null. Running an existing file (python -I x.py, python -m pkg, python &lt; x.py) and --version pass.</summary>
+    internal static string? InlinePython(List<string> segWords, string segText, string command)
+    {
+        var words = new List<string>(segWords);
+        if (words.Count > 0 && words[0] is "&" or ".") words.RemoveAt(0);
+        NetopsScratchGuard.Unwrap(words);
+        if (words.Count >= 2 && words[0] is "uv" && words[1] == "run") words.RemoveRange(0, 2);
+        if (words.Count == 0 || !PythonProg.IsMatch(Prog(words[0]))) return null;
+        var heredoc = false;
+        for (var i = 1; i < words.Count; i++)
+        {
+            var w = words[i];
+            if (w.StartsWith("<<", StringComparison.Ordinal)) { heredoc = true; if (w is "<<" or "<<<" or "<<-") i++; continue; }
+            if (w.StartsWith('<')) return null;                 // python < x.py: a file on stdin
+            if (w == "-") return "python - reads its program from stdin";
+            if (w == "--") return null;                          // the next word is the script
+            if (w.StartsWith("--", StringComparison.Ordinal)) continue;
+            if (w.Length > 1 && w[0] == '-')
+            {
+                foreach (var ch in w.AsSpan(1))
+                {
+                    if (ch == 'c') return $"python {w} runs inline code";
+                    if (ch == 'm') return null;                  // python -m pkg: an installed module
+                    if (ch is 'W' or 'X') { if (w.EndsWith(ch)) i++; break; }
+                    if (!char.IsLetter(ch)) break;               // py -3.12, py -V:3.12
+                }
+                continue;
+            }
+            return null;                                         // the script: an existing file runs
+        }
+        if (heredoc) return "python reads a heredoc as its program";
+        return Piped(segText, command) ? "python reads its program from a pipe" : null;
+    }
+
+    /// <summary>Did the segment come from a script file the command runs that is kept somewhere other than a scratchpad or the
+    /// temp folder? (<see cref="CommandSegments"/> names it in the origin as "script &lt;path&gt;".)</summary>
+    private static bool KeptScript(string origin, string? scratchpad)
+    {
+        const string mark = "script ";
+        var at = origin.LastIndexOf(mark, StringComparison.Ordinal);
+        return at >= 0 && NetopsScratchGuard.Where(origin[(at + mark.Length)..], scratchpad) is null;
+    }
+
+    /// <summary>Is the segment the right side of a pipe in the command? (Its text found in the command, a single | before it.)</summary>
+    private static bool Piped(string segText, string command)
+    {
+        var at = command.IndexOf(segText, StringComparison.Ordinal);
+        if (at <= 0) return false;
+        var i = at - 1;
+        while (i >= 0 && char.IsWhiteSpace(command[i])) i--;
+        return i >= 0 && command[i] == '|' && (i == 0 || command[i - 1] != '|');
     }
 
     /// <summary>Row 2092 item 3: did Ian TYPE <see cref="Approval"/> as its own line in THIS session within the last hour?
@@ -124,34 +242,44 @@ public static class DrafterPythonGuard
     }
 
     public static string Says(Refusal r) =>
-        $"{r.RuleName}. This would create {r.Path.Replace('\\', '/')}: {r.How}. " +
-        "Build it in C# in the existing project. Or get Ian's typed words: his latest message " +
-        $"must hold {Approval}. An Edit of an existing .py, a Write replacing one, a new .py outside enrolled checkouts and the scratchpad all pass.";
+        $"{r.RuleName}. " +
+        (r.Kind == Kind.InlinePython ? $"This runs Python that is not a kept file: {r.How}, in `{r.Path}`. "
+                                     : $"This would create {r.Path.Replace('\\', '/')}: {r.How}. ") +
+        "Use the existing verbs (takeoff, kor, virtual_drafter run) or build it in C# in the existing project. " +
+        $"Or get Ian's typed words: a line of his own that opens with {Approval}. " +
+        "An Edit of an existing .py or .ps1, a Write replacing one, running an existing .py (python -I tools/x.py) and a new .ps1 in a repo's tools/ all pass.";
 
-    /// <summary>The resolved path and module for a new .py anywhere in an enrolled checkout, else null.</summary>
-    private static (string Path, string Module)? NewTool(string word, string? dir, string? scratchpad)
+    /// <summary>The new file this word names, when it is one this guard refuses: a .py anywhere (in an enrolled checkout outside
+    /// the scratchpad: the original rule; else <see cref="Kind.AnyPython"/>), or a .ps1 in a scratchpad or the temp folder.</summary>
+    private static Hit? NewTool(string word, string? dir, Ctx ctx)
     {
         if (string.IsNullOrWhiteSpace(word)) return null;
         if (dir is null && !IsRooted(word)) return null;
         var full = CommandSegments.ResolvePath(word, dir ?? Path.GetTempPath());
         if (full is null) return null;
         var slashed = full.Replace('\\', '/');
-        if (!slashed.EndsWith(".py", StringComparison.OrdinalIgnoreCase)) return null;
-        if (File.Exists(full) || Directory.Exists(full)) return null;
-        if (ContextGuard.UnderScratchpad(slashed, scratchpad)) return null;
-        // The parent may not exist yet. Never ask ModuleOf on a non-repo: its leaf fallback is not enrollment.
+        var py = slashed.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
+        if (!py && !slashed.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) return null;
+        if (ctx.Exists(full)) return null;
+        // The parent may not exist yet: resolve from the nearest existing ancestor; none at all (an unmounted drive) fails open.
         var ancestor = Path.GetDirectoryName(full);
         while (ancestor is not null && !Directory.Exists(ancestor)) ancestor = Path.GetDirectoryName(ancestor);
-        if (ancestor is null || Git.RepositoryFiles(ancestor) is not { } checkout) return null;
-        var module = Git.ModuleOf(checkout.Top);
-        var enrolled = EnrollCheck.Repos.FirstOrDefault(r => string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase));
-        return enrolled is null ? null : (full, enrolled.Module);
+        if (ancestor is null) return null;
+        if (!py) return NetopsScratchGuard.Where(full, ctx.Scratchpad) is null ? null : new Hit(full, null, Kind.ScratchScript);
+        // Never ask ModuleOf on a non-repo: its leaf fallback is not enrollment.
+        if (!ContextGuard.UnderScratchpad(slashed, ctx.Scratchpad) && Git.RepositoryFiles(ancestor) is { } checkout)
+        {
+            var module = Git.ModuleOf(checkout.Top);
+            var enrolled = EnrollCheck.Repos.FirstOrDefault(r => string.Equals(r.Module, module, StringComparison.OrdinalIgnoreCase));
+            if (enrolled is not null) return new Hit(full, enrolled.Module, Kind.EnrolledPython);
+        }
+        return new Hit(full, null, Kind.AnyPython);
     }
 
     private static bool IsRooted(string w) => Path.IsPathRooted(w) || w.StartsWith('~');
 
     /// <summary>The new tool this program would write, or null.</summary>
-    private static (string Path, string Module)? Target(string prog, List<string> words, string? dir, string? scratchpad)
+    private static Hit? Target(string prog, List<string> words, string? dir, Ctx ctx)
     {
         var rest = words.Skip(1).ToList();
         if (prog == "git")
@@ -173,15 +301,15 @@ public static class DrafterPythonGuard
         {
             // the parent is -Path, or the word that is not the name (PowerShell's positional Path)
             var parentPath = FlagValue(rest, "-path") ?? args.FirstOrDefault(a => a != itemName);
-            return NewTool(parentPath is null ? itemName : parentPath + "/" + itemName, dir, scratchpad);
+            return NewTool(parentPath is null ? itemName : parentPath + "/" + itemName, dir, ctx);
         }
         // a named path wins; else the first word names the file and a second is the text it writes
         if (WritesToItsFirstWord.Contains(prog))
         {
             var named = FlagValue(rest, "-path") ?? FlagValue(rest, "-literalpath") ?? FlagValue(rest, "-filepath");
-            return named is not null ? NewTool(named, dir, scratchpad) : args.Count > 0 ? NewTool(args[0], dir, scratchpad) : null;
+            return named is not null ? NewTool(named, dir, ctx) : args.Count > 0 ? NewTool(args[0], dir, ctx) : null;
         }
-        if (NamesItsTarget.Contains(prog)) return args.Select(a => NewTool(a, dir, scratchpad)).FirstOrDefault(n => n is not null);
+        if (NamesItsTarget.Contains(prog)) return args.Select(a => NewTool(a, dir, ctx)).FirstOrDefault(n => n is not null);
         string? dest;
         IEnumerable<string> sources;
         if (prog == "robocopy" && args.Count >= 2)
@@ -194,7 +322,7 @@ public static class DrafterPythonGuard
             // Rename-Item and ren take a bare new name, beside the old file
             var name = args[1];
             var parent = name.IndexOfAny(new[] { '/', '\\' }) < 0 ? Path.GetDirectoryName(args[0].Replace('\\', '/')) : null;
-            return NewTool(string.IsNullOrEmpty(parent) ? name : parent + "/" + name, dir, scratchpad);
+            return NewTool(string.IsNullOrEmpty(parent) ? name : parent + "/" + name, dir, ctx);
         }
         else if (CopiesToALastWord.Contains(prog) && args.Count >= 1)
         {
@@ -202,14 +330,14 @@ public static class DrafterPythonGuard
             sources = args.Where(a => !ReferenceEquals(a, dest) && a != dest);
         }
         else return null;
-        if (NewTool(dest, dir, scratchpad) is { } direct) return direct;
+        if (NewTool(dest, dir, ctx) is { } direct) return direct;
         // a copy INTO a folder: the file it makes takes the source's name
         var folder = dir is null && !IsRooted(dest) ? null : CommandSegments.ResolvePath(dest, dir ?? Path.GetTempPath());
         if (folder is null || !Directory.Exists(folder)) return null;
         foreach (var s in sources)
         {
-            if (!s.EndsWith(".py", StringComparison.OrdinalIgnoreCase)) continue;
-            var inside = NewTool(Path.Combine(folder, Path.GetFileName(s.Replace('\\', '/'))), dir, scratchpad);
+            if (!s.EndsWith(".py", StringComparison.OrdinalIgnoreCase) && !s.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) continue;
+            var inside = NewTool(Path.Combine(folder, Path.GetFileName(s.Replace('\\', '/'))), dir, ctx);
             if (inside is not null) return inside;
         }
         return null;

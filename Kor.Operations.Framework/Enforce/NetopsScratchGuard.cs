@@ -98,7 +98,7 @@ public static class NetopsScratchGuard
     }
 
     /// <summary>Drops the wrappers that run netops as their argument: timeout [flags] N, time, nohup, env [VAR=x]...</summary>
-    private static void Unwrap(List<string> words)
+    internal static void Unwrap(List<string> words)
     {
         for (var guard = 0; guard < 4 && words.Count > 1; guard++)
         {
