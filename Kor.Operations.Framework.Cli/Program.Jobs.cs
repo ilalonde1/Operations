@@ -48,7 +48,7 @@ public static partial class Program
                     if (owed is { } row && !BoardRowExists(row)) { output.WriteLine($"refused: board row {row} does not exist (oversight.Commitment)"); return 2; }
                     var input = Need("--input");
                     if (!JobStore.InputKinds.Contains(input)) throw new ArgumentException("--input is one of " + string.Join("|", JobStore.InputKinds));
-                    var by = BrainStore.CurrentSession() is { } s ? $"{Environment.UserName} session {s}" : Environment.UserName;
+                    var by = JobStore.By(Environment.UserName, BrainStore.CurrentSession());
                     // --owner is collected into o.Owners by the shared parser (kor start takes several); a job has one
                     var owner = o.Owners.Count == 1 && o.Owners[0].Length > 0 ? o.Owners[0] : throw new ArgumentException("--owner is required, once");
                     var id = BrainDb.Use(db, d => JobStore.Add(d, Need("--module"), Need("--name"), command, owed, input, owner,
@@ -80,7 +80,14 @@ public static partial class Program
                     var because = Need("--because");
                     if (because.Trim().Length < 20) throw new ArgumentException("--because needs 20+ characters");
                     var id = Int("--id") ?? throw new ArgumentException("--id is required");
-                    var n = BrainDb.Use(db, d => JobStore.Retire(d, id, BrainStore.CurrentSession() ?? Environment.UserName, because, Int("--superseded-by")));
+                    // review 4602: a successor must be another job that exists and is live
+                    if (Int("--superseded-by") is { } next)
+                    {
+                        var succ = BrainDb.Use(db, d => JobStore.Show(d, next));
+                        if (next == id || succ is null || succ.RetiredAt is not null)
+                        { output.WriteLine($"refused: --superseded-by {next} must be another job that exists and is not retired"); return 2; }
+                    }
+                    var n = BrainDb.Use(db, d => JobStore.Retire(d, id, JobStore.By(Environment.UserName, BrainStore.CurrentSession()), because, Int("--superseded-by")));
                     output.WriteLine(n == 1 ? $"retired job #{id}" : $"no live job #{id}");
                     return n == 1 ? 0 : 4;
                 }

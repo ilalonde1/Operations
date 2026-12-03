@@ -184,9 +184,8 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         r.NextResult();
         var jobs = new List<string>();
         while (r.Read())
-            jobs.Add(Jobs.JobStore.Line(new Jobs.JobStore.Job(r.GetInt32(0), r.GetString(1), r.GetString(2),
-                r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetString(5), r.GetString(6),
-                "", null, null, "", default, null, null, null, null)));
+            jobs.Add(Jobs.JobStore.Line(r.GetInt32(0), r.GetString(1), r.GetString(2),
+                r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetString(5), r.GetString(6)));
         StartTrace.Mark("batch read");
         var verdicts = fresh.Rows.Where(x => x.Verdict != Verdict.Unverifiable)
                             .ToDictionary(x => x.Id, x => x.Verdict == Verdict.Current ? "current" : "stale");

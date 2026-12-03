@@ -26,7 +26,9 @@ public static class JobStore
     {
         if (string.IsNullOrWhiteSpace(command)) return "the command is empty";
         var argv = IssueCheck.SplitArgs(command.Trim());
-        var exe = argv.Count == 0 ? "" : Path.GetFileNameWithoutExtension(argv[0]).ToLowerInvariant();
+        // review 4602: only '.exe' is dropped - tools/kor.ps1, x/netops.py or takeoff.cmd are scripts named like a program
+        var leaf = argv.Count == 0 ? "" : Path.GetFileName(argv[0]).ToLowerInvariant();
+        var exe = leaf.EndsWith(".exe", StringComparison.Ordinal) ? leaf[..^4] : leaf;
         return IssueCheck.GateAllowlist.Contains(exe) ? null
             : $"'{argv.FirstOrDefault()}' is not a C# program this office runs ({string.Join(", ", IssueCheck.GateAllowlist)}); " +
               "row 1793 (Ian 5 Nov): a job's command is a C# verb, never a script - port it first, or add it OWED with --owed-row <the board row that builds it>";
@@ -35,9 +37,12 @@ public static class JobStore
     public static int Add(BrainDb db, string module, string name, string? command, int? owedRow, string inputKind, string owner,
         string description, int? memoryId, int? cardId, string createdBy)
     {
+        // OUTPUT ... INTO a table variable: a plain OUTPUT is refused once a trigger exists (FreshnessTests)
         using var c = db.Command("""
+            DECLARE @id TABLE (Id int);
             INSERT brain.Job (Module, Name, Command, OwedRow, InputKind, Owner, Description, MemoryId, KnowledgeCardId, CreatedBy)
-            OUTPUT INSERTED.Id VALUES (@m, @n, @c, @o, @k, @w, @d, @mem, @card, @by)
+            OUTPUT INSERTED.Id INTO @id VALUES (@m, @n, @c, @o, @k, @w, @d, @mem, @card, @by);
+            SELECT Id FROM @id;
             """);
         c.Parameters.Add("@m", SqlDbType.NVarChar, 120).Value = module;
         c.Parameters.Add("@n", SqlDbType.NVarChar, 120).Value = name;
@@ -85,9 +90,15 @@ public static class JobStore
     }
 
     /// <summary>One line per job, as kor jobs list and the session start print it.</summary>
-    public static string Line(Job j) =>
-        $"#{j.Id} [{j.Module}] {j.Name}: " + (j.Command is { } cmd ? cmd : $"COMMAND OWED - board row {j.OwedRow} builds it") +
-        $"  (input {j.InputKind}; owner {j.Owner})";
+    public static string Line(Job j) => Line(j.Id, j.Module, j.Name, j.Command, j.OwedRow, j.InputKind, j.Owner);
+
+    /// <summary>The same line from the fields it uses (the start page reads only these - review 4602).</summary>
+    public static string Line(int id, string module, string name, string? command, int? owedRow, string inputKind, string owner) =>
+        $"#{id} [{module}] {name}: " + (command ?? $"COMMAND OWED - board row {owedRow} builds it") +
+        $"  (input {inputKind}; owner {owner})";
+
+    /// <summary>Who did it, in one format for CreatedBy and RetiredBy: '&lt;user&gt; session &lt;id&gt;' or the user.</summary>
+    public static string By(string user, string? session) => session is null ? user : $"{user} session {session}";
 
     private static List<Job> Read(Microsoft.Data.SqlClient.SqlCommand c)
     {

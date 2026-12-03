@@ -57,6 +57,32 @@ public sealed class JobsVerbTests : IDisposable
         Assert.Contains("0 live job(s)", Run("list", "--module", _module).Out);
     }
 
+    [Theory]   // review 4602: a script named like an allowed program is still a script
+    [InlineData("tools/kor.ps1 machine show")]
+    [InlineData("x/netops.py check")]
+    [InlineData("takeoff.cmd model-audit")]
+    public void AScriptNamedLikeAProgramIsRefused(string command) => Assert.NotNull(JobStore.ProgramRefusal(command));
+
+    [Fact]
+    public void ASecondLiveJobWithTheSameNameIsRefusedByTheTable()
+    {
+        Assert.Equal(0, Add("lock a machine", "kor machine show").Exit);
+        // Program.Run turns the unique-index error (2601, UX_Job_LiveName) into a failing exit, not a throw
+        Assert.NotEqual(0, Add("lock a machine", "kor machine show").Exit);
+        Assert.Contains("1 live job(s)", Run("list", "--module", _module).Out);
+    }
+
+    [Fact]
+    public void ASuccessorMustExistBeLiveAndNotBeItself()
+    {
+        var a = Add("a", "kor machine show").Out.Split('#')[1].Split(' ')[0];
+        var b = Add("b", "kor machine show").Out.Split('#')[1].Split(' ')[0];
+        Assert.Equal(2, Run("retire", "--id", a, "--because", "replaced by a newer verb today", "--superseded-by", a).Exit);
+        Assert.Equal(2, Run("retire", "--id", a, "--because", "replaced by a newer verb today", "--superseded-by", "999999").Exit);
+        Assert.Equal(0, Run("retire", "--id", a, "--because", "replaced by a newer verb today", "--superseded-by", b).Exit);
+        Assert.Contains("superseded by #" + b, Run("show", "--id", a).Out);
+    }
+
     [Theory]
     [InlineData("\"C:/KOR-Operations/kor/kor.exe\" machine show")]
     [InlineData("netops check --hosts KOR-210")]
