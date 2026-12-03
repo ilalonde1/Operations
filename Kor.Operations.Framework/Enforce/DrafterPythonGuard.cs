@@ -40,7 +40,8 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// PASSES: an Edit or a Write of an existing .py or .ps1; a .pyc; a new .ps1 anywhere but a scratchpad or the temp folder (a
 /// repo's tools/, row 1793's fix); running an EXISTING .py (python -I tools/x.py, python -m pkg, python &lt; x.py); a python -c
-/// inside a script KEPT outside a scratchpad and temp that the command runs (KOR.Drafter tools/replay_four_jobs.sh); anything that
+/// inside a script KEPT outside a scratchpad and temp that the command runs (KOR.Drafter tools/replay_four_jobs.sh); a redirect
+/// of `git show &lt;rev&gt;:&lt;path&gt;` (a tracked file copied out to read) outside an enrolled checkout; anything that
 /// only reads; a mention in quotes, a comment, a commit message, a heredoc body or the text a cmdlet writes.
 ///
 /// DOES NOT COVER (the same-class fault it misses first): A PYTHON FILE WRITTEN BY A PROGRAM THE SESSION RUNS. python gen.py that
@@ -50,7 +51,12 @@ namespace Kor.Operations.Framework.Enforce;
 /// held in a variable ($f, built at run time, as <see cref="CommandSegments"/> says); a whole folder copied in (cp -r,
 /// robocopy /E); a cmdlet flag it does not know that takes a value, read as the first word (Out-File -NoClobber is a switch,
 /// -Width is listed); cp -t; curl -o and wget -O; a .pyw or .pyi; a .ps1 kept in an untracked work folder outside temp
-/// (C:\KOR.Drafter-work); a path on a drive with no existing ancestor (fails open);
+/// (C:\KOR.Drafter-work); a path on a drive with no existing ancestor (fails open); a python -c or python - heredoc inside a
+/// .sh/.cmd kept outside the scratchpad and temp passes even when the session wrote that script moments earlier into an
+/// untracked folder or a repo (a new .sh is never refused; review 4628); a long python option that takes a value
+/// (--check-hash-based-pycs always -c ...) reads the value as the script and misses the -c; a pipe from an earlier LINE
+/// (the pipe test reads the segment's own line); `git show &lt;rev&gt;:&lt;path&gt; &gt; x.py` outside an enrolled checkout passes
+/// whatever is done with the copy afterwards (running it is the same-class miss);
 /// a session outside the 7 enrolled repos, which runs no kor enforce; a kor older than this build. The lift is Ian's typed
 /// IAN-APPROVED-PYTHON in brain.Event (row 2092 item 3, <see cref="Approved"/>), so a lead's relayed brief or a peer message
 /// no longer lifts a helper; a holder of the brain's INSERT rights could still forge one. This holds an honest session
@@ -69,8 +75,11 @@ public static class DrafterPythonGuard
     /// sessions that run kor enforce): 2,039 widened refusals in those sessions - 1,694 inline Python, 298 new .py (281 in a
     /// scratchpad, 15 in temp, 2 a scratchpad path read from a deleted folder), 47 new scratchpad .ps1. ONE judged legitimate
     /// work: session 6bc580ba 2 Dec 20:31, `git show "$M:tools/virtual_drafter.py" &gt; scratchpad/s2_vd.py`, a tracked file
-    /// copied out to be read (it was grepped and Read, never run). So the widened refusals ship as WARN.</summary>
-    public static readonly bool WidenedRefuses = false;
+    /// copied out to be read (it was grepped and Read, never run). That redirect is now exempt (<see cref="GitShowOfABlob"/>);
+    /// the rerun is in the commit that set this true, with 0 refusals of legitimate work, so the widened refusals REFUSE.
+    /// Set false to drop back to WARN. Either way each widened hit costs one brain.Event lift read and one GuardRefusal insert
+    /// (about 2,000 a week at the replay's rate).</summary>
+    public static readonly bool WidenedRefuses = true;
 
     /// <summary>What a refusal is: the original rule, or one of row 9647's three widenings.</summary>
     public enum Kind
@@ -140,8 +149,11 @@ public static class DrafterPythonGuard
             foreach (var seg in CommandSegments.Of(input, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, dir))
             {
                 var (words, redirects) = Parse(seg.Text, seg.Shell);
+                // replay 3 Dec (session 6bc580ba): `git show <rev>:<path> > x.py` copies a tracked file out to READ it - existing
+                // code, not new code - so its redirect is not a widened refusal (inside an enrolled checkout the original rule stands)
+                var gitShow = GitShowOfABlob(words);
                 foreach (var r in redirects)
-                    if (NewTool(r, dir, ctx) is { } f) return Of(f, $"redirect in `{Clip(seg.Text)}`");
+                    if (NewTool(r, dir, ctx) is { } f && !(gitShow && f.Kind != Kind.EnrolledPython)) return Of(f, $"redirect in `{Clip(seg.Text)}`");
                 if (words.Count == 0) continue;
                 if (words[0] == "&" && words.Count > 1) words.RemoveAt(0);
                 var prog = Prog(words[0]);
@@ -211,11 +223,25 @@ public static class DrafterPythonGuard
     /// <summary>Is the segment the right side of a pipe in the command? (Its text found in the command, a single | before it.)</summary>
     private static bool Piped(string segText, string command)
     {
-        var at = command.IndexOf(segText, StringComparison.Ordinal);
-        if (at <= 0) return false;
-        var i = at - 1;
-        while (i >= 0 && char.IsWhiteSpace(command[i])) i--;
-        return i >= 0 && command[i] == '|' && (i == 0 || command[i - 1] != '|');
+        // every place the segment's text occurs, not only the first (review 4628: `x python; echo hi | python`)
+        for (var at = command.IndexOf(segText, StringComparison.Ordinal); at > 0; at = command.IndexOf(segText, at + 1, StringComparison.Ordinal))
+        {
+            var i = at - 1;
+            while (i >= 0 && char.IsWhiteSpace(command[i])) i--;
+            if (i >= 0 && command[i] == '|' && (i == 0 || command[i - 1] != '|')) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Is the segment `git [-C dir|-c k=v|--flags] show &lt;rev&gt;:&lt;path&gt;` - one blob of a tracked file, printed?</summary>
+    private static bool GitShowOfABlob(List<string> words)
+    {
+        if (words.Count < 3 || Prog(words[0]) != "git") return false;
+        var i = 1;
+        while (i < words.Count && words[i].StartsWith('-')) i += words[i] is "-C" or "-c" ? 2 : 1;
+        if (i >= words.Count || words[i] != "show") return false;
+        var blobs = words.Skip(i + 1).Where(w => !w.StartsWith('-')).ToList();
+        return blobs.Count == 1 && blobs[0].IndexOf(':') > 0 && !blobs[0].EndsWith(':');
     }
 
     /// <summary>Row 2092 item 3: did Ian TYPE <see cref="Approval"/> as its own line in THIS session within the last hour?

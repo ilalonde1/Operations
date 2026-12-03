@@ -295,6 +295,9 @@ public sealed class DrafterPythonGuardTests : IDisposable
     [InlineData("Bash", "python -I - a <<'EOF'\nprint(1)\nEOF", "InlinePython")]
     [InlineData("Bash", "python3 <<'EOF'\nprint(1)\nEOF", "InlinePython")]
     [InlineData("Bash", "echo 'print(1)' | python", "InlinePython")]
+    [InlineData("Bash", "echo 'print(1)' | timeout 5 python", "InlinePython")]          // review 4628: a wrapper after the pipe
+    [InlineData("Bash", "x python; echo 'print(1)' | python", "InlinePython")]          // review 4628: the segment's text twice
+    [InlineData("Bash", "git show HEAD:tools/x.py | python -", "InlinePython")]         // a git show piped INTO python still runs inline
     [InlineData("Bash", "cd /c/x && py -3 -Ic \"print(1)\"", "InlinePython")]
     [InlineData("Bash", "timeout 60 python.exe -X utf8 -c \"print(1)\"", "InlinePython")]
     [InlineData("PowerShell", "& python -c 'print(1)'", "InlinePython")]
@@ -328,6 +331,14 @@ public sealed class DrafterPythonGuardTests : IDisposable
         Assert.Null(D("Bash", "python -m pip --version"));
         Assert.Null(D("Bash", "python --version"));
         Assert.Null(D("Bash", "git diff | python -I tools/x.py"));
+        // the 2 Dec command (session 6bc580ba): a tracked file copied out of another branch to read it
+        Assert.Null(D("Bash", "cd \"C:/VIsual Studio Projects/KOR.Drafter\" && M=\"fs01/standard-details-rendered-image-store\"; " +
+            "MSYS_NO_PATHCONV=1 git show \"$M:tools/virtual_drafter.py\" > /c/Users/ilalonde/AppData/Local/Temp/claude/5102428d3890278f/" +
+            "6bc580ba-188c-4517-85c5-c2e2bf3225c7/scratchpad/s2_vd.py; V=/c/x/s2_vd.py; grep -n -i \"def prerun_precheck\" \"$V\""));
+        Assert.Null(D("Bash", $"git -C \"{repo}\" show HEAD~1:tools/x.py > {scratch}/old_x.py", scratch: scratch));
+        // ...but a git show that is not one blob, or a cat of the same file, is not exempt
+        Assert.NotNull(D("Bash", $"git show HEAD > {scratch}/patch.py", scratch: scratch));
+        Assert.NotNull(D("Bash", $"cat a.py > {scratch}/copy.py", scratch: scratch));
         Assert.Null(D("Bash", "echo \"python -c 'print(1)'\""));                     // a mention
         Assert.Null(D("Bash", "git commit -F - <<'EOF'\npython -c x\nEOF"));
         // an Edit of an existing .py
@@ -349,6 +360,7 @@ public sealed class DrafterPythonGuardTests : IDisposable
         var temp = Path.Combine(_root, "zz-9647-temp.sh");
         try
         {
+            Assert.Null(NetopsScratchGuard.Where(kept, null));   // review 4628: the precondition - the bin folder is not under temp
             File.WriteAllText(kept, "python -X utf8 -c \"print(1)\"\n");
             File.WriteAllText(temp, "python -X utf8 -c \"print(1)\"\n");
             Assert.Null(D("Bash", $"bash \"{kept.Replace('\\', '/')}\" run"));
@@ -592,7 +604,8 @@ public sealed class DrafterPythonReplay
                             // an Edit that replaces text proves the file existed (Claude Code fails it otherwise): never a creation
                             if (tool is "Edit" && input.TryGetProperty("old_string", out var os) && os.ValueKind == JsonValueKind.String && os.GetString()!.Length > 0
                                 || tool is "MultiEdit" && input.TryGetProperty("edits", out var ed) && ed.ValueKind == JsonValueKind.Array && ed.GetArrayLength() > 0
-                                   && ed[0].TryGetProperty("old_string", out var os0) && os0.GetString() is { Length: > 0 })
+                                   && ed[0].ValueKind == JsonValueKind.Object && ed[0].TryGetProperty("old_string", out var os0)
+                                   && os0.ValueKind == JsonValueKind.String && os0.GetString() is { Length: > 0 })
                                 seen.Append(Norm(arg)).Append('\n');
                             calls++;
                             if (on) enforcedCalls++;
