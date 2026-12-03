@@ -124,6 +124,7 @@ public class StartPagesTests
             Assert.Contains($"job number {i}: kor sample-verb-{i} --machine M", text);
         Assert.Contains("job number 10: COMMAND OWED - board row 1795 builds it", text);
         Assert.DoesNotContain("(input machine; owner Revit Tools)", text);
+        Assert.Contains("\"kor\" jobs list --module \"zz\"; a new one: \"kor\" jobs add --help", text);   // review 4611: the pointers stay
         // control: with room, the same jobs keep their input/owner tails
         Assert.Contains("(input machine; owner Revit Tools)", StartRender.Record(state with { Resume = ResumeState(10).Resume, Records = Array.Empty<StartRecord>() }, null, split: true, "kor"));
     }

@@ -87,7 +87,8 @@ public static partial class StartRender
         if (!split) sections.Add(new("office", 2, l => Office(s.Office, l, exe)));
         var levels = new int[sections.Count];
         // cut from the bottom up, except STATE NOW: it is cut last, after every other section is at its floor (only the
-        // issue and stale ids and the resume's first 1,500 chars outlive it)
+        // issue and stale ids, every job's name and command (JOBS level 1, row 1793) and the resume's first 1,500 chars
+        // outlive it)
         var cutOrder = Enumerable.Range(0, sections.Count).Reverse()
             .OrderBy(i => sections[i].Name == "state" ? 2 : sections[i].Name == "resume" ? 1 : 0).ToList();
         string Compose()
@@ -628,7 +629,9 @@ public static partial class StartRender
     /// (brain.Job), one line each with its command - read in the record part's own batch, so no new part or process. Level
     /// 1 (cut for room) keeps EVERY job's name and command and drops only the "(input ...; owner ...)" tails and the long
     /// header: a no-tools session cannot run jobs list, so a count line hid job #81 from KOR.Drafter's cold test on 2 Dec
-    /// (lesson #132652: never collapse a section to a count).</summary>
+    /// (lesson #132652: never collapse a section to a count). DOES NOT COVER (review 4611): level 1 has no further floor,
+    /// so with very many jobs and every other section at its floor, the page's final hard cut can still clip the sections
+    /// after JOBS or job lines themselves - "every job" holds only while the cut page fits.</summary>
     private static string Jobs(IReadOnlyList<string> jobs, string module, int level, string exe)
     {
         var how = $"\"{exe}\" jobs list --module \"{module}\"; a new one: \"{exe}\" jobs add --help";
@@ -636,7 +639,7 @@ public static partial class StartRender
         // StartResumeTests hold the record part to its pre-change render)
         if (jobs.Count == 0) return "";
         if (level >= 1)
-            return string.Join("\n", new[] { $"JOBS ({jobs.Count}, cut for room; run by the command, never rebuilt):" }
+            return string.Join("\n", new[] { $"JOBS ({jobs.Count}, cut for room; run by the command, never rebuilt; input and owner: {how}):" }
                 .Concat(jobs.Select(j => "- " + Short(j))));
         return string.Join("\n", new[] { $"JOBS ({jobs.Count}) - a repeatable job is run by its command, never rebuilt (row 1793, brain.Job; {how}):" }
             .Concat(jobs.Select(j => "- " + j)));
