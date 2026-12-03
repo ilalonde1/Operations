@@ -355,6 +355,34 @@ public class K5bTests
         Assert.Equal(1, top);        // the lane is no repo beside it: its folder is found once (TopLevelChecked), was 3
     }
 
+    // review 4613: the cache never throws where the uncached read would not - a blank folder, and the same folder given
+    // with a trailing separator, answer as without the cache (and the second spelling is not read again)
+    [Fact]
+    public void LiveTheHeadCacheAnswersABlankOrTrailingSlashFolderAsTheUncachedReadDoes()
+    {
+        using var repo = TempRepo.Create();
+        var issue = new StoredRecord(1, Git.Leaf(repo.Dir)!, "check", "issue", "check", "", "current",
+            null, null, null, null, null, null, null, null, null, null, "query", PassSql);
+        foreach (var from in new[] { "", "   " })
+        {
+            CheckResult? pr = null, cr = null;
+            var plain = Record.Exception(() => pr = IssueCheck.Run(issue, TimeSpan.FromSeconds(5), from));
+            var cached = Record.Exception(() => cr = IssueCheck.Run(issue, TimeSpan.FromSeconds(5), from, heads: new IssueCheck.HeadCache()));
+            Assert.True(plain?.GetType() == cached?.GetType(),
+                $"'{from}': plain {plain?.GetType().Name ?? pr?.Outcome + " " + pr?.Detail} vs cached {cached?.GetType().Name ?? cr?.Outcome + " " + cr?.Detail}");
+            Assert.Equal(pr?.Outcome, cr?.Outcome);
+            Assert.True(cached is null, $"'{from}': the cached run threw {cached?.GetType().Name}: {cached?.Message}");
+            Assert.True(plain is null, $"'{from}': the plain run threw {plain?.GetType().Name}: {plain?.Message}");
+        }
+        var heads = new IssueCheck.HeadCache();
+        using var count = new GitCount();
+        var a = IssueCheck.Run(issue, TimeSpan.FromSeconds(5), repo.Dir, heads: heads);
+        var b = IssueCheck.Run(issue, TimeSpan.FromSeconds(5), repo.Dir + Path.DirectorySeparatorChar, heads: heads);
+        Assert.Equal((a.Outcome, a.Commit), (b.Outcome, b.Commit));
+        Assert.Equal("pass", a.Outcome);
+        Assert.Equal(1, count.RevParseHead);   // the second spelling of the folder is the same key
+    }
+
     // row 9605: a test event touching N issues reads its folder once
     [Fact]
     public void LiveATestEventTouchingNIssuesCostsOneRevParseAndOneStatus()

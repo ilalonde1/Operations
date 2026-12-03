@@ -55,7 +55,14 @@ public static class IssueCheck
         private readonly Dictionary<string, (string? Commit, string? Dirty)> _heads = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(string Lane, string From), string?> _dirs = new(new LaneFromComparer());
 
-        private static string Key(string? dir) => Path.GetFullPath(dir ?? Environment.CurrentDirectory).TrimEnd('/', '\\');
+        // a blank folder is the current one (as ModuleDir reads it); a path GetFullPath refuses is keyed as given, so the
+        // cache lookup never throws where the uncached read would not (review 4613)
+        private static string Key(string? dir)
+        {
+            var d = string.IsNullOrWhiteSpace(dir) ? Environment.CurrentDirectory : dir;
+            try { return Path.GetFullPath(d).TrimEnd('/', '\\'); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return d; }
+        }
 
         private sealed class LaneFromComparer : IEqualityComparer<(string Lane, string From)>
         {
