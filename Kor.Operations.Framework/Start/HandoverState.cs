@@ -54,15 +54,22 @@ public sealed record HandoverState(string Repo, string Path, string? Commit, str
         var commit = Git.HeadFast(dir);
         if (commit is null) return new(repo, path, null, null, null, false, $"git could not read HEAD in {dir}");
         var t = TimeSpan.FromSeconds(3);
+        // Row 9605: the working-tree hash and the commit time depend only on HEAD, so their two git processes start now and
+        // run beside the blob and text reads (each git process costs 0.2-0.5 s on this PC). Every result is used as before
+        // and a failure still surfaces in the same order (blob, text, then the working hash); an early return discards them.
+        var full = System.IO.Path.Combine(dir, path);
+        var workRead = File.Exists(full)
+            ? Task.Run<string?>(() => Git.CheckedOutput(dir, path, commit, t, "hash-object", "--", path).Trim().ToLowerInvariant())
+            : Task.FromResult<string?>(null);
+        var historyRead = Task.Run(() => Git.Exec(dir, t, "log", "-1", "--format=%cI", commit, "--", path));
         var blob = Git.VerifiedSha(dir, $"{commit}:{path}", path, commit, t);
         if (string.IsNullOrEmpty(blob)) return new(repo, path, commit, null, null, false, $"{path} is not in HEAD {Short(commit)}");
         var text = Git.CheckedOutput(dir, path, commit, t, "cat-file", "blob", blob);
-        var full = System.IO.Path.Combine(dir, path);
-        var work = File.Exists(full) ? Git.CheckedOutput(dir, path, commit, t, "hash-object", "--", path).Trim().ToLowerInvariant() : null;
+        var work = workRead.GetAwaiter().GetResult();
         if (work is not null && RecordStore.Lower(work) is null)
             throw Git.CouldNotCheck(dir, path, commit, new Git.Result(0, work, false), t);
         var section = StateNow(text);
-        var history = Git.Exec(dir, t, "log", "-1", "--format=%cI", commit, "--", path);
+        var history = historyRead.GetAwaiter().GetResult();
         DateTimeOffset? changedAt = null;
         var ageWhy = history.Expired ? "git log timed out" : !history.Ok ? "git log failed"
             : string.IsNullOrWhiteSpace(history.Stdout) ? "git log returned no output" : null;

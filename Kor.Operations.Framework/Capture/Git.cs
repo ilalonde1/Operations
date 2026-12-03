@@ -40,9 +40,16 @@ public static class Git
     /// streams get at least <see cref="StreamGrace"/> once the process has exited inside its time.
     /// </summary>
     public static Result Exec(string dir, TimeSpan timeout, params string[] args) =>
-        ExecWithEnvironment(dir, timeout, null, args);
+        ExecWithEnvironment(dir, timeout, null, null, args);
 
-    private static Result ExecWithEnvironment(string dir, TimeSpan timeout, IReadOnlyDictionary<string, string>? environment, params string[] args)
+    /// <summary><see cref="Exec"/> with <paramref name="input"/> written to git's stdin (UTF-8, no BOM) and then closed, on its
+    /// own task so a large answer cannot deadlock against the write. Row 9605: one <c>cat-file --batch-check</c> per object
+    /// store instead of a git process per repo.</summary>
+    public static Result ExecInput(string dir, TimeSpan timeout, string input, params string[] args) =>
+        ExecWithEnvironment(dir, timeout, null, input, args);
+
+    private static Result ExecWithEnvironment(string dir, TimeSpan timeout, IReadOnlyDictionary<string, string>? environment, string? input,
+                                              params string[] args)
     {
         if (TestRunner.Value?.Invoke(dir, timeout, args) is { } injected) return injected;
         var sw = Stopwatch.StartNew();
@@ -57,6 +64,7 @@ public static class Git
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        if (input is not null) psi.StandardInputEncoding = new UTF8Encoding(false);
         // Keep command-specific absence diagnostics in English, independent of the user's locale.
         psi.Environment["LC_ALL"] = "C";
         if (environment is not null)
@@ -67,7 +75,17 @@ public static class Git
         {
             p = Process.Start(psi);
             if (p is null) return new Result(null, null, false);
-            p.StandardInput.Close();
+            if (input is null) p.StandardInput.Close();
+            else
+            {
+                var writer = p.StandardInput;
+                _ = Task.Run(() =>
+                {
+                    try { writer.Write(input); }
+                    catch { /* git ended early: its exit code and output say what happened */ }
+                    finally { try { writer.Close(); } catch { } }
+                });
+            }
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
             // the time runs from git's start, as it always has for Run's callers (the capture hooks): starting git took 0.03-0.12 s
@@ -169,7 +187,7 @@ public static class Git
         {
             ["GIT_INDEX_FILE"] = Path.Combine(Path.GetTempPath(), "kor-scan-index-" + Guid.NewGuid().ToString("N"))
         };
-        var r = ExecWithEnvironment(dir, timeout, environment, "ls-files", "-z", "--with-tree=" + sha, "--");
+        var r = ExecWithEnvironment(dir, timeout, environment, null, "ls-files", "-z", "--with-tree=" + sha, "--");
         if (!r.Ok || r.Stdout!.Length > 0 && !r.Stdout.EndsWith('\0'))
             throw CouldNotCheck(dir, "tracked paths", sha, r, timeout);
         return r.Stdout!.Split('\0', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();

@@ -38,6 +38,55 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
     private static string FrameworkDir() =>
         RepoLocator.Find("Framework", RepoDir()) ?? throw new InvalidOperationException("Framework is not beside this checkout");
 
+    /// <summary>
+    /// Row 9605 differential: the batched read (one cat-file per object store) against the per-repo reader it replaced
+    /// (<see cref="Freshness.GitHead"/>), on the live Framework lane with no cap - every record's verdict, head blob and
+    /// reason must be the same. Covers the lane's real mix: the main checkouts, linked worktrees beside them (each a
+    /// worktrees/&lt;id&gt;/HEAD), repos no longer on this machine, file sources. Does NOT cover a repo whose HEAD moves
+    /// between the two reads (both read live; a commit in between shows as a difference and the test is run again).
+    /// Same-class miss: a layout neither run meets on this machine (a submodule, a bare checkout) is not compared here.
+    /// </summary>
+    [Fact]
+    public void LiveTheBatchedReadAnswersEveryRecordAsTheReadPerRepoDid()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        var perRepo = Freshness.CheckModule(db, "Framework", FrameworkDir(), Freshness.GitHead, write: false);
+        var batched = Freshness.CheckModule(db, "Framework", FrameworkDir(), write: false);
+        Assert.False(perRepo.Partial);
+        Assert.False(batched.Partial);
+        string Key(Checked c) => $"#{c.Id} {c.Verdict} {c.HeadBlob} {c.Why}";
+        Assert.Equal(perRepo.Rows.Select(Key), batched.Rows.Select(Key));
+        Assert.Equal(perRepo.RepoHeads.OrderBy(x => x.Key), batched.RepoHeads.OrderBy(x => x.Key));
+        Assert.Contains(batched.Rows, r => r.Verdict != Verdict.Unverifiable);
+        _log.WriteLine($"{batched.Rows.Count} rows, {batched.RepoHeads.Count} repos: identical");
+    }
+
+    /// <summary>Row 9605: BatchRead on a linked worktree (this checkout) and a main checkout (Framework) in one call answers as
+    /// GitHead does: HEAD, a file's blob; a directory and a missing path absent; a repo not found and a path holding a line
+    /// break are left to the per-repo reader (null).</summary>
+    [Fact]
+    public void TheBatchedReadMatchesTheReaderPerRepoOnAWorktreeAndAMainCheckout()
+    {
+        var ops = new[] { "Kor.Operations.Framework/Records/Freshness.cs", "Kor.Operations.Framework", "no/such/file.md" };
+        var fw = new[] { Doc, "tools", "no-such.md" };
+        var got = Freshness.BatchRead(new[] { RepoDir(), FrameworkDir(), null, RepoDir() },
+                                      new IReadOnlyCollection<string>[] { ops, fw, new[] { Doc }, new[] { "a\nb" } });
+        foreach (var (i, dir, paths) in new[] { (0, RepoDir(), ops), (1, FrameworkDir(), fw) })
+        {
+            var want = Freshness.GitHead(dir, paths)!;
+            Assert.NotNull(got[i]);
+            Assert.Equal(want.Commit, got[i]!.Commit);
+            // compared on the asked paths, as Check looks them up (ls-tree -r also lists the blobs under a directory)
+            foreach (var p in paths)
+                Assert.Equal(want.Blobs.GetValueOrDefault(p), got[i]!.Blobs.GetValueOrDefault(p));
+            Assert.NotNull(got[i]!.Blobs.GetValueOrDefault(paths[0]));   // the file is there; the directory and the missing path are not
+            Assert.Null(got[i]!.Blobs.GetValueOrDefault(paths[1]));
+            Assert.Null(got[i]!.Blobs.GetValueOrDefault(paths[2]));
+        }
+        Assert.Null(got[2]);
+        Assert.Null(got[3]);
+    }
+
     private static NewRecord Finding(string name, GitSource source) =>
         new(Lane, name, "finding", $"k5 test {name}", $"k5 test body {name}", "k5-test", source);
 

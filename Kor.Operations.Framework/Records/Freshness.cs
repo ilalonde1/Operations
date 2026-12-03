@@ -89,6 +89,7 @@ public static class Freshness
     private static FreshnessReport Check(BrainDb db, string where, string a, string? b, string? fromDir, HeadReader? reader,
                                          bool write, TimeSpan? budget = null)
     {
+        var batched = reader is null;   // the real git reader: one cat-file per object store (BatchRead); a test's reader is called per repo
         reader ??= GitHead;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var partial = false;
@@ -100,22 +101,36 @@ public static class Freshness
         var results = new List<Checked>();
         var heads = new Dictionary<string, string?>(StringComparer.Ordinal);
         var dirs = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var group in rows.Where(r => r.SourceKind == "git").GroupBy(r => r.Repo ?? ""))
+        // Row 9605: the "beside <top>" of a not-on-this-machine reason is one git process (~130 ms). It was evaluated once
+        // per ROW inside the Select below, so 31 rows citing 14 removed worktrees spent ~4 s of the 5 s start cap and left
+        // the file sources unchecked. The answer cannot change within one check: read it once, only when needed, from the
+        // .git files (TopLevelFast, as RepoLocator reads it; git itself only for an unusual layout).
+        string? besideTop = null;
+        string Beside() => besideTop ??= Git.TopLevelFast(fromDir ?? Environment.CurrentDirectory) ?? "the current folder";
+        var groups = rows.Where(r => r.SourceKind == "git").GroupBy(r => r.Repo ?? "").ToList();
+        // Row 9605: each repo is located first (no git process: .git files), then - for the real reader - every located
+        // repo's HEAD and cited blobs are read with ONE git process per object store (a linked worktree shares its main
+        // checkout's), instead of two per repo. The loop below is unchanged: groups in order, the cap judged at each turn.
+        var found = groups.Select(g => g.Key.Length == 0 ? null : RepoLocator.Find(g.Key, fromDir)).ToList();
+        var paths = groups.Select(g => (IReadOnlyCollection<string>)g.Select(r => r.Path!).Distinct(StringComparer.Ordinal).ToList()).ToList();
+        var pre = batched ? BatchRead(found, paths) : new HeadTree?[groups.Count];
+        for (var gi = 0; gi < groups.Count; gi++)
         {
+            var group = groups[gi];
             if (Over())
             {
                 results.AddRange(group.Select(r => Result(r, null, Verdict.Unverifiable, CapWhy())));
                 continue;
             }
-            var dir = group.Key.Length == 0 ? null : RepoLocator.Find(group.Key, fromDir);
+            var dir = found[gi];
             if (dir is null)
             {
                 heads[group.Key] = null;
                 results.AddRange(group.Select(r => Result(r, null, Verdict.Unverifiable,
-                    $"repo {group.Key} is not on this machine beside {Git.TopLevel(fromDir ?? Environment.CurrentDirectory) ?? "the current folder"}")));
+                    $"repo {group.Key} is not on this machine beside {Beside()}")));
                 continue;
             }
-            var tree = reader(dir, group.Select(r => r.Path!).Distinct(StringComparer.Ordinal).ToList());
+            var tree = pre[gi] ?? reader(dir, paths[gi]);
             if (tree is null)
             {
                 heads[group.Key] = null;
@@ -149,6 +164,80 @@ public static class Freshness
         results.Sort((x, y) => x.Id.CompareTo(y.Id));
         if (write) Write(db, results);
         return new FreshnessReport(results, heads, write, partial, clock.Elapsed, dirs);
+    }
+
+    /// <summary>
+    /// Row 9605: HEAD and the cited blobs of every located repo, read with ONE <c>git cat-file --batch-check</c> per object
+    /// store, run in the first of its repos: a repo's HEAD is named <c>main-worktree/HEAD</c> or <c>worktrees/&lt;id&gt;/HEAD</c>
+    /// (git 2.25+), so every worktree of a checkout is answered by one process. The same answer as <see cref="GitHead"/>:
+    /// HEAD's commit and, for each path, the blob at HEAD (a tree, submodule or missing path is absent). An entry is null -
+    /// and the caller reads that repo with <see cref="GitHead"/> as before - when the repo is not found, its layout is not a
+    /// plain .git folder or a linked worktree's gitdir file, a path holds a line break, or the batch fails or answers
+    /// anything unexpected (a wrong line count, a HEAD that is not a commit).
+    /// Not covered: a repo whose .git layout git accepts but RepositoryFiles does not read falls back (slower, still right).
+    /// </summary>
+    internal static HeadTree?[] BatchRead(IReadOnlyList<string?> dirs, IReadOnlyList<IReadOnlyCollection<string>> paths)
+    {
+        var result = new HeadTree?[dirs.Count];
+        var stores = Enumerable.Range(0, dirs.Count)
+            .Where(i => dirs[i] is not null && paths[i].All(p => p.IndexOfAny(LineBreaks) < 0))
+            .Select(i => (I: i, Store: StoreOf(dirs[i]!)))
+            .Where(x => x.Store is not null)
+            .GroupBy(x => x.Store!.Value.Common, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        // one process per store, the stores side by side: each writes only its own repos' entries of result
+        Parallel.ForEach(stores, store =>
+        {
+            var lines = new List<string>();
+            var plan = new List<(int I, int HeadLine)>();
+            foreach (var (i, s) in store)
+            {
+                plan.Add((i, lines.Count));
+                lines.Add(s!.Value.Rev);
+                lines.AddRange(paths[i].Select(p => s.Value.Rev + ":" + p));
+            }
+            var r = Git.ExecInput(dirs[store.First().I]!, TimeSpan.FromSeconds(3), string.Join('\n', lines) + "\n", "cat-file", "--batch-check");
+            if (!r.Ok) return;
+            var answer = r.Stdout!.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+            if (answer.Length != lines.Count + 1 || answer[^1].Length != 0) return;
+            foreach (var (i, headLine) in plan)
+            {
+                var head = answer[headLine].Split(' ');
+                if (head.Length != 3 || head[1] != "commit" || head[0].Length != 40) continue;
+                var blobs = new Dictionary<string, string>(StringComparer.Ordinal);
+                var k = headLine + 1;
+                foreach (var p in paths[i])
+                {
+                    var e = answer[k++].Split(' ');
+                    if (e.Length == 3 && e[1] == "blob") blobs[p] = e[0];
+                }
+                result[i] = new HeadTree(head[0], blobs);
+            }
+        });
+        return result;
+    }
+
+    private static readonly char[] LineBreaks = { '\n', '\r' };
+
+    private static string Full(string path) => Path.GetFullPath(path).TrimEnd('/', '\\');
+
+    /// <summary>The object store a checkout reads (a linked worktree's commondir, else its own .git) and how its HEAD is named
+    /// from any checkout of that store; null for any other layout.</summary>
+    private static (string Common, string Rev)? StoreOf(string dir)
+    {
+        try
+        {
+            if (Git.RepositoryFiles(dir) is not { } repo) return null;
+            var gitDir = Full(repo.GitDir);
+            var link = Path.Combine(gitDir, "commondir");
+            if (!File.Exists(link))
+                return Directory.Exists(Path.Combine(repo.Top, ".git")) ? (gitDir, "main-worktree/HEAD") : null;
+            var common = Full(Path.GetFullPath(File.ReadAllText(link).Trim(), gitDir));
+            var id = Path.GetFileName(gitDir);
+            return Directory.Exists(common) && string.Equals(Full(Path.Combine(common, "worktrees", id)), gitDir, StringComparison.OrdinalIgnoreCase)
+                ? (common, $"worktrees/{id}/HEAD") : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
 
     private static Checked Result(Row r, string? head, Verdict v, string why) =>
