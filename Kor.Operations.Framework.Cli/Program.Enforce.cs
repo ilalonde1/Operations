@@ -51,15 +51,17 @@ public static partial class Program
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         if (DrafterPythonRefusal(o, tool, input, cwd, session, scratch, output, hook, board, Log, db, transcript)) return 0;
         if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
+        if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out var scratchWarning)) return 0;
         if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
-        // Delay hook context until every guard allows. A later denial drops the warning and owns the sole JSON object.
-        // Enforce currently emits no other allow context; join any future context here before serializing it.
+        // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
+        // Every allow context is joined here before it is serialized (row 1793's netops-scratch warning, the budget warning).
+        var context = string.Join("\n", new[] { scratchWarning, budgetWarning }.Where(w => w is not null));
         void Allow(string message)
         {
             if (!hook) output.WriteLine(message);
-            else if (budgetWarning is not null) output.WriteLine(JsonSerializer.Serialize(new
+            else if (context.Length > 0) output.WriteLine(JsonSerializer.Serialize(new
             {
-                hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = budgetWarning }
+                hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = context }
             }));
         }
         if (SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
@@ -184,6 +186,40 @@ public static partial class Program
                 : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, AppZipGuard.GuardName, AppZipGuard.RuleName, session, repo, matched));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
+        output.WriteLine(hook
+            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
+            : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
+        return true;
+    }
+
+    /// <summary>Board row 1793, <see cref="NetopsScratchGuard"/>: a netops run of a scratchpad or temp script (REFUSE since the 2 Dec replay). In WARN mode
+    /// (<see cref="NetopsScratchGuard.Refuses"/> false, chosen from the transcript replay) it sets the warning, writes one
+    /// GuardRefusal row (so the warnings can be judged) and allows; in REFUSE mode it denies. A fault in deciding is logged
+    /// and allows.</summary>
+    private static bool NetopsScratchRefusal(string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook,
+        BrainDb? board, Action<Exception> log, out string? warning)
+    {
+        warning = null;
+        NetopsScratchGuard.Finding? f;
+        try { f = NetopsScratchGuard.Decide(tool, input, cwd, scratch); if (f is null) return false; }
+        catch (Exception e) { log(e); return false; }
+        var reason = NetopsScratchGuard.Says(f);
+        int? logged = null;
+        try
+        {
+            var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
+            var what = $"{tool}: {(NetopsScratchGuard.Refuses ? "refused" : "warned")}: {Clip(f.Script, 150)}";
+            logged = board is not null
+                ? Stall.StallStore.LogGuardRefusal(board, NetopsScratchGuard.GuardName, NetopsScratchGuard.RuleName, session, repo, what)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, NetopsScratchGuard.GuardName, NetopsScratchGuard.RuleName, session, repo, what));
+        }
+        catch (Exception e) { log(e); }   // the answer stands whether or not it was logged
+        if (!NetopsScratchGuard.Refuses)
+        {
+            warning = "WARN " + reason;
+            if (!hook) output.WriteLine($"warn{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
+            return false;
+        }
         output.WriteLine(hook
             ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
             : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");

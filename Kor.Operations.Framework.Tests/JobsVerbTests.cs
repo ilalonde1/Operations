@@ -125,15 +125,21 @@ public sealed class JobsVerbTests : IDisposable
         Assert.Equal(0, Add("lock a machine", "kor machine take --machine KOR-302N --holder x --purpose y").Exit);
     }
 
-    /// <summary>The start page (record part) lists the module's jobs from its own batch read; none = no JOBS line.</summary>
+    /// <summary>The start page (record part) lists the module's jobs from its own batch read, with Office's. The live DB holds
+    /// Office jobs since 2 Dec (job #81, seeded for row 1793), so the count is Office's live jobs plus the module's two; with
+    /// none at all there is no JOBS line (the byte-identical page is held by StartRetirementTests' fixtures).</summary>
     [Fact]
     public void TheStartPageListsTheModulesJobs()
     {
-        Assert.DoesNotContain("JOBS", Run2("start", "--module", _module, "--text"));
+        var office = System.Text.RegularExpressions.Regex.Match(Run2("jobs", "list", "--module", "Office"), @"(\d+) live job\(s\)");
+        var officeJobs = office.Success ? int.Parse(office.Groups[1].Value) : 0;
+        var before = Run2("start", "--module", _module, "--text");
+        Assert.DoesNotContain($"[{_module}]", before);
+        if (officeJobs == 0) Assert.DoesNotContain("JOBS", before);
         Assert.Equal(0, Add("lock a machine", "kor machine show").Exit);
         Assert.Equal(0, Add("check KOR Tools on a machine", "1795", owed: true).Exit);
         var page = Run2("start", "--module", _module, "--text");
-        Assert.Contains("JOBS (2)", page);
+        Assert.Contains($"JOBS ({officeJobs + 2})", page);
         Assert.Contains($"[{_module}] lock a machine: kor machine show", page);
         Assert.Contains($"[{_module}] check KOR Tools on a machine: COMMAND OWED - board row 1795 builds it", page);
     }
