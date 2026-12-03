@@ -106,6 +106,28 @@ public class StartPagesTests
             "test", new[] { new ResumeRow(12, "other", "other writer", new DateTimeOffset(Now), "other-session", false, true) }),
         null, Array.Empty<StoredEvent>(), Array.Empty<string>());
 
+    /// <summary>Row 1793 (2 Dec, KOR.Drafter's cold test saw only "JOBS: 2 ... (cut for room)"; lesson #132652): a page cut
+    /// for room still lists EVERY live job's name and command - only the input/owner tails go.</summary>
+    [Fact]
+    public void ACutPageStillListsEveryJobsNameAndCommand()
+    {
+        var jobs = Enumerable.Range(1, 10).Select(i => Kor.Operations.Framework.Jobs.JobStore.Line(70 + i, i % 2 == 0 ? "zz" : "Office",
+            $"job number {i}", i == 10 ? null : $"kor sample-verb-{i} --machine M", i == 10 ? 1795 : null, "machine", "Revit Tools")).ToList();
+        var state = ResumeState(12000) with
+        {
+            Records = new[] { Rec(19, name: ModuleState.FiveQuestionsName) with { Body = new string('q', 2500) } },
+            JobLines = jobs,
+        };
+        var text = StartRender.Record(state, StartRender.HookBudget, split: true, "kor");
+        Assert.Contains("JOBS (10, cut for room", text);   // the page WAS cut: this is the level-1 form, not the whole one
+        foreach (var i in Enumerable.Range(1, 9))
+            Assert.Contains($"job number {i}: kor sample-verb-{i} --machine M", text);
+        Assert.Contains("job number 10: COMMAND OWED - board row 1795 builds it", text);
+        Assert.DoesNotContain("(input machine; owner Revit Tools)", text);
+        // control: with room, the same jobs keep their input/owner tails
+        Assert.Contains("(input machine; owner Revit Tools)", StartRender.Record(state with { Resume = ResumeState(10).Resume, Records = Array.Empty<StartRecord>() }, null, split: true, "kor"));
+    }
+
     [Fact]
     public void AResumeWithRoomIsWholeAndKeepsOtherRecentResumes()
     {
