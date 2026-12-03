@@ -312,7 +312,11 @@ public class K5bTests
         Assert.Equal((int?)issue.Id, RecordStore.Get(db, Id(cleanLine, @"REGRESSION #(\d+) open"))!.RegressionOf);
     }
 
-    /// <summary>Counts the real git calls of a block (the runner lets every call through to git).</summary>
+    /// <summary>Counts the real git calls of a block (the runner lets every call through to git). It counts EVERY
+    /// rev-parse HEAD, status and --show-toplevel made inside the block, not only the K5b loop's: in the start test that is
+    /// the whole ModuleState.Read (freshness, the handover read, the batch). Today those other parts make none for a test
+    /// lane in a throwaway repo; if one starts to, the start test goes red for that reason, not for this cache - read the
+    /// failure with that in mind.</summary>
     private sealed class GitCount : IDisposable
     {
         private readonly GitFault _fault;

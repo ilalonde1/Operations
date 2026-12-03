@@ -42,26 +42,42 @@ public static class IssueCheck
     /// every query issue of that run (kor start's K5b loop), so N issues in one folder cost one <c>rev-parse HEAD</c> and
     /// one <c>status</c> (0.4-0.5 s a pair on this PC) instead of N pairs. Only a query check reads it: a query runs no
     /// process in the folder, so the tree cannot change between two of them; a test or gate check (it runs dotnet, kor or
-    /// netops there) always reads afresh. Only a successful read is kept - a failed one is tried again by the next issue, as
-    /// before. Not thread-safe: one run, one thread. Not covered: a commit made by another process DURING the run is seen
-    /// by none of the later issues of that run (they cite the HEAD the first one read, as one start reads one HEAD).
+    /// netops there) always reads afresh. What is kept: a lane's folder once it is found OR PROVEN ABSENT (ModuleDir
+    /// returning null - git said the start folder is no work tree - is kept, so later issues of the lane report "not on this
+    /// machine" without asking again), and a folder's HEAD + dirty state once read. A read that THROWS (git could not
+    /// check) is kept for neither and is tried again by the next issue, as before. Both keys hold the folder as a full
+    /// path without a trailing separator, compared ignoring case. Not thread-safe: one run, one thread. Not covered: a
+    /// commit made by another process DURING the run is seen by none of the later issues of that run (they cite the HEAD
+    /// the first one read, as one start reads one HEAD).
     /// </summary>
     public sealed class HeadCache
     {
         private readonly Dictionary<string, (string? Commit, string? Dirty)> _heads = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<(string Lane, string? From), string?> _dirs = new();
+        private readonly Dictionary<(string Lane, string From), string?> _dirs = new(new LaneFromComparer());
+
+        private static string Key(string? dir) => Path.GetFullPath(dir ?? Environment.CurrentDirectory).TrimEnd('/', '\\');
+
+        private sealed class LaneFromComparer : IEqualityComparer<(string Lane, string From)>
+        {
+            public bool Equals((string Lane, string From) x, (string Lane, string From) y) =>
+                string.Equals(x.Lane, y.Lane, StringComparison.Ordinal) && string.Equals(x.From, y.From, StringComparison.OrdinalIgnoreCase);
+
+            public int GetHashCode((string Lane, string From) k) =>
+                HashCode.Combine(StringComparer.Ordinal.GetHashCode(k.Lane), StringComparer.OrdinalIgnoreCase.GetHashCode(k.From));
+        }
 
         internal string? ModuleDir(StoredRecord issue, string? fromDir)
         {
-            if (_dirs.TryGetValue((issue.Lane, fromDir), out var known)) return known;
+            var key = (issue.Lane, Key(fromDir));
+            if (_dirs.TryGetValue(key, out var known)) return known;
             var dir = IssueCheck.ModuleDir(issue, fromDir);
-            _dirs[(issue.Lane, fromDir)] = dir;
+            _dirs[key] = dir;
             return dir;
         }
 
         internal (string? Commit, string? Dirty) HeadAndDirty(string dir)
         {
-            var key = Path.GetFullPath(dir).TrimEnd('/', '\\');
+            var key = Key(dir);
             if (_heads.TryGetValue(key, out var known)) return known;
             var read = IssueCheck.HeadAndDirty(dir);
             _heads[key] = read;
