@@ -57,6 +57,9 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
         string Key(Checked c) => $"#{c.Id} {c.Verdict} {c.HeadBlob} {c.Why}";
         Assert.Equal(perRepo.Rows.Select(Key), batched.Rows.Select(Key));
         Assert.Equal(perRepo.RepoHeads.OrderBy(x => x.Key), batched.RepoHeads.OrderBy(x => x.Key));
+        Assert.NotNull(perRepo.RepoDirs);
+        Assert.NotNull(batched.RepoDirs);
+        Assert.Equal(perRepo.RepoDirs!.OrderBy(x => x.Key), batched.RepoDirs!.OrderBy(x => x.Key));
         Assert.Contains(batched.Rows, r => r.Verdict != Verdict.Unverifiable);
         _log.WriteLine($"{batched.Rows.Count} rows, {batched.RepoHeads.Count} repos: identical");
     }

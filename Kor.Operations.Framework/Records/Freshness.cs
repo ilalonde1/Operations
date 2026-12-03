@@ -104,16 +104,21 @@ public static class Freshness
         // Row 9605: the "beside <top>" of a not-on-this-machine reason is one git process (~130 ms). It was evaluated once
         // per ROW inside the Select below, so 31 rows citing 14 removed worktrees spent ~4 s of the 5 s start cap and left
         // the file sources unchecked. The answer cannot change within one check: read it once, only when needed, from the
-        // .git files (TopLevelFast, as RepoLocator reads it; git itself only for an unusual layout).
+        // .git files (TopLevelFast, as RepoLocator reads it; git itself only for an unusual layout). Its wording can differ
+        // from git's --show-toplevel only in case (it keeps the folder as given, git prints it as stored on disk);
+        // GitTopLevelTests.TheFastTopLevelReadsAsGitDoesForAMainCheckoutAndAWorktree holds the two equal on this machine.
         string? besideTop = null;
         string Beside() => besideTop ??= Git.TopLevelFast(fromDir ?? Environment.CurrentDirectory) ?? "the current folder";
         var groups = rows.Where(r => r.SourceKind == "git").GroupBy(r => r.Repo ?? "").ToList();
         // Row 9605: each repo is located first (no git process: .git files), then - for the real reader - every located
         // repo's HEAD and cited blobs are read with ONE git process per object store (a linked worktree shares its main
         // checkout's), instead of two per repo. The loop below is unchanged: groups in order, the cap judged at each turn.
+        // The batch is not started once the cap is already spent (every group is then cap-hit); a store it could not answer
+        // is read per repo in the loop, and each of those reads is still behind the cap check of its own turn, so a failed
+        // batch costs its own time (at most 3 s a store, the stores side by side) and then only what the cap allows.
         var found = groups.Select(g => g.Key.Length == 0 ? null : RepoLocator.Find(g.Key, fromDir)).ToList();
         var paths = groups.Select(g => (IReadOnlyCollection<string>)g.Select(r => r.Path!).Distinct(StringComparer.Ordinal).ToList()).ToList();
-        var pre = batched ? BatchRead(found, paths) : new HeadTree?[groups.Count];
+        var pre = batched && groups.Count > 0 && !Over() ? BatchRead(found, paths) : new HeadTree?[groups.Count];
         for (var gi = 0; gi < groups.Count; gi++)
         {
             var group = groups[gi];
@@ -169,7 +174,8 @@ public static class Freshness
     /// <summary>
     /// Row 9605: HEAD and the cited blobs of every located repo, read with ONE <c>git cat-file --batch-check</c> per object
     /// store, run in the first of its repos: a repo's HEAD is named <c>main-worktree/HEAD</c> or <c>worktrees/&lt;id&gt;/HEAD</c>
-    /// (git 2.25+), so every worktree of a checkout is answered by one process. The same answer as <see cref="GitHead"/>:
+    /// (git's per-worktree ref names, read here on git 2.56; a git that does not know them answers "missing", which leaves
+    /// the entry null and the repo is read per repo), so every worktree of a checkout is answered by one process. The same answer as <see cref="GitHead"/>:
     /// HEAD's commit and, for each path, the blob at HEAD (a tree, submodule or missing path is absent). An entry is null -
     /// and the caller reads that repo with <see cref="GitHead"/> as before - when the repo is not found, its layout is not a
     /// plain .git folder or a linked worktree's gitdir file, a path holds a line break, or the batch fails or answers

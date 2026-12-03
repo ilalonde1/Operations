@@ -56,7 +56,9 @@ public sealed record HandoverState(string Repo, string Path, string? Commit, str
         var t = TimeSpan.FromSeconds(3);
         // Row 9605: the working-tree hash and the commit time depend only on HEAD, so their two git processes start now and
         // run beside the blob and text reads (each git process costs 0.2-0.5 s on this PC). Every result is used as before
-        // and a failure still surfaces in the same order (blob, text, then the working hash); an early return discards them.
+        // and a failure still surfaces in the same order (blob, text, then the working hash). On an early return or a throw
+        // before they are awaited, the two read-only git processes run on to their own end (at most t) and their results
+        // and any exception are dropped unobserved - nothing is written and nothing waits for them.
         var full = System.IO.Path.Combine(dir, path);
         var workRead = File.Exists(full)
             ? Task.Run<string?>(() => Git.CheckedOutput(dir, path, commit, t, "hash-object", "--", path).Trim().ToLowerInvariant())

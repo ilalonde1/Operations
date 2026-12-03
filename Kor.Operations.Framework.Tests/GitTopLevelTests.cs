@@ -197,6 +197,21 @@ public class GitTopLevelTests
         }
         else Assert.Contains($"enroll-check: {folder.Dir} is not in a git repo", stderr.ToString());
     }
+
+    /// <summary>Row 9605 (review 4604): freshness's "not on this machine beside &lt;top&gt;" reason reads the top from the .git
+    /// files (TopLevelFast) instead of git's --show-toplevel. On this machine the two must read the same, for a linked
+    /// worktree (the checkout this test runs in, when it is one) and a main checkout (Framework beside it), from the top
+    /// and from a subfolder. Not covered: a folder given in a different letter case than on disk (TopLevelFast keeps it).</summary>
+    [Fact]
+    public void TheFastTopLevelReadsAsGitDoesForAMainCheckoutAndAWorktree()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !Path.Exists(Path.Combine(d.FullName, ".git"))) d = d.Parent;
+        var here = d?.FullName ?? throw new InvalidOperationException("the test is not running inside a checkout");
+        var framework = RepoLocator.Find("Framework", here) ?? throw new InvalidOperationException("Framework is not beside this checkout");
+        foreach (var dir in new[] { here, Path.Combine(here, "Kor.Operations.Framework"), framework, Path.Combine(framework, "docs") })
+            Assert.Equal(Git.TopLevel(dir), Git.TopLevelFast(dir));
+    }
 }
 
 internal sealed class NonRepoFolder : IDisposable
