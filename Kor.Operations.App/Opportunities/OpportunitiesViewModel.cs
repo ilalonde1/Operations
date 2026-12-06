@@ -75,6 +75,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         _hubActor = actor;
         _hubKind = kind;
         HubWorkFilter = workFilter;
+        DccHitListOnly = false;
         PrimeConsultantOnly = false;
         RefreshHub();
     }
@@ -83,7 +84,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
     {
         if (HubSegment is { } segment && FilteredOpportunitiesView is ListCollectionView view)
         {
-            view.CustomSort = OpportunityHubSelection.Comparer(Opportunities, segment);
+            view.CustomSort = DccHitListOnly ? new DccRowComparer() : OpportunityHubSelection.Comparer(Opportunities, segment);
             view.Refresh();
             if (Selected is not null && !view.Contains(Selected)) Selected = null;
             HubChanged?.Invoke(this, EventArgs.Empty);
@@ -93,7 +94,12 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
     private void RefreshFilters()
     {
         if (HubSegment.HasValue) RefreshHub();
-        else FilteredOpportunitiesView.Refresh();
+        else
+        {
+            if (FilteredOpportunitiesView is ListCollectionView view)
+                view.CustomSort = DccHitListOnly ? new DccRowComparer() : null;
+            FilteredOpportunitiesView.Refresh();
+        }
     }
 
     // Frozen so the VM can hand them out cross-thread (XAML binds on UI thread but
@@ -408,6 +414,40 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         }
     }
 
+    private bool _dccHitListOnly;
+    private (OpportunityStatus? Status, RelevanceTier? Tier, string? Province, bool PrimeConsultant)? _filtersBeforeDcc;
+    public bool DccHitListOnly
+    {
+        get => _dccHitListOnly;
+        set
+        {
+            if (!SetField(ref _dccHitListOnly, value)) return;
+            if (value)
+            {
+                _filtersBeforeDcc = (StatusFilter, TierFilter, ProvinceFilter, PrimeConsultantOnly);
+                PrimeConsultantOnly = false;
+                StatusFilter = null;
+                TierFilter = null;
+                ProvinceFilter = null;
+            }
+            else if (_filtersBeforeDcc is { } filters)
+            {
+                StatusFilter = filters.Status;
+                TierFilter = filters.Tier;
+                ProvinceFilter = filters.Province;
+                PrimeConsultantOnly = filters.PrimeConsultant;
+                _filtersBeforeDcc = null;
+            }
+            RefreshFilters();
+        }
+    }
+
+    private sealed class DccRowComparer : System.Collections.IComparer
+    {
+        public int Compare(object? x, object? y) => x is OpportunityRowView a && y is OpportunityRowView b
+            ? DccHitList.Compare(a.Model, b.Model) : 0;
+    }
+
     /// <summary>For the WPF combo: status options, plus a leading "All" sentinel.</summary>
     public IReadOnlyList<OpportunityStatus?> StatusFilterOptions { get; } = BuildStatusOptions();
 
@@ -621,7 +661,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
 
             SelectedEngagement = engagement;
             SelectedSourceUrl = null;
-            SelectedDescription = null;
+            SelectedDescription = current.Model.PostingDescription;
             SelectedScoreFactors.Clear();
             OnPropertyChanged(nameof(HasScoreFactors));
             OnPropertyChanged(nameof(ScoreFactorsHeader));
@@ -648,7 +688,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
                         .Select(o => o.Url)
                         .FirstOrDefault();
 
-                    SelectedDescription = freshest
+                    SelectedDescription = current.Model.PostingDescription ?? freshest
                         .Where(o => !string.IsNullOrWhiteSpace(o.Description))
                         .Select(o => o.Description)
                         .FirstOrDefault();
@@ -1072,8 +1112,9 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
             return false;
         }
 
-        if (HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind)) return false;
-        if (applyWorkSize && HubSegment is { } sizeSegment
+        if (DccHitListOnly && !DccHitList.Matches(row.Model, DateTimeOffset.UtcNow)) return false;
+        if (!DccHitListOnly && HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind)) return false;
+        if (!DccHitListOnly && applyWorkSize && HubSegment is { } sizeSegment
             && !OpportunityHubSelection.MatchesWorkSize(row, sizeSegment, HubWorkFilter)) return false;
 
         if (StatusFilter is { } status && row.Model.Status != status)

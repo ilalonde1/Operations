@@ -16,12 +16,12 @@ internal static class BazaarOpportunitySelector
             .GroupBy(SameTenderKey, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.OrderByDescending(o => o.RelevanceScore.HasValue)
                 .ThenByDescending(o => o.RelevanceScore)
-                .ThenBy(o => o.SubmissionDeadlineUtc ?? DateTimeOffset.MaxValue)
+                .ThenBy(o => o.OpenUntilUtc ?? DateTimeOffset.MaxValue)
                 .ThenByDescending(o => o.UpdatedAtUtc)
                 .First())
             .OrderByDescending(o => o.RelevanceScore.HasValue)
             .ThenByDescending(o => o.RelevanceScore)
-            .ThenBy(o => o.SubmissionDeadlineUtc ?? DateTimeOffset.MaxValue)
+            .ThenBy(o => o.OpenUntilUtc ?? DateTimeOffset.MaxValue)
             .ThenByDescending(o => o.UpdatedAtUtc)
             .ToList();
 
@@ -29,7 +29,7 @@ internal static class BazaarOpportunitySelector
         => o.Status == OpportunityStatus.New
            && string.IsNullOrWhiteSpace(o.OwnerStaffId)
            && o.DismissedAtUtc is null
-           && (o.SubmissionDeadlineUtc is null || o.SubmissionDeadlineUtc > nowUtc)
+           && (o.OpenUntilUtc is null || o.OpenUntilUtc > nowUtc)
            && !SourcePrefix(o).Equals("BDALERTS", StringComparison.OrdinalIgnoreCase);
 
     internal static string SameTenderKey(Opportunity o)

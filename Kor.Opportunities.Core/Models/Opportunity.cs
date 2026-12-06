@@ -54,6 +54,19 @@ public sealed record Opportunity
     public string EstimatedValueCurrency { get; init; } = "CAD";
     public DateOnly? RfpReleaseDate { get; init; }
     public DateTimeOffset? SubmissionDeadlineUtc { get; init; }
+    public string? PostingDescription { get; init; }
+    public string? EstimatedValueText { get; init; }
+    public string? DeliveryModel { get; init; }
+    public string? SecurityLevel { get; init; }
+    public string? ConsultantRoute { get; init; }
+    public bool IsAdvanceNotice { get; init; }
+    public DateTimeOffset? NoticeExpiryUtc { get; init; }
+
+    /// <summary>End of the listing's open period. An APN expiry is never a bid deadline.</summary>
+    public DateTimeOffset? OpenUntilUtc => IsAdvanceNotice ? NoticeExpiryUtc : SubmissionDeadlineUtc;
+
+    /// <summary>Publisher's month/season/fiscal quarter; never an invented bid date.</summary>
+    public string? AnticipatedPostingText { get; init; }
 
     // Pursuit lifecycle
     public OpportunityStatus Status { get; init; } = OpportunityStatus.New;

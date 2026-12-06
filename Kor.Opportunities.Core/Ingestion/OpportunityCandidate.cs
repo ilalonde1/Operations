@@ -55,6 +55,9 @@ public sealed record OpportunityCandidate
     public IReadOnlyList<string>? CommodityCodes { get; init; }
 
     public DateTimeOffset? SubmissionDeadlineUtc { get; init; }
+    /// <summary>Null for providers that do not distinguish notices from bids.</summary>
+    public bool? IsAdvanceNotice { get; init; }
+    public DateTimeOffset? NoticeExpiryUtc { get; init; }
 
     /// <summary>Stable external identifier from the source (e.g. CanadaBuys
     /// referenceNumber). Used to compose <c>Opportunity.OpportunityKey</c>;

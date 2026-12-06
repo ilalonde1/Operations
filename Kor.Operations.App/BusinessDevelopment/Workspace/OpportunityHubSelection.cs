@@ -50,12 +50,12 @@ internal static class OpportunityHubSelection
             OpportunityHubSegment.Signals => rows.OrderByDescending(r => r.FiledAtUtc.HasValue)
                 .ThenByDescending(r => r.FiledAtUtc).ThenByDescending(r => r.Model.IdentifiedAtUtc).ThenBy(r => r.Id),
             OpportunityHubSegment.Bids => rows.OrderBy(r => DeadlineGroup(r, now))
-                .ThenBy(r => r.Model.SubmissionDeadlineUtc ?? DateTimeOffset.MaxValue).ThenBy(r => r.Id),
+                .ThenBy(r => r.Model.OpenUntilUtc ?? DateTimeOffset.MaxValue).ThenBy(r => r.Id),
             _ => rows.OrderByDescending(r => r.Model.UpdatedAtUtc).ThenBy(r => r.Id),
         };
 
     private static int DeadlineGroup(OpportunityRowView row, DateTimeOffset now)
-        => row.Kind == OpportunityKind.Award ? 3 : row.Model.SubmissionDeadlineUtc is not { } deadline ? 2 : deadline >= now ? 0 : 1;
+        => row.Kind == OpportunityKind.Award ? 3 : row.Model.OpenUntilUtc is not { } deadline ? 2 : deadline > now ? 0 : 1;
 
     internal static IComparer Comparer(IEnumerable<OpportunityRowView> rows, OpportunityHubSegment segment)
         => new RankedComparer(Sort(rows, segment, DateTimeOffset.UtcNow).Select((row, rank) => (row.Id, rank)).ToDictionary(x => x.Id, x => x.rank));

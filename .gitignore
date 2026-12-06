@@ -51,6 +51,7 @@ publish/
 _imported_brochure.json
 
 # Codex / build diagnostic artifacts
+.dcc-work/
 .codex_*
 .tmp_*
 build_*.txt

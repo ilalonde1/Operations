@@ -158,10 +158,11 @@ CROSS APPLY (
 ) obs
 WHERE o.Status IN (0, 1, 4)
   AND o.DetailEnrichedAtUtc IS NULL
-  AND (o.SubmissionDeadlineUtc IS NULL OR o.SubmissionDeadlineUtc > SYSDATETIMEOFFSET())
+  AND ((CASE WHEN o.IsAdvanceNotice=1 THEN o.NoticeExpiryUtc ELSE o.SubmissionDeadlineUtc END) IS NULL
+       OR (CASE WHEN o.IsAdvanceNotice=1 THEN o.NoticeExpiryUtc ELSE o.SubmissionDeadlineUtc END) > SYSDATETIMEOFFSET())
   AND obs.Url LIKE @host
 ORDER BY CASE WHEN o.Status = 4 OR EXISTS (SELECT 1 FROM opportunities.CrmEngagements e WHERE e.OpportunityId = o.Id) THEN 0 ELSE 1 END,
-         o.SubmissionDeadlineUtc ASC;";
+         CASE WHEN o.IsAdvanceNotice=1 THEN o.NoticeExpiryUtc ELSE o.SubmissionDeadlineUtc END ASC;";
 
     private static async Task<IReadOnlyList<Target>> LoadTargetsAsync(string db, string hostLike, int batch, CancellationToken ct)
     {
@@ -179,9 +180,10 @@ ORDER BY CASE WHEN o.Status = 4 OR EXISTS (SELECT 1 FROM opportunities.CrmEngage
         return list;
     }
 
-    /// <summary>Fill-only persist + idempotent docs + always-mark-attempted.</summary>
+    /// <summary>Fill-only persist (except APN expiry), optional DCC decision repair,
+    /// idempotent docs + always-mark-attempted.</summary>
     private static async Task<(int discipline, int contact, int docs)> PersistAsync(
-        string db, Target t, LiveDetailResult? result, string sourcePortal, CancellationToken ct)
+        string db, Target t, LiveDetailResult? result, string sourcePortal, CancellationToken ct, bool repair = false)
     {
         int discSet = 0, contactSet = 0, docsWritten = 0;
         await using var con = new SqlConnection(db);
@@ -189,6 +191,14 @@ ORDER BY CASE WHEN o.Status = 4 OR EXISTS (SELECT 1 FROM opportunities.CrmEngage
 
         if (result is not null)
         {
+            foreach (var command in BuildDecisionCommands(t.Id, t.OpportunityKey, result, sourcePortal, repair))
+            {
+                using (command)
+                {
+                    command.Connection = con;
+                    await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+            }
             // Discipline from structured codes (BC Bid) or the scraped description (B&T).
             var discipline = DisciplineClassifier.Classify(result.CommodityCodes, t.Name, result.Description);
             if (discipline != OpportunityDiscipline.Unknown)
@@ -238,6 +248,85 @@ WHERE NOT EXISTS (SELECT 1 FROM opportunities.OpportunityDocuments
         return (discSet, contactSet, docsWritten);
     }
 
+    // Builds the actual parameterized commands used above; tests can inspect them without a database.
+    internal static IReadOnlyList<SqlCommand> BuildDecisionCommands(
+        long id, string opportunityKey, LiveDetailResult result, string sourcePortal, bool repair = false)
+    {
+        if (sourcePortal != "MERXDCC" || !opportunityKey.StartsWith("MERXDCC-", StringComparison.Ordinal))
+        {
+            if (repair)
+                throw new ArgumentException("Decision repair is restricted to MERXDCC rows.", nameof(opportunityKey));
+            return Array.Empty<SqlCommand>();
+        }
+
+        var commands = new List<SqlCommand>();
+        void Add(string sql, params (string Name, SqlDbType Type, object? Value)[] parameters)
+        {
+            var command = new SqlCommand(sql) { CommandTimeout = 30 };
+            command.Parameters.Add("@id", SqlDbType.BigInt).Value = id;
+            foreach (var (name, type, value) in parameters)
+                command.Parameters.Add(name, type).Value = value ?? DBNull.Value;
+            commands.Add(command);
+        }
+
+        var description = Kor.Opportunities.Data.Ingestion.PostingText.ToPlain(result.Description);
+        var fields = new[]
+        {
+            (Column: "EstimatedValueText", Value: result.EstimatedValueText, Limit: 200),
+            (Column: "ProjectProvince", Value: result.ProjectProvince, Limit: 50),
+            (Column: "DeliveryModel", Value: result.DeliveryModel, Limit: 100),
+            (Column: "SecurityLevel", Value: result.SecurityLevel, Limit: 100),
+            (Column: "ConsultantRoute", Value: result.ConsultantRoute, Limit: 40),
+            (Column: "AnticipatedPostingText", Value: result.AnticipatedPostingText, Limit: 200),
+        };
+        if (repair)
+        {
+            // Repair replaces all ten decision fields, including null/false extractions.
+            // Guard the write as well as the selector, so a mismatched id cannot repair another source.
+            Add(@"
+UPDATE opportunities.Opportunities
+SET EstimatedValue=@value,
+    EstimatedValueCurrency=CASE WHEN @value IS NOT NULL THEN 'CAD' ELSE EstimatedValueCurrency END,
+    PostingDescription=@description,
+    " + string.Join(",\n    ", fields.Select(f => f.Column + "=@" + f.Column)) + @",
+    IsAdvanceNotice=@apn, NoticeExpiryUtc=@expiry,
+    SubmissionDeadlineUtc=CASE WHEN @apn=1 THEN NULL ELSE SubmissionDeadlineUtc END
+WHERE Id=@id AND OpportunityKey LIKE 'MERXDCC-%'",
+                ("@value", SqlDbType.Decimal, result.EstimatedValue),
+                ("@description", SqlDbType.NVarChar, description.Length == 0 ? null : description),
+                ("@apn", SqlDbType.Bit, result.IsAdvanceNotice),
+                ("@expiry", SqlDbType.DateTimeOffset, result.NoticeExpiryUtc));
+            foreach (var (column, field, limit) in fields)
+                commands[0].Parameters.Add("@" + column, SqlDbType.NVarChar, limit).Value =
+                    string.IsNullOrWhiteSpace(field) ? DBNull.Value : Trunc(field, limit);
+        }
+        else
+        {
+            if (description.Length > 0)
+                Add("UPDATE opportunities.Opportunities SET PostingDescription=@v WHERE Id=@id AND NULLIF(PostingDescription,'') IS NULL",
+                    ("@v", SqlDbType.NVarChar, description));
+            if (result.EstimatedValue is { } value)
+                Add("UPDATE opportunities.Opportunities SET EstimatedValue=@v, EstimatedValueCurrency='CAD' WHERE Id=@id AND EstimatedValue IS NULL",
+                    ("@v", SqlDbType.Decimal, value));
+            foreach (var (column, field, limit) in fields)
+                if (!string.IsNullOrWhiteSpace(field))
+                    Add($"UPDATE opportunities.Opportunities SET {column}=@v WHERE Id=@id AND NULLIF({column},'') IS NULL",
+                        ("@v", SqlDbType.NVarChar, Trunc(field, limit)));
+            if (sourcePortal == "MERXDCC" && result.IsAdvanceNotice)
+                // Fresh amended expiry wins; preserve the old expiry/deadline only when absent.
+                Add(@"
+UPDATE opportunities.Opportunities
+SET NoticeExpiryUtc=COALESCE(@expiry,NoticeExpiryUtc,SubmissionDeadlineUtc),
+    IsAdvanceNotice=1, SubmissionDeadlineUtc=NULL
+WHERE Id=@id",
+                    ("@expiry", SqlDbType.DateTimeOffset, result.NoticeExpiryUtc));
+        }
+        if (!(sourcePortal == "MERXDCC" && result.IsAdvanceNotice) && result.SubmissionDeadlineUtc is { } deadline)
+            Add("UPDATE opportunities.Opportunities SET SubmissionDeadlineUtc=@v WHERE Id=@id AND SubmissionDeadlineUtc IS NULL AND IsAdvanceNotice=0",
+                ("@v", SqlDbType.DateTimeOffset, deadline));
+        return commands;
+    }
+
     private static async Task<int> ExecAsync(SqlConnection con, string sql, params (string, SqlDbType, object)[] ps)
     {
         await using var cmd = new SqlCommand(sql, con) { CommandTimeout = 30 };
@@ -246,6 +335,68 @@ WHERE NOT EXISTS (SELECT 1 FROM opportunities.OpportunityDocuments
     }
 
     private static string Trunc(string s, int n) => s.Length <= n ? s : s.Substring(0, n);
+
+    internal const string DccBackfillTargetsSql = @"
+SELECT o.Id, o.OpportunityKey, o.Name, obs.Url
+FROM opportunities.Opportunities o
+OUTER APPLY (
+    SELECT TOP 1 x.Url FROM opportunities.OpportunityObservations x
+    WHERE x.OpportunityId=o.Id AND x.Url LIKE '%merx.com%'
+    ORDER BY x.IsActive DESC, x.IngestedAtUtc DESC
+) obs
+WHERE o.OpportunityKey LIKE 'MERXDCC-%'
+ORDER BY o.Id;";
+
+    /// <summary>Explicit one-off replay. Never used by the nightly selector.</summary>
+    internal static async Task<int> BackfillDccAsync(string db, CancellationToken ct, bool repair = false)
+    {
+        var targets = new List<Target>();
+        await using (var con = new SqlConnection(db))
+        {
+            await con.OpenAsync(ct).ConfigureAwait(false);
+            await using var cmd = new SqlCommand(DccBackfillTargetsSql, con) { CommandTimeout = 60 };
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                targets.Add(new Target(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                    reader.IsDBNull(3) ? "" : reader.GetString(3)));
+        }
+        await using var pool = new PlaywrightBrowserPool(Microsoft.Extensions.Logging.Abstractions.NullLogger<PlaywrightBrowserPool>.Instance);
+        await using var browserContext = await pool.AcquireContextAsync(ct).ConfigureAwait(false);
+        var page = await browserContext.NewPageAsync().ConfigureAwait(false);
+        var extractor = new MerxDccLiveDetailExtractor(new MerxCredentials(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MerxDccLiveDetailExtractor>.Instance);
+        var failed = 0;
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var result = await ExtractDccBackfillAsync(extractor, page, target.Url, ct).ConfigureAwait(false);
+                await PersistAsync(db, target, result, "MERXDCC", ct, repair).ConfigureAwait(false);
+                Console.WriteLine($"{target.OpportunityKey}: updated");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed++;
+                // Do not print exception messages: SQL errors can contain connection details.
+                Console.Error.WriteLine($"{target.OpportunityKey}: failed ({ex.GetType().Name})");
+            }
+            await Task.Delay(300, ct).ConfigureAwait(false);
+        }
+        Console.WriteLine($"DCC backfill: selected={targets.Count}; succeeded={targets.Count - failed}; failed={failed}");
+        return failed == 0 ? 0 : 1;
+    }
+
+    // Same navigation, read-more expansion and parser as nightly enrichment. Anonymous
+    // extraction suffices for decision fields; document/plan-holder tabs are not repaired.
+    internal static async Task<LiveDetailResult> ExtractDccBackfillAsync(
+        MerxDccLiveDetailExtractor extractor, Microsoft.Playwright.IPage page, string url, CancellationToken ct)
+    {
+        var result = await extractor.ExtractAsync(page, url, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(result?.Description))
+            throw new InvalidOperationException("No MERX description (possibly a login/error page).");
+        return result;
+    }
 
     private sealed record Target(long Id, string OpportunityKey, string Name, string Url);
 }

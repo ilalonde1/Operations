@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.7.2" />
+    <PackageReference Include="PdfPig" Version="0.1.9" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <!-- BD report generators (BD-UI-Plan-2026-06-08): OpenXml not Word COM so
          reports generate on any machine incl. KOR-APP01 cron (no Word license). -->

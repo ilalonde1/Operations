@@ -6,3 +6,7 @@ infra/**/*.json text eol=lf
 infra/**/*.service text eol=lf
 infra/**/*.timer   text eol=lf
 infra/vms/kor-unifi01/kor-unifi-status text eol=lf
+# DCC provenance hashes cover exact saved bytes; keep them stable on Windows checkout.
+Kor.Opportunities.Data.Tests/Fixtures/Dcc/*.html text eol=lf
+Kor.Opportunities.Data.Tests/Fixtures/Dcc/*.json text eol=lf
+Kor.Opportunities.Data.Tests/Fixtures/Dcc/*.md text eol=lf

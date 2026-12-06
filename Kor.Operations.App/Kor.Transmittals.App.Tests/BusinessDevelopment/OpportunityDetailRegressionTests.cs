@@ -21,7 +21,7 @@ namespace Kor.Operations.App.Tests.BusinessDevelopment;
 /// Dismissal checks are text gates only; row counts are proven when Claude runs the file
 /// with Apply=0 and then 1. A syntactically invalid SQL rewrite could pass these gates.
 /// </summary>
-public sealed class OpportunityDetailRegressionTests
+public sealed partial class OpportunityDetailRegressionTests
 {
     private static readonly Guid BcBid = Guid.NewGuid();
     private static readonly Guid Bonfire = Guid.NewGuid();

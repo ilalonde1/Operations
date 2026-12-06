@@ -157,7 +157,7 @@ public sealed class OpportunityDetailViewModel : INotifyPropertyChanged, Kor.Ope
             Sources.AddRange(built.Sources);
             OnPropertyChanged(nameof(Sources));
             OnPropertyChanged(nameof(HasSources));
-            Description = built.Description;
+            Description = Opportunity.PostingDescription ?? built.Description;
             PrimaryUrl = built.PrimaryUrl;
             StatusText = observations.Count == 0
                 ? "No source posting is linked to this record."

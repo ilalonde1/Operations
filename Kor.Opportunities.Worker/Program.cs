@@ -78,8 +78,43 @@ internal static class Program
             serviceName,
             sp.GetRequiredService<ILoggerFactory>().CreateLogger("Polly." + serviceName));
 
+    internal static bool TryParseDccBackfillArgs(string[] args, out string? db, out bool repair)
+    {
+        db = null;
+        repair = false;
+        if (args.Length == 0 || args[0] != "dcc-backfill") return false;
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] == "--repair" && !repair) repair = true;
+            else if (args[i] == "--db" && db is null && i + 1 < args.Length
+                && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) db = args[++i];
+            else return false;
+        }
+        return !string.IsNullOrWhiteSpace(db);
+    }
+
     public static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "dcc-backfill")
+        {
+            if (!TryParseDccBackfillArgs(args, out var db, out var repair))
+            {
+                Console.WriteLine("Usage: Kor.Opportunities.Worker dcc-backfill --db <connection-string> [--repair]");
+                Console.WriteLine("Replays every MERXDCC row after migration 390; --repair overwrites decision fields, including nulls. Default: fill-only, with APN expiry refresh.");
+                Environment.ExitCode = args.Length == 2 && args[1] == "--help" ? 0 : 2;
+                return;
+            }
+            try
+            {
+                Environment.ExitCode = LiveOppDetailEnrichmentJob.BackfillDccAsync(db!, CancellationToken.None, repair).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"DCC backfill failed ({ex.GetType().Name}).");
+                Environment.ExitCode = 1;
+            }
+            return;
+        }
         var serilogLogger = SerilogBootstrap.CreateLogger();
         Log.Logger = serilogLogger;
 
@@ -774,6 +809,11 @@ builder.Services.AddSingleton<Kor.Opportunities.Data.Awards.VendorSiteExtraction
             builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IOpportunityProvider>(
                 sp => sp.GetRequiredService<Kor.Opportunities.Data.Ingestion.Scraping.AlbertaPurchasingScraper>());
             builder.Services.AddSingleton<Kor.Opportunities.Data.Ingestion.Scraping.AlbertaPurchasingAwardsScraper>();
+            builder.Services.AddHttpClient("DccAwards", c => c.Timeout = TimeSpan.FromSeconds(120));
+            builder.Services.AddSingleton<Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper>(sp =>
+                new Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper(sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("DccAwards")));
+            builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IAwardProvider>(
+                sp => sp.GetRequiredService<Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper>());
             builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IAwardProvider>(
                 sp => sp.GetRequiredService<Kor.Opportunities.Data.Ingestion.Scraping.AlbertaPurchasingAwardsScraper>());
             // Round 61b: APC InterestedFirms continuous enrichment - shared

@@ -358,13 +358,14 @@ public sealed class IngestionService : IIngestionService
     /// <summary>
     /// Fill-only refresh of an opportunity we already hold, from a fresh sighting
     /// of it. Re-scores against current rules, backfills a "Unknown" buyer, and
-    /// fills date, deadline, discipline and contact ONLY where the stored row is
-    /// blank — a human edit, or a better value from another source, always wins.
+    /// fills discipline/contact where blank. Fresh listing publication dates,
+    /// bid deadlines and APN expiry replace stored dates; absent dates retain them.
     ///
     /// Called from BOTH the new-observation path and the duplicate-observation
     /// path. That second caller is the point: a posting whose title and url never
     /// change still hashes identically forever, so if the refresh only ran on a
     /// changed hash, every field outside the hash stayed frozen at first sight.
+    /// DetailEnrichedAtUtc does not gate listing refresh.
     /// </summary>
     private async Task<long> RefreshExistingAsync(
         Opportunity existing,
@@ -405,7 +406,11 @@ public sealed class IngestionService : IIngestionService
         {
             RelevanceScore = scored.Score,
             RelevanceTier = scored.Tier,
-            SubmissionDeadlineUtc = candidate.SubmissionDeadlineUtc ?? existing.SubmissionDeadlineUtc,
+            SubmissionDeadlineUtc = (candidate.IsAdvanceNotice ?? existing.IsAdvanceNotice) ? null : candidate.SubmissionDeadlineUtc ?? existing.SubmissionDeadlineUtc,
+            IsAdvanceNotice = candidate.IsAdvanceNotice ?? existing.IsAdvanceNotice,
+            // Listing amendments must reach previously enriched rows too, including earlier expiry dates.
+            NoticeExpiryUtc = candidate.NoticeExpiryUtc ?? existing.NoticeExpiryUtc,
+            ProjectProvince = existing.ProjectProvince ?? candidate.ProjectProvince,
             RfpReleaseDate = candidateRfpDate ?? existing.RfpReleaseDate,
             EstimatedValue = existing.EstimatedValue ?? candidate.EstimatedValueCad,
             BuyerName = shouldBackfillBuyer ? Truncate(candidateBuyer!, 300) : existing.BuyerName,
@@ -703,7 +708,7 @@ public sealed class IngestionService : IIngestionService
             BuyerName = buyer,
             BuyerType = GuessBuyerType(buyer, source),
             ProjectCity = string.IsNullOrWhiteSpace(candidate.ProjectCity) ? null : Truncate(candidate.ProjectCity.Trim(), 150),
-            ProjectProvince = string.IsNullOrWhiteSpace(candidate.ProjectProvince) ? null : Truncate(candidate.ProjectProvince.Trim(), 20),
+            ProjectProvince = string.IsNullOrWhiteSpace(candidate.ProjectProvince) ? null : Truncate(candidate.ProjectProvince.Trim(), 50),
             EstimatedValue = candidate.EstimatedValueCad,
             EstimatedValueCurrency = "CAD",
             BuyerContactName = string.IsNullOrWhiteSpace(candidate.BuyerContactName) ? null : Truncate(candidate.BuyerContactName.Trim(), 120),
@@ -713,6 +718,8 @@ public sealed class IngestionService : IIngestionService
                 ? DateOnly.FromDateTime(candidate.PostedDateUtc.Value.Date)
                 : null,
             SubmissionDeadlineUtc = candidate.SubmissionDeadlineUtc,
+            IsAdvanceNotice = candidate.IsAdvanceNotice == true,
+            NoticeExpiryUtc = candidate.NoticeExpiryUtc,
             Status = OpportunityStatus.New,
             IdentifiedAtUtc = candidate.PostedDateUtc ?? DateTimeOffset.UtcNow,
             Discipline = DisciplineClassifier.Classify(candidate),

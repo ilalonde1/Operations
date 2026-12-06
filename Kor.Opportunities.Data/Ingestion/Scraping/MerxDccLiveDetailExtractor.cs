@@ -27,7 +27,7 @@ namespace Kor.Opportunities.Data.Ingestion.Scraping;
 /// Login failure degrades to the anonymous pass — never a dead extractor.
 /// DOM-to-fields for the base page stays a pure function (<see cref="ParseDetail"/>).
 /// </summary>
-public sealed class MerxDccLiveDetailExtractor : ILiveOppDetailExtractor
+public sealed partial class MerxDccLiveDetailExtractor : ILiveOppDetailExtractor
 {
     private static readonly Regex DescriptionRx = new(
         @"\bDescription\s+(.+?)\s+(?:\.\.\.\s*)?(?:See more|Dates\b|Bid Submission)",
@@ -132,11 +132,13 @@ public sealed class MerxDccLiveDetailExtractor : ILiveOppDetailExtractor
         }).ConfigureAwait(false);
         await page.WaitForTimeoutAsync(2000).ConfigureAwait(false);
 
-        string text;
+        string html;
         try
         {
-            text = await page.EvaluateAsync<string>(
-                "() => document.body ? document.body.innerText : ''").ConfigureAwait(false);
+            // Expand the description before capturing HTML; dotdotdot otherwise
+            // removes the tail containing security requirements from the DOM.
+            await page.EvaluateAsync("() => { const b = document.querySelector('#descriptionTextReadMore'); if (b) b.click(); }").ConfigureAwait(false);
+            html = await page.ContentAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -144,7 +146,7 @@ public sealed class MerxDccLiveDetailExtractor : ILiveOppDetailExtractor
             return null;
         }
 
-        var baseResult = ParseDetail(text);
+        var baseResult = ParseHtml(html);
         if (!_loggedIn) return baseResult;
 
         // Resolve BOTH tab AJAX endpoints from the detail page BEFORE leaving
@@ -325,7 +327,7 @@ public sealed class MerxDccLiveDetailExtractor : ILiveOppDetailExtractor
         if (dm.Success)
         {
             var d = Regex.Replace(dm.Groups[1].Value, @"\s+", " ").Trim();
-            if (d.Length >= 15) description = d.Length > 4000 ? d[..4000] : d;
+            if (d.Length >= 15) description = PostingText.ToPlain(d);
         }
 
         string? name = null, phone = null, email = null;

@@ -22,7 +22,19 @@ public sealed record LiveDetailResult(
     string? ContactEmail,
     string? ContactPhone,
     IReadOnlyList<DetailDocument> Documents,
-    IReadOnlyList<string>? InterestedFirms = null);
+    IReadOnlyList<string>? InterestedFirms = null)
+{
+    public decimal? EstimatedValue { get; init; }
+    public string? EstimatedValueText { get; init; }
+    public string? ProjectProvince { get; init; }
+    public string? DeliveryModel { get; init; }
+    public string? SecurityLevel { get; init; }
+    public string? ConsultantRoute { get; init; }
+    public bool IsAdvanceNotice { get; init; }
+    public System.DateTimeOffset? NoticeExpiryUtc { get; init; }
+    public System.DateTimeOffset? SubmissionDeadlineUtc { get; init; }
+    public string? AnticipatedPostingText { get; init; }
+}
 
 /// <summary>
 /// A per-portal detail-page reader. The generic LiveOppDetailEnrichmentJob owns

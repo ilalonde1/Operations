@@ -100,14 +100,22 @@ public sealed class OpportunityRowView
     }
 
     public string EstimatedValueDisplay =>
-        Model.EstimatedValue.HasValue
+        !string.IsNullOrWhiteSpace(Model.EstimatedValueText) ? Model.EstimatedValueText + " CAD" : Model.EstimatedValue.HasValue
             ? $"{Model.EstimatedValue.Value:C0} {Model.EstimatedValueCurrency}"
             : "";
 
     public string DeadlineDisplay =>
-        Model.SubmissionDeadlineUtc.HasValue
+        Model.IsAdvanceNotice
+            ? string.Join("; ", new[] {
+                Model.AnticipatedPostingText is { } posting ? "Anticipated posting: " + posting : null,
+                Model.NoticeExpiryUtc is { } expiry ? "Notice expires: " + OpportunityDeadlineDisplay.Date(expiry) : null
+            }.Where(s => s is not null))
+            : Model.SubmissionDeadlineUtc.HasValue
             ? OpportunityDeadlineDisplay.Date(Model.SubmissionDeadlineUtc)
             : "";
+
+    public string DccContactDisplay => string.Join("\n", new[] { Model.BuyerContactName, Model.BuyerContactEmail, Model.BuyerContactPhone }
+        .Where(s => !string.IsNullOrWhiteSpace(s)));
 
     public string OwnerStaffId => Model.OwnerStaffId ?? "";
 

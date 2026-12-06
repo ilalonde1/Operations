@@ -21,7 +21,7 @@ public sealed class LiveOppDetailEnrichmentTargetsTests
     [Fact]
     public void Closed_postings_and_ones_already_read_are_not_read()
     {
-        Assert.Contains("(o.SubmissionDeadlineUtc IS NULL OR o.SubmissionDeadlineUtc > SYSDATETIMEOFFSET())", Sql);
+        Assert.Contains("CASE WHEN o.IsAdvanceNotice=1 THEN o.NoticeExpiryUtc ELSE o.SubmissionDeadlineUtc END) > SYSDATETIMEOFFSET()", Sql);
         Assert.Contains("o.DetailEnrichedAtUtc IS NULL", Sql);
     }
 }

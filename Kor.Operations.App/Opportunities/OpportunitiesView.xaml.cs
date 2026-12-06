@@ -30,6 +30,8 @@ public partial class OpportunitiesView : UserControl
         _services = services ?? throw new ArgumentNullException(nameof(services));
         InitializeComponent();
         DataContext = _vm;
+        System.ComponentModel.PropertyChangedEventManager.AddHandler(_vm,
+            DccHitListChanged, nameof(OpportunitiesViewModel.DccHitListOnly));
         ApplyAdminTools(false);
     }
 
@@ -38,16 +40,27 @@ public partial class OpportunitiesView : UserControl
     private static readonly HashSet<string> AdminColumns = new(StringComparer.Ordinal)
         { "Kind", "Work size", "Tier", "Score", "Source", "Prime", "Discipline", "Value", "Owner", "Updated" };
 
+    private static readonly HashSet<string> DccColumns = new(StringComparer.Ordinal)
+        { "Name", "Value", "Route", "Province", "Delivery model", "Security", "Posting / closing", "Contact" };
+
+    private void DccHitListChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) =>
+        ApplyAdminTools(AdminToolsMenuItem.IsChecked);
+
     private void ApplyAdminTools(bool show)
     {
         AdminActions.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         AdminFilters.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         AdminToolsMenuItem.IsChecked = show;
-        foreach (var column in OpportunitiesGrid.Columns.Where(c => c.Header is string h && AdminColumns.Contains(h)))
-            column.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!_vm.HubSegment.HasValue)
-            foreach (var column in OpportunitiesGrid.Columns.Where(c => c.Header is "Filed / posted"))
-                column.Visibility = Visibility.Collapsed;
+        foreach (var column in OpportunitiesGrid.Columns)
+        {
+            var header = column.Header as string ?? "";
+            var visible = _vm.DccHitListOnly
+                ? DccColumns.Contains(header)
+                : header is "Route" or "Province" or "Delivery model" or "Security" or "Contact" ? false
+                : header == "Filed / posted" ? _vm.HubSegment.HasValue
+                : !AdminColumns.Contains(header) || show;
+            column.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private void AdminTools_Click(object sender, RoutedEventArgs e) => ApplyAdminTools(AdminToolsMenuItem.IsChecked);
@@ -62,7 +75,7 @@ public partial class OpportunitiesView : UserControl
         _initialized = true;
         // Keep the kind and time axis beside the title in the hub. The wider
         // registry's supporting columns remain available by scrolling.
-        var hubColumns = new[] { "Name", "Buyer", "Filed / posted", "Deadline", "Status", "Kind", "Work size", "Tier", "Source" };
+        var hubColumns = new[] { "Name", "Buyer", "Filed / posted", "Posting / closing", "Status", "Kind", "Work size", "Tier", "Source" };
         foreach (var column in OpportunitiesGrid.Columns.Where(c => c.Header is "Kind" or "Work size" or "Filed / posted"))
             column.Visibility = _vm.HubSegment.HasValue ? Visibility.Visible : Visibility.Collapsed;
         if (_vm.HubSegment.HasValue)

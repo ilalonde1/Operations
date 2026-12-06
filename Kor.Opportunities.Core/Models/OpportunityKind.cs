@@ -20,7 +20,7 @@ public static class OpportunityKinds
         OpportunitySourceType.BcBidAwards or OpportunitySourceType.BidsAndTendersAwards
             or OpportunitySourceType.AlbertaPurchasingConnectionAwards or OpportunitySourceType.BcBidUnverifiedBidResults
             or OpportunitySourceType.BcBidHistorical or OpportunitySourceType.GenericCsvAward
-            or OpportunitySourceType.GenericJsonAward => OpportunityKind.Award,
+            or OpportunitySourceType.GenericJsonAward or OpportunitySourceType.DccAwards => OpportunityKind.Award,
         OpportunitySourceType.GenericCsv or OpportunitySourceType.GenericJson or OpportunitySourceType.Rss
             or OpportunitySourceType.Manual or OpportunitySourceType.GraphEmail => ParseMetadata(metadata),
         _ => OpportunityKind.Other,

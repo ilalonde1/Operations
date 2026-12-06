@@ -25,6 +25,32 @@ public sealed class DataRetirementJob : IJob
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    internal const string ExpireOpportunitiesSql = @"
+UPDATE opportunities.Opportunities
+SET Status         = 7,
+    WonLostOutcome = 3,
+    OutcomeReason  = CASE WHEN IsAdvanceNotice=1 THEN N'Auto-expired: notice expiry passed.' ELSE N'Auto-expired: submission deadline passed (no bid).' END,
+    OutcomeAtUtc   = SYSDATETIMEOFFSET(),
+    UpdatedAtUtc   = SYSDATETIMEOFFSET(),
+    UpdatedBy      = N'DataRetirementJob'
+WHERE Status = 1
+  AND OwnerStaffId IS NULL
+  AND (CASE WHEN IsAdvanceNotice=1 THEN NoticeExpiryUtc ELSE SubmissionDeadlineUtc END) IS NOT NULL
+  AND (CASE WHEN IsAdvanceNotice=1 THEN NoticeExpiryUtc ELSE SubmissionDeadlineUtc END) <= SYSDATETIMEOFFSET();";
+
+    internal const string AgeOutOpportunitiesSql = @"
+UPDATE opportunities.Opportunities
+SET Status         = 7,
+    WonLostOutcome = 3,
+    OutcomeReason  = @reason,
+    OutcomeAtUtc   = SYSDATETIMEOFFSET(),
+    UpdatedAtUtc   = SYSDATETIMEOFFSET(),
+    UpdatedBy      = N'DataRetirementJob'
+WHERE Status = 1
+  AND OwnerStaffId IS NULL
+  AND (CASE WHEN IsAdvanceNotice=1 THEN NoticeExpiryUtc ELSE SubmissionDeadlineUtc END) IS NULL
+  AND UpdatedAtUtc < DATEADD(day, -@staleOppDays, SYSDATETIMEOFFSET());";
+
     public async Task Execute(IJobExecutionContext context)
     {
         var opt = _options.Value;
@@ -50,31 +76,9 @@ public sealed class DataRetirementJob : IJob
         // (not the last human) as the author of automated expiry, and never expire
         // an owned row — a just-grabbed opportunity is mid-transaction between
         // ownership and the Pursuing status flip for a moment.
-        var oppsExpired = await ExecuteNonQueryAsync(cn, @"
-UPDATE opportunities.Opportunities
-SET Status         = 7,
-    WonLostOutcome = 3,
-    OutcomeReason  = N'Auto-expired: submission deadline passed (no bid).',
-    OutcomeAtUtc   = SYSDATETIMEOFFSET(),
-    UpdatedAtUtc   = SYSDATETIMEOFFSET(),
-    UpdatedBy      = N'DataRetirementJob'
-WHERE Status = 1
-  AND OwnerStaffId IS NULL
-  AND SubmissionDeadlineUtc IS NOT NULL
-  AND SubmissionDeadlineUtc < SYSDATETIMEOFFSET();", ct).ConfigureAwait(false);
+        var oppsExpired = await ExecuteNonQueryAsync(cn, ExpireOpportunitiesSql, ct).ConfigureAwait(false);
 
-        var oppsAgedOut = await ExecuteNonQueryAsync(cn, @"
-UPDATE opportunities.Opportunities
-SET Status         = 7,
-    WonLostOutcome = 3,
-    OutcomeReason  = @reason,
-    OutcomeAtUtc   = SYSDATETIMEOFFSET(),
-    UpdatedAtUtc   = SYSDATETIMEOFFSET(),
-    UpdatedBy      = N'DataRetirementJob'
-WHERE Status = 1
-  AND OwnerStaffId IS NULL
-  AND SubmissionDeadlineUtc IS NULL
-  AND UpdatedAtUtc < DATEADD(day, -@staleOppDays, SYSDATETIMEOFFSET());", ct, cmd =>
+        var oppsAgedOut = await ExecuteNonQueryAsync(cn, AgeOutOpportunitiesSql, ct, cmd =>
         {
             cmd.Parameters.Add("@staleOppDays", System.Data.SqlDbType.Int).Value = staleOppDays;
             cmd.Parameters.Add("@reason", System.Data.SqlDbType.NVarChar, 500).Value =

@@ -64,6 +64,103 @@ public sealed class BdScreensRenderTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
     [Fact]
+    public void Dcc_hit_list_builds_and_renders_saved_postings()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var vm = new OpportunitiesViewModel(Mock.Of<IOpportunityStore>(), Mock.Of<IHeartbeatStore>(),
+                    Mock.Of<IOpportunityScoringService>(), Mock.Of<IIngestionRunStore>(), Mock.Of<IIngestionTriggerStore>(),
+                    Mock.Of<IOpportunitySourceStore>(), Mock.Of<IDeltekClientContextService>(),
+                    Mock.Of<ICrmEngagementStore>(), Mock.Of<ICrmActivityStore>(), Mock.Of<ICrmContactStore>(),
+                    Mock.Of<IOpportunityObservationStore>(), Mock.Of<IOpportunityInterestedFirmStore>(), Mock.Of<IPursuitGrabStore>());
+                var fixtureDir = Path.Combine(BdDirectorBuildersRegressionTests.RepoRoot(), "Kor.Opportunities.Data.Tests", "Fixtures", "Dcc");
+                var prefixes = new[] { "CN88357", "APN_OT261001", "APN_88280", "SNML2629", "WRO26SO1", "CX24SL03" };
+                foreach (var prefix in prefixes)
+                {
+                    var html = File.ReadAllText(Directory.GetFiles(fixtureDir, prefix + "*.html").Single());
+                    var r = Kor.Opportunities.Data.Ingestion.Scraping.MerxDccLiveDetailExtractor.ParseHtml(html);
+                    var doc = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+                    var title = doc.QuerySelectorAll(".mets-field").First(e => e.QuerySelector(".mets-field-label")?.TextContent.Trim() == "Title")
+                        .QuerySelector(".mets-field-body")!.TextContent.Trim();
+                    vm.Opportunities.Add(new OpportunityRowView(new Opportunity
+                    {
+                        Id = vm.Opportunities.Count + 1, OpportunityKey = "MERXDCC-" + prefix, Name = title,
+                        BuyerName = "Defence Construction Canada", ProjectProvince = r.ProjectProvince,
+                        EstimatedValue = r.EstimatedValue, EstimatedValueText = r.EstimatedValueText,
+                        DeliveryModel = r.DeliveryModel, SecurityLevel = r.SecurityLevel, ConsultantRoute = r.ConsultantRoute,
+                        IsAdvanceNotice = r.IsAdvanceNotice, AnticipatedPostingText = r.AnticipatedPostingText,
+                        // Keep this layout fixture open after its original posting dates have passed.
+                        // The parser tests assert the original dates without this render-only adjustment.
+                        NoticeExpiryUtc = r.NoticeExpiryUtc < Now ? Now.AddDays(30) : r.NoticeExpiryUtc,
+                        SubmissionDeadlineUtc = r.SubmissionDeadlineUtc < Now ? Now.AddDays(30) : r.SubmissionDeadlineUtc,
+                        BuyerContactName = r.ContactName, BuyerContactEmail = r.ContactEmail, BuyerContactPhone = r.ContactPhone,
+                    }));
+                }
+                vm.StatusFilter = OpportunityStatus.Pursuing;
+                vm.TierFilter = RelevanceTier.High;
+                vm.ProvinceFilter = "BC";
+                vm.PrimeConsultantOnly = true;
+                var originalRows = vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray();
+                vm.DccHitListOnly = true;
+                Assert.Null(vm.StatusFilter);
+                Assert.Null(vm.TierFilter);
+                Assert.Null(vm.ProvinceFilter);
+                Assert.False(vm.PrimeConsultantOnly);
+                var visible = vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray();
+                Assert.Equal(5, visible.Length);
+                Assert.StartsWith("MERXDCC-WRO26SO1", visible[0].OpportunityKey);
+                Assert.Equal("ConsultantDirect", visible[1].Model.ConsultantRoute);
+                Assert.Contains("Notice expires:", visible.Single(r => r.OpportunityKey.EndsWith("CN88357")).DeadlineDisplay);
+                var view = new OpportunitiesView(vm, Mock.Of<IServiceProvider>());
+                var path = Path.Combine(Path.GetTempPath(), "kor-bd-screens", "dcc-hit-list.png");
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                RenderView(view, new Size(1680, 980), path);
+                Assert.True(File.Exists(path));
+                Assert.True(new FileInfo(path).Length > 0);
+                var grid = (System.Windows.Controls.DataGrid)view.FindName("OpportunitiesGrid");
+                Assert.Equal(8, grid.Columns.Count(c => c.Visibility == Visibility.Visible));
+                Assert.Equal(Visibility.Visible, grid.Columns.Single(c => Equals(c.Header, "Value")).Visibility);
+                Assert.True(((FrameworkElement)view.FindName("DccHitListFilter")).ActualHeight > 0);
+                vm.DccHitListOnly = false;
+                Assert.Equal(OpportunityStatus.Pursuing, vm.StatusFilter);
+                Assert.Equal(RelevanceTier.High, vm.TierFilter);
+                Assert.Equal("BC", vm.ProvinceFilter);
+                Assert.True(vm.PrimeConsultantOnly);
+                Assert.Equal(originalRows, vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray());
+                Assert.Equal(Visibility.Collapsed, grid.Columns.Single(c => Equals(c.Header, "Route")).Visibility);
+                Assert.Equal(Visibility.Collapsed, grid.Columns.Single(c => Equals(c.Header, "Value")).Visibility);
+                vm.StatusFilter = null;
+                vm.TierFilter = null;
+                vm.ProvinceFilter = null;
+                vm.PrimeConsultantOnly = false;
+                vm.DccHitListOnly = true;
+                Assert.Equal(8, grid.Columns.Count(c => c.Visibility == Visibility.Visible));
+                vm.DccHitListOnly = true; // An unchanged toggle must not replace the snapshot.
+                vm.StatusFilter = OpportunityStatus.Lost;
+                vm.DccHitListOnly = false;
+                Assert.Null(vm.StatusFilter);
+                Assert.Null(vm.TierFilter);
+                Assert.Null(vm.ProvinceFilter);
+                Assert.False(vm.PrimeConsultantOnly);
+                Assert.Equal(6, vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().Count());
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(45)), "DCC render timed out.");
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
     public void Bd_screens_build_and_render()
     {
         var dir = Path.Combine(Path.GetTempPath(), "kor-bd-screens");

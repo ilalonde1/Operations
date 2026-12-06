@@ -144,8 +144,10 @@ public sealed class MerxDccScraper : PlaywrightScraperBase<OpportunityCandidate>
 
             var published = ParseMerxDate(
                 await InnerTextOrNullAsync(row.Locator(".sol-publication-date .date-value")).ConfigureAwait(false));
-            var closing = ParseMerxClosingDate(
-                await InnerTextOrNullAsync(row.Locator(".sol-closing-date .date-value")).ConfigureAwait(false));
+            var closingText = await InnerTextOrNullAsync(row.Locator(".sol-closing-date .date-value")).ConfigureAwait(false);
+            var isApn = MerxDccLiveDetailExtractor.IsApn(title + " " + number);
+            var closing = ParseMerxClosingDate(closingText, isApn);
+            var noticeExpiry = isApn ? ParseMerxClosingDate(closingText) : null;
 
             var raw = JsonSerializer.Serialize(new
             {
@@ -156,6 +158,7 @@ public sealed class MerxDccScraper : PlaywrightScraperBase<OpportunityCandidate>
                 regions,
                 published = published?.ToString("O"),
                 closing = closing?.ToString("O"),
+                noticeExpiry = noticeExpiry?.ToString("O"),
             });
 
             return new OpportunityCandidate
@@ -166,6 +169,9 @@ public sealed class MerxDccScraper : PlaywrightScraperBase<OpportunityCandidate>
                 Url = url,
                 PostedDateUtc = published,
                 SubmissionDeadlineUtc = closing,
+                IsAdvanceNotice = isApn,
+                NoticeExpiryUtc = noticeExpiry,
+                ProjectProvince = MerxDccLiveDetailExtractor.ParseProvince(string.Join("; ", regions), title),
                 ExternalReference = string.IsNullOrWhiteSpace(number) ? null : number,
                 RawJson = raw,
             };
@@ -204,8 +210,9 @@ public sealed class MerxDccScraper : PlaywrightScraperBase<OpportunityCandidate>
     /// at midnight it expires the solicitation before the date MERX printed, and
     /// 97 DCC opportunities were sitting at midnight UTC.
     /// </summary>
-    private static DateTimeOffset? ParseMerxClosingDate(string? text)
+    public static DateTimeOffset? ParseMerxClosingDate(string? text, bool isAdvanceNotice = false)
     {
+        if (isAdvanceNotice) return null;
         var parsed = ParseMerxDate(text);
         return parsed is { } value
             ? PublishedClock.EndOfPublishedDay(value, BuyerTimeZoneId)

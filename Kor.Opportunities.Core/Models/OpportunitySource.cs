@@ -56,6 +56,7 @@ public enum OpportunitySourceType
     // Earlier than the permit feeds for the same sites, and it names the
     // operator, which the city's permit record never does.
     BcHousingProjects = 23,
+    DccAwards = 24,
     Manual = 99,
 }
 

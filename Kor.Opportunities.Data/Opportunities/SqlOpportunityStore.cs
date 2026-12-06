@@ -33,7 +33,7 @@ public sealed partial class SqlOpportunityStore : IOpportunityStore, IOpportunit
     /// clauses. Order matches <see cref="MapReader"/>; do not reorder one
     /// without the other.
     /// </summary>
-    private const string PersistedColumns = @"
+    internal const string PersistedColumns = @"
 Id, OpportunityKey, Name,
 BuyerName, BuyerType, DeltekClientId, DeltekContactId, BuyerContactName, BuyerContactEmail, BuyerContactPhone,
 ProjectAddress, ProjectCity, ProjectProvince, ProjectPostalCode, ProjectLatitude, ProjectLongitude,
@@ -47,7 +47,9 @@ IsPrimeConsultantRfp, PrimeConfidence, PrimeDisciplineType, PrimeProjectSector, 
 PrimeKorSectorMatch, PrimeKorLocationMatch, PrimeClassifiedAtUtc,
 CreatedAtUtc, CreatedBy, UpdatedAtUtc, UpdatedBy,
 RowVersion,
-DismissedAtUtc, DismissedBy, DismissedReason";
+DismissedAtUtc, DismissedBy, DismissedReason,
+PostingDescription, EstimatedValueText, DeliveryModel, SecurityLevel, ConsultantRoute,
+IsAdvanceNotice, NoticeExpiryUtc, AnticipatedPostingText";
 
     // Set-based enrichment in the existing SELECT, including paged reads. No
     // per-row client round trip, no new schema, no 5,000-row scoring ceiling.
@@ -75,12 +77,12 @@ DismissedAtUtc, DismissedBy, DismissedReason";
     //    Column 54 was already guarded for exactly the same reason; 55 was not, in the same
     //    expression. Found by tools/BigTicketDiff's live comparison, which reported it as
     //    "outside this brief" — true of the brief, not of production.
-    private static OpportunityScoringContext? ReadScoringContext(SqlDataReader reader) => reader.FieldCount < 56 ? null : new(
-        OpportunityKinds.Combine((reader.IsDBNull(55)
+    private static OpportunityScoringContext? ReadScoringContext(System.Data.Common.DbDataReader reader) => reader.FieldCount < 64 ? null : new(
+        OpportunityKinds.Combine((reader.IsDBNull(63)
                 ? []
-                : JsonSerializer.Deserialize<ScoringSource[]>(reader.GetString(55)) ?? [])
+                : JsonSerializer.Deserialize<ScoringSource[]>(reader.GetString(63)) ?? [])
             .Select(s => OpportunityKinds.FromSource(s.SourceType, s.Metadata))),
-        reader.IsDBNull(54) ? null : reader.GetString(54));
+        reader.IsDBNull(62) ? null : reader.GetString(62));
 
     private readonly string _connectionString;
 
@@ -381,7 +383,7 @@ INSERT INTO opportunities.Opportunities
      WonLostOutcome, OutcomeReason, WonProjectWbs1, AwardedValue,
      IsPrimeConsultantRfp, PrimeConfidence, PrimeDisciplineType, PrimeProjectSector, PrimeLikelyType,
      PrimeKorSectorMatch, PrimeKorLocationMatch, PrimeClassifiedAtUtc,
-     CreatedBy, UpdatedBy)
+     CreatedBy, UpdatedBy, IsAdvanceNotice, NoticeExpiryUtc)
 OUTPUT {OutputInsertedColumns()}
 VALUES
     (@key, @name,
@@ -395,7 +397,7 @@ VALUES
      @outcome, @outcomeReason, @wbs1, @awarded,
      @isPrime, @primeConfidence, @primeDisciplineType, @primeProjectSector, @primeLikelyType,
      @primeKorSectorMatch, @primeKorLocationMatch, @primeClassifiedAt,
-     @actor, @actor);";
+     @actor, @actor, @isAdvanceNotice, @noticeExpiry);";
 
         await using var con = new SqlConnection(_connectionString);
         await con.OpenAsync(ct).ConfigureAwait(false);
@@ -430,6 +432,7 @@ SET OpportunityKey = @key,
     ProjectLatitude = @lat, ProjectLongitude = @lng,
     Discipline = @disc, ConstructionType = @ctype, ProjectCategory = @pcat,
     EstimatedValue = @value, EstimatedValueCurrency = @ccy, RfpReleaseDate = @rfpDate, SubmissionDeadlineUtc = @deadline,
+    IsAdvanceNotice = @isAdvanceNotice, NoticeExpiryUtc = @noticeExpiry,
     Status = @status,
     IdentifiedAtUtc = @identifiedAt,
     ReviewingSinceUtc = @reviewingAt, QualifiedAtUtc = @qualifiedAt, PursuingSinceUtc = @pursuingAt,
@@ -593,7 +596,7 @@ SELECT {AllColumns} FROM opportunities.Opportunities WHERE Id = @id;";
 
         cmd.Parameters.Add("@addr", SqlDbType.NVarChar, 500).Value = (object?)o.ProjectAddress ?? DBNull.Value;
         cmd.Parameters.Add("@city", SqlDbType.NVarChar, 150).Value = (object?)o.ProjectCity ?? DBNull.Value;
-        cmd.Parameters.Add("@prov", SqlDbType.NVarChar, 20).Value = (object?)o.ProjectProvince ?? DBNull.Value;
+        cmd.Parameters.Add("@prov", SqlDbType.NVarChar, 50).Value = (object?)o.ProjectProvince ?? DBNull.Value;
         cmd.Parameters.Add("@postal", SqlDbType.NVarChar, 20).Value = (object?)o.ProjectPostalCode ?? DBNull.Value;
         AddDecimal(cmd, "@lat", precision: 9, scale: 6, value: o.ProjectLatitude);
         AddDecimal(cmd, "@lng", precision: 9, scale: 6, value: o.ProjectLongitude);
@@ -608,6 +611,8 @@ SELECT {AllColumns} FROM opportunities.Opportunities WHERE Id = @id;";
             ? (object)o.RfpReleaseDate.Value.ToDateTime(TimeOnly.MinValue)
             : DBNull.Value;
         cmd.Parameters.Add("@deadline", SqlDbType.DateTimeOffset).Value = (object?)o.SubmissionDeadlineUtc ?? DBNull.Value;
+        cmd.Parameters.Add("@isAdvanceNotice", SqlDbType.Bit).Value = o.IsAdvanceNotice;
+        cmd.Parameters.Add("@noticeExpiry", SqlDbType.DateTimeOffset).Value = (object?)o.NoticeExpiryUtc ?? DBNull.Value;
 
         cmd.Parameters.Add("@status", SqlDbType.Int).Value = (int)o.Status;
         cmd.Parameters.Add("@identifiedAt", SqlDbType.DateTimeOffset).Value = o.IdentifiedAtUtc;
@@ -656,7 +661,7 @@ SELECT {AllColumns} FROM opportunities.Opportunities WHERE Id = @id;";
     /// Column ordinals are hard-coded against <see cref="AllColumns"/>; if you reorder
     /// that constant you must reorder this method to match.
     /// </summary>
-    private static Opportunity MapReader(SqlDataReader r) => new()
+    internal static Opportunity MapReader(System.Data.Common.DbDataReader r) => new()
     {
         Id = r.GetInt64(0),
         OpportunityKey = r.GetString(1),
@@ -684,15 +689,15 @@ SELECT {AllColumns} FROM opportunities.Opportunities WHERE Id = @id;";
         EstimatedValue = r.IsDBNull(19) ? null : r.GetDecimal(19),
         EstimatedValueCurrency = r.GetString(20),
         RfpReleaseDate = r.IsDBNull(21) ? null : DateOnly.FromDateTime(r.GetDateTime(21)),
-        SubmissionDeadlineUtc = r.IsDBNull(22) ? null : r.GetDateTimeOffset(22),
+        SubmissionDeadlineUtc = r.IsDBNull(22) ? null : r.GetFieldValue<DateTimeOffset>(22),
 
         Status = (OpportunityStatus)r.GetInt32(23),
-        IdentifiedAtUtc = r.GetDateTimeOffset(24),
-        ReviewingSinceUtc = r.IsDBNull(25) ? null : r.GetDateTimeOffset(25),
-        QualifiedAtUtc = r.IsDBNull(26) ? null : r.GetDateTimeOffset(26),
-        PursuingSinceUtc = r.IsDBNull(27) ? null : r.GetDateTimeOffset(27),
-        ProposalSubmittedAtUtc = r.IsDBNull(28) ? null : r.GetDateTimeOffset(28),
-        OutcomeAtUtc = r.IsDBNull(29) ? null : r.GetDateTimeOffset(29),
+        IdentifiedAtUtc = r.GetFieldValue<DateTimeOffset>(24),
+        ReviewingSinceUtc = r.IsDBNull(25) ? null : r.GetFieldValue<DateTimeOffset>(25),
+        QualifiedAtUtc = r.IsDBNull(26) ? null : r.GetFieldValue<DateTimeOffset>(26),
+        PursuingSinceUtc = r.IsDBNull(27) ? null : r.GetFieldValue<DateTimeOffset>(27),
+        ProposalSubmittedAtUtc = r.IsDBNull(28) ? null : r.GetFieldValue<DateTimeOffset>(28),
+        OutcomeAtUtc = r.IsDBNull(29) ? null : r.GetFieldValue<DateTimeOffset>(29),
 
         OwnerStaffId = r.IsDBNull(30) ? null : r.GetString(30),
         ReviewerStaffIds = r.IsDBNull(31) ? null : r.GetString(31),
@@ -712,18 +717,26 @@ SELECT {AllColumns} FROM opportunities.Opportunities WHERE Id = @id;";
         PrimeLikelyType = r.IsDBNull(42) ? null : r.GetString(42),
         PrimeKorSectorMatch = r.IsDBNull(43) ? null : r.GetBoolean(43),
         PrimeKorLocationMatch = r.IsDBNull(44) ? null : r.GetBoolean(44),
-        PrimeClassifiedAtUtc = r.IsDBNull(45) ? null : r.GetDateTimeOffset(45),
+        PrimeClassifiedAtUtc = r.IsDBNull(45) ? null : r.GetFieldValue<DateTimeOffset>(45),
 
-        CreatedAtUtc = r.GetDateTimeOffset(46),
+        CreatedAtUtc = r.GetFieldValue<DateTimeOffset>(46),
         CreatedBy = r.GetString(47),
-        UpdatedAtUtc = r.GetDateTimeOffset(48),
+        UpdatedAtUtc = r.GetFieldValue<DateTimeOffset>(48),
         UpdatedBy = r.GetString(49),
 
         RowVersion = (byte[])r.GetValue(50),
 
-        DismissedAtUtc = r.IsDBNull(51) ? null : r.GetDateTimeOffset(51),
+        DismissedAtUtc = r.IsDBNull(51) ? null : r.GetFieldValue<DateTimeOffset>(51),
         DismissedBy = r.IsDBNull(52) ? null : r.GetString(52),
         DismissedReason = r.IsDBNull(53) ? null : r.GetString(53),
+        PostingDescription = r.IsDBNull(54) ? null : r.GetString(54),
+        EstimatedValueText = r.IsDBNull(55) ? null : r.GetString(55),
+        DeliveryModel = r.IsDBNull(56) ? null : r.GetString(56),
+        SecurityLevel = r.IsDBNull(57) ? null : r.GetString(57),
+        ConsultantRoute = r.IsDBNull(58) ? null : r.GetString(58),
+        IsAdvanceNotice = r.GetBoolean(59),
+        NoticeExpiryUtc = r.IsDBNull(60) ? null : r.GetFieldValue<DateTimeOffset>(60),
+        AnticipatedPostingText = r.IsDBNull(61) ? null : r.GetString(61),
         ScoringContext = ReadScoringContext(r),
     };
 
