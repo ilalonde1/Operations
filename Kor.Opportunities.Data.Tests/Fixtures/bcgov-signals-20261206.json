@@ -1,0 +1,579 @@
+{
+  "Provenance": "77 titles and complete exported Description fields from tools/ScoringDiff/evidence/after/rows.csv (2026-10-09); five additional titles from docs/codex/CODEX-SIGNALS-NOISE.md. This is not a verified snapshot of the 82 live undismissed rows on 6 Dec. No database or feed was accessed. Ellipses in brief-only titles are retained.",
+  "Rows": [
+    {
+      "OpportunityId": 12050,
+      "Title": "Minister’s statement on North Saanich adviser",
+      "Description": "Adviser makes recommendations to help the district increase its housing supply",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12051,
+      "Title": "Revitalizing Nelson’s Civic Theatre supports jobs, expands opportunities for arts, tourism",
+      "Description": "Provincial funding improves a key cultural space designed to bring more people to Nelson’s downtown",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12129,
+      "Title": "Optimizing BC Hydro assets, increasing electricity capacity by 7%",
+      "Description": "Construction of sixth unit begins at Revelstoke Generating Station",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12150,
+      "Title": "Keeping Inga Lake accessible for public, anglers",
+      "Description": "Funding supports work to protect fish habitat, public access, conservation infrastructure",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12175,
+      "Title": "Canada and British Columbia forge new partnership to accelerate homebuilding, lower costs and build new local infrastructure",
+      "Description": "From the Office of the Prime Minister: https://www.pm.gc.ca/en/news/news-releases/2026/06/18/canada-and-british-columbia-forge-new-partnership-accelerate",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12227,
+      "Title": "Building a stronger B.C. with young climate leaders",
+      "Description": "New funding for Youth Climate Corps B.C. supports jobs, community resilience",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12231,
+      "Title": "Premier’s mission supports good-paying jobs, new opportunities for people in B.C.",
+      "Description": "Building on B.C.’s strengths in forestry, energy, tourism, agriculture",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12349,
+      "Title": "Building more affordable seniors’ housing in Coquitlam",
+      "Description": "More than 150 new homes across two developments coming for seniors",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12357,
+      "Title": "Energy-efficiency upgrades will help lower costs for households with lower incomes",
+      "Description": "B.C. expands home energy-efficiency program to provide no-cost retrofits to homeowners, tenants with low incomes",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12358,
+      "Title": "Opening first student housing at Capilano University in North Vancouver",
+      "Description": "New on-campus housing, dining hall open for students",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12367,
+      "Title": "Building more classrooms quicker for B.C. students",
+      "Description": "More than 30 new classrooms will be built throughout the province",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12523,
+      "Title": "Temporary lane reduction planned for Clearbrook Road over Highway 1",
+      "Description": "As work progresses to widen Highway 1 through the Fraser Valley, drivers are advised of a temporary lane reduction on the Clearbrook Road structure over Highway 1 starting as early as Monday, July 6, 2026.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12549,
+      "Title": "Adding trades training certification for B.C. crane operators",
+      "Description": "Skilled-trades certification expands to tower, mobile crane operators",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12550,
+      "Title": "Minister of infrastructure beginning parental leave",
+      "Description": "Bowinn Ma, Minister of Infrastructure, is due to have her baby in the coming days.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12568,
+      "Title": "Minister’s statement about new licensing bylaws approved by College of Physicians and Surgeons of BC",
+      "Description": "Minister’s statement on new licensing bylaws approved by College of Physicians and Surgeons of British Columbia",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12569,
+      "Title": "Construction continues on Fraser River Tunnel Project with federal partnership",
+      "Description": "Federal commitment of up to $3 billion secured for critical transportation corridor",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12570,
+      "Title": "Building a stronger food network in the Kootenays",
+      "Description": "Provincial funding strengthens food security, local food connections",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12606,
+      "Title": "Improved emergency care services at Royal Inland Hospital",
+      "Description": "From Interior Health: https://www.interiorhealth.ca/media/improved-emergency-care-services-royal-inland-hospital-july-7-2026",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 12628,
+      "Title": "Bringing more in-person legal services to survivors of family violence",
+      "Description": "Family law clinics will support people in Kamloops, Prince George",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 22652,
+      "Title": "Protecting new wetland habitat in Omineca region",
+      "Description": "New expanded wildlife management areas support biodiversity, clean water, recreation",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 22677,
+      "Title": "BC Children’s Hospital’s centre for health complexity reaches 50% construction milestone",
+      "Description": "From BC Children’s Hospital: https://www.bcchildrens.ca/about-us/news-features/bc-childrens-hospitals-centre-health-complexity-reaches-50-cent-construction",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 22689,
+      "Title": "Adding involuntary care facilities in Surrey, Prince George",
+      "Description": "Renovated facilities will have 132 new beds for people with complex mental-health disorders",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 22835,
+      "Title": "Training workers to support major projects in Nechako region",
+      "Description": "New training will help people gain skills for careers in construction, transportation",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 22912,
+      "Title": "Building stronger tourism economy in the Kootenays",
+      "Description": "Provincial funding supports planning for future growth at Nakusp Hot Springs",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23027,
+      "Title": "Building new supportive homes, shelter for people in Courtenay",
+      "Description": "70 new homes, 73 shelter beds on the way to Comox Valley",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23034,
+      "Title": "Providing funding through BC Parks Licence Plate Program",
+      "Description": "Projects focus on conservation or recreation",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23035,
+      "Title": "Tripling public charging network by 2035",
+      "Description": "Updated July 21, 2026: Provincewide expansion will deliver faster, more convenient charging for EV drivers in B.C.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23036,
+      "Title": "Strengthening emergency operations centres in B.C.",
+      "Description": "Funding will help local governments, First Nations co-ordinate emergency responses",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23153,
+      "Title": "Getting hands-on carpentry training in Williams Lake",
+      "Description": "More people building careers in skilled trades",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23154,
+      "Title": "Expanding skilled-trades training seats in Nanaimo",
+      "Description": "Vancouver Island University adds 64 skilled-trades training seats",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23165,
+      "Title": "Evacuation contingency protocols in place for Highway 99 Soo River Bridge construction site",
+      "Description": "The Ministry of Transportation and Transit is working closely with the Squamish-Lillooet Regional District, the Village of Pemberton, Ministry of Emergency Management and Climate Readiness, and BC Wildfire Services in support of the ongoing wildfire situation in the region.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23176,
+      "Title": "New CT scanner project underway at Kootenay Lake Hospital",
+      "Description": "Temporary medical imaging services will help maintain timely access to patient care in the  Kootenays",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23200,
+      "Title": "Expanding skilled-trades training in Surrey",
+      "Description": "Kwantlen Polytechnic University in Surrey adds 462 skilled-trades training seats",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23201,
+      "Title": "Improving access to care through new renal facility",
+      "Description": "Expanded services are increasing access to life-saving care in Surrey",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23313,
+      "Title": "B.C.’s future doctors start classes at SFU Stephens Family School of Medicine",
+      "Description": "The first new medical school in B.C. in nearly 60 years opens its doors",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23382,
+      "Title": "Highway 99 overnight closures planned in Delta Aug. 10, 11",
+      "Description": "Drivers are advised to expect overnight delays on Highway 99 in Delta on Monday, Aug. 10, and Tuesday, Aug. 11, 2026, as crews install new bridge girders for the 78th Street overpass.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23388,
+      "Title": "Protecting people in B.C., building on B.C.’s strengths",
+      "Description": "Year-end results show commitment to reducing costs while building B.C.’s future",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23435,
+      "Title": "Improving traffic flow, safety with Keating Cross Road Overpass completion",
+      "Description": "New overpass removes risky left turns, improves access, traffic flow",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23496,
+      "Title": "Bridge replacement planned for Marion Main Forest Service Road on Vancouver Island",
+      "Description": "Temporary road closure will enable road-safety maintenance, upgrades",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23591,
+      "Title": "Highway 99 northbound overnight closures planned in Delta",
+      "Description": "Drivers are advised to expect overnight delays on Highway 99 in Delta on Friday, Aug. 21, 2026, and Saturday, Aug. 22, 2026, as crews install the remaining bridge girders for the 78th Street Overpass.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23655,
+      "Title": "Campuses made safer with updated overdose prevention guidelines",
+      "Description": "Public post-secondary institutions receive updated guidelines to improve prevention, response",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23656,
+      "Title": "Supporting students in Coquitlam School District",
+      "Description": "Work begins on new Hazel Trembath Elementary, new addition opens at Ecole Dr. Charles Best Secondary",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23702,
+      "Title": "B.C., First Nations Fisheries Council strengthen collaboration",
+      "Description": "Increased First Nations engagement supports fish, water, aquatic ecosystems, coastal health",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23728,
+      "Title": "Minister’s, provincial health officer’s statements on back-to-school vaccinations",
+      "Description": "Dr. Bonnie Henry, British Columbia’s provincial health officer, has issued the following statement to encourage parents and guardians to check their children’s immunization records as part of back-to-school preparations:",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23729,
+      "Title": "Building a stronger tourism economy in northern B.C.",
+      "Description": "Provincial funding supports new tourism experiences, business opportunities",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23742,
+      "Title": "Upgrading spaces for post-secondary students in Burnaby",
+      "Description": "Construction starts on BCIT’s South Campus Infrastructure Renewal project",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23776,
+      "Title": "Opening more child care spaces in schools",
+      "Description": "Funding helps districts create, expand child care programs",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23813,
+      "Title": "Marking 250 school capital projects in B.C. since 2017",
+      "Description": "Twenty-three new and improved schools opening this September",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23835,
+      "Title": "Opening new shelter with supports in Kamloops",
+      "Description": "Construction starts in October 2026 on 20 complex-care housing units",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23871,
+      "Title": "Minister’s, adviser’s statements on Downtown Eastside contract extension",
+      "Description": "Christine Boyle, Minister of Housing and Municipal Affairs, has issued the following statement on Larry Campbell’s work finding solutions for people in Vancouver’s Downtown Eastside (DTES) neighbourhood:",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23872,
+      "Title": "Minister’s, mayor’s, MLA’s statements on recovery-oriented housing in Nanaimo",
+      "Description": "Christine Boyle, Minister of Housing and Municipal Affairs, has issued the following statement on recovery-oriented housing in Nanaimo:",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 23873,
+      "Title": "Expanding skilled-trades training seats in the Lower Mainland",
+      "Description": "Vancouver Community College training hundreds more people",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 25453,
+      "Title": "Beginning construction on mental-health, substance-use treatment facility in Surrey",
+      "Description": "Renovated facility will have 60 new beds for people with complex mental-health disorders",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 28002,
+      "Title": "Access zones in place to protect students, staff this school year",
+      "Description": "Access zones again in effect to prevent disruptions at B.C.’s K-12 public and independent schools",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 28003,
+      "Title": "Minister’s statement on returning to school",
+      "Description": "Lisa Beare, Minister of Education and Child Care, has issued the following statement about returning to learning in B.C.’s K-12 schools:",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 28014,
+      "Title": "23 new and improved B.C. schools opening, including two in Maple Ridge",
+      "Description": "New École Eric Langton Elementary opens along with addition at Golden Ears Elementary",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 28074,
+      "Title": "Traffic-pattern change planned for Highway 11 interchange",
+      "Description": "Drivers are advised to expect major traffic-pattern changes on Highway 11 at Highway 1 in Abbotsford starting as early as Thursday, Sept. 10, 2026, as construction progresses on widening Highway 1 through the Fraser Valley.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39104,
+      "Title": "23 new, improved schools opening in B.C., including one in North Vancouver",
+      "Description": "First new elementary school in North Vancouver in 35 years opens",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39127,
+      "Title": "Powering Metro Vancouver’s first net-zero-emission school",
+      "Description": "École Snokomish Elementary shows how Power Smart 2.0 can help public buildings cut emissions",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39136,
+      "Title": "Building wildfire resilience throughout B.C.",
+      "Description": "FireSmart funding applications opening for 2027 wildfire preparedness",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39230,
+      "Title": "Advancing patient care with 3D-printed splints",
+      "Description": "First-in-North America custom splints created at Vancouver General Hospital",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39231,
+      "Title": "Province names SkyTrain extension in honour of former premier Dave Barrett",
+      "Description": "Construction on track for first rapid transit project south of the Fraser in three decades",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39308,
+      "Title": "23 new, improved schools opening in B.C., including one in Langley",
+      "Description": "A new 300-seat school addition opens at Langley Secondary school",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39321,
+      "Title": "Construction begins on new Peardonville Road crossing of Highway 1",
+      "Description": "Improvements will make travel safer, easier, more reliable in Abbotsford",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39347,
+      "Title": "B.C. pauses PST expansion to professional services amid ongoing trade uncertainty",
+      "Description": "Pause protects jobs, helps employers and local governments",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39348,
+      "Title": "Improving health care for people in Surrey",
+      "Description": "Government actions reduce wait time, improve services in hospital, community",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39349,
+      "Title": "Upgrading Agassiz-Rosedale Bridge to improve safety, reliability and service life",
+      "Description": "Some closures required to safely complete construction",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39374,
+      "Title": "Starting construction on new Pitt Meadows Secondary school",
+      "Description": "Building a new, more modern school for secondary students",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39375,
+      "Title": "Province, Surrey advance planning for museum honouring Canadians of South Asian heritages",
+      "Description": "Memorandum of understanding supports collaboration, planning, community engagement",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39386,
+      "Title": "Advancing treatment for children with rare genetic diseases",
+      "Description": "Delivering urgent rare-disease therapy while building a platform for future patients",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39400,
+      "Title": "Moving forward on renewed plan to redevelop Burnaby Hospital",
+      "Description": "Immediate expansion, upgrades to emergency, surgical departments will improve access to health care",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39401,
+      "Title": "New urgent and primary care centre coming to Sooke",
+      "Description": "Building permits have been approved, people one step closer to primary care closer to home",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39402,
+      "Title": "Construction starting on long-term care home in Lantzville",
+      "Description": "New home will expand access to care for seniors in Nanaimo area",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39416,
+      "Title": "Langley Launcher arrives home as SkyTrain project advances",
+      "Description": "Construction milestone reached for the Dave Barrett Extension",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39417,
+      "Title": "Beginning construction on new Red Rock Inspection Station",
+      "Description": "New rebuilt inspection facilities coming to Highway 97 corridor",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39440,
+      "Title": "23 new, improved schools opening in B.C., including two in Richmond",
+      "Description": "City Centre Elementary opens, Alfred B. Dixon Elementary construction completing soon",
+      "Keep": true,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": 39762,
+      "Title": "Traffic-pattern change planned for Highway 11 at Highway 1",
+      "Description": "Drivers can expect major traffic-pattern changes on Highway 11 at Highway 1 starting on Friday, Oct. 2, 2026, to allow crews to safely demolish the Highway 11 overpass.",
+      "Keep": false,
+      "Origin": "ScoringDiff 2026-10-09 database export"
+    },
+    {
+      "OpportunityId": null,
+      "Title": "Nighttime lane closures, delays expected on Coquitlam River Bridge",
+      "Description": null,
+      "Keep": false,
+      "Origin": "6 Dec brief only; summary not supplied"
+    },
+    {
+      "OpportunityId": null,
+      "Title": "Attorney general's statement on Supreme Court of Canada decision in English Montreal ...",
+      "Description": null,
+      "Keep": false,
+      "Origin": "6 Dec brief only; summary not supplied"
+    },
+    {
+      "OpportunityId": null,
+      "Title": "SOGI 123 material removed from government resources ...",
+      "Description": null,
+      "Keep": false,
+      "Origin": "6 Dec brief only; summary not supplied"
+    },
+    {
+      "OpportunityId": null,
+      "Title": "New cabinet sworn in ...",
+      "Description": null,
+      "Keep": false,
+      "Origin": "6 Dec brief only; summary not supplied"
+    },
+    {
+      "OpportunityId": null,
+      "Title": "Shelter spaces opening for people in need during winter weather",
+      "Description": null,
+      "Keep": false,
+      "Origin": "6 Dec brief only; summary not supplied"
+    }
+  ]
+}

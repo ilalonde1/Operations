@@ -130,7 +130,7 @@ public sealed class IngestionService : IIngestionService
                     continue;
                 }
 
-                var relevance = StructuralRelevanceGate.Evaluate(candidate.Title, candidate.Description, candidate.Buyer);
+                var relevance = StructuralRelevanceGate.EvaluateForSource(source.Name, candidate.Title, candidate.Description, candidate.Buyer);
                 if (!relevance.Keep)
                 {
                     skipped++;
@@ -366,7 +366,8 @@ public sealed class IngestionService : IIngestionService
     /// path. That second caller is the point: a posting whose title and url never
     /// change still hashes identically forever, so if the refresh only ran on a
     /// changed hash, every field outside the hash stayed frozen at first sight.
-    /// DetailEnrichedAtUtc does not gate listing refresh.
+    /// DetailEnrichedAtUtc does not gate listing refresh. Dismissal metadata is
+    /// preserved: a feed refresh is never an audited lifecycle restore.
     /// </summary>
     internal async Task<long> RefreshExistingAsync(
         Opportunity existing,

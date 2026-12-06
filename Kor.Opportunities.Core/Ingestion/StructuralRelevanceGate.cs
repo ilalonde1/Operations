@@ -6,7 +6,7 @@ namespace Kor.Opportunities.Core.Ingestion;
 
 public sealed record RelevanceDecision(bool Keep, string? RejectReason);
 
-public static class StructuralRelevanceGate
+public static partial class StructuralRelevanceGate
 {
     // v1 relevance vocabulary: tuned to reject clearly non-building intake while
     // keeping ambiguous candidates for downstream scoring/review.

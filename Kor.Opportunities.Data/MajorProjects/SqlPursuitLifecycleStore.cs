@@ -218,11 +218,15 @@ END";
     // Status 1 = New (OpportunityEnums.cs; values stable on disk). Only the
     // un-owned New pool is dismissable — an owned pursuit has an engagement
     // and an owner; taking it away is that workflow's job, not a dismiss.
-    private const string DismissOpportunitySql = @"
+    // Cleanup inserts its snapshot guard between these two shared fragments.
+    // Both callers use the same lifecycle UPDATE, guards, audit and commit.
+    internal const string BeginOpportunityDismissSql = @"
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 BEGIN TRANSACTION;
+";
 
+    internal const string DismissOpportunityInTransactionSql = @"
 UPDATE opportunities.Opportunities
    SET DismissedAtUtc  = SYSDATETIMEOFFSET(),
        DismissedBy     = @me,
@@ -246,6 +250,8 @@ BEGIN
     COMMIT TRANSACTION;
     SELECT CAST(1 AS int);
 END";
+
+    private const string DismissOpportunitySql = BeginOpportunityDismissSql + DismissOpportunityInTransactionSql;
 
     private const string RestoreOpportunitySql = @"
 SET XACT_ABORT ON;

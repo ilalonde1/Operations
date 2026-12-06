@@ -95,6 +95,12 @@ internal static class Program
 
     public static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "signals-cleanup")
+        {
+            Environment.ExitCode = SignalsCleanup.RunAsync(args[1..], Console.Out, Console.Error,
+                CancellationToken.None).GetAwaiter().GetResult();
+            return;
+        }
         if (args.Length > 0 && args[0] == "dcc-backfill")
         {
             if (!TryParseDccBackfillArgs(args, out var db, out var repair))

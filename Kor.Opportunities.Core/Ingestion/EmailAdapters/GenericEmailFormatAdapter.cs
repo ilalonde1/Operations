@@ -46,8 +46,20 @@ public sealed partial class GenericEmailFormatAdapter : IEmailFormatAdapter
         };
     }
 
-    internal static bool IsPortalNotice(string? subject) =>
-        !string.IsNullOrWhiteSpace(subject) && PortalNoticeRegex().IsMatch(subject);
+    internal static bool IsPortalNotice(string? subject) => PortalNoticeReason(subject) is not null;
+
+    // Shared with the intake gate and signals-cleanup: don't recreate this
+    // subject vocabulary in a provider or a one-off SQL title filter.
+    public static string? PortalNoticeReason(string? subject)
+    {
+        if (string.IsNullOrWhiteSpace(subject)) return null;
+        var match = PortalNoticeRegex().Match(WebUtility.HtmlDecode(subject));
+        if (!match.Success) return null;
+        if (match.Groups["digest"].Success) return "apc-digest: notification of new postings";
+        if (match.Groups["closed"].Success) return "apc-closed: opportunity closed notice";
+        if (match.Groups["newsletter"].Success) return "apc-newsletter: portal enhancements/newsletter";
+        return "mailbox-portal-notice: status, bidder list, account or test message";
+    }
 
     private static string ResolveTitle(string? subject, string lineBodyText)
     {
@@ -207,7 +219,7 @@ public sealed partial class GenericEmailFormatAdapter : IEmailFormatAdapter
     [GeneratedRegex("^[^\\r\\n]+", RegexOptions.Compiled)]
     private static partial Regex FirstLineRegex();
 
-    [GeneratedRegex(@"\bNotification\s+of\s+New\s+Postings\b|^\s*APC\s+Opportunity\s+\S+\s+(Amended|Closed|Awarded|Cancelled)\b|\bBidders\s+(list|and\s+Pre-?qualified)|\bYour\s+APC\b|\bAccount\s+(Sign-?in|Role)\b|^\s*Test\s+RFP\b",
+    [GeneratedRegex(@"(?<digest>\bNotification\s+of\s+New\s+Postings\b)|^\s*(?:(?:RE|FW|FWD)\s*:\s*)*APC\s*[-–—:]?\s*Opportunity\s+\S+\s+(Amended|(?<closed>Closed)|Awarded|Cancelled)\b|(?<newsletter>\bUpcoming\s+Enhancements\b[^\r\n]*\bAPC\b|\bAPC\b[^\r\n]*\b(?:newsletter|enhancements)\b)|\bBidders\s+(list|and\s+Pre-?qualified)|\bYour\s+APC\b|\bAccount\s+(Sign-?in|Role)\b|^\s*Test\s+RFP\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex PortalNoticeRegex();
 }
