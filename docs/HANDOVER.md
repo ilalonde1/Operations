@@ -1,6 +1,25 @@
 # Operations - HANDOVER
 
-## STATE NOW - 30 Nov 19:09 (session 18bfa6e7 "BD for Rory", Operations lead; closed by Ian). Read first.
+## STATE NOW - 6 Dec 12:26 (session 217fc379, Operations lead, "DCC BD meeting" + row 9663). Read first.
+
+**DCC BD meeting of 4 Dec (Jim, Conor, Omar) - package DONE, NOT SENT.** `docs/KOR-Defence-Canada-BD-Meeting-Synopsis-2026-12-04-web.pdf`
+(7 pages, every page looked at): what was said, where it is in the app, and the 17 real DCC opportunities (incl. NORAD Northern
+Basing, 4 sites each "may exceed $5B"). Ian ruled (5 Dec) that Part 2 says the APP HAS the DCC fields. Who sends it and where it
+goes on M: is Ian's call. Sources in Desktop\DCC.
+
+**Row 9663 DONE (board evidence holds the numbers).** DCC postings carry value, province, scope, delivery model, security, route
+and APN dates; DCC awards load monthly (source DCC_Awards); in the app DCC jobs are ordinary Opportunities rows with Value, Route,
+Security columns and "Defence (DCC)" in the kind filter (Ian 6 Dec, #151056). Live: migrations 390 + 391, Worker from 41adf3a5,
+origin/develop 27b4becf. Built by Codex rounds 1-6 (docs/codex/CODEX-DCC-DECISION-FIELDS*.md), the lead verified and ran
+`dcc-backfill [--repair]`. Ian's yes for live steps: #151052. **Ian's call, open:** the app zip so staff see the columns.
+Left minors: review 4821's three (two Codex-note wordings, a whitespace-currency test). Codex runs: launch detached from
+PowerShell (`Start-Process cmd.exe /c codex exec -C <worktree> -o <file> ...`); a background Bash launch hit sandbox
+"Access is denied" (#151054); close any app you launched from a worktree's bin before testing there (#151057).
+
+**Still owed from before:** RDP Residence 270654 (row 9104, docs/BD-Submissions-2026-12/ uncommitted in the main checkout)
+awaits Ian/Rory; CEQAnet answered 403 on 6 Dec 04:30 (first failure in 5 weeks) - a board row if it fails again on 13 Dec.
+
+## STATE at 30 Nov 19:09 (session 18bfa6e7 "BD for Rory", Operations lead; closed by Ian).
 
 Two Operations sessions worked on 30 Nov: 18bfa6e7 (Orion, this block) and b7ff4beb (DCC synopsis, the block below).
 Nothing is running. Every fact was read on 30 Nov or cites its commit, record or board row.
