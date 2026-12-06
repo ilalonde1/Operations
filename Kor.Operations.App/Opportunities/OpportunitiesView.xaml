@@ -113,11 +113,11 @@
                     ToolTip="Change the status of the selected opportunity.">
                 <Button.ContextMenu>
                     <ContextMenu>
-                        <MenuItem Header="New"        Click="StatusMenuItem_Click" Tag="New"/>
-                        <MenuItem Header="Pursuing"   Click="StatusMenuItem_Click" Tag="Pursuing"/>
-                        <MenuItem Header="Submitted"  Click="StatusMenuItem_Click" Tag="Submitted"/>
-                        <MenuItem Header="Won"        Click="StatusMenuItem_Click" Tag="Won"/>
-                        <MenuItem Header="Lost"       Click="StatusMenuItem_Click" Tag="Lost"/>
+                        <MenuItem Header="New" Click="StatusMenuItem_Click" Tag="New"/>
+                        <MenuItem Header="Pursuing" Click="StatusMenuItem_Click" Tag="Pursuing"/>
+                        <MenuItem Header="Submitted" Click="StatusMenuItem_Click" Tag="Submitted"/>
+                        <MenuItem Header="Won" Click="StatusMenuItem_Click" Tag="Won"/>
+                        <MenuItem Header="Lost" Click="StatusMenuItem_Click" Tag="Lost"/>
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>
@@ -170,14 +170,15 @@
                           IsChecked="{Binding PrimeConsultantOnly}"
                           VerticalAlignment="Center"/>
                 </StackPanel>
-                <CheckBox x:Name="DccHitListFilter" Content="DCC hit list" IsChecked="{Binding DccHitListOnly}"
-                          Margin="16,0,0,0" VerticalAlignment="Center"
-                          ToolTip="Open DCC postings for consultants and teaming, ordered by route and value."/>
             </StackPanel>
         </Border>
 
         <!-- Main split: opportunities (left) + selected opportunity detail (right) -->
-        <Grid Grid.Row="4" Margin="12,0,12,8">
+        <Grid x:Name="OpportunityLayout" Grid.Row="4" Margin="12,0,12,8" SizeChanged="OpportunityLayout_SizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -196,12 +197,12 @@
                       SelectedItem="{Binding Selected}"
                       MouseDoubleClick="OpportunitiesGrid_MouseDoubleClick">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Kind"  Binding="{Binding KindDisplay}" Width="155"/>
-                    <DataGridTextColumn Header="Work size"  Binding="{Binding WorkSizeDisplay}" Width="120" MinWidth="110"/>
-                    <DataGridTextColumn Header="Filed / posted"  Binding="{Binding FiledAtDisplay}" SortMemberPath="FiledAtUtc" Width="120" MinWidth="120"/>
+                    <DataGridTextColumn Header="Kind" Binding="{Binding KindDisplay}" Width="155"/>
+                    <DataGridTextColumn Header="Work size" Binding="{Binding WorkSizeDisplay}" Width="120" MinWidth="110"/>
+                    <DataGridTextColumn Header="Filed / posted" Binding="{Binding FiledAtDisplay}" SortMemberPath="FiledAtUtc" Width="110" MinWidth="110"/>
                     <!-- Fixed columns carry MinWidth: short of room the grid shrinks them to 20 px first, which cut
                          "Filed / posted" to "2026-10-2" and Repeat to "Rep" (2026-10-22). -->
-                    <DataGridTemplateColumn Header="Repeat"  Width="72" MinWidth="72" SortMemberPath="IsRepeatClient">
+                    <DataGridTemplateColumn Header="Repeat" Width="72" MinWidth="72" SortMemberPath="IsRepeatClient">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Border Background="{StaticResource Risk.HighConfidence.Foreground}" CornerRadius="10"
@@ -212,7 +213,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="Tier"  Width="90" SortMemberPath="TierDisplay">
+                    <DataGridTemplateColumn Header="Tier" Width="90" SortMemberPath="TierDisplay">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Border Background="{Binding TierBrush}" CornerRadius="10"
@@ -222,8 +223,8 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Score"          Binding="{Binding ScoreDisplay}"          Width="60"/>
-                    <DataGridTemplateColumn Header="Source"  Width="120" SortMemberPath="SourceDisplay">
+                    <DataGridTextColumn Header="Score" Binding="{Binding ScoreDisplay}"          Width="60"/>
+                    <DataGridTemplateColumn Header="Source" Width="120" SortMemberPath="SourceDisplay">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding SourceDisplay}"
@@ -233,7 +234,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="Prime"  Width="52" SortMemberPath="IsPrimeConsultantRfp">
+                    <DataGridTemplateColumn Header="Prime" Width="52" SortMemberPath="IsPrimeConsultantRfp">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Border Background="{StaticResource CorporateBlue}" CornerRadius="10"
@@ -245,11 +246,11 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Name" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DisplayName}" SortMemberPath="Name" Width="*" MinWidth="220"/>
-                    <DataGridTextColumn Header="Buyer"          Binding="{Binding BuyerName}"             Width="180" MinWidth="150"/>
-                    <DataGridTemplateColumn Header="Status"  Width="150" MinWidth="150" SortMemberPath="Status">
+                    <DataGridTextColumn Header="Buyer" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding BuyerName}" Width="145" MinWidth="145"/>
+                    <DataGridTemplateColumn Header="Status" Width="100" MinWidth="100" SortMemberPath="Status">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <WrapPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Status}" VerticalAlignment="Center"/>
                                     <Border Background="{StaticResource Risk.HighConfidence.Foreground}" CornerRadius="10"
                                             Margin="6,0,0,0" Padding="6,1" VerticalAlignment="Center"
@@ -257,35 +258,30 @@
                                             Visibility="{Binding IsAvailableInBazaar, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                                         <TextBlock Text="Grab" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
                                     </Border>
-                                </StackPanel>
+                                </WrapPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Discipline"     Binding="{Binding Discipline}"            Width="90"/>
-                    <DataGridTextColumn Header="Value" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding EstimatedValueDisplay}" Width="110"/>
-                    <DataGridTextColumn Header="Route" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.ConsultantRoute}" Width="160"
-                        />
-                    <DataGridTextColumn Header="Province" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.ProjectProvince}" Width="70"
-                        />
-                    <DataGridTextColumn Header="Delivery model" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.DeliveryModel}" Width="140"
-                        />
-                    <DataGridTextColumn Header="Security" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.SecurityLevel}" Width="90"
-                        />
-                    <DataGridTextColumn Header="Posting / closing" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DeadlineDisplay}" Width="230" MinWidth="170"/>
-                    <DataGridTextColumn Header="Contact" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DccContactDisplay}" Width="200"
-                        />
-                    <DataGridTextColumn Header="Owner"          Binding="{Binding OwnerStaffId}"          Width="70"/>
-                    <DataGridTextColumn Header="Updated"        Binding="{Binding UpdatedAtDisplay}"      Width="100"/>
+                    <DataGridTextColumn Header="Discipline" Binding="{Binding Discipline}"            Width="90"/>
+                    <DataGridTextColumn Header="Value" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding EstimatedValueDisplay}" SortMemberPath="Model.EstimatedValue" Width="110" MinWidth="110"/>
+                    <DataGridTextColumn Header="Route" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding RouteDisplay}" Width="145" MinWidth="145"/>
+                    <DataGridTextColumn Header="Province" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.ProjectProvince}" Width="70"/>
+                    <DataGridTextColumn Header="Delivery model" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.DeliveryModel}" Width="140"/>
+                    <DataGridTextColumn Header="Security" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.SecurityLevel}" Width="95" MinWidth="95"/>
+                    <DataGridTextColumn Header="Posting / closing" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DeadlineDisplay}" SortMemberPath="Model.OpenUntilUtc" Width="220" MinWidth="220"/>
+                    <DataGridTextColumn Header="Contact" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DccContactDisplay}" Width="200"/>
+                    <DataGridTextColumn Header="Owner" Binding="{Binding OwnerStaffId}"          Width="70"/>
+                    <DataGridTextColumn Header="Updated" Binding="{Binding UpdatedAtDisplay}"      Width="100"/>
                 </DataGrid.Columns>
             </DataGrid>
 
-            <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+            <GridSplitter x:Name="DetailSplitter" Grid.Column="1" Width="4" HorizontalAlignment="Center" VerticalAlignment="Stretch"
                           Background="{StaticResource Panel.Border}" ResizeBehavior="PreviousAndNext"/>
 
             <!-- U1: the detail panel is 420px; collapse it entirely when nothing
                  is selected so the list gets the full width instead of staring at
                  an empty pane. -->
-            <Border Grid.Column="2" Width="420" Background="White" Padding="14" Margin="0"
+            <Border x:Name="DetailPanel" Grid.Column="2" Width="420" Background="White" Padding="14" Margin="0"
                     Visibility="{Binding HasSelected, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -364,10 +360,10 @@
                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Selected.LocationDisplay}" TextWrapping="Wrap" Margin="0,2"/>
 
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="Value" Foreground="{StaticResource Text.Secondary}" Margin="0,2"/>
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Selected.EstimatedValueDisplay}" Margin="0,2"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Selected.EstimatedValueDisplay}" TextWrapping="Wrap" Margin="0,2"/>
 
                             <TextBlock Grid.Row="3" Grid.Column="0" Text="Deadline" Foreground="{StaticResource Text.Secondary}" Margin="0,2"/>
-                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Selected.DeadlineDisplay}" Margin="0,2"/>
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Selected.DeadlineDisplay}" TextWrapping="Wrap" Margin="0,2"/>
 
                             <TextBlock Grid.Row="4" Grid.Column="0" Text="Owner" Foreground="{StaticResource Text.Secondary}" Margin="0,2"/>
                             <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Selected.OwnerStaffId, TargetNullValue=''}" Margin="0,2"/>

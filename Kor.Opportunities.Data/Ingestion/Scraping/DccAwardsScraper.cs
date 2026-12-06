@@ -11,13 +11,15 @@ namespace Kor.Opportunities.Data.Ingestion.Scraping;
 /// <summary>DCC's public award PDF. Uses table coordinates, not PDF content-stream
 /// order (which interleaves adjacent cells). Persistence/canonical resolution is
 /// owned by AwardIngestionService and SqlOpportunityAwardStore.</summary>
-public sealed class DccAwardsScraper(HttpClient http) : IAwardProvider
+public sealed class DccAwardsScraper(IHttpClientFactory httpFactory) : IAwardProvider
 {
+    public const string ClientName = "DccAwards";
     public OpportunitySourceType SourceType => OpportunitySourceType.DccAwards;
 
     public async Task<IReadOnlyList<AwardCandidate>> FetchAsync(OpportunitySource source,
         IReadOnlyDictionary<string, string> sourceConfig, CancellationToken ct)
     {
+        using var http = httpFactory.CreateClient(ClientName);
         var bytes = await http.GetByteArrayAsync(source.BaseUrl, ct).ConfigureAwait(false);
         var awards = ParsePdf(bytes, source.BaseUrl);
         EnsureFresh(awards, DateTimeOffset.UtcNow);

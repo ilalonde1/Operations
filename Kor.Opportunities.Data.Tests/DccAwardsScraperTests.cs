@@ -5,6 +5,39 @@ namespace Kor.Opportunities.Data.Tests;
 
 public sealed class DccAwardsScraperTests
 {
+    [Fact]
+    public async Task SingletonScraperGetsAndDisposesAClientForEachFetch()
+    {
+        var factory = new RecordingFactory();
+        var scraper = new DccAwardsScraper(factory);
+        var source = new Kor.Opportunities.Core.Models.OpportunitySource { BaseUrl = "https://dcc.test/report.pdf" };
+        // Deliberate HTTP failure avoids dependence on today's date and exercises disposal on errors.
+        for (var i = 0; i < 2; i++)
+            await Assert.ThrowsAsync<HttpRequestException>(() => scraper.FetchAsync(source, new Dictionary<string, string>(), CancellationToken.None));
+        Assert.Equal(2, factory.Handlers.Count);
+        Assert.All(factory.Handlers, handler => Assert.True(handler.Disposed));
+    }
+
+    private sealed class RecordingFactory : IHttpClientFactory
+    {
+        internal List<FailedDownload> Handlers { get; } = [];
+        public HttpClient CreateClient(string name)
+        {
+            Assert.Equal(DccAwardsScraper.ClientName, name);
+            var handler = new FailedDownload();
+            Handlers.Add(handler);
+            return new HttpClient(handler);
+        }
+    }
+
+    private sealed class FailedDownload : HttpMessageHandler
+    {
+        internal bool Disposed { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+    }
+
     private static byte[] Pdf() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
         "Fixtures", "Dcc", "Recently_Awarded_Contracts-20261205.pdf"));
 

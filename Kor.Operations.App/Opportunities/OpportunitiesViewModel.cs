@@ -62,20 +62,24 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
     private string _hubActor = "";
     private OpportunityKind? _hubKind;
     internal OpportunityKind? HubKind => _hubKind;
+    internal OpportunitySourceFilter HubSource { get; private set; }
     internal OpportunityWorkFilter HubWorkFilter { get; private set; } = OpportunityWorkFilter.CollapseSmaller;
     internal int MatchingSmallWorkCount => HubSegment is not { } segment ? 0
-        : Opportunities.Count(r => OpportunityHubSelection.IsCollapsible(r, segment) && MatchesFilters(r, applyWorkSize: false));
+        : Opportunities.Count(r => (HubSource == OpportunitySourceFilter.DefenceDcc
+            ? r.Model.ConsultantRoute == "NotApplicable" : OpportunityHubSelection.IsCollapsible(r, segment))
+            && MatchesFilters(r, applyWorkSize: false));
     internal int VisibleHubCount => FilteredOpportunitiesView.Cast<OpportunityRowView>().Count();
     public event EventHandler? HubChanged;
 
     internal void ConfigureHub(OpportunityHubSegment segment, string actor, OpportunityKind? kind = null,
-        OpportunityWorkFilter workFilter = OpportunityWorkFilter.CollapseSmaller)
+        OpportunityWorkFilter workFilter = OpportunityWorkFilter.CollapseSmaller,
+        OpportunitySourceFilter source = OpportunitySourceFilter.All)
     {
         HubSegment = segment;
         _hubActor = actor;
         _hubKind = kind;
         HubWorkFilter = workFilter;
-        DccHitListOnly = false;
+        HubSource = source;
         PrimeConsultantOnly = false;
         RefreshHub();
     }
@@ -84,7 +88,8 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
     {
         if (HubSegment is { } segment && FilteredOpportunitiesView is ListCollectionView view)
         {
-            view.CustomSort = DccHitListOnly ? new DccRowComparer() : OpportunityHubSelection.Comparer(Opportunities, segment);
+            if (view.SortDescriptions.Count == 0)
+                view.CustomSort = OpportunityHubSelection.Comparer(Opportunities, segment);
             view.Refresh();
             if (Selected is not null && !view.Contains(Selected)) Selected = null;
             HubChanged?.Invoke(this, EventArgs.Empty);
@@ -96,8 +101,6 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         if (HubSegment.HasValue) RefreshHub();
         else
         {
-            if (FilteredOpportunitiesView is ListCollectionView view)
-                view.CustomSort = DccHitListOnly ? new DccRowComparer() : null;
             FilteredOpportunitiesView.Refresh();
         }
     }
@@ -412,40 +415,6 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
                 RefreshFilters();
             }
         }
-    }
-
-    private bool _dccHitListOnly;
-    private (OpportunityStatus? Status, RelevanceTier? Tier, string? Province, bool PrimeConsultant)? _filtersBeforeDcc;
-    public bool DccHitListOnly
-    {
-        get => _dccHitListOnly;
-        set
-        {
-            if (!SetField(ref _dccHitListOnly, value)) return;
-            if (value)
-            {
-                _filtersBeforeDcc = (StatusFilter, TierFilter, ProvinceFilter, PrimeConsultantOnly);
-                PrimeConsultantOnly = false;
-                StatusFilter = null;
-                TierFilter = null;
-                ProvinceFilter = null;
-            }
-            else if (_filtersBeforeDcc is { } filters)
-            {
-                StatusFilter = filters.Status;
-                TierFilter = filters.Tier;
-                ProvinceFilter = filters.Province;
-                PrimeConsultantOnly = filters.PrimeConsultant;
-                _filtersBeforeDcc = null;
-            }
-            RefreshFilters();
-        }
-    }
-
-    private sealed class DccRowComparer : System.Collections.IComparer
-    {
-        public int Compare(object? x, object? y) => x is OpportunityRowView a && y is OpportunityRowView b
-            ? DccHitList.Compare(a.Model, b.Model) : 0;
     }
 
     /// <summary>For the WPF combo: status options, plus a leading "All" sentinel.</summary>
@@ -1064,6 +1033,9 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
             HubSegment = row.Kind is OpportunityKind.Bid or OpportunityKind.Award
                 ? OpportunityHubSegment.Bids : OpportunityHubSegment.Signals;
             _hubKind = null;
+            if (!OpportunityHubSelection.MatchesSource(row, HubSource, DateTimeOffset.UtcNow)
+                || (HubSource == OpportunitySourceFilter.DefenceDcc && !OpportunityHubSelection.MatchesSourceWork(row, HubWorkFilter)))
+                HubSource = OpportunitySourceFilter.All;
             if (!OpportunityHubSelection.MatchesWorkSize(row, HubSegment.Value, HubWorkFilter))
                 HubWorkFilter = OpportunityWorkFilter.All;
             RefreshHub();
@@ -1112,10 +1084,17 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
             return false;
         }
 
-        if (DccHitListOnly && !DccHitList.Matches(row.Model, DateTimeOffset.UtcNow)) return false;
-        if (!DccHitListOnly && HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind)) return false;
-        if (!DccHitListOnly && applyWorkSize && HubSegment is { } sizeSegment
-            && !OpportunityHubSelection.MatchesWorkSize(row, sizeSegment, HubWorkFilter)) return false;
+        if (HubSource == OpportunitySourceFilter.DefenceDcc)
+        {
+            if (!OpportunityHubSelection.MatchesSource(row, HubSource, DateTimeOffset.UtcNow)) return false;
+            if (applyWorkSize && !OpportunityHubSelection.MatchesSourceWork(row, HubWorkFilter)) return false;
+        }
+        else
+        {
+            if (HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind)) return false;
+            if (applyWorkSize && HubSegment is { } sizeSegment
+                && !OpportunityHubSelection.MatchesWorkSize(row, sizeSegment, HubWorkFilter)) return false;
+        }
 
         if (StatusFilter is { } status && row.Model.Status != status)
         {

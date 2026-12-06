@@ -6,8 +6,40 @@ namespace Kor.Opportunities.Data.Tests;
 
 public sealed class DccDecisionFieldsTests
 {
-    internal static string Fixture(string prefix) => File.ReadAllText(Directory.GetFiles(
-        Path.Combine(AppContext.BaseDirectory, "Fixtures", "Dcc"), prefix + "*.html").Single());
+    internal static string Fixture(string prefix)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Dcc");
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+        var fixture = manifest.RootElement.EnumerateArray().Select(e => e.GetProperty("fixture").GetString()!)
+            .Single(f => f.StartsWith(prefix, StringComparison.Ordinal) && f.EndsWith(".html", StringComparison.Ordinal));
+        return File.ReadAllText(Path.Combine(folder, fixture));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullPageFallbackIgnoresScriptAndStyleDescriptionsAndContacts(bool withSavedDescription)
+    {
+        const string poison = "Description A false project description that must never be stored Dates Contact Information Fake Person 613-555-1234 fake@example.test";
+        var saved = withSavedDescription ? Fixture("CN88357") : "<main>Please sign in</main>";
+        var result = MerxDccLiveDetailExtractor.ParseHtml("<!doctype html><html><head><style>" + poison +
+            "</style></head><body><script>" + poison + "</script>" + saved + "</body></html>");
+        if (withSavedDescription)
+        {
+            var expected = MerxDccLiveDetailExtractor.ParseHtml(saved);
+            Assert.Equal(expected.Description, result.Description);
+            Assert.Equal(expected.ContactName, result.ContactName);
+            Assert.Equal(expected.ContactEmail, result.ContactEmail);
+            Assert.Equal(expected.ContactPhone, result.ContactPhone);
+        }
+        else
+        {
+            Assert.Null(result.Description);
+            Assert.Null(result.ContactName);
+            Assert.Null(result.ContactEmail);
+            Assert.Null(result.ContactPhone);
+        }
+    }
 
     [Theory]
     [InlineData("GA260034", 100000000, "NB", "Design-build (MDB)", "DOS", "JoinDesignBuildTeam", false)]

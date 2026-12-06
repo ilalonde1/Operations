@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using AngleSharp.Html.Parser;
 using Kor.Operations.App.BusinessDevelopment.Workspace;
@@ -7,6 +6,9 @@ using Kor.Opportunities.Core.Ingestion;
 using Kor.Opportunities.Core.Models;
 using Kor.Opportunities.Core.Scoring;
 using Kor.Opportunities.Data.Ingestion;
+using Kor.Opportunities.Data.HistoricalOpportunities;
+using Kor.Opportunities.Data.Observations;
+using Kor.Opportunities.Data.Sources;
 using Kor.Opportunities.Data.Opportunities;
 using Kor.Opportunities.Data.Ingestion.Scraping;
 using Kor.Opportunities.Worker.Services;
@@ -103,17 +105,44 @@ public sealed partial class OpportunityDetailRegressionTests
         Opportunity? written = null;
         store.Setup(s => s.UpdateAsync(It.IsAny<Opportunity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Opportunity o, string _, CancellationToken _) => { written = o; return o; });
-        var service = new IngestionService(null!, null!, store.Object, null!, null!,
-            Mock.Of<IOpportunityScoringService>(), null!, null!, NullLogger<IngestionService>.Instance);
-        // Invoke the shared refresh used by both duplicate and new-observation ingestion.
+        var service = new IngestionService(Mock.Of<IOpportunitySourceStore>(), Mock.Of<IOpportunityObservationStore>(),
+            store.Object, Mock.Of<IHistoricalOpportunityStore>(), Mock.Of<IHistoricalOpportunityObservationStore>(),
+            Mock.Of<IOpportunityScoringService>(), Mock.Of<IIngestionRunStore>(), Mock.Of<IRelevanceGateRejectStore>(),
+            NullLogger<IngestionService>.Instance);
+        // Call the shared refresh used by both duplicate and new-observation ingestion.
         // Tests the object sent to the store, not SQL persistence or concurrent edits.
-        var refresh = typeof(IngestionService).GetMethod("RefreshExistingAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        await (Task<long>)refresh.Invoke(service, [existing, candidate, existing.OpportunityKey,
-            new OpportunityScoringContext(OpportunityKind.Bid, null), CancellationToken.None])!;
+        await service.RefreshExistingAsync(existing, candidate, existing.OpportunityKey,
+            new OpportunityScoringContext(OpportunityKind.Bid, null), CancellationToken.None);
         Assert.NotNull(written);
         Assert.Equal(candidate.NoticeExpiryUtc ?? existing.NoticeExpiryUtc, written.NoticeExpiryUtc);
         Assert.Null(written.SubmissionDeadlineUtc);
         Assert.Equal(existing.PostingDescription, written.PostingDescription);
+    }
+
+    [Theory]
+    [InlineData(null, "  AB/SK/MB  ", "AB/SK/MB")]
+    [InlineData(" ", "  QC  ", "QC")]
+    [InlineData("BC", "ON", "BC")]
+    [InlineData(null, "   ", null)]
+    [InlineData(null, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX")]
+    public async Task DccListingRefreshNormalizesFillOnlyProvince(string? stored, string? incoming, string? expected)
+    {
+        var store = new Mock<IOpportunityStore>();
+        Opportunity? written = null;
+        store.Setup(s => s.UpdateAsync(It.IsAny<Opportunity>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Opportunity o, string _, CancellationToken _) => { written = o; return o; });
+        var service = new IngestionService(Mock.Of<IOpportunitySourceStore>(), Mock.Of<IOpportunityObservationStore>(),
+            store.Object, Mock.Of<IHistoricalOpportunityStore>(), Mock.Of<IHistoricalOpportunityObservationStore>(),
+            Mock.Of<IOpportunityScoringService>(), Mock.Of<IIngestionRunStore>(), Mock.Of<IRelevanceGateRejectStore>(),
+            NullLogger<IngestionService>.Instance);
+        // Both DCC and other providers use this shared refresh.
+        foreach (var key in new[] { "MERXDCC-42", "APC-42" })
+        {
+            await service.RefreshExistingAsync(new Opportunity { Id = 42, ProjectProvince = stored },
+                new OpportunityCandidate { ProjectProvince = incoming }, key,
+                new OpportunityScoringContext(OpportunityKind.Bid, null), CancellationToken.None);
+            Assert.Equal(expected, written!.ProjectProvince);
+        }
     }
 
     [Theory]

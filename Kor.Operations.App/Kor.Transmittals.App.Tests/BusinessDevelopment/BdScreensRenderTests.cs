@@ -63,101 +63,100 @@ public sealed class BdScreensRenderTests
     private static readonly Guid BcBid = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
-    [Fact]
-    public void Dcc_hit_list_builds_and_renders_saved_postings()
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
+    [Theory]
+    [InlineData(1366, 768)]
+    [InlineData(1920, 1080)]
+    public void Dcc_ordinary_list_renders_mixed_saved_postings(int width, int height)
+        => DccOpportunityListTests.OnSta(() =>
         {
-            try
-            {
-                if (Application.Current is null) _ = new Application();
+            if (Application.Current is null) _ = new Application();
+            foreach (var resource in new[] { "Themes/KorTheme.xaml", "BusinessDevelopment/Director/BdLook.xaml" })
                 Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
                 {
-                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/" + resource, UriKind.Absolute),
                 });
-                var vm = new OpportunitiesViewModel(Mock.Of<IOpportunityStore>(), Mock.Of<IHeartbeatStore>(),
-                    Mock.Of<IOpportunityScoringService>(), Mock.Of<IIngestionRunStore>(), Mock.Of<IIngestionTriggerStore>(),
-                    Mock.Of<IOpportunitySourceStore>(), Mock.Of<IDeltekClientContextService>(),
-                    Mock.Of<ICrmEngagementStore>(), Mock.Of<ICrmActivityStore>(), Mock.Of<ICrmContactStore>(),
-                    Mock.Of<IOpportunityObservationStore>(), Mock.Of<IOpportunityInterestedFirmStore>(), Mock.Of<IPursuitGrabStore>());
-                var fixtureDir = Path.Combine(BdDirectorBuildersRegressionTests.RepoRoot(), "Kor.Opportunities.Data.Tests", "Fixtures", "Dcc");
-                var prefixes = new[] { "CN88357", "APN_OT261001", "APN_88280", "SNML2629", "WRO26SO1", "CX24SL03" };
-                foreach (var prefix in prefixes)
-                {
-                    var html = File.ReadAllText(Directory.GetFiles(fixtureDir, prefix + "*.html").Single());
-                    var r = Kor.Opportunities.Data.Ingestion.Scraping.MerxDccLiveDetailExtractor.ParseHtml(html);
-                    var doc = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
-                    var title = doc.QuerySelectorAll(".mets-field").First(e => e.QuerySelector(".mets-field-label")?.TextContent.Trim() == "Title")
-                        .QuerySelector(".mets-field-body")!.TextContent.Trim();
-                    vm.Opportunities.Add(new OpportunityRowView(new Opportunity
-                    {
-                        Id = vm.Opportunities.Count + 1, OpportunityKey = "MERXDCC-" + prefix, Name = title,
-                        BuyerName = "Defence Construction Canada", ProjectProvince = r.ProjectProvince,
-                        EstimatedValue = r.EstimatedValue, EstimatedValueText = r.EstimatedValueText,
-                        DeliveryModel = r.DeliveryModel, SecurityLevel = r.SecurityLevel, ConsultantRoute = r.ConsultantRoute,
-                        IsAdvanceNotice = r.IsAdvanceNotice, AnticipatedPostingText = r.AnticipatedPostingText,
-                        // Keep this layout fixture open after its original posting dates have passed.
-                        // The parser tests assert the original dates without this render-only adjustment.
-                        NoticeExpiryUtc = r.NoticeExpiryUtc < Now ? Now.AddDays(30) : r.NoticeExpiryUtc,
-                        SubmissionDeadlineUtc = r.SubmissionDeadlineUtc < Now ? Now.AddDays(30) : r.SubmissionDeadlineUtc,
-                        BuyerContactName = r.ContactName, BuyerContactEmail = r.ContactEmail, BuyerContactPhone = r.ContactPhone,
-                    }));
-                }
-                vm.StatusFilter = OpportunityStatus.Pursuing;
-                vm.TierFilter = RelevanceTier.High;
-                vm.ProvinceFilter = "BC";
-                vm.PrimeConsultantOnly = true;
-                var originalRows = vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray();
-                vm.DccHitListOnly = true;
-                Assert.Null(vm.StatusFilter);
-                Assert.Null(vm.TierFilter);
-                Assert.Null(vm.ProvinceFilter);
-                Assert.False(vm.PrimeConsultantOnly);
-                var visible = vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray();
-                Assert.Equal(5, visible.Length);
-                Assert.StartsWith("MERXDCC-WRO26SO1", visible[0].OpportunityKey);
-                Assert.Equal("ConsultantDirect", visible[1].Model.ConsultantRoute);
-                Assert.Contains("Notice expires:", visible.Single(r => r.OpportunityKey.EndsWith("CN88357")).DeadlineDisplay);
-                var view = new OpportunitiesView(vm, Mock.Of<IServiceProvider>());
-                var path = Path.Combine(Path.GetTempPath(), "kor-bd-screens", "dcc-hit-list.png");
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                RenderView(view, new Size(1680, 980), path);
-                Assert.True(File.Exists(path));
-                Assert.True(new FileInfo(path).Length > 0);
-                var grid = (System.Windows.Controls.DataGrid)view.FindName("OpportunitiesGrid");
-                Assert.Equal(8, grid.Columns.Count(c => c.Visibility == Visibility.Visible));
-                Assert.Equal(Visibility.Visible, grid.Columns.Single(c => Equals(c.Header, "Value")).Visibility);
-                Assert.True(((FrameworkElement)view.FindName("DccHitListFilter")).ActualHeight > 0);
-                vm.DccHitListOnly = false;
-                Assert.Equal(OpportunityStatus.Pursuing, vm.StatusFilter);
-                Assert.Equal(RelevanceTier.High, vm.TierFilter);
-                Assert.Equal("BC", vm.ProvinceFilter);
-                Assert.True(vm.PrimeConsultantOnly);
-                Assert.Equal(originalRows, vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().ToArray());
-                Assert.Equal(Visibility.Collapsed, grid.Columns.Single(c => Equals(c.Header, "Route")).Visibility);
-                Assert.Equal(Visibility.Collapsed, grid.Columns.Single(c => Equals(c.Header, "Value")).Visibility);
-                vm.StatusFilter = null;
-                vm.TierFilter = null;
-                vm.ProvinceFilter = null;
-                vm.PrimeConsultantOnly = false;
-                vm.DccHitListOnly = true;
-                Assert.Equal(8, grid.Columns.Count(c => c.Visibility == Visibility.Visible));
-                vm.DccHitListOnly = true; // An unchanged toggle must not replace the snapshot.
-                vm.StatusFilter = OpportunityStatus.Lost;
-                vm.DccHitListOnly = false;
-                Assert.Null(vm.StatusFilter);
-                Assert.Null(vm.TierFilter);
-                Assert.Null(vm.ProvinceFilter);
-                Assert.False(vm.PrimeConsultantOnly);
-                Assert.Equal(6, vm.FilteredOpportunitiesView.Cast<OpportunityRowView>().Count());
+            var vm = DccOpportunityListTests.ViewModel();
+            foreach (var prefix in new[] { "CN88357", "APN_OT261001", "APN_88280", "SNML2629", "APN_ER26BD" })
+                vm.Opportunities.Add(DccOpportunityListTests.SavedRow(prefix, vm.Opportunities.Count + 1, keepOpen: true));
+            vm.Opportunities.Add(new(new Opportunity
+            {
+                Id = 6, OpportunityKey = "BCBID-6", Name = "Community centre structural engineering services",
+                BuyerName = "City of Victoria", EstimatedValue = 1_200_000_000m, DeltekClientId = "123",
+                SubmissionDeadlineUtc = Now.AddDays(14),
+            }) { Kind = OpportunityKind.Bid, FiledAtUtc = Now.AddDays(-2) });
+            vm.Opportunities.Add(new(new Opportunity
+            {
+                Id = 7, OpportunityKey = "APC-7", Name = "School building assessment", BuyerName = "School district",
+            }) { Kind = OpportunityKind.Bid });
+            var view = new OpportunitiesView(vm, Mock.Of<IServiceProvider>());
+            using var services = new ServiceCollection().AddSingleton(view)
+                .AddSingleton(new Kor.Operations.App.Options.UserOptions { UserUpnOverride = "me" }).BuildServiceProvider();
+            var hub = new OpportunitiesHubView(services);
+            var kind = (System.Windows.Controls.ComboBox)hub.FindName("KindFilter");
+            kind.SelectedIndex = 1;
+            Assert.Equal("Defence (DCC)", ((System.Windows.Controls.ComboBoxItem)kind.SelectedItem).Content);
+            var grid = (System.Windows.Controls.DataGrid)view.FindName("OpportunitiesGrid");
+            var columns = grid.Columns.Where(c => c.Visibility == Visibility.Visible).Select(c => c.Header).ToArray();
+            foreach (var button in new[] { "SignalsBtn", "BidsBtn", "MineBtn" })
+            {
+                ((System.Windows.Controls.Button)hub.FindName(button)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert.Equal(OpportunitySourceFilter.DefenceDcc, vm.HubSource);
+                Assert.Equal(5, vm.VisibleHubCount);
+                Assert.Equal(columns, grid.Columns.Where(c => c.Visibility == Visibility.Visible).Select(c => c.Header));
             }
-            catch (Exception ex) { failure = ex; }
+            kind.SelectedIndex = 0;
+            ((System.Windows.Controls.Button)hub.FindName("BidsBtn")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            ((System.Windows.Controls.ComboBox)hub.FindName("WorkSizeFilter")).SelectedIndex = 1;
+            Assert.Equal(7, vm.VisibleHubCount);
+            var dir = Path.Combine(Path.GetTempPath(), "kor-bd-screens");
+            Directory.CreateDirectory(dir);
+            RenderView(hub, new Size(width, height), Path.Combine(dir, $"dcc-ordinary-{width}x{height}.png"));
+            AssertGridFits(grid);
+            Assert.Equal(new[] { "Filed / posted", "Repeat", "Name", "Buyer", "Status", "Value", "Route", "Security", "Posting / closing" },
+                grid.Columns.Where(c => c.Visibility == Visibility.Visible).Select(c => (string)c.Header));
+            Assert.True(kind.ActualWidth > 0 && kind.Visibility == Visibility.Visible);
+            Assert.All(vm.FilteredOpportunitiesView.Cast<OpportunityRowView>(), r =>
+                Assert.NotNull(grid.ItemContainerGenerator.ContainerFromItem(r)));
+
+            var grabVm = new BazaarViewModel(Mock.Of<IOpportunityStore>(), Mock.Of<IPursuitGrabStore>(), Mock.Of<IPursuitLifecycleStore>());
+            foreach (var row in vm.Opportunities) grabVm.Grabbable.Add(row);
+            var grab = new BazaarView(grabVm, Mock.Of<IServiceProvider>());
+            RenderView(grab, new Size(width, height), Path.Combine(dir, $"dcc-grab-{width}x{height}.png"));
+            AssertGridFits((System.Windows.Controls.DataGrid)grab.FindName("BazaarGrid"));
+
+            vm.Selected = vm.Opportunities[0];
+            RenderView(hub, new Size(width, height), Path.Combine(dir, $"dcc-selected-{width}x{height}.png"));
+            AssertGridFits(grid);
         });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(45)), "DCC render timed out.");
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+
+    // Checks the rendered viewport and realized header/cell text, not only declared column widths.
+    // Off-screen rows, popup menus and different font/DPI settings remain outside this render gate.
+    private static void AssertGridFits(System.Windows.Controls.DataGrid grid)
+    {
+        Assert.True(grid.Columns.Where(c => c.Visibility == Visibility.Visible).Sum(c => c.ActualWidth) <= grid.ActualWidth,
+            "Visible columns extend beyond the grid viewport.");
+        foreach (var scroll in Descendants<System.Windows.Controls.ScrollViewer>(grid))
+            Assert.True(scroll.ScrollableWidth < 1, $"Grid requires {scroll.ScrollableWidth} horizontal pixels of scrolling.");
+        foreach (var text in Descendants<System.Windows.Controls.TextBlock>(grid)
+            .Where(t => t.Visibility == Visibility.Visible && t.ActualWidth > 0 && t.ActualHeight > 0 && t.Text.Length > 0))
+        {
+            var formatted = new FormattedText(text.Text, System.Globalization.CultureInfo.CurrentCulture,
+                text.FlowDirection, new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+                text.FontSize, text.Foreground, VisualTreeHelper.GetDpi(text).PixelsPerDip);
+            if (text.TextWrapping != TextWrapping.NoWrap) formatted.MaxTextWidth = Math.Max(1, text.ActualWidth - text.Padding.Left - text.Padding.Right);
+            Assert.True(formatted.Width <= text.ActualWidth + 1, $"Text clipped horizontally: {text.Text}");
+            Assert.True(formatted.Height <= text.ActualHeight + 1, $"Text clipped vertically: {text.Text}");
+        }
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) yield return match;
+            foreach (var descendant in Descendants<T>(child)) yield return descendant;
+        }
     }
 
     [Fact]

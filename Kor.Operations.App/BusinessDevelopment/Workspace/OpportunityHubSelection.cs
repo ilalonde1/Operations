@@ -10,9 +10,21 @@ namespace Kor.Operations.App.BusinessDevelopment.Workspace;
 
 public enum OpportunityHubSegment { Signals, Bids, Mine }
 public enum OpportunityWorkFilter { CollapseSmaller, All, SmallerOnly }
+public enum OpportunitySourceFilter { All, DefenceDcc }
 
 internal static class OpportunityHubSelection
 {
+    // Source filtering uses the same rows/columns in every segment. Unknown routes stay visible.
+    internal static bool MatchesSource(OpportunityRowView row, OpportunitySourceFilter source, DateTimeOffset now)
+        => source == OpportunitySourceFilter.All ||
+            (row.OpportunityKey.StartsWith("MERXDCC-", StringComparison.OrdinalIgnoreCase)
+             && row.Model.DismissedAtUtc is null
+             && row.Model.Status is OpportunityStatus.New or OpportunityStatus.Pursuing or OpportunityStatus.Submitted
+             && (row.Model.OpenUntilUtc is null || row.Model.OpenUntilUtc > now));
+
+    internal static bool MatchesSourceWork(OpportunityRowView row, OpportunityWorkFilter filter)
+        => row.Model.ConsultantRoute != "NotApplicable" || filter == OpportunityWorkFilter.All;
+
     // Presentation only. Signals: the SQL view is the sole scope classifier and unknowns remain visible by default.
     // Bids: tenders that are not structural-firm work (roads, utilities, supplies; KorBidFit) fold away the same way,
     // with the count and a Show button. Mine is never collapsed: what a lead owns always shows.

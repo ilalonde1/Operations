@@ -2,12 +2,11 @@ using System.Data;
 using Kor.Opportunities.Core.Models;
 using Kor.Opportunities.Data.Ingestion.Scraping;
 using Kor.Opportunities.Data.Opportunities;
-using Kor.Operations.App.Opportunities;
 using Xunit;
 
 namespace Kor.Opportunities.Data.Tests;
 
-// Offline tests: DataTable reader ordinals and in-memory hit-list behavior only.
+// Offline tests: DataTable reader ordinals only.
 // No SQL executes. These do not prove schema compatibility, INSERT/UPDATE execution,
 // affected row counts, stored values, triggers, or concurrency. A trigger overwriting
 // NoticeExpiryUtc would escape this suite; no local database is used or required.
@@ -58,27 +57,6 @@ public sealed class DccDecisionPersistenceTests
         Assert.Equal(expected, actual with { ScoringContext = null });
         if (withScoring) Assert.NotNull(actual.ScoringContext);
         else Assert.Null(actual.ScoringContext);
-    }
-
-    [Fact]
-    public void HitListFiltersSavedPostingsAndSortsRouteThenValue()
-    {
-        var now = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero);
-        var direct = FromFixture("SNML2629");
-        var team = FromFixture("CN88357");
-        var largerTeam = FromFixture("APN_OT261001");
-        var contractor = FromFixture("APN_88280");
-        var sourceList = FromFixture("CX24SL03");
-        Assert.False(DccHitList.Matches(sourceList, now));
-        Assert.True(DccHitList.Matches(FromFixture("APN_ER26BD"), now));
-        Assert.False(DccHitList.Matches(team with { OpportunityKey = "APC-19" }, now));
-        Assert.False(DccHitList.Matches(team with { Status = OpportunityStatus.Lost }, now));
-        Assert.False(DccHitList.Matches(team with { DismissedAtUtc = now }, now));
-        Assert.False(DccHitList.Matches(team with { NoticeExpiryUtc = now.AddDays(-1) }, now));
-        Assert.False(DccHitList.Matches(direct with { SubmissionDeadlineUtc = now.AddDays(-1) }, now));
-        var ordered = new[] { team, sourceList, contractor, direct, largerTeam }
-            .Where(o => DccHitList.Matches(o, now)).OrderBy(o => o, Comparer<Opportunity>.Create(DccHitList.Compare)).ToArray();
-        Assert.Equal(new[] { direct, largerTeam, team, contractor }, ordered);
     }
 
 }

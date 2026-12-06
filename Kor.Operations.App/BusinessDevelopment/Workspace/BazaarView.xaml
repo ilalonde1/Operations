@@ -7,6 +7,11 @@
              Unloaded="View_Unloaded">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <Style x:Key="WrappedCell" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="4,6"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
     </UserControl.Resources>
     <Grid Margin="14">
         <Grid.RowDefinitions>
@@ -57,9 +62,9 @@
                           MouseDoubleClick="BazaarGrid_MouseDoubleClick"
                           ToolTip="Double-click a row to open the buyer's intel dossier before deciding to grab.">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Kind" Binding="{Binding KindDisplay}" Width="155"/>
-                        <DataGridTextColumn Header="Filed / posted" Binding="{Binding FiledAtDisplay}" SortMemberPath="FiledAtUtc" Width="110"/>
-                        <DataGridTemplateColumn Header="Relevance" Width="110">
+                        <DataGridTextColumn Header="Kind" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding KindDisplay}" Width="95" MinWidth="95"/>
+                        <DataGridTextColumn Header="Filed / posted" Binding="{Binding FiledAtDisplay}" SortMemberPath="FiledAtUtc" Width="110" MinWidth="110"/>
+                        <DataGridTemplateColumn Header="Relevance" Width="90" MinWidth="90">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Border Background="{Binding TierBrush}" CornerRadius="10"
@@ -72,12 +77,14 @@
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
-                        <DataGridTextColumn Header="Source"   Binding="{Binding SourceDisplay}"          Width="100"/>
-                        <DataGridTextColumn Header="Name"     Binding="{Binding Name}"                   Width="*" MinWidth="240"/>
-                        <DataGridTextColumn Header="Buyer"    Binding="{Binding BuyerName}"              Width="190" MinWidth="150"/>
-                        <DataGridTextColumn Header="Location" Binding="{Binding LocationDisplay}"        Width="120"/>
-                        <DataGridTextColumn Header="Est. value" Binding="{Binding EstimatedValueDisplay}" Width="110"/>
-                        <DataGridTextColumn Header="Deadline" Binding="{Binding DeadlineDisplay}"        Width="290"/>
+                        <DataGridTextColumn Header="Source" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding SourceDisplay}" Width="85" MinWidth="85"/>
+                        <DataGridTextColumn Header="Name" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DisplayName}" SortMemberPath="Name" Width="*" MinWidth="150"/>
+                        <DataGridTextColumn Header="Buyer" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding BuyerName}" Width="125" MinWidth="125"/>
+                        <DataGridTextColumn Header="Location" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding LocationDisplay}" Width="70" MinWidth="70"/>
+                        <DataGridTextColumn Header="Value" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding EstimatedValueDisplay}" SortMemberPath="Model.EstimatedValue" Width="95" MinWidth="95"/>
+                        <DataGridTextColumn Header="Route" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding RouteDisplay}" Width="130" MinWidth="130"/>
+                        <DataGridTextColumn Header="Security" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding Model.SecurityLevel}" Width="85" MinWidth="85"/>
+                        <DataGridTextColumn Header="Deadline" ElementStyle="{StaticResource WrappedCell}" Binding="{Binding DeadlineDisplay}" SortMemberPath="Model.OpenUntilUtc" Width="205" MinWidth="205"/>
                     </DataGrid.Columns>
                 </DataGrid>
 

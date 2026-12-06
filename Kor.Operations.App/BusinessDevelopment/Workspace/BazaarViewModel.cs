@@ -41,28 +41,36 @@ public sealed class BazaarViewModel : ObservableObject, IAiContextProvider
     private OpportunityRowView[] _hubRows = Array.Empty<OpportunityRowView>();
     internal OpportunityHubSegment? HubSegment { get; private set; }
     private OpportunityKind? _hubKind;
+    private OpportunitySourceFilter _source;
     private OpportunityWorkFilter _workFilter = OpportunityWorkFilter.CollapseSmaller;
     internal int MatchingSmallWorkCount { get; private set; }
     internal event EventHandler? HubChanged;
 
     internal void ConfigureHub(OpportunityHubSegment segment, OpportunityKind? kind,
-        OpportunityWorkFilter workFilter = OpportunityWorkFilter.CollapseSmaller)
+        OpportunityWorkFilter workFilter = OpportunityWorkFilter.CollapseSmaller,
+        OpportunitySourceFilter source = OpportunitySourceFilter.All)
     {
         HubSegment = segment;
         _hubKind = kind;
         _workFilter = workFilter;
+        _source = source;
         ApplyHubRows();
     }
 
     private void ApplyHubRows()
     {
         if (HubSegment is not { } segment) return;
-        var candidates = _hubRows.Where(r => OpportunityHubSelection.Matches(r, segment, "", _hubKind)).ToArray();
+        var defence = _source == OpportunitySourceFilter.DefenceDcc;
+        var candidates = _hubRows.Where(r => defence
+            ? OpportunityHubSelection.MatchesSource(r, _source, DateTimeOffset.UtcNow)
+            : OpportunityHubSelection.Matches(r, segment, "", _hubKind)).ToArray();
         var eligible = BazaarOpportunitySelector.SelectDefaultView(candidates.Select(r => r.Model), DateTimeOffset.UtcNow)
             .Select(o => o.Id).ToHashSet();
-        MatchingSmallWorkCount = candidates.Count(r => eligible.Contains(r.Id) && OpportunityHubSelection.IsCollapsible(r, segment));
+        MatchingSmallWorkCount = candidates.Count(r => eligible.Contains(r.Id) && (defence
+            ? r.Model.ConsultantRoute == "NotApplicable" : OpportunityHubSelection.IsCollapsible(r, segment)));
         var rows = OpportunityHubSelection.Sort(candidates.Where(r => eligible.Contains(r.Id)
-            && OpportunityHubSelection.MatchesWorkSize(r, segment, _workFilter)), segment, DateTimeOffset.UtcNow);
+            && (defence ? OpportunityHubSelection.MatchesSourceWork(r, _workFilter)
+                : OpportunityHubSelection.MatchesWorkSize(r, segment, _workFilter))), segment, DateTimeOffset.UtcNow);
         Grabbable.Clear();
         foreach (var row in rows) Grabbable.Add(row);
         Selected = null;

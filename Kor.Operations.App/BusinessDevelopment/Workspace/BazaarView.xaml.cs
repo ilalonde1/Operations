@@ -33,6 +33,7 @@ public partial class BazaarView : UserControl
         _services = services ?? throw new ArgumentNullException(nameof(services));
         InitializeComponent();
         DataContext = _vm;
+        BazaarGrid.Sorting += Kor.Operations.App.Opportunities.OpportunityGridSorting.SortValueFirst;
     }
 
     private async void View_Loaded(object sender, RoutedEventArgs e)

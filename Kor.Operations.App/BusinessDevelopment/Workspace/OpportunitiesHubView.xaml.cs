@@ -59,8 +59,10 @@ public partial class OpportunitiesHubView : UserControl
 
     private void SetKindOptions()
     {
+        var defence = _vm.HubSource == OpportunitySourceFilter.DefenceDcc;
         KindFilter.Items.Clear();
         KindFilter.Items.Add(new ComboBoxItem { Content = "All kinds" });
+        KindFilter.Items.Add(new ComboBoxItem { Content = "Defence (DCC)", Tag = OpportunitySourceFilter.DefenceDcc });
         if (_segment != OpportunityHubSegment.Bids)
         {
             KindFilter.Items.Add(new ComboBoxItem { Content = "Applications / rezonings", Tag = OpportunityKind.Application });
@@ -71,7 +73,7 @@ public partial class OpportunitiesHubView : UserControl
             KindFilter.Items.Add(new ComboBoxItem { Content = "Bids / RFPs", Tag = OpportunityKind.Bid });
             KindFilter.Items.Add(new ComboBoxItem { Content = "Awards / bid history", Tag = OpportunityKind.Award });
         }
-        KindFilter.SelectedIndex = 0;
+        KindFilter.SelectedIndex = defence ? 1 : 0;
     }
 
     private void KindFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_updating && _vm is not null) ApplyFilters(); }
@@ -83,8 +85,9 @@ public partial class OpportunitiesHubView : UserControl
     private void ApplyFilters()
     {
         var kind = (KindFilter.SelectedItem as ComboBoxItem)?.Tag as OpportunityKind?;
+        var source = (KindFilter.SelectedItem as ComboBoxItem)?.Tag as OpportunitySourceFilter? ?? OpportunitySourceFilter.All;
         _updating = true;
-        _vm.ConfigureHub(_segment, Actor, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex);
+        _vm.ConfigureHub(_segment, Actor, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex, source);
         _updating = false;
         if (ToGrabFilter.IsChecked == true && _segment != OpportunityHubSegment.Mine)
         {
@@ -93,7 +96,7 @@ public partial class OpportunitiesHubView : UserControl
                 _grab = _services.GetRequiredService<BazaarView>();
                 ((BazaarViewModel)_grab.DataContext).HubChanged += RegistryChanged;
             }
-            ((BazaarViewModel)_grab.DataContext).ConfigureHub(_segment, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex);
+            ((BazaarViewModel)_grab.DataContext).ConfigureHub(_segment, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex, source);
             Host.Content = _grab;
         }
         else Host.Content = _all;
@@ -107,7 +110,8 @@ public partial class OpportunitiesHubView : UserControl
         WorkSizeFilter.SelectedIndex = (int)_vm.HubWorkFilter;
         _updating = false;
         if (_vm.HubSegment is { } segment && (segment != _segment
-            || (_vm.HubKind is null && (KindFilter.SelectedItem as ComboBoxItem)?.Tag is not null)))
+            || (_vm.HubKind is null && _vm.HubSource == OpportunitySourceFilter.All
+                && (KindFilter.SelectedItem as ComboBoxItem)?.Tag is not null)))
         {
             _segment = segment;
             _updating = true;
@@ -124,20 +128,23 @@ public partial class OpportunitiesHubView : UserControl
         BidsBtn.Style = (Style)FindResource(_segment == OpportunityHubSegment.Bids ? "SegBtnActive" : "SegBtn");
         MineBtn.Style = (Style)FindResource(_segment == OpportunityHubSegment.Mine ? "SegBtnActive" : "SegBtn");
         ToGrabFilter.Visibility = _segment == OpportunityHubSegment.Mine ? Visibility.Collapsed : Visibility.Visible;
-        SmallWorkPanel.Visibility = _segment == OpportunityHubSegment.Mine ? Visibility.Collapsed : Visibility.Visible;
+        var defence = _vm.HubSource == OpportunitySourceFilter.DefenceDcc;
+        SmallWorkPanel.Visibility = _segment == OpportunityHubSegment.Mine && !defence ? Visibility.Collapsed : Visibility.Visible;
         var grab = ToGrabFilter.IsChecked == true ? _grab?.DataContext as BazaarViewModel : null;
         var smaller = grab?.MatchingSmallWorkCount ?? _vm.MatchingSmallWorkCount;
         var visible = grab?.Grabbable.Count ?? _vm.VisibleHubCount;
         var bidsTab = _segment == OpportunityHubSegment.Bids;
         WorkSizeLabel.Text = bidsTab ? "Show:" : "Work size:";
-        ((ComboBoxItem)WorkSizeFilter.Items[0]).Content = bidsTab ? "Structural work only" : "Smaller work collapsed";
-        ((ComboBoxItem)WorkSizeFilter.Items[1]).Content = bidsTab ? "All tenders" : "All work";
+        ((ComboBoxItem)WorkSizeFilter.Items[0]).Content = defence ? "Consultant / teaming work" : bidsTab ? "Structural work only" : "Smaller work collapsed";
+        ((ComboBoxItem)WorkSizeFilter.Items[1]).Content = "All work";
         ((ComboBoxItem)WorkSizeFilter.Items[2]).Content = bidsTab ? "Not structural work only" : "Smaller work only";
+        ((ComboBoxItem)WorkSizeFilter.Items[2]).Visibility = defence ? Visibility.Collapsed : Visibility.Visible;
+        if (defence && WorkSizeFilter.SelectedIndex == 2) WorkSizeFilter.SelectedIndex = 0;
         var hiddenWord = bidsTab ? "not structural work (roads, utilities, supplies)" : "smaller";
         SmallWorkReveal.Content = WorkSizeFilter.SelectedIndex == 0
             ? $"{smaller:N0} {(bidsTab ? "non-structural tenders" : "smaller items")} hidden · Show" : bidsTab ? "Hide tenders that are not structural work" : "Hide smaller items";
         SmallWorkCount.Text = $"{visible:N0} shown · {smaller:N0} classified {hiddenWord}";
-        ModeHint.Text = _segment switch
+        ModeHint.Text = defence ? "Open Defence (DCC) work · across all segments" : _segment switch
         {
             OpportunityHubSegment.Signals => "Permits, rezonings and new projects · newest first",
             OpportunityHubSegment.Bids => "Tenders · soonest deadline first",

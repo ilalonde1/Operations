@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Media;
 using Kor.Opportunities.Core.Models;
@@ -100,15 +101,24 @@ public sealed class OpportunityRowView
     }
 
     public string EstimatedValueDisplay =>
-        !string.IsNullOrWhiteSpace(Model.EstimatedValueText) ? Model.EstimatedValueText + " CAD" : Model.EstimatedValue.HasValue
-            ? $"{Model.EstimatedValue.Value:C0} {Model.EstimatedValueCurrency}"
-            : "";
+        !string.IsNullOrWhiteSpace(Model.EstimatedValueText) ? Model.EstimatedValueText : Model.EstimatedValue is { } value
+            ? value.ToString(value >= 1_000_000_000m ? "$0,,,.#B" : value >= 1_000_000m ? "$0,,.#M"
+                : value >= 1_000m ? "$0,.#K" : "$0.##", CultureInfo.InvariantCulture) : "";
+
+    public string RouteDisplay => Model.ConsultantRoute switch
+    {
+        "ConsultantDirect" => "Bid direct",
+        "JoinDesignBuildTeam" => "Join a design-build team",
+        "ViaContractor" => "Through a contractor",
+        "NotApplicable" => "Contractors only",
+        _ => "",
+    };
 
     public string DeadlineDisplay =>
         Model.IsAdvanceNotice
-            ? string.Join("; ", new[] {
-                Model.AnticipatedPostingText is { } posting ? "Anticipated posting: " + posting : null,
-                Model.NoticeExpiryUtc is { } expiry ? "Notice expires: " + OpportunityDeadlineDisplay.Date(expiry) : null
+            ? string.Join("\n", new[] {
+                Model.NoticeExpiryUtc is { } expiry ? "Notice expires " + OpportunityDeadlineDisplay.Date(expiry) : null,
+                !string.IsNullOrWhiteSpace(Model.AnticipatedPostingText) ? "Anticipated posting: " + Model.AnticipatedPostingText : null
             }.Where(s => s is not null))
             : Model.SubmissionDeadlineUtc.HasValue
             ? OpportunityDeadlineDisplay.Date(Model.SubmissionDeadlineUtc)
@@ -180,6 +190,7 @@ public sealed class OpportunityRowView
         ["COVAWARD"] = "COV Awards",
         ["APC"] = "Alberta (APC)",
         ["MERX"] = "MERX",
+        ["MERXDCC"] = "Defence (DCC)",
         ["MAN"] = "Manual",
     };
 

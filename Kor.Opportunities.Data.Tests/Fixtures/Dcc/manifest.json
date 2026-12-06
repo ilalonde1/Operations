@@ -60,7 +60,8 @@
     "fixture": "TT200006_85462.html",
     "downloadSha256": "449ebd65f37677fea1985262969a80b29ae2fe4a2c0d4b4d330f08cce8a003ae",
     "fixtureSha256": "ff6096ab5d0d1986aed0cdedd11a0894578bd744668a4e52d5945c1d4867d82d",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "The saved description uses project TT200002_85462, while the manifest number and filename use TT200006_85462. Preserve the mismatch; fixture is the file lookup key. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "MJ269902",
@@ -87,7 +88,8 @@
     "fixture": "APN_NP26TSS_88283.html",
     "downloadSha256": "fe091de33f947132566ef5cab996b131760c67f9c82b3baae5145e9c853c548d",
     "fixtureSha256": "884e643512c0ab9e4269cac79f54905f191fe5ccf7b94146fe75d9f6fc9ef095",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Project Type is absent from the saved capture. Preserve missing fields; APN classification uses the title as well. Filenames are capture identifiers, not normalized project numbers. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN_88422",
@@ -114,7 +116,8 @@
     "fixture": "AR26SLME_88213.html",
     "downloadSha256": "4f709ab80b980a5bd5ef1bddcbe24ad0a34f9b5c59136869165ca43b1f26afa0",
     "fixtureSha256": "706b0e615c7dfb8561bb4391540b76541d6547e25857bd3910b7207504d679cd",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Project Type is absent from the saved capture. Preserve missing fields; APN classification uses the title as well. Filenames are capture identifiers, not normalized project numbers. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "MPDAES39_86747",
@@ -267,7 +270,8 @@
     "fixture": "APN__NPYKCM01.html",
     "downloadSha256": "d71ffa891fd2542c8c7c872ba470ec06a778fd3c66b6a9d7d683e5fc518e506e",
     "fixtureSha256": "c669a922f9aa8725d5045c5f069d0655d6de46b48145f2436966856d37e496e8",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "The double underscore is the retained capture filename. Resolve files using fixture, not number-derived names. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN_88216",
@@ -285,7 +289,8 @@
     "fixture": "KN27SL01.html",
     "downloadSha256": "c6848396423fc9563d999d4f85b1cabaa0cb5fb4eb16fe3daf98bcca94928a64",
     "fixtureSha256": "d611742af6e49019b4ee68b2648a7c20ea27498a527402ef234957998d69737d",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Project Type and Job Location are absent in this saved capture. The title identifies the APN; structured Location supplies Ontario. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "OR26SO02_88083",
@@ -402,7 +407,8 @@
     "fixture": "APN_RPOP033__84735.html",
     "downloadSha256": "0a2b0307e08067950b95ad879e03409b466ae1549bcaea8c12656c59e630726d",
     "fixtureSha256": "cf450173ab19645280dc5ca5fea5bb0ae683ae33df8ebd3edf1d8dece0ded32f",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Multiple structured regions appear as Location through Location 4 (MB/YT/NT/NU); the double underscore is the retained capture filename. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN_WA255006_88076",
@@ -528,7 +534,8 @@
     "fixture": "PROG2627BA.html",
     "downloadSha256": "1fae4be404c8ecf19f96155e93ac5a090265d7f917b33c2748b5ba1445ba3d25",
     "fixtureSha256": "f3583e2ec1d278bfeab9004c222c4e9b8fbc8d6b2fd3c822a9c210656816dd49",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Project Type says NPP while the title says ADVANCE PROCUREMENT NOTICE. APN classification also reads the title. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "HX26SL01_86960",
@@ -600,7 +607,8 @@
     "fixture": "APN26_27 Base Program Winnipeg.html",
     "downloadSha256": "50530722820b4a0bacb9367603189d3519d1a9012b737f21f522ae9f587f5e19",
     "fixtureSha256": "3df1ba7dd6c21b94a236ad3fae9e917da48033689cef27543c8a44389150ae06",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "The saved source description repeats its full notice body. Both copies are retained verbatim as captured text; this is not a parser deduplication case. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN26/27 Base Program Suffield",
@@ -636,7 +644,8 @@
     "fixture": "APN26_27 Base Program Shilo.html",
     "downloadSha256": "20b1f627ac07e15cb5ae57c3663306e422d1d3c7c468b786bf5cede7d953b896",
     "fixtureSha256": "11321120d03354db5090ff2b899a28e5c2d0c0bcb4147f0559c4bc5a603f4130",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "The saved Closing Date says ABT despite the Manitoba location. Preserve the publisher clock label as an edge case; parse ABT as Mountain time, not a guessed Manitoba clock. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN_OR26SLBN",
@@ -663,7 +672,8 @@
     "fixture": "PROG2627SN.html",
     "downloadSha256": "0805317e4e298ad4276946acf4e1931ab27d97d20991566720a011d491790f83",
     "fixtureSha256": "1d1e996118d18a6105c028bf080b7b23769b765f4d3d9b2a4fcb9eff0f1eeb1f",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Project Type says NPP while the title says ADVANCE PROCUREMENT NOTICE. APN classification also reads the title. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "PROG2627VR",
@@ -672,7 +682,8 @@
     "fixture": "PROG2627VR.html",
     "downloadSha256": "885af4272132ba6ac2453199a0ea0dbe7bf12a7f7ba91ff2a4e2e41fe7ad5d8a",
     "fixtureSha256": "70ffc13669fd23cd4cef2274a52c9306083d501d247b9592a8100a6b53b032a4",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Title and Job Location say Valcartier, but the description heading says MONTREAL GARRISON (QC). Retain the mismatch; do not infer the site from the description heading. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "PROG2627ML",
@@ -726,7 +737,8 @@
     "fixture": "APN_OR26SLPA.html",
     "downloadSha256": "9e0031cc858b7fba5b8d7fb92fa546cb95e9c4a1a07949f2dbc27714b469121d",
     "fixtureSha256": "c22360572ad5c8e3bc0fe6a8cfc3601fffb3af7e42243f41641f57e47f98b10d",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "Structured contact: Stephen Recoskie / PCO@dcc-cdc.gc.ca. The description instead pairs Stephen Recoskie with Sarah.lemay@dcc-cdc.gc.ca. Preserve this inconsistency; structured contact fields take precedence. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "APN26/27 Base Program Calgary",
@@ -1275,7 +1287,8 @@
     "fixture": "CH250006_CN84607.html",
     "downloadSha256": "f3a6529b85d8af416bc06c8e10a15959cbfa9b5f9d63fafc4f968a609d4b7c5d",
     "fixtureSha256": "a823549dde829e380ee9d6b44872a650a1761468c1489955d566386180240b03",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "A standalone period is retained from the captured source description. Long-lived source-list expiry and preferred response dates are distinct. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "CH250004_CN84605",
@@ -1293,7 +1306,8 @@
     "fixture": "CH250003_CN84604.html",
     "downloadSha256": "49a443dbbd26e55dcc8262bb79927f8bd018f13f952974904f7341d75a005c9c",
     "fixtureSha256": "fff9a30881662de39c6f6d8c7844e70602c911c5328cd094e0db0eeda0ba6cdf",
-    "retrievedDate": "2026-12-05"
+    "retrievedDate": "2026-12-05",
+    "captureNote": "The source-list closing date is in 2028 while the description invites responses preferably by July 17, 2025. Retain both; this NPP source list keeps its published closing date instead of substituting the preferred response date. It is not an APN. No page was refetched during this review; the absent original download cannot be independently checked."
   },
   {
     "number": "MLEG2528_83456",
@@ -1420,5 +1434,15 @@
     "preTrimSha256": "c1241209337e4d3238b15da16f8336fe20ff808d5059b38d689870b6c5ed49ce",
     "retrievedDate": "2026-12-05",
     "fixtureSha256": "499be354ac39e5ce9196e99ff8f7553fde844ffe775f41662f71142b51806b23"
+  },
+  {
+    "fixture": "Recently_Awarded_Contracts-20261205.pdf",
+    "artifactType": "awardPdf",
+    "retrievedDate": "2026-12-05",
+    "url": "https://dccmft.dcc-cdc.gc.ca/?u=contracts_public&p=public&path=/Recently_Awarded_Contracts.pdf",
+    "sourcePage": "https://www.dcc-cdc.gc.ca/industry/contract-activity",
+    "downloadSha256": null,
+    "fixtureSha256": "610ad9832559ad5bd03aba8a6bbd401f1f0bf7f59610ce7b12c0f71a374e9d64",
+    "provenanceNote": "Existing saved PDF; URL and retrieval date are recorded in the accompanying README. A download-time hash was not recorded. fixtureSha256 pins the bytes present at this review and does not independently prove the original download. No refetch."
   }
 ]

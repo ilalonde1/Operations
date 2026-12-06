@@ -358,7 +358,8 @@ public sealed class IngestionService : IIngestionService
     /// <summary>
     /// Fill-only refresh of an opportunity we already hold, from a fresh sighting
     /// of it. Re-scores against current rules, backfills a "Unknown" buyer, and
-    /// fills discipline/contact where blank. Fresh listing publication dates,
+    /// fills discipline/contact/province where blank for every provider. Province
+    /// uses the same trim and 50-character limit as insert. Fresh listing publication dates,
     /// bid deadlines and APN expiry replace stored dates; absent dates retain them.
     ///
     /// Called from BOTH the new-observation path and the duplicate-observation
@@ -367,7 +368,7 @@ public sealed class IngestionService : IIngestionService
     /// changed hash, every field outside the hash stayed frozen at first sight.
     /// DetailEnrichedAtUtc does not gate listing refresh.
     /// </summary>
-    private async Task<long> RefreshExistingAsync(
+    internal async Task<long> RefreshExistingAsync(
         Opportunity existing,
         OpportunityCandidate candidate,
         string key,
@@ -410,7 +411,9 @@ public sealed class IngestionService : IIngestionService
             IsAdvanceNotice = candidate.IsAdvanceNotice ?? existing.IsAdvanceNotice,
             // Listing amendments must reach previously enriched rows too, including earlier expiry dates.
             NoticeExpiryUtc = candidate.NoticeExpiryUtc ?? existing.NoticeExpiryUtc,
-            ProjectProvince = existing.ProjectProvince ?? candidate.ProjectProvince,
+            ProjectProvince = string.IsNullOrWhiteSpace(existing.ProjectProvince)
+                ? (string.IsNullOrWhiteSpace(candidate.ProjectProvince) ? null : Truncate(candidate.ProjectProvince.Trim(), 50))
+                : existing.ProjectProvince,
             RfpReleaseDate = candidateRfpDate ?? existing.RfpReleaseDate,
             EstimatedValue = existing.EstimatedValue ?? candidate.EstimatedValueCad,
             BuyerName = shouldBackfillBuyer ? Truncate(candidateBuyer!, 300) : existing.BuyerName,

@@ -30,21 +30,16 @@ public partial class OpportunitiesView : UserControl
         _services = services ?? throw new ArgumentNullException(nameof(services));
         InitializeComponent();
         DataContext = _vm;
-        System.ComponentModel.PropertyChangedEventManager.AddHandler(_vm,
-            DccHitListChanged, nameof(OpportunitiesViewModel.DccHitListOnly));
+        OpportunitiesGrid.Sorting += OpportunityGridSorting.SortValueFirst;
+        _vm.HubChanged += (_, _) => ApplyAdminTools(AdminToolsMenuItem.IsChecked);
         ApplyAdminTools(false);
     }
 
     // 2026-10-20 "cleaner UI": a lead sees the title, buyer, dates and status; the record-keeping columns, filters and
     // buttons come back with More > Show admin tools.
     private static readonly HashSet<string> AdminColumns = new(StringComparer.Ordinal)
-        { "Kind", "Work size", "Tier", "Score", "Source", "Prime", "Discipline", "Value", "Owner", "Updated" };
-
-    private static readonly HashSet<string> DccColumns = new(StringComparer.Ordinal)
-        { "Name", "Value", "Route", "Province", "Delivery model", "Security", "Posting / closing", "Contact" };
-
-    private void DccHitListChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) =>
-        ApplyAdminTools(AdminToolsMenuItem.IsChecked);
+        { "Kind", "Work size", "Tier", "Score", "Source", "Prime", "Discipline", "Owner", "Updated",
+          "Province", "Delivery model", "Contact" };
 
     private void ApplyAdminTools(bool show)
     {
@@ -54,16 +49,25 @@ public partial class OpportunitiesView : UserControl
         foreach (var column in OpportunitiesGrid.Columns)
         {
             var header = column.Header as string ?? "";
-            var visible = _vm.DccHitListOnly
-                ? DccColumns.Contains(header)
-                : header is "Route" or "Province" or "Delivery model" or "Security" or "Contact" ? false
-                : header == "Filed / posted" ? _vm.HubSegment.HasValue
+            var visible = header == "Filed / posted" ? _vm.HubSegment.HasValue
                 : !AdminColumns.Contains(header) || show;
             column.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
     private void AdminTools_Click(object sender, RoutedEventArgs e) => ApplyAdminTools(AdminToolsMenuItem.IsChecked);
+
+    private void OpportunityLayout_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Keep the ordinary columns in the viewport when a laptop user selects a row.
+        var stacked = e.NewSize.Width < 1650;
+        Grid.SetRow(DetailPanel, stacked ? 1 : 0);
+        Grid.SetColumn(DetailPanel, stacked ? 0 : 2);
+        Grid.SetColumnSpan(DetailPanel, stacked ? 3 : 1);
+        DetailPanel.Width = stacked ? double.NaN : 420;
+        DetailPanel.MaxHeight = stacked ? 240 : double.PositiveInfinity;
+        DetailSplitter.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private async void OpportunitiesView_Loaded(object sender, RoutedEventArgs e)
     {
@@ -73,16 +77,6 @@ public partial class OpportunitiesView : UserControl
         }
 
         _initialized = true;
-        // Keep the kind and time axis beside the title in the hub. The wider
-        // registry's supporting columns remain available by scrolling.
-        var hubColumns = new[] { "Name", "Buyer", "Filed / posted", "Posting / closing", "Status", "Kind", "Work size", "Tier", "Source" };
-        foreach (var column in OpportunitiesGrid.Columns.Where(c => c.Header is "Kind" or "Work size" or "Filed / posted"))
-            column.Visibility = _vm.HubSegment.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        if (_vm.HubSegment.HasValue)
-        {
-            for (var i = 0; i < hubColumns.Length; i++)
-                OpportunitiesGrid.Columns.Single(c => Equals(c.Header, hubColumns[i])).DisplayIndex = i;
-        }
         ApplyAdminTools(AdminToolsMenuItem.IsChecked);
         AppServices.Get<AppAiContextBuilder>().Register(_vm);
         await ReloadAsync().ConfigureAwait(true);

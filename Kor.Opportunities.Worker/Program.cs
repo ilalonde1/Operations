@@ -809,9 +809,10 @@ builder.Services.AddSingleton<Kor.Opportunities.Data.Awards.VendorSiteExtraction
             builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IOpportunityProvider>(
                 sp => sp.GetRequiredService<Kor.Opportunities.Data.Ingestion.Scraping.AlbertaPurchasingScraper>());
             builder.Services.AddSingleton<Kor.Opportunities.Data.Ingestion.Scraping.AlbertaPurchasingAwardsScraper>();
-            builder.Services.AddHttpClient("DccAwards", c => c.Timeout = TimeSpan.FromSeconds(120));
-            builder.Services.AddSingleton<Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper>(sp =>
-                new Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper(sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("DccAwards")));
+            builder.Services.AddHttpClient(Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper.ClientName, c => c.Timeout = TimeSpan.FromSeconds(120));
+            // QuartzManaged=0 sources run through OpportunitySourceCronScheduler and
+            // IngestionTriggerPollerBackgroundService's award branch after IsEnabled is set.
+            builder.Services.AddSingleton<Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper>();
             builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IAwardProvider>(
                 sp => sp.GetRequiredService<Kor.Opportunities.Data.Ingestion.Scraping.DccAwardsScraper>());
             builder.Services.AddSingleton<Kor.Opportunities.Core.Ingestion.IAwardProvider>(

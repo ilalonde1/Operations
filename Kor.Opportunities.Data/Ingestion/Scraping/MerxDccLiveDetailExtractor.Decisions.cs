@@ -19,7 +19,9 @@ public sealed partial class MerxDccLiveDetailExtractor
     public static LiveDetailResult ParseHtml(string html)
     {
         var doc = new HtmlParser().ParseDocument(html);
-        foreach (var tag in doc.QuerySelectorAll(".amendmentTag")) tag.Remove();
+        // Fallbacks must only see page text: embedded scripts/styles can contain
+        // example contacts or descriptions even on a login/error page.
+        foreach (var tag in doc.QuerySelectorAll(".amendmentTag, script, style, template, noscript")) tag.Remove();
         string Field(string label) => doc.QuerySelectorAll(".mets-field")
             .Where(e => e.QuerySelector(".mets-field-label")?.TextContent.Trim() == label)
             .Select(e => PostingText.ToPlain(e.QuerySelector(".mets-field-body")?.InnerHtml)).FirstOrDefault() ?? "";
@@ -35,8 +37,10 @@ public sealed partial class MerxDccLiveDetailExtractor
         var text = title + "\n" + description;
         var isApn = IsApn(Field("Project Type") + " " + title);
         var closingText = Field("Closing Date");
-        // MERX's ABT is Alberta time (shown on the saved Edmonton posting).
-        closingText = System.Text.RegularExpressions.Regex.Replace(closingText, @"\bABT\b", "MT");
+        // MERX's regional labels: ABT (Alberta) and PCT (Pacific) occur in
+        // 20 and 19 of the 151 saved postings. Preserve the published wall clock.
+        closingText = System.Text.RegularExpressions.Regex.Replace(closingText, @"\b(?:ABT|PCT)\b",
+            match => match.Value == "ABT" ? "MT" : "PT");
         var closing = PublishedClock.ParseDeadline(closingText, "America/Toronto");
         var (value, valueText) = ParseEstimate(description);
         var (model, route) = ParseDelivery(title, description);
