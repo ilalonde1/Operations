@@ -105,10 +105,11 @@ public sealed class OpportunityRowView
         !string.IsNullOrWhiteSpace(Model.EstimatedValueText) ? Model.EstimatedValueText : Model.EstimatedValue is { } value
             ? CompactMoney(value, Model.EstimatedValueCurrency) : "";
 
-    private static string CompactMoney(decimal value, string currency)
+    private static string CompactMoney(decimal value, string? currency)
     {
         // Promote using the displayed precision: 999,960 must become 1M, never 1000K.
-        var suffixes = new[] { "", "K", "M", "B" };
+        // T is the largest supported unit; larger amounts remain expressed in trillions.
+        var suffixes = new[] { "", "K", "M", "B", "T" };
         var unit = 0;
         while (unit < suffixes.Length - 1
             && Math.Abs(Math.Round(value, unit == 0 ? 2 : 1, MidpointRounding.AwayFromZero)) >= 1000m)
@@ -116,7 +117,7 @@ public sealed class OpportunityRowView
             value /= 1000m;
             unit++;
         }
-        var code = currency.Trim().ToUpperInvariant();
+        var code = currency?.Trim().ToUpperInvariant() ?? "";
         var prefix = code switch { "CAD" or "" => "$", "USD" => "US$", _ => code + " " };
         return prefix + Math.Round(value, unit == 0 ? 2 : 1, MidpointRounding.AwayFromZero)
             .ToString(unit == 0 ? "0.##" : "0.#", CultureInfo.InvariantCulture) + suffixes[unit];

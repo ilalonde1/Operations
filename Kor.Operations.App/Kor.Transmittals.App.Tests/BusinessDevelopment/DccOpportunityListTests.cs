@@ -86,6 +86,12 @@ public sealed class DccOpportunityListTests
     [InlineData("999960000", "$1B")]
     [InlineData("1000000000", "$1B")]
     [InlineData("1000000001", "$1B")]
+    [InlineData("999949999999", "$999.9B")]
+    [InlineData("999950000000", "$1T")]
+    [InlineData("999960000000", "$1T")]
+    [InlineData("1000000000000", "$1T")]
+    [InlineData("1000000000001", "$1T")]
+    [InlineData("1200000000000", "$1.2T")]
     public void CompactMoneyPromotesRoundedValuesAtEachUnitBoundary(string value, string expected)
         => Assert.Equal(expected, new OpportunityRowView(new Opportunity
         {
@@ -102,6 +108,13 @@ public sealed class DccOpportunityListTests
         => Assert.Equal(expected, new OpportunityRowView(new Opportunity
         {
             EstimatedValue = 1_200_000m, EstimatedValueCurrency = currency,
+        }).EstimatedValueDisplay);
+
+    [Fact]
+    public void NumericMoneyWithNullCurrencyUsesDefaultDollarPrefix()
+        => Assert.Equal("$1.2M", new OpportunityRowView(new Opportunity
+        {
+            EstimatedValue = 1_200_000m, EstimatedValueCurrency = null!,
         }).EstimatedValueDisplay);
 
     [Theory]

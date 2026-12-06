@@ -1,6 +1,8 @@
 # DCC decision fields 5 — response
 
-Completed on 2026-12-06 in `C:\VIsual Studio Projects\Operations-dcc-9663`, branch `dcc-9663`. Actual starting HEAD was `3b53cedb`, not the brief's `41adf3a5`: the intervening commit adds the DCC meeting HTML/PDF. The supplied round-5 brief was the only pre-existing untracked file. Changes remain uncommitted. No database access, commit, push, publish or deploy was performed; the brief's deployment/review-board claims were not independently checked.
+Committed by the lead as 440378e9.
+
+Completed on 2026-12-06 in `C:\VIsual Studio Projects\Operations-dcc-9663`, branch `dcc-9663`. Actual starting HEAD was `3b53cedb`, not the brief's `41adf3a5`: the intervening commit adds the DCC meeting HTML/PDF. The supplied round-5 brief was the only pre-existing untracked file. Changes were uncommitted at the original handoff. No database access, commit, push, publish or deploy was performed during that session; the brief's deployment/review-board claims were not independently checked.
 
 Goal: resolve the ten supplied minors. Done when each has a recorded outcome, the requested Debug tests/builds pass, the 1366×768 ordinary-list render has been opened, and this response exists. Scope/budget: one local session, existing fixtures and harnesses, focused regression checks followed by the four requested project checks; no live services or full-solution run.
 
