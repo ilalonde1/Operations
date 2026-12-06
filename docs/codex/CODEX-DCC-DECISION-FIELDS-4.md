@@ -24,7 +24,7 @@ The decision facts are useful on every row, so they belong in the ordinary list.
    filter the list already has - KindFilter in OpportunitiesHubView.xaml or the province/search row - and extend it; no new
    control type). With it chosen, all open DCC rows show whatever the segment, except Route "Contractors only" rows, which show
    only when the user also picks "All work". Clicking the Value header sorts biggest first.
-4. **The 25 minors** in `docs/codex/CODEX-DCC-DECISION-FIELDS-4-review-minors.txt` (reviews 4810-4816, prefixed by commit):
+4. **The 25 minors** in [Review minors (input)](CODEX-DCC-DECISION-FIELDS-4-RESPONSE.md#review-minors-input) (reviews 4810-4816, prefixed by commit):
    fix each, or say in the response why it needs no change (only where it truly needs none). Fixture minors: a fixture already
    committed may be renamed or annotated; do not refetch pages.
 

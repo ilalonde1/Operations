@@ -87,8 +87,14 @@ public partial class OpportunitiesHubView : UserControl
         var kind = (KindFilter.SelectedItem as ComboBoxItem)?.Tag as OpportunityKind?;
         var source = (KindFilter.SelectedItem as ComboBoxItem)?.Tag as OpportunitySourceFilter? ?? OpportunitySourceFilter.All;
         _updating = true;
-        _vm.ConfigureHub(_segment, Actor, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex, source);
-        _updating = false;
+        try
+        {
+            // Defence has no Smaller-only option. Normalize once before either view model is configured.
+            if (source == OpportunitySourceFilter.DefenceDcc && WorkSizeFilter.SelectedIndex == 2)
+                WorkSizeFilter.SelectedIndex = 0;
+            _vm.ConfigureHub(_segment, Actor, kind, (OpportunityWorkFilter)WorkSizeFilter.SelectedIndex, source);
+        }
+        finally { _updating = false; }
         if (ToGrabFilter.IsChecked == true && _segment != OpportunityHubSegment.Mine)
         {
             if (_grab is null)
@@ -136,10 +142,9 @@ public partial class OpportunitiesHubView : UserControl
         var bidsTab = _segment == OpportunityHubSegment.Bids;
         WorkSizeLabel.Text = bidsTab ? "Show:" : "Work size:";
         ((ComboBoxItem)WorkSizeFilter.Items[0]).Content = defence ? "Consultant / teaming work" : bidsTab ? "Structural work only" : "Smaller work collapsed";
-        ((ComboBoxItem)WorkSizeFilter.Items[1]).Content = "All work";
+        ((ComboBoxItem)WorkSizeFilter.Items[1]).Content = bidsTab && !defence ? "All tenders" : "All work";
         ((ComboBoxItem)WorkSizeFilter.Items[2]).Content = bidsTab ? "Not structural work only" : "Smaller work only";
         ((ComboBoxItem)WorkSizeFilter.Items[2]).Visibility = defence ? Visibility.Collapsed : Visibility.Visible;
-        if (defence && WorkSizeFilter.SelectedIndex == 2) WorkSizeFilter.SelectedIndex = 0;
         var hiddenWord = bidsTab ? "not structural work (roads, utilities, supplies)" : "smaller";
         SmallWorkReveal.Content = WorkSizeFilter.SelectedIndex == 0
             ? $"{smaller:N0} {(bidsTab ? "non-structural tenders" : "smaller items")} hidden · Show" : bidsTab ? "Hide tenders that are not structural work" : "Hide smaller items";

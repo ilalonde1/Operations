@@ -22,8 +22,10 @@ internal static class OpportunityHubSelection
              && row.Model.Status is OpportunityStatus.New or OpportunityStatus.Pursuing or OpportunityStatus.Submitted
              && (row.Model.OpenUntilUtc is null || row.Model.OpenUntilUtc > now));
 
+    internal static bool IsContractorsOnly(OpportunityRowView row) => row.Model.ConsultantRoute == "NotApplicable";
+
     internal static bool MatchesSourceWork(OpportunityRowView row, OpportunityWorkFilter filter)
-        => row.Model.ConsultantRoute != "NotApplicable" || filter == OpportunityWorkFilter.All;
+        => !IsContractorsOnly(row) || filter == OpportunityWorkFilter.All;
 
     // Presentation only. Signals: the SQL view is the sole scope classifier and unknowns remain visible by default.
     // Bids: tenders that are not structural-firm work (roads, utilities, supplies; KorBidFit) fold away the same way,

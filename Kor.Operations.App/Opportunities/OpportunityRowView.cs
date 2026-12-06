@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Media;
+using Kor.Operations.App.BusinessDevelopment.Workspace;
 using Kor.Opportunities.Core.Models;
 
 namespace Kor.Operations.App.Opportunities;
@@ -102,15 +103,30 @@ public sealed class OpportunityRowView
 
     public string EstimatedValueDisplay =>
         !string.IsNullOrWhiteSpace(Model.EstimatedValueText) ? Model.EstimatedValueText : Model.EstimatedValue is { } value
-            ? value.ToString(value >= 1_000_000_000m ? "$0,,,.#B" : value >= 1_000_000m ? "$0,,.#M"
-                : value >= 1_000m ? "$0,.#K" : "$0.##", CultureInfo.InvariantCulture) : "";
+            ? CompactMoney(value, Model.EstimatedValueCurrency) : "";
 
-    public string RouteDisplay => Model.ConsultantRoute switch
+    private static string CompactMoney(decimal value, string currency)
+    {
+        // Promote using the displayed precision: 999,960 must become 1M, never 1000K.
+        var suffixes = new[] { "", "K", "M", "B" };
+        var unit = 0;
+        while (unit < suffixes.Length - 1
+            && Math.Abs(Math.Round(value, unit == 0 ? 2 : 1, MidpointRounding.AwayFromZero)) >= 1000m)
+        {
+            value /= 1000m;
+            unit++;
+        }
+        var code = currency.Trim().ToUpperInvariant();
+        var prefix = code switch { "CAD" or "" => "$", "USD" => "US$", _ => code + " " };
+        return prefix + Math.Round(value, unit == 0 ? 2 : 1, MidpointRounding.AwayFromZero)
+            .ToString(unit == 0 ? "0.##" : "0.#", CultureInfo.InvariantCulture) + suffixes[unit];
+    }
+
+    public string RouteDisplay => OpportunityHubSelection.IsContractorsOnly(this) ? "Contractors only" : Model.ConsultantRoute switch
     {
         "ConsultantDirect" => "Bid direct",
         "JoinDesignBuildTeam" => "Join a design-build team",
         "ViaContractor" => "Through a contractor",
-        "NotApplicable" => "Contractors only",
         _ => "",
     };
 

@@ -31,8 +31,15 @@ public partial class OpportunitiesView : UserControl
         InitializeComponent();
         DataContext = _vm;
         OpportunitiesGrid.Sorting += OpportunityGridSorting.SortValueFirst;
-        _vm.HubChanged += (_, _) => ApplyAdminTools(AdminToolsMenuItem.IsChecked);
+        WeakEventManager<OpportunitiesViewModel, EventArgs>.AddHandler(_vm, nameof(_vm.HubChanged), HubChanged);
         ApplyAdminTools(false);
+    }
+
+    private void HubChanged(object? sender, EventArgs e)
+    {
+        ApplyAdminTools(AdminToolsMenuItem.IsChecked);
+        if (_vm.FilteredOpportunitiesView.SortDescriptions.Count == 0)
+            foreach (var column in OpportunitiesGrid.Columns) column.SortDirection = null;
     }
 
     // 2026-10-20 "cleaner UI": a lead sees the title, buyer, dates and status; the record-keeping columns, filters and

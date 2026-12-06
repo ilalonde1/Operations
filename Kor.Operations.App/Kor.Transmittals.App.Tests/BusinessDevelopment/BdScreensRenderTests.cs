@@ -63,18 +63,82 @@ public sealed class BdScreensRenderTests
     private static readonly Guid BcBid = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
+    private static void LoadDccResources()
+    {
+        if (Application.Current is null) _ = new Application();
+        foreach (var resource in new[] { "Themes/KorTheme.xaml", "BusinessDevelopment/Director/BdLook.xaml" })
+            Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Kor.Operations.App;component/" + resource, UriKind.Absolute),
+            });
+    }
+
+    // Drives real selectors and collection views without Loaded services or SQL. It does not
+    // exercise a live window's input routing; a broken template click target could escape it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dcc_source_change_normalizes_work_filter_once(bool toGrab) => DccOpportunityListTests.OnSta(() =>
+    {
+        LoadDccResources();
+        var vm = DccOpportunityListTests.ViewModel();
+        var view = new OpportunitiesView(vm, Mock.Of<IServiceProvider>());
+        var grabVm = new BazaarViewModel(Mock.Of<IOpportunityStore>(), Mock.Of<IPursuitGrabStore>(), Mock.Of<IPursuitLifecycleStore>());
+        using var services = new ServiceCollection().AddSingleton(view)
+            .AddSingleton(new BazaarView(grabVm, Mock.Of<IServiceProvider>()))
+            .AddSingleton(new Kor.Operations.App.Options.UserOptions { UserUpnOverride = "me" }).BuildServiceProvider();
+        var hub = new OpportunitiesHubView(services);
+        ((System.Windows.Controls.CheckBox)hub.FindName("ToGrabFilter")).IsChecked = toGrab;
+        var work = (System.Windows.Controls.ComboBox)hub.FindName("WorkSizeFilter");
+        work.SelectedIndex = 2;
+        var registryChanges = 0;
+        var grabChanges = 0;
+        vm.HubChanged += (_, _) => registryChanges++;
+        grabVm.HubChanged += (_, _) => grabChanges++;
+        ((System.Windows.Controls.ComboBox)hub.FindName("KindFilter")).SelectedIndex = 1;
+        Assert.Equal(1, registryChanges);
+        Assert.Equal(toGrab ? 1 : 0, grabChanges);
+        Assert.Equal(0, work.SelectedIndex);
+        Assert.Equal(OpportunityWorkFilter.CollapseSmaller, vm.HubWorkFilter);
+        Assert.Equal(Visibility.Collapsed, ((System.Windows.Controls.ComboBoxItem)work.Items[2]).Visibility);
+    });
+
+    [Fact]
+    public void Dcc_hub_labels_and_sort_arrows_follow_segment_changes() => DccOpportunityListTests.OnSta(() =>
+    {
+        LoadDccResources();
+        var vm = DccOpportunityListTests.ViewModel();
+        var view = new OpportunitiesView(vm, Mock.Of<IServiceProvider>());
+        using var services = new ServiceCollection().AddSingleton(view)
+            .AddSingleton(new Kor.Operations.App.Options.UserOptions { UserUpnOverride = "me" }).BuildServiceProvider();
+        var hub = new OpportunitiesHubView(services);
+        var kind = (System.Windows.Controls.ComboBox)hub.FindName("KindFilter");
+        var work = (System.Windows.Controls.ComboBox)hub.FindName("WorkSizeFilter");
+        var grid = (System.Windows.Controls.DataGrid)view.FindName("OpportunitiesGrid");
+        var value = grid.Columns.Single(c => c.SortMemberPath == "Model.EstimatedValue");
+        Assert.Equal("All work", ((System.Windows.Controls.ComboBoxItem)work.Items[1]).Content);
+        hub.ShowMode(true);
+        Assert.Equal("All tenders", ((System.Windows.Controls.ComboBoxItem)work.Items[1]).Content);
+        kind.SelectedIndex = 1;
+        Assert.Equal("All work", ((System.Windows.Controls.ComboBoxItem)work.Items[1]).Content);
+        kind.SelectedIndex = 0;
+        Assert.Equal("All tenders", ((System.Windows.Controls.ComboBoxItem)work.Items[1]).Content);
+        OpportunityGridSorting.SortValueFirst(grid, new System.Windows.Controls.DataGridSortingEventArgs(value));
+        Assert.Equal(System.ComponentModel.ListSortDirection.Descending, value.SortDirection);
+        hub.ShowMode(false);
+        Assert.All(grid.Columns, c => Assert.Null(c.SortDirection));
+        Assert.Contains("newest first", ((System.Windows.Controls.TextBlock)hub.FindName("ModeHint")).Text);
+        OpportunityGridSorting.SortValueFirst(grid, new System.Windows.Controls.DataGridSortingEventArgs(value));
+        Assert.Equal(System.ComponentModel.ListSortDirection.Descending, value.SortDirection);
+    });
+
     [Theory]
     [InlineData(1366, 768)]
     [InlineData(1920, 1080)]
     public void Dcc_ordinary_list_renders_mixed_saved_postings(int width, int height)
         => DccOpportunityListTests.OnSta(() =>
         {
-            if (Application.Current is null) _ = new Application();
-            foreach (var resource in new[] { "Themes/KorTheme.xaml", "BusinessDevelopment/Director/BdLook.xaml" })
-                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
-                {
-                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/" + resource, UriKind.Absolute),
-                });
+            LoadDccResources();
             var vm = DccOpportunityListTests.ViewModel();
             foreach (var prefix in new[] { "CN88357", "APN_OT261001", "APN_88280", "SNML2629", "APN_ER26BD" })
                 vm.Opportunities.Add(DccOpportunityListTests.SavedRow(prefix, vm.Opportunities.Count + 1, keepOpen: true));
@@ -82,6 +146,7 @@ public sealed class BdScreensRenderTests
             {
                 Id = 6, OpportunityKey = "BCBID-6", Name = "Community centre structural engineering services",
                 BuyerName = "City of Victoria", EstimatedValue = 1_200_000_000m, DeltekClientId = "123",
+                EstimatedValueCurrency = "USD",
                 SubmissionDeadlineUtc = Now.AddDays(14),
             }) { Kind = OpportunityKind.Bid, FiledAtUtc = Now.AddDays(-2) });
             vm.Opportunities.Add(new(new Opportunity

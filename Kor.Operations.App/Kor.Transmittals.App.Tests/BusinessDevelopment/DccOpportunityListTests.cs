@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Windows.Controls;
 using Kor.Operations.App.BusinessDevelopment.Workspace;
@@ -71,6 +72,39 @@ public sealed class DccOpportunityListTests
         => Assert.Equal(expected, new OpportunityRowView(new Opportunity { EstimatedValue = value }).EstimatedValueDisplay);
 
     [Theory]
+    [InlineData("999.994", "$999.99")]
+    [InlineData("999.995", "$1K")]
+    [InlineData("1000", "$1K")]
+    [InlineData("1000.01", "$1K")]
+    [InlineData("999949", "$999.9K")]
+    [InlineData("999950", "$1M")]
+    [InlineData("999960", "$1M")]
+    [InlineData("1000000", "$1M")]
+    [InlineData("1000001", "$1M")]
+    [InlineData("999949999", "$999.9M")]
+    [InlineData("999950000", "$1B")]
+    [InlineData("999960000", "$1B")]
+    [InlineData("1000000000", "$1B")]
+    [InlineData("1000000001", "$1B")]
+    public void CompactMoneyPromotesRoundedValuesAtEachUnitBoundary(string value, string expected)
+        => Assert.Equal(expected, new OpportunityRowView(new Opportunity
+        {
+            EstimatedValue = decimal.Parse(value, CultureInfo.InvariantCulture),
+        }).EstimatedValueDisplay);
+
+    [Theory]
+    [InlineData("CAD", "$1.2M")]
+    [InlineData(" cad ", "$1.2M")]
+    [InlineData("USD", "US$1.2M")]
+    [InlineData(" usd ", "US$1.2M")]
+    [InlineData("EUR", "EUR 1.2M")]
+    public void NumericMoneyIdentifiesNonCadCurrencies(string currency, string expected)
+        => Assert.Equal(expected, new OpportunityRowView(new Opportunity
+        {
+            EstimatedValue = 1_200_000m, EstimatedValueCurrency = currency,
+        }).EstimatedValueDisplay);
+
+    [Theory]
     [InlineData("SNML2629", "Bid direct")]
     [InlineData("CN88357", "Join a design-build team")]
     [InlineData("APN_88280", "Through a contractor")]
@@ -114,6 +148,39 @@ public sealed class DccOpportunityListTests
         OpportunityGridSorting.SortValueFirst(grid, new DataGridSortingEventArgs(column));
         Assert.Equal(new long[] { 4, 5, 1, 2, 3 }, grid.Items.Cast<OpportunityRowView>().Select(r => r.Id));
     });
+
+    [Theory]
+    [InlineData(OpportunityHubSegment.Signals, "Model.EstimatedValue")]
+    [InlineData(OpportunityHubSegment.Bids, "Model.EstimatedValue")]
+    [InlineData(OpportunityHubSegment.Mine, "Model.EstimatedValue")]
+    [InlineData(OpportunityHubSegment.Signals, "Name")]
+    [InlineData(OpportunityHubSegment.Bids, "Name")]
+    [InlineData(OpportunityHubSegment.Mine, "Name")]
+    public void ChangingSegmentRestoresItsOrderAfterAHeaderSort(OpportunityHubSegment target, string sortMember)
+        => OnSta(() =>
+        {
+            var vm = ViewModel();
+            var now = DateTimeOffset.UtcNow;
+            foreach (var id in new long[] { 1, 2, 3 })
+                vm.Opportunities.Add(new(new Opportunity
+                {
+                    Id = id, OpportunityKey = "MERXDCC-" + id, Name = "Office " + id,
+                    EstimatedValue = id * 1000, OwnerStaffId = "me",
+                    SubmissionDeadlineUtc = now.AddDays(id), UpdatedAtUtc = now.AddDays(-id),
+                }) { Kind = OpportunityKind.Bid, FiledAtUtc = now.AddDays(-id) });
+            vm.ConfigureHub(target == OpportunityHubSegment.Signals ? OpportunityHubSegment.Bids : OpportunityHubSegment.Signals,
+                "me", source: OpportunitySourceFilter.DefenceDcc);
+            var grid = new DataGrid { ItemsSource = vm.FilteredOpportunitiesView };
+            var column = new DataGridTextColumn { SortMemberPath = sortMember };
+            grid.Columns.Add(column);
+            if (sortMember == "Model.EstimatedValue")
+                OpportunityGridSorting.SortValueFirst(grid, new DataGridSortingEventArgs(column));
+            else grid.Items.SortDescriptions.Add(new SortDescription(sortMember, ListSortDirection.Descending));
+            Assert.Equal(new long[] { 3, 2, 1 }, grid.Items.Cast<OpportunityRowView>().Select(r => r.Id));
+            vm.ConfigureHub(target, "me", source: OpportunitySourceFilter.DefenceDcc);
+            Assert.Empty(vm.FilteredOpportunitiesView.SortDescriptions);
+            Assert.Equal(new long[] { 1, 2, 3 }, grid.Items.Cast<OpportunityRowView>().Select(r => r.Id));
+        });
 
     [Theory]
     [InlineData(OpportunityHubSegment.Signals)]
@@ -172,6 +239,7 @@ public sealed class DccOpportunityListTests
             vm.ConfigureHub(segment, null, source: OpportunitySourceFilter.DefenceDcc);
             await vm.LoadAsync(CancellationToken.None);
             Assert.Equal(1, Assert.Single(vm.Grabbable).Id);
+            Assert.Equal(1, vm.MatchingSmallWorkCount);
             vm.ConfigureHub(segment, null, OpportunityWorkFilter.All, OpportunitySourceFilter.DefenceDcc);
             Assert.Equal(new long[] { 1, 2 }, vm.Grabbable.Select(r => r.Id).Order());
         }

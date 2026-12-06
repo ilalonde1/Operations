@@ -67,7 +67,7 @@ public sealed class BazaarViewModel : ObservableObject, IAiContextProvider
         var eligible = BazaarOpportunitySelector.SelectDefaultView(candidates.Select(r => r.Model), DateTimeOffset.UtcNow)
             .Select(o => o.Id).ToHashSet();
         MatchingSmallWorkCount = candidates.Count(r => eligible.Contains(r.Id) && (defence
-            ? r.Model.ConsultantRoute == "NotApplicable" : OpportunityHubSelection.IsCollapsible(r, segment)));
+            ? OpportunityHubSelection.IsContractorsOnly(r) : OpportunityHubSelection.IsCollapsible(r, segment)));
         var rows = OpportunityHubSelection.Sort(candidates.Where(r => eligible.Contains(r.Id)
             && (defence ? OpportunityHubSelection.MatchesSourceWork(r, _workFilter)
                 : OpportunityHubSelection.MatchesWorkSize(r, segment, _workFilter))), segment, DateTimeOffset.UtcNow);

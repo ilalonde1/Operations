@@ -66,7 +66,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
     internal OpportunityWorkFilter HubWorkFilter { get; private set; } = OpportunityWorkFilter.CollapseSmaller;
     internal int MatchingSmallWorkCount => HubSegment is not { } segment ? 0
         : Opportunities.Count(r => (HubSource == OpportunitySourceFilter.DefenceDcc
-            ? r.Model.ConsultantRoute == "NotApplicable" : OpportunityHubSelection.IsCollapsible(r, segment))
+            ? OpportunityHubSelection.IsContractorsOnly(r) : OpportunityHubSelection.IsCollapsible(r, segment))
             && MatchesFilters(r, applyWorkSize: false));
     internal int VisibleHubCount => FilteredOpportunitiesView.Cast<OpportunityRowView>().Count();
     public event EventHandler? HubChanged;
@@ -75,13 +75,21 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         OpportunityWorkFilter workFilter = OpportunityWorkFilter.CollapseSmaller,
         OpportunitySourceFilter source = OpportunitySourceFilter.All)
     {
-        HubSegment = segment;
+        SetHubSegment(segment);
         _hubActor = actor;
         _hubKind = kind;
         HubWorkFilter = workFilter;
         HubSource = source;
         PrimeConsultantOnly = false;
         RefreshHub();
+    }
+
+    private void SetHubSegment(OpportunityHubSegment segment)
+    {
+        if (HubSegment == segment) return;
+        HubSegment = segment;
+        // Header sorting survives filter refresh, but entering another segment restores its stated order.
+        FilteredOpportunitiesView.SortDescriptions.Clear();
     }
 
     private void RefreshHub()
@@ -1030,8 +1038,8 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
 
         if (HubSegment.HasValue)
         {
-            HubSegment = row.Kind is OpportunityKind.Bid or OpportunityKind.Award
-                ? OpportunityHubSegment.Bids : OpportunityHubSegment.Signals;
+            SetHubSegment(row.Kind is OpportunityKind.Bid or OpportunityKind.Award
+                ? OpportunityHubSegment.Bids : OpportunityHubSegment.Signals);
             _hubKind = null;
             if (!OpportunityHubSelection.MatchesSource(row, HubSource, DateTimeOffset.UtcNow)
                 || (HubSource == OpportunitySourceFilter.DefenceDcc && !OpportunityHubSelection.MatchesSourceWork(row, HubWorkFilter)))
