@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defence Canada BD Meeting - Synopsis and Analysis, 4 December 2026</title>
+<style>
+  :root {
+    --ground: #FBFAF9;
+    --surface: #FFFFFF;
+    --surface-2: #F4F2F0;
+    --ink: #1C2530;
+    --ink-soft: #55636F;
+    --ink-faint: #8A97A2;
+    --line: #E5E4E1;
+    --line-strong: #D3D2CE;
+    --slate: #3F5364;
+    --slate-deep: #2C3A47;
+    --accent: #FF5B35;
+    --accent-ink: #C6360F;
+    --good: #1E7D3A;   --good-bg: #E7F3EB;
+    --warn: #A9741A;   --warn-bg: #FBF1DE;
+    --crit: #C0392B;   --crit-bg: #FBE9E7;
+    --blue: #3E7CB1;   --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+    --radius: 10px;
+    --maxread: 44rem;
+    --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #13171C;
+      --surface: #1A2027;
+      --surface-2: #212A33;
+      --ink: #E9ECEF;
+      --ink-soft: #A6B2BC;
+      --ink-faint: #6E7C87;
+      --line: #29323B;
+      --line-strong: #38434E;
+      --slate: #7E97AC;
+      --slate-deep: #C4D3DF;
+      --accent: #FF7150;
+      --accent-ink: #FF9276;
+      --good: #6BD08A;   --good-bg: #16281C;
+      --warn: #E3B25A;   --warn-bg: #2C2413;
+      --crit: #F0938A;   --crit-bg: #2E1815;
+      --blue: #7FB1D9;   --blue-bg: #14212C;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --ground: #FBFAF9; --surface: #FFFFFF; --surface-2: #F4F2F0;
+    --ink: #1C2530; --ink-soft: #55636F; --ink-faint: #8A97A2;
+    --line: #E5E4E1; --line-strong: #D3D2CE; --slate: #3F5364; --slate-deep: #2C3A47;
+    --accent: #FF5B35; --accent-ink: #C6360F;
+    --good: #1E7D3A; --good-bg: #E7F3EB; --warn: #A9741A; --warn-bg: #FBF1DE;
+    --crit: #C0392B; --crit-bg: #FBE9E7; --blue: #3E7CB1; --blue-bg: #E8F0F7;
+    --shadow: 0 1px 2px rgba(28,37,48,.06), 0 8px 24px rgba(28,37,48,.05);
+  }
+  :root[data-theme="dark"] {
+    --ground: #13171C; --surface: #1A2027; --surface-2: #212A33;
+    --ink: #E9ECEF; --ink-soft: #A6B2BC; --ink-faint: #6E7C87;
+    --line: #29323B; --line-strong: #38434E; --slate: #7E97AC; --slate-deep: #C4D3DF;
+    --accent: #FF7150; --accent-ink: #FF9276;
+    --good: #6BD08A; --good-bg: #16281C; --warn: #E3B25A; --warn-bg: #2C2413;
+    --crit: #F0938A; --crit-bg: #2E1815; --blue: #7FB1D9; --blue-bg: #14212C;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 17px; line-height: 1.68;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    background:
+      radial-gradient(120% 140% at 88% -20%, rgba(255,91,53,.20), transparent 55%),
+      linear-gradient(180deg, var(--slate-deep), var(--slate));
+    color: #EAF0F5; padding: clamp(2.4rem, 6vw, 4.2rem) 1.5rem clamp(2rem, 5vw, 3.4rem);
+    border-bottom: 3px solid var(--accent);
+  }
+  .hero__wrap { max-width: 62rem; margin: 0 auto; }
+  .hero__eyebrow {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .22em;
+    text-transform: uppercase; color: #FFB59F; margin: 0 0 .9rem;
+  }
+  .hero h1 {
+    font-size: clamp(2rem, 5.2vw, 3.35rem); line-height: 1.05; margin: 0 0 .8rem;
+    font-weight: 700; letter-spacing: -.02em; text-wrap: balance; color: #FFFFFF;
+  }
+  .hero__lede {
+    font-size: clamp(1.05rem, 2.2vw, 1.3rem); max-width: 34rem; margin: 0;
+    color: #CBD8E2; line-height: 1.5;
+  }
+  .hero__meta {
+    margin-top: 1.6rem; display: flex; flex-wrap: wrap; gap: .5rem .7rem;
+    font-family: var(--mono); font-size: .74rem; color: #9FB3C4;
+  }
+  .hero__meta span { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    padding: .28rem .6rem; border-radius: 999px; }
+  /* Bold text inside the hero, on the dark ground. Without this it inherits the
+     accent colour and prints as dim amber on navy — barely legible, and the
+     emphasised words are usually the numbers the page exists to carry. Lives
+     OUTSIDE @media print on purpose so screen and print agree. Documented in
+     this directory's CLAUDE.md; it had gone missing from the style block and
+     was caught by looking at a rendered PDF page on 2026-09-04. */
+  .hero strong, .hero b { color: #FFFFFF; font-weight: 700; }
+
+  /* ---------- Shell ---------- */
+  .shell { max-width: 62rem; margin: 0 auto; padding: 0 1.5rem;
+    display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2.6rem; }
+  @media (max-width: 940px) { .shell { grid-template-columns: 1fr; gap: 0; } }
+
+  /* ---------- Table of contents ---------- */
+  .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto;
+    padding: 2.2rem 0; }
+  @media (max-width: 940px) { .toc { position: static; max-height: none; padding: 1.4rem 0 0; } }
+  .toc__title { font-family: var(--mono); font-size: .68rem; letter-spacing: .2em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 .8rem; }
+  .toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  .toc li { margin: 0; }
+  .toc a { display: flex; gap: .6rem; align-items: baseline; text-decoration: none;
+    color: var(--ink-soft); padding: .32rem 0; font-size: .93rem; line-height: 1.3;
+    border-left: 2px solid transparent; padding-left: .7rem; transition: color .15s, border-color .15s; }
+  .toc a::before { counter-increment: toc; content: counter(toc, decimal-leading-zero);
+    font-family: var(--mono); font-size: .7rem; color: var(--ink-faint); }
+  .toc a:hover { color: var(--accent-ink); }
+  .toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  /* ---------- Content ---------- */
+  main { padding: 2.2rem 0 5rem; min-width: 0; }
+  section { scroll-margin-top: 1.2rem; padding: 2.2rem 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; padding-top: 1.4rem; }
+  .kicker { font-family: var(--mono); font-size: .72rem; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--accent-ink); margin: 0 0 .5rem; font-weight: 600; }
+  h2 { font-size: clamp(1.45rem, 3.4vw, 1.95rem); line-height: 1.15; margin: 0 0 .9rem;
+    letter-spacing: -.015em; font-weight: 700; text-wrap: balance; }
+  h3 { font-size: 1.14rem; margin: 1.8rem 0 .5rem; font-weight: 650; letter-spacing: -.01em; }
+  p { max-width: var(--maxread); margin: 0 0 1rem; }
+  .lede { font-size: 1.12rem; color: var(--ink-soft); max-width: var(--maxread); }
+  strong { font-weight: 650; color: var(--ink); }
+  a.inline { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px;
+    text-decoration-thickness: 1px; }
+
+  ul.plain { max-width: var(--maxread); margin: 0 0 1rem; padding-left: 0; list-style: none; }
+  ul.plain li { position: relative; padding-left: 1.5rem; margin: 0 0 .55rem; }
+  ul.plain li::before { content: ""; position: absolute; left: .25rem; top: .62em;
+    width: .42rem; height: .42rem; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+
+  /* keycap + click chips */
+  kbd { font-family: var(--mono); font-size: .82em; background: var(--surface);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px;
+    padding: .08em .5em; color: var(--ink); box-shadow: 0 1px 0 rgba(0,0,0,.04); white-space: nowrap; }
+  .btn { font-family: var(--mono); font-size: .82em; background: var(--slate); color: #fff;
+    border-radius: 6px; padding: .12em .55em; white-space: nowrap; }
+  :root[data-theme="dark"] .btn, .btn { }
+  @media (prefers-color-scheme: dark) { .btn { color: #0f141a; background: var(--slate); } }
+  :root[data-theme="dark"] .btn { color: #0f141a; }
+  :root[data-theme="light"] .btn { color: #fff; }
+  .path { font-family: var(--mono); font-size: .84em; color: var(--ink-soft); white-space: nowrap; }
+  .path b { color: var(--accent-ink); font-weight: 600; }
+
+  /* status pills that mirror the app */
+  .pill { display: inline-flex; align-items: center; gap: .35em; font-family: var(--mono);
+    font-size: .72rem; font-weight: 600; padding: .18em .6em; border-radius: 999px; color: #fff;
+    letter-spacing: .01em; vertical-align: middle; }
+  .pill--won { background: #228B22; } .pill--sub { background: #E5A800; }
+  .pill--draft { background: #609BD1; } .pill--lost { background: #808080; }
+  .pill--fresh { background: #228B22; } .pill--watch { background: #E5A800; } .pill--cold { background: #C11E1E; }
+  .pill--live { background: var(--slate); }
+
+  /* callout boxes */
+  .box { border-radius: var(--radius); padding: 1.05rem 1.15rem; margin: 1.2rem 0;
+    max-width: var(--maxread); border: 1px solid var(--line); background: var(--surface);
+    box-shadow: var(--shadow); }
+  .box__label { font-family: var(--mono); font-size: .68rem; letter-spacing: .14em;
+    text-transform: uppercase; margin: 0 0 .5rem; font-weight: 700; display: flex; align-items: center; gap: .45rem; }
+  .box p, .box ul.plain { margin-bottom: .5rem; }
+  .box p:last-child, .box ul.plain:last-child { margin-bottom: 0; }
+  .box--screen { border-left: 3px solid var(--slate); background: var(--surface-2); }
+  .box--screen .box__label { color: var(--slate); }
+  .box--tip { border-left: 3px solid var(--good); background: var(--good-bg); }
+  .box--tip .box__label { color: var(--good); }
+  .box--dont { border-left: 3px solid var(--crit); background: var(--crit-bg); }
+  .box--dont .box__label { color: var(--crit); }
+  .box--auto { border-left: 3px solid var(--accent); }
+  .box--auto .box__label { color: var(--accent-ink); }
+
+  /* lifecycle sequence */
+  .flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: 1.4rem 0 .5rem;
+    max-width: var(--maxread); }
+  @media (max-width: 620px) { .flow { grid-template-columns: 1fr; } }
+  .flow__step { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 1rem; box-shadow: var(--shadow); }
+  .flow__n { font-family: var(--mono); font-size: .72rem; color: #fff; background: var(--accent);
+    width: 1.5rem; height: 1.5rem; border-radius: 6px; display: grid; place-items: center; font-weight: 700; }
+  .flow__step h4 { margin: .6rem 0 .3rem; font-size: 1rem; }
+  .flow__step p { font-size: .9rem; color: var(--ink-soft); margin: 0; }
+
+  /* map grid */
+  .map { display: grid; grid-template-columns: repeat(2, 1fr); gap: .55rem .9rem;
+    max-width: var(--maxread); margin: 1rem 0; }
+  @media (max-width: 620px) { .map { grid-template-columns: 1fr; } }
+  .map div { display: flex; gap: .6rem; align-items: baseline; padding: .5rem .2rem;
+    border-bottom: 1px solid var(--line); }
+  .map dt { font-family: var(--mono); font-size: .82rem; color: var(--accent-ink);
+    font-weight: 600; min-width: 6.6rem; }
+  .map dd { margin: 0; font-size: .92rem; color: var(--ink-soft); }
+
+  /* cheat table */
+  .table-wrap { max-width: var(--maxread); overflow-x: auto; margin: 1rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+  th, td { text-align: left; padding: .6rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-faint); font-weight: 600; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+  footer { border-top: 1px solid var(--line); padding: 1.8rem 0 3rem; color: var(--ink-faint);
+    font-size: .86rem; max-width: var(--maxread); }
+  footer .path { font-size: .8em; }
+  .fade { opacity: 0; transform: translateY(8px); animation: rise .6s ease forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .fade { opacity: 1; transform: none; animation: none; } }
+
+  /* ---------- Print / PDF ---------- */
+  /* Side margins ZERO so a hero can bleed to the paper edge; top/bottom real so
+     pages 2..n never jam (container padding does NOT repeat per page). */
+  @page { size: Letter; margin: 11mm 0 13mm; }
+  @media print {
+    :root {
+      /* Force the light palette regardless of viewer theme. */
+      --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+      --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+      --accent:#FF5B35; --accent-ink:#C6360F;
+      --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --warn-bg:#FBF1DE;
+      --crit:#C0392B; --crit-bg:#FBE9E7; --blue:#3E7CB1; --blue-bg:#E8F0F7;
+      --shadow: none;
+    }
+    /* --maxread is a SCREEN reading measure; left as-is it leaves a dead band
+       down the right of every printed page. */
+    :root { --maxread: 100%; }
+    html { font-size: 16.5px; }
+    body { background:#fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; }
+    .fade { opacity:1 !important; transform:none !important; animation:none !important; }
+
+    .hero { margin: -11mm 0 0; padding: 13mm 13mm 10mm; border-bottom-width: 2px; }
+    .hero h1 { font-size: 30pt; }
+    .hero__lede { font-size: 12.5pt; color:#D4E0EA; }
+    .hero__meta { display:none; }
+
+    /* Single reading column; contents becomes a printed page-1 index. */
+    .shell { display:block; max-width: none; padding: 0 13mm; }
+    .toc { position: static; max-height: none; padding: 5mm 0 1mm; break-after: auto; }
+    .toc a { color: var(--ink-soft) !important; border-left-color: var(--line-strong); }
+    main { padding: 6mm 0 0; }
+    section:first-of-type { padding-top: 4mm; }
+
+    /* Keep blocks whole across page breaks. */
+    h2, h3, h4 { break-after: avoid; }
+    section { break-inside: auto; }
+    .box, .flow, .flow__step, .chip-row, .map { break-inside: avoid; }
+    tr, li { break-inside: avoid; }
+    /* Tables MAY break across pages, and their header repeats when they do.
+       `break-inside: avoid` on a table taller than a page does not keep it
+       whole — the renderer bumps the whole block to the next page and leaves
+       the current one two-thirds empty. That cost six wasted pages in the
+       Island who's-who v4 (a 15-row door list and a 13-row permit register),
+       and it is the same class as the wide-table column loss above: the print
+       CSS assumed every block fits on one page. Rows and list items still
+       stay whole, which is the part that actually matters to a reader. */
+    .table-wrap { break-inside: auto; }
+    table { break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    a.inline, .toc a { text-decoration: none; }
+    footer { break-inside: avoid; }
+  }
+</style>
+<style>
+  /* No table of contents, so the reference's two-column TOC grid becomes a single
+     reading column on screen. */
+  @media screen { .shell { grid-template-columns: minmax(0, 1fr); max-width: 50rem; } }
+  /* A briefing read in one sitting, not a handbook: it prints tighter than the
+     reference and keeps the hero key-figures the reference hides. */
+  /* Measured 9 Nov 2026 on Edge Skia/PDF m157: the reference's .hero{margin:-11mm 0 0}
+     does NOT escape the @page top margin. The hero's top 11mm (its padding) was clipped
+     away, leaving a white band above it and the eyebrow jammed against its top edge.
+     Page 1 alone gets a zero top margin, so the hero starts at the paper edge; pages
+     2..n keep the reference's 11mm. */
+  @page :first { margin-top: 0; }
+  @media print {
+    .hero { margin-top: 0; }
+    html { font-size: 12.4px; }
+    /* The reference sets body{font-size:17px} in absolute px, so its own
+       html{font-size:15px} print rule never reaches the body text. */
+    body { font-size: 10.4pt; line-height: 1.48; }
+    .hero { padding: 11mm 14mm 8mm; }
+    .hero h1 { font-size: 21pt; }
+    .hero__lede { font-size: 10.5pt; }
+    .hero__meta { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: 8.4pt; }
+    .shell { padding: 0 14mm; }
+    main { padding: 4mm 0 0; }
+    section { margin-bottom: 0; }
+    h2 { margin-top: 1.1rem; }
+    .box { padding: .7rem .9rem; margin: .7rem 0; }
+    .table-wrap { margin: .6rem 0; }
+    table { font-size: 8.6pt; }
+    th { font-size: 7.8pt; }
+    .flow__step p { font-size: 8.8pt; }
+    /* The reference keeps h2 with what follows but lets the kicker above it
+       orphan at a page foot. Bind the kicker to its heading. */
+    .kicker { break-after: avoid; }
+    /* A session opening (heading, lede, speaker line) stays with the box that follows it. */
+    section > .lede, section > .lede + p { break-after: avoid; }
+    footer { margin-top: 1rem; break-before: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero__wrap fade">
+    <p class="hero__eyebrow">KOR Structural &middot; Business Development &middot; Meeting synopsis and analysis</p>
+    <h1>Defence Canada BD meeting, 4 December 2026 &mdash; what was said, and what to do</h1>
+    <p class="hero__lede">Jim DesRoches, Conor Murtagh and Omar Alcazar on how KOR goes after Defence Construction Canada work, following the November industry days. Synopsis from the Teams transcript; every posting named was checked against MERX on 5 December.</p>
+    <div class="hero__meta">
+      <span>17 real DCC opportunities, incl. NORAD North</span>
+      <span>1 live structural RFP: Gagetown, closes 22 Jan</span>
+      <span>No structural job KOR can bid alone: it is a team</span>
+      <span>First step: name a security officer</span>
+    </div>
+  </div>
+</header>
+<div class="shell">
+  <main>
+    <section id="overview">
+      <p class="kicker">The meeting in brief</p>
+      <h2>The team asked for a hit list. Here it is, with the steps.</h2>
+      <p class="lede">The call agreed DCC work is worth chasing and asked Ian for one thing: the open jobs filtered by size, by whether KOR can bid alone, and by who would lead. Checking every posting changes three things said on the call: Borden is a builder&rsquo;s contract, not a design fee; the consultant list Jim wanted has closed; and no open structural job can be bid by KOR alone: structural design comes through a design-builder&rsquo;s team, or through a contractor.</p>
+      <ul class="plain">
+        <li><strong><a class="inline" href="#s1">Part 1 &mdash; What was said.</a></strong> The DCC lists, the projects named, security sponsorship, teaming, fees, and what was asked of Ian.</li>
+        <li><strong><a class="inline" href="#s2">Part 2 &mdash; What KOR already has.</a></strong> Every question on the call already has an answer: the app watches every DCC posting with its size, location, clearance and &ldquo;alone or teamed&rdquo;, and KOR already holds the MERX subscription.</li>
+        <li><strong><a class="inline" href="#s3">Part 3 &mdash; The hit list.</a></strong> Seventeen real opportunities, sorted, each with its value, clearance, timing and DCC contact.</li>
+      </ul>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ What to do, in order</p>
+        <ul class="plain">
+          <li><strong>1. Name a Company Security Officer and an alternate.</strong> Nothing can be sponsored until KOR has both; it is a designation and free training, not a hire. Listed as a first step in July, still unconfirmed at the August check, and not raised on the call. (<a class="inline" href="#s2">Part 2</a>)</li>
+          <li>⭐ <strong>2. Gagetown headquarters, about $100M &mdash; closes 22 January.</strong> Call design-builders bidding it now; once a team names KOR, ask DCC to sponsor the clearance citing GA260034_87465. (<a class="inline" href="#s3">Part 3</a>)</li>
+          <li>⭐ <strong>3. CFB Edmonton office, about $19M &mdash; posting February.</strong> Line up an Alberta design-builder before it posts; Islam is based in Alberta. The notice invites design-builders to start sponsorship now (APN 88357); KOR&rsquo;s follows once a team names it. (<a class="inline" href="#s3">Part 3</a>)</li>
+          <li>⭐ <strong>4. The North.</strong> Yellowknife storage and administration, about $40M, posting winter 2027; and NORAD Northern Basing at Inuvik, Yellowknife, Iqaluit and Goose Bay, each &ldquo;may exceed $5B&rdquo;, FSC Secret &mdash; find the design-builders pursuing them now. (<a class="inline" href="#s3">Part 3</a>)</li>
+          <li><strong>5. Borden, $168M &mdash; one call first.</strong> Ask DCC&rsquo;s contact who is designing the site-adapted buildings before pricing any fee. (<a class="inline" href="#s3">Part 3</a>)</li>
+          <li><strong>6. Jim&rsquo;s A49 call is worth making.</strong> A49&rsquo;s Vancouver office won a $401,582 DCC design job at Cold Lake last month. (<a class="inline" href="#s3">Part 3</a>)</li>
+          <li><strong>7. Set the next meeting.</strong> None was set; next Friday does not work for Jim or Conor, and Christmas is close. (<a class="inline" href="#s1">Part 1</a>)</li>
+        </ul>
+      </div>
+    </section>
+    <section id="s1">
+      <p class="kicker">Part 1 &middot; The call &middot; Teams, 4 December 2026, 40 min 44 s</p>
+      <h2>What was said</h2>
+      <p class="lede">Jim DesRoches ran the call and shared his screen on the DCC website and MERX. Conor Murtagh and Omar Alcazar took part. Ian Lalonde started the recording and left at 2:58 for another call; Islam Shabana was expected late and does not appear in the transcript; JM declined to join (16:32). Times are minutes:seconds into the recording; the source is the Teams transcript, which labels each speaker.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>The team agreed DCC work is worth chasing and asked for one thing: a filtered hit list &mdash; how big each job is, whether KOR can bid it alone or must join a team, and who the prime would be &mdash; then to split the calls among the four of them.</strong> Jim: <em>&ldquo;we&rsquo;re going to have to create our own kind of hit list.&rdquo;</em> (2:35)</p>
+      </div>
+
+      <h3>Where to look (Jim&rsquo;s screen-share)</h3>
+      <ul class="plain">
+        <li><strong>DCC&rsquo;s contract-activity list of awarded contracts</strong> &mdash; Jim: &ldquo;updated like daily&rdquo;; values from &ldquo;520 bucks&rdquo; to $198 million. Architecture 49, Arcadis and WSP appear often. Most work is in the central provinces and the east, &ldquo;not as much on the West Coast yet.&rdquo; Jim sees it as the list of who to team with. (5:16&ndash;7:18)</li>
+        <li><strong>The advance procurement notice (APN) list on MERX</strong> &mdash; &ldquo;stuff that people are just finding out about. Nobody&rsquo;s bid on it yet&rdquo;; three pages. Jim: this is where to focus, because the security clearance takes time. (7:18&ndash;8:20, 27:57&ndash;28:17)</li>
+        <li><strong>Open solicitations</strong> &mdash; seven pages; Conor noted &ldquo;a lot of them are closing on the 23rd of December.&rdquo; (27:35&ndash;27:54)</li>
+        <li><strong>Many APN titles do not say what the work is</strong> (a wing in Winnipeg, a base in Chilliwack); some are contractor source lists KOR does not want. Jim: <em>&ldquo;this is where we&rsquo;re going to need Ian&rsquo;s help to figure out. A, what is it that they want? Is it something we want to go after? How much is it for?&rdquo;</em> (10:27&ndash;11:55)</li>
+      </ul>
+
+      <h3>Projects named on the call</h3>
+      <ul class="plain">
+        <li><strong>Training Quarters Buildings 2 and 3, CFB Borden, Ontario &mdash; $168 million estimated for both</strong>; two five-storey buildings based on the existing S-166, &ldquo;lessons learned from the existing building.&rdquo; Jim read &ldquo;17 days and 22 hours left to bid&rdquo;; Omar said that is &ldquo;just the phase one,&rdquo; with a step 2 in February 2027. Looking at S-166, the three thought it was not complicated (Omar: &ldquo;Looks like a steel with the brace&rdquo;). Jim: <em>&ldquo;this is right up our alley. So how do we apply for, how do we get on this team?&rdquo;</em> (10:00, 28:32&ndash;37:49)</li>
+        <li><strong>Maintenance and Storage Hangar, Ottawa (modified design-build) &mdash; $180 to $220 million</strong>, &ldquo;brand new&rdquo;; Jim read 31 days to go. Conor recalled it from the first industry-day recording. (9:20&ndash;9:44, 37:49&ndash;38:17)</li>
+        <li><strong>A one-storey office building, Edmonton &mdash; about $19 million</strong>; Jim&rsquo;s example of one KOR could &ldquo;probably go after.&rdquo; (8:20)</li>
+        <li><strong>A Quick Response A&amp;E consultant source list</strong> (multidisciplinary architecture and engineering), seen under bid results: three-year lists up to $600,000 each, commissions of $5,000 to $50,000, a maximum commission of $100,000. Jim: <em>&ldquo;structural rate there. We want to be on this list.&rdquo;</em> He was unsure whether it was still open. (23:25&ndash;25:27)</li>
+        <li><strong>A European &ldquo;defence bank&rdquo; to be built in Canada</strong> &mdash; Omar&rsquo;s reading, raised as a reason to start on small DCC jobs now and be known when it comes. Not checked. (22:50&ndash;23:22)</li>
+      </ul>
+
+      <h3>Security clearance and teams</h3>
+      <ul class="plain">
+        <li><strong>Sponsorship needs a named DCC opportunity first, then the clearance.</strong> Jim and Conor read the DCC steps on screen: identify a DCC opportunity with security requirements, then submit a sponsorship request. Conor: <em>&ldquo;So we need to find the opportunities first.&rdquo;</em> (13:35&ndash;14:48, 28:32)</li>
+        <li><strong>ACEC.</strong> Conor noted ACEC sponsored the conference and many bidders are members; Jim did not think membership is needed. (12:47&ndash;13:24)</li>
+        <li><strong>Teams.</strong> Large jobs likely need a contractor prime, mid-sized ones an architect. Jim wants KOR on every team it can join for the same job: <em>&ldquo;let&rsquo;s get on all the teams.&rdquo;</em> (15:05&ndash;15:25, 18:44)</li>
+        <li><strong>Architecture 49.</strong> Omar suggested Jim reach out; JM told Jim he thinks A49 is associated with WSP. Both agreed any meeting should also cover A49&rsquo;s institutional and recreation work. (21:47&ndash;22:50)</li>
+        <li><strong>Jim has already written to two architects</strong> with what KOR compiled from the conference and is &ldquo;getting some pretty good feedback.&rdquo; (16:32&ndash;17:33)</li>
+      </ul>
+
+      <h3>Fees</h3>
+      <ul class="plain">
+        <li><strong>DCC gives a construction cost estimate, and qualified bids are expected to come down to fee.</strong> Jim: <em>&ldquo;we&rsquo;re not accustomed to preparing our fees based on a construction cost estimate.&rdquo;</em> (19:45, 31:45&ndash;32:09)</li>
+        <li><strong>Jim&rsquo;s numbers on Borden ($168M):</strong> KOR&rsquo;s fees &ldquo;usually 0.1 to 0.5%&rdquo; of construction cost; 0.1% is $168,000; &ldquo;double or triple that&rdquo; is likely; 0.3% is &ldquo;half a million&rdquo;; Omar&rsquo;s 0.9% would be $1.5 million. Omar: government work runs about three times KOR&rsquo;s usual fee, and a contact from &ldquo;SEMA Plus&rdquo; (as heard) told him one hangar earned about $3 million in fees. (30:36&ndash;36:49)</li>
+        <li><strong>Ways to calibrate:</strong> look at what awarded contracts were won for (Jim), and ask Islam, who has friends at Stantec, for a ballpark (Omar). (31:26, 33:54)</li>
+      </ul>
+
+      <h3>What they asked of Ian</h3>
+      <ul class="plain">
+        <li><strong>Filter the lists into a hit list</strong> &mdash; Conor: <em>&ldquo;See if Ian could philtre it for us.&rdquo;</em> (as transcribed) Jim: <em>&ldquo;he needs to guide us&hellip; as to how we create our own hit list.&rdquo;</em> (15:42&ndash;16:07)</li>
+        <li><strong>Confirm the MERX membership</strong> &mdash; <em>&ldquo;If we don&rsquo;t already have a membership, we should probably get one.&rdquo;</em> (12:40, 38:36)</li>
+        <li><strong>Jim expects the answer is already built</strong> &mdash; <em>&ldquo;he&rsquo;ll probably claim he&rsquo;s already given us this information&rdquo;</em> (15:48); <em>&ldquo;I bet you he&rsquo;s going to tell me it&rsquo;s all done. You guys just have to look at it.&rdquo;</em> (38:36)</li>
+        <li><strong>Next step:</strong> Jim and Ian start the list, circulate it to the four, assign contacts. Not next Friday (Jim and Conor are both busy); Conor flagged the Christmas break. No date was set. (18:19, 26:33&ndash;27:01, 39:07)</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Also on the call &mdash; not defence</p>
+        <p><strong>&ldquo;Grey Star&rdquo; (as transcribed), San Diego: KOR has been told it will do the job it bid.</strong> Architect JWDA; drawings expected next week; permit targeted for June; in Revit. Jim: &ldquo;It&rsquo;s a big job. Our fee is good size.&rdquo; (39:22&ndash;40:19)</p>
+      </div>
+      <p><strong>Not discussed:</strong> the North (Ian raised it at 0:50 and 1:34 before leaving; nobody returned to it), the military housing program, Indigenous partnering, or naming a Company Security Officer. Searched the transcript for: North, housing, Indigenous, CSO, security officer.</p>
+    </section>
+    <section id="s2">
+      <p class="kicker">Part 2 &middot; What KOR already has &middot; every ask on the call, answered</p>
+      <h2>Everything the team asked for is already in the Operations app</h2>
+      <p class="lede">Each question raised on the call, and where KOR already answers it. The BD screens of the Operations app hold the DCC work; KOR&rsquo;s defence briefs hold the process.</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>The app watches every DCC posting on MERX every day &mdash; 113 since July, 56 open today &mdash; and for each one shows how big it is, where it is, whether KOR can bid it alone or must join a team, the clearance it needs, and who has been winning DCC work.</strong> The hit list in Part 3 is that view.</p>
+      </div>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ Where to find it in the app</p>
+        <p><strong>Business Development &rarr; Opportunities.</strong> DCC jobs sit in the same list as every other opportunity, with three columns on every row: <strong>Value</strong>, <strong>Route</strong> (&ldquo;Bid direct&rdquo;, &ldquo;Join a design-build team&rdquo;, &ldquo;Through a contractor&rdquo;) and <strong>Security</strong>. To see only the defence work, open the box at the top that reads <strong>All kinds</strong> and choose <strong>Defence (DCC)</strong> &mdash; it shows every open DCC job, whichever of Signals, Bids or Mine is selected; click the <strong>Value</strong> heading to put the biggest first. Advance notices show the date the notice expires and when DCC expects to post the work.</p>
+      </div>
+
+      <h3>The asks, and the answers</h3>
+      <ul class="plain">
+        <li><strong>&ldquo;We need to scour the APN list on a regular basis.&rdquo;</strong> The app reads merx.com/dcc &mdash; advance procurement notices and open solicitations &mdash; every day. Borden Buildings 2 and 3, the Ottawa hangar and the Edmonton office are all in it.</li>
+        <li><strong>&ldquo;How much is it for? What is it?&rdquo;</strong> Each posting carries its estimated value, province, scope, delivery model (design-build, construction management, construction, standing offer, source list), security level and expected posting date.</li>
+        <li><strong>&ldquo;Can we bid it directly, or do we need a team?&rdquo;</strong> Each posting&rsquo;s Route says it plainly &mdash; bid direct, join a design-build team, or through a contractor &mdash; and the contractor source lists are marked &ldquo;Contractors only&rdquo; so they can be set aside.</li>
+        <li><strong>&ldquo;Who&rsquo;s winning these &mdash; who do we team with?&rdquo;</strong> DCC&rsquo;s awarded contracts are loaded into the app beside the postings, and the app captures the plan-holder lists from MERX.</li>
+        <li><strong>&ldquo;If we don&rsquo;t already have a MERX membership, we should get one.&rdquo;</strong> KOR has held a MERX DCC Organization subscription since 13 July 2026; the app uses it to read posting documents and plan holders.</li>
+        <li><strong>&ldquo;How does the security clearance work?&rdquo;</strong> KOR&rsquo;s Defence Security Clearance brief (9 October) and Defence Qualification Path (27 August) cover it: a firm cannot apply cold, but is sponsored against a posted solicitation &mdash; by DCC (an email citing the solicitation number) or by a prime; DOS takes about 2&ndash;4 months and FSC 6 months or more; a prime may not require a clearance before naming KOR on a team; apply the week a team names KOR, not at award.</li>
+        <li><strong>&ldquo;How do we get on a team?&rdquo;</strong> The July CFHA Comox&ndash;Esquimalt package holds a prime call list, a call script and a teaming-letter template.</li>
+        <li><strong>&ldquo;Where are these lists?&rdquo;</strong> The Day 2 industry-days synopsis named both in its &ldquo;Where KOR should look first&rdquo; box: the APN tab at merx.com/dcc, and awards at dcc-cdc.gc.ca/industry/contract-activity.</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ The first step nobody mentioned</p>
+        <p><strong>Nothing can be sponsored until KOR names a Company Security Officer and an alternate.</strong> It is a designation plus free training, not a hire. The July brief listed it as a first step; the August check recorded the outcome as unknown, and nothing since says it was done.</p>
+      </div>
+    </section>
+    <section id="s3">
+      <p class="kicker">Part 3 &middot; The hit list &middot; the open DCC postings, each checked against its MERX page on 5 December</p>
+      <h2>Seventeen real opportunities, one structural RFP live today</h2>
+      <p class="lede">Of the 56 open postings, 37 are construction source lists for contractors and are left out. The other 17 notices, and two services, are sorted the way Jim asked: how big, can KOR bid it alone, and who leads. Values, security levels and dates are from each posting; the person named is the DCC contact on it. MDB is modified design-build: KOR would join a design-builder&rsquo;s team. DOS is the basic company clearance (about 2&ndash;4 months); FSC Secret is the higher one (6 months or more).</p>
+
+      <div class="box box--tip">
+        <p class="box__label">▲ In one line</p>
+        <p><strong>No structural DCC job open today can be bid by KOR alone. Every structural opportunity is through a design-builder&rsquo;s team &mdash; and the first to act on is Gagetown, live now and closing 22 January, whose bid form asks for structural engineers&rsquo; rates.</strong></p>
+      </div>
+
+      <h3>The North &mdash; NORAD Northern Basing Infrastructure</h3>
+      <ul class="plain">
+        <li>⭐ <strong>Four northern sites, one design-build contract each, each &ldquo;may exceed $5B&rdquo;.</strong> Airfield work, new and repurposed hangars (about 33,000&nbsp;m&sup2; of hangar space in the notice&rsquo;s estimates), ammunition compounds, fuel, accommodation and warehousing. <strong>Inuvik and Yellowknife</strong> (one notice; Inuvik solicitation projected Fall 2026, Yellowknife Summer 2027; notice expires 8 December); <strong>Iqaluit</strong> (solicitation projected Fall 2027; notice expires 11 January); <strong>Goose Bay</strong> (notice expires 31 December). Contacts: Antoine am Rhyn (NWT, Nunavut), Gary Fulton (Goose Bay). <strong>FSC Secret</strong>, and the contracts allow self-performed work by the design-build team &mdash; the way in is a design-builder that already holds or is pursuing FSC.</li>
+      </ul>
+
+      <h3>Join a design-builder&rsquo;s team (MDB) &mdash; where KOR&rsquo;s structural work is</h3>
+      <ul class="plain">
+        <li>⭐ <strong>New Headquarters Buildings, 5 CDSB Gagetown NB &mdash; about $100M, up to seven buildings. LIVE request for proposals, closes 22 January 2027.</strong> Proposals from design-build teams; the bid form asks hourly rates for lead, senior and intermediate structural engineers. DOS. Contact: Jacob Lachapelle. (GA260034_87465)</li>
+        <li>⭐ <strong>General-Purpose Office Building, CFB Edmonton AB &mdash; about $19M.</strong> One storey, about 1,345&nbsp;m&sup2;, about 70 staff. Posting expected February 2027. DOS. Contact: Brett Cooper. The nearest to KOR, and Islam is based in Alberta. (APN 88357)</li>
+        <li>⭐ <strong>Storage and Administration Buildings, Yellowknife NWT &mdash; about $40M.</strong> 80 Falcon Road. Posting expected winter 2027; the notice&rsquo;s date has been moved three times, now 8 March 2027. DOS. Contact: Eric Ndayambaza. The North. (APN MPYK0033)</li>
+        <li><strong>Camp Petersville and Austere Village recapitalization, Gagetown NB &mdash; about $11M.</strong> A new ablution facility for about 500 people, a replacement command post with garage, and repairs; building AV5 may be replaced for structural deficiencies. Posting expected February 2027. DOS. Contact: Yuriy Klitynskyy. (HQ04022)</li>
+        <li><strong>New Facility and Compound, CFB Uplands (Ottawa) &mdash; about $17M.</strong> One storey, about 1,650&nbsp;m&sup2; inside a 6,500&nbsp;m&sup2; compound. Posting expected by March 2027. <strong>FSC Secret</strong> &mdash; too slow for KOR on this one. Contact: Priscille Vumi. (APN WA255006)</li>
+        <li><strong>Maintenance and Storage Hangar, Ottawa &mdash; $180&ndash;220M,</strong> plus about $120M of possible added scope. Posting expected winter 2027. <strong>FSC Secret</strong> &mdash; the same timing problem. Contact: Priscille Vumi. (APN OT261001)</li>
+      </ul>
+
+      <h3>Builder contracts &mdash; KOR only through the contractor</h3>
+      <ul class="plain">
+        <li><strong>Training Quarters Buildings 2 and 3, CFB Borden ON &mdash; about $168M for both.</strong> A construction procurement: expression of interest January 2027, tender February 2027; &ldquo;site-adapted&rdquo; from the existing S-166. The posting does not say who designs it, so the fee sums on the call do not apply until that is known. DOS. Contact: Victor Shekofteh &mdash; one call settles who the designer is. (APN 88280)</li>
+        <li><strong>CADSS/MAJAID Facility, 8 Wing Trenton ON &mdash; $12.5M.</strong> Steel warehouse with a 20-tonne crane and a parachute tower; design appears complete; contractors&rsquo; interest closes 21 December. DOS.</li>
+        <li><strong>Garage, DRDC Valcartier QC &mdash; $38M</strong>, conventional construction, January 2027. DOS.</li>
+        <li><strong>Construction management, Whitehorse Cadet Training Centre YT &mdash; about $50M</strong> over several years, 39 buildings. A construction manager contract; KOR&rsquo;s way in is through whoever wins it. DOS.</li>
+        <li><strong>Construction management, Bagotville QC &mdash; $105M</strong> over 5&ndash;10 years, including structural work. Same route. DOS.</li>
+      </ul>
+
+      <h3>Consultant work KOR could bid alone &mdash; but not structural</h3>
+      <ul class="plain">
+        <li><strong>Architectural standing offers, St-Jean and Montr&eacute;al QC</strong> &mdash; $500k a year each; architect-led, closes 13 January 2027.</li>
+        <li><strong>Geotechnical standing offer, Alberta, Saskatchewan, Manitoba</strong> &mdash; $3M over three years; closes 19 January 2027.</li>
+        <li><strong>Point-cloud building surveys, national</strong> &mdash; source lists for scanning and building models; $6.25M over five years for the West; notice closes 8 December, solicitation spring 2027.</li>
+        <li>Two more are services, not design: chlorine pool maintenance at Kingston and facility maintenance at 15 Wing Moose Jaw (titles only; not opened).</li>
+      </ul>
+
+      <div class="box box--screen">
+        <p class="box__label">▸ The list Jim wanted to be on</p>
+        <p><strong>The quick-response A&amp;E consultant source list has closed.</strong> The terms Jim read (three years, up to $600,000, commissions $5,000&ndash;$50,000, maximum $100,000) match two Atlantic lists, Halifax (closed 4 November) and Greenwood (closed 19 November); both need an office near the base. The nearest BC list, Esquimalt, closed in October 2025; watch for the next Esquimalt or Comox intake.</p>
+      </div>
+
+      <h3>Who wins DCC design work &mdash; one month of awards</h3>
+      <ul class="plain">
+        <li>DCC posts about one month of awards at a time (117 contracts, 5 Nov&ndash;4 Dec); the app keeps each month. <strong>Most design and study awards that month ran about $37k to $487k each</strong> (one northern radar heating job by Nunami Stantec was $1.6M). Architecture49&rsquo;s Vancouver office won the Cold Lake fuel-vault replacement design at $401,582; A49 also won Sault Ste. Marie ($75,101) and Moose Jaw hangar roof assessments ($130,375). AECOM, Stantec, EXP, AtkinsR&eacute;alis and EastPoint Engineering also won design work. <strong>No structural engineering firm was named.</strong></li>
+      </ul>
+    </section>
+    <footer>
+      <p><strong>Sources:</strong> the 4 Dec call; the Operations app; DCC&rsquo;s MERX postings and awards, read 5 Dec 2026.</p>
+    </footer>
+  </main>
+</div>
+</body>
+</html>
