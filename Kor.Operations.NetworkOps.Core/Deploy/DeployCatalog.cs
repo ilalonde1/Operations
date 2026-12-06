@@ -23,9 +23,9 @@ public static class DeployCatalog
     public static readonly IReadOnlyList<DeployOp> All =
     [
         new(MigrateToKorOps, "Migrate / update to KOR Operations",
-            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V35 (2026-11-29, app 2026.11.29.2): V34 (the Workload Meeting changes of 27 Nov and the PM Tools Inspections card) plus the drafting manager beside the PM in the Workload Meeting's \"Due in the next N weeks\" list, and the meeting report's email addressed to current staff only; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
+            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V36 (2026-12-06, app 2026.12.06.1): V35 plus Defence Construction Canada work in Opportunities - Value, Route and Security columns on every row and Defence (DCC) in the kind filter; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
             Disruptive: true, TimeoutSeconds: 900,
-            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V35.zip"),
+            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V36.zip"),
     ];
 
     public static DeployOp? Get(string key) => All.FirstOrDefault(o => o.Key == key);
