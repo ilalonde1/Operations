@@ -240,3 +240,62 @@ Builds/tests were unpiped, in Debug, and scoped to the requested projects. The s
 | `git diff --check` | Passed. |
 
 There are 13 added offline test cases. The 10 skips are six pursuit-lifecycle integration cases, two SQL/database checks and two Doctrine store cases. Compared with Round 1's reported totals, eight more database-dependent cases are skipped because the live connection variable was cleared. SQL syntax/schema/permissions, actual audit insertion/restore, and concurrent locking were **not executed against a database**. No cleanup database dry run, apply, restore, migration, publish, deployment, commit or push was performed. Round 1 changes remain intact; Round 2 changes only the shared lifecycle SQL, cleanup store/command, ingestion contract comment, two test files and this appended section. One session, no sub-agents or external model APIs; token/dollar cost was not measured.
+
+## Round 3
+
+Completed 6 December 2026 on `signals-noise`, starting at `40c3b96c`, without committing. The goal was to hide Won/Lost signals by default while preserving explicit status choices, ownership and bid history. Completion required the requested filtered App tests, an App Debug build, and this evidence record. Work used local code, mocked stores and saved render fixtures; no database, publish, push or deployment.
+
+Read the Round 3 brief and repository guidance, then searched `tools/`, `docs/`, the hub predicate and its callers, status filtering, Grab eligibility and existing App tests. Confirmed the original predicate checked kind/dismissal but not status, the list's status filter starts null, and `OpportunityStatus.Lost` is 7. The brief's live dismissal counts, 74 remaining rows, deployment state and attribution to DataRetirementJob were **not independently verified**: that would require the prohibited database/live inspection.
+
+**Implementation and regression coverage:**
+
+| File:line | Change or evidence |
+|---|---|
+| `Kor.Operations.App/BusinessDevelopment/Workspace/OpportunityHubSelection.cs:48` | Adds an optional status choice. The Signals branch at line 55 hides Won and Lost for both Application and Other unless the chosen status equals the row's status. Existing kind/dismissal checks and Bids/Mine branches remain intact. |
+| `Kor.Operations.App/Opportunities/OpportunitiesViewModel.cs:1104` | Passes `StatusFilter` into the shared predicate. The exact-status filter at line 1109 still applies, so choosing Lost shows Lost only, choosing Won shows Won only, and clearing the choice restores open signals. The small-work count at line 67 uses the same filtering path. |
+| `Kor.Operations.App/Opportunities/OpportunitiesViewModel.cs:1055` | Preserves explicit deep-link reveal: opening a closed signal selects its status when needed. Simply clearing the status filter would now leave that selected row hidden. |
+| `Kor.Operations.App/BusinessDevelopment/Workspace/BazaarViewModel.cs:66` | Existing Grab caller inherits the shared default. Inspection also found that `BazaarOpportunitySelector.cs:29` already requires New status, so Grab was already excluding Won/Lost; no separate Grab production edit was needed. |
+| `Kor.Operations.App/BusinessDevelopment/Workspace/OpportunitiesHubView.xaml.cs:158` | Existing Signals tab count also inherits the new default predicate. No header code change. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:21` | Four default-exclusion cases: Won/Lost crossed with Other/Application. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:29` | Four cases retain Won/Lost in Bids for Bid/Award kinds, through both the predicate and collection view. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:45` | Four Mine cases, one per kind, each checking all five statuses and excluding another owner's Lost row. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:66` | Four explicit-status cases exercise default open rows, Won/Lost selection, clearing, New selection, and continued dismissal/kind exclusion in the real collection view. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:87` | Small-work count follows the same status choice and reveal behavior. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:108` | Four deep-link cases preserve closed-signal reveal through ID/key selection, with conflicting filters initially present. |
+| `Kor.Operations.App/Kor.Transmittals.App.Tests/BusinessDevelopment/OpportunityHubStatusTests.cs:126` | Two Grab cases retain only unowned, undismissed New signals, for Other/Application. |
+
+There are **23 new offline test cases**. They check the shared predicate, actual view-model collection filtering/counts, ownership, explicit status choices, deep links and Grab eligibility. They do not execute SQL, verify live populations or drive a live window's input routing; a broken Status ComboBox binding could escape these new checks. The existing Defence source-specific behavior is unchanged and covered by the requested Dcc tests.
+
+**Validation actually run:**
+
+Both test commands cleared `KOR_HUB_VERIFY_DB`, `KOR_OPPORTUNITIES_OPPORTUNITIESDB` and `KOR_DOCTRINE_TEST_DB` in their child PowerShell process; no credential values were printed or saved. Commands were unpiped and used Debug.
+
+1. Before changing production code:
+
+   ```powershell
+   dotnet test 'Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj' -c Debug --filter 'FullyQualifiedName~OpportunityHubStatusTests' -nologo
+   ```
+
+   **9 failed / 14 passed / 0 skipped / 23 total; exit 1.** Four default-exclusion cases and four collection-view cases showed the closed rows still visible; the small-work count was 3 instead of 1. Bids, Mine, Grab and deep-link preservation cases passed against the pre-fix production code.
+
+2. After the production fix, the requested gate:
+
+   ```powershell
+   dotnet test 'Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj' -c Debug --filter 'FullyQualifiedName~OpportunityHub|FullyQualifiedName~Dcc|FullyQualifiedName~Bazaar|FullyQualifiedName~BdScreensRender' -nologo
+   ```
+
+   **143 passed / 2 skipped / 0 failed / 145 total; exit 0**, 31 seconds test execution. All 23 new cases passed. The skips were the two opt-in `OpportunityHubLiveTests`, as required by the no-database scope.
+
+3. I initially ran the brief's shorthand `dotnet build 'Kor.Operations.App' -c Debug -nologo`. It selected `Kor.Operations.App/Kor.Operations.App.sln`, inadvertently building beyond the authorized project scope. It finished with **exit 1, 0 warnings, 1 error**: EmailFilerv2's documented `MSB4019` OfficeTools-target mismatch under dotnet. This was an incorrect build target, not evidence that EmailFilerv2 is broken. The corrected project-only command was:
+
+   ```powershell
+   dotnet build 'Kor.Operations.App/Kor.Operations.App.csproj' -c Debug -nologo
+   ```
+
+   **Succeeded; exit 0, 0 warnings, 0 errors**, 3.01 seconds. Use the explicit `.csproj` path for this App build; the directory also contains a solution.
+
+4. Opened the freshly generated `%TEMP%/kor-bd-screens/dcc-ordinary-1366x768.png` and `dcc-grab-1366x768.png`. Both display populated grids and their headers. These are existing DCC/Bids fixture renders, not visual proof of live Signals population changes.
+
+5. `git diff --check` passed. Final scope is two production files, one new test file and this appended response. The user-supplied `docs/codex/CODEX-SIGNALS-NOISE-3.md` was already untracked and remains unchanged. No pre-existing application or process was closed.
+
+Process record: one session, no sub-agents, two test runs, two standalone build attempts (one mistakenly selected the solution), no external model calls; token/dollar cost was not measured. The tests reproduced the defect in nine cases before the fix. The process correction is to use the explicit App `.csproj` for builds, even when a brief abbreviates the target to its directory.

@@ -1052,7 +1052,9 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         if (!OpportunityFilterPredicate(row))
         {
             // Each setter refreshes the collection view.
-            StatusFilter = null;
+            // Opening a closed signal explicitly must reveal it despite the open-leads default.
+            StatusFilter = HubSegment == OpportunityHubSegment.Signals
+                && row.Model.Status is OpportunityStatus.Won or OpportunityStatus.Lost ? row.Model.Status : null;
             TierFilter = null;
             ProvinceFilter = null;
             PrimeConsultantOnly = false;
@@ -1099,7 +1101,7 @@ public sealed class OpportunitiesViewModel : ObservableObject, IAiContextProvide
         }
         else
         {
-            if (HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind)) return false;
+            if (HubSegment is { } segment && !OpportunityHubSelection.Matches(row, segment, _hubActor, _hubKind, StatusFilter)) return false;
             if (applyWorkSize && HubSegment is { } sizeSegment
                 && !OpportunityHubSelection.MatchesWorkSize(row, sizeSegment, HubWorkFilter)) return false;
         }

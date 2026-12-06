@@ -45,12 +45,15 @@ internal static class OpportunityHubSelection
         return filter switch { OpportunityWorkFilter.CollapseSmaller => !collapsed,
             OpportunityWorkFilter.SmallerOnly => collapsed, _ => true };
     }
-    internal static bool Matches(OpportunityRowView row, OpportunityHubSegment segment, string actor, OpportunityKind? kind = null)
+    internal static bool Matches(OpportunityRowView row, OpportunityHubSegment segment, string actor, OpportunityKind? kind = null,
+        OpportunityStatus? statusFilter = null)
     {
         if (row.Model.DismissedAtUtc is not null || (kind.HasValue && row.Kind != kind)) return false;
         return segment switch
         {
-            OpportunityHubSegment.Signals => row.Kind is OpportunityKind.Application or OpportunityKind.Other,
+            // Closed signals need an explicit choice of that status. Other filters still apply.
+            OpportunityHubSegment.Signals => row.Kind is OpportunityKind.Application or OpportunityKind.Other
+                && (row.Model.Status is not (OpportunityStatus.Won or OpportunityStatus.Lost) || row.Model.Status == statusFilter),
             OpportunityHubSegment.Bids => row.Kind is OpportunityKind.Bid or OpportunityKind.Award,
             OpportunityHubSegment.Mine => !string.IsNullOrWhiteSpace(actor)
                 && string.Equals(row.OwnerStaffId.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase),
