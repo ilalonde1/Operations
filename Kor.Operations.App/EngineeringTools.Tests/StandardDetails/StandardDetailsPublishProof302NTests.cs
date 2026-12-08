@@ -192,6 +192,157 @@ public sealed class StandardDetailsPublishProof302NTests
         }
     }
 
+    /// <summary>
+    /// THE PROOF of Save layout (board row 9671) in Revit, on the same proof copies and under the same skip (KOR_SD_PROOF_302N=1).
+    /// It makes a "move by the gatekeeper" the only permitted way a model is written: one office placement is shifted 20 mm in the
+    /// db and the proof copies are published (the publish permit's apply moves that viewport on the proof MASTER - the rebuild from
+    /// the db placing it there), then the office placement is put back. Now the proof MASTER holds a move the db does not: exactly
+    /// what the gatekeeper leaves. Save layout then runs for real (REAL MasterPublisher.SaveLayoutAsync, REAL read repository and
+    /// promoter, REAL procedures) inside ONE transaction that is ALWAYS rolled back - the office sets and detail.OfficeBuild end as
+    /// they began, proven 602 of 602 against the last build.
+    ///
+    /// COVERS: Save layout reads 602, plans exactly 1 changed placement on exactly 1 sheet - that view - at the moved LeftMm within
+    /// 1 mm (inside the transaction the office row reads it back, and vw_LastOfficeBuild's newest build is 'save-layout'); the
+    /// MASTER is closed again; and the drift check of that MASTER against what Save layout recorded reads 0 findings.
+    /// DOES NOT COVER: the office MASTER on fs01, the WPF menu item (unit-tested: hidden without the publisher role), a move of a
+    /// title only (the read states titles; the pure tests cover them), a committed save.
+    /// A same-class fault it would NOT catch: a read that drifts by under 1 mm on every save would pass each save and accumulate.
+    /// </summary>
+    [ProofFact]
+    public async Task Save_layout_brings_a_move_made_on_the_master_back_into_the_office_sets_on_302N()
+    {
+        var reader = new KorStandardsReadRepository(Conn("KorStandardsDb"));
+        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        var document = Path.GetFileName(ProofMaster);
+        var lastBuild = await reader.LoadLastOfficeBuildAsync(document)
+            ?? throw new InvalidOperationException("No last build recorded for the master's file name.");
+        var office = await LoadOfficeAsync();
+        Note($"SAVE LAYOUT START last build {lastBuild.Id} ({lastBuild.Kind}) {lastBuild.Placements.Count}; office {office.Count}; "
+             + $"proof MASTER sha256 {Sha256(ProofMaster)[..12]}");
+        Assert.Equal(0, CompareOfficeWithBuild(office, lastBuild, out _));
+
+        var realPolicy = File.ReadAllBytes(Policy);
+        if (File.Exists(PolicyBackup) && !File.ReadAllBytes(PolicyBackup).SequenceEqual(realPolicy))
+            throw new InvalidOperationException("A different policy backup already exists; refusing to overwrite it.");
+        File.WriteAllBytes(PolicyBackup, realPolicy);
+        OfficeRow? shifted = null;
+        IReadOnlyList<OfficeRow>? savedSheet = null;
+        var restored = false;
+        try
+        {
+            File.WriteAllText(Policy, JsonSerializer.Serialize(new { masterPath = ProofMaster, authoringPath = ProofAuthoring },
+                new JsonSerializerOptions { WriteIndented = true }));
+
+            // Step 1: the move, made the only way a model may be written - shift in the db, publish the proof copies.
+            shifted = PickShiftable(office);
+            savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
+            File.WriteAllText(Path.Combine(ProofDir, $"office-sheet-{shifted.SheetNumber}-before-save-layout-proof-{DateTime.Now:yyyyMMdd-HHmmss}.json"),
+                ProjectSetPayload.BuildPlacementsJson(savedSheet.Select(o => o.Payload())));
+            var shift = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
+                ? o.Payload() with { LeftMm = o.LeftMm + (decimal)ShiftMm } : o.Payload()));
+            Assert.True(shift.Ok, shift.Message);
+            Note($"save-layout step 1: shifted {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} LeftMm {shifted.LeftMm} -> {shifted.LeftMm + (decimal)ShiftMm}");
+            var run = await PublishAsync("save-layout step 1 publish");
+            Assert.True(run.Error is null, run.Error?.ToString());
+            var placed = Assert.Single(run.Captured!, p => p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber);
+            Note($"save-layout step 1: the rebuild placed view {shifted.ViewId} at LeftMm {placed.LeftMm:0.###}; moves {run.Result!.SheetBuild!.Moves.Count}");
+            Assert.Single(run.Result.SheetBuild.Moves);
+
+            // Step 2: the db back as it was; the proof MASTER keeps the move (what a gatekeeper's edit in Revit leaves).
+            var back = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+            restored = back.Ok;
+            Assert.True(back.Ok, back.Message);
+            Assert.Equal(0, CompareOfficeWithBuild(await LoadOfficeAsync(), lastBuild, out _));
+            Note("save-layout step 2: office restored, equal to the last build; the proof MASTER holds the move");
+
+            // Step 3: Save layout for real, inside a transaction that is always rolled back.
+            await using var cn = new SqlConnection(Conn("KorStandardsPromoterDb"));
+            await cn.OpenAsync();
+            await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+            try
+            {
+                var bridge = new DrafterBridgeClient(BridgeRoot);
+                var result = await new MasterPublisher(bridge, reader, new StandardDetailsMasterPublishOptions(ProofAuthoring, ProofMaster, BridgeRoot), promoter, Note)
+                    .SaveLayoutAsync(TimeSpan.FromMinutes(20), "row-9671 proof 302N", cn, tx);
+                Note($"save-layout step 3: read {result.Read.Count}; changed {result.Plan.Changed} on {result.Plan.Sheets.Count} sheet(s); build {result.BuildId} (rolled back); "
+                     + string.Join(" | ", result.Plan.Changes));
+                Assert.Equal(lastBuild.Placements.Count, result.Read.Count);
+                Assert.Equal(1, result.Plan.Changed);
+                var sheet = Assert.Single(result.Plan.Sheets);
+                Assert.Equal(shifted.SheetId, sheet.Sheet.ProjectSheetId);
+                var saved = sheet.Sheet.Placements.Single(p => p.DetailNumber == shifted.DetailNumber && p.LeftMm != shifted.LeftMm);
+                Assert.InRange(saved.LeftMm, shifted.LeftMm + (decimal)ShiftMm - 1, shifted.LeftMm + (decimal)ShiftMm + 1);
+
+                await using (var q = new SqlCommand(@"SELECT TOP 1 Kind FROM detail.vw_LastOfficeBuild WHERE Document = @d;
+SELECT LeftMm FROM detail.vw_ProjectSetDetails WHERE ProjectSheetId = @s AND OccurrenceViewElementId = @v;", cn, tx))
+                {
+                    q.Parameters.AddWithValue("@d", document);
+                    q.Parameters.AddWithValue("@s", shifted.SheetId);
+                    q.Parameters.AddWithValue("@v", shifted.ViewId);
+                    await using var r = await q.ExecuteReaderAsync();
+                    Assert.True(await r.ReadAsync());
+                    var kind = r.GetString(0);
+                    Assert.True(await r.NextResultAsync() && await r.ReadAsync());
+                    var left = r.GetDecimal(0);
+                    Note($"save-layout step 3: inside the transaction, last build kind {kind}; office LeftMm of view {shifted.ViewId} {left}");
+                    Assert.Equal("save-layout", kind);
+                    Assert.InRange(left, shifted.LeftMm + (decimal)ShiftMm - 1, shifted.LeftMm + (decimal)ShiftMm + 1);
+                }
+
+                // Step 4: the drift check of that MASTER against what Save layout recorded.
+                var ping = await bridge.SendAsync(new { verb = "ping" }, TimeSpan.FromMinutes(2));
+                Assert.DoesNotContain(ProofMaster, ping.Result.GetProperty("openDocs").EnumerateArray().Select(d => d.TryGetProperty("path", out var p) ? p.GetString() : null));
+                var bindings = await reader.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true);
+                await bridge.SendAsync(new { verb = "opendoc", path = ProofMaster, detach = false, worksets = "preserve" }, TimeSpan.FromMinutes(20));
+                try
+                {
+                    var check = await bridge.SendAsync(new
+                    {
+                        verb = "sheetlayout", mode = "check", docPath = ProofMaster,
+                        catalogueViewIds = bindings.Where(b => b.ViewElementId is not null).Select(b => b.ViewElementId!.Value).Distinct().OrderBy(x => x).ToArray(),
+                        sheets = OfficeBuildPayload.ToSheets(result.Read),
+                    }, TimeSpan.FromMinutes(20));
+                    var findings = OfficeBuildPayload.Findings(check.Result, new Dictionary<long, string>());
+                    Note($"save-layout step 4: drift check against the save-layout build: {findings.Count} finding(s) ({Kinds(findings)})");
+                    Assert.Empty(findings);
+                }
+                finally
+                {
+                    await bridge.SendAsync(new { verb = "opendoc", path = ProofAuthoring, detach = false, worksets = "preserve" }, TimeSpan.FromMinutes(20));
+                    await bridge.SendAsync(new { verb = "closedoc", doc = Path.GetFileNameWithoutExtension(ProofMaster) }, TimeSpan.FromMinutes(5));
+                }
+            }
+            finally
+            {
+                await tx.RollbackAsync();
+                Note("save-layout step 3: transaction rolled back");
+            }
+        }
+        finally
+        {
+            if (!restored && shifted is not null && savedSheet is not null)
+            {
+                var restore = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+                Note($"save-layout finally: restore {shifted.SheetNumber}: {restore.Ok} {restore.Message}");
+            }
+
+            var after = await LoadOfficeAsync();
+            var mismatches = CompareOfficeWithBuild(after, lastBuild, out var equalAfter);
+            var sameAsBefore = after.Count == office.Count && after.Zip(office).All(x => x.First.SameValues(x.Second));
+            var buildNow = await reader.LoadLastOfficeBuildAsync(document);
+            Note($"save-layout end: office equals last build {equalAfter} of {lastBuild.Placements.Count} ({mismatches} mismatches); same as before {sameAsBefore}; "
+                 + $"last build still {buildNow?.Id} ({buildNow?.Kind})");
+            File.WriteAllBytes(Policy, realPolicy);
+            var policyBack = File.ReadAllBytes(Policy).SequenceEqual(realPolicy);
+            if (policyBack) File.Delete(PolicyBackup);
+            Note($"save-layout end: policy restored byte-equal: {policyBack}; proof MASTER sha256 {Sha256(ProofMaster)[..12]} (holds the move; reset it from the real MASTER before the next proof)");
+            Assert.True(policyBack, "The policy file was not restored byte-equal.");
+            Assert.Equal(0, mismatches);
+            Assert.True(sameAsBefore, "The office layout differs from its pre-proof snapshot.");
+            Assert.Equal(lastBuild.Id, buildNow?.Id);
+        }
+    }
+
     private sealed record Run(MasterPublishResult? Result, Exception? Error, IReadOnlyList<OfficeBuildPlacement>? Captured, IReadOnlyList<string> Requests);
 
     private async Task<Run> PublishAsync(string name)
@@ -363,6 +514,10 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
             Placements = placements;
             return Task.FromResult(new OfficeBuildRecordResult(true, "captured by the proof, not recorded", 0));
         }
+
+        public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
+            IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+            => throw new System.InvalidOperationException("The publish proof never saves a layout.");
     }
 
     private static string Conn(string name)

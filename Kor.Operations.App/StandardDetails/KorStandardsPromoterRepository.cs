@@ -622,6 +622,50 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             return new OfficeBuildRecordResult(true, $"Recorded build {id} ({r.GetInt32(r.GetOrdinal("Placements"))} placements).", id);
         }, message => new OfficeBuildRecordResult(false, message, null));
 
+    /// <summary>
+    /// SAVE LAYOUT's write (row 9671), in ONE transaction: each changed office sheet through detail.SaveProjectSheet (every placement
+    /// of the sheet, the moved ones updated), then the MASTER's read as a 'save-layout' build (detail.RecordOfficeBuild), so the next
+    /// publish's drift check compares the MASTER with what it holds now. Any refusal rolls all of it back and comes back as its message.
+    /// Joins a caller's transaction when given one (the 302N proof, which always rolls back).
+    /// </summary>
+    public async Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
+        IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+    {
+        var own = connection is null;
+        var cn = connection ?? new SqlConnection(_connectionString);
+        SqlTransaction? tx = transaction;
+        try
+        {
+            if (own) await cn.OpenAsync();
+            if (tx is null) tx = (SqlTransaction)await cn.BeginTransactionAsync();
+            foreach (var sheet in sheets)
+                await ExecSaveProjectSheetAsync(cn, tx, sheet.SetId, sheet.Sheet, changedBy);
+            var recorded = await RecordOfficeBuildAsync("save-layout", document, read, note, changedBy, cn, tx);
+            if (!recorded.Ok)
+            {
+                if (transaction is null) await tx.RollbackAsync();
+                return recorded;
+            }
+
+            if (transaction is null) await tx.CommitAsync();
+            return recorded;
+        }
+        catch (SqlException ex)
+        {
+            if (transaction is null && tx is not null)
+            {
+                try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
+            }
+
+            return new OfficeBuildRecordResult(false, ex.Message, null);
+        }
+        finally
+        {
+            if (transaction is null && tx is not null) await tx.DisposeAsync();
+            if (own) await cn.DisposeAsync();
+        }
+    }
+
     private static SqlCommand ProjectCommand(string proc, SqlConnection cn, SqlTransaction? tx)
         => new(proc, cn, tx) { CommandType = CommandType.StoredProcedure, CommandTimeout = SqlTimeouts.UiFacing };
 

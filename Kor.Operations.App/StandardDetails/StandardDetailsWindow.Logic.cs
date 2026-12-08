@@ -994,6 +994,89 @@ public partial class StandardDetailsWindow
         }
     }
 
+    private async void SaveLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureCanPublishAction())
+        {
+            return;
+        }
+
+        if (_korStandardsRepo == null || _promoterRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
+        {
+            MessageBox.Show(this, "Save layout needs the KorStandards catalogue and promoter connections and StandardDetails.MasterPath and StandardDetails.BridgeRoot in App.config.",
+                "Standard Details - Save layout", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            this,
+            $"Bring the layout of the MASTER back into the office sets?\n\nMASTER:\n{options.MasterPath}\n\n"
+            + "Every catalogue viewport and title you moved on the MASTER in Revit (and saved) is written to the office sets, so the next "
+            + "publish builds them where they are now. Nothing changes in Revit. Only moves are saved: a viewport added, removed or moved to "
+            + "another sheet stops it, and nothing is written.\n\nThe first read of the MASTER takes about 4 minutes.",
+            "Standard Details - Save layout",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        SaveLayoutMenuItem.IsEnabled = false;
+        SetActivityMessage("Saving the MASTER's layout to the office sets...", BannerTone.Info);
+        try
+        {
+            var publisher = new MasterPublisher(new DrafterBridgeClient(options.BridgeRoot), _korStandardsRepo, options, _promoterRepo,
+                message => Dispatcher.Invoke(() => SetActivityMessage(message, BannerTone.Info)));
+            var result = await publisher.SaveLayoutAsync(TimeSpan.FromMinutes(15), _userIdentity);
+            SetActivityMessage($"Saved layout: {result.Plan.Changed} placement(s) on {result.Plan.Sheets.Count} sheet(s); build {result.BuildId} recorded.", BannerTone.Success);
+            MessageBox.Show(this, BuildSaveLayoutSummary(result), "Standard Details - Save layout", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (MasterLayoutSaveRefusedException ex)
+        {
+            SetActivityMessage($"Save layout stopped: {ex.Refusals.Count} edit(s) on the MASTER are not moves. Nothing was saved.", BannerTone.Warning);
+            Log.Warning("Standard Details: Save layout refused. {Refusals}", ex.Message);
+            MessageBox.Show(this, BuildListSummary(MasterLayoutSaveRefusedException.Instruction, ex.Refusals), "Standard Details - Save layout Stopped",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            SetActivityMessage("Save layout failed. Review the error before retrying.", BannerTone.Error);
+            Log.Warning(ex, "Standard Details: Save layout failed.");
+            MessageBox.Show(this, ex.Message, "Standard Details - Save layout Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            SaveLayoutMenuItem.IsEnabled = true;
+        }
+    }
+
+    /// <summary>Save layout's result for the message box: what was read, what moved (up to 40 named; all are in the log), the build.</summary>
+    internal static string BuildSaveLayoutSummary(MasterLayoutSaveResult result)
+    {
+        var heading = $"Read {result.Read.Count} catalogue viewport(s) from the MASTER; office sets hold {result.Plan.Office}. "
+            + (result.Plan.Changed == 0
+                ? "Nothing had moved: the office sets already match the MASTER."
+                : $"Saved {result.Plan.Changed} moved placement(s) on {result.Plan.Sheets.Count} sheet(s).")
+            + $" Recorded as build {result.BuildId}, so the next publish's check compares the MASTER with it.";
+        Log.Information("Standard Details: Save layout build {Build}. {Changes}", result.BuildId, string.Join("; ", result.Plan.Changes));
+        return BuildListSummary(heading, result.Plan.Changes);
+    }
+
+    /// <summary>A heading and its items, at most 40 shown (a message box cannot scroll); the rest are counted.</summary>
+    internal static string BuildListSummary(string heading, IReadOnlyList<string> items)
+    {
+        const int shown = 40;
+        var text = new StringBuilder();
+        text.AppendLine(heading);
+        if (items.Count > 0) text.AppendLine();
+        foreach (var item in items.Take(shown))
+            text.AppendLine($"- {item}");
+        if (items.Count > shown)
+            text.AppendLine($"... and {items.Count - shown} more (all are in the app log).");
+        return text.ToString().TrimEnd();
+    }
+
     /// <summary>The drift check's stop, for the message box: the instruction, counts by kind, then the findings. A message box
     /// cannot scroll, so past 40 the rest are counted here and every one is in the log (the exception's message lists all).</summary>
     internal static string BuildMasterDriftSummary(MasterPublishDriftException drift)

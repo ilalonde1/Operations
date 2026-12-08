@@ -83,6 +83,8 @@ internal interface IMasterPublishCatalogue
     Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false);
 
     Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document);
+
+    Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync();
 }
 
 /// <summary>The writes a publish makes (KorStandardsPromoterRepository; a test supplies its own).</summary>
@@ -94,6 +96,10 @@ internal interface IMasterPublishRecorder
 
     Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
         string? note, string changedBy,
+        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null);
+
+    Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
+        IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy,
         Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null);
 }
 
@@ -611,20 +617,57 @@ internal sealed class MasterPublisher
         if (detailNumbers.Count == 0)
             throw new InvalidOperationException("The catalogue binds no detail views, so the MASTER's sheets cannot be checked. Nothing was published.");
 
+        var check = await OnMasterAsync(session, new
+        {
+            verb = "sheetlayout", mode = "check", docPath = _options.MasterPath,
+            catalogueViewIds = detailNumbers.Keys.OrderBy(x => x).ToArray(),
+            sheets = OfficeBuildPayload.ToSheets(lastBuild.Placements),
+        }, MasterUse.Check, bridgeTimeout);
+
+        var hasFindings = TryGetProperty(check!.Result, "findings", out var listed) && listed.ValueKind == JsonValueKind.Array;
+        var hasCount = TryGetInt32(check.Result, "placements", out var compared);
+        if (!hasFindings || !hasCount)
+            throw new InvalidOperationException("The Revit connector's MASTER check reply has no "
+                + string.Join(" and no ", new[] { hasFindings ? null : "'findings' list", hasCount ? null : "'placements' count" }.Where(x => x is not null))
+                + " (it needs KOR.Drafter bridge 1.0.77 or later). Nothing was published.");
+        var findings = OfficeBuildPayload.Findings(check.Result, detailNumbers);
+        if (findings.Count > 0)
+            throw new MasterPublishDriftException(lastBuild, findings);
+        return new MasterDriftCheck(lastBuild, compared, findings.Count);
+    }
+
+    /// <summary>Why the MASTER is opened read-only: the publish's drift check, or Save layout's read (row 9671). Only the words differ.</summary>
+    private enum MasterUse
+    {
+        Check,
+        SaveLayout,
+    }
+
+    /// <summary>
+    /// Sends ONE read-only sheetlayout request to the MASTER on fs01: opened the way AUTHORING is (opendoc, not detached) unless it is
+    /// already open, and closed again without saving. An already open MASTER (the gatekeeper's own session) is used as it stands
+    /// and left open - but only when the connector says it has NO unsaved changes (a reply that does not say is not a clean MASTER;
+    /// Save layout reads the FILE's edits, so unsaved ones would be lost). Every failure says what was and was not done.
+    /// </summary>
+    private async Task<BridgeReply> OnMasterAsync(JsonElement session, object request, MasterUse use, TimeSpan bridgeTimeout)
+    {
+        var (nothing, then, failedTo) = use == MasterUse.Check
+            ? ("Nothing was published.", "then publish", "checked")
+            : ("Nothing was saved.", "then Save layout", "read");
         var openMaster = FindOpenMaster(session);
         var masterWasOpen = openMaster is not null;
         if (openMaster is { } open)
         {
-            // Already open (the gatekeeper's own session): it is checked as it stands and left open. Whether it has unsaved
-            // changes must be KNOWN - a reply that does not say is not a clean MASTER.
             if (!TryGetBool(open, "modified", out var modified))
-                throw new InvalidOperationException("The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be checked. Close the MASTER in Revit, then publish. Nothing was published.");
+                throw new InvalidOperationException($"The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be {failedTo}. Close the MASTER in Revit, {then}. {nothing}");
             if (modified)
-                throw new InvalidOperationException("The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, then publish. Nothing was published.");
+                throw new InvalidOperationException(use == MasterUse.Check
+                    ? $"The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, {then}. {nothing}"
+                    : $"The MASTER is open in Revit with unsaved changes. Save it in Revit (Save layout reads the saved file), {then}. {nothing}");
         }
 
-        BridgeReply? check = null;
-        Exception? checkFailure = null;
+        BridgeReply? reply = null;
+        Exception? failure = null;
         var openFailed = false;
         try
         {
@@ -641,16 +684,11 @@ internal sealed class MasterPublisher
                 }
             }
 
-            check = await _bridge.SendAsync(new
-            {
-                verb = "sheetlayout", mode = "check", docPath = _options.MasterPath,
-                catalogueViewIds = detailNumbers.Keys.OrderBy(x => x).ToArray(),
-                sheets = OfficeBuildPayload.ToSheets(lastBuild.Placements),
-            }, SheetLayoutTimeout(bridgeTimeout));
+            reply = await _bridge.SendAsync(request, SheetLayoutTimeout(bridgeTimeout));
         }
         catch (Exception ex)
         {
-            checkFailure = ex;
+            failure = ex;
         }
 
         if (!masterWasOpen)
@@ -670,25 +708,67 @@ internal sealed class MasterPublisher
             catch (Exception closeFailure)
             {
                 throw new InvalidOperationException(
-                    (checkFailure is null ? "" : $"The MASTER could not be checked ({checkFailure.Message}). ")
-                    + $"The MASTER opened for the check may still be open - closing it failed ({closeFailure.Message}); close it in Revit without saving. Nothing was published.",
-                    checkFailure ?? closeFailure);
+                    (failure is null ? "" : $"The MASTER could not be {failedTo} ({failure.Message}). ")
+                    + $"The MASTER opened for the {(use == MasterUse.Check ? "check" : "read")} may still be open - closing it failed ({closeFailure.Message}); close it in Revit without saving. {nothing}",
+                    failure ?? closeFailure);
             }
         }
 
-        if (checkFailure is not null)
-            throw new InvalidOperationException($"The MASTER could not be checked against the last build: {checkFailure.Message} Nothing was published.", checkFailure);
+        if (failure is not null)
+            throw new InvalidOperationException(use == MasterUse.Check
+                ? $"The MASTER could not be checked against the last build: {failure.Message} {nothing}"
+                : $"The MASTER's sheets could not be read: {failure.Message} {nothing}", failure);
+        return reply!;
+    }
 
-        var hasFindings = TryGetProperty(check!.Result, "findings", out var listed) && listed.ValueKind == JsonValueKind.Array;
-        var hasCount = TryGetInt32(check.Result, "placements", out var compared);
-        if (!hasFindings || !hasCount)
-            throw new InvalidOperationException("The Revit connector's MASTER check reply has no "
-                + string.Join(" and no ", new[] { hasFindings ? null : "'findings' list", hasCount ? null : "'placements' count" }.Where(x => x is not null))
-                + " (it needs KOR.Drafter bridge 1.0.77 or later). Nothing was published.");
-        var findings = OfficeBuildPayload.Findings(check.Result, detailNumbers);
-        if (findings.Count > 0)
-            throw new MasterPublishDriftException(lastBuild, findings);
-        return new MasterDriftCheck(lastBuild, compared, findings.Count);
+    /// <summary>
+    /// SAVE LAYOUT (board row 9671, Ian 7 Dec #151079): the gatekeeper moved catalogue viewports or titles on the MASTER in Revit and
+    /// saved it; this reads the MASTER's sheets (sheetlayout read, the db frame), matches them with the office sets
+    /// (<see cref="OfficeLayoutSave.Plan"/>) and, when nothing refuses, writes the moved placements back and records the read as a
+    /// 'save-layout' build in one transaction - so the next publish's drift check reads 0 and the rebuild places them where Revit has
+    /// them. Changes nothing in Revit. A refusal (an edit that is not a move) writes nothing and names every item.
+    /// </summary>
+    internal async Task<MasterLayoutSaveResult> SaveLayoutAsync(TimeSpan bridgeTimeout, string changedBy,
+        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null)
+    {
+        ValidateOptions();
+        if (_promoterRepository is null)
+            throw new InvalidOperationException("No KorStandards promoter connection is configured, so the layout cannot be saved. Nothing was saved.");
+        var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
+        await OpenAuthoringAsync(bridgeTimeout);
+
+        var bindings = await _standardsRepository.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true);
+        var detailNumbers = bindings.Where(x => x.ViewElementId is not null)
+            .GroupBy(x => x.ViewElementId!.Value)
+            .ToDictionary(g => g.Key, g => g.First().DetailNumber);
+        if (detailNumbers.Count == 0)
+            throw new InvalidOperationException("The catalogue binds no detail views, so the MASTER's sheets cannot be read. Nothing was saved.");
+
+        _reportProgress?.Invoke("Reading the MASTER's sheets (the first read of a freshly opened file takes about 4 minutes)...");
+        var reply = await OnMasterAsync(session.Result, new
+        {
+            verb = "sheetlayout", mode = "read", docPath = _options.MasterPath,
+            catalogueViewIds = detailNumbers.Keys.OrderBy(x => x).ToArray(),
+        }, MasterUse.SaveLayout, bridgeTimeout);
+        var read = OfficeBuildPayload.FromRead(reply.Result);
+        var unframed = OfficeBuildPayload.NoTitleBlock(reply.Result);
+        if (unframed.Count > 0)
+            throw new InvalidOperationException($"Catalogue details sit on MASTER sheets with no title block, so their positions cannot be stated: {string.Join(", ", unframed)}. Nothing was saved.");
+        if (read.Count == 0)
+            throw new InvalidOperationException("The MASTER's sheets hold no catalogue viewports. Nothing was saved.");
+
+        var office = await _standardsRepository.LoadOfficeLayoutAsync();
+        var plan = OfficeLayoutSave.Plan(office, read, detailNumbers);
+        if (plan.Refusals.Count > 0)
+            throw new MasterLayoutSaveRefusedException(plan.Refusals);
+
+        _reportProgress?.Invoke($"Saving {plan.Changed} moved placement(s) on {plan.Sheets.Count} office sheet(s)...");
+        var document = Path.GetFileName(_options.MasterPath);
+        var recorded = await _promoterRepository.SaveOfficeLayoutAsync(plan.Sheets, document, read,
+            $"Save layout {DateTime.UtcNow:O}: {plan.Changed} placement(s) on {plan.Sheets.Count} sheet(s)", changedBy, connection, transaction);
+        if (!recorded.Ok || recorded.BuildId is not { } buildId)
+            throw new InvalidOperationException($"The layout was not saved: {recorded.Message} Nothing was saved.");
+        return new MasterLayoutSaveResult(read, plan, buildId);
     }
 
     /// <summary>The MASTER's entry in a ping's "openDocs", or null when it is not open.</summary>

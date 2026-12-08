@@ -603,6 +603,42 @@ ORDER BY SheetOrder, PlacementOrder;";
     }
 
     /// <summary>
+    /// Every office placement with the MASTER view it binds (detail.vw_ProjectSetDetails, Owner 'office'): what Save layout (row
+    /// 9671) matches the MASTER's sheets against. A placement with no bound view cannot be matched and is refused here, never skipped.
+    /// </summary>
+    public async Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync()
+    {
+        const string sql = @"
+SELECT ProjectSetId, ProjectSheetId, SheetName, SheetNumber, SheetWidthMm, SheetHeightMm, PlacementOrder, OccurrenceViewElementId,
+       DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType
+FROM detail.vw_ProjectSetDetails
+WHERE Owner = N'office'
+ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
+
+        var rows = new List<OfficeLayoutRow>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            decimal? D(int i) => r.IsDBNull(i) ? null : r.GetDecimal(i);
+            var detail = r.GetStringOrEmpty(8).Trim();
+            var sheetNumber = r.IsDBNull(3) ? "" : r.GetString(3).Trim();
+            if (r.IsDBNull(7))
+                throw new InvalidOperationException($"Office sheet {sheetNumber} holds {detail} with no bound MASTER view, so its layout cannot be matched. Nothing was saved.");
+            rows.Add(new OfficeLayoutRow(r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2), sheetNumber,
+                (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6), r.GetInt64(7),
+                new ProjectPlacementPayload(detail, r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12),
+                    r.IsDBNull(13) ? null : r.GetString(13), r.IsDBNull(14) ? null : r.GetGuid(14), r.IsDBNull(15) ? null : r.GetInt32(15),
+                    D(16), D(17), D(18), r.IsDBNull(19) ? null : r.GetString(19))));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
     /// The newest recorded build of one document (detail.vw_LastOfficeBuild, db 201): what the last publish or Save layout
     /// left on the office sheets, keyed by the master's FILE NAME (e.g. KOR-Standard-Details-R24.rvt). Null when nothing has
     /// been recorded for it - the publish's drift check then stops rather than skip itself.

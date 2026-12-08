@@ -74,6 +74,23 @@ internal sealed class MasterPublishDriftException : InvalidOperationException
 
 /// <summary>What the drift check answered when it let the publish go on: the build it compared with, how many placements
 /// the connector compared (its reply's "placements") and how many findings it returned.</summary>
+/// <summary>Save layout refused (row 9671): an edit on the MASTER that is not a move. Nothing was written; every item is named.</summary>
+internal sealed class MasterLayoutSaveRefusedException : InvalidOperationException
+{
+    internal const string Instruction = "The MASTER holds edits Save layout does not bring back (it saves moves only). Nothing was saved.";
+
+    internal MasterLayoutSaveRefusedException(IReadOnlyList<string> refusals)
+        : base(Instruction + Environment.NewLine + string.Join(Environment.NewLine, refusals))
+    {
+        Refusals = refusals;
+    }
+
+    internal IReadOnlyList<string> Refusals { get; }
+}
+
+/// <summary>What Save layout read from the MASTER, what it wrote back, and the 'save-layout' build it recorded.</summary>
+internal sealed record MasterLayoutSaveResult(IReadOnlyList<OfficeBuildPlacement> Read, OfficeLayoutPlan Plan, int BuildId);
+
 internal sealed record MasterDriftCheck(OfficeBuild Build, int Compared, int Findings);
 
 /// <summary>Revit's backups of this publish's temp file that were removed beside the MASTER, and any that could not be.</summary>
@@ -199,4 +216,139 @@ internal static class OfficeBuildPayload
                 detailNumbers.TryGetValue(viewId, out var number) ? number : null);
         }).ToList();
 
+}
+
+/// <summary>One office placement as the database holds it (detail.vw_ProjectSetDetails, Owner 'office'), with the MASTER view it
+/// binds (OccurrenceViewElementId): the row Save layout (row 9671) updates.</summary>
+internal sealed record OfficeLayoutRow(
+    int SetId,
+    int SheetId,
+    string SheetName,
+    string SheetNumber,
+    double SheetWidthMm,
+    double SheetHeightMm,
+    int Order,
+    long ViewId,
+    ProjectPlacementPayload Payload);
+
+/// <summary>One office sheet Save layout writes back (every placement of the sheet, in its order, the moved ones updated).</summary>
+internal sealed record OfficeLayoutSheetSave(int SetId, ProjectSheetSave Sheet, int Changed);
+
+/// <summary>What Save layout will write: the sheets to save, each change in words, and why it must refuse (nothing is written then).</summary>
+internal sealed record OfficeLayoutPlan(
+    IReadOnlyList<OfficeLayoutSheetSave> Sheets,
+    IReadOnlyList<string> Changes,
+    IReadOnlyList<string> Refusals,
+    int Read,
+    int Office)
+{
+    internal int Changed => Sheets.Sum(s => s.Changed);
+}
+
+/// <summary>
+/// SAVE LAYOUT (board row 9671, Ian 7 Dec #151079, #124982's guarded Save): the gatekeeper moves catalogue viewports or their titles
+/// on the MASTER in Revit; the app reads the MASTER's sheets back (sheetlayout read, the db frame) and this decides what goes into the
+/// office sets. It brings back POSITIONS ONLY - box left, top, width, height, title offset and line - matched by (sheet number, view
+/// id), which is unique on every office sheet (live 8 Dec: 602 of 602 placements carry a view id, 602 distinct pairs). Anything else
+/// Revit shows is a different edit and REFUSES the whole save, each named: a catalogue viewport on a MASTER sheet that no office set
+/// holds (add it with Compose Sheet), an office placement the MASTER sheet no longer shows (removed or moved to another sheet in
+/// Revit), a view read twice on one sheet. A title value Revit does not state (R20/21) keeps the stored one, as the drift check
+/// never counts it as a difference. Values are compared as stored: millimetres rounded to the column's 2 places.
+/// DOES NOT COVER: instructions, scale, viewport type, sheet names or sizes (the composer's), and the order of placements.
+/// </summary>
+internal static class OfficeLayoutSave
+{
+    internal static OfficeLayoutPlan Plan(IReadOnlyList<OfficeLayoutRow> office, IReadOnlyList<OfficeBuildPlacement> read,
+        IReadOnlyDictionary<long, string> detailNumbers)
+    {
+        var refusals = new List<string>();
+        var changes = new List<string>();
+        string Name(long viewId) => detailNumbers.TryGetValue(viewId, out var n) ? n : $"view {viewId}";
+        static (string, long) Key(string sheet, long viewId) => (sheet.Trim().ToUpperInvariant(), viewId);
+
+        var readByKey = new Dictionary<(string, long), OfficeBuildPlacement>();
+        foreach (var r in read)
+        {
+            if (!readByKey.TryAdd(Key(r.Sheet, r.ViewId), r))
+                refusals.Add($"{r.Sheet} {Name(r.ViewId)}: the MASTER shows this view twice on the sheet; remove one in Revit.");
+        }
+
+        var officeByKey = new Dictionary<(string, long), OfficeLayoutRow>();
+        foreach (var o in office)
+        {
+            if (!officeByKey.TryAdd(Key(o.SheetNumber, o.ViewId), o))
+                refusals.Add($"{o.SheetNumber} {o.Payload.DetailNumber}: the office set holds this view twice on the sheet.");
+        }
+
+        foreach (var (key, r) in readByKey.OrderBy(k => k.Key.Item1, StringComparer.Ordinal).ThenBy(k => k.Key.Item2))
+        {
+            if (!officeByKey.ContainsKey(key))
+                refusals.Add($"{r.Sheet} {Name(r.ViewId)}: on the MASTER sheet but in no office set; add it with Compose Sheet, or remove it in Revit.");
+        }
+
+        foreach (var (key, o) in officeByKey.OrderBy(k => k.Key.Item1, StringComparer.Ordinal).ThenBy(k => k.Value.Order))
+        {
+            if (!readByKey.ContainsKey(key))
+                refusals.Add($"{o.SheetNumber} {o.Payload.DetailNumber}: in the office set but not on the MASTER sheet (removed, or moved to another sheet, in Revit).");
+        }
+
+        var sheets = new List<OfficeLayoutSheetSave>();
+        if (refusals.Count == 0)
+        {
+            foreach (var sheet in office.GroupBy(o => o.SheetId).OrderBy(g => g.First().SheetNumber, StringComparer.Ordinal))
+            {
+                var changed = 0;
+                var payloads = new List<ProjectPlacementPayload>();
+                foreach (var o in sheet.OrderBy(o => o.Order))
+                {
+                    var r = readByKey[Key(o.SheetNumber, o.ViewId)];
+                    var p = o.Payload;
+                    var updated = p with
+                    {
+                        LeftMm = ProjectSetPayload.Mm(r.LeftMm),
+                        TopMm = ProjectSetPayload.Mm(r.TopMm),
+                        WidthMm = ProjectSetPayload.Mm(r.WidthMm),
+                        HeightMm = ProjectSetPayload.Mm(r.HeightMm),
+                        LabelOffsetXmm = r.LabelOffsetXmm is { } && r.LabelOffsetYmm is { } ? ProjectSetPayload.Mm(r.LabelOffsetXmm) : p.LabelOffsetXmm,
+                        LabelOffsetYmm = r.LabelOffsetXmm is { } && r.LabelOffsetYmm is { } ? ProjectSetPayload.Mm(r.LabelOffsetYmm) : p.LabelOffsetYmm,
+                        LabelLineMm = r.LabelLineMm is { } ? ProjectSetPayload.Mm(r.LabelLineMm) : p.LabelLineMm,
+                    };
+                    if (updated != p)
+                    {
+                        changed++;
+                        changes.Add(Describe(o, p, updated));
+                    }
+
+                    payloads.Add(updated);
+                }
+
+                if (changed > 0)
+                {
+                    var first = sheet.First();
+                    sheets.Add(new OfficeLayoutSheetSave(first.SetId,
+                        new ProjectSheetSave(first.SheetId, first.SheetName, first.SheetNumber, first.SheetWidthMm, first.SheetHeightMm, payloads), changed));
+                }
+            }
+        }
+
+        return new OfficeLayoutPlan(sheets, changes, refusals, read.Count, office.Count);
+    }
+
+    private static string Describe(OfficeLayoutRow o, ProjectPlacementPayload before, ProjectPlacementPayload after)
+    {
+        var parts = new List<string>();
+        void Field(string name, decimal? a, decimal? b)
+        {
+            if (a != b) parts.Add($"{name} {a?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "-"} -> {b?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "-"}");
+        }
+
+        Field("left", before.LeftMm, after.LeftMm);
+        Field("top", before.TopMm, after.TopMm);
+        Field("width", before.WidthMm, after.WidthMm);
+        Field("height", before.HeightMm, after.HeightMm);
+        Field("title x", before.LabelOffsetXmm, after.LabelOffsetXmm);
+        Field("title y", before.LabelOffsetYmm, after.LabelOffsetYmm);
+        Field("title line", before.LabelLineMm, after.LabelLineMm);
+        return $"{o.SheetNumber} {o.Payload.DetailNumber}: {string.Join(", ", parts)} mm";
+    }
 }

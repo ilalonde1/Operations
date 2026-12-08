@@ -335,6 +335,87 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Contains("KOR-D-00045", new MasterPublishDriftException(build, findings).Message); // the exception carries every one
     }
 
+    // ------------------------------------------------------------------ Save layout (board row 9671)
+
+    private Task<MasterLayoutSaveResult> SaveLayoutAsync()
+        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge")), _catalogue,
+                new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge")), _recorder, null)
+            .SaveLayoutAsync(TimeSpan.FromSeconds(15), "row-9671-test");
+
+    [Fact]
+    public async Task Save_layout_reads_the_master_writes_only_the_moved_placement_and_records_what_it_read()
+    {
+        var result = await SaveLayoutAsync();
+
+        // Read-only on the MASTER: opened, read, closed again (AUTHORING re-activated first); no write verb reaches Revit.
+        var verbs = _bridge.Verbs();
+        Assert.Equal(new[] { "opendoc", "sheetlayout", "opendoc", "closedoc" }, verbs.SkipWhile(v => v != "opendoc").Skip(1).ToArray());
+        var read = _bridge.Single("sheetlayout");
+        Assert.Equal("read", read["mode"]!.GetValue<string>());
+        Assert.Equal(_master, read["docPath"]!.GetValue<string>());
+        Assert.Equal(new long[] { 101, 102, 103 }, read["catalogueViewIds"]!.AsArray().Select(x => x!.GetValue<long>()).ToArray());
+        Assert.DoesNotContain("savedoc", verbs);
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);
+
+        // One sheet, written whole in its order; only view 101 changed (left 5 -> 10, the title line Revit now states); the
+        // fields Save layout does not own (instructions, scale, viewport type) and view 102 (no title stated) are kept as stored.
+        var sheet = Assert.Single(_recorder.SavedSheets!);
+        Assert.Equal((7, 70, 1), (sheet.SetId, sheet.Sheet.ProjectSheetId!.Value, sheet.Changed));
+        Assert.Equal(new[] { "KOR-D-00001", "KOR-D-00002" }, sheet.Sheet.Placements.Select(p => p.DetailNumber).ToArray());
+        Assert.Equal(new ProjectPlacementPayload("KOR-D-00001", 10, 20, 100, 80, "keep me", null, 10, 1, -2, 50, "No Title"), sheet.Sheet.Placements[0]);
+        Assert.Equal(_catalogue.OfficeLayout[1].Payload, sheet.Sheet.Placements[1]);
+        Assert.Equal(("save-layout", "KOR-Standard-Details-R24.rvt", 2), (_recorder.Kind, _recorder.Document, _recorder.Placements!.Count));
+        Assert.Equal(new[] { "save-layout" }, _recorder.Events);
+        Assert.Equal(77, result.BuildId);
+        Assert.Equal("D1.01 KOR-D-00001: left 5 -> 10, title line - -> 50 mm", Assert.Single(result.Plan.Changes));
+    }
+
+    [Fact]
+    public async Task Save_layout_refuses_an_edit_that_is_not_a_move_and_writes_nothing()
+    {
+        // View 102 left the sheet in Revit, and view 103 (pending) was placed on D1.02: neither is a move.
+        _bridge.ReadViewports = new object[]
+        {
+            new { sheet = Sheet, viewportId = 9001, viewId = 101, left_mm = 10.0, top_mm = 20.0, width_mm = 100.0, height_mm = 80.0 },
+            new { sheet = "D1.02", viewportId = 9004, viewId = 103, left_mm = 1.0, top_mm = 2.0, width_mm = 3.0, height_mm = 4.0 },
+        };
+
+        var refused = await Assert.ThrowsAsync<MasterLayoutSaveRefusedException>(SaveLayoutAsync);
+
+        Assert.Equal(2, refused.Refusals.Count);
+        Assert.Contains("D1.02 KOR-D-00003: on the MASTER sheet but in no office set", refused.Message);
+        Assert.Contains("D1.01 KOR-D-00002: in the office set but not on the MASTER sheet", refused.Message);
+        Assert.Contains("Nothing was saved", refused.Message);
+        Assert.Empty(_recorder.Events);
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys); // still closed again
+    }
+
+    [Fact]
+    public async Task Save_layout_refuses_a_master_open_with_unsaved_changes_and_leaves_it_open()
+    {
+        _bridge.OpenDocs[_master] = true;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(SaveLayoutAsync);
+
+        Assert.Contains("unsaved changes. Save it in Revit (Save layout reads the saved file)", error.Message);
+        Assert.Contains("Nothing was saved.", error.Message);
+        Assert.DoesNotContain("sheetlayout", _bridge.Verbs());
+        Assert.DoesNotContain("closedoc", _bridge.Verbs());
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
+    public async Task Save_layout_with_nothing_moved_saves_no_sheet_and_still_records_the_build()
+    {
+        _catalogue.OfficeLayout[0] = _catalogue.OfficeLayout[0] with { Payload = _catalogue.OfficeLayout[0].Payload with { LeftMm = 10, LabelLineMm = 50 } };
+
+        var result = await SaveLayoutAsync();
+
+        Assert.Empty(_recorder.SavedSheets!);
+        Assert.Equal(0, result.Plan.Changed);
+        Assert.Equal(new[] { "save-layout" }, _recorder.Events); // the db and Revit agree as of now: recorded, so the drift check reads 0
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _bridge.DisposeAsync();
@@ -368,6 +449,17 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             AskedFor = document;
             return Task.FromResult(LastBuild is not null && document == LastBuild.Document ? LastBuild : null);
         }
+
+        /// <summary>The office set the fake bridge's read answers, except view 101 stored 5 mm further left and with no title line.</summary>
+        internal List<OfficeLayoutRow> OfficeLayout { get; } = new()
+        {
+            new OfficeLayoutRow(7, 70, "Typical", Sheet, 1066.8, 762, 1, 101,
+                new ProjectPlacementPayload("KOR-D-00001", 5, 20, 100, 80, "keep me", null, 10, 1, -2, null, "No Title")),
+            new OfficeLayoutRow(7, 70, "Typical", Sheet, 1066.8, 762, 2, 102,
+                new ProjectPlacementPayload("KOR-D-00002", 120, 20, 90, 60, null, null, null, 3, 4, 25, null)),
+        };
+
+        public Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync() => Task.FromResult<IReadOnlyList<OfficeLayoutRow>>(OfficeLayout);
     }
 
     private sealed class FakeRecorder : IMasterPublishRecorder
@@ -399,6 +491,16 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             (Kind, Document, Placements) = (kind, document, placements);
             return Task.FromResult(Reply);
         }
+
+        internal IReadOnlyList<OfficeLayoutSheetSave>? SavedSheets { get; private set; }
+
+        public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
+            IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+        {
+            Events.Add("save-layout");
+            (SavedSheets, Kind, Document, Placements) = (sheets, "save-layout", document, read);
+            return Task.FromResult(Reply);
+        }
     }
 
     /// <summary>Answers the bridge's file protocol (inbox/*.json -> outbox/*.json) the way bridge 1.0.74's verbs answer.</summary>
@@ -424,6 +526,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         internal object? ApplyReply { get; set; }
 
         internal string[] NoTitleBlock { get; set; } = Array.Empty<string>();
+
+        /// <summary>What a sheetlayout read answers instead of the two default viewports.</summary>
+        internal object[]? ReadViewports { get; set; }
 
         /// <summary>Open documents by path, with "modified" (null: the ping leaves it out).</summary>
         internal Dictionary<string, bool?> OpenDocs { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -547,7 +652,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     return new
                     {
                         mode = "read", count = 2, noTitleBlock = NoTitleBlock,
-                        viewports = new object[]
+                        viewports = ReadViewports ?? new object[]
                         {
                             new { sheet = Sheet, viewportId = 9001, viewId = 101, left_mm = 10.0, top_mm = 20.0, width_mm = 100.0, height_mm = 80.0, label_offset_mm = new[] { 1.0, -2.0 }, label_line_mm = 50.0 },
                             new { sheet = Sheet, viewportId = 9003, viewId = 102, left_mm = 120.0, top_mm = 20.0, width_mm = 90.0, height_mm = 60.0, label_offset_mm = (double[]?)null, label_line_mm = (double?)null },

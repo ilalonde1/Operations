@@ -203,6 +203,8 @@
                                 <Separator/>
                                 <MenuItem Header="Compose Sheet..." Click="ComposeSheet_Click"/>
                                 <MenuItem Header="Publish to Master..." Click="PublishToMaster_Click"/>
+                                <MenuItem x:Name="SaveLayoutMenuItem" Header="Save layout from Master..." Click="SaveLayout_Click" Visibility="Collapsed"
+                                          ToolTip="Brings viewports and titles you moved on the MASTER in Revit back into the office sets (publishers only)."/>
                                 <Separator/>
                                 <MenuItem Header="Sync Part Images" Click="SyncPartImages_Click"/>
                                 <Separator/>
