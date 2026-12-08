@@ -50,11 +50,11 @@ public sealed class MasterPublisherArchiveTests : IDisposable
     public void Interrupted_commit_preserves_recovery_record_and_refuses_another_publish()
     {
         var master = Path.Combine(_folder, "MASTER.rvt");
-        using (var held = MasterPublisher.AcquirePublishLock(master))
+        using (var held = MasterPublisher.AcquirePublishLock(master, out _))
             MasterPublisher.WritePublishLock(held, "committing", "candidate.rvt", "last-good.rvt");
         var before = File.ReadAllText(master + ".publish.lock");
 
-        var error = Assert.Throws<InvalidOperationException>(() => MasterPublisher.AcquirePublishLock(master));
+        var error = Assert.Throws<InvalidOperationException>(() => MasterPublisher.AcquirePublishLock(master, out _));
 
         Assert.Contains("previous publish stopped", error.Message);
         Assert.Equal(before, File.ReadAllText(master + ".publish.lock"));

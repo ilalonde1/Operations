@@ -25,7 +25,12 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// prepare(layout:true) -> saveas -> delete -> apply -> save -> read in that order, the apply carries ONLY the keys the
 /// publish permit accepts, and the build is recorded after the MASTER file is replaced with exactly what the read returned;
 /// a refused record is reported in the result and leads the summary, the MASTER still replaced; the JSON shapes to the bridge
-/// ("sheets") and to detail.RecordOfficeBuild (@Placements, the nine OPENJSON names).
+/// ("sheets") and to detail.RecordOfficeBuild (@Placements, the nine OPENJSON names); review 4887: a MASTER already open and
+/// clean is checked where it stands and neither opened nor closed, one open with unsaved changes - or whose ping does not
+/// say - stops before the check and is left open, and an opendoc that fails after Revit opened the MASTER still closes it;
+/// the summary prints the check's stored count; every stop leaves the publish lock byte-for-byte as it was, a success marks
+/// it complete; Revit's backup of THIS publish's temp (from its second save) is removed on success - and reported - and on a
+/// stop after that save, while the MASTER's own backup and another publish's files beside it are never touched.
 /// DOES NOT COVER: Revit (the fake answers what bridge 1.0.74's code says it answers; the real verb is proven in Revit
 /// separately), the permit's own refusals (CataloguePublishPermit, tested in KOR.Drafter), PDF capture (every export fails
 /// and the publish is told to allow it), the WPF message boxes, the live procedure (see the gated live test below).
@@ -48,9 +53,23 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         _master = Path.Combine(_folder, "MASTER", "KOR-Standard-Details-R24.rvt");
         _authoring = Path.Combine(_folder, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
         File.WriteAllText(_master, "last good master");
+        // What a real MASTER folder holds besides the MASTER: none of it is this publish's, so none of it may be removed.
+        foreach (var decoy in Decoys) File.WriteAllText(Path.Combine(MasterDir, decoy), "not this publish's");
+        File.WriteAllText(LockPath, "{\"phase\":\"complete\",\"candidate\":null,\"backup\":null}");
         _bridge = new FakeBridge(Path.Combine(_folder, "bridge"));
         _recorder.Master = _master;
     }
+
+    private static readonly string[] Decoys =
+    {
+        "KOR-Standard-Details-R24.0001.rvt",                                                            // the MASTER's own backup
+        "KOR-Standard-Details-R24.publishing.20200101000000.0123456789abcdef0123456789abcdef.0001.rvt", // another publish's backup
+        "KOR-Standard-Details-R24.publishing.20200101000000.0123456789abcdef0123456789abcdef.rvt",      // another publish's temp
+    };
+
+    private string MasterDir => Path.GetDirectoryName(_master)!;
+
+    private string LockPath => _master + ".publish.lock";
 
     private Task<MasterPublishResult> PublishAsync()
         => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge")), _catalogue,
@@ -62,8 +81,13 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     {
         _bridge.CheckFindings.Add(new { kind = "moved", sheet = Sheet, viewId = 101, viewportId = 9001, detail = "top-left at (12, 20) mm, stored (10, 20)" });
         _bridge.CheckFindings.Add(new { kind = "unlisted", sheet = "D1.02", viewId = 102, viewportId = 9002, detail = "a catalogue viewport on a sheet that has no layout entry" });
+        var lastPublish = "{\"phase\":\"complete\",\"candidate\":\"x.publishing.1.rvt\",\"backup\":\"_archive\\\\x.rvt\"}"u8.ToArray();
+        File.WriteAllBytes(LockPath, lastPublish);
 
         var drift = await Assert.ThrowsAsync<MasterPublishDriftException>(PublishAsync);
+
+        Assert.Equal(lastPublish, File.ReadAllBytes(LockPath)); // the stop leaves the lock as the last publish left it, not "preparing"
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);   // closed again
 
         Assert.Equal(2, drift.Findings.Count);
         Assert.Equal("KOR-D-00001", drift.Findings[0].DetailNumber);
@@ -120,7 +144,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.DoesNotContain(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "read");
         Assert.Equal("last good master", File.ReadAllText(_master));
         Assert.Empty(_recorder.Events);
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(_master)!, "*.publishing.*.rvt")); // the temp file was cleaned up
+        // The temp file was cleaned up; the decoys (another publish's files, the MASTER's own backup) were not touched.
+        Assert.Equal(Decoys.OrderBy(x => x), Directory.GetFiles(MasterDir, "*.rvt").Select(Path.GetFileName).Where(n => n != Path.GetFileName(_master)).OrderBy(x => x));
     }
 
     [Fact]
@@ -159,11 +184,78 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Null(result.BuildRecordFailure);
         Assert.Equal(new[] { ("move", 1), ("place", 1) }, build.ActionCounts.ToArray());
         var summary = StandardDetailsWindow.BuildMasterPublishSummary(result);
-        Assert.Contains("MASTER checked against build 1 (baseline): no differences.", summary);
+        Assert.Equal((2, 0), (build.CheckedPlacements, build.CheckFindings)); // what the check's reply said, stored
+        Assert.Contains("MASTER checked against build 1 (baseline): 2 placement(s) compared, 0 difference(s).", summary);
         Assert.Contains("Changes to the sheets: move 1, place 1.", summary);
         Assert.Contains("Recorded as build 77.", summary);
         Assert.DoesNotContain("NOT RECORDED", summary);
         Assert.Equal("built master", File.ReadAllText(_master));
+
+        // Revit's backup of THIS publish's temp (from its second save) is removed and reported; nothing else beside the MASTER is.
+        var removed = Assert.Single(result.TempBackups!.Deleted);
+        Assert.Matches(@"^KOR-Standard-Details-R24\.publishing\.\d{14}\.[0-9a-f]{32}\.0001\.rvt$", removed);
+        Assert.Empty(result.TempBackups.Failures);
+        Assert.Contains("Revit backups of the temporary file removed beside the MASTER: 1 (" + removed + ")", summary);
+        Assert.Equal(Decoys.OrderBy(x => x), Directory.GetFiles(MasterDir, "*.rvt").Select(Path.GetFileName).Where(n => n != Path.GetFileName(_master)).OrderBy(x => x));
+        Assert.Contains("\"phase\":\"complete\"", File.ReadAllText(LockPath));
+    }
+
+    [Fact]
+    public async Task A_stop_after_the_final_save_removes_this_publishs_backup_and_restores_the_lock()
+    {
+        _bridge.NoTitleBlock = new[] { "D9.99" };
+        var before = File.ReadAllBytes(LockPath);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains("no title block", error.Message);
+        Assert.Equal(2, _bridge.All("savedoc").Length); // the stop came after the second save, which wrote the backup
+        Assert.Equal(Decoys.OrderBy(x => x), Directory.GetFiles(MasterDir, "*.rvt").Select(Path.GetFileName).Where(n => n != Path.GetFileName(_master)).OrderBy(x => x));
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Equal(before, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task An_already_open_clean_master_is_checked_where_it_stands_and_left_open()
+    {
+        _bridge.OpenDocs[_master] = false;
+
+        await PublishAsync();
+
+        Assert.DoesNotContain(_bridge.All("opendoc"), r => r["path"]!.GetValue<string>() == _master);
+        Assert.DoesNotContain(_bridge.All("closedoc"), r => r["doc"]!.GetValue<string>() == "KOR-Standard-Details-R24");
+        Assert.Equal("check", _bridge.All("sheetlayout")[0]["mode"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true, "with unsaved changes")]
+    [InlineData(null, "did not say whether it has unsaved changes")]
+    public async Task An_open_master_with_unsaved_or_unknown_changes_stops_before_the_check(bool? modified, string expected)
+    {
+        _bridge.OpenDocs[_master] = modified;
+        var before = File.ReadAllBytes(LockPath);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains(expected, error.Message);
+        Assert.Empty(_bridge.All("sheetlayout"));
+        Assert.DoesNotContain("preparestandarddetailspublish", _bridge.Verbs());
+        Assert.Contains(_master, _bridge.OpenDocs.Keys); // the gatekeeper's open MASTER is not closed under her
+        Assert.Equal(before, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task A_master_open_that_fails_after_revit_opened_it_still_closes_the_master()
+    {
+        _bridge.FailOpenOf = _master;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains("could not be checked", error.Message);
+        Assert.Contains("reply was lost", error.Message);
+        Assert.Empty(_bridge.All("sheetlayout"));
+        Assert.Equal("KOR-Standard-Details-R24", _bridge.Single("closedoc")["doc"]!.GetValue<string>());
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);
     }
 
     [Fact]
@@ -209,8 +301,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Equal(20.01m, record[0]!["topMm"]!.GetValue<decimal>()); // the column's 2 places, away from zero
         Assert.Null(record[1]!["labelOffsetXmm"]);
 
-        // The first sheetlayout request on a freshly opened MASTER took 243,358 ms on KOR-302N (7 Dec): never a short default.
-        Assert.True(MasterPublisher.MinimumSheetLayoutTimeout >= TimeSpan.FromMinutes(10));
+        // Slowest sheetlayout measured on KOR-302N: apply with 1 move, 494,077 ms (8 Dec, bridge 1.0.75). Never a short default.
+        Assert.True(MasterPublisher.MinimumSheetLayoutTimeout >= TimeSpan.FromMinutes(20));
     }
 
     [Fact]
@@ -314,6 +406,14 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         internal object? ApplyReply { get; set; }
 
+        internal string[] NoTitleBlock { get; set; } = Array.Empty<string>();
+
+        /// <summary>Open documents by path, with "modified" (null: the ping leaves it out).</summary>
+        internal Dictionary<string, bool?> OpenDocs { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A path whose opendoc opens the document and then fails (a lost reply).</summary>
+        internal string? FailOpenOf { get; set; }
+
         internal JsonObject[] Requests()
         {
             lock (_requests) return _requests.ToArray();
@@ -361,7 +461,15 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             string S(string key) => r[key]?.GetValue<string>() ?? "";
             switch (S("verb"))
             {
-                case "ping": return new { bridge = "1.0.74", revit = "2024", openDocs = Array.Empty<object>() };
+                case "ping":
+                    // BridgeExec.Ping: title, path, workshared, modified per open document. A null "modified" is left OUT.
+                    return new
+                    {
+                        bridge = "1.0.75", revit = "2024",
+                        openDocs = OpenDocs.Select(d => d.Value is { } modified
+                            ? (object)new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false, modified }
+                            : new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false }).ToArray(),
+                    };
                 case "query" when S("kind") == "fileinfo": return new { format = "2024" };
                 case "query" when S("kind") == "views":
                     return new
@@ -372,8 +480,15 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                 case "getparams": return new { elements = r["ids"]!.AsArray().Select(x => new { id = x!.GetValue<long>() }).ToArray() };
                 case "opendoc":
                     _active = Path.GetFileNameWithoutExtension(S("path"));
+                    if (!OpenDocs.ContainsKey(S("path"))) OpenDocs[S("path")] = false;
+                    if (FailOpenOf is { } failing && string.Equals(S("path"), failing, StringComparison.OrdinalIgnoreCase))
+                        throw new TimeoutException("Revit opened the document but the reply was lost."); // opened, then failed
                     return new { title = _active };
-                case "closedoc": return new { closed = S("doc") };
+                case "closedoc":
+                    var closing = OpenDocs.Keys.FirstOrDefault(k => Path.GetFileNameWithoutExtension(k) == S("doc"))
+                        ?? throw new InvalidOperationException($"No open document title contains '{S("doc")}'.");
+                    OpenDocs.Remove(closing);
+                    return new { closed = S("doc") };
                 case "preparestandarddetailspublish":
                     return new { permit = "permit-1", approved = new[] { "KOR-D-00001", "KOR-D-00002" }, remove = new[] { 103L }, layoutSheets = 1, layoutPlacements = 2 };
                 case "savedoc":
@@ -381,6 +496,12 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     {
                         File.WriteAllText(S("path"), "built master"); // save-as: Revit renames the open document to the new file
                         _active = Path.GetFileNameWithoutExtension(S("path"));
+                        OpenDocs[S("path")] = false;
+                    }
+                    else
+                    {
+                        // A second save of a saved file: Revit keeps the previous version as <name>.0001.rvt beside it.
+                        File.WriteAllText(Path.Combine(Path.GetDirectoryName(S("path"))!, Path.GetFileNameWithoutExtension(S("path")) + ".0001.rvt"), "revit backup");
                     }
 
                     return new { saved = S("path") };
@@ -388,7 +509,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     foreach (var id in r["ids"]!.AsArray()) _deleted.Add(id!.GetValue<long>());
                     return new { deleted = r["ids"]!.AsArray().Count };
                 case "sheetlayout" when S("mode") == "check":
-                    return new { mode = "check", canApply = true, applied = false, findings = CheckFindings, moves = Array.Empty<object>() };
+                    return new { mode = "check", placements = r["sheets"]!.AsArray().Sum(s => s!["placements"]!.AsArray().Count), canApply = true, applied = false,
+                        findings = CheckFindings, moves = Array.Empty<object>() };
                 case "sheetlayout" when S("mode") == "apply":
                     return ApplyReply ?? new
                     {
@@ -407,7 +529,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                 case "sheetlayout" when S("mode") == "read":
                     return new
                     {
-                        mode = "read", count = 2, noTitleBlock = Array.Empty<string>(),
+                        mode = "read", count = 2, noTitleBlock = NoTitleBlock,
                         viewports = new object[]
                         {
                             new { sheet = Sheet, viewportId = 9001, viewId = 101, left_mm = 10.0, top_mm = 20.0, width_mm = 100.0, height_mm = 80.0, label_offset_mm = new[] { 1.0, -2.0 }, label_line_mm = 50.0 },

@@ -65,7 +65,8 @@ internal sealed record MasterPublishResult(
     MasterPublishPdfCaptureResult PdfCapture,
     bool Verified,
     string? BackupPath = null,
-    MasterPublishSheetBuild? SheetBuild = null)
+    MasterPublishSheetBuild? SheetBuild = null,
+    MasterPublishTempBackups? TempBackups = null)
 {
     internal bool PdfCaptureComplete => PdfCapture.IsComplete;
 
@@ -103,13 +104,14 @@ internal sealed class MasterPublisher
 
     /// <summary>
     /// The least time any sheetlayout request (the MASTER drift check, the apply and the read on the temp copy) is given:
-    /// 10 minutes. Measured on KOR-302N, Revit 2024, bridge 1.0.74, on a copy of the published MASTER (7 Dec 2026, bridge
-    /// stamps 22:21:16 open, 22:25:43 check): the FIRST sheetlayout request after opendoc took 243,358 ms (~4 min) - Revit
-    /// regenerates the 61 sheets on the first box read - and the same check warm took 3,420 ms (read warm 3,354 ms). The
-    /// apply is the first sheet read on the freshly saved temp copy, so it meets the same cold cost. 10 minutes is about
-    /// 2.5x the measured cold case; the caller's timeout is used instead when it is longer.
+    /// 20 minutes. Measured on KOR-302N, Revit 2024, on copies of the 602-placement MASTER (bridge log, 7-8 Dec 2026): the
+    /// first sheetlayout request after a document is opened is cold - Revit regenerates the 61 sheets on the first box read -
+    /// and the check took 241,914 to 243,901 ms (4 runs); the apply (the first sheet read on the freshly saved temp copy)
+    /// took 242,205 ms with 0 moves and 494,077 ms with 1 move (bridge 1.0.75, before apply's re-check was cut to the
+    /// touched sheets); the warm read took 3,519 ms. 20 minutes is about 2.4x the slowest measured request; the caller's
+    /// timeout is used instead when it is longer.
     /// </summary>
-    internal static readonly TimeSpan MinimumSheetLayoutTimeout = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan MinimumSheetLayoutTimeout = TimeSpan.FromMinutes(20);
 
     private static TimeSpan SheetLayoutTimeout(TimeSpan bridgeTimeout)
         => bridgeTimeout > MinimumSheetLayoutTimeout ? bridgeTimeout : MinimumSheetLayoutTimeout;
@@ -159,10 +161,11 @@ internal sealed class MasterPublisher
         var controllerMasterDirectory = Path.GetDirectoryName(controllerMasterPath)
             ?? throw new InvalidOperationException("MASTER controller path must include a directory.");
         Directory.CreateDirectory(controllerMasterDirectory);
-        using var publishLock = AcquirePublishLock(controllerMasterPath);
+        using var publishLock = AcquirePublishLock(controllerMasterPath, out var previousLock);
 
         var tempDocumentMayBeOpen = false;
         var liveMasterReplaced = false;
+        var commitStarted = false;
         try
         {
             var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
@@ -184,7 +187,8 @@ internal sealed class MasterPublisher
                 .ToDictionary(g => g.Key, g => g.First().DetailNumber);
 
             // Before anything is prepared or written: has the MASTER been edited in Revit since the last build was recorded?
-            var lastBuild = await CheckMasterAgainstLastBuildAsync(session.Result, detailNumbers, bridgeTimeout);
+            var drift = await CheckMasterAgainstLastBuildAsync(session.Result, detailNumbers, bridgeTimeout);
+            var lastBuild = drift.Build;
 
             var initialViews = await QueryViewsAsync(_options.AuthoringPath, bridgeTimeout);
             var initialPrefixes = await GetViewPrefixesAsync(initialViews.Select(x => x.Id), _options.AuthoringPath, bridgeTimeout);
@@ -304,6 +308,7 @@ internal sealed class MasterPublisher
             {
                 string? Replace()
                 {
+                    commitStarted = true;
                     WritePublishLock(publishLock, "committing", controllerTempMasterPath, null);
                     var backup = ReplaceMaster(controllerTempMasterPath, controllerMasterPath);
                     try { WritePublishLock(publishLock, "committing", controllerTempMasterPath, backup); }
@@ -351,6 +356,9 @@ internal sealed class MasterPublisher
                     + (recordFailure ?? $"The build was recorded as build {recordedBuildId}."), lockEx);
             }
 
+            // The temp file was moved over the MASTER; Revit's backups of it (from its second save) stay behind - remove them.
+            var tempBackups = DeleteTempBackups(controllerTempMasterPath);
+
             return new MasterPublishResult(
                 approved.Count,
                 authoringDetails.Count,
@@ -360,8 +368,9 @@ internal sealed class MasterPublisher
                 pdfCapture,
                 Verified: true,
                 BackupPath: backupPath,
-                SheetBuild: new MasterPublishSheetBuild(lastBuild.Id, lastBuild.Kind, layoutSheets, layoutPlacements, buildMoves, buildFindings,
-                    builtPlacements.Count, recordedBuildId, recordFailure));
+                SheetBuild: new MasterPublishSheetBuild(drift.Build.Id, drift.Build.Kind, drift.Compared, drift.Findings, layoutSheets, layoutPlacements,
+                    buildMoves, buildFindings, builtPlacements.Count, recordedBuildId, recordFailure),
+                TempBackups: tempBackups);
         }
         finally
         {
@@ -371,8 +380,65 @@ internal sealed class MasterPublisher
                     ? bridgeTimeout
                     : TimeSpan.FromSeconds(30);
                 await CleanupTempArtifactsAsync(tempDocumentMayBeOpen, tempDocToken, controllerTempMasterPath, cleanupTimeout);
+                if (tempDocumentMayBeOpen)
+                {
+                    // Best-effort on a stop, like the temp file itself just above: the stop's own error is what is reported.
+                    DeleteTempBackups(controllerTempMasterPath);
+                }
+
+                // A stop before the MASTER was touched leaves the lock as it was before this publish (the last publish's
+                // record), not at "preparing". Once the commit began, the existing record ("committing"/"failed") stands.
+                if (!commitStarted)
+                {
+                    RestorePublishLock(publishLock, previousLock);
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Revit's backups of THIS publish's temp file: "&lt;temp name&gt;.NNNN.rvt" beside it (written by the temp's second save;
+    /// about 111 MB each on the office MASTER). The name is derived from the temp path - which carries this publish's UTC
+    /// stamp and a fresh GUID - so no other publish's file, the MASTER or the MASTER's own backups can match.
+    /// </summary>
+    internal static IReadOnlyList<string> TempBackupsOf(string controllerTempMasterPath)
+    {
+        var directory = Path.GetDirectoryName(controllerTempMasterPath)!;
+        var stem = Path.GetFileNameWithoutExtension(controllerTempMasterPath);
+        if (!Directory.Exists(directory)) return Array.Empty<string>();
+        var pattern = new Regex("^" + Regex.Escape(stem) + @"\.\d{4}\.rvt$", RegexOptions.IgnoreCase);
+        return Directory.EnumerateFiles(directory, stem + ".*.rvt")
+            .Where(path => pattern.IsMatch(Path.GetFileName(path)))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>Deletes <see cref="TempBackupsOf"/>; what was deleted and what could not be, for the result.</summary>
+    internal static MasterPublishTempBackups DeleteTempBackups(string controllerTempMasterPath)
+    {
+        var deleted = new List<string>();
+        var failures = new List<string>();
+        IReadOnlyList<string> found;
+        try { found = TempBackupsOf(controllerTempMasterPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new MasterPublishTempBackups(deleted, new[] { $"{Path.GetDirectoryName(controllerTempMasterPath)}: {ex.Message}" });
+        }
+
+        foreach (var path in found)
+        {
+            try
+            {
+                File.Delete(path);
+                deleted.Add(Path.GetFileName(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failures.Add($"{Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
+
+        return new MasterPublishTempBackups(deleted, failures);
     }
 
     private async Task<(MasterPublishPdfCaptureResult Capture, IReadOnlyList<PublishedDrawingCapture> Drawings)> CapturePublishedPdfsAsync(
@@ -527,7 +593,7 @@ internal sealed class MasterPublisher
     /// no recorded build stops it too (the check is never skipped). The MASTER is opened the way AUTHORING is (opendoc,
     /// not detached) unless it is already open, checked read-only (sheetlayout check), and closed again without saving.
     /// </summary>
-    private async Task<OfficeBuild> CheckMasterAgainstLastBuildAsync(JsonElement session, IReadOnlyDictionary<long, string> detailNumbers, TimeSpan bridgeTimeout)
+    private async Task<MasterDriftCheck> CheckMasterAgainstLastBuildAsync(JsonElement session, IReadOnlyDictionary<long, string> detailNumbers, TimeSpan bridgeTimeout)
     {
         var document = Path.GetFileName(_options.MasterPath);
         var lastBuild = await _standardsRepository.LoadLastOfficeBuildAsync(document)
@@ -539,22 +605,36 @@ internal sealed class MasterPublisher
         if (detailNumbers.Count == 0)
             throw new InvalidOperationException("The catalogue binds no detail views, so the MASTER's sheets cannot be checked. Nothing was published.");
 
-        var openMaster = EnumerateResultItems(session, "openDocs")
-            .FirstOrDefault(d => TryGetString(d, "path") is { Length: > 0 } path
-                && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_options.MasterPath), StringComparison.OrdinalIgnoreCase));
-        var masterWasOpen = openMaster.ValueKind == JsonValueKind.Object;
-        if (masterWasOpen && TryGetBool(openMaster, "modified", out var modified) && modified)
-            throw new InvalidOperationException("The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, then publish. Nothing was published.");
-
-        if (!masterWasOpen)
+        var openMaster = FindOpenMaster(session);
+        var masterWasOpen = openMaster is not null;
+        if (openMaster is { } open)
         {
-            await _bridge.SendAsync(new { verb = "opendoc", path = _options.MasterPath, detach = false, worksets = "preserve" }, bridgeTimeout);
+            // Already open (the gatekeeper's own session): it is checked as it stands and left open. Whether it has unsaved
+            // changes must be KNOWN - a reply that does not say is not a clean MASTER.
+            if (!TryGetBool(open, "modified", out var modified))
+                throw new InvalidOperationException("The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be checked. Close the MASTER in Revit, then publish. Nothing was published.");
+            if (modified)
+                throw new InvalidOperationException("The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, then publish. Nothing was published.");
         }
 
         BridgeReply? check = null;
         Exception? checkFailure = null;
+        var openFailed = false;
         try
         {
+            if (!masterWasOpen)
+            {
+                try
+                {
+                    await _bridge.SendAsync(new { verb = "opendoc", path = _options.MasterPath, detach = false, worksets = "preserve" }, bridgeTimeout);
+                }
+                catch
+                {
+                    openFailed = true;
+                    throw;
+                }
+            }
+
             check = await _bridge.SendAsync(new
             {
                 verb = "sheetlayout", mode = "check", docPath = _options.MasterPath,
@@ -570,17 +650,22 @@ internal sealed class MasterPublisher
         if (!masterWasOpen)
         {
             // The MASTER is the active document now and the API cannot close the active document: re-activate AUTHORING
-            // (already open) and close the MASTER without saving - the same release the temp master gets.
+            // (already open) and close the MASTER without saving - the same release the temp master gets. An opendoc that
+            // failed (a timeout, say) may still have opened it, so Revit is asked first instead of assuming either way.
             try
             {
-                await OpenAuthoringAsync(bridgeTimeout);
-                await _bridge.SendAsync(new { verb = "closedoc", doc = Path.GetFileNameWithoutExtension(_options.MasterPath) }, bridgeTimeout);
+                var opened = !openFailed || FindOpenMaster((await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout)).Result) is not null;
+                if (opened)
+                {
+                    await OpenAuthoringAsync(bridgeTimeout);
+                    await _bridge.SendAsync(new { verb = "closedoc", doc = Path.GetFileNameWithoutExtension(_options.MasterPath) }, bridgeTimeout);
+                }
             }
             catch (Exception closeFailure)
             {
                 throw new InvalidOperationException(
                     (checkFailure is null ? "" : $"The MASTER could not be checked ({checkFailure.Message}). ")
-                    + $"The MASTER opened for the check could not be closed ({closeFailure.Message}); close it in Revit without saving. Nothing was published.",
+                    + $"The MASTER opened for the check may still be open - closing it failed ({closeFailure.Message}); close it in Revit without saving. Nothing was published.",
                     checkFailure ?? closeFailure);
             }
         }
@@ -588,12 +673,26 @@ internal sealed class MasterPublisher
         if (checkFailure is not null)
             throw new InvalidOperationException($"The MASTER could not be checked against the last build: {checkFailure.Message} Nothing was published.", checkFailure);
 
-        if (!TryGetProperty(check!.Result, "findings", out var listed) || listed.ValueKind != JsonValueKind.Array)
+        if (!TryGetProperty(check!.Result, "findings", out var listed) || listed.ValueKind != JsonValueKind.Array
+            || !TryGetInt32(check.Result, "placements", out var compared))
             throw new InvalidOperationException("The Revit connector did not answer the MASTER check (it needs KOR.Drafter bridge 1.0.74 or later). Nothing was published.");
         var findings = OfficeBuildPayload.Findings(check.Result, detailNumbers);
         if (findings.Count > 0)
             throw new MasterPublishDriftException(lastBuild, findings);
-        return lastBuild;
+        return new MasterDriftCheck(lastBuild, compared, findings.Count);
+    }
+
+    /// <summary>The MASTER's entry in a ping's "openDocs", or null when it is not open.</summary>
+    private JsonElement? FindOpenMaster(JsonElement ping)
+    {
+        foreach (var doc in EnumerateResultItems(ping, "openDocs"))
+        {
+            if (TryGetString(doc, "path") is { Length: > 0 } path
+                && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_options.MasterPath), StringComparison.OrdinalIgnoreCase))
+                return doc;
+        }
+
+        return null;
     }
 
     /// <summary>Records the build after the MASTER is replaced. A failure is returned, loud, never thrown away: the MASTER is
@@ -742,7 +841,10 @@ internal sealed class MasterPublisher
         }
     }
 
-    internal static FileStream AcquirePublishLock(string controllerMasterPath)
+    /// <summary>Holds the lock file beside the MASTER for this publish and marks it "preparing". <paramref name="previous"/>: the
+    /// file's bytes as the last publish left them, so a publish that stops before the MASTER is touched can put them back
+    /// (<see cref="RestorePublishLock"/>) instead of leaving "preparing" behind.</summary>
+    internal static FileStream AcquirePublishLock(string controllerMasterPath, out byte[] previous)
     {
         var lockPath = $"{controllerMasterPath}.publish.lock";
         try
@@ -750,11 +852,16 @@ internal sealed class MasterPublisher
             var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             try
             {
-                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-                var previous = reader.ReadToEnd();
-                if (previous.TrimStart().StartsWith('{'))
+                using (var buffer = new MemoryStream())
                 {
-                    using var state = JsonDocument.Parse(previous);
+                    stream.CopyTo(buffer);
+                    previous = buffer.ToArray();
+                }
+
+                var text = System.Text.Encoding.UTF8.GetString(previous);
+                if (text.TrimStart('﻿', ' ', '\t', '\r', '\n').StartsWith('{'))
+                {
+                    using var state = JsonDocument.Parse(text.TrimStart('﻿'));
                     if (state.RootElement.GetProperty("phase").GetString() == "committing")
                         throw new InvalidOperationException($"The previous publish stopped while replacing MASTER. Check the master, catalogue and backup recorded in '{lockPath}' before retrying; the recovery record has been preserved.");
                 }
@@ -770,6 +877,24 @@ internal sealed class MasterPublisher
         catch (UnauthorizedAccessException ex)
         {
             throw new InvalidOperationException($"Cannot create publish-to-master lock file '{lockPath}'.", ex);
+        }
+    }
+
+    /// <summary>Puts back the bytes the lock held before this publish (see <see cref="AcquirePublishLock"/>). Called from the
+    /// publish's finally on a stop before the commit began; a failure here is not allowed to replace the stop's own error, and a
+    /// lock left at "preparing" refuses nothing (only "committing" does).</summary>
+    internal static void RestorePublishLock(FileStream stream, byte[] previous)
+    {
+        try
+        {
+            stream.Position = 0;
+            stream.Write(previous);
+            stream.SetLength(previous.Length);
+            stream.Flush(flushToDisk: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            // The stop's own error is the one reported (see the summary).
         }
     }
 

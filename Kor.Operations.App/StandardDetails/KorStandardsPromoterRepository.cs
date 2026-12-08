@@ -617,8 +617,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync())
                 return new OfficeBuildRecordResult(false, "RecordOfficeBuild returned no row; the build was not confirmed.", null);
-            var id = r.GetInt32(0);
-            return new OfficeBuildRecordResult(true, $"Recorded build {id} ({r.GetInt32(3)} placements).", id);
+            // The procedure's confirmation row (db 201): Id, Kind, Document, Placements, BuiltBy, BuiltAtUtc - read by name.
+            var id = r.GetInt32(r.GetOrdinal("Id"));
+            return new OfficeBuildRecordResult(true, $"Recorded build {id} ({r.GetInt32(r.GetOrdinal("Placements"))} placements).", id);
         }, message => new OfficeBuildRecordResult(false, message, null));
 
     private static SqlCommand ProjectCommand(string proc, SqlConnection cn, SqlTransaction? tx)

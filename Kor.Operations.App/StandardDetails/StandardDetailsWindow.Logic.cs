@@ -1028,7 +1028,8 @@ public partial class StandardDetailsWindow
 
         if (result.SheetBuild is { } sheets)
         {
-            text.AppendLine($"MASTER checked against build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): no differences.");
+            text.AppendLine($"MASTER checked against build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): "
+                + $"{sheets.CheckedPlacements} placement(s) compared, {sheets.CheckFindings} difference(s).");
             text.AppendLine($"Standard sheets built from the office layout: {sheets.LayoutPlacements} placement(s) on {sheets.LayoutSheets} sheet(s); {sheets.BuiltPlacements} read back.");
             text.AppendLine(sheets.Moves.Count == 0
                 ? "Changes to the sheets: none (they already matched the layout)."
@@ -1051,6 +1052,13 @@ public partial class StandardDetailsWindow
         text.AppendLine($"MASTER KOR-D views after verification: {result.MasterDetailCount}");
         text.AppendLine($"Verified: {result.Verified}");
         text.AppendLine($"Previous MASTER backup: {result.BackupPath ?? "None (first publish)"}");
+        if (result.TempBackups is { } tempBackups)
+        {
+            text.AppendLine($"Revit backups of the temporary file removed beside the MASTER: {tempBackups.Deleted.Count}"
+                + (tempBackups.Deleted.Count == 0 ? "" : $" ({string.Join(", ", tempBackups.Deleted)})"));
+            foreach (var failure in tempBackups.Failures)
+                text.AppendLine($"- NOT removed: {failure}");
+        }
         text.AppendLine($"PDF capture complete: {result.PdfCaptureComplete}");
         text.AppendLine($"PDFs captured: {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}");
         text.AppendLine($"PDFs skipped: {result.PdfCapture.SkippedCount}");

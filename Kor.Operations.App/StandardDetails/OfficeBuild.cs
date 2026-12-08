@@ -72,10 +72,20 @@ internal sealed class MasterPublishDriftException : InvalidOperationException
     internal IReadOnlyList<SheetLayoutFinding> Findings { get; }
 }
 
-/// <summary>What the publish did to the sheets and whether it recorded it - shown in the publish summary.</summary>
+/// <summary>What the drift check answered when it let the publish go on: the build it compared with, how many placements
+/// the connector compared (its reply's "placements") and how many findings it returned.</summary>
+internal sealed record MasterDriftCheck(OfficeBuild Build, int Compared, int Findings);
+
+/// <summary>Revit's backups of this publish's temp file that were removed beside the MASTER, and any that could not be.</summary>
+internal sealed record MasterPublishTempBackups(IReadOnlyList<string> Deleted, IReadOnlyList<string> Failures);
+
+/// <summary>What the publish did to the sheets and whether it recorded it - shown in the publish summary. The Checked* values
+/// are what the drift check's reply said, stored as they came back.</summary>
 internal sealed record MasterPublishSheetBuild(
     int CheckedAgainstBuildId,
     string CheckedAgainstKind,
+    int CheckedPlacements,
+    int CheckFindings,
     int LayoutSheets,
     int LayoutPlacements,
     IReadOnlyList<SheetLayoutMove> Moves,
@@ -84,8 +94,6 @@ internal sealed record MasterPublishSheetBuild(
     int? RecordedBuildId,
     string? RecordFailure)
 {
-    internal static MasterPublishSheetBuild None { get; } = new(0, "", 0, 0, Array.Empty<SheetLayoutMove>(), Array.Empty<SheetLayoutFinding>(), 0, null, null);
-
     /// <summary>Counts by action (move, title, place, resheet, remove), in that order.</summary>
     internal IReadOnlyList<(string Action, int Count)> ActionCounts
         => Moves.GroupBy(m => m.Action, StringComparer.OrdinalIgnoreCase)
