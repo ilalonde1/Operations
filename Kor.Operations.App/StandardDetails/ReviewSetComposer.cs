@@ -42,13 +42,31 @@ internal static class ReviewSetComposer
     private const double LetterHeightPt = 612;  // 8.5 in
     private const int IndexLinesPerPage = 38;
 
-    internal static byte[] Build(ReviewSetSpec spec)
+    internal static byte[] Build(ReviewSetSpec spec) => BuildWithReport(spec).Pdf;
+
+    internal static PdfCompositionResult BuildWithReport(ReviewSetSpec spec)
     {
         if (spec.Items.Count == 0)
         {
             throw new InvalidOperationException("A review set needs at least one detail.");
         }
 
+        var issues = new List<PdfArtIssue>();
+        var checkedItems = new List<ReviewSetItem>();
+        foreach (var item in spec.Items)
+        {
+            try
+            {
+                if (item.Pdf is not { Length: > 0 }) throw new InvalidDataException("No stored PDF");
+                checkedItems.Add(item with { Pdf = CapturedDetailPdf.Normalize(item.Pdf) });
+            }
+            catch (Exception ex)
+            {
+                issues.Add(new PdfArtIssue(item.DetailNumber, ex.Message));
+                checkedItems.Add(item with { Pdf = null });
+            }
+        }
+        spec = spec with { Items = checkedItems };
         using var document = new PdfDocument();
         document.Info.Title = spec.Title;
         document.Info.Author = spec.AuthorLabel;
@@ -59,12 +77,12 @@ internal static class ReviewSetComposer
         foreach (var item in spec.Items)
         {
             ordinal++;
-            DrawDetailPage(document, spec, item, ordinal);
+            DrawDetailPage(document, spec, item, ordinal, issues);
         }
 
         using var ms = new MemoryStream();
         document.Save(ms, closeStream: false);
-        return ms.ToArray();
+        return new PdfCompositionResult(ms.ToArray(), issues);
     }
 
     /// <summary>The number of pages a set of this shape produces: cover/index pages plus one per item.</summary>
@@ -128,11 +146,20 @@ internal static class ReviewSetComposer
                 gfx.DrawString(Truncate(item.Title, 60) + missing, lineFont, ink, new XRect(x + 100, ly, colWidth - 104, 12), XStringFormats.TopLeft);
             }
 
+            if (p == 0)
+            {
+                gfx.DrawString("CURRENT-CONTENT REVIEW", numFont, ink, new XPoint(40, 430));
+                gfx.DrawString("Confirm the listed drawings are current, or mark corrections. Return this annotated copy for action.", lineFont, grey, new XPoint(40, 447));
+                for (var reviewer = 0; reviewer < 3; reviewer++)
+                    gfx.DrawString("Reviewer: ____________________   Date: __________   Current: Yes / No   Initials: ______", lineFont, ink, new XPoint(40, 471 + reviewer * 30));
+                gfx.DrawString("Outstanding corrections / responsible person: __________________________________________________", lineFont, ink, new XPoint(40, 558));
+                gfx.DrawString("Record final catalogue decisions with Approve / Reject. Retain this annotated copy with the review correspondence.", lineFont, grey, new XPoint(40, 580));
+            }
             DrawStamp(gfx, spec, LetterWidthPt, LetterHeightPt);
         }
     }
 
-    private static void DrawDetailPage(PdfDocument document, ReviewSetSpec spec, ReviewSetItem item, int ordinal)
+    private static void DrawDetailPage(PdfDocument document, ReviewSetSpec spec, ReviewSetItem item, int ordinal, List<PdfArtIssue> issues)
     {
         XPdfForm? form = null;
         MemoryStream? stream = null;
@@ -148,9 +175,9 @@ internal static class ReviewSetComposer
                     form = null;
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // A bad stored PDF gets a placeholder page, not a broken set.
+                issues.Add(new PdfArtIssue(item.DetailNumber, ex.Message));
                 form?.Dispose();
                 form = null;
             }

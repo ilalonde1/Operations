@@ -43,11 +43,23 @@ public sealed class MasterPublisherCapturePolicyTests
     [Fact]
     public void Successful_capture_needs_no_override()
     {
-        var capture = new MasterPublishPdfCaptureResult(2, 1, 1, 0, Array.Empty<string>());
+        var capture = new MasterPublishPdfCaptureResult(2, 2, 0, 0, Array.Empty<string>());
 
         capture.EnsurePublishAllowed();
 
         Assert.True(Result(capture).PdfCaptureComplete);
+    }
+
+    [Theory]
+    [InlineData(2, 1, 1)]
+    [InlineData(2, 1, 0)]
+    public void Missing_or_skipped_capture_is_reported_as_incomplete(int targets, int captured, int skipped)
+    {
+        var capture = new MasterPublishPdfCaptureResult(targets, captured, skipped, 0, Array.Empty<string>());
+        Assert.False(capture.IsComplete);
+        Assert.Throws<MasterPublishPdfCaptureException>(() => capture.EnsurePublishAllowed());
+        capture.EnsurePublishAllowed(allowPdfCaptureFailures: true);
+        Assert.False(capture.IsComplete);
     }
 
     private static MasterPublishResult Result(MasterPublishPdfCaptureResult capture)

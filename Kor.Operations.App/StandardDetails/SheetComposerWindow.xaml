@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Compose Standard Details Sheet"
-        Width="1180" Height="760"
+        Width="1480" Height="980"
         MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
@@ -57,7 +57,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox Padding="10,0" FontSize="13" Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" x:Name="SearchBox" Height="32" VerticalContentAlignment="Center"
+                        <TextBox Padding="10,0" FontSize="13" Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" x:Name="SearchBox" KeyDown="SearchBox_KeyDown" Height="32" VerticalContentAlignment="Center"
                                  ToolTip="Search by detail number, title, or view name"/>
                         <Button Grid.Column="1" Width="88" Height="32" Margin="8,0,0,0" Content="Search"
                                 Style="{StaticResource Button.Secondary}" Click="Search_Click"/>
@@ -79,9 +79,13 @@
                             <DataGridTextColumn Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115"/>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <Button Grid.Row="2" x:Name="AddButton" Width="120" Height="34" Margin="0,8,0,0"
+                    <DockPanel Grid.Row="2" Margin="0,8,0,0">
+                    <CheckBox x:Name="MasterAssignmentsCheckBox" Content="Check master sheet assignments" VerticalAlignment="Center"
+                              Checked="MasterAssignments_Checked" ToolTip="Reads the open authoring model. Project PDFs can use details already on a master sheet."/>
+                    <Button x:Name="AddButton" Width="120" Height="34"
                             HorizontalAlignment="Right" Content="Add"
                             Style="{StaticResource PrimaryActionButton}" Click="Add_Click"/>
+                    </DockPanel>
                 </Grid>
 
                 <Grid Grid.Column="2">
@@ -90,7 +94,8 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="170"/>
@@ -110,6 +115,17 @@
                                  VerticalContentAlignment="Center" MaxLength="300" ToolTip="Required. Name this sheet, then Create PDF sheet."
                                  TextChanged="SheetNameBox_TextChanged"/>
                     </Grid>
+                    <DockPanel Margin="0,8,0,0">
+                        <TextBlock Text="Project #" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox x:Name="ProjectNumberBox" Width="150" Height="30" Padding="6" MaxLength="60" ToolTip="Project reference printed on the PDF handoff"/>
+                        <TextBlock Text="Project PDF: add instructions below, then mark up the exported drawings for the drafter."
+                                   TextWrapping="Wrap" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"/>
+                    </DockPanel>
+                    <TextBlock Text="General project instructions" Margin="0,6,0,2" FontSize="11"/>
+                    <TextBox x:Name="ProjectInstructionsBox" Height="45" Padding="6" AcceptsReturn="True"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="4000"
+                             ToolTip="These instructions print with the project PDF."/>
+                    </StackPanel>
 
                     <Grid Grid.Row="1">
                         <Grid.RowDefinitions>
@@ -183,14 +199,24 @@
                                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="105"/>
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="*"/>
-                                <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" IsReadOnly="True" Width="190"/>
-                                <DataGridTextColumn Header="X mm" Binding="{Binding XmmText, UpdateSourceTrigger=PropertyChanged}" Width="85"/>
-                                <DataGridTextColumn Header="Y mm" Binding="{Binding YmmText, UpdateSourceTrigger=PropertyChanged}" Width="85"/>
-                                <DataGridTextColumn Header="Scale" Binding="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="120"/>
+                                <DataGridTextColumn Header="Project changes / instructions" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="180">
+                                    <DataGridTextColumn.EditingElementStyle>
+                                        <Style TargetType="TextBox">
+                                            <Setter Property="MaxLength" Value="4000"/>
+                                            <Setter Property="AcceptsReturn" Value="True"/>
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </DataGridTextColumn.EditingElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="X mm" Binding="{Binding XmmText, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
+                                <DataGridTextColumn Header="Y mm" Binding="{Binding YmmText, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
+                                <DataGridTextColumn Header="Size" Binding="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Width="60"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                            <Button Width="100" Height="34" Content="Fit layout" Style="{StaticResource Button.Secondary}"
+                                    Margin="0,0,10,0" Click="FitLayout_Click" ToolTip="Arrange the selected drawings evenly in the drawing area."/>
                             <CheckBox x:Name="SnapCheckBox" Content="Snap" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0"/>
                             <TextBlock x:Name="PlacementSummaryText" VerticalAlignment="Center" Margin="0,0,12,0"
                                        FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
@@ -227,7 +253,7 @@
                                 Style="{StaticResource Button.Secondary}" Click="OpenPdf_Click"/>
                         <Button x:Name="CreatePdfSheetButton" Width="140" Height="34" Margin="0,0,8,0" Content="Create PDF sheet"
                                 Style="{StaticResource Button.Secondary}" Click="CreatePdfSheet_Click"
-                                ToolTip="Builds a personal PDF from the captured detail art. No Revit needed - an uncontrolled working copy, not the governed standard."/>
+                                ToolTip="Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application."/>
                         <Button x:Name="SaveButton" Width="120" Height="34" Content="Save to master"
                                 IsEnabled="False" Visibility="Collapsed"
                                 ToolTip="Writes a governed sheet into the master model. Requires Revit with the AUTHORING template open (gatekeeper)."

@@ -1,12 +1,19 @@
 #nullable enable
 #pragma warning disable SA1649
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Threading.Tasks;
 using Kor.Operations.Data;
 using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.StandardDetails;
+
+internal sealed record PublishedDrawingCapture(string DetailNumber, byte[] Pdf, byte[] Png, int Width, int Height);
+internal sealed class PublishRecoveryRequiredException : Exception
+{
+    internal PublishRecoveryRequiredException(string message, Exception inner) : base(message, inner) { }
+}
 
 internal sealed class KorStandardsPromoterRepository
 {
@@ -15,6 +22,74 @@ internal sealed class KorStandardsPromoterRepository
     internal KorStandardsPromoterRepository(string promoterConnectionString)
     {
         _connectionString = promoterConnectionString ?? throw new ArgumentNullException(nameof(promoterConnectionString));
+    }
+
+    // Use the existing governed setters in one transaction. A failed capture/replacement cannot
+    // leave some catalogue drawings updated and others unchanged. The caller supplies the existing
+    // master replacement and its compensating restore; no new catalogue or release store is involved.
+    internal async Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings,
+        string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster)
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+        string? backup = null;
+        var replaced = false;
+        var commitRequested = false;
+        try
+        {
+            foreach (var drawing in drawings)
+            {
+                await using (var image = new SqlCommand("detail.SetRenderedImage", cn, tx))
+                {
+                    image.CommandType = CommandType.StoredProcedure;
+                    image.CommandTimeout = SqlTimeouts.UiFacing;
+                    AddGovernanceParameters(image, changedBy, basis);
+                    AddNVarChar(image, "@EntityKind", 16, "detail");
+                    AddNVarChar(image, "@EntityKey", 410, drawing.DetailNumber);
+                    AddNVarChar(image, "@Source", 64, source);
+                    image.Parameters.Add("@Png", SqlDbType.VarBinary, -1).Value = drawing.Png;
+                    image.Parameters.Add("@Width", SqlDbType.Int).Value = drawing.Width;
+                    image.Parameters.Add("@Height", SqlDbType.Int).Value = drawing.Height;
+                    await image.ExecuteNonQueryAsync();
+                }
+                await using var pdf = new SqlCommand("detail.SetRenderedPdf", cn, tx);
+                pdf.CommandType = CommandType.StoredProcedure;
+                pdf.CommandTimeout = SqlTimeouts.UiFacing;
+                AddGovernanceParameters(pdf, changedBy, basis);
+                AddNVarChar(pdf, "@EntityKind", 16, "detail");
+                AddNVarChar(pdf, "@EntityKey", 410, drawing.DetailNumber);
+                pdf.Parameters.Add("@Pdf", SqlDbType.VarBinary, -1).Value = drawing.Pdf;
+                var stored = pdf.Parameters.Add("@ReturnValue", SqlDbType.Int);
+                stored.Direction = ParameterDirection.ReturnValue;
+                await pdf.ExecuteNonQueryAsync();
+                if (Convert.ToInt32(stored.Value) != 1)
+                    throw new InvalidOperationException($"{drawing.DetailNumber}: the captured PDF was not stored.");
+            }
+            backup = replaceMaster();
+            replaced = true;
+            commitRequested = true;
+            await tx.CommitAsync();
+            return backup;
+        }
+        catch (Exception failure)
+        {
+            Exception? recoveryFailure = null;
+            try { await tx.RollbackAsync(); }
+            catch (Exception ex) { recoveryFailure = ex; }
+            if (commitRequested && recoveryFailure is not null)
+                throw new PublishRecoveryRequiredException("The database commit result could not be confirmed. The master and its backup are preserved; verify the catalogue before another publish.",
+                    new AggregateException(failure, recoveryFailure));
+            if (replaced)
+            {
+                try { restoreMaster(backup); }
+                catch (Exception ex) { recoveryFailure = recoveryFailure is null ? ex : new AggregateException(recoveryFailure, ex); }
+            }
+            if (recoveryFailure is not null)
+                throw new PublishRecoveryRequiredException("Publishing failed and recovery could not be confirmed. Check the preserved master backup and catalogue before retrying.",
+                    new AggregateException(failure, recoveryFailure));
+            throw;
+        }
     }
 
     internal async Task<(bool ok, string message)> PromoteAsync(string detailNumber, string toConfidence, string basis, string changedBy)

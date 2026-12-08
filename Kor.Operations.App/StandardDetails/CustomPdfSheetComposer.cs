@@ -14,7 +14,10 @@ internal sealed record CustomSheetPlacementSpec(
     double LeftMm,
     double TopMm,
     double WidthMm,
-    double HeightMm);
+    double HeightMm,
+    string Title = "",
+    string Instructions = "",
+    string Source = "");
 
 internal sealed record CustomSheetSpec(
     double SheetWidthMm,
@@ -23,19 +26,26 @@ internal sealed record CustomSheetSpec(
     string? SheetName,
     string AuthorLabel,
     DateTime GeneratedUtc,
-    IReadOnlyList<CustomSheetPlacementSpec> Placements);
+    IReadOnlyList<CustomSheetPlacementSpec> Placements,
+    string? ProjectNumber = null,
+    string ProjectInstructions = "");
 
 internal static class CustomPdfSheetComposer
 {
     private const double PointsPerMillimeter = 72.0 / 25.4;
 
     internal static byte[] Build(CustomSheetSpec spec)
+        => BuildWithReport(spec).Pdf;
+
+    internal static PdfCompositionResult BuildWithReport(CustomSheetSpec spec)
     {
-        if (spec.SheetWidthMm <= 0 || spec.SheetHeightMm <= 0)
+        if (!double.IsFinite(spec.SheetWidthMm) || !double.IsFinite(spec.SheetHeightMm) || spec.SheetWidthMm <= 0 || spec.SheetHeightMm <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(spec), "Sheet dimensions must be positive.");
         }
 
+        if (spec.ProjectNumber is not null) ValidateProjectLayout(spec);
+        var issues = new List<PdfArtIssue>();
         using var document = new PdfDocument();
         var page = document.AddPage();
         page.Width = XUnit.FromPoint(ToPoints(spec.SheetWidthMm));
@@ -46,15 +56,21 @@ internal static class CustomPdfSheetComposer
             DrawSheet(gfx, page.Width.Point, page.Height.Point);
             foreach (var placement in spec.Placements)
             {
-                DrawPlacement(gfx, placement);
+                DrawPlacement(gfx, placement, issues, spec.ProjectNumber is not null);
             }
 
-            DrawFooter(gfx, spec, page.Width.Point, page.Height.Point);
+            if (spec.ProjectNumber is not null)
+                DrawProjectPanel(gfx, spec);
+            else
+                DrawFooter(gfx, spec, page.Width.Point, page.Height.Point);
         }
+
+        if (spec.ProjectNumber is not null)
+            AddProjectInstructions(document, spec, issues);
 
         using var ms = new MemoryStream();
         document.Save(ms, closeStream: false);
-        return ms.ToArray();
+        return new PdfCompositionResult(ms.ToArray(), issues);
     }
 
     private static void DrawSheet(XGraphics gfx, double widthPt, double heightPt)
@@ -63,7 +79,24 @@ internal static class CustomPdfSheetComposer
         gfx.DrawRectangle(borderPen, 0.5, 0.5, Math.Max(0, widthPt - 1), Math.Max(0, heightPt - 1));
     }
 
-    private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement)
+    private static void ValidateProjectLayout(CustomSheetSpec spec)
+    {
+        for (var i = 0; i < spec.Placements.Count; i++)
+        {
+            var p = spec.Placements[i];
+            if (!double.IsFinite(p.LeftMm) || !double.IsFinite(p.TopMm) || !double.IsFinite(p.WidthMm) || !double.IsFinite(p.HeightMm)
+                || p.WidthMm <= 0 || p.HeightMm <= 0 || p.LeftMm < -0.000001 || p.TopMm < -0.000001
+                || p.LeftMm + p.WidthMm > spec.SheetWidthMm - 185 + 0.000001
+                || p.TopMm + p.HeightMm > spec.SheetHeightMm + 0.000001)
+                throw new InvalidOperationException($"{p.DetailNumber} extends outside the drawing area. Move or resize it before creating the project PDF.");
+            foreach (var q in spec.Placements.Take(i))
+                if (p.LeftMm < q.LeftMm + q.WidthMm && p.LeftMm + p.WidthMm > q.LeftMm
+                    && p.TopMm < q.TopMm + q.HeightMm && p.TopMm + p.HeightMm > q.TopMm)
+                    throw new InvalidOperationException($"{p.DetailNumber} overlaps {q.DetailNumber}. Separate the drawings before creating the project PDF.");
+        }
+    }
+
+    private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement, List<PdfArtIssue> issues, bool projectHandoff)
     {
         var box = new XRect(
             ToPoints(placement.LeftMm),
@@ -71,23 +104,154 @@ internal static class CustomPdfSheetComposer
             ToPoints(placement.WidthMm),
             ToPoints(placement.HeightMm));
 
+        if (projectHandoff)
+        {
+            gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
+                new XRect(box.X, box.Y, box.Width, 18), XStringFormats.TopLeft);
+            if (!string.IsNullOrWhiteSpace(placement.Instructions))
+                gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
+                    new XRect(box.X, box.Y + 16, box.Width, 12), XStringFormats.TopLeft);
+            box = new XRect(box.X, box.Y + 30, box.Width, Math.Max(1, box.Height - 30));
+        }
+
         if (placement.DetailPdf is { Length: > 0 })
         {
             try
             {
-                using var stream = new MemoryStream(placement.DetailPdf);
+                using var stream = new MemoryStream(CapturedDetailPdf.Normalize(placement.DetailPdf));
                 using var form = XPdfForm.FromStream(stream);
                 var target = FitToBox(form, box);
                 gfx.DrawImage(form, target);
                 return;
             }
-            catch
+            catch (Exception ex)
             {
-                // A bad captured PDF should not create a blank sheet or block a working copy.
+                issues.Add(new PdfArtIssue(placement.DetailNumber, ex.Message));
             }
         }
+        else issues.Add(new PdfArtIssue(placement.DetailNumber, "No stored PDF"));
 
         DrawPlaceholder(gfx, placement.DetailNumber, box);
+    }
+
+    private static void DrawProjectPanel(XGraphics gfx, CustomSheetSpec spec)
+    {
+        var left = ToPoints(spec.SheetWidthMm - 185);
+        var width = ToPoints(185);
+        var height = ToPoints(spec.SheetHeightMm);
+        gfx.DrawRectangle(XPens.LightGray, XBrushes.White, left, 0, width, height);
+        var x = left + 28;
+        var y = 35.0;
+        var textWidth = width - 56;
+        void Write(string text, double size, bool bold = false)
+        {
+            var font = new XFont("Arial", size, bold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
+            foreach (var line in WrapText(gfx, text, font, textWidth))
+            {
+                gfx.DrawString(line, font, XBrushes.Black, new XPoint(x, y + size));
+                y += size * 1.4;
+            }
+            y += 12;
+        }
+        Write("KOR STRUCTURAL", 24, true);
+        Write("PROJECT DETAIL INSTRUCTIONS", 15, true);
+        Write(string.IsNullOrWhiteSpace(spec.ProjectNumber) ? "Project reference not entered" : "PROJECT " + spec.ProjectNumber, 17, true);
+        Write(spec.SheetName ?? "Detail sheet", 20, true);
+        if (!string.IsNullOrWhiteSpace(spec.SheetNumber)) Write(spec.SheetNumber, 15);
+        Write($"Prepared by {spec.AuthorLabel}\n{spec.GeneratedUtc:yyyy-MM-dd}", 14);
+        Write($"{spec.Placements.Count} source detail(s)", 14);
+        Write("Detail references, source information and requested project changes follow on the instruction pages.", 14);
+        Write("Mark up this PDF for the drafter. Project instructions apply to this project only.", 14);
+        y = height - 130;
+        Write("UNCONTROLLED WORKING COPY", 12, true);
+        Write("Fitted artwork; not to drawing scale.", 12);
+    }
+
+    private static void AddProjectInstructions(PdfDocument document, CustomSheetSpec spec, IReadOnlyList<PdfArtIssue> issues)
+    {
+        XGraphics? gfx = null;
+        var y = 0.0;
+        var pageNumber = 0;
+        const double left = 42, width = 511, bottom = 785;
+        var bodyFont = new XFont("Arial", 10);
+        var headingFont = new XFont("Arial", 12, XFontStyleEx.Bold);
+        void NewPage()
+        {
+            gfx?.Dispose();
+            var page = document.AddPage();
+            page.Size = PdfSharp.PageSize.A4;
+            gfx = XGraphics.FromPdfPage(page);
+            pageNumber++;
+            gfx.DrawString("KOR STRUCTURAL  |  PROJECT DETAIL INSTRUCTIONS", headingFont, XBrushes.Black, new XPoint(left, 38));
+            var headerY = 56.0;
+            foreach (var line in WrapText(gfx, $"{spec.ProjectNumber}  |  {spec.SheetName}", bodyFont, width))
+            {
+                gfx.DrawString(line, bodyFont, XBrushes.Black, new XPoint(left, headerY));
+                headerY += 14;
+            }
+            gfx.DrawLine(XPens.LightGray, left, headerY, left + width, headerY);
+            gfx.DrawString($"{spec.GeneratedUtc:yyyy-MM-dd}  |  {spec.AuthorLabel}  |  Instructions {pageNumber}",
+                bodyFont, XBrushes.Gray, new XPoint(left, 815));
+            y = headerY + 22;
+        }
+        void Paragraph(string text, bool heading = false)
+        {
+            var font = heading ? headingFont : bodyFont;
+            var lines = WrapText(gfx!, text, font, width);
+            if (heading && y + 55 > bottom) NewPage();
+            foreach (var line in lines)
+            {
+                if (y + 15 > bottom) NewPage();
+                gfx!.DrawString(line, font, XBrushes.Black, new XPoint(left, y));
+                y += 15;
+            }
+            y += heading ? 5 : 10;
+        }
+        try
+        {
+            NewPage();
+            Paragraph("Project instructions", true);
+            Paragraph(string.IsNullOrWhiteSpace(spec.ProjectInstructions)
+                ? "Use the detail references below with the engineer's drawing markups. No general instructions entered."
+                : spec.ProjectInstructions);
+            foreach (var placement in spec.Placements)
+            {
+                Paragraph(placement.DetailNumber + " — " + placement.Title, true);
+                Paragraph("Requested project changes: " + (string.IsNullOrWhiteSpace(placement.Instructions)
+                    ? "No written changes entered. Refer to any drawing markups."
+                    : placement.Instructions));
+                if (!string.IsNullOrWhiteSpace(placement.Source)) Paragraph("Source: " + placement.Source);
+                foreach (var issue in issues.Where(x => x.DetailNumber == placement.DetailNumber))
+                    Paragraph("DRAWING UNAVAILABLE: " + issue.Reason);
+            }
+            Paragraph("Project instructions do not change the approved office standard.");
+        }
+        finally { gfx?.Dispose(); }
+    }
+
+    private static IReadOnlyList<string> WrapText(XGraphics gfx, string text, XFont font, double width)
+    {
+        var lines = new List<string>();
+        foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            var line = "";
+            foreach (var word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && gfx.MeasureString(candidate, font).Width > width)
+                { lines.Add(line); line = word; }
+                else line = candidate;
+                while (gfx.MeasureString(line, font).Width > width && line.Length > 1)
+                {
+                    var length = line.Length - 1;
+                    while (length > 1 && gfx.MeasureString(line[..length], font).Width > width) length--;
+                    lines.Add(line[..length]);
+                    line = line[length..];
+                }
+            }
+            lines.Add(line);
+        }
+        return lines;
     }
 
     private static XRect FitToBox(XPdfForm form, XRect box)
@@ -159,7 +323,7 @@ internal static class CustomPdfSheetComposer
         }
 
         var author = string.IsNullOrWhiteSpace(spec.AuthorLabel) ? Environment.UserName : spec.AuthorLabel.Trim();
-        return $"UNCONTROLLED WORKING COPY — {sheetLabel} — generated {spec.GeneratedUtc:yyyy-MM-dd} by {author} from the KOR Standard Details. Not the governed standard.";
+        return $"UNCONTROLLED WORKING COPY — {sheetLabel} — generated {spec.GeneratedUtc:yyyy-MM-dd} by {author}. Fitted artwork; not to drawing scale.";
     }
 
     private static double ToPoints(double millimeters) => millimeters * PointsPerMillimeter;

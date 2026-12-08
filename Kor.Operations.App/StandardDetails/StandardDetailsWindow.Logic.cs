@@ -188,8 +188,15 @@ public partial class StandardDetailsWindow
         return false;
     }
 
+    private int _catalogLoadGeneration;
+
     private async Task LoadDocumentsUiAsync()
     {
+        var generation = ++_catalogLoadGeneration;
+        var partsMode = _partsMode;
+        var sheetsMode = _sheetsMode;
+        var discipline = _selectedDiscipline;
+        var kind = _selectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
 
         // The main list IS the standard details — the governed content the engineer approves — read
@@ -198,12 +205,13 @@ public partial class StandardDetailsWindow
         {
             try
             {
-                if (_partsMode)
+                if (partsMode)
                 {
                     // Parts = the Quick Insert catalog: governed, placeable, on the SAME confidence ladder
                     // as details. Palettes (Fasteners/Reinforcing/Symbols/...) are not the structural
                     // disciplines, so the discipline chips don't filter parts — only search does.
                     var parts = await _korStandardsRepo.LoadQuickInsertPartsAsync(q);
+                    if (generation != _catalogLoadGeneration) return;
                     _documentSnapshot = parts.Select(p => new DocumentRow
                     {
                         DocumentId = 0,
@@ -220,7 +228,8 @@ public partial class StandardDetailsWindow
                 }
                 else
                 {
-                    var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, _selectedDiscipline, _selectedKind, isSheet: _sheetsMode, orderByViewGroup: _sheetsMode);
+                    var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
+                    if (generation != _catalogLoadGeneration) return;
                     _documentSnapshot = details.Select(d => new DocumentRow
                     {
                         DocumentId = 0,
@@ -231,11 +240,11 @@ public partial class StandardDetailsWindow
                         Kind = d.Kind,
                         Discipline = d.Discipline ?? string.Empty,
                         ViewGroup = d.ViewGroup,
-                        GroupName = _sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
+                        GroupName = sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
                         CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
                         LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
                         StatusLabel = DetailStatusLabel(d),
-                        RightSubtitle = _sheetsMode
+                        RightSubtitle = sheetsMode
                             ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}  ·  {StatusWord(DetailStatusLabel(d))}"
                             : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}  ·  {StatusWord(DetailStatusLabel(d))}"
                     }).ToList();
@@ -250,8 +259,12 @@ public partial class StandardDetailsWindow
             }
             catch (Exception ex)
             {
+                if (generation != _catalogLoadGeneration) return;
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
-                Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", _partsMode ? "parts" : "details");
+                Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
+                _documentSnapshot.Clear();
+                UpdateHeroMetrics();ApplyDocumentsItemsSource();UpdateDetailPane(null);
+                return;
             }
         }
 
@@ -279,6 +292,7 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        if (generation != _catalogLoadGeneration) return;
         _documentSnapshot = data.Select(r => new DocumentRow
         {
             DocumentId = r.DocumentId,
@@ -397,13 +411,18 @@ public partial class StandardDetailsWindow
     private bool _switchingTab;
 
     // A sheet's "details on this sheet" button: back to Details, the list reloaded, that detail selected.
-    // The search box is set to the number only when the current filters hide it.
+    // Clear filters before opening a sheet-linked detail.
     private async Task JumpToDetailAsync(string detailNumber)
     {
+        _uiReady = false;
+        _selectedDiscipline = null; _selectedKind = null;
+        ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
+        _uiReady = true;
         _switchingTab = true;
         try { DetailsTab.IsChecked = true; }
         finally { _switchingTab = false; }
-        await SwitchCatalogModeAsync(false, false);
+        if (_partsMode || _sheetsMode) await SwitchCatalogModeAsync(false, false);
+        else await LoadDocumentsUiAsync();
         var row = _documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         if (row is null)
         {
@@ -420,6 +439,7 @@ public partial class StandardDetailsWindow
 
         DocumentsGrid.SelectedItem = row;
         DocumentsGrid.ScrollIntoView(row);
+        SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
     }
 
     private async Task SwitchCatalogModeAsync(bool parts, bool sheets)
@@ -1243,14 +1263,15 @@ public partial class StandardDetailsWindow
             }
 
             var spec = new ReviewSetSpec(title, filter, _userIdentity, DateTime.UtcNow, items);
-            var bytes = await Task.Run(() => ReviewSetComposer.Build(spec));
+            var result = await Task.Run(() => ReviewSetComposer.BuildWithReport(spec));
+            var bytes = result.Pdf;
             var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, $"ReviewSet-{tab}-{discipline}");
-            var missing = items.Count(x => x.Pdf is not { Length: > 0 });
+            var missing = result.ArtIssues.Count;
             SetActivityMessage(
                 missing == 0
                     ? $"Opened {items.Count} detail(s) as one PDF."
-                    : $"Opened {items.Count} detail(s) as one PDF; {missing} had no stored art (placeholder pages).",
-                BannerTone.Success);
+                    : $"Opened {items.Count} detail(s) as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
+                missing == 0 ? BannerTone.Success : BannerTone.Warning);
             Log.Information("Standard Details: review set opened, {Count} details, {Missing} without art, {Path}", items.Count, missing, path);
         }
         catch (Exception ex)

@@ -41,6 +41,7 @@ public partial class RegistersWindow : Window
     {
         await LoadDetailsAsync(string.Empty);
         await LoadComponentsAsync(string.Empty);
+        await LoadReviewHistoryAsync();
     }
 
     private async Task LoadDetailsAsync(string query)
@@ -118,6 +119,23 @@ public partial class RegistersWindow : Window
         _ => "None"
     };
 
+    private async Task LoadReviewHistoryAsync()
+    {
+        try
+        {
+            var history = await _korRepo.LoadReviewHistoryAsync();
+            ReviewHistoryGrid.ItemsSource = history.DefaultView;
+            ReviewHistoryHint.Text = history.TableName == "Reviews"
+                ? "Latest 1,000 recorded review decisions."
+                : "Latest 1,000 catalogue changes. Individual approval history is not available in this view; current confidence is shown in the Details Register.";
+        }
+        catch (Exception ex)
+        {
+            ReviewHistoryGrid.ItemsSource = null;
+            ReviewHistoryHint.Text = "Catalogue history unavailable: " + ex.Message;
+        }
+    }
+
     private async void DetailSearch_Click(object sender, RoutedEventArgs e) => await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
     private async void ComponentSearch_Click(object sender, RoutedEventArgs e) => await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
 
@@ -125,6 +143,7 @@ public partial class RegistersWindow : Window
     {
         await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
         await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
+        await LoadReviewHistoryAsync();
     }
 
     private void DetailsGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -176,6 +195,7 @@ public partial class RegistersWindow : Window
             }
 
             await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
+            await LoadReviewHistoryAsync();
         }
         catch (Exception ex)
         {

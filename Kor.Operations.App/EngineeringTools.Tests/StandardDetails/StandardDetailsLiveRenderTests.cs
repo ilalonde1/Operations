@@ -2,8 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -106,6 +108,9 @@ public sealed class StandardDetailsLiveRenderTests
 
                 // a click on the first detail jumps to it in Details
                 var target = (string)onSheet[0].Tag;
+                // These filters hid the linked detail before JumpToDetailAsync cleared them.
+                window.SearchBox.Text = "deliberately unmatched filter";
+                ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == "Steel").IsChecked = true;
                 onSheet[0].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Pump(() => window.DetailsTab.IsChecked == true
                            && (string?)grid.SelectedItem?.GetType().GetProperty("DetailNumber")?.GetValue(grid.SelectedItem) == target,
@@ -116,7 +121,86 @@ public sealed class StandardDetailsLiveRenderTests
                 summary = $"details {details}; sheets {sheets.Count} in {groups.Count} collections: {string.Join("; ", groups)}; " +
                           $"preview shown {preview}; S1.03 lists {onSheet.Count} details; jump to {target} landed on {landed}; " +
                           $"details tab {window.DetailsTab.IsChecked}";
+
+                window.PartsTab.IsChecked = true;
+                window.DetailsTab.IsChecked = true;
+                window.PartsTab.IsChecked = true;
+                var settled = DateTime.UtcNow.AddSeconds(2);
+                Pump(() => DateTime.UtcNow >= settled && grid.Items.Count == 313, TimeSpan.FromSeconds(30));
+                Assert.Equal(313, grid.Items.Count);
+                Assert.All(grid.Items.Cast<object>(), row => Assert.Equal(true, row.GetType().GetProperty("IsPart")?.GetValue(row)));
+                Assert.Contains("288 approved", window.HeroSummaryText.Text);
+                Render(window, Path.Combine(outputDirectory, "5-parts-after-fast-switch.png"));
                 window.Close();
+
+                var config = XDocument.Load(InstalledConfig);
+                var connection = config.Descendants("connectionStrings").Elements("add")
+                    .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
+                var repository = new KorStandardsReadRepository(connection);
+                var read = Task.Run(async () => new[] {
+                    await repository.LoadRenderedPdfAsync("detail", "KOR-D-01004"),
+                    await repository.LoadRenderedPdfAsync("detail", "KOR-D-01014") });
+                Pump(() => read.IsCompleted, TimeSpan.FromSeconds(30));
+                var art = read.GetAwaiter().GetResult();
+                Assert.All(art, bytes => Assert.NotNull(bytes));
+                var previewRead = Task.Run(() => CapturedDetailPdf.RenderPreviewAsync(art[1]!));
+                Pump(() => previewRead.IsCompleted, TimeSpan.FromSeconds(30));
+                var renderedPreview = previewRead.GetAwaiter().GetResult();
+                Assert.Equal(2400, Math.Max(renderedPreview.Width, renderedPreview.Height));
+                Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, renderedPreview.Png.Take(8).ToArray());
+                File.WriteAllBytes(Path.Combine(outputDirectory, "publish-preview-verified.png"), renderedPreview.Png);
+                var projectRead = Task.Run(async () => (
+                    Drawing: await repository.LoadProjectDrawingAsync("KOR-D-01014"),
+                    Bindings: await repository.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true)));
+                Pump(() => projectRead.IsCompleted, TimeSpan.FromSeconds(30));
+                var projectSource = projectRead.GetAwaiter().GetResult();
+                Assert.NotNull(projectSource.Drawing);
+                Assert.NotNull(projectSource.Drawing.Pdf);
+                Assert.Contains(projectSource.Bindings, x => x.DetailNumber == "KOR-D-01014");
+                var handoff = CustomPdfSheetComposer.BuildWithReport(new CustomSheetSpec(914.4, 609.6, null,
+                    "Engineer-to-drafter workflow verification", "test", DateTime.UtcNow,
+                    new[] { new CustomSheetPlacementSpec("KOR-D-01014", projectSource.Drawing.Pdf, 20, 100, 650, 350,
+                        projectSource.Drawing.Title, "Example only: coordinate the marked project locations before drafting.",
+                        $"KOR catalogue drawing captured {projectSource.Drawing.CapturedAtUtc:yyyy-MM-dd HH:mm} UTC") },
+                    "WORKFLOW CHECK", "Demonstration only; no engineering changes are specified by this test."));
+                Assert.Empty(handoff.ArtIssues);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "project-handoff-verified.pdf"), handoff.Pdf);
+                var personal = CustomPdfSheetComposer.BuildWithReport(new CustomSheetSpec(914.4, 609.6, null,
+                    "Personal PDF verification", "test", DateTime.UtcNow, new[] {
+                        new CustomSheetPlacementSpec("KOR-D-01004", art[0], 20, 20, 150, 75),
+                        new CustomSheetPlacementSpec("KOR-D-01014", art[1], 195, 20, 300, 150) }));
+                Assert.Empty(personal.ArtIssues);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "personal-verified.pdf"), personal.Pdf);
+                var review = ReviewSetComposer.BuildWithReport(new ReviewSetSpec("Current-content review", "Two sample drawings",
+                    "test", DateTime.UtcNow, new[] {
+                        new ReviewSetItem("KOR-D-01004", "Stored drawing", "Concrete", "typical", "Approved", art[0]),
+                        new ReviewSetItem("KOR-D-01014", "Stored drawing", "Concrete", "typical", "Approved", art[1]) }));
+                Assert.Empty(review.ArtIssues);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "review-verified.pdf"), review.Pdf);
+
+                var composer = new SheetComposerWindow(repository, null, null, false, null, Guid.Empty, false, null, null)
+                { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
+                composer.Show();
+                Pump(() => composer.DetailsGrid.Items.Count > 1 && composer.SearchBox.IsEnabled, TimeSpan.FromSeconds(30));
+                composer.SearchBox.Text = "KOR-D-01014";
+                composer.SearchBox.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(composer), 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+                Pump(() => composer.DetailsGrid.Items.Count == 1, TimeSpan.FromSeconds(30));
+                Assert.Single(composer.DetailsGrid.Items.Cast<object>());
+                Render(composer, Path.Combine(outputDirectory, "6-composer-enter-search.png"));
+                composer.Close();
+
+                var transactions = Environment.GetEnvironmentVariable("KOR_FILESYNC_KORTRANSMITTALSDB")
+                    ?? config.Descendants("connectionStrings").Elements("add")
+                        .First(x => (string?)x.Attribute("name") == "KorTransmittalsDb").Attribute("connectionString")!.Value;
+                var registers = new RegistersWindow(repository, new StandardDetailsRepository(transactions), null, false, "test")
+                { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
+                registers.Show();
+                Pump(() => registers.ReviewHistoryGrid.Items.Count > 0, TimeSpan.FromSeconds(30));
+                Assert.NotEmpty(registers.ReviewHistoryGrid.Items.Cast<object>());
+                registers.HistoryTab.IsSelected = true;
+                Render(registers, Path.Combine(outputDirectory, "7-existing-review-history.png"));
+                registers.Close();
             }
             catch (Exception ex)
             {

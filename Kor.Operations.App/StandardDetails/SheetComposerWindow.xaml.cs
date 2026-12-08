@@ -26,7 +26,7 @@ public partial class SheetComposerWindow : Window
     private const double TitleBlockWidthMm = 185;
     private const double DefaultPlacementWidthMm = 155;
     private const double MinPlacementWidthMm = 45;
-    private const double MaxPlacementWidthMm = 360;
+    private const double MaxPlacementWidthMm = SheetWidthMm - TitleBlockWidthMm - 40;
     private const double SnapGridMm = 5;
     private static readonly TimeSpan OccupancyCheckTimeout = TimeSpan.FromSeconds(8);
 
@@ -65,6 +65,7 @@ public partial class SheetComposerWindow : Window
         _selectedDiscipline = string.IsNullOrWhiteSpace(selectedDiscipline) ? null : selectedDiscipline.Trim();
         _selectedKind = string.IsNullOrWhiteSpace(selectedKind) ? null : selectedKind.Trim();
         InitializeComponent();
+        MasterAssignmentsCheckBox.Visibility = canPublish ? Visibility.Visible : Visibility.Collapsed;
         DetailsGrid.ItemsSource = _details;
         PlacementsGrid.ItemsSource = _placements;
         PlacementItems.ItemsSource = _placements;
@@ -84,6 +85,15 @@ public partial class SheetComposerWindow : Window
         await LoadDetailsAsync();
     }
 
+    private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !_busy)
+        {
+            e.Handled = true;
+            await LoadDetailsAsync();
+        }
+    }
+
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
         await LoadDetailsAsync();
@@ -91,11 +101,7 @@ public partial class SheetComposerWindow : Window
 
     private async Task LoadDetailsAsync()
     {
-        // The list is a database read and takes well under a second. The occupancy annotation is a
-        // Drafter-bridge round trip that costs the FULL timeout whenever Revit is not open on the
-        // bridge machine — which is the normal state now that the runtime is Revit-free. Blocking the
-        // list on it made every open and every Search sit dead for 8 s with no cue (Jim, 2026-09-09).
-        // So: show the list, release the window, and only then go looking for occupancy.
+        // Load the catalogue first, then annotate occupancy without delaying the usable list.
         var generation = ++_loadGeneration;
 
         ToggleBusy(true);
@@ -104,6 +110,7 @@ public partial class SheetComposerWindow : Window
         {
             var rows = await _catalogRepository.LoadSheetComposerDetailsAsync(SearchBox.Text?.Trim() ?? string.Empty, _selectedDiscipline, _selectedKind);
 
+            if (generation != _loadGeneration) return;
             _details.Clear();
             foreach (var row in rows)
             {
@@ -121,16 +128,22 @@ public partial class SheetComposerWindow : Window
         }
         catch (Exception ex)
         {
+            if (generation != _loadGeneration) return;
             SummaryText.Text = "Sheet composer unavailable.";
             MessageBox.Show(this, ex.Message, "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
         finally
         {
-            ToggleBusy(false);
+            if (generation == _loadGeneration) ToggleBusy(false);
         }
 
-        await AnnotateOccupancyAsync(generation);
+        if (MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
+    }
+
+    private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_details.Count > 0) await AnnotateOccupancyAsync(_loadGeneration);
     }
 
     /// <summary>
@@ -157,7 +170,7 @@ public partial class SheetComposerWindow : Window
             }
 
             DetailsGrid.Items.Refresh();
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Already-sheeted details stay visible but cannot be added.";
+            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Any detail can be used in a project PDF; existing sheet assignments are checked when saving to master.";
         }
         catch
         {
@@ -198,12 +211,6 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
-        if (detail.IsAlreadyOnSheet)
-        {
-            MessageBox.Show(this, $"{detail.DetailNumber} is already committed to {detail.CurrentSheetText}.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
         if (_placements.Any(x => string.Equals(x.DetailNumber, detail.DetailNumber, StringComparison.OrdinalIgnoreCase)))
         {
             MessageBox.Show(this, $"{detail.DetailNumber} is already on this composed sheet.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -239,6 +246,31 @@ public partial class SheetComposerWindow : Window
         finally
         {
             ToggleBusy(false);
+        }
+    }
+
+    private void FitLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _placements.Count == 0) return;
+        var columns = _placements.Count == 1 ? 1 : _placements.Count <= 6 ? 2 : 3;
+        var rows = (int)Math.Ceiling((double)_placements.Count / columns);
+        const double gap = 20;
+        var cellWidth = (SheetWidthMm - TitleBlockWidthMm - gap * (columns + 1)) / columns;
+        var cellHeight = (SheetHeightMm - gap * (rows + 1)) / rows;
+        var widths = _placements.Select(row => Math.Min(cellWidth, cellHeight * row.ImageAspect)).ToArray();
+        if (widths.Any(width => width < MinPlacementWidthMm))
+        {
+            MessageBox.Show(this, "Too many drawings to fit legibly on this sheet. Prepare another sheet for the remaining details.",
+                "Standard Details — Fit Layout", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        for (var i = 0; i < _placements.Count; i++)
+        {
+            var row = _placements[i];
+            var width = widths[i];
+            row.ScaleText = ((int)Math.Ceiling(DefaultPlacementWidthMm * 100 / width)).ToString(CultureInfo.InvariantCulture);
+            SetPlacementCenter(row, gap + (i % columns) * (cellWidth + gap) + cellWidth / 2,
+                gap + (i / columns) * (cellHeight + gap) + cellHeight / 2, updateText: true);
         }
     }
 
@@ -375,18 +407,20 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
-            SummaryText.Text = "Building personal PDF sheet...";
+            PlacementsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+            PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+            SummaryText.Text = "Building project PDF and drafting instructions...";
             var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
-            var missing = new System.Collections.Generic.List<string>();
             foreach (var row in _placements)
             {
                 var center = ReadPlacementCenter(row);
                 var size = ComputePlacementSizeMm(row);
-                var detailPdf = await _catalogRepository.LoadRenderedPdfAsync("detail", row.DetailNumber);
+                var drawing = await _catalogRepository.LoadProjectDrawingAsync(row.DetailNumber)
+                    ?? throw new InvalidOperationException($"{row.DetailNumber} is no longer approved. Refresh the catalogue before preparing the project PDF.");
+                var detailPdf = drawing.Pdf;
                 if (detailPdf is not { Length: > 0 })
                 {
                     detailPdf = null;
-                    missing.Add(row.DetailNumber);
                 }
 
                 placements.Add(new CustomSheetPlacementSpec(
@@ -395,13 +429,10 @@ public partial class SheetComposerWindow : Window
                     center.X - (size.Width / 2),
                     center.Y - (size.Height / 2),
                     size.Width,
-                    size.Height));
-            }
-
-            if (missing.Count > 0 && !ConfirmMissingCustomPdfArt(missing))
-            {
-                SummaryText.Text = "Personal PDF sheet cancelled.";
-                return;
+                    size.Height,
+                    drawing.Title,
+                    row.Instructions,
+                    drawing.CapturedAtUtc is { } captured ? $"KOR catalogue drawing captured {captured:yyyy-MM-dd HH:mm} UTC" : "No captured drawing"));
             }
 
             var generatedUtc = DateTime.UtcNow;
@@ -412,9 +443,14 @@ public partial class SheetComposerWindow : Window
                 SheetNameBox.Text.Trim(),
                 Environment.UserName,
                 generatedUtc,
-                placements);
+                placements,
+                ProjectNumberBox.Text.Trim(),
+                ProjectInstructionsBox.Text.Trim());
 
-            var bytes = CustomPdfSheetComposer.Build(spec);
+            var result = CustomPdfSheetComposer.BuildWithReport(spec);
+            if (result.ArtIssues.Count > 0 && !ConfirmMissingCustomPdfArt(result.ArtIssues.Select(x => x.DetailNumber + ": " + x.Reason).ToList()))
+            { SummaryText.Text = "Personal PDF sheet cancelled."; return; }
+            var bytes = result.Pdf;
             var path = PromptForCustomSheetPath(generatedUtc);
             if (string.IsNullOrWhiteSpace(path))
             {
@@ -426,11 +462,11 @@ public partial class SheetComposerWindow : Window
             try
             {
                 Kor.Operations.Shared.ShellOpen.Path(path);
-                SummaryText.Text = $"Created personal PDF sheet: {path}";
+                SummaryText.Text = $"Created project PDF: {path}. Add drawing markups in your PDF application and send the package to the drafter.";
             }
             catch (Exception openEx)
             {
-                SummaryText.Text = $"Created personal PDF sheet: {path}";
+                SummaryText.Text = $"Created project PDF: {path}";
                 MessageBox.Show(
                     this,
                     $"The PDF was saved at:{Environment.NewLine}{path}{Environment.NewLine}{Environment.NewLine}It could not be opened automatically:{Environment.NewLine}{openEx.Message}",
@@ -543,7 +579,7 @@ public partial class SheetComposerWindow : Window
             y = Snap(y);
         }
 
-        x = Clamp(x, size.Width / 2, SheetWidthMm - (size.Width / 2));
+        x = Clamp(x, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
         y = Clamp(y, size.Height / 2, SheetHeightMm - (size.Height / 2));
         SetPlacementCenter(row, x, y, updateText: true);
     }
@@ -702,7 +738,7 @@ public partial class SheetComposerWindow : Window
     {
         var center = ReadPlacementCenter(row);
         var size = ComputePlacementSizeMm(row);
-        var x = Clamp(center.X, size.Width / 2, SheetWidthMm - (size.Width / 2));
+        var x = Clamp(center.X, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
         var y = Clamp(center.Y, size.Height / 2, SheetHeightMm - (size.Height / 2));
         SetPlacementCenter(row, x, y, updateText: x != center.X || y != center.Y);
     }
@@ -717,7 +753,7 @@ public partial class SheetComposerWindow : Window
     private void SetPlacementCenter(ComposerPlacementDisplayRow row, double xMm, double yMm, bool updateText)
     {
         var size = ComputePlacementSizeMm(row);
-        xMm = Clamp(xMm, size.Width / 2, SheetWidthMm - (size.Width / 2));
+        xMm = Clamp(xMm, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
         yMm = Clamp(yMm, size.Height / 2, SheetHeightMm - (size.Height / 2));
 
         _syncingPlacementFields = true;
@@ -770,7 +806,7 @@ public partial class SheetComposerWindow : Window
             }
         }
 
-        return (SheetWidthMm / 2, SheetHeightMm / 2);
+        throw new InvalidOperationException("This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet.");
     }
 
     private bool Overlaps(double xMm, double yMm, double widthMm, double heightMm, ComposerPlacementDisplayRow row)
@@ -854,6 +890,10 @@ public partial class SheetComposerWindow : Window
         DetailsGrid.IsEnabled = !busy;
         PlacementsGrid.IsEnabled = !busy;
         SheetCanvas.IsEnabled = !busy;
+        SheetNameBox.IsEnabled = !busy;
+        ProjectNumberBox.IsEnabled = !busy;
+        ProjectInstructionsBox.IsEnabled = !busy;
+        MasterAssignmentsCheckBox.IsEnabled = !busy;
         RefreshActionStates();
     }
 
@@ -924,6 +964,7 @@ public partial class SheetComposerWindow : Window
         private string _xmmText = string.Empty;
         private string _ymmText = string.Empty;
         private string _scaleText = string.Empty;
+        private string _instructions = string.Empty;
         private double _canvasLeft;
         private double _canvasTop;
         private double _canvasWidth;
@@ -938,6 +979,12 @@ public partial class SheetComposerWindow : Window
         public double ImageAspect { get; init; } = 4.0 / 3.0;
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+
+        public string Instructions
+        {
+            get => _instructions;
+            set => SetField(ref _instructions, value ?? string.Empty);
+        }
 
         public string XmmText
         {
