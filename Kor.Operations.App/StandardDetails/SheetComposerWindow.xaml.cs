@@ -179,6 +179,7 @@ public partial class SheetComposerWindow : Window
                 detail.IsAlreadyOnSheet = occupancy is not null;
             }
 
+            CurrentSheetColumn.Visibility = Visibility.Visible; // empty and hidden until this check has filled it
             DetailsGrid.Items.Refresh();
             SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
         }
@@ -773,6 +774,7 @@ public partial class SheetComposerWindow : Window
     private readonly string _actorIdentity;
     private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
     private string _loadedSetInstructions = string.Empty;
+    private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
     private int? _openSheetId;
     private int? _openSheetSetId;
     private string _jobNumberBeforeOffice = string.Empty;
@@ -865,6 +867,8 @@ public partial class SheetComposerWindow : Window
         ProjectSetJobText.Text = OfficeMode ? "" : "uses Project # as the job number";
         ForgetOpenSheet();
         if (_placements.Count == 0) SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
+        // The box now holds what was put aside (or nothing): it is not a set's to clear when the choices empty below.
+        _instructionsFromSet = false;
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         // Back on the job: the sheet that was open stays the one Update in set replaces, once its set is found again.
         (_openSheetId, _openSheetSetId) = restoreOpen;
@@ -945,6 +949,15 @@ public partial class SheetComposerWindow : Window
         {
             ProjectInstructionsBox.Text = chosen.Instructions;
             _loadedSetInstructions = chosen.Instructions;
+            _instructionsFromSet = true;
+        }
+        else if (_instructionsFromSet)
+        {
+            // "New set…" after a set was shown (walk 2, 8 Dec): the box held THAT set's instructions, and Add to set would have
+            // saved them with the new set. Cleared; instructions typed before any set was shown are the user's and stay.
+            ProjectInstructionsBox.Text = string.Empty;
+            _loadedSetInstructions = string.Empty;
+            _instructionsFromSet = false;
         }
 
         if (chosen is null || chosen.Id != _openSheetSetId) ForgetOpenSheet();

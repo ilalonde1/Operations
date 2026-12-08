@@ -148,6 +148,9 @@ public partial class StandardDetailsWindow : Window
 
     internal bool IsLongRunning => _longRunning is not null;
 
+    /// <summary>"1 sheet", "2 sheets" (walk 2: "1 sheets · 1 collections").</summary>
+    internal static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
@@ -155,19 +158,19 @@ public partial class StandardDetailsWindow : Window
         {
             var active = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             var retired = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Retired", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No parts" : $"{n} parts  ·  {active} approved  ·  {retired} retired";
+            HeroSummaryText.Text = n == 0 ? "No parts" : $"{Plural(n, "part")}  ·  {active} approved  ·  {retired} retired";
         }
         else if (_sheetsMode)
         {
             var collections = _documentSnapshot.Select(x => x.ViewGroup).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{n} sheets  ·  {collections} collections  ·  {approved} approved";
+            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}  ·  {approved} approved";
         }
         else
         {
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             var pending = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Pending", StringComparison.Ordinal) || string.Equals(x.StatusLabel, "Held", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No details" : $"{n} details  ·  {approved} approved  ·  {pending} pending";
+            HeroSummaryText.Text = n == 0 ? "No details" : $"{Plural(n, "detail")}  ·  {approved} approved  ·  {pending} pending";
         }
     }
 
