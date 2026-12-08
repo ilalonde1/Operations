@@ -93,10 +93,11 @@ public sealed class StandardDetailsPublishProof302NTests
             Assert.Equal(lastBuild.Placements.Count, r1.SheetBuild!.LayoutPlacements);
             Assert.Empty(r1.SheetBuild.Moves);
             Assert.Equal(lastBuild.Placements.Count, run1.Captured!.Count);
-            var equal1 = CountEqual(run1.Captured, lastBuild.Placements, 0.01, out var diffs1);
+            var equal1 = CountEqual(run1.Captured, lastBuild.Placements, 0.01, out var diffs1, out var exact1, out var max1);
             Note($"run 1: drift 0; layout {r1.SheetBuild.LayoutPlacements} on {r1.SheetBuild.LayoutSheets} sheets; apply moves {r1.SheetBuild.Moves.Count}; "
                  + $"findings {r1.SheetBuild.Findings.Count} ({Kinds(r1.SheetBuild.Findings)}); read {r1.SheetBuild.BuiltPlacements}; "
-                 + $"captured equal to build {lastBuild.Id}: {equal1} of {lastBuild.Placements.Count}; backup {r1.BackupPath}");
+                 + $"captured equal to build {lastBuild.Id} within 0.01: {equal1} of {lastBuild.Placements.Count} "
+                 + $"(identical on every field: {exact1}; largest field difference {max1:0.######} mm); backup {r1.BackupPath}");
             foreach (var d in diffs1.Take(10)) Note("  run 1 diff: " + d);
             Assert.Equal(lastBuild.Placements.Count, equal1);
 
@@ -123,8 +124,9 @@ public sealed class StandardDetailsPublishProof302NTests
             Note($"run 2: view {shifted.ViewId} read at LeftMm {moved.LeftMm:0.###} (wanted {shifted.LeftMm + (decimal)ShiftMm})");
             Assert.InRange(moved.LeftMm, (double)shifted.LeftMm + ShiftMm - 0.5, (double)shifted.LeftMm + ShiftMm + 0.5);
             var others = run2.Captured!.Where(p => !(p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber)).ToList();
-            var equal2 = CountEqual(others, run1.Captured!.Where(p => !(p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber)).ToList(), 0.01, out var diffs2);
-            Note($"run 2: the other placements unchanged from run 1: {equal2} of {others.Count}");
+            var equal2 = CountEqual(others, run1.Captured!.Where(p => !(p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber)).ToList(), 0.01,
+                out var diffs2, out var exact2, out var max2);
+            Note($"run 2: the other placements unchanged from run 1 within 0.01: {equal2} of {others.Count} (identical: {exact2}; largest difference {max2:0.######} mm)");
             foreach (var d in diffs2.Take(10)) Note("  run 2 diff: " + d);
             Assert.Equal(lastBuild.Placements.Count - 1, equal2);
 
@@ -201,15 +203,27 @@ public sealed class StandardDetailsPublishProof302NTests
             .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("verb").GetString() ?? "")
             .ToList();
 
-    private static int CountEqual(IReadOnlyList<OfficeBuildPlacement> got, IReadOnlyList<OfficeBuildPlacement> want, double tol, out List<string> diffs)
+    /// <summary>X of the wanted placements read within <paramref name="tol"/> on every field. Both sides are 2-place values, so a
+    /// difference of one rounding step is exactly 0.01 - compared with a 1e-9 allowance for double arithmetic (attempt 2 counted
+    /// 0.010000000000005 as outside 0.01). <paramref name="exact"/>: how many match on every field to that allowance alone;
+    /// <paramref name="max"/>: the largest field difference seen.</summary>
+    private static int CountEqual(IReadOnlyList<OfficeBuildPlacement> got, IReadOnlyList<OfficeBuildPlacement> want, double tol,
+        out List<string> diffs, out int exact, out double max)
     {
         diffs = new List<string>();
         var byKey = got.GroupBy(p => (p.Sheet, p.ViewId)).ToDictionary(g => g.Key, g => g.First());
         var equal = 0;
+        var exactCount = 0;
+        var largest = 0.0;
         foreach (var w in want)
         {
             if (!byKey.TryGetValue((w.Sheet, w.ViewId), out var g)) { diffs.Add($"{w.Sheet} view {w.ViewId}: not read"); continue; }
-            bool Near(double? a, double? b) => a is null || b is null ? a is null && b is null : Math.Abs(a.Value - b.Value) <= tol;
+            var fields = new[] { (g.LeftMm, (double?)w.LeftMm), (g.TopMm, w.TopMm), (g.WidthMm, w.WidthMm), (g.HeightMm, w.HeightMm),
+                ((double?)g.LabelOffsetXmm ?? double.NaN, w.LabelOffsetXmm), ((double?)g.LabelOffsetYmm ?? double.NaN, w.LabelOffsetYmm), ((double?)g.LabelLineMm ?? double.NaN, w.LabelLineMm) };
+            var worst = fields.Where(f => !double.IsNaN(f.Item1) && f.Item2 is not null).Select(f => Math.Abs(f.Item1 - f.Item2!.Value)).DefaultIfEmpty(0).Max();
+            largest = Math.Max(largest, worst);
+            if (worst <= 1e-9) exactCount++;
+            bool Near(double? a, double? b) => a is null || b is null ? a is null && b is null : Math.Abs(a.Value - b.Value) <= tol + 1e-9;
             if (Near(g.LeftMm, w.LeftMm) && Near(g.TopMm, w.TopMm) && Near(g.WidthMm, w.WidthMm) && Near(g.HeightMm, w.HeightMm)
                 && Near(g.LabelOffsetXmm, w.LabelOffsetXmm) && Near(g.LabelOffsetYmm, w.LabelOffsetYmm) && Near(g.LabelLineMm, w.LabelLineMm))
                 equal++;
@@ -217,6 +231,8 @@ public sealed class StandardDetailsPublishProof302NTests
                 diffs.Add($"{w.Sheet} view {w.ViewId}: read {g}, want {w}");
         }
 
+        exact = exactCount;
+        max = largest;
         return equal;
     }
 
