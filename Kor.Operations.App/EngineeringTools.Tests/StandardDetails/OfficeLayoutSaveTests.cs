@@ -12,7 +12,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///
 /// COVERS: a move under 0.005 mm (the column's 2 places) is no change; a sheet number differing only in case or spaces still
 /// matches; a title Revit does not state keeps the stored one, and only BOTH offsets together replace them; a view read twice on
-/// a sheet, held twice by one office set, or the same sheet in two office sets (named as such), refuses and nothing is planned; a
+/// a sheet, held twice by one office set, or the same sheet number AND view in two office sets (named as two sets; two sets
+/// sharing a sheet number with different views are matched per set, not refused), refuses and nothing is planned; a
 /// changed sheet is written whole, in placement order, other sheets not at all; the Save layout menu item is HIDDEN with no policy
 /// and for a user in no Standard Details group.
 /// DOES NOT COVER: the bridge or the database (MasterPublisherSheetBuildTests drives SaveLayoutAsync through a fake bridge; the
@@ -91,7 +92,7 @@ public sealed class OfficeLayoutSaveTests
     }
 
     [Fact]
-    public void Only_the_gatekeeper_sees_save_layout()
+    public void Save_layout_is_hidden_without_the_publisher_role()
     {
         Assert.False(StandardDetailsWindow.CanSeeSaveLayout(null));
         Assert.False(StandardDetailsWindow.CanSeeSaveLayout(new StandardDetailsAccessPolicy("nobody-9671@example.invalid")));

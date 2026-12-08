@@ -47,6 +47,29 @@ public sealed class OfficeBuildLiveTests
         Assert.Null(await reader.LoadLastOfficeBuildAsync("zz-no-such-master-" + Guid.NewGuid().ToString("N") + ".rvt"));
     }
 
+    /// <summary>Row 9671: SaveOfficeLayoutAsync owning its transaction - a sheet the database refuses (here a set id that does not
+    /// exist) rolls the whole save back and comes back as the database's message; no 'save-layout' build is recorded. Safe on the
+    /// live database: the refusal comes before any write. Does not provoke the no-confirmation-row path (no real procedure
+    /// returns no row); that path shares this catch and rollback.</summary>
+    [LiveOfficeBuildFact]
+    public async Task Save_layout_refused_by_the_database_rolls_back_and_records_no_build()
+    {
+        var reader = new KorStandardsReadRepository(Conn("KorStandardsDb"));
+        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        var before = await reader.LoadLastOfficeBuildAsync(Master);
+        var sheet = new OfficeLayoutSheetSave(-9671, new ProjectSheetSave(null, "zz row 9671 test", "ZZ9671", 1066.8, 762,
+            new[] { new ProjectPlacementPayload("KOR-D-01430", 10, 20, 100, 80, null, null, null, null, null, null, null) }), 1);
+
+        var saved = await promoter.SaveOfficeLayoutAsync(new[] { sheet }, Master,
+            new[] { new OfficeBuildPlacement("ZZ9671", 1, 10, 20, 100, 80, null, null, null) }, "row-9671 live test", "row-9671-test");
+
+        Assert.False(saved.Ok);
+        Assert.Null(saved.BuildId);
+        Assert.False(string.IsNullOrWhiteSpace(saved.Message));
+        var after = await reader.LoadLastOfficeBuildAsync(Master);
+        Assert.Equal(before?.Id, after?.Id);
+    }
+
     [LiveOfficeBuildFact]
     public async Task A_publish_build_records_and_reads_back_inside_a_rolled_back_transaction()
     {
