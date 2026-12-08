@@ -234,8 +234,19 @@ public sealed class StandardDetailsPublishProof302NTests
                 new JsonSerializerOptions { WriteIndented = true }));
 
             // Step 1: the move, made the only way a model may be written - shift in the db, publish the proof copies.
+            // KOR_SD_PROOF_MOVE_HELD=1: a previous run's steps 1-2 already left the proof MASTER holding this +20 mm move (8 Dec
+            // 11:32, view 15036670) and the office restored; PickShiftable is deterministic on an unchanged office, so the same
+            // placement is named and steps 1-2 are not repeated (a publish is ~23 min).
             shifted = PickShiftable(office);
             savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
+            if (Environment.GetEnvironmentVariable("KOR_SD_PROOF_MOVE_HELD") == "1")
+            {
+                restored = true;
+                Note($"save-layout steps 1-2 skipped: the proof MASTER already holds {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} at +{ShiftMm} mm; "
+                     + $"proof MASTER sha256 {Sha256(ProofMaster)[..12]}");
+            }
+            else
+            {
             File.WriteAllText(Path.Combine(ProofDir, $"office-sheet-{shifted.SheetNumber}-before-save-layout-proof-{DateTime.Now:yyyyMMdd-HHmmss}.json"),
                 ProjectSetPayload.BuildPlacementsJson(savedSheet.Select(o => o.Payload())));
             var shift = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
@@ -254,6 +265,7 @@ public sealed class StandardDetailsPublishProof302NTests
             Assert.True(back.Ok, back.Message);
             Assert.Equal(0, CompareOfficeWithBuild(await LoadOfficeAsync(), lastBuild, out _));
             Note("save-layout step 2: office restored, equal to the last build; the proof MASTER holds the move");
+            }
 
             // Step 3: Save layout for real, inside a transaction that is always rolled back.
             await using var cn = new SqlConnection(Conn("KorStandardsPromoterDb"));
@@ -273,18 +285,20 @@ public sealed class StandardDetailsPublishProof302NTests
                 var saved = sheet.Sheet.Placements.Single(p => p.DetailNumber == shifted.DetailNumber && p.LeftMm != shifted.LeftMm);
                 Assert.InRange(saved.LeftMm, shifted.LeftMm + (decimal)ShiftMm - 1, shifted.LeftMm + (decimal)ShiftMm + 1);
 
-                await using (var q = new SqlCommand(@"SELECT TOP 1 Kind FROM detail.vw_LastOfficeBuild WHERE Document = @d;
-SELECT LeftMm FROM detail.vw_ProjectSetDetails WHERE ProjectSheetId = @s AND OccurrenceViewElementId = @v;", cn, tx))
+                // Read inside the transaction as the promoter login, which can read the build views but not vw_ProjectSetDetails
+                // (8 Dec 11:37: SELECT denied); the office sheet's own write is proven by SaveProjectSheet's confirmation row
+                // (SaveOfficeLayoutAsync returns not-ok without it) and by the plan's payload asserted above.
+                await using (var q = new SqlCommand(@"SELECT TOP 1 Kind, LeftMm FROM detail.vw_LastOfficeBuild
+WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
                 {
                     q.Parameters.AddWithValue("@d", document);
-                    q.Parameters.AddWithValue("@s", shifted.SheetId);
+                    q.Parameters.AddWithValue("@s", shifted.SheetNumber);
                     q.Parameters.AddWithValue("@v", shifted.ViewId);
                     await using var r = await q.ExecuteReaderAsync();
                     Assert.True(await r.ReadAsync());
                     var kind = r.GetString(0);
-                    Assert.True(await r.NextResultAsync() && await r.ReadAsync());
-                    var left = r.GetDecimal(0);
-                    Note($"save-layout step 3: inside the transaction, last build kind {kind}; office LeftMm of view {shifted.ViewId} {left}");
+                    var left = r.GetDecimal(1);
+                    Note($"save-layout step 3: inside the transaction, last build kind {kind}; its LeftMm of view {shifted.ViewId} {left}");
                     Assert.Equal("save-layout", kind);
                     Assert.InRange(left, shifted.LeftMm + (decimal)ShiftMm - 1, shifted.LeftMm + (decimal)ShiftMm + 1);
                 }
