@@ -459,16 +459,19 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
     }
 
     /// <summary>Mismatches between the office layout and the build, every field the build holds; <paramref name="equal"/> = X of the build's Y.</summary>
+    /// A publish records REVIT'S read-back, which differs from the stored layout by Revit's rounding (8 Dec build 7: up to 0.01 mm on
+    /// 290 of 602), so the compare allows one rounding step (0.01 mm, with a 1e-9 allowance for double arithmetic).
     private static int CompareOfficeWithBuild(IReadOnlyList<OfficeRow> office, OfficeBuild build, out int equal)
     {
+        static bool Near(decimal? a, double? b) => a is null || b is null ? a is null && b is null : Math.Abs((double)a.Value - b.Value) <= 0.01 + 1e-9;
         var byKey = office.GroupBy(o => (o.SheetNumber, o.ViewId)).ToDictionary(g => g.Key, g => g.ToList());
         equal = 0;
         foreach (var p in build.Placements)
         {
             if (byKey.TryGetValue((p.Sheet, p.ViewId), out var rows) && rows.Count == 1
-                && (double)rows[0].LeftMm == p.LeftMm && (double)rows[0].TopMm == p.TopMm && (double)rows[0].WidthMm == p.WidthMm
-                && (double)rows[0].HeightMm == p.HeightMm && (double?)rows[0].LabelOffsetXmm == p.LabelOffsetXmm
-                && (double?)rows[0].LabelOffsetYmm == p.LabelOffsetYmm && (double?)rows[0].LabelLineMm == p.LabelLineMm)
+                && Near(rows[0].LeftMm, p.LeftMm) && Near(rows[0].TopMm, p.TopMm) && Near(rows[0].WidthMm, p.WidthMm)
+                && Near(rows[0].HeightMm, p.HeightMm) && Near(rows[0].LabelOffsetXmm, p.LabelOffsetXmm)
+                && Near(rows[0].LabelOffsetYmm, p.LabelOffsetYmm) && Near(rows[0].LabelLineMm, p.LabelLineMm))
                 equal++;
         }
 

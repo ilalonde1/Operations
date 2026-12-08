@@ -253,7 +253,7 @@ internal sealed record OfficeLayoutPlan(
 /// Revit shows is a different edit and REFUSES the whole save, each named: a catalogue viewport on a MASTER sheet that no office set
 /// holds (add it with Compose Sheet), an office placement the MASTER sheet no longer shows (removed or moved to another sheet in
 /// Revit), a view read twice on one sheet. A title value Revit does not state (R20/21) keeps the stored one, as the drift check
-/// never counts it as a difference. Values are compared as stored: millimetres rounded to the column's 2 places.
+/// never counts it as a difference. A field moves only past the bridge's 0.5 mm (MoveToleranceMm); within it the stored value stays.
 /// DOES NOT COVER: instructions, scale, viewport type, sheet names or sizes (the composer's), and the order of placements.
 /// </summary>
 internal static class OfficeLayoutSave
@@ -307,15 +307,16 @@ internal static class OfficeLayoutSave
                 {
                     var r = readByKey[Key(o.SheetNumber, o.ViewId)];
                     var p = o.Payload;
+                    var titleStated = r.LabelOffsetXmm is { } && r.LabelOffsetYmm is { };
                     var updated = p with
                     {
-                        LeftMm = ProjectSetPayload.Mm(r.LeftMm),
-                        TopMm = ProjectSetPayload.Mm(r.TopMm),
-                        WidthMm = ProjectSetPayload.Mm(r.WidthMm),
-                        HeightMm = ProjectSetPayload.Mm(r.HeightMm),
-                        LabelOffsetXmm = r.LabelOffsetXmm is { } && r.LabelOffsetYmm is { } ? ProjectSetPayload.Mm(r.LabelOffsetXmm) : p.LabelOffsetXmm,
-                        LabelOffsetYmm = r.LabelOffsetXmm is { } && r.LabelOffsetYmm is { } ? ProjectSetPayload.Mm(r.LabelOffsetYmm) : p.LabelOffsetYmm,
-                        LabelLineMm = r.LabelLineMm is { } ? ProjectSetPayload.Mm(r.LabelLineMm) : p.LabelLineMm,
+                        LeftMm = Take(p.LeftMm, r.LeftMm)!.Value,
+                        TopMm = Take(p.TopMm, r.TopMm)!.Value,
+                        WidthMm = Take(p.WidthMm, r.WidthMm)!.Value,
+                        HeightMm = Take(p.HeightMm, r.HeightMm)!.Value,
+                        LabelOffsetXmm = titleStated ? Take(p.LabelOffsetXmm, r.LabelOffsetXmm) : p.LabelOffsetXmm,
+                        LabelOffsetYmm = titleStated ? Take(p.LabelOffsetYmm, r.LabelOffsetYmm) : p.LabelOffsetYmm,
+                        LabelLineMm = r.LabelLineMm is { } ? Take(p.LabelLineMm, r.LabelLineMm) : p.LabelLineMm,
                     };
                     if (updated != p)
                     {
@@ -336,6 +337,21 @@ internal static class OfficeLayoutSave
         }
 
         return new OfficeLayoutPlan(sheets, changes, refusals, read.Count, office.Count);
+    }
+
+    /// <summary>
+    /// What counts as a move: the bridge's own rule (KOR.Drafter SheetLayout.ToleranceMm = 0.5 mm - the drift check and the apply
+    /// call nothing within it a move). Measured 8 Dec: a publish's read-back differs from the stored layout by up to 0.01 mm on 290
+    /// of 602 placements (Revit's rounding); with a 2-place compare Save layout would have rewritten all 290 as moves.
+    /// </summary>
+    internal const double MoveToleranceMm = 0.5;
+
+    /// <summary>The read value when it differs from the stored one by more than <see cref="MoveToleranceMm"/> (or nothing was stored), else the stored value.</summary>
+    private static decimal? Take(decimal? stored, double? read)
+    {
+        if (read is not { } r) return stored;
+        if (stored is { } s && Math.Abs((double)s - r) <= MoveToleranceMm) return stored;
+        return ProjectSetPayload.Mm(r);
     }
 
     private static string Describe(OfficeLayoutRow o, ProjectPlacementPayload before, ProjectPlacementPayload after)

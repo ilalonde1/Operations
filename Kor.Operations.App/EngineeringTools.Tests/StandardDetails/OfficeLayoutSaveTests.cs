@@ -33,9 +33,11 @@ public sealed class OfficeLayoutSaveTests
         => new(sheet, view, left, 10, 50, 40, labelX, labelY, line);
 
     [Fact]
-    public void A_difference_below_the_stored_precision_is_not_a_move_and_the_sheet_number_matches_whatever_its_case()
+    public void Within_the_bridges_half_millimetre_is_not_a_move_past_it_is_and_the_sheet_number_matches_whatever_its_case()
     {
-        var plan = OfficeLayoutSave.Plan(new[] { Row(10, "D1.01", 1, 1, 100) }, new[] { Read(" d1.01 ", 1, 100.004) }, Numbers);
+        var plan = OfficeLayoutSave.Plan(new[] { Row(10, "D1.01", 1, 1, 100) }, new[] { Read(" d1.01 ", 1, 100.4) }, Numbers);
+        var moved = OfficeLayoutSave.Plan(new[] { Row(10, "D1.01", 1, 1, 100) }, new[] { Read("D1.01", 1, 100.6) }, Numbers);
+        Assert.Equal(100.6m, Assert.Single(Assert.Single(moved.Sheets).Sheet.Placements).LeftMm); // past the bridge's 0.5 mm: a move
 
         Assert.Empty(plan.Refusals);
         Assert.Empty(plan.Sheets);
