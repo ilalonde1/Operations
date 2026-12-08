@@ -28,7 +28,11 @@ internal sealed record CustomSheetSpec(
     DateTime GeneratedUtc,
     IReadOnlyList<CustomSheetPlacementSpec> Placements,
     string? ProjectNumber = null,
-    string ProjectInstructions = "");
+    string ProjectInstructions = "",
+    // false for an OFFICE standard sheet (row 9666): its viewports sit where the published master has them - some overlap,
+    // some cross the top edge - and the handoff must print them as they are, not refuse them. Its page is the shell plus
+    // the 185 mm panel beside it, so the panel never covers a viewport.
+    bool CheckLayout = true);
 
 internal static class CustomPdfSheetComposer
 {
@@ -38,15 +42,49 @@ internal static class CustomPdfSheetComposer
         => BuildWithReport(spec).Pdf;
 
     internal static PdfCompositionResult BuildWithReport(CustomSheetSpec spec)
+        => BuildSetWithReport(new[] { spec });
+
+    /// <summary>
+    /// ONE PDF of several sheets, in the order given: each sheet page followed by its own instruction pages (row 9666, the
+    /// project set's combined handoff). Every sheet is checked before any page is drawn, so a bad sheet refuses the whole set.
+    /// Art issues name the sheet they came from when there is more than one sheet.
+    /// </summary>
+    internal static PdfCompositionResult BuildSetWithReport(IReadOnlyList<CustomSheetSpec> sheets)
     {
-        if (!double.IsFinite(spec.SheetWidthMm) || !double.IsFinite(spec.SheetHeightMm) || spec.SheetWidthMm <= 0 || spec.SheetHeightMm <= 0)
+        if (sheets is null || sheets.Count == 0) throw new ArgumentException("A combined PDF needs at least one sheet.", nameof(sheets));
+        foreach (var spec in sheets)
         {
-            throw new ArgumentOutOfRangeException(nameof(spec), "Sheet dimensions must be positive.");
+            if (!double.IsFinite(spec.SheetWidthMm) || !double.IsFinite(spec.SheetHeightMm) || spec.SheetWidthMm <= 0 || spec.SheetHeightMm <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sheets), "Sheet dimensions must be positive.");
+            }
+
+            if (spec.ProjectNumber is not null && spec.CheckLayout) ValidateProjectLayout(spec);
         }
 
-        if (spec.ProjectNumber is not null) ValidateProjectLayout(spec);
-        var issues = new List<PdfArtIssue>();
+        var all = new List<PdfArtIssue>();
         using var document = new PdfDocument();
+        foreach (var spec in sheets)
+        {
+            var issues = AppendSheet(document, spec);
+            var prefix = sheets.Count > 1 ? $"{SheetLabel(spec)}: " : "";
+            all.AddRange(issues.Select(i => i with { DetailNumber = prefix + i.DetailNumber }));
+        }
+
+        using var ms = new MemoryStream();
+        document.Save(ms, closeStream: false);
+        return new PdfCompositionResult(ms.ToArray(), all);
+    }
+
+    /// <summary>The same layout check the project PDF applies, for callers that must refuse a layout before storing it.</summary>
+    internal static void CheckProjectLayout(CustomSheetSpec spec) => ValidateProjectLayout(spec);
+
+    private static string SheetLabel(CustomSheetSpec spec)
+        => string.Join(" ", new[] { spec.SheetNumber?.Trim(), spec.SheetName?.Trim() }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    private static List<PdfArtIssue> AppendSheet(PdfDocument document, CustomSheetSpec spec)
+    {
+        var issues = new List<PdfArtIssue>();
         var page = document.AddPage();
         page.Width = XUnit.FromPoint(ToPoints(spec.SheetWidthMm));
         page.Height = XUnit.FromPoint(ToPoints(spec.SheetHeightMm));
@@ -68,9 +106,7 @@ internal static class CustomPdfSheetComposer
         if (spec.ProjectNumber is not null)
             AddProjectInstructions(document, spec, issues);
 
-        using var ms = new MemoryStream();
-        document.Save(ms, closeStream: false);
-        return new PdfCompositionResult(ms.ToArray(), issues);
+        return issues;
     }
 
     private static void DrawSheet(XGraphics gfx, double widthPt, double heightPt)

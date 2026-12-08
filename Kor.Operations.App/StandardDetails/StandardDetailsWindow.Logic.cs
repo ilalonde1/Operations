@@ -792,7 +792,8 @@ public partial class StandardDetailsWindow
         }
 
         var dlg = new SheetComposerWindow(_korStandardsRepo, _repo, composer, _groupSchemaAvailable, _selectedGroupId, _actorUserId,
-            _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind) { Owner = this };
+            _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind,
+            projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
             SetActivityMessage("Composed Standard Details sheet and created governance record.", BannerTone.Success);

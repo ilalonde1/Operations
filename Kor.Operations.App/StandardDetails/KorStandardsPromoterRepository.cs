@@ -27,12 +27,18 @@ internal sealed class KorStandardsPromoterRepository
     // Use the existing governed setters in one transaction. A failed capture/replacement cannot
     // leave some catalogue drawings updated and others unchanged. The caller supplies the existing
     // master replacement and its compensating restore; no new catalogue or release store is involved.
+    // A caller's connection and transaction may be passed (the live test, which always rolls back): the drawings are then
+    // written in THAT transaction, which this method never commits or rolls back - the caller owns it.
     internal async Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings,
-        string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster)
+        string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
     {
-        await using var cn = new SqlConnection(_connectionString);
-        await cn.OpenAsync();
-        await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+        var ownsTransaction = transaction is null;
+        await using var ownConnection = connection is null ? new SqlConnection(_connectionString) : null;
+        var cn = connection ?? ownConnection!;
+        if (ownConnection is not null) await cn.OpenAsync();
+        await using var ownTx = ownsTransaction ? (SqlTransaction)await cn.BeginTransactionAsync() : null;
+        var tx = transaction ?? ownTx!;
         string? backup = null;
         var replaced = false;
         var commitRequested = false;
@@ -68,15 +74,18 @@ internal sealed class KorStandardsPromoterRepository
             }
             backup = replaceMaster();
             replaced = true;
-            commitRequested = true;
-            await tx.CommitAsync();
+            commitRequested = ownsTransaction;
+            if (ownsTransaction) await tx.CommitAsync();
             return backup;
         }
         catch (Exception failure)
         {
             Exception? recoveryFailure = null;
-            try { await tx.RollbackAsync(); }
-            catch (Exception ex) { recoveryFailure = ex; }
+            if (ownsTransaction)
+            {
+                try { await tx.RollbackAsync(); }
+                catch (Exception ex) { recoveryFailure = ex; }
+            }
             if (commitRequested && recoveryFailure is not null)
                 throw new PublishRecoveryRequiredException("The database commit result could not be confirmed. The master and its backup are preserved; verify the catalogue before another publish.",
                     new AggregateException(failure, recoveryFailure));
@@ -478,6 +487,158 @@ internal sealed class KorStandardsPromoterRepository
         }
     }
 
+    // -------------------------------------------------------------------------- project detail sets (db 197/198/200)
+    // Every write goes through the five procedures; a refusal (THROW 5197x) comes back as its own message, unchanged, so
+    // the user reads what the database said - e.g. "SaveProjectSheet: only approved details can go on a project sheet;
+    // not approved: KOR-D-...". Each method can join a caller's transaction (the rolled-back live test does).
+
+    /// <summary>
+    /// Saves one composed sheet into a set, creating or updating the set first when asked, in ONE transaction: a sheet
+    /// the database refuses (an unapproved detail refuses the whole sheet, 51974) leaves no empty new set behind.
+    /// </summary>
+    internal async Task<ProjectSheetSaveResult> SaveSetAndSheetAsync(
+        ProjectSetSave? set, int? existingSetId, ProjectSheetSave sheet, string changedBy,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
+    {
+        if (set is null && existingSetId is null)
+        {
+            return new ProjectSheetSaveResult(false, "Pick a set or name a new one.", null, null);
+        }
+
+        var own = connection is null;
+        var cn = connection ?? new SqlConnection(_connectionString);
+        SqlTransaction? tx = transaction;
+        try
+        {
+            if (own) await cn.OpenAsync();
+            if (tx is null) tx = (SqlTransaction)await cn.BeginTransactionAsync();
+            var setId = existingSetId;
+            if (set is not null)
+            {
+                setId = await ExecSaveProjectSetAsync(cn, tx, set, changedBy);
+            }
+
+            var sheetId = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
+            if (transaction is null) await tx.CommitAsync();
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId);
+        }
+        catch (SqlException ex)
+        {
+            if (transaction is null && tx is not null)
+            {
+                try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
+            }
+
+            return new ProjectSheetSaveResult(false, ex.Message, null, null);
+        }
+        finally
+        {
+            if (transaction is null && tx is not null) await tx.DisposeAsync();
+            if (own) await cn.DisposeAsync();
+        }
+    }
+
+    internal Task<(bool ok, string message, int? setId)> SaveProjectSetAsync(ProjectSetSave set, string changedBy,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
+        => RunProjectAsync(connection, transaction, async (cn, tx) =>
+        {
+            var id = await ExecSaveProjectSetAsync(cn, tx, set, changedBy);
+            return (true, $"Saved set \"{set.Name}\".", (int?)id);
+        }, message => (false, message, null));
+
+    internal Task<(bool ok, string message)> RetireProjectSetAsync(int projectSetId, string reason, string changedBy,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
+        => RunProjectAsync(connection, transaction, async (cn, tx) =>
+        {
+            await using var cmd = ProjectCommand("detail.RetireProjectSet", cn, tx);
+            cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = projectSetId;
+            AddNVarChar(cmd, "@Reason", 800, reason);
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            await cmd.ExecuteNonQueryAsync();
+            return (true, "Set retired.");
+        }, message => (false, message));
+
+    internal Task<(bool ok, string message)> RemoveProjectSheetAsync(int projectSheetId, string changedBy,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
+        => RunProjectAsync(connection, transaction, async (cn, tx) =>
+        {
+            await using var cmd = ProjectCommand("detail.RemoveProjectSheet", cn, tx);
+            cmd.Parameters.Add("@ProjectSheetId", SqlDbType.Int).Value = projectSheetId;
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            await cmd.ExecuteNonQueryAsync();
+            return (true, "Sheet removed from the set.");
+        }, message => (false, message));
+
+    /// <summary>The order names EVERY live sheet of the set exactly once (the procedure refuses anything else).</summary>
+    internal Task<(bool ok, string message)> ReorderProjectSheetsAsync(int projectSetId, IReadOnlyList<int> sheetIds, string changedBy,
+        SqlConnection? connection = null, SqlTransaction? transaction = null)
+        => RunProjectAsync(connection, transaction, async (cn, tx) =>
+        {
+            await using var cmd = ProjectCommand("detail.ReorderProjectSheets", cn, tx);
+            cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = projectSetId;
+            cmd.Parameters.Add("@SheetIds", SqlDbType.NVarChar, -1).Value = ProjectSetPayload.BuildSheetOrderJson(sheetIds);
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            await cmd.ExecuteNonQueryAsync();
+            return (true, "Sheet order saved.");
+        }, message => (false, message));
+
+    private async Task<T> RunProjectAsync<T>(SqlConnection? connection, SqlTransaction? transaction,
+        Func<SqlConnection, SqlTransaction?, Task<T>> body, Func<string, T> refused)
+    {
+        try
+        {
+            if (connection is not null) return await body(connection, transaction);
+            await using var cn = new SqlConnection(_connectionString);
+            await cn.OpenAsync();
+            return await body(cn, null);
+        }
+        catch (SqlException ex)
+        {
+            return refused(ex.Message);
+        }
+    }
+
+    private static SqlCommand ProjectCommand(string proc, SqlConnection cn, SqlTransaction? tx)
+        => new(proc, cn, tx) { CommandType = CommandType.StoredProcedure, CommandTimeout = SqlTimeouts.UiFacing };
+
+    private static async Task<int> ExecSaveProjectSetAsync(SqlConnection cn, SqlTransaction? tx, ProjectSetSave set, string changedBy)
+    {
+        await using var cmd = ProjectCommand("detail.SaveProjectSet", cn, tx);
+        cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = set.ProjectSetId is { } id ? id : DBNull.Value;
+        AddNVarChar(cmd, "@JobNumber", 32, set.JobNumber);
+        AddNVarChar(cmd, "@Name", 200, set.Name);
+        AddNVarChar(cmd, "@Instructions", 4000, set.Instructions ?? string.Empty);
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        AddNVarChar(cmd, "@Owner", 8, set.Owner);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) throw new InvalidOperationException("SaveProjectSet returned no row; nothing was confirmed.");
+        return r.GetInt32(0);
+    }
+
+    private static async Task<int> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
+    {
+        await using var cmd = ProjectCommand("detail.SaveProjectSheet", cn, tx);
+        cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = setId;
+        cmd.Parameters.Add("@ProjectSheetId", SqlDbType.Int).Value = sheet.ProjectSheetId is { } id ? id : DBNull.Value;
+        AddNVarChar(cmd, "@SheetName", 200, sheet.SheetName);
+        AddNVarChar(cmd, "@SheetNumber", 64, sheet.SheetNumber ?? string.Empty);
+        AddMm(cmd, "@WidthMm", sheet.WidthMm);
+        AddMm(cmd, "@HeightMm", sheet.HeightMm);
+        cmd.Parameters.Add("@Placements", SqlDbType.NVarChar, -1).Value = ProjectSetPayload.BuildPlacementsJson(sheet.Placements);
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) throw new InvalidOperationException("SaveProjectSheet returned no row; nothing was confirmed.");
+        return r.GetInt32(0);
+    }
+
+    private static void AddMm(SqlCommand cmd, string name, double value)
+    {
+        var p = cmd.Parameters.Add(name, SqlDbType.Decimal);
+        p.Precision = 9;
+        p.Scale = 2;
+        p.Value = ProjectSetPayload.Mm(value);
+    }
+
     internal static void AddGovernanceParameters(SqlCommand cmd, string changedBy, string basis)
     {
         AddNVarChar(cmd, "@Basis", 1000, basis);
@@ -496,6 +657,15 @@ internal sealed class KorStandardsPromoterRepository
         p.Value = value is null ? DBNull.Value : value;
     }
 }
+
+/// <summary>A set to create (ProjectSetId null) or update; Owner is 'job' or 'office' and never changes once created.</summary>
+internal sealed record ProjectSetSave(int? ProjectSetId, string JobNumber, string Name, string? Instructions, string Owner);
+
+/// <summary>One sheet to add (ProjectSheetId null) or replace whole. Sizes in mm; placements in the stored frame.</summary>
+internal sealed record ProjectSheetSave(int? ProjectSheetId, string SheetName, string? SheetNumber, double WidthMm, double HeightMm,
+    IReadOnlyList<ProjectPlacementPayload> Placements);
+
+internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId);
 
 /// <summary>
 /// One drawing being made a standard: what the gatekeeper picked in the model, plus what they typed

@@ -1,88 +1,121 @@
+#nullable enable
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Kor.Operations.StandardDetails;
 using Microsoft.Data.SqlClient;
 using Xunit;
 
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
-// A new, uniquely named LocalDB database only. Never opens the office catalogue or the older test database.
-public sealed class PublishedArtworkTransactionTests : IAsyncLifetime
+/// <summary>
+/// Publish's artwork write (KorStandardsPromoterRepository.CommitPublishedDrawingsAsync) through the REAL
+/// detail.SetRenderedImage / detail.SetRenderedPdf on live KorStandards - never LocalDB or a stand-in database (office rule;
+/// review 4873/4874 replaced the LocalDB stand-in this file held). Every test runs inside ONE transaction that is always rolled
+/// back, and writes only throwaway keys 'zz-test-art-...': the procedures upsert by (EntityKind, EntityKey) with no link to
+/// detail.Detail (db 182), so no real detail's art can be touched. Skipped unless KOR_PUBLISHART_LIVE=1.
+///
+/// COVERS: the real procedures accept what the method sends and SetRenderedPdf reports the PDF stored; a failing second drawing
+/// (an empty image, refused by the procedure) and a failing MASTER replacement both surface and never call the restore; nothing
+/// survives (RenderedImage row count and throwaway keys checked after, as standards_reader).
+/// DOES NOT COVER: the method's OWN commit and rollback (that path cannot run on live data without committing); the MASTER file
+/// swap; the governance log rows (not readable as standards_reader).
+/// A same-class fault it would NOT catch: a commit-time failure in the method's own transaction, which only a real publish meets.
+/// </summary>
+public sealed class PublishedArtworkTransactionTests
 {
-    private readonly string _name = "KorPublish_" + Guid.NewGuid().ToString("N");
-    private const string Server = "Server=(localdb)\\MSSQLLocalDB;Integrated Security=true;TrustServerCertificate=true;";
-    private string Connection => Server + "Database=" + _name;
-    private bool _created;
+    private readonly string _key = "zz-test-art-" + Guid.NewGuid().ToString("N")[..8];
 
-    public async Task InitializeAsync()
+    [LiveArtFact]
+    public async Task Real_procedures_store_both_drawings_and_the_master_swap_runs_last()
     {
-        await ExecuteAsync(Server + "Database=master", $"CREATE DATABASE [{_name}]");
-        _created = true;
-        await ExecuteAsync(Connection, "CREATE SCHEMA detail");
-        await ExecuteAsync(Connection, "CREATE TABLE detail.RenderedImage (EntityKey nvarchar(410) PRIMARY KEY, Png varbinary(max), Pdf varbinary(max), Width int, Height int, Source nvarchar(64)); INSERT detail.RenderedImage VALUES ('A',0x01,0x02,1,1,'old'),('B',0x03,0x04,1,1,'old');");
-        await ExecuteAsync(Connection, @"CREATE PROCEDURE detail.SetRenderedImage
-            @EntityKind nvarchar(16), @EntityKey nvarchar(410), @Png varbinary(max), @Width int, @Height int,
-            @Source nvarchar(64), @ChangedBy nvarchar(150), @Basis nvarchar(1000) AS
-            UPDATE detail.RenderedImage SET Png=@Png,Width=@Width,Height=@Height,Source=@Source WHERE EntityKey=@EntityKey;");
-        await ExecuteAsync(Connection, @"CREATE PROCEDURE detail.SetRenderedPdf
-            @EntityKind nvarchar(16), @EntityKey nvarchar(410), @Pdf varbinary(max), @ChangedBy nvarchar(150), @Basis nvarchar(1000) AS
-            IF @Pdf=0xFF THROW 50000,'Deliberate second-artwork failure',1;
-            UPDATE detail.RenderedImage SET Pdf=@Pdf WHERE EntityKey=@EntityKey;
-            RETURN @@ROWCOUNT;");
-    }
-
-    [Fact]
-    public async Task Failure_on_second_drawing_rolls_back_first_drawing_and_never_replaces_master()
-    {
+        var before = await CountAsync();
         var replaced = false;
-        await Assert.ThrowsAsync<SqlException>(() => new KorStandardsPromoterRepository(Connection).CommitPublishedDrawingsAsync(
-            new[] { Art("A", 10), Art("B", 255) }, "new", "test", "verification",
-            () => { replaced = true; return "backup"; }, _ => throw new Exception("No replacement should need restoring")));
+        await InRolledBackTransactionAsync(async (repo, cn, tx) =>
+        {
+            var backup = await repo.CommitPublishedDrawingsAsync(new[] { Art("A", 10), Art("B", 11) }, "row-9666-test", "row-9666-test",
+                "live rolled-back test", () => { replaced = true; return "backup"; }, _ => throw new Exception("No restore expected"), cn, tx);
+            Assert.Equal("backup", backup);
+        });
+        Assert.True(replaced);
+        Assert.Equal(before, await CountAsync());
+    }
+
+    [LiveArtFact]
+    public async Task A_refused_second_drawing_stops_before_the_master_swap()
+    {
+        var before = await CountAsync();
+        var replaced = false;
+        await InRolledBackTransactionAsync(async (repo, cn, tx) =>
+        {
+            var refused = await Assert.ThrowsAsync<SqlException>(() => repo.CommitPublishedDrawingsAsync(
+                new[] { Art("A", 10), new PublishedDrawingCapture(_key + "-B", new byte[] { 1 }, Array.Empty<byte>(), 20, 10) },
+                "row-9666-test", "row-9666-test", "live rolled-back test",
+                () => { replaced = true; return "backup"; }, _ => throw new Exception("No restore expected"), cn, tx));
+            Assert.Contains("image is empty", refused.Message);
+        });
         Assert.False(replaced);
-        Assert.Equal("1/2/old;3/4/old", await StateAsync());
+        Assert.Equal(before, await CountAsync());
     }
 
-    [Fact]
-    public async Task File_replacement_failure_rolls_back_all_artwork()
+    [LiveArtFact]
+    public async Task A_failed_master_swap_surfaces_and_restores_nothing()
     {
-        await Assert.ThrowsAsync<IOException>(() => new KorStandardsPromoterRepository(Connection).CommitPublishedDrawingsAsync(
-            new[] { Art("A", 10), Art("B", 11) }, "new", "test", "verification",
-            () => throw new IOException("Destination locked"), _ => throw new Exception("No replacement should need restoring")));
-        Assert.Equal("1/2/old;3/4/old", await StateAsync());
+        var before = await CountAsync();
+        await InRolledBackTransactionAsync(async (repo, cn, tx) =>
+            await Assert.ThrowsAsync<IOException>(() => repo.CommitPublishedDrawingsAsync(new[] { Art("A", 10), Art("B", 11) },
+                "row-9666-test", "row-9666-test", "live rolled-back test",
+                () => throw new IOException("Destination locked"), _ => throw new Exception("No restore expected"), cn, tx)));
+        Assert.Equal(before, await CountAsync());
     }
 
-    [Fact]
-    public async Task Successful_replacement_commits_matching_previews_and_pdfs()
-    {
-        var backup = await new KorStandardsPromoterRepository(Connection).CommitPublishedDrawingsAsync(
-            new[] { Art("A", 10), Art("B", 11) }, "new", "test", "verification", () => "backup", _ => throw new Exception("Unexpected restore"));
-        Assert.Equal("backup", backup);
-        Assert.Equal("10/10/new;11/11/new", await StateAsync());
-    }
+    private PublishedDrawingCapture Art(string suffix, byte value) => new(_key + "-" + suffix, new[] { value }, new[] { value }, 20, 10);
 
-    private static PublishedDrawingCapture Art(string number, byte value) => new(number, new[] { value }, new[] { value }, 20, 10);
-
-    private async Task<string> StateAsync()
+    private static async Task InRolledBackTransactionAsync(Func<KorStandardsPromoterRepository, SqlConnection, SqlTransaction, Task> body)
     {
-        await using var cn = new SqlConnection(Connection);
-        await cn.OpenAsync();
-        await using var cmd = new SqlCommand("SELECT STRING_AGG(CONCAT(CONVERT(int,Png),'/',CONVERT(int,Pdf),'/',Source),';') WITHIN GROUP (ORDER BY EntityKey) FROM detail.RenderedImage", cn);
-        return (string)(await cmd.ExecuteScalarAsync())!;
-    }
-
-    private static async Task ExecuteAsync(string connection, string sql)
-    {
+        var connection = Conn("KorStandardsPromoterDb");
         await using var cn = new SqlConnection(connection);
         await cn.OpenAsync();
-        await using var cmd = new SqlCommand(sql, cn);
-        await cmd.ExecuteNonQueryAsync();
+        await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+        try
+        {
+            await body(new KorStandardsPromoterRepository(connection), cn, tx);
+        }
+        finally
+        {
+            await tx.RollbackAsync();
+        }
     }
 
-    public async Task DisposeAsync()
+    /// <summary>(all RenderedImage rows, throwaway test rows) as standards_reader: both must be as they were.</summary>
+    private static async Task<(int All, int Test)> CountAsync()
     {
-        if (!_created) return;
-        SqlConnection.ClearAllPools();
-        await ExecuteAsync(Server + "Database=master", $"ALTER DATABASE [{_name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{_name}]");
+        await using var cn = new SqlConnection(Conn("KorStandardsDb"));
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(
+            "SELECT COUNT(*), SUM(CASE WHEN EntityKey LIKE N'zz-test-art-%' THEN 1 ELSE 0 END) FROM detail.RenderedImage", cn);
+        await using var r = await cmd.ExecuteReaderAsync();
+        await r.ReadAsync();
+        return (r.GetInt32(0), r.IsDBNull(1) ? 0 : r.GetInt32(1));
+    }
+
+    private static string Conn(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
+        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
+        return XDocument.Load(Path.Combine(dir!.FullName, "App.config")).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
+    }
+
+    private sealed class LiveArtFactAttribute : FactAttribute
+    {
+        public LiveArtFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("KOR_PUBLISHART_LIVE") != "1")
+                Skip = "Writes throwaway art keys to live KorStandards inside a transaction that is always rolled back; set KOR_PUBLISHART_LIVE=1 to run.";
+        }
     }
 }

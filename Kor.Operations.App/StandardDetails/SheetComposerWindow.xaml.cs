@@ -21,13 +21,17 @@ namespace Kor.Operations.StandardDetails;
 
 public partial class SheetComposerWindow : Window
 {
-    private const double SheetWidthMm = 914.4;
-    private const double SheetHeightMm = 609.6;
-    private const double TitleBlockWidthMm = 185;
+    private const double TitleBlockWidthMm = ProjectSheetFrame.PanelMm;
     private const double DefaultPlacementWidthMm = 155;
     private const double MinPlacementWidthMm = 45;
-    private const double MaxPlacementWidthMm = SheetWidthMm - TitleBlockWidthMm - 40;
     private const double SnapGridMm = 5;
+
+    // The sheet being composed. A new sheet is the 914.4 x 609.6 composer sheet with the 185 mm panel inside it; an
+    // opened project sheet keeps its stored size, and an office sheet keeps its whole shell as drawing area (ProjectSheetFrame).
+    private ProjectSheetFrame _frame = ProjectSheetFrame.DefaultJob;
+    private double SheetWidthMm => _frame.PaperWidthMm;
+    private double SheetHeightMm => _frame.PaperHeightMm;
+    private double MaxPlacementWidthMm => _frame.Office ? _frame.DrawingWidthMm : _frame.DrawingWidthMm - 40;
     private static readonly TimeSpan OccupancyCheckTimeout = TimeSpan.FromSeconds(8);
 
     private readonly KorStandardsReadRepository _catalogRepository;
@@ -53,8 +57,14 @@ public partial class SheetComposerWindow : Window
         Guid actorUserId,
         bool canPublish,
         string? selectedDiscipline = null,
-        string? selectedKind = null)
+        string? selectedKind = null,
+        KorStandardsPromoterRepository? projectSetWriter = null,
+        bool canContribute = false,
+        string? actorIdentity = null)
     {
+        _projectSetWriter = projectSetWriter;
+        _canContribute = canContribute;
+        _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
         _governanceRepository = governanceRepository;
         _composer = composer;
@@ -70,6 +80,13 @@ public partial class SheetComposerWindow : Window
         PlacementsGrid.ItemsSource = _placements;
         PlacementItems.ItemsSource = _placements;
         _placements.CollectionChanged += Placements_CollectionChanged;
+        SetSheetsList.ItemsSource = _setSheets;
+        // Hidden, not greyed: someone who cannot build a project set never sees the controls (Ian #151076: contributors
+        // and up). The office standard sheets are the gatekeeper's alone (#151079).
+        var projectSets = _projectSetWriter is not null && ProjectSetAccess.CanSeeProjectSets(canContribute, canPublish);
+        ProjectSetPanel.Visibility = projectSets ? Visibility.Visible : Visibility.Collapsed;
+        OfficeSetsCheckBox.Visibility = projectSets && ProjectSetAccess.CanSeeOfficeSets(canPublish) ? Visibility.Visible : Visibility.Collapsed;
+        ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);
     }
 
@@ -124,7 +141,10 @@ public partial class SheetComposerWindow : Window
                 });
             }
 
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded.";
+            SummaryText.Text = $"{_details.Count} approved detail(s) loaded."
+                + (_catalogRepository.LastComposerRowsSkipped > 0
+                    ? $" {_catalogRepository.LastComposerRowsSkipped} catalogue row(s) skipped: no detail number or no view to place."
+                    : "");
         }
         catch (Exception ex)
         {
@@ -444,8 +464,11 @@ public partial class SheetComposerWindow : Window
                 Environment.UserName,
                 generatedUtc,
                 placements,
-                ProjectNumberBox.Text.Trim(),
-                ProjectInstructionsBox.Text.Trim());
+                // No Project # (or an office sheet, which is no job's): the personal sheet as before Codex's change - no
+                // project panel, no instruction pages, no overlap refusal (review 4873/4874).
+                OfficeMode || string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? null : ProjectNumberBox.Text.Trim(),
+                ProjectInstructionsBox.Text.Trim(),
+                CheckLayout: _frame.Clamps);
 
             var result = CustomPdfSheetComposer.BuildWithReport(spec);
             if (result.ArtIssues.Count > 0 && !ConfirmMissingCustomPdfArt(result.ArtIssues.Select(x => x.DetailNumber + ": " + x.Reason).ToList()))
@@ -579,10 +602,17 @@ public partial class SheetComposerWindow : Window
             y = Snap(y);
         }
 
-        x = Clamp(x, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
-        y = Clamp(y, size.Height / 2, SheetHeightMm - (size.Height / 2));
+        (x, y) = ClampCentre(x, y, size);
         SetPlacementCenter(row, x, y, updateText: true);
     }
+
+    /// <summary>Keeps a job sheet's detail inside the drawing area. An office sheet's viewports are never moved by the
+    /// composer: the published master has some crossing the edge, and they must save back where they were.</summary>
+    private (double X, double Y) ClampCentre(double x, double y, (double Width, double Height) size)
+        => _frame.Clamps
+            ? (Clamp(x, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2)),
+               Clamp(y, size.Height / 2, SheetHeightMm - (size.Height / 2)))
+            : (x, y);
 
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
@@ -603,6 +633,7 @@ public partial class SheetComposerWindow : Window
         var width = Clamp(size.Width + widthDelta, MinPlacementWidthMm, MaxPlacementWidthMm);
         var scale = ClampInt((int)Math.Round(DefaultPlacementWidthMm * 100 / width), 1, 24000);
         var center = ReadPlacementCenter(row);
+        row.FixedSizeMm = null; // resized by hand: from here on the composer's size rule applies
 
         _syncingPlacementFields = true;
         try
@@ -684,6 +715,11 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
+        if (e.PropertyName is nameof(ComposerPlacementDisplayRow.ScaleText))
+        {
+            row.FixedSizeMm = null; // a size typed (or Fit layout) replaces the stored box
+        }
+
         if (e.PropertyName is nameof(ComposerPlacementDisplayRow.XmmText)
             or nameof(ComposerPlacementDisplayRow.YmmText)
             or nameof(ComposerPlacementDisplayRow.ScaleText))
@@ -738,8 +774,7 @@ public partial class SheetComposerWindow : Window
     {
         var center = ReadPlacementCenter(row);
         var size = ComputePlacementSizeMm(row);
-        var x = Clamp(center.X, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
-        var y = Clamp(center.Y, size.Height / 2, SheetHeightMm - (size.Height / 2));
+        var (x, y) = ClampCentre(center.X, center.Y, size);
         SetPlacementCenter(row, x, y, updateText: x != center.X || y != center.Y);
     }
 
@@ -753,8 +788,7 @@ public partial class SheetComposerWindow : Window
     private void SetPlacementCenter(ComposerPlacementDisplayRow row, double xMm, double yMm, bool updateText)
     {
         var size = ComputePlacementSizeMm(row);
-        xMm = Clamp(xMm, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2));
-        yMm = Clamp(yMm, size.Height / 2, SheetHeightMm - (size.Height / 2));
+        (xMm, yMm) = ClampCentre(xMm, yMm, size);
 
         _syncingPlacementFields = true;
         try
@@ -779,6 +813,10 @@ public partial class SheetComposerWindow : Window
 
     private (double Width, double Height) ComputePlacementSizeMm(ComposerPlacementDisplayRow row)
     {
+        // A placement opened from a project set keeps its stored box exactly until the user resizes it: the composer's
+        // size rule (155 mm at 100, aspect from the thumbnail, at most 90% of the height) would otherwise move every
+        // office viewport on open and save it back changed.
+        if (row.FixedSizeMm is { } fixedSize) return fixedSize;
         var scale = TryParseScale(row.ScaleText) ?? 100;
         var width = Clamp(DefaultPlacementWidthMm * 100 / scale, MinPlacementWidthMm, MaxPlacementWidthMm);
         var height = width / Math.Max(0.2, row.ImageAspect);
@@ -869,6 +907,636 @@ public partial class SheetComposerWindow : Window
         return occupied.Values.FirstOrDefault(x => string.Equals(x.ViewName, detail.CanonicalViewName, StringComparison.OrdinalIgnoreCase));
     }
 
+    // ------------------------------------------------------------------------------ project detail sets (row 9666)
+    // A job's own sheets of approved details, saved in KorStandards through the db 197/198/200 procedures; the office
+    // standard sheets are the same thing with Owner 'office', for the gatekeeper only. Nothing here touches the MASTER
+    // (Ian #124982: a project set never saves to MASTER) - Save to master above is unchanged and separate.
+
+    private const string NewSetChoice = "New set…";
+    private const string ProjectSetCaption = "Standard Details - Project set";
+    private readonly KorStandardsPromoterRepository? _projectSetWriter;
+    private readonly bool _canContribute;
+    private readonly string _actorIdentity;
+    private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
+    private string _loadedSetInstructions = string.Empty;
+    private int? _openSheetId;
+    private int? _openSheetSetId;
+    private string _jobNumberBeforeOffice = string.Empty;
+    private string _jobInstructionsBeforeOffice = string.Empty;
+    private string _jobSheetNameBeforeOffice = string.Empty;
+    private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
+    private bool _applyingSets;
+
+    private bool OfficeMode => OfficeSetsCheckBox.IsChecked == true && _canPublish;
+    private string CurrentOwner => OfficeMode ? ProjectSetAccess.OfficeOwner : ProjectSetAccess.JobOwner;
+    private string CurrentJobNumber => OfficeMode ? ProjectSetAccess.OfficeJobNumber : ProjectNumberBox.Text.Trim();
+    private ProjectSetRow? ChosenSet => SetCombo.SelectedItem as ProjectSetRow;
+
+    private bool RefuseProjectSetAction()
+    {
+        var refusal = _projectSetWriter is null
+            ? "Project sets need the KorStandards promoter connection (App.config: KorStandardsPromoterDb)."
+            : ProjectSetAccess.Refusal(CurrentOwner, _canContribute, _canPublish);
+        if (refusal is null) return false;
+        MessageBox.Show(this, refusal, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+        return true;
+    }
+
+    private void ProjectNumberBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && !_busy && ProjectSetPanel.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            FindSets_Click(sender, new RoutedEventArgs());
+        }
+    }
+
+    private void ProjectSetInput_Changed(object sender, TextChangedEventArgs e)
+    {
+        // A set belongs to one job: a different Project # must not leave the old job's set chosen for Save.
+        if (ReferenceEquals(sender, ProjectNumberBox) && ChosenSet is { } chosen
+            && !string.Equals(chosen.JobNumber, CurrentJobNumber, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
+            return;
+        }
+
+        RefreshActionStates();
+    }
+
+    private async void FindSets_Click(object sender, RoutedEventArgs e) => await LoadSetsAsync(selectId: null);
+
+    private async void OfficeSets_Changed(object sender, RoutedEventArgs e)
+    {
+        // The job's whole sheet - number, instructions, name, the details on the canvas, its frame and which saved sheet it
+        // is - is put aside while the office sets are open, and comes back after. Nothing of a job's sheet can be added to
+        // an office set by switching.
+        var restoreOpen = ((int?)null, (int?)null);
+        if (OfficeMode)
+        {
+            _jobNumberBeforeOffice = ProjectNumberBox.Text;
+            _jobInstructionsBeforeOffice = ProjectInstructionsBox.Text;
+            _jobSheetNameBeforeOffice = SheetNameBox.Text;
+            _jobCanvasBeforeOffice = (_placements.ToList(), _frame, _openSheetId, _openSheetSetId);
+            ProjectNumberBox.Text = ProjectSetAccess.OfficeJobNumber;
+            ProjectInstructionsBox.Text = string.Empty;
+            SheetNameBox.Text = string.Empty;
+            _placements.Clear();
+        }
+        else
+        {
+            ProjectNumberBox.Text = _jobNumberBeforeOffice;
+            ProjectInstructionsBox.Text = _jobInstructionsBeforeOffice;
+            SheetNameBox.Text = _jobSheetNameBeforeOffice;
+            _placements.Clear();
+            if (_jobCanvasBeforeOffice is { } kept)
+            {
+                SetFrame(kept.Frame);
+                foreach (var row in kept.Rows) _placements.Add(row);
+                restoreOpen = (kept.OpenSheetId, kept.OpenSetId);
+                _jobCanvasBeforeOffice = null;
+            }
+        }
+
+        // An office sheet is no job's handoff: no Project # to type over, no project instructions, and no master number
+        // (its number is its shell's, in the panel). The panel is titled for what is open.
+        var jobOnly = OfficeMode ? Visibility.Collapsed : Visibility.Visible;
+        ProjectHandoffRow.Visibility = jobOnly;
+        ProjectInstructionsLabel.Visibility = jobOnly;
+        ProjectInstructionsBox.Visibility = jobOnly;
+        ProjectSetTitleText.Text = OfficeMode ? "Office standard sheets" : "Project set";
+        ProjectNumberBox.IsReadOnly = OfficeMode;
+        ShellNumberLabel.Visibility = OfficeMode ? Visibility.Visible : Visibility.Collapsed;
+        ShellSheetNumberBox.Visibility = ShellNumberLabel.Visibility;
+        ProjectSetJobText.Text = OfficeMode ? "" : "uses Project # as the job number";
+        ForgetOpenSheet();
+        if (_placements.Count == 0) SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
+        ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
+        // Back on the job: the sheet that was open stays the one Update in set replaces, once its set is found again.
+        (_openSheetId, _openSheetSetId) = restoreOpen;
+        SummaryText.Text = OfficeMode
+            ? "Office standard sheets: pick a set (Find sets), or name a new one. The job's sheet is put aside."
+            : $"Back on project {ProjectNumberBox.Text.Trim()}: its sheet is back on the canvas. Find sets to pick its set again.";
+        RefreshActionStates();
+        // Data loads once the window is up, as the catalogue does (Window_Loaded); a window built but not yet shown reads nothing.
+        if (OfficeMode && IsLoaded) await LoadSetsAsync(selectId: null);
+    }
+
+    private async Task LoadSetsAsync(int? selectId)
+    {
+        if (RefuseProjectSetAction()) return;
+        var job = CurrentJobNumber;
+        if (string.IsNullOrWhiteSpace(job))
+        {
+            MessageBox.Show(this, "Enter the project number first.", ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        ToggleBusy(true);
+        try
+        {
+            var sets = await _catalogRepository.LoadProjectSetsAsync(job, CurrentOwner);
+            ApplySetChoices(sets, selectId);
+            SummaryText.Text = sets.Count == 0
+                ? $"No sets saved for {job} yet. Name a new set to start one."
+                : $"{sets.Count} set(s) saved for {job}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+
+        if (ChosenSet is { } chosen) await LoadSetSheetsAsync(chosen.Id);
+    }
+
+    private void ApplySetChoices(IReadOnlyList<ProjectSetRow> sets, int? selectId)
+    {
+        _applyingSets = true;
+        try
+        {
+            var choices = new System.Collections.Generic.List<object>(sets);
+            choices.Add(NewSetChoice);
+            SetCombo.ItemsSource = choices;
+            SetCombo.SelectedItem = sets.FirstOrDefault(s => s.Id == selectId) ?? (object?)sets.FirstOrDefault() ?? NewSetChoice;
+        }
+        finally
+        {
+            _applyingSets = false;
+        }
+
+        ApplyChosenSet();
+    }
+
+    private async void SetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_applyingSets) return;
+        ApplyChosenSet();
+        if (ChosenSet is { } chosen) await LoadSetSheetsAsync(chosen.Id);
+    }
+
+    private void ApplyChosenSet()
+    {
+        var chosen = ChosenSet;
+        var isNew = chosen is null;
+        NewSetNameLabel.Visibility = isNew ? Visibility.Visible : Visibility.Collapsed;
+        NewSetNameBox.Visibility = NewSetNameLabel.Visibility;
+        // A long set name is trimmed in the box (the sheet count stays); the whole name is in the tooltip.
+        SetCombo.ToolTip = chosen is null ? "The sets of this project. Pick one, or New set to name another." : $"{chosen.Name} ({chosen.SheetCountText})";
+        _setSheets.Clear();
+        if (chosen is not null)
+        {
+            ProjectInstructionsBox.Text = chosen.Instructions;
+            _loadedSetInstructions = chosen.Instructions;
+        }
+
+        if (chosen is null || chosen.Id != _openSheetSetId) ForgetOpenSheet();
+        RefreshActionStates();
+    }
+
+    private async Task LoadSetSheetsAsync(int setId, int? selectSheetId = null)
+    {
+        ToggleBusy(true);
+        try
+        {
+            var content = await _catalogRepository.LoadProjectSetContentAsync(setId);
+            _setSheets.Clear();
+            foreach (var sheet in content.Sheets) _setSheets.Add(sheet);
+            MarkSheetOnCanvas();
+            if (selectSheetId is { } id) SetSheetsList.SelectedItem = _setSheets.FirstOrDefault(s => s.Id == id);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+    }
+
+    private void SetSheetsList_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshActionStates();
+
+    private void SetSheetsList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && FindParent<ListBoxItem>(source) is null) return;
+        OpenSetSheet_Click(sender, new RoutedEventArgs());
+    }
+
+    private async void SaveToProject_Click(object sender, RoutedEventArgs e)
+    {
+        if (RefuseProjectSetAction()) return;
+        PlacementsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
+        PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+
+        ProjectSetSave? setSave;
+        ProjectSheetSave sheetSave;
+        var chosen = ChosenSet;
+        try
+        {
+            (setSave, sheetSave) = BuildProjectSave(chosen);
+        }
+        catch (InvalidOperationException ex)
+        {
+            MessageBox.Show(this, ex.Message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        ToggleBusy(true);
+        ProjectSheetSaveResult result;
+        try
+        {
+            result = await _projectSetWriter!.SaveSetAndSheetAsync(setSave, chosen?.Id, sheetSave, _actorIdentity);
+        }
+        catch (Exception ex)
+        {
+            result = new ProjectSheetSaveResult(false, ex.Message, null, null);
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+
+        if (!result.Ok)
+        {
+            // The database's own words (e.g. 51974: the details that are not approved), unchanged.
+            MessageBox.Show(this, result.Message, ProjectSetCaption + " - not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        _openSheetId = result.ProjectSheetId;
+        _openSheetSetId = result.ProjectSetId;
+        NewSetNameBox.Text = string.Empty;
+        SummaryText.Text = result.Message;
+        await LoadSetsAsync(result.ProjectSetId);
+        if (result.ProjectSetId is { } setId) await LoadSetSheetsAsync(setId, result.ProjectSheetId);
+        _openSheetId = result.ProjectSheetId;
+        _openSheetSetId = result.ProjectSetId;
+        MarkSheetOnCanvas();
+        RefreshActionStates();
+    }
+
+    /// <summary>What Add to set / Update in set sends: the set (only when new or its instructions changed) and this sheet, every
+    /// placement in the stored frame. Refuses here, before the database, what the database would refuse less clearly.</summary>
+    private (ProjectSetSave? Set, ProjectSheetSave Sheet) BuildProjectSave(ProjectSetRow? chosen)
+    {
+        var job = CurrentJobNumber;
+        if (string.IsNullOrWhiteSpace(job)) throw new InvalidOperationException("Enter the project number first.");
+        if (job.Length > ProjectSetPayload.MaxJobNumber) throw new InvalidOperationException($"The project number is longer than {ProjectSetPayload.MaxJobNumber} characters.");
+        var sheetName = SheetNameBox.Text.Trim();
+        if (sheetName.Length == 0) throw new InvalidOperationException("Give the sheet a name first.");
+        if (sheetName.Length > ProjectSetPayload.MaxName) throw new InvalidOperationException($"The sheet name is longer than {ProjectSetPayload.MaxName} characters.");
+        if (_placements.Count == 0) throw new InvalidOperationException("Add at least one detail to the sheet.");
+        var shellNumber = OfficeMode ? ShellSheetNumberBox.Text.Trim() : null;
+        if (OfficeMode && string.IsNullOrWhiteSpace(shellNumber)) throw new InvalidOperationException("An office sheet needs its shell's sheet number.");
+        if (shellNumber is { Length: > ProjectSetPayload.MaxSheetNumber }) throw new InvalidOperationException($"The sheet number is longer than {ProjectSetPayload.MaxSheetNumber} characters.");
+        var instructions = ProjectInstructionsBox.Text.Trim();
+        if (instructions.Length > ProjectSetPayload.MaxSetInstructions) throw new InvalidOperationException($"The set instructions are longer than {ProjectSetPayload.MaxSetInstructions} characters.");
+
+        ProjectSetSave? set = null;
+        if (chosen is null)
+        {
+            var name = NewSetNameBox.Text.Trim();
+            if (name.Length == 0) throw new InvalidOperationException("Name the new set, or pick one of this project's sets.");
+            if (name.Length > ProjectSetPayload.MaxName) throw new InvalidOperationException($"The set name is longer than {ProjectSetPayload.MaxName} characters.");
+            set = new ProjectSetSave(null, job, name, instructions, CurrentOwner);
+        }
+        else if (!string.Equals(instructions, _loadedSetInstructions.Trim(), StringComparison.Ordinal))
+        {
+            set = new ProjectSetSave(chosen.Id, chosen.JobNumber, chosen.Name, instructions, chosen.Owner);
+        }
+
+        var payload = new System.Collections.Generic.List<ProjectPlacementPayload>();
+        foreach (var row in _placements)
+        {
+            if (!TryParseDouble(row.XmmText, out _) || !TryParseDouble(row.YmmText, out _))
+                throw new InvalidOperationException($"{row.DetailNumber}: X mm and Y mm must be numbers.");
+            if ((row.Instructions?.Trim().Length ?? 0) > ProjectSetPayload.MaxPlacementInstructions)
+                throw new InvalidOperationException($"{row.DetailNumber}: the instruction is longer than {ProjectSetPayload.MaxPlacementInstructions} characters, the most a project sheet keeps.");
+            payload.Add(ToProjectPayload(row));
+        }
+
+        if (_frame.Clamps)
+        {
+            // A job sheet must be printable: the combined PDF refuses overlapping or out-of-area details, so refuse them now.
+            CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(_frame.PaperWidthMm, _frame.PaperHeightMm, null, sheetName,
+                _actorIdentity, DateTime.UtcNow,
+                payload.Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm)).ToList(),
+                job));
+        }
+
+        var sheetId = chosen is not null && chosen.Id == _openSheetSetId ? _openSheetId : null;
+        return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload));
+    }
+
+    private ProjectPlacementPayload ToProjectPayload(ComposerPlacementDisplayRow row)
+    {
+        var centre = ReadPlacementCenter(row);
+        var size = ComputePlacementSizeMm(row);
+        var (left, top) = ProjectSheetFrame.ToStored(centre.X, centre.Y, size.Width, size.Height);
+        // The view's 1:N scale. Opened and not resized: as stored. Resized: the scale that shows the same view extents in
+        // the new box (extent = width x scale). Placed here: the composer's own scale value, as Save to master sends it.
+        int? scale = row.LoadedScale is { } loaded
+            ? row.FixedSizeMm is not null || row.LoadedWidthMm <= 0 ? loaded : Math.Max(1, (int)Math.Round(loaded * row.LoadedWidthMm / size.Width))
+            : TryParseScale(row.ScaleText);
+        var instructions = row.Instructions?.Trim();
+        return new ProjectPlacementPayload(row.DetailNumber, ProjectSetPayload.Mm(left), ProjectSetPayload.Mm(top),
+            ProjectSetPayload.Mm(size.Width), ProjectSetPayload.Mm(size.Height), string.IsNullOrEmpty(instructions) ? null : instructions,
+            row.OccurrenceId, scale, ProjectSetPayload.Mm(row.LabelOffsetXmm), ProjectSetPayload.Mm(row.LabelOffsetYmm),
+            ProjectSetPayload.Mm(row.LabelLineMm), row.ViewportType);
+    }
+
+    private async void OpenSetSheet_Click(object sender, RoutedEventArgs e)
+    {
+        if (RefuseProjectSetAction()) return;
+        if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
+        if (_placements.Count > 0 && _openSheetId != sheet.Id
+            && MessageBox.Show(this, $"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost.",
+                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        ToggleBusy(true);
+        try
+        {
+            var content = await _catalogRepository.LoadProjectSetContentAsync(set.Id);
+            var stored = content.PlacementsOf(sheet.Id);
+            var thumbnails = new System.Collections.Generic.Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in stored)
+            {
+                if (!thumbnails.ContainsKey(p.DetailNumber)) thumbnails[p.DetailNumber] = await LoadDetailThumbnailAsync(p.DetailNumber);
+            }
+
+            ShowSheetOnCanvas(set, sheet, stored, thumbnails);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+    }
+
+    /// <summary>Puts a stored sheet on the canvas exactly as stored (Edit sheet, after its rows and art are read). Internal so
+    /// the render test shows the state the app shows, through the same code, without a database.</summary>
+    internal void ShowSheetOnCanvas(ProjectSetRow set, ProjectSheetRow sheet, System.Collections.Generic.IReadOnlyList<ProjectPlacementRow> stored,
+        System.Collections.Generic.IReadOnlyDictionary<string, BitmapSource?> thumbnails)
+    {
+        {
+            var rows = new System.Collections.Generic.List<ComposerPlacementDisplayRow>();
+            foreach (var p in stored)
+            {
+                var (cx, cy) = ProjectSheetFrame.FromStored(p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm);
+                rows.Add(new ComposerPlacementDisplayRow
+                {
+                    DetailNumber = p.DetailNumber,
+                    Title = p.Title,
+                    CanonicalViewName = p.OccurrenceViewName ?? string.Empty,
+                    Thumbnail = thumbnails.TryGetValue(p.DetailNumber, out var art) ? art : null,
+                    ImageAspect = p.WidthMm / p.HeightMm,
+                    FixedSizeMm = (p.WidthMm, p.HeightMm),
+                    OccurrenceId = p.OccurrenceId,
+                    LoadedScale = p.Scale,
+                    LoadedWidthMm = p.WidthMm,
+                    LabelOffsetXmm = p.LabelOffsetXmm,
+                    LabelOffsetYmm = p.LabelOffsetYmm,
+                    LabelLineMm = p.LabelLineMm,
+                    ViewportType = p.ViewportType,
+                    Instructions = p.Instructions,
+                    XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
+                    YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
+                    ScaleText = ((int)Math.Max(1, Math.Round(DefaultPlacementWidthMm * 100 / p.WidthMm))).ToString(CultureInfo.InvariantCulture),
+                });
+            }
+
+            _placements.Clear();
+            SetFrame(new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice));
+            foreach (var row in rows) _placements.Add(row);
+            SheetNameBox.Text = sheet.SheetName;
+            ShellSheetNumberBox.Text = sheet.SheetNumber ?? string.Empty;
+            _openSheetId = sheet.Id;
+            _openSheetSetId = set.Id;
+            MarkSheetOnCanvas();
+            SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
+            RefreshActionStates();
+        }
+    }
+
+    private void NewSetSheet_Click(object sender, RoutedEventArgs e)
+    {
+        if (_placements.Count > 0
+            && MessageBox.Show(this, $"Clear the {_placements.Count} detail(s) on the canvas to start another sheet? Unsaved changes are lost.",
+                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _placements.Clear();
+        ForgetOpenSheet();
+        SheetNameBox.Text = string.Empty;
+        ShellSheetNumberBox.Text = string.Empty;
+        SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
+    }
+
+    private async void RemoveSetSheet_Click(object sender, RoutedEventArgs e)
+    {
+        if (RefuseProjectSetAction()) return;
+        if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
+        if (MessageBox.Show(this, $"Take \"{sheet.SheetName}\" out of {set.Name}? It stays in the record but is no longer printed.",
+                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        ToggleBusy(true);
+        (bool ok, string message) result;
+        try { result = await _projectSetWriter!.RemoveProjectSheetAsync(sheet.Id, _actorIdentity); }
+        catch (Exception ex) { result = (false, ex.Message); } // async void: anything not caught here would escape to the app
+        finally { ToggleBusy(false); }
+        if (!result.ok)
+        {
+            MessageBox.Show(this, result.message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (_openSheetId == sheet.Id) ForgetOpenSheet();
+        SummaryText.Text = $"Removed \"{sheet.SheetName}\" from {set.Name}.";
+        await LoadSetsAsync(set.Id);
+    }
+
+    private async void SheetUp_Click(object sender, RoutedEventArgs e) => await MoveSheetAsync(-1);
+
+    private async void SheetDown_Click(object sender, RoutedEventArgs e) => await MoveSheetAsync(+1);
+
+    private async Task MoveSheetAsync(int step)
+    {
+        if (RefuseProjectSetAction()) return;
+        if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
+        var order = _setSheets.Select(s => s.Id).ToList();
+        var from = order.IndexOf(sheet.Id);
+        var to = from + step;
+        if (from < 0 || to < 0 || to >= order.Count) return;
+        (order[from], order[to]) = (order[to], order[from]);
+
+        ToggleBusy(true);
+        (bool ok, string message) result;
+        try { result = await _projectSetWriter!.ReorderProjectSheetsAsync(set.Id, order, _actorIdentity); }
+        catch (Exception ex) { result = (false, ex.Message); } // reached from async void Up/Down: report, never escape
+        finally { ToggleBusy(false); }
+        if (!result.ok)
+        {
+            MessageBox.Show(this, result.message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        await LoadSetSheetsAsync(set.Id, sheet.Id);
+    }
+
+    private async void CombinePdf_Click(object sender, RoutedEventArgs e)
+    {
+        if (RefuseProjectSetAction()) return;
+        if (ChosenSet is not { } set) return;
+
+        ToggleBusy(true);
+        try
+        {
+            SummaryText.Text = $"Combining every sheet of {set.Name}…";
+            var content = await _catalogRepository.LoadProjectSetContentAsync(set.Id);
+            if (content.Sheets.Count == 0)
+            {
+                MessageBox.Show(this, "This set has no saved sheets yet. Save a sheet to it first.", ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var generatedUtc = DateTime.UtcNow;
+            var drawings = new System.Collections.Generic.Dictionary<string, ProjectDrawing?>(StringComparer.OrdinalIgnoreCase);
+            var specs = new System.Collections.Generic.List<CustomSheetSpec>();
+            foreach (var sheet in content.Sheets)
+            {
+                var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
+                foreach (var p in content.PlacementsOf(sheet.Id))
+                {
+                    if (!drawings.TryGetValue(p.DetailNumber, out var drawing))
+                    {
+                        drawing = await _catalogRepository.LoadProjectDrawingAsync(p.DetailNumber);
+                        drawings[p.DetailNumber] = drawing;
+                    }
+
+                    placements.Add(new CustomSheetPlacementSpec(p.DetailNumber, drawing?.Pdf is { Length: > 0 } pdf ? pdf : null,
+                        p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm, drawing?.Title ?? p.Title, p.Instructions,
+                        drawing is null ? "No longer an approved catalogue detail - check before drafting"
+                            : drawing.CapturedAtUtc is { } captured ? $"KOR catalogue drawing captured {captured:yyyy-MM-dd HH:mm} UTC" : "No captured drawing"));
+                }
+
+                var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
+                specs.Add(new CustomSheetSpec(frame.PaperWidthMm, frame.PaperHeightMm, sheet.SheetNumber ?? string.Empty, sheet.SheetName,
+                    _actorIdentity, generatedUtc, placements, set.JobNumber, set.Instructions, CheckLayout: frame.Clamps));
+            }
+
+            var result = CustomPdfSheetComposer.BuildSetWithReport(specs);
+            if (result.ArtIssues.Count > 0 && !ConfirmMissingCustomPdfArt(result.ArtIssues.Select(x => x.DetailNumber + ": " + x.Reason).ToList()))
+            {
+                SummaryText.Text = "Combined PDF cancelled.";
+                return;
+            }
+
+            var dialog = new SaveFileDialog
+            {
+                Filter = "PDF|*.pdf",
+                DefaultExt = ".pdf",
+                AddExtension = true,
+                OverwritePrompt = true,
+                FileName = $"{SanitizeFileName(set.JobNumber)}-{SanitizeFileName(set.Name)}-{generatedUtc:yyyyMMdd-HHmm}.pdf",
+            };
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (Directory.Exists(documents)) dialog.InitialDirectory = documents;
+            if (dialog.ShowDialog(this) != true)
+            {
+                SummaryText.Text = "Combined PDF cancelled.";
+                return;
+            }
+
+            await File.WriteAllBytesAsync(dialog.FileName, result.Pdf);
+            SummaryText.Text = $"Combined {content.Sheets.Count} sheet(s) of {set.Name}: {dialog.FileName}";
+            try { Kor.Operations.Shared.ShellOpen.Path(dialog.FileName); }
+            catch (Exception openEx)
+            {
+                MessageBox.Show(this, $"The PDF was saved at:{Environment.NewLine}{dialog.FileName}{Environment.NewLine}{Environment.NewLine}It could not be opened automatically:{Environment.NewLine}{openEx.Message}",
+                    ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = "Combined PDF could not be created.";
+            MessageBox.Show(this, ex.Message, ProjectSetCaption + " - Combine PDF failed", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+    }
+
+    private void ForgetOpenSheet()
+    {
+        _openSheetId = null;
+        _openSheetSetId = null;
+        MarkSheetOnCanvas();
+        RefreshActionStates();
+    }
+
+    /// <summary>Marks the list row whose sheet is on the canvas, keeping the user's selection.</summary>
+    private void MarkSheetOnCanvas()
+    {
+        var selectedId = (SetSheetsList.SelectedItem as ProjectSheetRow)?.Id;
+        for (var i = 0; i < _setSheets.Count; i++)
+        {
+            var onCanvas = _setSheets[i].Id == _openSheetId && ChosenSet?.Id == _openSheetSetId;
+            if (_setSheets[i].OnCanvas != onCanvas) _setSheets[i] = _setSheets[i] with { OnCanvas = onCanvas };
+        }
+
+        if (selectedId is { } id) SetSheetsList.SelectedItem = _setSheets.FirstOrDefault(s => s.Id == id);
+    }
+
+    private void SetFrame(ProjectSheetFrame frame)
+    {
+        _frame = frame;
+        UpdateSheetCanvas();
+    }
+
+    private ProjectSetUiState CurrentProjectSetState()
+        => new(_busy, OfficeMode, !string.IsNullOrWhiteSpace(CurrentJobNumber), ChosenSet is not null,
+            !string.IsNullOrWhiteSpace(NewSetNameBox.Text), HasSheetName, _placements.Count,
+            !string.IsNullOrWhiteSpace(ShellSheetNumberBox.Text), _setSheets.Count, SetSheetsList.SelectedIndex,
+            IsUpdate: _openSheetId is not null && ChosenSet is { } chosen && chosen.Id == _openSheetSetId);
+
+    private void RefreshProjectSetActions()
+    {
+        if (ProjectSetPanel.Visibility != Visibility.Visible) return;
+        var state = CurrentProjectSetState();
+        SaveToProjectButton.IsEnabled = state.CanSave;
+        CombinePdfButton.IsEnabled = state.CanCombine;
+        OpenSetSheetButton.IsEnabled = state.CanOpen;
+        RemoveSetSheetButton.IsEnabled = state.CanRemove;
+        SheetUpButton.IsEnabled = state.CanMoveUp;
+        SheetDownButton.IsEnabled = state.CanMoveDown;
+        FindSetsButton.IsEnabled = !_busy;
+        NewSetSheetButton.IsEnabled = !_busy;
+        SetCombo.IsEnabled = !_busy;
+        SetSheetsList.IsEnabled = !_busy;
+        NewSetNameBox.IsEnabled = !_busy;
+        ShellSheetNumberBox.IsEnabled = !_busy;
+        OfficeSetsCheckBox.IsEnabled = !_busy;
+        ProjectSetHintText.Text = state.Describe();
+        // The open sheet of the chosen set is replaced; anything else is added as a new sheet.
+        SaveToProjectButton.Content = state.SaveLabel; // the same state the hint text is written from
+    }
+
     private bool _busy;
 
     // Bumped on every list load so a slow occupancy check cannot annotate a list that has moved on.
@@ -911,6 +1579,17 @@ public partial class SheetComposerWindow : Window
         SaveButton.Visibility = governed;
 
         ActionHintText.Text = DescribeActionState(_canPublish, _busy, HasSheetName, _placements.Count);
+        var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
+        if (officeOpen) ActionHintText.Text = CurrentProjectSetState().OfficeNextStep();
+        // "Sheet # assigned on save" is the MASTER's next S1.NN: it means nothing for an office sheet (its number is its
+        // shell's) or for a project-set sheet already on the canvas, so it shows only for a sheet not yet in a set.
+        var masterNumber = !officeOpen && _openSheetId is null ? Visibility.Visible : Visibility.Collapsed;
+        SheetNumberLabel.Visibility = masterNumber;
+        SheetNumberText.Visibility = masterNumber;
+        // Office sheets carry no job instructions: no "Project changes" column for them.
+        if (PlacementsGrid.Columns.Count > 2)
+            PlacementsGrid.Columns[2].Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        RefreshProjectSetActions();
     }
 
     private void SheetNameBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => RefreshActionStates();
@@ -977,6 +1656,17 @@ public partial class SheetComposerWindow : Window
         public string CanonicalViewName { get; init; } = string.Empty;
         public BitmapSource? Thumbnail { get; init; }
         public double ImageAspect { get; init; } = 4.0 / 3.0;
+
+        // Carried from a project-set placement and written back unchanged (db 198 fields). LoadedScale is the view's
+        // 1:N scale at LoadedWidthMm; a resized box writes the scale that keeps the same view extents.
+        public (double Width, double Height)? FixedSizeMm { get; set; }
+        public Guid? OccurrenceId { get; init; }
+        public int? LoadedScale { get; init; }
+        public double LoadedWidthMm { get; init; }
+        public double? LabelOffsetXmm { get; init; }
+        public double? LabelOffsetYmm { get; init; }
+        public double? LabelLineMm { get; init; }
+        public string? ViewportType { get; init; }
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 

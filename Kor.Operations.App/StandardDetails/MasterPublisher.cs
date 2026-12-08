@@ -48,7 +48,9 @@ internal sealed record MasterPublishPdfCaptureResult(
 internal sealed class MasterPublishPdfCaptureException : InvalidOperationException
 {
     internal MasterPublishPdfCaptureException(MasterPublishPdfCaptureResult capture)
-        : base($"Publish refused because PDF capture is incomplete ({capture.CapturedCount}/{capture.TargetCount} stored, {capture.SkippedCount} skipped, {capture.FailedCount} failure(s)). MASTER was not replaced."
+        : base($"Publish refused because PDF capture is incomplete ({capture.CapturedCount}/{capture.TargetCount} stored, "
+            + (capture.SkippedCount > 0 ? $"{capture.SkippedCount} skipped, " : "")
+            + $"{capture.FailedCount} failure(s)). MASTER was not replaced."
             + Environment.NewLine + string.Join(Environment.NewLine, capture.Failures))
     {
     }
@@ -246,13 +248,25 @@ internal sealed class MasterPublisher
                         Replace,
                         backup => RestoreMaster(controllerMasterPath, backup));
                 liveMasterReplaced = true;
-                WritePublishLock(publishLock, "complete", controllerTempMasterPath, backupPath);
             }
             catch (Exception ex)
             {
                 if (ex is not PublishRecoveryRequiredException && !liveMasterReplaced)
                     WritePublishLock(publishLock, "failed", controllerTempMasterPath, null);
                 throw new InvalidOperationException("MASTER replacement failed after verification. Verify the live MASTER file before retrying.", ex);
+            }
+
+            // Outside the try above: by here the MASTER is replaced and the catalogue committed, so a lock that cannot be
+            // marked complete is not a failed replacement (review 4873/4874) and must not be reported as one.
+            try
+            {
+                WritePublishLock(publishLock, "complete", controllerTempMasterPath, backupPath);
+            }
+            catch (Exception lockEx)
+            {
+                throw new InvalidOperationException(
+                    "Published: the MASTER was replaced and the catalogue committed, but the publish lock could not be marked complete. "
+                    + "Do not publish again; check the lock file beside the MASTER and mark or remove it once the MASTER is confirmed.", lockEx);
             }
 
             return new MasterPublishResult(
@@ -302,7 +316,6 @@ internal sealed class MasterPublisher
             "standard-details-publish-capture",
             DateTime.Now.ToString("yyyyMMdd-HHmmss"));
         var captured = 0;
-        var skipped = 0;
         var failures = new List<string>();
         var processed = 0;
         _reportProgress?.Invoke($"Capturing PDFs… 0 of {targets.Count}");
@@ -366,7 +379,8 @@ internal sealed class MasterPublisher
             }
         }
 
-        return (new MasterPublishPdfCaptureResult(targets.Count, captured, skipped, failures.Count, failures), drawings);
+        // Every target is either captured or a failure; this path skips none, so SkippedCount is 0 by construction.
+        return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures), drawings);
     }
 
     internal static void RestoreMaster(string masterPath, string? backupPath)
@@ -404,7 +418,10 @@ internal sealed class MasterPublisher
             throw new InvalidOperationException("Cannot verify the Revit file format before publishing. Check that the publishing connector is current and the authoring file is readable.");
         if (!string.Equals(runningVersion, sourceVersion, StringComparison.Ordinal)
             || (!string.IsNullOrWhiteSpace(masterVersion) && !string.Equals(runningVersion, masterVersion, StringComparison.Ordinal)))
-            throw new InvalidOperationException($"Publishing requires Revit {masterVersion ?? sourceVersion}; the connected session is Revit {runningVersion} and the authoring file is {sourceVersion}. No file was changed. Use the matching Revit version to preserve the office master format.");
+            throw new InvalidOperationException(
+                $"Publishing needs the connected Revit to match both files: the session is Revit {runningVersion}, the authoring file is "
+                + $"Revit {sourceVersion} and the master is " + (string.IsNullOrWhiteSpace(masterVersion) ? "of unknown version" : $"Revit {masterVersion}")
+                + ". No file was changed. Use the matching Revit version to preserve the office master format.");
     }
 
     private async Task OpenAuthoringAsync(TimeSpan bridgeTimeout)

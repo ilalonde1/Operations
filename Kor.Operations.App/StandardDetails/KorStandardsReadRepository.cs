@@ -304,13 +304,19 @@ ORDER BY DetailNumber;";
         AddNullableNVarChar(cmd, "@discipline", 80, discipline);
         AddNullableNVarChar(cmd, "@kind", 16, kind);
 
+        var skipped = 0;
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync())
         {
             var detailNumber = r.GetStringOrEmpty(0).Trim();
             var viewName = r.GetStringOrEmpty(4).Trim();
-            if (string.IsNullOrWhiteSpace(detailNumber))
-                throw new System.InvalidOperationException("A catalogue entry has no detail number and cannot be composed.");
+            // One bad catalogue row (no number, or no view to place) is skipped and counted, never allowed to break the
+            // composer for everyone (review 4873/4874); the count is shown in the composer's status line.
+            if (string.IsNullOrWhiteSpace(detailNumber) || string.IsNullOrWhiteSpace(viewName))
+            {
+                skipped++;
+                continue;
+            }
 
             rows.Add(new SheetComposerDetailRow(
                 detailNumber,
@@ -320,8 +326,12 @@ ORDER BY DetailNumber;";
                 viewName));
         }
 
+        LastComposerRowsSkipped = skipped;
         return rows;
     }
+
+    /// <summary>Catalogue rows the last LoadSheetComposerDetailsAsync skipped (no detail number or no view name).</summary>
+    internal int LastComposerRowsSkipped { get; private set; }
 
     internal async Task<IReadOnlyList<ComponentRegisterRow>> LoadComponentRegisterAsync(string query)
     {
@@ -505,6 +515,91 @@ ORDER BY FamilyName, TypeName;";
         }
 
         return rows;
+    }
+
+    // -------------------------------------------------------------------------- project detail sets (db 197/198)
+
+    /// <summary>The live sets of one job number and owner ('job', or 'office' with job number 'office'), with live sheet counts.
+    /// Read from detail.ProjectSet, not the view: the view joins placements, and a set saved with no sheet yet has none.</summary>
+    internal async Task<IReadOnlyList<ProjectSetRow>> LoadProjectSetsAsync(string jobNumber, string owner)
+    {
+        const string sql = @"
+SELECT s.Id, s.Owner, s.JobNumber, s.Name, ISNULL(s.Instructions, N''),
+       (SELECT COUNT(*) FROM detail.ProjectSheet sh WHERE sh.ProjectSetId = s.Id AND sh.RemovedAtUtc IS NULL) AS Sheets
+FROM detail.ProjectSet s
+WHERE s.RetiredAtUtc IS NULL AND s.JobNumber = @job AND s.Owner = @owner
+ORDER BY s.Name;";
+
+        var rows = new List<ProjectSetRow>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@job", 32, jobNumber.Trim());
+        AddNVarChar(cmd, "@owner", 8, owner);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            rows.Add(new ProjectSetRow(r.GetInt32(0), r.GetStringOrEmpty(1), r.GetStringOrEmpty(2), r.GetStringOrEmpty(3),
+                r.GetStringOrEmpty(4), r.GetInt32(5)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails.</summary>
+    internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
+    {
+        const string sheetsSql = @"
+SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightMm,
+       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements
+FROM detail.ProjectSheet sh
+WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
+ORDER BY sh.SortOrder, sh.Id;";
+        const string placementsSql = @"
+SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
+       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName
+FROM detail.vw_ProjectSetDetails
+WHERE ProjectSetId = @set
+ORDER BY SheetOrder, PlacementOrder;";
+
+        var sheets = new List<ProjectSheetRow>();
+        var placements = new List<ProjectPlacementRow>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using (var cmd = new SqlCommand(sheetsSql, cn))
+        {
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                sheets.Add(new ProjectSheetRow(r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2), r.IsDBNull(3) ? null : r.GetString(3),
+                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6)));
+            }
+        }
+
+        await using (var cmd = new SqlCommand(placementsSql, cn))
+        {
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                placements.Add(new ProjectPlacementRow(
+                    r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
+                    (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
+                    r.IsDBNull(9) ? null : r.GetGuid(9),
+                    r.IsDBNull(10) ? null : r.GetInt32(10),
+                    r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
+                    r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
+                    r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
+                    r.IsDBNull(14) ? null : r.GetString(14),
+                    r.IsDBNull(15) ? null : r.GetString(15)));
+            }
+        }
+
+        return new ProjectSetContent(sheets, placements);
     }
 
     private static void AddNVarChar(SqlCommand cmd, string name, int size, string value)
