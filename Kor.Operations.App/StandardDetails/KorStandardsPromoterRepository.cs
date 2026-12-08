@@ -650,8 +650,10 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             if (transaction is null) await tx.CommitAsync();
             return recorded;
         }
-        catch (SqlException ex)
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
         {
+            // A procedure's refusal (SqlException) or a procedure that confirmed nothing (ExecSaveProjectSheetAsync's
+            // InvalidOperationException): rolled back and returned as the message, never half-written.
             if (transaction is null && tx is not null)
             {
                 try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }

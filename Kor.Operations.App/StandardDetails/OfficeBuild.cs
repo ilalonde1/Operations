@@ -72,8 +72,6 @@ internal sealed class MasterPublishDriftException : InvalidOperationException
     internal IReadOnlyList<SheetLayoutFinding> Findings { get; }
 }
 
-/// <summary>What the drift check answered when it let the publish go on: the build it compared with, how many placements
-/// the connector compared (its reply's "placements") and how many findings it returned.</summary>
 /// <summary>Save layout refused (row 9671): an edit on the MASTER that is not a move. Nothing was written; every item is named.</summary>
 internal sealed class MasterLayoutSaveRefusedException : InvalidOperationException
 {
@@ -91,6 +89,8 @@ internal sealed class MasterLayoutSaveRefusedException : InvalidOperationExcepti
 /// <summary>What Save layout read from the MASTER, what it wrote back, and the 'save-layout' build it recorded.</summary>
 internal sealed record MasterLayoutSaveResult(IReadOnlyList<OfficeBuildPlacement> Read, OfficeLayoutPlan Plan, int BuildId);
 
+/// <summary>What the drift check answered when it let the publish go on: the build it compared with, how many placements
+/// the connector compared (its reply's "placements") and how many findings it returned.</summary>
 internal sealed record MasterDriftCheck(OfficeBuild Build, int Compared, int Findings);
 
 /// <summary>Revit's backups of this publish's temp file that were removed beside the MASTER, and any that could not be.</summary>
@@ -276,8 +276,12 @@ internal static class OfficeLayoutSave
         var officeByKey = new Dictionary<(string, long), OfficeLayoutRow>();
         foreach (var o in office)
         {
-            if (!officeByKey.TryAdd(Key(o.SheetNumber, o.ViewId), o))
-                refusals.Add($"{o.SheetNumber} {o.Payload.DetailNumber}: the office set holds this view twice on the sheet.");
+            if (officeByKey.TryGetValue(Key(o.SheetNumber, o.ViewId), out var first))
+                refusals.Add(first.SetId == o.SetId
+                    ? $"{o.SheetNumber} {o.Payload.DetailNumber}: the office set holds this view twice on the sheet."
+                    : $"{o.SheetNumber} {o.Payload.DetailNumber}: two office sets (ids {first.SetId} and {o.SetId}) both hold sheet {o.SheetNumber} with this view, so the MASTER's sheet cannot be matched to one of them.");
+            else
+                officeByKey.Add(Key(o.SheetNumber, o.ViewId), o);
         }
 
         foreach (var (key, r) in readByKey.OrderBy(k => k.Key.Item1, StringComparer.Ordinal).ThenBy(k => k.Key.Item2))

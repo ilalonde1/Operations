@@ -12,10 +12,12 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///
 /// COVERS: a move under 0.005 mm (the column's 2 places) is no change; a sheet number differing only in case or spaces still
 /// matches; a title Revit does not state keeps the stored one, and only BOTH offsets together replace them; a view read twice on
-/// a sheet, or held twice by the office set, refuses and nothing is planned; a changed sheet is written whole, in placement order,
-/// other sheets not at all; who sees the Save layout menu item (no policy, or a user in no Standard Details group: hidden).
+/// a sheet, held twice by one office set, or the same sheet in two office sets (named as such), refuses and nothing is planned; a
+/// changed sheet is written whole, in placement order, other sheets not at all; the Save layout menu item is HIDDEN with no policy
+/// and for a user in no Standard Details group.
 /// DOES NOT COVER: the bridge or the database (MasterPublisherSheetBuildTests drives SaveLayoutAsync through a fake bridge; the
-/// 302N proof runs it on copies), and the publisher group's real membership (App.config). A same-class fault it would NOT catch:
+/// 302N proof runs it on copies); that a PUBLISHER sees the item (group membership comes from the installed App.config - checked
+/// by looking at the installed app as a publisher, not here). A same-class fault it would NOT catch:
 /// a view that the read reports on the right sheet but whose viewport the gatekeeper swapped with another of the same view.
 /// </summary>
 public sealed class OfficeLayoutSaveTests
@@ -66,6 +68,12 @@ public sealed class OfficeLayoutSaveTests
         Assert.Empty(readTwice.Sheets);
         Assert.Contains("D1.01 KOR-D-00001: the office set holds this view twice", Assert.Single(heldTwice.Refusals));
         Assert.Empty(heldTwice.Sheets);
+
+        // The same sheet number in two office sets is named as two sets, not as one sheet holding the view twice.
+        var twoSets = OfficeLayoutSave.Plan(office.Append(Row(30, "D1.01", 1, 1, 100) with { SetId = 2 }).ToArray(),
+            new[] { Read("D1.01", 1, 120), Read("D1.01", 2, 200) }, Numbers);
+        Assert.Contains("two office sets (ids 1 and 2) both hold sheet D1.01", Assert.Single(twoSets.Refusals));
+        Assert.Empty(twoSets.Sheets);
     }
 
     [Fact]
