@@ -132,7 +132,9 @@ public sealed class StandardDetailsPublishProof302NTests
 
             // Run 3: the proof MASTER holds the move; the last build does not.
             var hash2 = Sha256(ProofMaster);
-            var temps2 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Length;
+            // Each published run leaves Revit's backup of its temp (<temp>.0001.rvt, from the temp's second save) beside the
+            // MASTER (attempt 3, 8 Dec: 3 after 3 published runs). So "no temp file" means no NEW one: the set before and after.
+            var temps2 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Select(Path.GetFileName).OrderBy(x => x).ToArray();
             var run3 = await PublishAsync("run 3");
             var drift = Assert.IsType<MasterPublishDriftException>(run3.Error);
             Note($"run 3: stopped by the drift check, {drift.Findings.Count} finding(s): {string.Join(" | ", drift.Findings.Select(f => f.Describe()))}");
@@ -140,10 +142,11 @@ public sealed class StandardDetailsPublishProof302NTests
             Assert.Equal("moved", finding.Kind);
             Assert.Equal(shifted.ViewId, finding.ViewId);
             var hash3 = Sha256(ProofMaster);
-            var temps3 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Length;
-            Note($"run 3: proof MASTER sha256 {hash3[..12]} (after run 2 {hash2[..12]}); temp files beside it {temps3} (after run 2 {temps2})");
+            var temps3 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Select(Path.GetFileName).OrderBy(x => x).ToArray();
+            Note($"run 3: proof MASTER sha256 {hash3[..12]} (after run 2 {hash2[..12]}); temp files beside it {temps3.Length} (after run 2 {temps2.Length}), "
+                 + $"new: {temps3.Except(temps2).Count()}");
             Assert.Equal(hash2, hash3);
-            Assert.Equal(0, temps3);
+            Assert.Equal(temps2, temps3);
             Assert.True(run3.Requests.All(v => v != "preparestandarddetailspublish"));
         }
         finally
