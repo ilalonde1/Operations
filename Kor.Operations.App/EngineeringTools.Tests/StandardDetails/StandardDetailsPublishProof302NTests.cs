@@ -440,8 +440,8 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
 
     private static string Sha256(string path)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        // The app's one file hasher (row 9674), so the proof compares what the publish records.
+        return StandardDetailsFileStore.Sha256OfFileAsync(path).GetAwaiter().GetResult();
     }
 
     // ------------------------------------------------------------------ the office layout (vw_ProjectSetDetails, Owner 'office')
@@ -535,7 +535,7 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
             => Task.FromResult(replaceMaster()); // the proof MASTER only; no drawing goes to the database
 
         public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
-            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null, OfficeBuildHashes? hashes = null)
         {
             Placements = placements;
             return Task.FromResult(new OfficeBuildRecordResult(true, "captured by the proof, not recorded", 0));

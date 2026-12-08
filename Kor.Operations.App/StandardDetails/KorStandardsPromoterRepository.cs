@@ -604,8 +604,10 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
     /// a view listed twice on a sheet and any other kind, in its own words, which come back unchanged as the message.
     /// Joins a caller's transaction when given one (the live test, which always rolls back).
     /// </summary>
+    /// With <paramref name="hashes"/> (row 9674, db 203) the build also records the MASTER, AUTHORING and catalogue sha256 it was
+    /// made from; a null value is stored as NULL. Without them (Save layout) the parameters are not sent and the columns stay NULL.
     public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
-        string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+        string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null, OfficeBuildHashes? hashes = null)
         => RunProjectAsync(connection, transaction, async (cn, tx) =>
         {
             await using var cmd = ProjectCommand("detail.RecordOfficeBuild", cn, tx);
@@ -614,6 +616,12 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             cmd.Parameters.Add("@Placements", SqlDbType.NVarChar, -1).Value = OfficeBuildPayload.ToRecordJson(placements);
             AddNVarChar(cmd, "@Note", 800, note ?? string.Empty);
             AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            if (hashes is not null)
+            {
+                cmd.Parameters.Add("@MasterSha256", SqlDbType.Char, 64).Value = (object?)hashes.MasterSha256 ?? DBNull.Value;
+                cmd.Parameters.Add("@AuthoringSha256", SqlDbType.Char, 64).Value = (object?)hashes.AuthoringSha256 ?? DBNull.Value;
+                cmd.Parameters.Add("@CatalogueSha256", SqlDbType.Char, 64).Value = (object?)hashes.CatalogueSha256 ?? DBNull.Value;
+            }
             await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync())
                 return new OfficeBuildRecordResult(false, "RecordOfficeBuild returned no row; the build was not confirmed.", null);

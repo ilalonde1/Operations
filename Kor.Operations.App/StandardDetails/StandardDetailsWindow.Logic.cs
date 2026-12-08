@@ -979,6 +979,15 @@ public partial class StandardDetailsWindow
 
                 result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures: true);
             }
+
+            if (result.NothingToPublish is { } nothing)
+            {
+                SetActivityMessage("Nothing to publish: the MASTER already holds the approved details and the office layout.", BannerTone.Info);
+                EndLongRunning();
+                MessageBox.Show(this, nothing, "Standard Details - Publish to Master", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             var summary = BuildMasterPublishSummary(result);
             var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null;
 
@@ -1125,6 +1134,8 @@ public partial class StandardDetailsWindow
 
     internal static string BuildMasterPublishSummary(MasterPublishResult result)
     {
+        if (result.NothingToPublish is { } nothing)
+            return nothing;
         var text = new StringBuilder();
         text.AppendLine("MASTER publish completed.");
         text.AppendLine();
@@ -1138,8 +1149,10 @@ public partial class StandardDetailsWindow
 
         if (result.SheetBuild is { } sheets)
         {
-            text.AppendLine($"MASTER checked against build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): "
-                + $"{sheets.CheckedPlacements} placement(s) compared, {sheets.CheckFindings} difference(s).");
+            text.AppendLine(sheets.CheckSkippedByHash
+                ? $"MASTER unchanged since build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): its file hash equals the one recorded, so it was not opened in Revit to be checked."
+                : $"MASTER checked against build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): "
+                    + $"{sheets.CheckedPlacements} placement(s) compared, {sheets.CheckFindings} difference(s).");
             text.AppendLine($"Standard sheets built from the office layout: {sheets.LayoutPlacements} placement(s) on {sheets.LayoutSheets} sheet(s); {sheets.BuiltPlacements} read back.");
             text.AppendLine(sheets.Moves.Count == 0
                 ? "Changes to the sheets: none (they already matched the layout)."

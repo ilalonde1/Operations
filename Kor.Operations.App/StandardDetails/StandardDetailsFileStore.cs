@@ -55,13 +55,25 @@ internal sealed class StandardDetailsFileStore
         if (storagePath.Length > FileStoragePathMax)
             throw new InvalidOperationException($"Generated storage path exceeds {FileStoragePathMax} characters. Shorten the record title.");
 
-        string sha256Hash;
-        await using (var fs = File.OpenRead(storagePath))
-            sha256Hash = Convert.ToHexString(await SHA256.HashDataAsync(fs));
+        var sha256Hash = await Sha256OfFileAsync(storagePath);
 
         var fi = new FileInfo(storagePath);
         return new StandardDetailsPreparedFile(folder, storagePath, Path.GetFileName(sourcePath), ext, GetContentType(ext), fi.Length, sha256Hash);
     }
+
+    /// <summary>
+    /// THE file hasher of Standard Details: the SHA-256 of a file's bytes as upper-case hex (what detail.DocumentVersion stores for an
+    /// upload, and what detail.OfficeBuild stores for the MASTER and AUTHORING a publish built from - row 9674, db 203). Read
+    /// synchronously in 1 MB blocks off the caller's thread: on the share, an async read of a 0.66-1.14 MB file took 5.6-7.6 s against
+    /// 0.31-0.42 s for a sync read of the same files (8 Dec, the bridge's getparams replies). Shares read and write, so a model open in Revit can be
+    /// hashed; a file changing underneath only gives a hash that matches nothing, which every caller treats as "changed".
+    /// </summary>
+    internal static Task<string> Sha256OfFileAsync(string path)
+        => Task.Run(() =>
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20, FileOptions.SequentialScan);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        });
 
     internal void CleanupPreparedVersionFile(StandardDetailsPreparedFile? file)
     {

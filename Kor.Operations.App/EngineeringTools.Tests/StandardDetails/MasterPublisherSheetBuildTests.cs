@@ -46,6 +46,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     private readonly FakeBridge _bridge;
     private readonly FakeCatalogue _catalogue = new();
     private readonly FakeRecorder _recorder = new();
+    private readonly BridgeReplyDetectionTests.ListSink _sink = new();
+    private readonly Serilog.ILogger _log;
 
     public MasterPublisherSheetBuildTests()
     {
@@ -58,6 +60,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         File.WriteAllText(LockPath, "{\"phase\":\"complete\",\"candidate\":null,\"backup\":null}");
         _bridge = new FakeBridge(Path.Combine(_folder, "bridge"));
         _recorder.Master = _master;
+        _log = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(_sink).CreateLogger();
     }
 
     private static readonly string[] Decoys =
@@ -72,7 +75,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     private string LockPath => _master + ".publish.lock";
 
     private Task<MasterPublishResult> PublishAsync()
-        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge")), _catalogue,
+        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge"), log: _log), _catalogue,
                 new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge")), _recorder, null)
             .PublishAsync(TimeSpan.FromSeconds(15), "row-9670-test", allowPdfCaptureFailures: true);
 
@@ -119,7 +122,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         var verbs = _bridge.Verbs();
         Assert.DoesNotContain("sheetlayout", verbs);
         Assert.DoesNotContain("preparestandarddetailspublish", verbs);
-        Assert.Equal(1, verbs.Count(v => v == "opendoc")); // AUTHORING only; the MASTER was not opened
+        Assert.DoesNotContain("opendoc", verbs); // row 9674: the last build is read before any model is opened - neither was
         Assert.Equal("KOR-Standard-Details-R24.rvt", _catalogue.AskedFor);
     }
 
@@ -335,10 +338,174 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Contains("KOR-D-00045", new MasterPublishDriftException(build, findings).Message); // the exception carries every one
     }
 
+    // ------------------------------------------------------------------ Publish speed (board row 9674): the stored hashes, the step log
+
+    private static string Sha(string path) => StandardDetailsFileStore.Sha256OfFileAsync(path).GetAwaiter().GetResult();
+
+    private static string Sha(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+
+    /// <summary>An AUTHORING file on disk, and the office layout equal to the last build's placements (view 101 as built; view 102's
+    /// title values are ones the build did not state, which never count as a difference).</summary>
+    private void AuthoringOnDiskAndLayoutAsBuilt()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_authoring)!);
+        File.WriteAllText(_authoring, "authoring as saved");
+        _catalogue.OfficeLayout[0] = _catalogue.OfficeLayout[0] with { Payload = _catalogue.OfficeLayout[0].Payload with { LeftMm = 10, LabelLineMm = 50 } };
+    }
+
+    private async Task<string> CatalogueShaAsync()
+        => PublishSkip.CatalogueSha256(await _catalogue.LoadApprovedDetailNumbersAsync(),
+            await _catalogue.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true), await _catalogue.LoadOfficeLayoutAsync());
+
+    [Fact]
+    public async Task Nothing_to_publish_when_the_master_authoring_catalogue_and_layout_equal_the_last_publish()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        _catalogue.LastBuild = _catalogue.LastBuild! with { Kind = "publish", Hashes = new OfficeBuildHashes(Sha(_master), Sha(_authoring), await CatalogueShaAsync()) };
+        var lockBefore = File.ReadAllBytes(LockPath);
+
+        var result = await PublishAsync();
+
+        Assert.NotNull(result.NothingToPublish);
+        Assert.StartsWith("Nothing to publish", result.NothingToPublish);
+        Assert.Equal(result.NothingToPublish, StandardDetailsWindow.BuildMasterPublishSummary(result));
+        Assert.Equal(new[] { "ping", "query", "query" }, _bridge.Verbs()); // the ping and the two file formats: no model opened
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+        Assert.Equal(lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    [Theory]
+    [InlineData("authoring")]
+    [InlineData("catalogue")]
+    [InlineData("layout")]
+    [InlineData("unsaved")]
+    [InlineData("save-layout")]
+    public async Task Any_one_input_changed_publishes_in_full(string changed)
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        var hashes = new OfficeBuildHashes(Sha(_master), Sha(_authoring), await CatalogueShaAsync());
+        _catalogue.LastBuild = _catalogue.LastBuild! with { Kind = changed == "save-layout" ? "save-layout" : "publish", Hashes = hashes };
+        switch (changed)
+        {
+            case "authoring": File.WriteAllText(_authoring, "authoring saved again"); break;
+            case "catalogue": _catalogue.OfficeLayout[1] = _catalogue.OfficeLayout[1] with { Payload = _catalogue.OfficeLayout[1].Payload with { Instructions = "new words" } }; break;
+            case "layout": _catalogue.LastBuild = _catalogue.LastBuild with { Placements = new[] { _catalogue.LastBuild.Placements[0] with { LeftMm = 11 }, _catalogue.LastBuild.Placements[1] } }; break;
+            case "unsaved": _bridge.OpenDocs[_authoring] = true; break;
+        }
+
+        var result = await PublishAsync();
+
+        Assert.Null(result.NothingToPublish);
+        Assert.Contains("savedoc", _bridge.Verbs());
+        Assert.Equal("built master", File.ReadAllText(_master));
+        // The MASTER's hash still equals the last build's in every case, so the drift check is never sent to Revit.
+        Assert.DoesNotContain(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "check");
+        if (changed == "unsaved") Assert.Null(_recorder.Hashes!.AuthoringSha256); // what Revit published is not the file's bytes
+    }
+
+    [Fact]
+    public async Task A_master_whose_hash_equals_the_last_builds_is_not_opened_for_the_check()
+    {
+        _catalogue.LastBuild = _catalogue.LastBuild! with { Kind = "publish", Hashes = new OfficeBuildHashes(Sha(_master), null, null) };
+
+        var result = await PublishAsync();
+
+        Assert.DoesNotContain(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "check");
+        Assert.DoesNotContain(_bridge.All("opendoc"), r => r["path"]!.GetValue<string>() == _master);
+        var build = Assert.IsType<MasterPublishSheetBuild>(result.SheetBuild);
+        Assert.True(build.CheckSkippedByHash);
+        Assert.Contains("MASTER unchanged since build 1 (publish): its file hash equals the one recorded", StandardDetailsWindow.BuildMasterPublishSummary(result));
+        Assert.Equal("built master", File.ReadAllText(_master));
+    }
+
+    [Fact]
+    public async Task A_master_whose_hash_differs_is_still_checked_in_revit_and_refused()
+    {
+        _catalogue.LastBuild = _catalogue.LastBuild! with { Kind = "publish", Hashes = new OfficeBuildHashes(new string('0', 64), null, null) };
+        _bridge.CheckFindings.Add(new { kind = "moved", sheet = Sheet, viewId = 101, viewportId = 9001, detail = "top-left at (12, 20) mm, stored (10, 20)" });
+
+        var drift = await Assert.ThrowsAsync<MasterPublishDriftException>(PublishAsync);
+
+        Assert.Equal("KOR-D-00001", Assert.Single(drift.Findings).DetailNumber);
+        Assert.Equal("check", _bridge.Single("sheetlayout")["mode"]!.GetValue<string>());
+        Assert.DoesNotContain("preparestandarddetailspublish", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+    }
+
+    [Fact]
+    public async Task A_master_open_with_unsaved_changes_stops_the_publish_even_when_its_file_hash_matches()
+    {
+        _catalogue.LastBuild = _catalogue.LastBuild! with { Kind = "publish", Hashes = new OfficeBuildHashes(Sha(_master), null, null) };
+        _bridge.OpenDocs[_master] = true;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains("with unsaved changes", error.Message);
+        Assert.DoesNotContain("preparestandarddetailspublish", _bridge.Verbs());
+        Assert.Contains(_master, _bridge.OpenDocs.Keys);
+    }
+
+    [Fact]
+    public async Task The_build_records_the_hash_of_the_master_read_back_from_the_share_not_the_temps()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        // The share holds other bytes than the temp the publish wrote: what is recorded must be what the next publish will read.
+        _recorder.AfterReplace = () => File.AppendAllText(_master, " as the share holds it");
+
+        await PublishAsync();
+
+        var hashes = Assert.IsType<OfficeBuildHashes>(_recorder.Hashes);
+        Assert.Equal(Sha(System.Text.Encoding.UTF8.GetBytes("built master as the share holds it")), hashes.MasterSha256);
+        Assert.NotEqual(Sha(System.Text.Encoding.UTF8.GetBytes("built master")), hashes.MasterSha256);
+        Assert.Equal(Sha(_authoring), hashes.AuthoringSha256);
+        Assert.Equal(await CatalogueShaAsync(), hashes.CatalogueSha256);
+    }
+
+    [Fact]
+    public void The_skip_decisions_need_every_hash_known_and_equal()
+    {
+        var at = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
+        var placements = new[] { new OfficeBuildPlacement(Sheet, 101, 1, 1, 1, 1, null, null, null) };
+        var same = new OfficeBuildHashes("AA", "BB", "CC");
+        var build = new OfficeBuild(9, "publish", "m.rvt", "t", at, placements, same);
+        var noChange = new OfficeLayoutPlan(Array.Empty<OfficeLayoutSheetSave>(), Array.Empty<string>(), Array.Empty<string>(), 1, 1);
+
+        Assert.True(PublishSkip.Decide(build, same with { MasterSha256 = "aa" }, false, noChange).NothingToPublish); // hex case does not matter
+        Assert.False(PublishSkip.Decide(build, same with { AuthoringSha256 = null }, false, noChange).NothingToPublish);
+        Assert.False(PublishSkip.Decide(build with { Hashes = null }, same, false, noChange).NothingToPublish);
+        Assert.False(PublishSkip.Decide(build, same, true, noChange).NothingToPublish);
+        Assert.False(PublishSkip.Decide(build, same, false, null).NothingToPublish);
+        Assert.False(PublishSkip.Decide(build with { Kind = "baseline" }, same, false, noChange).NothingToPublish);
+        Assert.Contains("AUTHORING's hash differs", PublishSkip.Decide(build, same with { AuthoringSha256 = "BC" }, false, noChange).Why);
+
+        Assert.False(PublishSkip.DriftCheckNeeded(build, "aa"));
+        Assert.True(PublishSkip.DriftCheckNeeded(build, null));                       // a MASTER that could not be hashed is checked
+        Assert.True(PublishSkip.DriftCheckNeeded(build with { Hashes = null }, "AA")); // a build recorded without a hash: checked
+        Assert.True(PublishSkip.DriftCheckNeeded(build, "AB"));
+    }
+
+    [Fact]
+    public async Task A_publish_logs_every_step_and_every_bridge_call()
+    {
+        await PublishAsync();
+
+        var messages = _sink.Messages;
+        foreach (var step in new[] { "ping and file formats", "catalogue reads", "MASTER and AUTHORING hashes", "open AUTHORING", "drift check in Revit",
+                     "AUTHORING views and prefixes", "prepare (permit)", "save-as temp", "sheet build (apply", "save temp", "verify temp views and prefixes",
+                     "read the built sheets", "PDF capture", "release the temp document", "commit:", "hash the MASTER read back", "record the build",
+                     "remove the temp's Revit backups; published" })
+            Assert.Contains(messages, m => m.StartsWith("\"Publish to Master\" step: \"" + step, StringComparison.Ordinal) && m.Contains("ms since the start"));
+        var requests = _bridge.Requests().Length;
+        Assert.Equal(requests, messages.Count(m => m.EndsWith(": queued", StringComparison.Ordinal)));
+        Assert.Equal(requests, messages.Count(m => m.Contains("reply detected at")));
+        Assert.Equal(requests, messages.Count(m => m.Contains("reply read")));
+    }
+
     // ------------------------------------------------------------------ Save layout (board row 9671)
 
     private Task<MasterLayoutSaveResult> SaveLayoutAsync()
-        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge")), _catalogue,
+        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge"), log: _log), _catalogue,
                 new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge")), _recorder, null)
             .SaveLayoutAsync(TimeSpan.FromSeconds(15), "row-9671-test");
 
@@ -474,21 +641,27 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         internal string? Kind { get; private set; }
         internal string? Document { get; private set; }
         internal IReadOnlyList<OfficeBuildPlacement>? Placements { get; private set; }
+        internal OfficeBuildHashes? Hashes { get; private set; }
+
+        /// <summary>Runs once the MASTER is replaced, before the commit returns (a share that holds other bytes than the temp did).</summary>
+        internal Action? AfterReplace { get; set; }
 
         public Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings, string source, string changedBy, string basis,
             Func<string?> replaceMaster, Action<string?> restoreMaster, SqlConnection? connection = null, SqlTransaction? transaction = null)
         {
             if (FailBeforeReplace) throw new InvalidOperationException("detail.SetRenderedPdf refused the drawing."); // before Replace() runs
             Events.Add("replace");
-            return Task.FromResult(replaceMaster());
+            var backup = replaceMaster();
+            AfterReplace?.Invoke();
+            return Task.FromResult(backup);
         }
 
         public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
-            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null, OfficeBuildHashes? hashes = null)
         {
             Events.Add("record");
             MasterAtRecord = File.ReadAllText(Master);
-            (Kind, Document, Placements) = (kind, document, placements);
+            (Kind, Document, Placements, Hashes) = (kind, document, placements, hashes);
             return Task.FromResult(Reply);
         }
 

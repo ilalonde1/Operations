@@ -645,13 +645,15 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
     /// <summary>
     /// The newest recorded build of one document (detail.vw_LastOfficeBuild, db 201): what the last publish or Save layout
     /// left on the office sheets, keyed by the master's FILE NAME (e.g. KOR-Standard-Details-R24.rvt). Null when nothing has
-    /// been recorded for it - the publish's drift check then stops rather than skip itself.
+    /// been recorded for it - the publish's drift check then stops rather than skip itself. With the hashes the build recorded
+    /// (db 203; NEEDS 203 - before it the view has no hash columns and this read fails, stopping the publish before any model opens).
     /// </summary>
     public async Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document)
     {
         const string sql = @"
 SELECT OfficeBuildId, Kind, Document, BuiltBy, BuiltAtUtc, SheetNumber, ViewElementId,
-       LeftMm, TopMm, WidthMm, HeightMm, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm
+       LeftMm, TopMm, WidthMm, HeightMm, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm,
+       MasterSha256, AuthoringSha256, CatalogueSha256
 FROM detail.vw_LastOfficeBuild
 WHERE Document = @document
 ORDER BY SheetNumber, ViewElementId;";
@@ -660,6 +662,7 @@ ORDER BY SheetNumber, ViewElementId;";
         int? id = null;
         string kind = "", name = "", builtBy = "";
         var builtAt = default(System.DateTimeOffset);
+        OfficeBuildHashes? hashes = null;
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
         await using var cmd = new SqlCommand(sql, cn);
@@ -673,13 +676,15 @@ ORDER BY SheetNumber, ViewElementId;";
             name = r.GetString(2);
             builtBy = r.GetString(3);
             builtAt = r.GetDateTimeOffset(4);
+            static string? Hash(SqlDataReader reader, int i) => reader.IsDBNull(i) ? null : reader.GetString(i).Trim();
+            hashes ??= new OfficeBuildHashes(Hash(r, 14), Hash(r, 15), Hash(r, 16));
             static double? Mm(SqlDataReader reader, int i) => reader.IsDBNull(i) ? null : (double)reader.GetDecimal(i);
             placements.Add(new OfficeBuildPlacement(r.GetString(5), r.GetInt64(6),
                 (double)r.GetDecimal(7), (double)r.GetDecimal(8), (double)r.GetDecimal(9), (double)r.GetDecimal(10),
                 Mm(r, 11), Mm(r, 12), Mm(r, 13)));
         }
 
-        return id is { } buildId ? new OfficeBuild(buildId, kind, name, builtBy, builtAt, placements) : null;
+        return id is { } buildId ? new OfficeBuild(buildId, kind, name, builtBy, builtAt, placements, hashes) : null;
     }
 
     private static void AddNVarChar(SqlCommand cmd, string name, int size, string value)

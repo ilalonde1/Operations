@@ -25,14 +25,87 @@ internal sealed record OfficeBuildPlacement(
     double? LabelOffsetYmm,
     double? LabelLineMm);
 
-/// <summary>The newest recorded build of one document (detail.vw_LastOfficeBuild): what the drift check compares the MASTER with.</summary>
+/// <summary>The newest recorded build of one document (detail.vw_LastOfficeBuild): what the drift check compares the MASTER with.
+/// <see cref="Hashes"/>: what the build was made from (db 203); null for a build recorded without them (before 203, a baseline,
+/// a Save layout).</summary>
 internal sealed record OfficeBuild(
     int Id,
     string Kind,
     string Document,
     string BuiltBy,
     DateTimeOffset BuiltAtUtc,
-    IReadOnlyList<OfficeBuildPlacement> Placements);
+    IReadOnlyList<OfficeBuildPlacement> Placements,
+    OfficeBuildHashes? Hashes = null);
+
+/// <summary>
+/// What a publish was built from and what it left (board row 9674, KorStandards db 203), each the SHA-256 as upper-case hex:
+/// MasterSha256 - the MASTER file READ BACK from the share after it was replaced (never the temp's); AuthoringSha256 - the
+/// AUTHORING file the publish opened, recorded only when Revit held no unsaved edits of it and the file did not change while the
+/// publish ran; CatalogueSha256 - the approvals, the view bindings and the office layout the publish read
+/// (<see cref="PublishSkip.CatalogueSha256"/>). A value not known is null, and a null never matches anything.
+/// </summary>
+internal sealed record OfficeBuildHashes(string? MasterSha256, string? AuthoringSha256, string? CatalogueSha256);
+
+/// <summary>Whether a publish has anything to do, and why (logged every time; shown to the user when there is nothing).</summary>
+internal sealed record PublishSkipDecision(bool NothingToPublish, string Why);
+
+/// <summary>
+/// THE HASH DECISIONS of Publish to Master (board row 9674). Two, both made from the stored hashes of the last build
+/// (<see cref="OfficeBuildHashes"/>) and never from a guess:
+/// (1) the drift check runs in Revit only when the MASTER file's hash differs from the one the last build recorded - a MASTER
+///     byte-identical to what the last publish left cannot hold an edit made since (a missing build still stops the publish);
+/// (2) the publish has NOTHING TO DO when the MASTER, AUTHORING and catalogue hashes all equal the last publish's, Revit holds no
+///     unsaved AUTHORING edits, and the office layout equals the last build's placements (<see cref="OfficeLayoutSave.Plan"/>: no
+///     refusal, no field past the bridge's 0.5 mm) - then it says so in seconds without opening a model.
+/// DOES NOT COVER: a change to the Revit connector, the PDF export settings or anything else outside the three hashes - a publish
+/// made only to pick those up must change one of the inputs (or the MASTER) first.
+/// </summary>
+internal static class PublishSkip
+{
+    /// <summary>Equal only when both are known.</summary>
+    internal static bool Same(string? a, string? b)
+        => a is { Length: > 0 } && b is { Length: > 0 } && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Decision (1): false only when the MASTER's hash now equals the one the last build recorded.</summary>
+    internal static bool DriftCheckNeeded(OfficeBuild lastBuild, string? masterSha256Now)
+        => !Same(lastBuild.Hashes?.MasterSha256, masterSha256Now);
+
+    /// <summary>Decision (2). <paramref name="layoutAgainstBuild"/> is <see cref="OfficeLayoutSave.Plan"/> of the office layout
+    /// against the last build's placements.</summary>
+    internal static PublishSkipDecision Decide(OfficeBuild lastBuild, OfficeBuildHashes now, bool authoringHasUnsavedEdits, OfficeLayoutPlan? layoutAgainstBuild)
+    {
+        var was = lastBuild.Hashes;
+        var reasons = new List<string>();
+        if (!string.Equals(lastBuild.Kind, "publish", StringComparison.OrdinalIgnoreCase))
+            reasons.Add($"the last build ({lastBuild.Id}) is a {lastBuild.Kind}, not a publish");
+        if (!Same(was?.MasterSha256, now.MasterSha256)) reasons.Add("the MASTER's hash differs from the last build's (or one is not known)");
+        if (!Same(was?.AuthoringSha256, now.AuthoringSha256)) reasons.Add("AUTHORING's hash differs from the last publish's (or one is not known)");
+        if (!Same(was?.CatalogueSha256, now.CatalogueSha256)) reasons.Add("the approvals, bindings or office layout differ from the last publish's (or one is not known)");
+        if (authoringHasUnsavedEdits) reasons.Add("AUTHORING is open in Revit with unsaved edits (or Revit did not say)");
+        if (layoutAgainstBuild is null) reasons.Add("the office layout could not be compared with the last build");
+        else if (layoutAgainstBuild.Refusals.Count > 0 || layoutAgainstBuild.Changed > 0)
+            reasons.Add($"the office layout differs from the last build ({layoutAgainstBuild.Changed} placement(s) moved, {layoutAgainstBuild.Refusals.Count} not matched)");
+        return reasons.Count > 0
+            ? new PublishSkipDecision(false, "publish needed: " + string.Join("; ", reasons) + ".")
+            : new PublishSkipDecision(true, $"Nothing to publish: the MASTER is byte-identical to what publish build {lastBuild.Id} "
+                + $"({lastBuild.BuiltAtUtc:yyyy-MM-dd HH:mm} UTC) left, and AUTHORING, the approvals and the office layout are unchanged since. "
+                + "No model was opened and nothing was written.");
+    }
+
+    /// <summary>The approvals, the view bindings (retired included) and the office layout as the publish read them, in one fixed
+    /// order, hashed: any change to any of them changes this.</summary>
+    internal static string CatalogueSha256(IReadOnlySet<string> approved, IReadOnlyList<CatalogueBindingRow> bindings, IReadOnlyList<OfficeLayoutRow> office)
+    {
+        var canonical = JsonSerializer.Serialize(new
+        {
+            approved = approved.Select(a => a.Trim().ToUpperInvariant()).Distinct().OrderBy(a => a, StringComparer.Ordinal).ToArray(),
+            bindings = bindings.OrderBy(b => b.DetailNumber, StringComparer.OrdinalIgnoreCase).ThenBy(b => b.ViewElementId)
+                .ThenBy(b => b.ViewName, StringComparer.Ordinal).ThenBy(b => b.DocumentName, StringComparer.Ordinal).ThenBy(b => b.Title, StringComparer.Ordinal).ToArray(),
+            office = office.OrderBy(o => o.SetId).ThenBy(o => o.SheetId).ThenBy(o => o.Order).ThenBy(o => o.ViewId).ToArray(),
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical)));
+    }
+}
 
 /// <summary>What detail.RecordOfficeBuild answered: the new build's id, or the database's own refusal.</summary>
 internal sealed record OfficeBuildRecordResult(bool Ok, string Message, int? BuildId);
@@ -90,8 +163,9 @@ internal sealed class MasterLayoutSaveRefusedException : InvalidOperationExcepti
 internal sealed record MasterLayoutSaveResult(IReadOnlyList<OfficeBuildPlacement> Read, OfficeLayoutPlan Plan, int BuildId);
 
 /// <summary>What the drift check answered when it let the publish go on: the build it compared with, how many placements
-/// the connector compared (its reply's "placements") and how many findings it returned.</summary>
-internal sealed record MasterDriftCheck(OfficeBuild Build, int Compared, int Findings);
+/// the connector compared (its reply's "placements") and how many findings it returned. <paramref name="SkippedByHash"/>: the
+/// check was not sent to Revit because the MASTER's hash equals the one the build recorded (Compared and Findings are then 0).</summary>
+internal sealed record MasterDriftCheck(OfficeBuild Build, int Compared, int Findings, bool SkippedByHash = false);
 
 /// <summary>Revit's backups of this publish's temp file that were removed beside the MASTER, and any that could not be.</summary>
 internal sealed record MasterPublishTempBackups(IReadOnlyList<string> Deleted, IReadOnlyList<string> Failures);
@@ -109,7 +183,8 @@ internal sealed record MasterPublishSheetBuild(
     IReadOnlyList<SheetLayoutFinding> Findings,
     int BuiltPlacements,
     int? RecordedBuildId,
-    string? RecordFailure)
+    string? RecordFailure,
+    bool CheckSkippedByHash = false)
 {
     /// <summary>Counts by action (move, title, place, resheet, remove), in that order.</summary>
     internal IReadOnlyList<(string Action, int Count)> ActionCounts
