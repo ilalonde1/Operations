@@ -576,61 +576,76 @@ internal sealed class MasterPublisher
         Task<BridgeReply>? pending = null;
         try { pending = Export(batches[0]); }
         catch (Exception ex) { pending = Task.FromException<BridgeReply>(ex); }
-        for (var b = 0; b < batches.Count; b++)
+        try
         {
-            var batch = batches[b];
-            BridgeReply? reply = null;
-            Exception? exportFailure = null;
-            try { reply = await pending!; }
-            catch (Exception ex) { exportFailure = ex; }
-
-            // Queue the next export now, so Revit works on it while this batch's PDFs are handled here.
-            if (b + 1 < batches.Count)
+            for (var b = 0; b < batches.Count; b++)
             {
-                try { pending = Export(batches[b + 1]); }
-                catch (Exception ex) { pending = Task.FromException<BridgeReply>(ex); }
-            }
+                var batch = batches[b];
+                BridgeReply? reply = null;
+                Exception? exportFailure = null;
+                try { reply = await pending!; }
+                catch (Exception ex) { exportFailure = ex; }
 
-            if (exportFailure is not null)
-            {
-                foreach (var target in batch)
+                // Queue the next export now, so Revit works on it while this batch's PDFs are handled here.
+                if (b + 1 < batches.Count)
                 {
-                    failures.Add($"{target.DetailNumber}: export failed ({exportFailure.Message})");
+                    try { pending = Export(batches[b + 1]); }
+                    catch (Exception ex) { pending = Task.FromException<BridgeReply>(ex); }
                 }
 
-                processed += batch.Count;
-                _reportProgress?.Invoke($"Capturing PDFs… {processed} of {targets.Count}");
-                continue;
-            }
-
-            var handleClock = System.Diagnostics.Stopwatch.StartNew();
-            var outcomes = new (PublishedDrawingCapture? Drawing, string? Failure)[batch.Count];
-            using (var gate = new SemaphoreSlim(CaptureParallelism))
-            {
-                await Task.WhenAll(batch.Select(async (target, i) =>
+                if (exportFailure is not null)
                 {
-                    await gate.WaitAsync();
-                    try { outcomes[i] = await Task.Run(() => CaptureOneAsync(reply!.Result, target, batch.Count == 1)); }
-                    finally { gate.Release(); }
-                    _reportProgress?.Invoke($"Capturing PDFs… {Interlocked.Increment(ref processed)} of {targets.Count}");
-                }));
-            }
+                    foreach (var target in batch)
+                    {
+                        failures.Add($"{target.DetailNumber}: export failed ({exportFailure.Message})");
+                    }
 
-            foreach (var (drawing, failure) in outcomes)
-            {
-                if (drawing is not null)
-                {
-                    drawings.Add(drawing);
-                    captured++;
+                    processed += batch.Count;
+                    _reportProgress?.Invoke($"Capturing PDFs… {processed} of {targets.Count}");
+                    continue;
                 }
-                else
+
+                var handleClock = System.Diagnostics.Stopwatch.StartNew();
+                var outcomes = new (PublishedDrawingCapture? Drawing, string? Failure)[batch.Count];
+                using (var gate = new SemaphoreSlim(CaptureParallelism))
                 {
-                    failures.Add(failure!);
+                    await Task.WhenAll(batch.Select(async (target, i) =>
+                    {
+                        await gate.WaitAsync();
+                        try { outcomes[i] = await Task.Run(() => CaptureOneAsync(reply!.Result, target, batch.Count == 1)); }
+                        finally { gate.Release(); }
+                        _reportProgress?.Invoke($"Capturing PDFs… {Interlocked.Increment(ref processed)} of {targets.Count}");
+                    }));
                 }
+
+                foreach (var (drawing, failure) in outcomes)
+                {
+                    if (drawing is not null)
+                    {
+                        drawings.Add(drawing);
+                        captured++;
+                    }
+                    else
+                    {
+                        failures.Add(failure!);
+                    }
+                }
+
+                Log.Information("Publish to Master: PDF batch {Batch} of {Batches} ({Count} views) handled in {Ms} ms while the next export ran",
+                    b + 1, batches.Count, batch.Count, handleClock.ElapsedMilliseconds);
+            }
+        }
+        catch
+        {
+            // Review 4945: a stop here must not leave the next batch's export running in Revit with nobody waiting for it - wait for
+            // it (its own failure is not the one reported) so nothing the cleanup sends next can overtake it.
+            if (pending is { IsCompleted: false } running)
+            {
+                try { await running; }
+                catch (Exception ex) { Log.Warning("Publish to Master: the export queued ahead also failed ({Error})", ex.Message); }
             }
 
-            Log.Information("Publish to Master: PDF batch {Batch} of {Batches} ({Count} views) handled in {Ms} ms while the next export ran",
-                b + 1, batches.Count, batch.Count, handleClock.ElapsedMilliseconds);
+            throw;
         }
 
         // Every target is either captured or a failure; this path skips none, so SkippedCount is 0 by construction.
@@ -779,7 +794,10 @@ internal sealed class MasterPublisher
 
     /// <summary>The hashes recorded with the build: the MASTER as READ BACK from the share now that it is replaced; AUTHORING's only
     /// when Revit held no unsaved edits of it at the start and the file is as it was then (else null: the next publish runs in full);
-    /// the catalogue as read at the start (approvals were re-checked equal before the replace). A publish whose PDF capture was NOT
+    /// the catalogue as read at the start (approvals were re-checked equal before the replace; bindings and the layout were NOT - the
+    /// connector binds the layout at prepare, later. A layout edited in between makes the recorded hash name the start-time read, not
+    /// what was built; that is safe only because the next publish's office-layout-vs-placements comparison in PublishSkip.Decide then
+    /// differs too, and a binding change without a layout change is not covered - review 4945). A publish whose PDF capture was NOT
     /// complete (published anyway after the "PDFs may remain stale" prompt) records neither AUTHORING's nor the catalogue's hash
     /// (review 4942): Publish to Master is the only path that captures the MASTER's drawings, so the next publish must not answer
     /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>

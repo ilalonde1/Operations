@@ -94,7 +94,12 @@ internal sealed class DrafterBridgeClient
         // long after the bridge wrote the file (its LastWriteTimeUtc), so the next real run measures it.
         var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IDisposable? watch = null;
-        try { watch = _probe.Watch(outbox, $"{id}.json", () => seen.TrySetResult()); }
+        try
+        {
+            watch = _probe.Watch(outbox, $"{id}.json", () => seen.TrySetResult(),
+                lost => Log.Warning("Bridge {Verb} {Id}: change notifications on {Outbox} were lost ({Error}); the directory query alone looks for the reply",
+                    verb, id, outbox, lost.Message));
+        }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException or PlatformNotSupportedException)
         {
             Log.Warning("Bridge {Verb} {Id}: no change notification on {Outbox} ({Error}); the directory query alone looks for the reply", verb, id, outbox, ex.Message);
@@ -290,8 +295,9 @@ internal sealed class DrafterBridgeClient
 internal interface IBridgeReplyProbe
 {
     /// <summary>Calls <paramref name="seen"/> when <paramref name="fileName"/> appears in <paramref name="directory"/> (created or
-    /// renamed in). Disposing stops watching. May throw when the share offers no change notification.</summary>
-    IDisposable Watch(string directory, string fileName, Action seen);
+    /// renamed in). Disposing stops watching. May throw when the share offers no change notification. <paramref name="lost"/> is
+    /// told when notifications were lost after watching began (the directory query is then all that looks).</summary>
+    IDisposable Watch(string directory, string fileName, Action seen, Action<Exception> lost);
 
     /// <summary>Whether a directory query of <paramref name="directory"/> for exactly <paramref name="fileName"/> lists it.</summary>
     bool Listed(string directory, string fileName);
@@ -305,9 +311,10 @@ internal sealed class FileSystemReplyProbe : IBridgeReplyProbe
 {
     internal static FileSystemReplyProbe Instance { get; } = new();
 
-    public IDisposable Watch(string directory, string fileName, Action seen)
+    public IDisposable Watch(string directory, string fileName, Action seen, Action<Exception> lost)
     {
         var watcher = new FileSystemWatcher(directory, fileName) { NotifyFilter = NotifyFilters.FileName, IncludeSubdirectories = false };
+        watcher.Error += (_, e) => lost(e.GetException()); // e.g. the notification buffer overflowed: the directory query still looks
         watcher.Created += (_, _) => seen();
         watcher.Renamed += (_, e) =>
         {

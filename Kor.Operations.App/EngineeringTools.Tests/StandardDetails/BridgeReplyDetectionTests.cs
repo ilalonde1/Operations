@@ -129,7 +129,7 @@ public sealed class BridgeReplyDetectionTests : IDisposable
             if (_watchers.TryGetValue(path, out var seen)) seen();
         }
 
-        public IDisposable Watch(string directory, string fileName, Action seen)
+        public IDisposable Watch(string directory, string fileName, Action seen, Action<Exception> lost)
         {
             if (!NotificationsSupported) throw new PlatformNotSupportedException("this share sends no change notifications");
             var path = Path.Combine(directory, fileName);

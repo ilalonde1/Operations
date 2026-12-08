@@ -391,7 +391,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             case "authoring": File.WriteAllText(_authoring, "authoring saved again"); break;
             case "catalogue": _catalogue.OfficeLayout[1] = _catalogue.OfficeLayout[1] with { Payload = _catalogue.OfficeLayout[1].Payload with { Instructions = "new words" } }; break;
             case "layout": _catalogue.LastBuild = _catalogue.LastBuild with { Placements = new[] { _catalogue.LastBuild.Placements[0] with { LeftMm = 11 }, _catalogue.LastBuild.Placements[1] } }; break;
-            case "unsaved": _bridge.OpenDocs[_authoring] = true; break;
+            case "unsaved": _bridge.OpenDocs[_authoring] = true; _bridge.ExportPdfs = true; break; // a complete capture, so only the unsaved rule can null the hash
         }
 
         var result = await PublishAsync();
@@ -513,7 +513,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         var messages = _sink.Messages;
         foreach (var step in new[] { "ping and file formats", "catalogue reads", "MASTER and AUTHORING hashes", "open AUTHORING", "drift check in Revit",
-                     "AUTHORING views and prefixes", "prepare (permit)", "save-as temp", "sheet build (apply", "save temp", "verify temp views and prefixes",
+                     "AUTHORING views and prefixes", "prepare (permit)", "save-as temp", "delete 1 non-approved view(s)", "sheet build (apply", "save temp", "verify temp views and prefixes",
                      "read the built sheets", "PDF capture", "release the temp document", "commit:", "hash the MASTER read back", "record the build",
                      "remove the temp's Revit backups; published" })
             Assert.Contains(messages, m => m.StartsWith("\"Publish to Master\" step: \"" + step, StringComparison.Ordinal) && m.Contains("ms since the start"));
