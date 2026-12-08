@@ -166,6 +166,7 @@ internal sealed class MasterPublisher
         var tempDocumentMayBeOpen = false;
         var liveMasterReplaced = false;
         var commitStarted = false;
+        var failureRecorded = false;
         try
         {
             var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
@@ -335,7 +336,11 @@ internal sealed class MasterPublisher
             catch (Exception ex)
             {
                 if (ex is not PublishRecoveryRequiredException && !liveMasterReplaced)
+                {
                     WritePublishLock(publishLock, "failed", controllerTempMasterPath, null);
+                    failureRecorded = true;
+                }
+
                 throw new InvalidOperationException("MASTER replacement failed after verification. Verify the live MASTER file before retrying.", ex);
             }
 
@@ -387,8 +392,9 @@ internal sealed class MasterPublisher
                 }
 
                 // A stop before the MASTER was touched leaves the lock as it was before this publish (the last publish's
-                // record), not at "preparing". Once the commit began, the existing record ("committing"/"failed") stands.
-                if (!commitStarted)
+                // record), not at "preparing". Once the commit began, or the commit's catch recorded "failed" (the drawings
+                // write can fail before Replace() runs), that record stands.
+                if (!commitStarted && !failureRecorded)
                 {
                     RestorePublishLock(publishLock, previousLock);
                 }
@@ -673,9 +679,12 @@ internal sealed class MasterPublisher
         if (checkFailure is not null)
             throw new InvalidOperationException($"The MASTER could not be checked against the last build: {checkFailure.Message} Nothing was published.", checkFailure);
 
-        if (!TryGetProperty(check!.Result, "findings", out var listed) || listed.ValueKind != JsonValueKind.Array
-            || !TryGetInt32(check.Result, "placements", out var compared))
-            throw new InvalidOperationException("The Revit connector did not answer the MASTER check (it needs KOR.Drafter bridge 1.0.74 or later). Nothing was published.");
+        var hasFindings = TryGetProperty(check!.Result, "findings", out var listed) && listed.ValueKind == JsonValueKind.Array;
+        var hasCount = TryGetInt32(check.Result, "placements", out var compared);
+        if (!hasFindings || !hasCount)
+            throw new InvalidOperationException("The Revit connector's MASTER check reply has no "
+                + string.Join(" and no ", new[] { hasFindings ? null : "'findings' list", hasCount ? null : "'placements' count" }.Where(x => x is not null))
+                + " (it needs KOR.Drafter bridge 1.0.77 or later). Nothing was published.");
         var findings = OfficeBuildPayload.Findings(check.Result, detailNumbers);
         if (findings.Count > 0)
             throw new MasterPublishDriftException(lastBuild, findings);

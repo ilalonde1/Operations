@@ -274,6 +274,19 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_commit_that_fails_before_the_replace_leaves_the_lock_failed_not_restored()
+    {
+        _recorder.FailBeforeReplace = true;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains("MASTER replacement failed after verification", error.Message);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Contains("\"phase\":\"failed\"", File.ReadAllText(LockPath)); // the catch's record stands; the finally does not overwrite it
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
     public void The_build_goes_to_the_bridge_as_sheets_and_to_the_procedure_as_its_nine_names()
     {
         var placements = new[]
@@ -362,6 +375,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         internal string Master { get; set; } = "";
         internal List<string> Events { get; } = new();
         internal OfficeBuildRecordResult Reply { get; set; } = new(true, "Recorded build 77 (2 placements).", 77);
+
+        /// <summary>The drawings write fails inside the commit, before the MASTER replacement is called.</summary>
+        internal bool FailBeforeReplace { get; set; }
         internal string? MasterAtRecord { get; private set; }
         internal string? Kind { get; private set; }
         internal string? Document { get; private set; }
@@ -370,6 +386,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         public Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings, string source, string changedBy, string basis,
             Func<string?> replaceMaster, Action<string?> restoreMaster, SqlConnection? connection = null, SqlTransaction? transaction = null)
         {
+            if (FailBeforeReplace) throw new InvalidOperationException("detail.SetRenderedPdf refused the drawing."); // before Replace() runs
             Events.Add("replace");
             return Task.FromResult(replaceMaster());
         }

@@ -29,12 +29,16 @@ internal sealed class DrafterBridgeClient
     };
 
     private readonly string _bridgeRoot;
+    private readonly Action<string, string>? _queued;
 
-    internal DrafterBridgeClient(string bridgeRoot)
+    /// <param name="queued">Told (id, verb) of every command this client puts in the inbox, once it is there - so a caller
+    /// can name exactly the requests it sent (the 302N proof), never infer them from the shared done folder.</param>
+    internal DrafterBridgeClient(string bridgeRoot, Action<string, string>? queued = null)
     {
         _bridgeRoot = string.IsNullOrWhiteSpace(bridgeRoot)
             ? throw new ArgumentException("Bridge root is required.", nameof(bridgeRoot))
             : bridgeRoot.Trim();
+        _queued = queued;
     }
 
     internal async Task<BridgeReply> SendAsync(object command, TimeSpan timeout)
@@ -72,6 +76,8 @@ internal sealed class DrafterBridgeClient
             TryDelete(stagedPath);
             throw new InvalidOperationException($"Could not queue Drafter bridge command '{verb}' in '{inbox}'.", ex);
         }
+
+        _queued?.Invoke(id, verb);
 
         var deadline = DateTime.UtcNow.Add(timeout);
         Exception? lastReadError = null;

@@ -28,7 +28,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// COVERS: run 1 (nothing changed) - drift 0, layout 602, apply 0 moves, MASTER replaced, read 602 equal to the last build
 /// within 0.01 mm; run 2 (one placement shifted in the db) - drift 0, apply exactly 1 move of that view, the read shows it at
 /// the new LeftMm within 0.5 mm and the other 601 unchanged; run 3 (MASTER now differs from the last build) - exactly 1 drift
-/// finding, kind moved, that view, and the publish stops before prepare (no temp file, MASTER hash unchanged).
+/// finding, kind moved, that view, and the publish stops before prepare (no NEW temp file - the set beside the MASTER before
+/// run 3 equals the set after - and the MASTER hash unchanged).
 /// DOES NOT COVER: the office MASTER on fs01, the RecordOfficeBuild write (the live rolled-back test covers it), the WPF
 /// window, PDF content (captured and discarded), a MASTER that is workshared or already open.
 /// A same-class fault it would NOT catch: a shift that Revit snaps back by less than the 0.5 mm tolerance on every build - both
@@ -176,6 +177,13 @@ public sealed class StandardDetailsPublishProof302NTests
             File.WriteAllBytes(Policy, realPolicy);
             var restored = File.ReadAllBytes(Policy).SequenceEqual(realPolicy);
             Note($"step 5: policy restored byte-equal: {restored} ({realPolicy.Length} bytes)");
+            if (restored)
+            {
+                // The backup has served: the live policy is the real one again. Kept only when the restore is not confirmed.
+                File.Delete(PolicyBackup);
+                Note($"step 5: policy backup deleted: {!File.Exists(PolicyBackup)}");
+            }
+
             var ping = await new DrafterBridgeClient(BridgeRoot).SendAsync(new { verb = "ping" }, TimeSpan.FromMinutes(2));
             Note($"step 5: open documents after: {(ping.Result.TryGetProperty("openDocs", out var docs) ? docs.GetRawText() : "?")}");
             Assert.True(restored, "The policy file was not restored byte-equal.");
@@ -189,8 +197,14 @@ public sealed class StandardDetailsPublishProof302NTests
     private async Task<Run> PublishAsync(string name)
     {
         var recorder = new CapturingRecorder();
-        var bridge = new DrafterBridgeClient(BridgeRoot);
-        var since = DateTime.UtcNow;
+        // The requests THIS run's client queued, by id - not whatever else sits in the bridge's shared done folder.
+        var sent = new List<(string Id, string Verb)>();
+        var bridge = new DrafterBridgeClient(BridgeRoot, (id, verb) => { lock (sent) sent.Add((id, verb)); });
+        IReadOnlyList<string> Sent()
+        {
+            lock (sent) return sent.Select(x => x.Verb).ToList();
+        }
+
         Note($"{name}: start");
         try
         {
@@ -202,21 +216,14 @@ public sealed class StandardDetailsPublishProof302NTests
                  + $"not deleted {result.TempBackups?.Failures.Count} ({string.Join("; ", result.TempBackups?.Failures ?? Array.Empty<string>())})");
             Assert.NotNull(result.TempBackups);
             Assert.Empty(result.TempBackups!.Failures);
-            return new Run(result, null, recorder.Placements, Sent(since));
+            return new Run(result, null, recorder.Placements, Sent());
         }
         catch (Exception ex)
         {
             Note($"{name}: stopped - {ex.GetType().Name}: {ex.Message.Split('\n')[0]}");
-            return new Run(null, ex, recorder.Placements, Sent(since));
+            return new Run(null, ex, recorder.Placements, Sent());
         }
     }
-
-    /// <summary>The verbs this process sent since <paramref name="since"/>, read from the bridge's done folder.</summary>
-    private static IReadOnlyList<string> Sent(DateTime since)
-        => Directory.GetFiles(Path.Combine(BridgeRoot, "inbox", "done"), "ops-*.json")
-            .Where(f => File.GetLastWriteTimeUtc(f) >= since.AddSeconds(-5))
-            .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("verb").GetString() ?? "")
-            .ToList();
 
     /// <summary>X of the wanted placements read within <paramref name="tol"/> on every field. Both sides are 2-place values, so a
     /// difference of one rounding step is exactly 0.01 - compared with a 1e-9 allowance for double arithmetic (attempt 2 counted
