@@ -37,8 +37,11 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 public sealed class StandardDetailsPublishProof302NTests
 {
     private const string Root = @"\\KOR-302N\C$\KOR.Drafter";
-    private static readonly string BridgeRoot = Path.Combine(Root, "standard-details-r24");
-    private static readonly string Policy = Path.Combine(BridgeRoot, "standard-details-publish.json");
+    // The connector's root holds the policy file; the request queue is its "bridge" folder (root\bridge\inbox), and that
+    // folder is what Operations calls BridgeRoot (as App.config's C:\KOR.Drafter\bridge is).
+    private static readonly string ConnectorRoot = Path.Combine(Root, "standard-details-r24");
+    private static readonly string BridgeRoot = Path.Combine(ConnectorRoot, "bridge");
+    private static readonly string Policy = Path.Combine(ConnectorRoot, "standard-details-publish.json");
     private static readonly string PolicyBackup = Policy + ".real-before-proof";
     private static readonly string ProofDir = Path.Combine(Root, "tasks", "sd-layout", "proof");
     private static readonly string ProofAuthoring = Path.Combine(ProofDir, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
@@ -193,7 +196,7 @@ public sealed class StandardDetailsPublishProof302NTests
 
     /// <summary>The verbs this process sent since <paramref name="since"/>, read from the bridge's done folder.</summary>
     private static IReadOnlyList<string> Sent(DateTime since)
-        => Directory.GetFiles(Path.Combine(BridgeRoot, "bridge", "inbox", "done"), "ops-*.json")
+        => Directory.GetFiles(Path.Combine(BridgeRoot, "inbox", "done"), "ops-*.json")
             .Where(f => File.GetLastWriteTimeUtc(f) >= since.AddSeconds(-5))
             .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("verb").GetString() ?? "")
             .ToList();
