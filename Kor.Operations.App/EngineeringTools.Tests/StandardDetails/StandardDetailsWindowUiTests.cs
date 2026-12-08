@@ -132,6 +132,88 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("Collapsed|True|True|False", after);
     }
 
+    [Fact]
+    public void Counts_read_singular_and_plural()
+    {
+        Assert.Equal("1 sheet", StandardDetailsWindow.Plural(1, "sheet"));
+        Assert.Equal("1 collection", StandardDetailsWindow.Plural(1, "collection"));
+        Assert.Equal("57 sheets", StandardDetailsWindow.Plural(57, "sheet"));
+        Assert.Equal("0 parts", StandardDetailsWindow.Plural(0, "part"));
+    }
+
+    [Fact]
+    public void Long_tools_actions_say_their_measured_time()
+    {
+        // walk 2, 8 Dec: Save layout 12:08:35-12:14:04 (5.5 min), Publish to Master 10:12-10:32 (20 min)
+        Assert.Equal("about 5-6 minutes", StandardDetailsWindow.SaveLayoutDuration);
+        Assert.Equal("about 20 minutes", StandardDetailsWindow.PublishDuration);
+    }
+
+    /// <summary>Walk 2, 8 Dec: after Find sets, choosing "New set…" left the chosen set's instructions in the box, and Add to
+    /// set (which reads the box) would have saved them with the new set. Instructions typed before any set was shown stay.</summary>
+    [Fact]
+    public void A_new_set_does_not_inherit_the_previous_sets_instructions()
+    {
+        Exception? failure = null;
+        string withSet = "", afterNew = "", typedKept = "", newLabel = "", afterOffice = "";
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var apply = typeof(SheetComposerWindow).GetMethod("ApplySetChoices", Private)!;
+                SheetComposerWindow Build() => new(new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;"), null,
+                    canPublish: false, projectSetWriter: new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;"),
+                    canContribute: true, actorIdentity: "test");
+
+                var window = Build();
+                window.ProjectNumberBox.Text = "30816-02";
+                var set = new ProjectSetRow(41, "job", "30816-02", "Typical details", "Use the project's own grid lines.", 3);
+                apply.Invoke(window, new object?[] { new[] { set }, set.Id });
+                withSet = window.ProjectInstructionsBox.Text;
+                window.SetCombo.SelectedItem = window.SetCombo.Items[window.SetCombo.Items.Count - 1]; // "New set…", as a user picks it
+                afterNew = window.ProjectInstructionsBox.Text;
+                newLabel = window.NewSetNameBox.Visibility.ToString();
+
+                // Review 4935: a set chosen, the office sets opened and closed again - the set's instructions come back with the job,
+                // the choices are empty ("New set…" until Find sets), so they must not stay for Add to set to give a new set.
+                var gatekeeper = new SheetComposerWindow(new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;"), null,
+                    canPublish: true, projectSetWriter: new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;"),
+                    canContribute: true, actorIdentity: "test");
+                gatekeeper.ProjectNumberBox.Text = "30816-02";
+                apply.Invoke(gatekeeper, new object?[] { new[] { set }, set.Id });
+                gatekeeper.OfficeSetsCheckBox.IsChecked = true;
+                gatekeeper.OfficeSetsCheckBox.IsChecked = false;
+                afterOffice = $"{gatekeeper.ProjectNumberBox.Text}|{gatekeeper.ProjectInstructionsBox.Text}|{gatekeeper.SetCombo.SelectedItem}";
+
+                // Typed before any set was shown: the user's own, kept when the (empty) choices are applied.
+                var fresh = Build();
+                fresh.ProjectNumberBox.Text = "30816-03";
+                fresh.ProjectInstructionsBox.Text = "Typed by the engineer.";
+                apply.Invoke(fresh, new object?[] { Array.Empty<ProjectSetRow>(), null });
+                typedKept = fresh.ProjectInstructionsBox.Text;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The composer did not build within a minute.");
+        Assert.True(failure is null, $"The composer failed: {failure}");
+        Assert.Equal("Use the project's own grid lines.", withSet);
+        Assert.Equal("", afterNew);
+        Assert.Equal("Visible", newLabel);
+        Assert.Equal("Typed by the engineer.", typedKept);
+        Assert.Equal("30816-02||New set…", afterOffice);
+    }
+
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)
     {
         T result = default!;

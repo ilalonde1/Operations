@@ -309,7 +309,7 @@
                 </Grid>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
-                    <DataGrid x:Name="DocumentsGrid"
+                    <DataGrid x:Name="DocumentsGrid" HorizontalScrollBarVisibility="Disabled"
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
                               SelectionMode="Single"
@@ -453,7 +453,7 @@
                             <!-- a sheet: the details printed on it; a click opens that detail (board row 103) -->
                             <StackPanel x:Name="SheetDetailsPanel" Margin="0,10,0,0" Visibility="Collapsed">
                                 <TextBlock x:Name="SheetDetailsHeader" FontSize="12.5" FontWeight="SemiBold" Foreground="#FF5D6670" Margin="0,0,0,6"/>
-                                <ScrollViewer MaxHeight="104" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <WrapPanel x:Name="SheetDetailsWrap"/>
                                 </ScrollViewer>
                             </StackPanel>

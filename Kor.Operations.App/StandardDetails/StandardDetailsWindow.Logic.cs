@@ -627,10 +627,12 @@ public partial class StandardDetailsWindow
             : $"Details on this sheet ({details.Count}) - click one to open it";
         foreach (var (number, title) in details)
         {
-            var label = title.Length > 46 ? title[..45] + "…" : title;
+            // The whole title (walk 2: cut at 45 characters). A chip too long for the pane wraps inside itself.
             var button = new Button
             {
-                Content = $"{number}  {label}",
+                // A WrapPanel measures its children unbounded, so the text needs its own limit to wrap at all.
+                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = 500 },
+                HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = number,
                 ToolTip = $"{number}  {title}",
                 Margin = new Thickness(0, 0, 6, 6),
@@ -943,7 +945,7 @@ public partial class StandardDetailsWindow
 
         // The band ends before each result box (a box over a moving bar reads as still working), and again in finally for
         // every other way out (EndLongRunning is idempotent).
-        ShowLongRunning("Publishing to MASTER: this takes several minutes. Revit and the bridge are busy until it ends.");
+        ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
         SetActivityMessage("Publishing approved details to MASTER...", BannerTone.Info);
 
         try
@@ -1008,6 +1010,11 @@ public partial class StandardDetailsWindow
         }
     }
 
+    // Each timed once (walk 2, 8 Dec): Save layout 12:08:35-12:14:04 = 5.5 min on a freshly opened MASTER (a later run in the
+    // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
+    internal const string SaveLayoutDuration = "about 5-6 minutes";
+    internal const string PublishDuration = "about 20 minutes";
+
     private async void SaveLayout_Click(object sender, RoutedEventArgs e)
     {
         if (!EnsureCanPublishAction())
@@ -1027,7 +1034,7 @@ public partial class StandardDetailsWindow
             $"Bring the layout of the MASTER back into the office sets?\n\nMASTER:\n{options.MasterPath}\n\n"
             + "Every catalogue viewport and title you moved on the MASTER in Revit (and saved) is written to the office sets, so the next "
             + "publish builds them where they are now. Nothing changes in Revit. Only moves are saved: a viewport added, removed or moved to "
-            + "another sheet stops it, and nothing is written.\n\nThe first read of the MASTER takes about 4 minutes.",
+            + "another sheet stops it, and nothing is written.\n\nSave layout takes " + SaveLayoutDuration + " (timed on a freshly opened MASTER).",
             "Standard Details - Save layout",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -1038,7 +1045,7 @@ public partial class StandardDetailsWindow
 
         SaveLayoutMenuItem.IsEnabled = false;
         // As in Publish: the band ends before each result box, and again in finally.
-        ShowLongRunning("Saving the MASTER's layout to the office sets: about 4 minutes the first time. Nothing changes in Revit.");
+        ShowLongRunning($"Saving the MASTER's layout to the office sets: {SaveLayoutDuration}. Nothing changes in Revit.");
         SetActivityMessage("Saving the MASTER's layout to the office sets...", BannerTone.Info);
         try
         {

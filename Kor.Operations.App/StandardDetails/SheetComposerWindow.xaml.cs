@@ -179,6 +179,7 @@ public partial class SheetComposerWindow : Window
                 detail.IsAlreadyOnSheet = occupancy is not null;
             }
 
+            CurrentSheetColumn.Visibility = Visibility.Visible; // empty and hidden until this check has filled it
             DetailsGrid.Items.Refresh();
             SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
         }
@@ -773,10 +774,12 @@ public partial class SheetComposerWindow : Window
     private readonly string _actorIdentity;
     private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
     private string _loadedSetInstructions = string.Empty;
+    private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
     private int? _openSheetId;
     private int? _openSheetSetId;
     private string _jobNumberBeforeOffice = string.Empty;
     private string _jobInstructionsBeforeOffice = string.Empty;
+    private bool _jobInstructionsFromSetBeforeOffice;
     private string _jobSheetNameBeforeOffice = string.Empty;
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
     private bool _applyingSets;
@@ -830,6 +833,8 @@ public partial class SheetComposerWindow : Window
         {
             _jobNumberBeforeOffice = ProjectNumberBox.Text;
             _jobInstructionsBeforeOffice = ProjectInstructionsBox.Text;
+            _jobInstructionsFromSetBeforeOffice = _instructionsFromSet;
+            _instructionsFromSet = false; // the box is emptied for the office sets just below
             _jobSheetNameBeforeOffice = SheetNameBox.Text;
             _jobCanvasBeforeOffice = (_placements.ToList(), _frame, _openSheetId, _openSheetSetId);
             ProjectNumberBox.Text = ProjectSetAccess.OfficeJobNumber;
@@ -841,6 +846,9 @@ public partial class SheetComposerWindow : Window
         {
             ProjectNumberBox.Text = _jobNumberBeforeOffice;
             ProjectInstructionsBox.Text = _jobInstructionsBeforeOffice;
+            // Back with whatever it held: a set's instructions stay marked as the set's, so the emptied choices below
+            // ("New set…" until Find sets) clear them rather than let Add to set give them to a new set (review 4935).
+            _instructionsFromSet = _jobInstructionsFromSetBeforeOffice;
             SheetNameBox.Text = _jobSheetNameBeforeOffice;
             _placements.Clear();
             if (_jobCanvasBeforeOffice is { } kept)
@@ -945,6 +953,16 @@ public partial class SheetComposerWindow : Window
         {
             ProjectInstructionsBox.Text = chosen.Instructions;
             _loadedSetInstructions = chosen.Instructions;
+            _instructionsFromSet = true;
+        }
+        else if (_instructionsFromSet)
+        {
+            // "New set…" after a set was shown (walk 2, 8 Dec): the box held THAT set's instructions, and Add to set would have
+            // saved them with the new set. Cleared - edits made to that text in the box go too, as edits of that set's text;
+            // instructions typed before any set was shown are the user's and stay.
+            ProjectInstructionsBox.Text = string.Empty;
+            _loadedSetInstructions = string.Empty;
+            _instructionsFromSet = false;
         }
 
         if (chosen is null || chosen.Id != _openSheetSetId) ForgetOpenSheet();

@@ -81,9 +81,13 @@
                               ScrollViewer.CanContentScroll="True">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" Width="105"/>
-                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120"/>
-                            <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="190"/>
-                            <DataGridTextColumn Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115"/>
+                            <!-- Titles wrap and read whole (walk 2: cut off); the view name mostly repeats the title, so it is narrower. -->
+                            <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
+                                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140"/>
+                            <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
+                            <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <DockPanel Grid.Row="2" Margin="0,8,0,0">
@@ -331,8 +335,11 @@
                                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90"/>
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="95"/>
-                                <DataGridTextColumn Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="*" MinWidth="140">
+                                <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). -->
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="*" MinWidth="95">
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="1.5*" MinWidth="140">
                                     <DataGridTextColumn.EditingElementStyle>
                                         <Style TargetType="TextBox">
                                             <Setter Property="MaxLength" Value="4000"/>
