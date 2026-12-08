@@ -15,7 +15,7 @@ internal sealed class PublishRecoveryRequiredException : Exception
     internal PublishRecoveryRequiredException(string message, Exception inner) : base(message, inner) { }
 }
 
-internal sealed class KorStandardsPromoterRepository
+internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 {
     private readonly string _connectionString;
 
@@ -29,7 +29,7 @@ internal sealed class KorStandardsPromoterRepository
     // master replacement and its compensating restore; no new catalogue or release store is involved.
     // A caller's connection and transaction may be passed (the live test, which always rolls back): the drawings are then
     // written in THAT transaction, which this method never commits or rolls back - the caller owns it.
-    internal async Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings,
+    public async Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings,
         string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster,
         SqlConnection? connection = null, SqlTransaction? transaction = null)
     {
@@ -597,6 +597,29 @@ internal sealed class KorStandardsPromoterRepository
             return refused(ex.Message);
         }
     }
+
+    /// <summary>
+    /// Records what a build left on the office sheets (detail.RecordOfficeBuild, db 201): kind 'publish' after a MASTER is
+    /// replaced, 'save-layout' when the gatekeeper brings a Revit edit back (row 9671). The database refuses an empty build,
+    /// a view listed twice on a sheet and any other kind, in its own words, which come back unchanged as the message.
+    /// Joins a caller's transaction when given one (the live test, which always rolls back).
+    /// </summary>
+    public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
+        string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+        => RunProjectAsync(connection, transaction, async (cn, tx) =>
+        {
+            await using var cmd = ProjectCommand("detail.RecordOfficeBuild", cn, tx);
+            AddNVarChar(cmd, "@Kind", 16, kind);
+            AddNVarChar(cmd, "@Document", 260, document);
+            cmd.Parameters.Add("@Placements", SqlDbType.NVarChar, -1).Value = OfficeBuildPayload.ToRecordJson(placements);
+            AddNVarChar(cmd, "@Note", 800, note ?? string.Empty);
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync())
+                return new OfficeBuildRecordResult(false, "RecordOfficeBuild returned no row; the build was not confirmed.", null);
+            var id = r.GetInt32(0);
+            return new OfficeBuildRecordResult(true, $"Recorded build {id} ({r.GetInt32(3)} placements).", id);
+        }, message => new OfficeBuildRecordResult(false, message, null));
 
     private static SqlCommand ProjectCommand(string proc, SqlConnection cn, SqlTransaction? tx)
         => new(proc, cn, tx) { CommandType = CommandType.StoredProcedure, CommandTimeout = SqlTimeouts.UiFacing };

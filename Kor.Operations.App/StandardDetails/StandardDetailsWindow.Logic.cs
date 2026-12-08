@@ -920,7 +920,10 @@ public partial class StandardDetailsWindow
 
         var confirm = MessageBox.Show(
             this,
-            $"Rebuild MASTER from approved AUTHORING details?\n\nAUTHORING:\n{options.AuthoringPath}\n\nMASTER:\n{options.MasterPath}\n\nThe live MASTER file is replaced only after verification succeeds.",
+            $"Rebuild MASTER from approved AUTHORING details?\n\nAUTHORING:\n{options.AuthoringPath}\n\nMASTER:\n{options.MasterPath}\n\n"
+            + "The MASTER is first checked against what the last publish built; any edit made to it in Revit stops the publish. "
+            + "The standard sheets are then built from the office layout in the database.\n\n"
+            + "The live MASTER file is replaced only after verification succeeds.",
             "Standard Details - Publish to Master",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning);
@@ -964,12 +967,20 @@ public partial class StandardDetailsWindow
                 result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures: true);
             }
             var summary = BuildMasterPublishSummary(result);
+            var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null;
 
             SetActivityMessage($"Published MASTER: verified {result.MasterDetailCount} detail view(s); captured {result.PdfCapture.CapturedCount}/{result.PdfCapture.TargetCount} PDF(s)."
-                + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details."),
-                result.PdfCaptureComplete ? BannerTone.Success : BannerTone.Warning);
+                + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details.")
+                + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary."),
+                clean ? BannerTone.Success : BannerTone.Warning);
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,
-                result.PdfCaptureComplete ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                clean ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (MasterPublishDriftException ex)
+        {
+            SetActivityMessage($"Publish stopped: the MASTER differs from the last build in {ex.Findings.Count} place(s). Nothing was published.", BannerTone.Warning);
+            Log.Warning("Standard Details: publish stopped by the MASTER drift check. {Findings}", ex.Message);
+            MessageBox.Show(this, BuildMasterDriftSummary(ex), "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
@@ -983,11 +994,57 @@ public partial class StandardDetailsWindow
         }
     }
 
+    /// <summary>The drift check's stop, for the message box: the instruction, counts by kind, then the findings. A message box
+    /// cannot scroll, so past 40 the rest are counted here and every one is in the log (the exception's message lists all).</summary>
+    internal static string BuildMasterDriftSummary(MasterPublishDriftException drift)
+    {
+        const int shown = 40;
+        var text = new StringBuilder();
+        text.AppendLine(MasterPublishDriftException.Instruction);
+        text.AppendLine();
+        text.AppendLine($"Compared with build {drift.LastBuild.Id} ({drift.LastBuild.Kind}, {drift.LastBuild.BuiltAtUtc:yyyy-MM-dd HH:mm} UTC, by {drift.LastBuild.BuiltBy}): "
+            + $"{drift.Findings.Count} difference(s) - "
+            + string.Join(", ", drift.Findings.GroupBy(f => f.Kind).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}")) + ".");
+        text.AppendLine();
+        foreach (var finding in drift.Findings.Take(shown))
+            text.AppendLine($"- {finding.Describe()}");
+        if (drift.Findings.Count > shown)
+            text.AppendLine($"- ... {drift.Findings.Count - shown} more; every difference is listed in the Operations log.");
+        return text.ToString();
+    }
+
     internal static string BuildMasterPublishSummary(MasterPublishResult result)
     {
         var text = new StringBuilder();
         text.AppendLine("MASTER publish completed.");
         text.AppendLine();
+        // Leads the summary: the MASTER is replaced but the next publish's drift check has nothing current to compare with.
+        if (result.BuildRecordFailure is { } recordFailure)
+        {
+            text.AppendLine("WARNING - THE BUILD WAS NOT RECORDED:");
+            text.AppendLine(recordFailure);
+            text.AppendLine();
+        }
+
+        if (result.SheetBuild is { } sheets)
+        {
+            text.AppendLine($"MASTER checked against build {sheets.CheckedAgainstBuildId} ({sheets.CheckedAgainstKind}): no differences.");
+            text.AppendLine($"Standard sheets built from the office layout: {sheets.LayoutPlacements} placement(s) on {sheets.LayoutSheets} sheet(s); {sheets.BuiltPlacements} read back.");
+            text.AppendLine(sheets.Moves.Count == 0
+                ? "Changes to the sheets: none (they already matched the layout)."
+                : "Changes to the sheets: " + string.Join(", ", sheets.ActionCounts.Select(x => $"{x.Action} {x.Count}")) + ".");
+            if (sheets.Findings.Count > 0)
+                text.AppendLine("Differences the build resolved: " + string.Join(", ", sheets.Findings.GroupBy(f => f.Kind)
+                    .OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key} {g.Count()}")) + ".");
+            if (sheets.RecordedBuildId is { } buildId)
+                text.AppendLine($"Recorded as build {buildId}.");
+            foreach (var move in sheets.Moves.Take(20))
+                text.AppendLine($"- {move.Describe()}");
+            if (sheets.Moves.Count > 20)
+                text.AppendLine($"- ... {sheets.Moves.Count - 20} more");
+            text.AppendLine();
+        }
+
         text.AppendLine($"Approved details: {result.ApprovedCount}");
         text.AppendLine($"AUTHORING KOR-D views: {result.AuthoringDetailCount}");
         text.AppendLine($"Removed non-approved KOR-D views: {result.RemovedViews.Count}");

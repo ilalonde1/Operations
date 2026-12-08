@@ -20,7 +20,7 @@ internal sealed record QuickInsertPartRow(string Palette, string Label, string F
 // (family, type, ImageFile) for syncing the Quick Insert thumbnails into the DB art store.
 internal sealed record ComponentImageRef(string FamilyName, string TypeName, string ImageFile);
 
-internal sealed class KorStandardsReadRepository
+internal sealed class KorStandardsReadRepository : IMasterPublishCatalogue
 {
     private const int QueryMax = 2000;
     private readonly string _connectionString;
@@ -101,7 +101,7 @@ FROM detail.vw_PaletteCatalog;";
         return System.Convert.ToInt32(await cmd.ExecuteScalarAsync() ?? 0);
     }
 
-    internal async Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync()
+    public async Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync()
     {
         const string sql = @"
 SELECT DISTINCT DetailNumber
@@ -229,7 +229,7 @@ ORDER BY DetailNumber;";
     /// rather than re-derived by each caller. Retired details are excluded — a retired detail whose
     /// view is gone is not drift, it is the expected end state.
     /// </summary>
-    internal async Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false)
+    public async Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false)
     {
         const string sql = @"
 SELECT DetailNumber, Title, ISNULL(DocumentName, N''), ViewElementId, ISNULL(ViewName, N'')
@@ -600,6 +600,46 @@ ORDER BY SheetOrder, PlacementOrder;";
         }
 
         return new ProjectSetContent(sheets, placements);
+    }
+
+    /// <summary>
+    /// The newest recorded build of one document (detail.vw_LastOfficeBuild, db 201): what the last publish or Save layout
+    /// left on the office sheets, keyed by the master's FILE NAME (e.g. KOR-Standard-Details-R24.rvt). Null when nothing has
+    /// been recorded for it - the publish's drift check then stops rather than skip itself.
+    /// </summary>
+    public async Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document)
+    {
+        const string sql = @"
+SELECT OfficeBuildId, Kind, Document, BuiltBy, BuiltAtUtc, SheetNumber, ViewElementId,
+       LeftMm, TopMm, WidthMm, HeightMm, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm
+FROM detail.vw_LastOfficeBuild
+WHERE Document = @document
+ORDER BY SheetNumber, ViewElementId;";
+
+        var placements = new List<OfficeBuildPlacement>();
+        int? id = null;
+        string kind = "", name = "", builtBy = "";
+        var builtAt = default(System.DateTimeOffset);
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@document", 260, document.Trim());
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            id ??= r.GetInt32(0);
+            kind = r.GetString(1);
+            name = r.GetString(2);
+            builtBy = r.GetString(3);
+            builtAt = r.GetDateTimeOffset(4);
+            static double? Mm(SqlDataReader reader, int i) => reader.IsDBNull(i) ? null : (double)reader.GetDecimal(i);
+            placements.Add(new OfficeBuildPlacement(r.GetString(5), r.GetInt64(6),
+                (double)r.GetDecimal(7), (double)r.GetDecimal(8), (double)r.GetDecimal(9), (double)r.GetDecimal(10),
+                Mm(r, 11), Mm(r, 12), Mm(r, 13)));
+        }
+
+        return id is { } buildId ? new OfficeBuild(buildId, kind, name, builtBy, builtAt, placements) : null;
     }
 
     private static void AddNVarChar(SqlCommand cmd, string name, int size, string value)
