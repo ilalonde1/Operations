@@ -21,6 +21,11 @@
             <Setter Property="Margin" Value="0,0,8,0"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
+        <!-- Each canvas layer puts a placement at its box (CanvasLeft/Top, set from the centre in mm by SetPlacementCenter). -->
+        <Style x:Key="PlacementAtItsBox" TargetType="ContentPresenter">
+            <Setter Property="Canvas.Left" Value="{Binding CanvasLeft}"/>
+            <Setter Property="Canvas.Top" Value="{Binding CanvasTop}"/>
+        </Style>
     </Window.Resources>
 
     <Border Margin="10" Style="{StaticResource Card}" Padding="0">
@@ -156,7 +161,7 @@
                                          MaxLength="64" Visibility="Collapsed" TextChanged="ProjectSetInput_Changed"
                                          ToolTip="An office sheet fills a shell in the authoring file; this is that shell's sheet number (e.g. D1.01)."/>
                             </Grid>
-                            <ListBox x:Name="SetSheetsList" Grid.Row="3" Height="76" SelectionMode="Single"
+                            <ListBox x:Name="SetSheetsList" Grid.Row="3" Height="112" SelectionMode="Single"
                                      SelectionChanged="SetSheetsList_SelectionChanged" MouseDoubleClick="SetSheetsList_MouseDoubleClick"
                                      ToolTip="The set's saved sheets, in print order. Double-click to open one for editing."/>
                             <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,4,0,0">
@@ -179,7 +184,7 @@
                                 <Button x:Name="NewSetSheetButton" DockPanel.Dock="Left" Width="96" Height="34" Content="New sheet"
                                         Style="{StaticResource Button.Secondary}" Click="NewSetSheet_Click"
                                         ToolTip="Clear the canvas to compose another sheet for this set."/>
-                                <!-- "Add to set" / "Update in set", never "Save ...": "Save to master" is the governed Revit write. -->
+                                <!-- "Add to set" / "Update in set": the sheet is kept in KorStandards, never in a Revit file. -->
                                 <Button x:Name="SaveToProjectButton" DockPanel.Dock="Right" Width="130" Height="34" Content="Add to set"
                                         Style="{StaticResource PrimaryActionButton}" Margin="0" Click="SaveToProject_Click"
                                         ToolTip="Stores this composed sheet in the set (KorStandards). Never writes the master."/>
@@ -201,20 +206,15 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="170"/>
-                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <!-- The number is assigned on save (next free S1.NN) and the title block is copied
-                             from the newest S1 sheet; neither is entered. Only the name is the user's. -->
-                        <TextBlock x:Name="SheetNumberLabel" Text="Sheet #" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"/>
-                        <TextBlock Grid.Column="1" x:Name="SheetNumberText" VerticalAlignment="Center" Margin="0,0,18,0"
-                                   Foreground="#666" Text="assigned on save"
-                                   ToolTip="The next free S1.NN in the standards model, assigned when the sheet is saved."/>
-                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0">
+                        <!-- No "Sheet # assigned on save" any more: that was the MASTER's next S1.NN, given by "Save to master",
+                             which wrote straight into the AUTHORING file and was removed on 8 Dec 2026 (the one sheet builder is
+                             Publish to Master, from the office sets in the database). Only the name is the user's. -->
+                        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0">
                             <Run Text="Name"/><Run Text=" *" Foreground="#FFC0392B"/>
                         </TextBlock>
-                        <TextBox Padding="10,0" FontSize="13" Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" Grid.Column="3" x:Name="SheetNameBox" Height="32" Margin="0,0,0,0"
+                        <TextBox Padding="10,0" FontSize="13" Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" Grid.Column="1" x:Name="SheetNameBox" Height="32" Margin="0,0,0,0"
                                  VerticalContentAlignment="Center" MaxLength="300" ToolTip="Required. Name this sheet, then Create PDF sheet."
                                  TextChanged="SheetNameBox_TextChanged"/>
                     </Grid>
@@ -255,43 +255,68 @@
                                         <Line x:Name="TitleBlockTopLine" Stroke="#FFD6DDE5" StrokeThickness="1"/>
                                         <Line x:Name="TitleBlockMiddleLine" Stroke="#FFD6DDE5" StrokeThickness="1"/>
                                         <Line x:Name="TitleBlockBottomLine" Stroke="#FFD6DDE5" StrokeThickness="1"/>
-                                        <ItemsControl x:Name="PlacementItems">
+                                        <!-- THREE LAYERS over the same placements, drawn in this order (8 Dec 2026). A Revit viewport's
+                                             box is bigger than its drawing, so on an office sheet the stored boxes overlap where the
+                                             real sheet is blank (D1.05: 01321's box runs 18 mm into 01315's, 01288's into 01423's and
+                                             01438's). Drawn as one opaque white card per detail, a later card hid an earlier one's
+                                             number and drawing, and a clean sheet read as a pile. So: every drawing first, at its box
+                                             exactly (the captured image IS the box, same aspect), on no fill of its own; then every
+                                             frame, outline only, which is what is dragged; then every number tag, on top of all. -->
+                                        <ItemsControl x:Name="PlacementArt" IsHitTestVisible="False" ItemContainerStyle="{StaticResource PlacementAtItsBox}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
                                                     <Canvas/>
                                                 </ItemsPanelTemplate>
                                             </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemContainerStyle>
-                                                <Style TargetType="ContentPresenter">
-                                                    <Setter Property="Canvas.Left" Value="{Binding CanvasLeft}"/>
-                                                    <Setter Property="Canvas.Top" Value="{Binding CanvasTop}"/>
-                                                </Style>
-                                            </ItemsControl.ItemContainerStyle>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}" ClipToBounds="True">
+                                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="{Binding ThumbnailVisibility}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <ItemsControl x:Name="PlacementItems" ItemContainerStyle="{StaticResource PlacementAtItsBox}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <Canvas/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}">
                                                         <Thumb DragStarted="PlacementThumb_DragStarted" DragDelta="PlacementThumb_DragDelta" Cursor="SizeAll">
                                                             <Thumb.Template>
                                                                 <ControlTemplate TargetType="Thumb">
-                                                                    <Border Background="White" BorderBrush="#FFDD5A2A" BorderThickness="2" CornerRadius="4" SnapsToDevicePixels="True">
-                                                                        <Grid ClipToBounds="True">
-                                                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" Margin="4" Visibility="{Binding ThumbnailVisibility}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
-                                                                            <Border Background="#E62E353D" VerticalAlignment="Top" Padding="6,3">
-                                                                                <TextBlock Text="{Binding DetailNumber}" Foreground="White" FontSize="10.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                                            </Border>
-                                                                        </Grid>
-                                                                    </Border>
+                                                                    <!-- Transparent, not White: hit-testable for dragging, and nothing under it is hidden. -->
+                                                                    <Border Background="Transparent" BorderBrush="#99DD5A2A" BorderThickness="1" SnapsToDevicePixels="True"/>
                                                                 </ControlTemplate>
                                                             </Thumb.Template>
                                                         </Thumb>
-                                                        <Thumb Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragStarted="PlacementThumb_DragStarted" DragDelta="ResizeThumb_DragDelta">
+                                                        <Thumb Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragStarted="PlacementThumb_DragStarted" DragDelta="ResizeThumb_DragDelta">
                                                             <Thumb.Template>
                                                                 <ControlTemplate TargetType="Thumb">
                                                                     <Border Background="#FFDD5A2A" BorderBrush="White" BorderThickness="1" CornerRadius="2"/>
                                                                 </ControlTemplate>
                                                             </Thumb.Template>
                                                         </Thumb>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <ItemsControl x:Name="PlacementLabels" IsHitTestVisible="False" ItemContainerStyle="{StaticResource PlacementAtItsBox}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <Canvas/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}">
+                                                        <Border Background="#E62E353D" VerticalAlignment="Top" HorizontalAlignment="Left" Padding="5,2" CornerRadius="0,0,3,0">
+                                                            <TextBlock Text="{Binding DetailNumber}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                                        </Border>
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -349,22 +374,13 @@
                                 Style="{StaticResource Button.Secondary}" Click="Refresh_Click"/>
                         <Button Width="100" Height="34" Margin="0,0,8,0" Content="Cancel"
                                 Style="{StaticResource Button.Secondary}" Click="Cancel_Click"/>
-                        <!-- Governed outputs: hidden outright for anyone who cannot publish, rather than
-                             shown dead forever. Collapsed by default; shown only when publishing is allowed. -->
-                        <!-- Named for what it does: re-opens a sheet ALREADY SAVED to the master, by number,
-                             through Revit. The catalog's "Open PDF" is a different thing (a stored PDF, no
-                             Revit) and two buttons with one name read as a fault. -->
-                        <Button x:Name="OpenPdfButton" Width="150" Height="34" Margin="0,0,8,0" Content="Open saved sheet"
-                                IsEnabled="False" Visibility="Collapsed"
-                                ToolTip="Re-opens a sheet already saved to the master, by its number, through Revit."
-                                Style="{StaticResource Button.Secondary}" Click="OpenPdf_Click"/>
-                        <Button x:Name="CreatePdfSheetButton" Width="140" Height="34" Margin="0,0,8,0" Content="Create PDF sheet"
+                        <!-- No "Save to master" and no "Open saved sheet" (8 Dec 2026): Save to master wrote the composed
+                             sheet straight into the AUTHORING Revit file, bypassing the database (the old builder, board row
+                             1628), and Open saved sheet only re-opened what it had written. A sheet is kept by Add to set /
+                             Update in set (KorStandards); the MASTER is built by Publish to Master from the office sets. -->
+                        <Button x:Name="CreatePdfSheetButton" Width="140" Height="34" Margin="0" Content="Create PDF sheet"
                                 Style="{StaticResource Button.Secondary}" Click="CreatePdfSheet_Click"
                                 ToolTip="Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application."/>
-                        <Button x:Name="SaveButton" Width="120" Height="34" Content="Save to master"
-                                IsEnabled="False" Visibility="Collapsed"
-                                ToolTip="Writes a governed sheet into the master model. Requires Revit with the AUTHORING template open (gatekeeper)."
-                                Style="{StaticResource PrimaryActionButton}" Click="Save_Click"/>
                     </StackPanel>
                 </Grid>
             </Border>
