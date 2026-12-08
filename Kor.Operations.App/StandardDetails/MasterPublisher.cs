@@ -795,9 +795,10 @@ internal sealed class MasterPublisher
     /// <summary>The hashes recorded with the build: the MASTER as READ BACK from the share now that it is replaced; AUTHORING's only
     /// when Revit held no unsaved edits of it at the start and the file is as it was then (else null: the next publish runs in full);
     /// the catalogue as read at the start (approvals were re-checked equal before the replace; bindings and the layout were NOT - the
-    /// connector binds the layout at prepare, later. A layout edited in between makes the recorded hash name the start-time read, not
-    /// what was built; that is safe only because the next publish's office-layout-vs-placements comparison in PublishSkip.Decide then
-    /// differs too, and a binding change without a layout change is not covered - review 4945). A publish whose PDF capture was NOT
+    /// connector binds the layout at prepare, later). An edit to either made during the publish and LEFT is caught: the catalogue hash
+    /// covers approvals, bindings and layout, so the next publish's hash differs and it runs in full. The gap is an edit made during
+    /// the publish and UNDONE before the next one (review 4946): the hash matches again while the MASTER holds the edited state - the
+    /// placements comparison in PublishSkip.Decide catches that for a layout position, not for a binding. A publish whose PDF capture was NOT
     /// complete (published anyway after the "PDFs may remain stale" prompt) records neither AUTHORING's nor the catalogue's hash
     /// (review 4942): Publish to Master is the only path that captures the MASTER's drawings, so the next publish must not answer
     /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>
