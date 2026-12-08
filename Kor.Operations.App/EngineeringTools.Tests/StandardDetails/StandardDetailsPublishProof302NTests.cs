@@ -1,0 +1,344 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using Kor.Operations.StandardDetails;
+using Microsoft.Data.SqlClient;
+using Xunit;
+
+namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
+
+/// <summary>
+/// THE PROOF of Publish to Master's drift check and sheet build in Revit (board row 9670, Ian's overnight go #151104): the REAL
+/// MasterPublisher.PublishAsync against the REAL bridge (1.0.75) on KOR-302N, on hash-checked COPIES of AUTHORING and MASTER
+/// in \\KOR-302N\C$\KOR.Drafter\tasks\sd-layout\proof, never the office files. Skipped unless KOR_SD_PROOF_302N=1.
+///
+/// It changes three things and puts each back in a finally: the connector's policy file (pointed at the proof copies; restored
+/// and read back byte-equal), ONE office placement (shifted 20 mm right through detail.SaveProjectSheet, the composer's own
+/// call; restored from the payload saved before the shift and proven equal to the last recorded build, every field, 602 of 602),
+/// and the proof MASTER (replaced by runs 1 and 2 - it is a copy). Nothing is recorded in the database: the recorder captures.
+///
+/// COVERS: run 1 (nothing changed) - drift 0, layout 602, apply 0 moves, MASTER replaced, read 602 equal to the last build
+/// within 0.01 mm; run 2 (one placement shifted in the db) - drift 0, apply exactly 1 move of that view, the read shows it at
+/// the new LeftMm within 0.5 mm and the other 601 unchanged; run 3 (MASTER now differs from the last build) - exactly 1 drift
+/// finding, kind moved, that view, and the publish stops before prepare (no temp file, MASTER hash unchanged).
+/// DOES NOT COVER: the office MASTER on fs01, the RecordOfficeBuild write (the live rolled-back test covers it), the WPF
+/// window, PDF content (captured and discarded), a MASTER that is workshared or already open.
+/// A same-class fault it would NOT catch: a shift that Revit snaps back by less than the 0.5 mm tolerance on every build - both
+/// the apply's own read-back and this proof's read accept it, so drift could accumulate below the tolerance.
+/// </summary>
+public sealed class StandardDetailsPublishProof302NTests
+{
+    private const string Root = @"\\KOR-302N\C$\KOR.Drafter";
+    private static readonly string BridgeRoot = Path.Combine(Root, "standard-details-r24");
+    private static readonly string Policy = Path.Combine(BridgeRoot, "standard-details-publish.json");
+    private static readonly string PolicyBackup = Policy + ".real-before-proof";
+    private static readonly string ProofDir = Path.Combine(Root, "tasks", "sd-layout", "proof");
+    private static readonly string ProofAuthoring = Path.Combine(ProofDir, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
+    private static readonly string ProofMaster = Path.Combine(ProofDir, "MASTER", "KOR-Standard-Details-R24.rvt");
+    private const double ShiftMm = 20;
+
+    private readonly List<string> _report = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+
+    private void Note(string line)
+    {
+        var text = $"{DateTime.Now:HH:mm:ss} +{_clock.Elapsed:hh\\:mm\\:ss} {line}";
+        _report.Add(text);
+        var dir = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(dir);
+        File.AppendAllText(Path.Combine(dir, "sd-proof-302n.txt"), text + Environment.NewLine);
+    }
+
+    [ProofFact]
+    public async Task Publish_builds_the_sheets_and_the_drift_check_stops_an_unrecorded_move_on_302N()
+    {
+        var reader = new KorStandardsReadRepository(Conn("KorStandardsDb"));
+        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        var lastBuild = await reader.LoadLastOfficeBuildAsync(Path.GetFileName(ProofMaster))
+            ?? throw new InvalidOperationException("No last build recorded for the master's file name.");
+        Note($"START last build {lastBuild.Id} ({lastBuild.Kind}) {lastBuild.Placements.Count} placements");
+        var office = await LoadOfficeAsync();
+        Note($"office layout {office.Count} placements on {office.Select(o => o.SheetId).Distinct().Count()} sheets");
+        Assert.Equal(0, CompareOfficeWithBuild(office, lastBuild, out var before));
+        Note($"before: office equals last build, {before} of {lastBuild.Placements.Count}");
+
+        // Step 0: point the connector at the proof copies, keeping the real policy byte-for-byte.
+        var realPolicy = File.ReadAllBytes(Policy);
+        if (File.Exists(PolicyBackup) && !File.ReadAllBytes(PolicyBackup).SequenceEqual(realPolicy))
+            throw new InvalidOperationException("A different policy backup already exists; refusing to overwrite it.");
+        File.WriteAllBytes(PolicyBackup, realPolicy);
+        OfficeRow? shifted = null;
+        IReadOnlyList<OfficeRow>? savedSheet = null;
+        try
+        {
+            File.WriteAllText(Policy, JsonSerializer.Serialize(new { masterPath = ProofMaster, authoringPath = ProofAuthoring },
+                new JsonSerializerOptions { WriteIndented = true }));
+            Note("step 0: policy points at the proof copies");
+
+            // Run 1: nothing changed.
+            var run1 = await PublishAsync("run 1");
+            Assert.True(run1.Error is null, run1.Error?.ToString());
+            var r1 = run1.Result!;
+            Assert.Equal(lastBuild.Placements.Count, r1.SheetBuild!.LayoutPlacements);
+            Assert.Empty(r1.SheetBuild.Moves);
+            Assert.Equal(lastBuild.Placements.Count, run1.Captured!.Count);
+            var equal1 = CountEqual(run1.Captured, lastBuild.Placements, 0.01, out var diffs1);
+            Note($"run 1: drift 0; layout {r1.SheetBuild.LayoutPlacements} on {r1.SheetBuild.LayoutSheets} sheets; apply moves {r1.SheetBuild.Moves.Count}; "
+                 + $"findings {r1.SheetBuild.Findings.Count} ({Kinds(r1.SheetBuild.Findings)}); read {r1.SheetBuild.BuiltPlacements}; "
+                 + $"captured equal to build {lastBuild.Id}: {equal1} of {lastBuild.Placements.Count}; backup {r1.BackupPath}");
+            foreach (var d in diffs1.Take(10)) Note("  run 1 diff: " + d);
+            Assert.Equal(lastBuild.Placements.Count, equal1);
+
+            // Step 2: shift one office placement 20 mm right through the governed procedure.
+            shifted = PickShiftable(office);
+            savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
+            var payloadFile = Path.Combine(ProofDir, $"office-sheet-{shifted.SheetNumber}-before-shift-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.WriteAllText(payloadFile, ProjectSetPayload.BuildPlacementsJson(savedSheet.Select(o => o.Payload())));
+            Note($"step 2: shifting {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} LeftMm {shifted.LeftMm} -> {shifted.LeftMm + (decimal)ShiftMm} "
+                 + $"(sheet {shifted.SheetWidthMm} x {shifted.SheetHeightMm}, {savedSheet.Count} placements); payload saved to {payloadFile}");
+            var save = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
+                ? o.Payload() with { LeftMm = o.LeftMm + (decimal)ShiftMm } : o.Payload()));
+            Assert.True(save.Ok, save.Message);
+            Note("step 2: " + save.Message);
+
+            var run2 = await PublishAsync("run 2");
+            Assert.True(run2.Error is null, run2.Error?.ToString());
+            var r2 = run2.Result!;
+            var move = Assert.Single(r2.SheetBuild!.Moves);
+            Note($"run 2: drift 0; apply moves {r2.SheetBuild.Moves.Count} ({move.Describe()}, view {move.ViewId}); findings {Kinds(r2.SheetBuild.Findings)}; read {r2.SheetBuild.BuiltPlacements}");
+            Assert.Equal(shifted.ViewId, move.ViewId);
+            Assert.Equal("move", move.Action);
+            var moved = Assert.Single(run2.Captured!, p => p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber);
+            Note($"run 2: view {shifted.ViewId} read at LeftMm {moved.LeftMm:0.###} (wanted {shifted.LeftMm + (decimal)ShiftMm})");
+            Assert.InRange(moved.LeftMm, (double)shifted.LeftMm + ShiftMm - 0.5, (double)shifted.LeftMm + ShiftMm + 0.5);
+            var others = run2.Captured!.Where(p => !(p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber)).ToList();
+            var equal2 = CountEqual(others, run1.Captured!.Where(p => !(p.ViewId == shifted.ViewId && p.Sheet == shifted.SheetNumber)).ToList(), 0.01, out var diffs2);
+            Note($"run 2: the other placements unchanged from run 1: {equal2} of {others.Count}");
+            foreach (var d in diffs2.Take(10)) Note("  run 2 diff: " + d);
+            Assert.Equal(lastBuild.Placements.Count - 1, equal2);
+
+            // Run 3: the proof MASTER holds the move; the last build does not.
+            var hash2 = Sha256(ProofMaster);
+            var temps2 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Length;
+            var run3 = await PublishAsync("run 3");
+            var drift = Assert.IsType<MasterPublishDriftException>(run3.Error);
+            Note($"run 3: stopped by the drift check, {drift.Findings.Count} finding(s): {string.Join(" | ", drift.Findings.Select(f => f.Describe()))}");
+            var finding = Assert.Single(drift.Findings);
+            Assert.Equal("moved", finding.Kind);
+            Assert.Equal(shifted.ViewId, finding.ViewId);
+            var hash3 = Sha256(ProofMaster);
+            var temps3 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Length;
+            Note($"run 3: proof MASTER sha256 {hash3[..12]} (after run 2 {hash2[..12]}); temp files beside it {temps3} (after run 2 {temps2})");
+            Assert.Equal(hash2, hash3);
+            Assert.Equal(0, temps3);
+            Assert.True(run3.Requests.All(v => v != "preparestandarddetailspublish"));
+        }
+        finally
+        {
+            // Step 4: the office sheet back from the saved payload, then proven equal to the last build.
+            if (shifted is not null && savedSheet is not null)
+            {
+                var restore = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+                Note($"step 4: restore {shifted.SheetNumber}: {restore.Ok} {restore.Message}");
+            }
+
+            var after = await LoadOfficeAsync();
+            var mismatches = CompareOfficeWithBuild(after, lastBuild, out var equalAfter);
+            var sameAsBefore = after.Count == office.Count && after.Zip(office).All(x => x.First.SameValues(x.Second));
+            Note($"step 4: office equals last build {equalAfter} of {lastBuild.Placements.Count} ({mismatches} mismatches); "
+                 + $"office equals its pre-proof snapshot in every payload field: {sameAsBefore} ({after.Count} of {office.Count} rows)");
+
+            // Step 5: the real policy back, read back byte-equal.
+            File.WriteAllBytes(Policy, realPolicy);
+            var restored = File.ReadAllBytes(Policy).SequenceEqual(realPolicy);
+            Note($"step 5: policy restored byte-equal: {restored} ({realPolicy.Length} bytes)");
+            var ping = await new DrafterBridgeClient(BridgeRoot).SendAsync(new { verb = "ping" }, TimeSpan.FromMinutes(2));
+            Note($"step 5: open documents after: {(ping.Result.TryGetProperty("openDocs", out var docs) ? docs.GetRawText() : "?")}");
+            Assert.True(restored, "The policy file was not restored byte-equal.");
+            Assert.Equal(0, mismatches);
+            Assert.True(sameAsBefore, "The office layout differs from its pre-proof snapshot.");
+        }
+    }
+
+    private sealed record Run(MasterPublishResult? Result, Exception? Error, IReadOnlyList<OfficeBuildPlacement>? Captured, IReadOnlyList<string> Requests);
+
+    private async Task<Run> PublishAsync(string name)
+    {
+        var recorder = new CapturingRecorder();
+        var bridge = new DrafterBridgeClient(BridgeRoot);
+        var since = DateTime.UtcNow;
+        Note($"{name}: start");
+        try
+        {
+            var result = await new MasterPublisher(bridge, new KorStandardsReadRepository(Conn("KorStandardsDb")),
+                    new StandardDetailsMasterPublishOptions(ProofAuthoring, ProofMaster, BridgeRoot), recorder, null)
+                .PublishAsync(TimeSpan.FromMinutes(20), "row-9670 proof 302N", allowPdfCaptureFailures: true);
+            Note($"{name}: published; PDFs {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}; record {(result.BuildRecordFailure ?? "captured")}");
+            return new Run(result, null, recorder.Placements, Sent(since));
+        }
+        catch (Exception ex)
+        {
+            Note($"{name}: stopped - {ex.GetType().Name}: {ex.Message.Split('\n')[0]}");
+            return new Run(null, ex, recorder.Placements, Sent(since));
+        }
+    }
+
+    /// <summary>The verbs this process sent since <paramref name="since"/>, read from the bridge's done folder.</summary>
+    private static IReadOnlyList<string> Sent(DateTime since)
+        => Directory.GetFiles(Path.Combine(BridgeRoot, "bridge", "inbox", "done"), "ops-*.json")
+            .Where(f => File.GetLastWriteTimeUtc(f) >= since.AddSeconds(-5))
+            .Select(f => JsonDocument.Parse(File.ReadAllText(f)).RootElement.GetProperty("verb").GetString() ?? "")
+            .ToList();
+
+    private static int CountEqual(IReadOnlyList<OfficeBuildPlacement> got, IReadOnlyList<OfficeBuildPlacement> want, double tol, out List<string> diffs)
+    {
+        diffs = new List<string>();
+        var byKey = got.GroupBy(p => (p.Sheet, p.ViewId)).ToDictionary(g => g.Key, g => g.First());
+        var equal = 0;
+        foreach (var w in want)
+        {
+            if (!byKey.TryGetValue((w.Sheet, w.ViewId), out var g)) { diffs.Add($"{w.Sheet} view {w.ViewId}: not read"); continue; }
+            bool Near(double? a, double? b) => a is null || b is null ? a is null && b is null : Math.Abs(a.Value - b.Value) <= tol;
+            if (Near(g.LeftMm, w.LeftMm) && Near(g.TopMm, w.TopMm) && Near(g.WidthMm, w.WidthMm) && Near(g.HeightMm, w.HeightMm)
+                && Near(g.LabelOffsetXmm, w.LabelOffsetXmm) && Near(g.LabelOffsetYmm, w.LabelOffsetYmm) && Near(g.LabelLineMm, w.LabelLineMm))
+                equal++;
+            else
+                diffs.Add($"{w.Sheet} view {w.ViewId}: read {g}, want {w}");
+        }
+
+        return equal;
+    }
+
+    private static string Kinds(IEnumerable<SheetLayoutFinding> findings)
+    {
+        var text = string.Join(", ", findings.GroupBy(f => f.Kind).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}"));
+        return text.Length == 0 ? "none" : text;
+    }
+
+    private static string Sha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    // ------------------------------------------------------------------ the office layout (vw_ProjectSetDetails, Owner 'office')
+
+    private sealed record OfficeRow(int SetId, int SheetId, string SheetName, string SheetNumber, decimal SheetWidthMm, decimal SheetHeightMm,
+        int Order, string DetailNumber, string? Instructions, decimal LeftMm, decimal TopMm, decimal WidthMm, decimal HeightMm,
+        Guid? OccurrenceId, int? Scale, decimal? LabelOffsetXmm, decimal? LabelOffsetYmm, decimal? LabelLineMm, string? ViewportType, long ViewId)
+    {
+        internal ProjectPlacementPayload Payload()
+            => new(DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType);
+
+        internal bool SameValues(OfficeRow o)
+            => SetId == o.SetId && SheetId == o.SheetId && SheetName == o.SheetName && SheetNumber == o.SheetNumber && SheetWidthMm == o.SheetWidthMm
+               && SheetHeightMm == o.SheetHeightMm && Order == o.Order && Payload() == o.Payload() && ViewId == o.ViewId;
+    }
+
+    private static async Task<List<OfficeRow>> LoadOfficeAsync()
+    {
+        const string sql = @"
+SELECT ProjectSetId, ProjectSheetId, SheetName, SheetNumber, SheetWidthMm, SheetHeightMm, PlacementOrder, DetailNumber, Instructions,
+       LeftMm, TopMm, WidthMm, HeightMm, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewElementId
+FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, ProjectSheetId, PlacementOrder;";
+        var rows = new List<OfficeRow>();
+        await using var cn = new SqlConnection(Conn("KorStandardsDb"));
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            decimal? D(int i) => r.IsDBNull(i) ? null : r.GetDecimal(i);
+            rows.Add(new OfficeRow(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), r.GetDecimal(5), r.GetInt32(6),
+                r.GetString(7).Trim(), r.IsDBNull(8) ? null : r.GetString(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12),
+                r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetInt32(14), D(15), D(16), D(17),
+                r.IsDBNull(18) ? null : r.GetString(18), r.IsDBNull(19) ? -1 : r.GetInt64(19)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Mismatches between the office layout and the build, every field the build holds; <paramref name="equal"/> = X of the build's Y.</summary>
+    private static int CompareOfficeWithBuild(IReadOnlyList<OfficeRow> office, OfficeBuild build, out int equal)
+    {
+        var byKey = office.GroupBy(o => (o.SheetNumber, o.ViewId)).ToDictionary(g => g.Key, g => g.ToList());
+        equal = 0;
+        foreach (var p in build.Placements)
+        {
+            if (byKey.TryGetValue((p.Sheet, p.ViewId), out var rows) && rows.Count == 1
+                && (double)rows[0].LeftMm == p.LeftMm && (double)rows[0].TopMm == p.TopMm && (double)rows[0].WidthMm == p.WidthMm
+                && (double)rows[0].HeightMm == p.HeightMm && (double?)rows[0].LabelOffsetXmm == p.LabelOffsetXmm
+                && (double?)rows[0].LabelOffsetYmm == p.LabelOffsetYmm && (double?)rows[0].LabelLineMm == p.LabelLineMm)
+                equal++;
+        }
+
+        return build.Placements.Count - equal + Math.Max(0, office.Count - build.Placements.Count);
+    }
+
+    /// <summary>The first office placement (sheet, then order) whose box moved +20 mm stays inside its sheet and overlaps no other
+    /// catalogue box on that sheet by more than SheetLayout's 0.5 mm both ways, and whose view sits on one sheet only.</summary>
+    private static OfficeRow PickShiftable(IReadOnlyList<OfficeRow> office)
+    {
+        const decimal tol = 0.5m;
+        var once = office.GroupBy(o => o.ViewId).Where(g => g.Count() == 1).Select(g => g.Key).ToHashSet();
+        foreach (var o in office.OrderBy(o => o.SheetNumber, StringComparer.Ordinal).ThenBy(o => o.Order))
+        {
+            if (!once.Contains(o.ViewId) || o.ViewId <= 0) continue;
+            var left = o.LeftMm + (decimal)ShiftMm;
+            if (left < 0 || left + o.WidthMm > o.SheetWidthMm || o.TopMm < 0 || o.TopMm + o.HeightMm > o.SheetHeightMm) continue;
+            var clear = office.Where(x => x.SheetId == o.SheetId && x != o).All(x =>
+                !(Math.Min(left + o.WidthMm, x.LeftMm + x.WidthMm) - Math.Max(left, x.LeftMm) > tol
+                  && Math.Min(o.TopMm + o.HeightMm, x.TopMm + x.HeightMm) - Math.Max(o.TopMm, x.TopMm) > tol));
+            if (clear) return o;
+        }
+
+        throw new InvalidOperationException("No office placement can move 20 mm right without leaving its sheet or overlapping another.");
+    }
+
+    private static async Task<ProjectSheetSaveResult> SaveSheetAsync(KorStandardsPromoterRepository promoter, OfficeRow sheet, IEnumerable<ProjectPlacementPayload> placements)
+        => await promoter.SaveSetAndSheetAsync(null, sheet.SetId,
+            new ProjectSheetSave(sheet.SheetId, sheet.SheetName, sheet.SheetNumber, (double)sheet.SheetWidthMm, (double)sheet.SheetHeightMm, placements.ToList()),
+            "row-9670 proof 302N");
+
+    private sealed class CapturingRecorder : IMasterPublishRecorder
+    {
+        internal IReadOnlyList<OfficeBuildPlacement>? Placements { get; private set; }
+
+        public Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings, string source, string changedBy, string basis,
+            Func<string?> replaceMaster, Action<string?> restoreMaster, SqlConnection? connection = null, SqlTransaction? transaction = null)
+            => Task.FromResult(replaceMaster()); // the proof MASTER only; no drawing goes to the database
+
+        public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
+            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+        {
+            Placements = placements;
+            return Task.FromResult(new OfficeBuildRecordResult(true, "captured by the proof, not recorded", 0));
+        }
+    }
+
+    private static string Conn(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
+        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
+        return XDocument.Load(Path.Combine(dir!.FullName, "App.config")).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
+    }
+
+    private sealed class ProofFactAttribute : FactAttribute
+    {
+        public ProofFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("KOR_SD_PROOF_302N") != "1")
+                Skip = "Runs Revit on KOR-302N against the proof copies and shifts one office placement (restored); set KOR_SD_PROOF_302N=1 to run.";
+        }
+    }
+}
