@@ -96,11 +96,125 @@ public sealed class IntakeScreensRenderTests
     }
 
     /// <summary>
+    /// The composer's Project set area (row 9666), as a contributor-and-gatekeeper sees it: the panel, the office toggle,
+    /// a set's sheets listed and the save/combine buttons. Same method as above - built, never shown, no database touched
+    /// (the sheets are put in the list directly). Writes sheet-composer-project-set.png for a person to look at; what it
+    /// cannot see is a clipped label, which is why the PNG is looked at, not counted.
+    /// </summary>
+    [Fact]
+    public void The_composer_project_set_area_builds_and_renders()
+    {
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-intake-screens");
+        Directory.CreateDirectory(outputDirectory);
+        Exception? failure = null;
+        var visible = new System.Collections.Generic.List<string>();
+        var minimumDetailsHeight = 0.0;
+        Visibility newSetBoxWithSetChosen = Visibility.Visible, shellBoxInOffice = Visibility.Collapsed, newSetBoxInOffice = Visibility.Collapsed;
+        string combineHint = "", officeJob = "", saveLabel = "", officeHidden = "", backToJob = "";
+        var detailsScroll = System.Windows.Controls.ScrollBarVisibility.Disabled;
+        var masterNumberWhenOpen = Visibility.Visible;
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+
+                var catalogue = new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;");
+                var promoter = new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;");
+                var window = new SheetComposerWindow(catalogue, null, null, false, null, Guid.Empty, canPublish: true,
+                    projectSetWriter: promoter, canContribute: true, actorIdentity: "lfinnigan@korstructural.com");
+                // A job with one saved set chosen, its first sheet on the canvas and selected: the Name box holds THAT
+                // sheet's name (the first version of this render selected row 2 under row 1's name - a setup fault, since
+                // selecting a row never loads it; the list now marks the sheet that is on the canvas).
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                window.ProjectNumberBox.Text = "30816-02";
+                var set = new ProjectSetRow(41, "job", "30816-02", "Typical details for the drafter", "Use the project's own grid lines.", 3);
+                typeof(SheetComposerWindow).GetMethod("ApplySetChoices", Private)!.Invoke(window, new object?[] { new[] { set }, set.Id });
+                var sheets = (System.Collections.ObjectModel.ObservableCollection<ProjectSheetRow>)typeof(SheetComposerWindow)
+                    .GetField("_setSheets", Private)!.GetValue(window)!;
+                var first = new ProjectSheetRow(1, 1, "Foundations and slab edges", null, 914.4, 609.6, 3);
+                sheets.Add(first);
+                sheets.Add(new ProjectSheetRow(2, 2, "Retaining wall at the lane", null, 914.4, 609.6, 3));
+                sheets.Add(new ProjectSheetRow(3, 3, "Roof framing", null, 914.4, 609.6, 4));
+                window.SetSheetsList.SelectedIndex = 0;
+                // Sheet 1 put on the canvas by the same code Edit sheet runs after its database read (no art: placeholders).
+                ProjectPlacementRow Stored(int order, string number, string title, double left, double top, string instruction) =>
+                    new(first.Id, order, number, title, instruction, left, top, 200, 140, null, null, null, null, null, null, null);
+                window.ShowSheetOnCanvas(set, first, new[]
+                {
+                    Stored(1, "KOR-D-01004", "Strip footing at grid C", 20, 20, "Widen the footing to 900 at grid C."),
+                    Stored(2, "KOR-D-01014", "Pile cap - 3 piles", 260, 20, "Use four piles, not three."),
+                    Stored(3, "KOR-D-01362", "Slab edge at lobby", 20, 200, ""),
+                }, new System.Collections.Generic.Dictionary<string, System.Windows.Media.Imaging.BitmapSource?>());
+                saveLabel = $"{window.SaveToProjectButton.Content}|{window.SaveToProjectButton.IsEnabled}|{window.PlacementsGrid.Items.Count}|{window.SheetNameBox.Text}|{window.SetSheetsList.Items[0]}";
+                detailsScroll = window.DetailsGrid.HorizontalScrollBarVisibility;
+                masterNumberWhenOpen = window.SheetNumberLabel.Visibility;
+
+                foreach (var element in new FrameworkElement[] { window.ProjectSetPanel, window.OfficeSetsCheckBox, window.SaveToProjectButton,
+                             window.CombinePdfButton, window.SetSheetsList, window.SheetUpButton, window.FindSetsButton })
+                {
+                    if (element.Visibility == Visibility.Visible) visible.Add(element.Name);
+                }
+
+                newSetBoxWithSetChosen = window.NewSetNameBox.Visibility;
+                combineHint = window.ProjectSetHintText.Text;
+
+                // At the window's design size and at its minimum, arranged at that exact size: measured to its desired
+                // size the composer's star rows collapse and the picture hides how much room the details list keeps.
+                Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set.png"), new Size(window.Width, window.Height));
+                Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-min.png"), new Size(window.MinWidth, window.MinHeight));
+                minimumDetailsHeight = window.DetailsGrid.ActualHeight;
+
+                // The gatekeeper's office sets: ticking the box loads nothing before the window is shown (IsLoaded), and the
+                // shell sheet-number box must appear, with the new-set name box, since no office set is chosen yet.
+                window.OfficeSetsCheckBox.IsChecked = true;
+                shellBoxInOffice = window.ShellSheetNumberBox.Visibility;
+                newSetBoxInOffice = window.NewSetNameBox.Visibility;
+                officeJob = window.ProjectNumberBox.Text + "|" + window.ProjectInstructionsBox.Text + "|" + window.SheetNameBox.Text; // put aside
+                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.SheetNumberLabel.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.ActionHintText.Text}";
+                Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-office.png"), new Size(window.Width, window.Height));
+                window.OfficeSetsCheckBox.IsChecked = false;
+                backToJob = window.ProjectNumberBox.Text + "|" + window.SheetNameBox.Text + "|" + window.ProjectHandoffRow.Visibility + "|" + window.PlacementsGrid.Items.Count;
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(2)), "Rendering the composer did not finish within two minutes.");
+        Assert.True(failure is null, $"The composer failed to build or render: {failure}");
+        Assert.Equal(7, visible.Count);
+        // The project panel shares the left column with the approved-details list: at the window's minimum size the
+        // list must still show several rows (a DataGrid row is ~22 px plus its header).
+        Assert.True(minimumDetailsHeight >= 100, $"At the minimum window size the details list is {minimumDetailsHeight:0} px tall.");
+        Assert.Equal(Visibility.Collapsed, newSetBoxWithSetChosen);   // a set is chosen: no new-set name box
+        // The set's sheet 1 is on the canvas: its 3 details are in the grid, the button replaces it, the list says so.
+        Assert.Equal("Update in set|True|3|Foundations and slab edges|1.  Foundations and slab edges  (3 details)  - on the canvas", saveLabel);
+        Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", combineHint); // the button and its status: one source
+        Assert.Equal(Visibility.Collapsed, masterNumberWhenOpen); // no "Sheet # assigned on save" for a sheet already in a set
+        // Item 5 of the 7 Dec review: the details grid does scroll sideways in the app (WPF's default); the render cannot show it.
+        Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, detailsScroll);
+        Assert.Equal(Visibility.Visible, shellBoxInOffice);
+        Assert.Equal(Visibility.Visible, newSetBoxInOffice);
+        Assert.Equal("office||", officeJob);
+        Assert.Equal("Collapsed|Collapsed|Collapsed|Office standard sheets|0|Collapsed|Office sheet: pick an office set (Find sets), or name a new one.", officeHidden); // the job sheet is put aside, canvas too
+        Assert.Equal("30816-02|Foundations and slab edges|Visible|3", backToJob);       // and comes back whole
+    }
+
+    /// <summary>
     /// Measure/Arrange/Render rather than Show: showing raises Loaded, and these windows load their
     /// data there — Add detail would go to the bridge and, on failure, raise a modal nothing can
     /// dismiss. Layout needs none of that.
     /// </summary>
-    private static int Render(Window window, string path)
+    private static int Render(Window window, string path, Size? exact = null)
     {
         var width = double.IsNaN(window.Width) || window.Width <= 0 ? 1000 : window.Width;
         var height = double.IsNaN(window.Height) || window.Height <= 0 ? 700 : window.Height;
@@ -112,9 +226,10 @@ public sealed class IntakeScreensRenderTests
                    ?? throw new InvalidOperationException($"{window.GetType().Name} has no FrameworkElement content to render.");
 
         // SizeToContent windows declare no Height, so measure to infinity and take what it asks for.
-        var available = new Size(width, double.IsNaN(window.Height) || window.Height <= 0 ? double.PositiveInfinity : height);
+        // An exact size (a fixed-size window with star rows) is arranged at that size instead.
+        var available = exact ?? new Size(width, double.IsNaN(window.Height) || window.Height <= 0 ? double.PositiveInfinity : height);
         root.Measure(available);
-        var desired = new Size(width, Math.Min(root.DesiredSize.Height, 4000));
+        var desired = exact ?? new Size(width, Math.Min(root.DesiredSize.Height, 4000));
         root.Arrange(new Rect(desired));
         root.UpdateLayout();
 

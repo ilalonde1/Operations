@@ -206,6 +206,7 @@
                                 <Separator/>
                                 <MenuItem Header="Sync Part Images" Click="SyncPartImages_Click"/>
                                 <Separator/>
+                                <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <MenuItem Header="Refresh" Click="Refresh_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>
@@ -230,7 +231,7 @@
                                      KeyDown="SearchBox_KeyDown"
                                      ToolTip="Search by detail number or title, then press Enter"/>
                         </StackPanel>
-                        <TextBlock Text="Search detail # or title..." Foreground="#FF9AA3AC" FontSize="13" Margin="21,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock Text="Search details or collections..." Foreground="#FF9AA3AC" FontSize="13" Margin="21,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>

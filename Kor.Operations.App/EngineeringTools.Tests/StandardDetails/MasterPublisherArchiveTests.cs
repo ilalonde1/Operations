@@ -47,6 +47,36 @@ public sealed class MasterPublisherArchiveTests : IDisposable
     }
 
     [Fact]
+    public void Interrupted_commit_preserves_recovery_record_and_refuses_another_publish()
+    {
+        var master = Path.Combine(_folder, "MASTER.rvt");
+        using (var held = MasterPublisher.AcquirePublishLock(master))
+            MasterPublisher.WritePublishLock(held, "committing", "candidate.rvt", "last-good.rvt");
+        var before = File.ReadAllText(master + ".publish.lock");
+
+        var error = Assert.Throws<InvalidOperationException>(() => MasterPublisher.AcquirePublishLock(master));
+
+        Assert.Contains("previous publish stopped", error.Message);
+        Assert.Equal(before, File.ReadAllText(master + ".publish.lock"));
+    }
+
+    [Fact]
+    public void Failed_publication_restores_previous_master_and_preserves_both_copies()
+    {
+        var master = Path.Combine(_folder, "MASTER.rvt");
+        var temp = Path.Combine(_folder, "temp.rvt");
+        File.WriteAllText(master, "last good master");
+        File.WriteAllText(temp, "candidate");
+        var backup = MasterPublisher.ReplaceMaster(temp, master);
+
+        MasterPublisher.RestoreMaster(master, backup);
+
+        Assert.Equal("last good master", File.ReadAllText(master));
+        Assert.Equal("last good master", File.ReadAllText(backup!));
+        Assert.Equal("candidate", File.ReadAllText(Assert.Single(Directory.GetFiles(_folder, "*.failed.*.rvt"))));
+    }
+
+    [Fact]
     public void First_publish_moves_the_file_without_an_archive()
     {
         var master = Path.Combine(_folder, "MASTER.rvt");

@@ -68,12 +68,13 @@ public sealed class ReviewSetComposerTests
     [Fact]
     public void Missing_and_corrupt_art_still_get_a_page()
     {
-        var bytes = ReviewSetComposer.Build(Spec(
+        var result = ReviewSetComposer.BuildWithReport(Spec(
             Item("KOR-D-00001", null),
             Item("KOR-D-00002", new byte[] { 1, 2, 3, 4, 5 }),
             Item("KOR-D-00003", SyntheticPdf(300, 300))));
 
-        using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
+        Assert.Equal(new[] { "KOR-D-00001", "KOR-D-00002" }, System.Linq.Enumerable.Select(result.ArtIssues, x => x.DetailNumber));
+        using var doc = PdfReader.Open(new MemoryStream(result.Pdf), PdfDocumentOpenMode.Import);
         Assert.Equal(4, doc.PageCount);
     }
 

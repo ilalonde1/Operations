@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Kor.Operations.StandardDetails;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
@@ -45,6 +46,54 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             using var ms = new MemoryStream();
             doc.Save(ms, closeStream: false);
             return ms.ToArray();
+        }
+
+        [Fact]
+        public void ProjectPdfCarriesDrawingIdentityAndInstructionsTogether()
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "SK-01", "Foundation review", "Ian", DateTime.UtcNow,
+                new[] { new CustomSheetPlacementSpec("KOR-D-01004",
+                    SyntheticDetailPdf(400, 200, XColors.LightGray, "SOURCE DRAWING"), 20, 20, 200, 100,
+                    "Foundation detail", "Coordinate the project dimensions with the marked plan.", "Master view 123 captured 2026-12-07") },
+                "31180-01", "Drafting instructions for this project only.");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(spec));
+            Assert.Equal(2, pdf.NumberOfPages);
+            Assert.Contains("KOR-D-01004", pdf.GetPage(1).Text);
+            Assert.Contains("31180-01", pdf.GetPage(1).Text);
+            var instructions = pdf.GetPage(2).Text;
+            Assert.Contains("KOR-D-01004", instructions);
+            Assert.Contains("Coordinate the project dimensions", instructions);
+            Assert.Contains("Master view 123 captured 2026-12-07", instructions);
+            Assert.Contains("do not change the approved office standard", instructions);
+        }
+
+        [Fact]
+        public void LongProjectInstructionsContinueAcrossPagesWithoutDroppingTheEnd()
+        {
+            var instructions = string.Join(" ", Enumerable.Range(1, 900).Select(i => $"Instruction{i:D4}"));
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, null, "Review", "Ian", DateTime.UtcNow,
+                new[] { new CustomSheetPlacementSpec("KOR-D-01004", null, 20, 20, 200, 100, "Detail", instructions) }, "31180-01");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(spec));
+            Assert.True(pdf.NumberOfPages > 2);
+            var text = string.Join(" ", pdf.GetPages().Skip(1).Select(p => p.Text));
+            Assert.Contains("Instruction0001", text);
+            Assert.Contains("Instruction0900", text);
+        }
+
+        [Fact]
+        public void ProjectPanelCannotCoverADrawing()
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, null, "Review", "Ian", DateTime.UtcNow,
+                new[] { new CustomSheetPlacementSpec("KOR-D-01004", null, 720, 20, 200, 100) }, "31180-01");
+            Assert.Contains("KOR-D-01004", Assert.Throws<InvalidOperationException>(() => CustomPdfSheetComposer.Build(spec)).Message);
+        }
+
+        [Fact]
+        public void ProjectDrawingCanReachTheBottomOfTheCanvas()
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, null, "Review", "Ian", DateTime.UtcNow,
+                new[] { new CustomSheetPlacementSpec("KOR-D-01004", null, 20, SheetHeightMm - 100, 200, 100) }, "31180-01");
+            Assert.NotEmpty(CustomPdfSheetComposer.Build(spec));
         }
 
         [Fact]

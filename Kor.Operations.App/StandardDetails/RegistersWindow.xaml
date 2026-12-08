@@ -107,6 +107,12 @@
                         </DataGrid>
                     </Grid>
                 </TabItem>
+                <TabItem x:Name="HistoryTab" Header="Catalogue history">
+                    <DockPanel Margin="0,10,0,0">
+                        <TextBlock x:Name="ReviewHistoryHint" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                        <DataGrid x:Name="ReviewHistoryGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
+                    </DockPanel>
+                </TabItem>
             </TabControl>
 
             <Border Grid.Row="2" BorderBrush="#FFE6E8EB" BorderThickness="0,1,0,0" Padding="14,10">

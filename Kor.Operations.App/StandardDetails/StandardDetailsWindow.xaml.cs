@@ -126,9 +126,9 @@ public partial class StandardDetailsWindow : Window
         var n = _documentSnapshot.Count;
         if (_partsMode)
         {
-            var active = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Active", StringComparison.Ordinal));
+            var active = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             var retired = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Retired", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No parts" : $"{n} parts  ·  {active} active  ·  {retired} retired";
+            HeroSummaryText.Text = n == 0 ? "No parts" : $"{n} parts  ·  {active} approved  ·  {retired} retired";
         }
         else if (_sheetsMode)
         {
@@ -206,7 +206,14 @@ public partial class StandardDetailsWindow : Window
             if (bytes is { Length: > 0 })
             {
                 ShowPreviewBytes(bytes);
-                if (row.IsDetail) SetDrawingFootnote(row.DetailNumber);
+                if (row.IsDetail)
+                {
+                    var provenance = "Capture information unavailable.";
+                    try { provenance = await _korStandardsRepo.LoadDrawingProvenanceAsync(row.DetailNumber); }
+                    catch (Exception ex) { Log.Warning(ex, "Standard Details: capture information unavailable for {Number}.", row.DetailNumber); }
+                    if (token != _previewToken) return;
+                    DrawingFootnote.Text = provenance; DrawingFootnote.Visibility = Visibility.Visible;
+                }
                 return;
             }
         }
@@ -215,14 +222,6 @@ public partial class StandardDetailsWindow : Window
         ShowPreviewEmpty(row.IsDetail
             ? "No drawing stored for this detail yet."
             : "No image rendered for this part yet — the next parts render adds it to the store.");
-    }
-
-    private void SetDrawingFootnote(string detailNumber)
-    {
-        // every stored drawing is exported from Nelson's master (detail_drawings.py, 30 Oct: RenderedImage.Source
-        // reads "R24 ..."), not from the authoring file this line used to name
-        DrawingFootnote.Text = $"KOR-Standard-Details-R24.rvt  ·  {detailNumber}";
-        DrawingFootnote.Visibility = Visibility.Visible;
     }
 
     private void ShowPreviewBytes(byte[] png)

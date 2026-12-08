@@ -12,6 +12,7 @@ internal sealed record PaletteDetailRow(string DetailNumber, string Title, strin
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
+internal sealed record ProjectDrawing(string Title, byte[]? Pdf, DateTime? CapturedAtUtc);
 internal sealed record ComponentRegisterRow(string Palette, string Label, string FamilyName, string TypeName, string Origin, bool IsRetired, int InstanceCount, int UsedInDetails);
 // The Quick Insert catalog: the placeable, governed parts (family+type) production reads. Same
 // confidence ladder as details, so a part is Approved/Pending exactly like a detail.
@@ -48,7 +49,7 @@ SELECT DetailNumber,
        MAX(CAST(VariantsDiverge AS int)) AS VariantsDiverge,
        COUNT(*) AS VariantCount
 FROM {source}
-WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like)
+WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like OR ViewGroup LIKE @like)
   AND (@discipline IS NULL OR Discipline = @discipline)
   AND (@kind IS NULL OR Kind = @kind)
   AND (@isSheet IS NULL OR IsSheet = @isSheet)
@@ -228,12 +229,13 @@ ORDER BY DetailNumber;";
     /// rather than re-derived by each caller. Retired details are excluded — a retired detail whose
     /// view is gone is not drift, it is the expected end state.
     /// </summary>
-    internal async Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync()
+    internal async Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false)
     {
         const string sql = @"
 SELECT DetailNumber, Title, ISNULL(DocumentName, N''), ViewElementId, ISNULL(ViewName, N'')
 FROM detail.vw_CatalogueBinding
-WHERE RetiredAtUtc IS NULL
+WHERE (@includeRetired = 1 OR RetiredAtUtc IS NULL)
+  AND (@includeSheets = 1 OR IsSheet = 0)
 ORDER BY DetailNumber;";
 
         var rows = new List<CatalogueBindingRow>();
@@ -241,6 +243,8 @@ ORDER BY DetailNumber;";
         await cn.OpenAsync();
         await using var cmd = new SqlCommand(sql, cn);
         cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        cmd.Parameters.Add("@includeSheets", SqlDbType.Bit).Value = includeSheets;
+        cmd.Parameters.Add("@includeRetired", SqlDbType.Bit).Value = includeRetired;
 
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync())
@@ -300,13 +304,17 @@ ORDER BY DetailNumber;";
         AddNullableNVarChar(cmd, "@discipline", 80, discipline);
         AddNullableNVarChar(cmd, "@kind", 16, kind);
 
+        var skipped = 0;
         await using var r = await cmd.ExecuteReaderAsync();
         while (await r.ReadAsync())
         {
             var detailNumber = r.GetStringOrEmpty(0).Trim();
             var viewName = r.GetStringOrEmpty(4).Trim();
+            // One bad catalogue row (no number, or no view to place) is skipped and counted, never allowed to break the
+            // composer for everyone (review 4873/4874); the count is shown in the composer's status line.
             if (string.IsNullOrWhiteSpace(detailNumber) || string.IsNullOrWhiteSpace(viewName))
             {
+                skipped++;
                 continue;
             }
 
@@ -318,8 +326,12 @@ ORDER BY DetailNumber;";
                 viewName));
         }
 
+        LastComposerRowsSkipped = skipped;
         return rows;
     }
+
+    /// <summary>Catalogue rows the last LoadSheetComposerDetailsAsync skipped (no detail number or no view name).</summary>
+    internal int LastComposerRowsSkipped { get; private set; }
 
     internal async Task<IReadOnlyList<ComponentRegisterRow>> LoadComponentRegisterAsync(string query)
     {
@@ -389,9 +401,55 @@ ORDER BY Label, FamilyName, TypeName;";
         return rows;
     }
 
-    // The art, straight from the governed store (detail.RenderedImage), keyed by identity — DetailNumber
-    // for details, FamilyName|TypeName for parts. Returns null when there is no image yet, and degrades
-    // to null (not a crash) if the store table isn't installed yet (migration 073 not run).
+    internal async Task<ProjectDrawing?> LoadProjectDrawingAsync(string number)
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(@"
+SELECT TOP(1) p.Title, r.Pdf, r.RenderedAtUtc
+FROM detail.vw_PaletteCatalog p
+LEFT JOIN detail.RenderedImage r ON r.EntityKind=N'detail' AND r.EntityKey=p.DetailNumber
+WHERE p.DetailNumber=@key AND p.IsPlaceable=1 AND p.IsSheet=0", cn);
+        AddNVarChar(cmd, "@key", 64, number);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        return new ProjectDrawing(reader.GetStringOrEmpty(0), reader.IsDBNull(1) ? null : (byte[])reader.GetValue(1),
+            reader.IsDBNull(2) ? null : reader.GetDateTimeOffset(2).UtcDateTime);
+    }
+
+    internal async Task<string> LoadDrawingProvenanceAsync(string number)
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(@"
+SELECT CONCAT(COALESCE(Source, N'Source not recorded'), N' · captured ', CONVERT(nvarchar(33), RenderedAtUtc, 127))
+FROM detail.RenderedImage WHERE EntityKind=N'detail' AND EntityKey=@key", cn);
+        AddNVarChar(cmd, "@key", 64, number);
+        return (await cmd.ExecuteScalarAsync()) as string ?? "No captured drawing.";
+    }
+
+    internal async Task<DataTable> LoadReviewHistoryAsync()
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var permission = new SqlCommand(@"
+SELECT CASE WHEN HAS_PERMS_BY_NAME(N'detail.DetailHistory',N'OBJECT',N'SELECT')=1
+ AND HAS_PERMS_BY_NAME(N'detail.Detail',N'OBJECT',N'SELECT')=1 THEN 1 ELSE 0 END", cn);
+        var canReadReviews = (int)(await permission.ExecuteScalarAsync())! == 1;
+        var sql = canReadReviews ? @"
+SELECT TOP(1000) d.DetailNumber, d.Title, h.ToConfidence, h.ChangedBy, h.ChangedAtUtc, h.Basis
+FROM detail.DetailHistory h JOIN detail.Detail d ON d.Id=h.DetailId ORDER BY h.ChangedAtUtc DESC" : @"
+SELECT TOP(1000) EntityKey AS DetailNumber, Field, FromValue, ToValue, ChangedBy, ChangedAtUtc, Basis
+FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC";
+        await using var cmd = new SqlCommand(sql, cn);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        var table = new DataTable(canReadReviews ? "Reviews" : "Catalogue changes");
+        table.Load(reader);
+        return table;
+    }
+
+    // Art is keyed by DetailNumber for details and FamilyName|TypeName for parts.
+    // Degrades to null if the store table is not installed (migration 073).
     internal async Task<byte[]?> LoadRenderedImageAsync(string entityKind, string entityKey)
     {
         const string sql = @"SELECT TOP 1 Png FROM detail.RenderedImage WHERE EntityKind = @kind AND EntityKey = @key;";
@@ -457,6 +515,91 @@ ORDER BY FamilyName, TypeName;";
         }
 
         return rows;
+    }
+
+    // -------------------------------------------------------------------------- project detail sets (db 197/198)
+
+    /// <summary>The live sets of one job number and owner ('job', or 'office' with job number 'office'), with live sheet counts.
+    /// Read from detail.ProjectSet, not the view: the view joins placements, and a set saved with no sheet yet has none.</summary>
+    internal async Task<IReadOnlyList<ProjectSetRow>> LoadProjectSetsAsync(string jobNumber, string owner)
+    {
+        const string sql = @"
+SELECT s.Id, s.Owner, s.JobNumber, s.Name, ISNULL(s.Instructions, N''),
+       (SELECT COUNT(*) FROM detail.ProjectSheet sh WHERE sh.ProjectSetId = s.Id AND sh.RemovedAtUtc IS NULL) AS Sheets
+FROM detail.ProjectSet s
+WHERE s.RetiredAtUtc IS NULL AND s.JobNumber = @job AND s.Owner = @owner
+ORDER BY s.Name;";
+
+        var rows = new List<ProjectSetRow>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@job", 32, jobNumber.Trim());
+        AddNVarChar(cmd, "@owner", 8, owner);
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            rows.Add(new ProjectSetRow(r.GetInt32(0), r.GetStringOrEmpty(1), r.GetStringOrEmpty(2), r.GetStringOrEmpty(3),
+                r.GetStringOrEmpty(4), r.GetInt32(5)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails.</summary>
+    internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
+    {
+        const string sheetsSql = @"
+SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightMm,
+       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements
+FROM detail.ProjectSheet sh
+WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
+ORDER BY sh.SortOrder, sh.Id;";
+        const string placementsSql = @"
+SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
+       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName
+FROM detail.vw_ProjectSetDetails
+WHERE ProjectSetId = @set
+ORDER BY SheetOrder, PlacementOrder;";
+
+        var sheets = new List<ProjectSheetRow>();
+        var placements = new List<ProjectPlacementRow>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using (var cmd = new SqlCommand(sheetsSql, cn))
+        {
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                sheets.Add(new ProjectSheetRow(r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2), r.IsDBNull(3) ? null : r.GetString(3),
+                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6)));
+            }
+        }
+
+        await using (var cmd = new SqlCommand(placementsSql, cn))
+        {
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                placements.Add(new ProjectPlacementRow(
+                    r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
+                    (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
+                    r.IsDBNull(9) ? null : r.GetGuid(9),
+                    r.IsDBNull(10) ? null : r.GetInt32(10),
+                    r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
+                    r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
+                    r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
+                    r.IsDBNull(14) ? null : r.GetString(14),
+                    r.IsDBNull(15) ? null : r.GetString(15)));
+            }
+        }
+
+        return new ProjectSetContent(sheets, placements);
     }
 
     private static void AddNVarChar(SqlCommand cmd, string name, int size, string value)

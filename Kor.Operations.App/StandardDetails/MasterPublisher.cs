@@ -34,7 +34,7 @@ internal sealed record MasterPublishPdfCaptureResult(
 {
     internal static MasterPublishPdfCaptureResult Empty { get; } = new(0, 0, 0, 0, Array.Empty<string>());
 
-    internal bool IsComplete => FailedCount == 0 && Failures.Count == 0;
+    internal bool IsComplete => FailedCount == 0 && Failures.Count == 0 && SkippedCount == 0 && CapturedCount == TargetCount;
 
     internal void EnsurePublishAllowed(bool allowPdfCaptureFailures = false)
     {
@@ -48,7 +48,9 @@ internal sealed record MasterPublishPdfCaptureResult(
 internal sealed class MasterPublishPdfCaptureException : InvalidOperationException
 {
     internal MasterPublishPdfCaptureException(MasterPublishPdfCaptureResult capture)
-        : base($"Publish refused because PDF capture is incomplete ({capture.FailedCount} failure(s)). MASTER was not replaced."
+        : base($"Publish refused because PDF capture is incomplete ({capture.CapturedCount}/{capture.TargetCount} stored, "
+            + (capture.SkippedCount > 0 ? $"{capture.SkippedCount} skipped, " : "")
+            + $"{capture.FailedCount} failure(s)). MASTER was not replaced."
             + Environment.NewLine + string.Join(Environment.NewLine, capture.Failures))
     {
     }
@@ -123,11 +125,12 @@ internal sealed class MasterPublisher
         var liveMasterReplaced = false;
         try
         {
-            await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
+            var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
+            var sourceFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.AuthoringPath }, bridgeTimeout);
+            var masterFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.MasterPath }, bridgeTimeout);
+            RequireCompatibleRevitVersion(TryGetString(session.Result, "revit"),
+                TryGetString(sourceFile.Result, "format"), TryGetString(masterFile.Result, "format"));
             await OpenAuthoringAsync(bridgeTimeout);
-            tempDocumentMayBeOpen = true;
-            await SaveDocumentAsync(tempMasterPath, bridgeTimeout);
-            await AssertTempMasterActiveAsync(tempDocToken, "initial temp save", bridgeTimeout);
 
             var approved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (approved.Count == 0)
@@ -135,9 +138,10 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException("Publish to MASTER refused because the approved detail set is empty.");
             }
 
-            var initialViews = await QueryViewsAsync(bridgeTimeout);
-            var initialPrefixes = await GetViewPrefixesAsync(initialViews.Select(x => x.Id), bridgeTimeout);
-            var authoringDetails = BuildDetailViews(initialViews, initialPrefixes);
+            var bindings = await _standardsRepository.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true);
+            var initialViews = await QueryViewsAsync(_options.AuthoringPath, bridgeTimeout);
+            var initialPrefixes = await GetViewPrefixesAsync(initialViews.Select(x => x.Id), _options.AuthoringPath, bridgeTimeout);
+            var authoringDetails = ResolveDetailViews(initialViews.ToDictionary(x => x.Id, x => x.Name), initialPrefixes, bindings);
             if (authoringDetails.Count == 0)
             {
                 throw new InvalidOperationException("Publish to MASTER refused because AUTHORING contains no KOR-D detail views.");
@@ -153,6 +157,8 @@ internal sealed class MasterPublisher
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            RequireApprovedDetails(approved, authoringDetails, "AUTHORING");
+
             var toRemove = authoringDetails
                 .Where(x => !approved.Contains(x.DetailNumber))
                 .OrderBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
@@ -164,19 +170,35 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException("Publish to MASTER refused because it would remove every KOR-D detail view.");
             }
 
+            // Check the complete source against the catalogue before the first model write.
+            var prepared = await _bridge.SendAsync(new
+            {
+                verb = "preparestandarddetailspublish", authoringPath = _options.AuthoringPath,
+                masterPath = _options.MasterPath, candidatePath = tempMasterPath, confirmed = true, changedBy,
+            }, bridgeTimeout);
+            var permit = TryGetString(prepared.Result, "permit")
+                ?? throw new InvalidOperationException("Revit did not authorize the checked publishing operation.");
+            var checkedApproved = prepared.Result.GetProperty("approved").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var checkedRemove = prepared.Result.GetProperty("remove").EnumerateArray().Select(x => x.GetInt64()).OrderBy(x => x);
+            if (!approved.SetEquals(checkedApproved) || !toRemove.Select(x => x.ViewId).OrderBy(x => x).SequenceEqual(checkedRemove))
+                throw new InvalidOperationException("Operations and Revit read different catalogue contents. No model was changed; refresh and publish again.");
+            tempDocumentMayBeOpen = true;
+            await SaveDocumentAsync(tempMasterPath, _options.AuthoringPath, permit, bridgeTimeout);
+            await AssertTempMasterActiveAsync(tempDocToken, "initial temp save", bridgeTimeout);
             await AssertTempMasterActiveAsync(tempDocToken, "delete", bridgeTimeout);
             if (toRemove.Count > 0)
             {
-                await _bridge.SendAsync(new { verb = "delete", ids = toRemove.Select(x => x.ViewId).ToArray() }, bridgeTimeout);
+                await _bridge.SendAsync(new { verb = "delete", docPath = tempMasterPath, publishPermit = permit, ids = toRemove.Select(x => x.ViewId).ToArray() }, bridgeTimeout);
             }
 
             await AssertTempMasterActiveAsync(tempDocToken, "post-delete save", bridgeTimeout);
-            await SaveDocumentAsync(tempMasterPath, bridgeTimeout);
+            await SaveDocumentAsync(tempMasterPath, tempMasterPath, permit, bridgeTimeout);
             await AssertTempMasterActiveAsync(tempDocToken, "verification", bridgeTimeout);
 
-            var verifiedViews = await QueryViewsAsync(bridgeTimeout);
-            var verifiedPrefixes = await GetViewPrefixesAsync(verifiedViews.Select(x => x.Id), bridgeTimeout);
-            var verifiedDetails = BuildDetailViews(verifiedViews, verifiedPrefixes);
+            var verifiedViews = await QueryViewsAsync(tempMasterPath, bridgeTimeout);
+            var verifiedPrefixes = await GetViewPrefixesAsync(verifiedViews.Select(x => x.Id), tempMasterPath, bridgeTimeout);
+            var verifiedDetails = ResolveDetailViews(verifiedViews.ToDictionary(x => x.Id, x => x.Name), verifiedPrefixes, bindings);
+            RequireApprovedDetails(approved, verifiedDetails, "the prepared MASTER");
             var strayDetails = verifiedDetails
                 .Where(x => !approved.Contains(x.DetailNumber))
                 .OrderBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
@@ -189,19 +211,62 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException($"MASTER verification failed. Non-approved KOR-D views remain in the temp file: {sample}");
             }
 
-            var pdfCapture = await CapturePublishedPdfsAsync(bridgeTimeout, changedBy);
+            var captureTargets = verifiedDetails.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new PublishedDetailViewRow(g.Key, g.OrderBy(x => x.ViewId).First().ViewId)).ToList();
+            var (pdfCapture, drawings) = await CapturePublishedPdfsAsync(captureTargets, tempMasterPath, bridgeTimeout);
             pdfCapture.EnsurePublishAllowed(allowPdfCaptureFailures);
+
+            var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
+            if (!approved.SetEquals(currentApproved))
+                throw new InvalidOperationException("Catalogue approvals changed during publishing. MASTER was not replaced; publish again to use the current approvals.");
 
             await ReleaseTempDocumentAsync(tempDocToken, bridgeTimeout);
             string? backupPath;
             try
             {
-                backupPath = ReplaceMaster(controllerTempMasterPath, controllerMasterPath);
+                string? Replace()
+                {
+                    WritePublishLock(publishLock, "committing", controllerTempMasterPath, null);
+                    var backup = ReplaceMaster(controllerTempMasterPath, controllerMasterPath);
+                    try { WritePublishLock(publishLock, "committing", controllerTempMasterPath, backup); }
+                    catch (Exception writeFailure)
+                    {
+                        try { RestoreMaster(controllerMasterPath, backup); }
+                        catch (Exception recoveryFailure)
+                        {
+                            throw new PublishRecoveryRequiredException("The master was replaced but the recovery record could not be updated or the previous master restored.",
+                                new AggregateException(writeFailure, recoveryFailure));
+                        }
+                        throw;
+                    }
+                    return backup;
+                }
+                backupPath = _promoterRepository is null
+                    ? Replace()
+                    : await _promoterRepository.CommitPublishedDrawingsAsync(drawings,
+                        $"Publish {Path.GetFileName(_options.MasterPath)}", changedBy, $"Publish to Master {DateTime.UtcNow:O}",
+                        Replace,
+                        backup => RestoreMaster(controllerMasterPath, backup));
                 liveMasterReplaced = true;
             }
             catch (Exception ex)
             {
+                if (ex is not PublishRecoveryRequiredException && !liveMasterReplaced)
+                    WritePublishLock(publishLock, "failed", controllerTempMasterPath, null);
                 throw new InvalidOperationException("MASTER replacement failed after verification. Verify the live MASTER file before retrying.", ex);
+            }
+
+            // Outside the try above: by here the MASTER is replaced and the catalogue committed, so a lock that cannot be
+            // marked complete is not a failed replacement (review 4873/4874) and must not be reported as one.
+            try
+            {
+                WritePublishLock(publishLock, "complete", controllerTempMasterPath, backupPath);
+            }
+            catch (Exception lockEx)
+            {
+                throw new InvalidOperationException(
+                    "Published: the MASTER was replaced and the catalogue committed, but the publish lock could not be marked complete. "
+                    + "Do not publish again; check the lock file beside the MASTER and mark or remove it once the MASTER is confirmed.", lockEx);
             }
 
             return new MasterPublishResult(
@@ -226,31 +291,23 @@ internal sealed class MasterPublisher
         }
     }
 
-    private async Task<MasterPublishPdfCaptureResult> CapturePublishedPdfsAsync(TimeSpan bridgeTimeout, string changedBy)
+    private async Task<(MasterPublishPdfCaptureResult Capture, IReadOnlyList<PublishedDrawingCapture> Drawings)> CapturePublishedPdfsAsync(
+        IReadOnlyList<PublishedDetailViewRow> targets, string documentPath, TimeSpan bridgeTimeout)
     {
-        IReadOnlyList<PublishedDetailViewRow> targets;
-        try
-        {
-            targets = await _standardsRepository.LoadPublishedDetailViewElementIdsAsync();
-        }
-        catch (Exception ex)
-        {
-            return new MasterPublishPdfCaptureResult(0, 0, 0, 1, new[] { $"Could not load PDF capture targets: {ex.Message}" });
-        }
-
+        var drawings = new List<PublishedDrawingCapture>();
         if (targets.Count == 0)
         {
-            return MasterPublishPdfCaptureResult.Empty;
+            return (MasterPublishPdfCaptureResult.Empty, drawings);
         }
 
         if (_promoterRepository is null)
         {
-            return new MasterPublishPdfCaptureResult(
+            return (new MasterPublishPdfCaptureResult(
                 targets.Count,
                 0,
                 0,
                 targets.Count,
-                new[] { "PDF capture skipped because KorStandards promoter is not configured." });
+                new[] { "PDF capture skipped because KorStandards promoter is not configured." }), drawings);
         }
 
         var exportFolder = Path.Combine(
@@ -258,9 +315,7 @@ internal sealed class MasterPublisher
             "exports",
             "standard-details-publish-capture",
             DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-        var basis = $"Publish to Master {DateTime.UtcNow:yyyy-MM-dd}";
         var captured = 0;
-        var skipped = 0;
         var failures = new List<string>();
         var processed = 0;
         _reportProgress?.Invoke($"Capturing PDFs… 0 of {targets.Count}");
@@ -274,6 +329,7 @@ internal sealed class MasterPublisher
                 reply = await _bridge.SendAsync(new
                 {
                     verb = "exportviews",
+                    docPath = documentPath,
                     folder = exportFolder,
                     colors = "color",
                     views = batch.Select(x => new { id = x.ViewElementId, key = x.DetailNumber }).ToArray()
@@ -299,26 +355,16 @@ internal sealed class MasterPublisher
                     {
                         failures.Add($"{target.DetailNumber}: {error}");
                     }
-                    else if (!File.Exists(exportedPdf))
+                    else if (!File.Exists(ResolveControllerFilePath(exportedPdf)))
                     {
                         failures.Add($"{target.DetailNumber}: export returned '{exportedPdf}', but the PDF was not readable.");
                     }
                     else
                     {
-                        var bytes = File.ReadAllBytes(exportedPdf);
-                        var (ok, stored, message) = await _promoterRepository.SetRenderedPdfAsync("detail", target.DetailNumber, bytes, changedBy, basis);
-                        if (!ok)
-                        {
-                            failures.Add($"{target.DetailNumber}: {message}");
-                        }
-                        else if (!stored)
-                        {
-                            skipped++;
-                        }
-                        else
-                        {
-                            captured++;
-                        }
+                        var bytes = File.ReadAllBytes(ResolveControllerFilePath(exportedPdf));
+                        var preview = await CapturedDetailPdf.RenderPreviewAsync(bytes);
+                        drawings.Add(new PublishedDrawingCapture(target.DetailNumber, bytes, preview.Png, preview.Width, preview.Height));
+                        captured++;
                     }
                 }
                 catch (Exception ex)
@@ -333,7 +379,22 @@ internal sealed class MasterPublisher
             }
         }
 
-        return new MasterPublishPdfCaptureResult(targets.Count, captured, skipped, failures.Count, failures);
+        // Every target is either captured or a failure; this path skips none, so SkippedCount is 0 by construction.
+        return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures), drawings);
+    }
+
+    internal static void RestoreMaster(string masterPath, string? backupPath)
+    {
+        // Keep the failed candidate for diagnosis; never consume the last-good backup.
+        var failed = masterPath + $".failed.{Guid.NewGuid():N}.rvt";
+        if (backupPath is null)
+        {
+            File.Move(masterPath, failed);
+            return;
+        }
+        var restore = masterPath + $".restore.{Guid.NewGuid():N}.rvt";
+        File.Copy(backupPath, restore);
+        File.Replace(restore, masterPath, failed, ignoreMetadataErrors: true);
     }
 
     private void ValidateOptions()
@@ -351,6 +412,18 @@ internal sealed class MasterPublisher
         }
     }
 
+    internal static void RequireCompatibleRevitVersion(string? runningVersion, string? sourceVersion, string? masterVersion)
+    {
+        if (string.IsNullOrWhiteSpace(sourceVersion) || string.IsNullOrWhiteSpace(runningVersion))
+            throw new InvalidOperationException("Cannot verify the Revit file format before publishing. Check that the publishing connector is current and the authoring file is readable.");
+        if (!string.Equals(runningVersion, sourceVersion, StringComparison.Ordinal)
+            || (!string.IsNullOrWhiteSpace(masterVersion) && !string.Equals(runningVersion, masterVersion, StringComparison.Ordinal)))
+            throw new InvalidOperationException(
+                $"Publishing needs the connected Revit to match both files: the session is Revit {runningVersion}, the authoring file is "
+                + $"Revit {sourceVersion} and the master is " + (string.IsNullOrWhiteSpace(masterVersion) ? "of unknown version" : $"Revit {masterVersion}")
+                + ". No file was changed. Use the matching Revit version to preserve the office master format.");
+    }
+
     private async Task OpenAuthoringAsync(TimeSpan bridgeTimeout)
     {
         await _bridge.SendAsync(new
@@ -362,11 +435,13 @@ internal sealed class MasterPublisher
         }, bridgeTimeout);
     }
 
-    private async Task SaveDocumentAsync(string path, TimeSpan bridgeTimeout)
+    private async Task SaveDocumentAsync(string path, string documentPath, string permit, TimeSpan bridgeTimeout)
     {
         await _bridge.SendAsync(new
         {
             verb = "savedoc",
+            publishPermit = permit,
+            docPath = documentPath,
             path
         }, bridgeTimeout);
     }
@@ -484,21 +559,26 @@ internal sealed class MasterPublisher
         }
     }
 
-    private static FileStream AcquirePublishLock(string controllerMasterPath)
+    internal static FileStream AcquirePublishLock(string controllerMasterPath)
     {
         var lockPath = $"{controllerMasterPath}.publish.lock";
         try
         {
             var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            stream.SetLength(0);
-            using var writer = new StreamWriter(stream, System.Text.Encoding.UTF8, bufferSize: 1024, leaveOpen: true);
-            writer.WriteLine($"Publish to MASTER lock");
-            writer.WriteLine($"Machine: {Environment.MachineName}");
-            writer.WriteLine($"User: {Environment.UserName}");
-            writer.WriteLine($"Utc: {DateTime.UtcNow:O}");
-            writer.Flush();
-            stream.Position = 0;
-            return stream;
+            try
+            {
+                using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+                var previous = reader.ReadToEnd();
+                if (previous.TrimStart().StartsWith('{'))
+                {
+                    using var state = JsonDocument.Parse(previous);
+                    if (state.RootElement.GetProperty("phase").GetString() == "committing")
+                        throw new InvalidOperationException($"The previous publish stopped while replacing MASTER. Check the master, catalogue and backup recorded in '{lockPath}' before retrying; the recovery record has been preserved.");
+                }
+                WritePublishLock(stream, "preparing", null, null);
+                return stream;
+            }
+            catch { stream.Dispose(); throw; }
         }
         catch (IOException ex)
         {
@@ -508,6 +588,18 @@ internal sealed class MasterPublisher
         {
             throw new InvalidOperationException($"Cannot create publish-to-master lock file '{lockPath}'.", ex);
         }
+    }
+
+    internal static void WritePublishLock(FileStream stream, string phase, string? candidate, string? backup)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            phase, candidate, backup, machine = Environment.MachineName, user = Environment.UserName, utc = DateTime.UtcNow,
+        }));
+        stream.Position = 0;
+        stream.Write(bytes);
+        stream.SetLength(bytes.Length);
+        stream.Flush(flushToDisk: true);
     }
 
     private string ResolveControllerFilePath(string revitHostPath)
@@ -566,11 +658,12 @@ internal sealed class MasterPublisher
         return true;
     }
 
-    private async Task<IReadOnlyList<BridgeView>> QueryViewsAsync(TimeSpan bridgeTimeout)
+    private async Task<IReadOnlyList<BridgeView>> QueryViewsAsync(string documentPath, TimeSpan bridgeTimeout)
     {
         var reply = await _bridge.SendAsync(new
         {
             verb = "query",
+            docPath = documentPath,
             kind = "views"
         }, bridgeTimeout);
 
@@ -594,7 +687,7 @@ internal sealed class MasterPublisher
         return views;
     }
 
-    private async Task<IReadOnlyDictionary<long, string>> GetViewPrefixesAsync(IEnumerable<long> viewIds, TimeSpan bridgeTimeout)
+    private async Task<IReadOnlyDictionary<long, string>> GetViewPrefixesAsync(IEnumerable<long> viewIds, string documentPath, TimeSpan bridgeTimeout)
     {
         var prefixes = new Dictionary<long, string>();
         var batch = new List<long>(ParameterBatchSize);
@@ -604,24 +697,25 @@ internal sealed class MasterPublisher
             batch.Add(id);
             if (batch.Count == ParameterBatchSize)
             {
-                await ReadPrefixBatchAsync(batch, prefixes, bridgeTimeout);
+                await ReadPrefixBatchAsync(batch, prefixes, documentPath, bridgeTimeout);
                 batch.Clear();
             }
         }
 
         if (batch.Count > 0)
         {
-            await ReadPrefixBatchAsync(batch, prefixes, bridgeTimeout);
+            await ReadPrefixBatchAsync(batch, prefixes, documentPath, bridgeTimeout);
         }
 
         return prefixes;
     }
 
-    private async Task ReadPrefixBatchAsync(IReadOnlyList<long> ids, IDictionary<long, string> prefixes, TimeSpan bridgeTimeout)
+    private async Task ReadPrefixBatchAsync(IReadOnlyList<long> ids, IDictionary<long, string> prefixes, string documentPath, TimeSpan bridgeTimeout)
     {
         var reply = await _bridge.SendAsync(new
         {
             verb = "getparams",
+            docPath = documentPath,
             ids = ids.ToArray()
         }, bridgeTimeout);
 
@@ -656,18 +750,37 @@ internal sealed class MasterPublisher
         }
     }
 
-    private static IReadOnlyList<MasterPublishRemovedView> BuildDetailViews(
-        IReadOnlyList<BridgeView> views,
-        IReadOnlyDictionary<long, string> prefixes)
+    internal static IReadOnlyList<MasterPublishRemovedView> ResolveDetailViews(
+        IReadOnlyDictionary<long, string> viewNames,
+        IReadOnlyDictionary<long, string> prefixes,
+        IReadOnlyList<CatalogueBindingRow> bindings)
     {
-        var viewNames = views.ToDictionary(x => x.Id, x => x.Name);
-        return prefixes
+        var details = prefixes
             .Where(x => IsDetailNumber(x.Value))
-            .Select(x => new MasterPublishRemovedView(
+            .ToDictionary(x => x.Key, x => new MasterPublishRemovedView(
                 x.Key,
                 x.Value.ToUpperInvariant(),
-                viewNames.TryGetValue(x.Key, out var name) ? name : ""))
-            .ToList();
+                viewNames.TryGetValue(x.Key, out var name) ? name : ""));
+        foreach (var binding in bindings)
+        {
+            // A catalogue identity is usable only when BOTH its element id and its recorded view name match.
+            // Generated Nelson details have catalogue bindings but need not carry the legacy View Prefix.
+            if (binding.ViewElementId is not { } id || !viewNames.TryGetValue(id, out var name)
+                || !string.Equals(name, binding.ViewName, StringComparison.Ordinal)) continue;
+            if (details.TryGetValue(id, out var existing)
+                && !string.Equals(existing.DetailNumber, binding.DetailNumber, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"View {id} ({name}) has conflicting detail identities: {existing.DetailNumber} and {binding.DetailNumber}.");
+            details[id] = new MasterPublishRemovedView(id, binding.DetailNumber, name);
+        }
+        return details.Values.ToList();
+    }
+
+    internal static void RequireApprovedDetails(IReadOnlySet<string> approved, IReadOnlyList<MasterPublishRemovedView> actual, string source)
+    {
+        var found = actual.Select(x => x.DetailNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missing = approved.Where(x => !found.Contains(x)).OrderBy(x => x).ToList();
+        if (missing.Count > 0)
+            throw new InvalidOperationException($"{missing.Count} approved detail(s) are missing from {source}: {string.Join(", ", missing)}. MASTER was not replaced. Refresh the configured authoring file from the current catalogue source before publishing.");
     }
 
     private static IEnumerable<IReadOnlyList<T>> Batch<T>(IReadOnlyList<T> items, int size)
