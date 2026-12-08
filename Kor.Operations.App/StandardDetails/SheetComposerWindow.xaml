@@ -85,7 +85,10 @@
                             <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
                                 <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140"/>
+                            <!-- The view name wraps too (walk 3, 8 Dec: 'KOR-D201-DET 02 - TYPI' was cut at the column edge with no ellipsis). -->
+                            <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140">
+                                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                             <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
                             <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
                         </DataGrid.Columns>
