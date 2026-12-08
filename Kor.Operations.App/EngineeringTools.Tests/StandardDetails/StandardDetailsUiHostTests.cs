@@ -54,7 +54,8 @@ public sealed class StandardDetailsUiHostTests
                 AppServices.Initialize(StandardDetailsLiveRenderTests.BuildServices(config, withPromoter: true));
                 // The roles: SecurityGroupAccess reads SecurityGroup.<role>.Members from the process's appSettings, which in a
                 // testhost are not the app's. Copy the installed app's, so the window offers exactly what the app offers this
-                // user (the gatekeeper's office sets need the publisher role).
+                // user (the gatekeeper's office sets need the publisher role). This changes process-wide state: it is only done
+                // when KOR_SD_UI_HOST is set, and the host is run alone (--filter on this class), never beside other tests.
                 var settings = System.Configuration.ConfigurationManager.AppSettings;
                 typeof(System.Collections.Specialized.NameObjectCollectionBase)
                     .GetProperty("IsReadOnly", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!

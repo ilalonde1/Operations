@@ -350,7 +350,8 @@ public partial class StandardDetailsWindow : Window
     }
 
     /// <summary>Approve is for something not yet approved: an approved detail, sheet or part has nothing to approve (8 Dec walk:
-    /// it stayed enabled). A legacy document version is approvable while submitted.</summary>
+    /// it stayed enabled). A sheet row is a catalogue detail (IsDetail with IsSheet, LoadDocumentsUiAsync), so it takes the same
+    /// path. A legacy document version is approvable while submitted.</summary>
     internal static bool CanApprove(bool mayDecide, bool hasPromoter, bool isDetailOrPart, string? statusLabel, bool versionSubmitted)
         => mayDecide && ((isDetailOrPart && hasPromoter && !string.Equals(statusLabel, "Approved", StringComparison.Ordinal)) || versionSubmitted);
 

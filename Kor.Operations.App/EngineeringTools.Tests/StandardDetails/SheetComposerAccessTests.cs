@@ -13,7 +13,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// the MASTER is built only by Publish to Master from the office sets).
 /// Does not cover: role lookup, WPF events, AUTHORING occupancy.
 /// A same-class fault this would not catch: a Revit write reached through another class the window calls (the check reads
-/// SheetComposer.cs and the composer window only).
+/// SheetComposer.cs and the composer window only), or a verb built at run time rather than written as a literal.
 /// </summary>
 public sealed class SheetComposerAccessTests
 {
@@ -49,9 +49,10 @@ public sealed class SheetComposerAccessTests
         var window = File.ReadAllText(Path.Combine(folder, "SheetComposerWindow.xaml.cs"));
         var xaml = File.ReadAllText(Path.Combine(folder, "SheetComposerWindow.xaml"));
 
+        // Any spelling of the verb as a string literal, not only "verb = ...": the bridge takes the verb as a string.
         foreach (var verb in new[] { "newsheet", "placeview", "setscale", "savedoc", "delete" })
         {
-            Assert.DoesNotContain("verb = \"" + verb + "\"", composer, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"" + verb + "\"", composer + window, StringComparison.OrdinalIgnoreCase);
         }
 
         Assert.DoesNotContain("ComposeAsync(", composer + window, StringComparison.Ordinal);

@@ -941,7 +941,8 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        PublishToMasterButton.IsEnabled = false;
+        // The band ends before each result box (a box over a moving bar reads as still working), and again in finally for
+        // every other way out (EndLongRunning is idempotent).
         ShowLongRunning("Publishing to MASTER: this takes several minutes. Revit and the bridge are busy until it ends.");
         SetActivityMessage("Publishing approved details to MASTER...", BannerTone.Info);
 
@@ -1036,6 +1037,7 @@ public partial class StandardDetailsWindow
         }
 
         SaveLayoutMenuItem.IsEnabled = false;
+        // As in Publish: the band ends before each result box, and again in finally.
         ShowLongRunning("Saving the MASTER's layout to the office sets: about 4 minutes the first time. Nothing changes in Revit.");
         SetActivityMessage("Saving the MASTER's layout to the office sets...", BannerTone.Info);
         try
