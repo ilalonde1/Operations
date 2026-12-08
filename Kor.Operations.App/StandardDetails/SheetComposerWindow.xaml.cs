@@ -35,12 +35,9 @@ public partial class SheetComposerWindow : Window
     private static readonly TimeSpan OccupancyCheckTimeout = TimeSpan.FromSeconds(8);
 
     private readonly KorStandardsReadRepository _catalogRepository;
-    private readonly StandardDetailsRepository? _governanceRepository;
+    // Read-only use of the AUTHORING model: which details are already on a sheet (Check master sheet assignments).
     private readonly StandardDetailsSheetComposer? _composer;
     private readonly bool _canPublish;
-    private readonly bool _groupSchemaAvailable;
-    private readonly long? _selectedGroupId;
-    private readonly Guid _actorUserId;
     private readonly string? _selectedDiscipline;
     private readonly string? _selectedKind;
     private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
@@ -50,11 +47,7 @@ public partial class SheetComposerWindow : Window
 
     internal SheetComposerWindow(
         KorStandardsReadRepository catalogRepository,
-        StandardDetailsRepository? governanceRepository,
         StandardDetailsSheetComposer? composer,
-        bool groupSchemaAvailable,
-        long? selectedGroupId,
-        Guid actorUserId,
         bool canPublish,
         string? selectedDiscipline = null,
         string? selectedKind = null,
@@ -66,19 +59,17 @@ public partial class SheetComposerWindow : Window
         _canContribute = canContribute;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
-        _governanceRepository = governanceRepository;
         _composer = composer;
         _canPublish = canPublish;
-        _groupSchemaAvailable = groupSchemaAvailable;
-        _selectedGroupId = selectedGroupId;
-        _actorUserId = actorUserId;
         _selectedDiscipline = string.IsNullOrWhiteSpace(selectedDiscipline) ? null : selectedDiscipline.Trim();
         _selectedKind = string.IsNullOrWhiteSpace(selectedKind) ? null : selectedKind.Trim();
         InitializeComponent();
         MasterAssignmentsCheckBox.Visibility = canPublish ? Visibility.Visible : Visibility.Collapsed;
         DetailsGrid.ItemsSource = _details;
         PlacementsGrid.ItemsSource = _placements;
+        PlacementArt.ItemsSource = _placements;
         PlacementItems.ItemsSource = _placements;
+        PlacementLabels.ItemsSource = _placements;
         _placements.CollectionChanged += Placements_CollectionChanged;
         SetSheetsList.ItemsSource = _setSheets;
         // Hidden, not greyed: someone who cannot build a project set never sees the controls (Ian #151076: contributors
@@ -167,10 +158,9 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>
-    /// Marks the details already committed to a governed sheet. It only matters to someone who can
-    /// write one, so for everybody else it is skipped rather than waited on. The window is already
-    /// usable by the time this runs; a failure leaves every row addable, which Revit's own one-sheet
-    /// rule still backstops at save time.
+    /// Marks the details already on a sheet in the AUTHORING model (a read). Only the gatekeeper is offered it, so for
+    /// everybody else it is skipped rather than waited on. The window is already usable by the time this runs; a failure
+    /// leaves every row addable.
     /// </summary>
     private async Task AnnotateOccupancyAsync(int generation)
     {
@@ -190,7 +180,7 @@ public partial class SheetComposerWindow : Window
             }
 
             DetailsGrid.Items.Refresh();
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Any detail can be used in a project PDF; existing sheet assignments are checked when saving to master.";
+            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
         }
         catch
         {
@@ -302,114 +292,6 @@ public partial class SheetComposerWindow : Window
         }
     }
 
-    private async void Save_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_canPublish) return;
-        SheetComposerRequest request;
-        try
-        {
-            if (_composer is null || _governanceRepository is null)
-            {
-                throw new InvalidOperationException("Saving to master requires the AUTHORING connection and governance catalog to be configured.");
-            }
-
-            request = BuildRequest();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, ex.Message, "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        ToggleBusy(true);
-        try
-        {
-            var result = await _composer.ComposeAsync(
-                request,
-                _governanceRepository,
-                _groupSchemaAvailable,
-                _selectedGroupId,
-                _actorUserId,
-                TimeSpan.FromMinutes(10));
-
-            _assignedSheetNumber = result.SheetNumber;
-            SheetNumberText.Text = result.SheetNumber;
-            SummaryText.Text = $"Created {result.SheetNumber} - {result.SheetName} with {result.PlacementCount} detail(s). Opening PDF...";
-            try
-            {
-                await _composer.OpenSheetPdfAsync(result.SheetNumber, TimeSpan.FromMinutes(5));
-            }
-            catch (Exception openEx)
-            {
-                MessageBox.Show(
-                    this,
-                    $"Created {result.SheetNumber} - {result.SheetName}, but the PDF could not be opened.{Environment.NewLine}{openEx.Message}",
-                    "Standard Details - Open PDF Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-            }
-
-            DialogResult = true;
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, ex.Message, "Standard Details - Sheet Composer Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            ToggleBusy(false);
-        }
-    }
-
-    private SheetComposerRequest BuildRequest()
-    {
-        // Neither the number nor the title-block source is typed: blank tells the composer to assign the
-        // next free S1.NN and copy the newest S1 sheet's title block at save time.
-        var sheetName = SheetNameBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(sheetName))
-        {
-            throw new InvalidOperationException("Give the sheet a name first.");
-        }
-
-        var placements = _placements.Select(ToPlacement).ToList();
-        return new SheetComposerRequest(SheetNumber: "", sheetName, LikeSheet: "", placements);
-    }
-
-    private async void OpenPdf_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_canPublish) return;
-        if (_composer is null)
-        {
-            MessageBox.Show(this, "Opening a governed sheet PDF requires the AUTHORING connection to be configured.",
-                "Standard Details - Open PDF", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var sheetNumber = _assignedSheetNumber ?? "";
-        if (string.IsNullOrWhiteSpace(sheetNumber))
-        {
-            MessageBox.Show(this, "Save the sheet first. Its number is assigned on save.", "Standard Details - Open PDF", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        ToggleBusy(true);
-        try
-        {
-            SummaryText.Text = $"Opening PDF for {sheetNumber}...";
-            await _composer.OpenSheetPdfAsync(sheetNumber, TimeSpan.FromMinutes(5));
-            SummaryText.Text = $"Opened PDF for {sheetNumber}.";
-        }
-        catch (Exception ex)
-        {
-            SummaryText.Text = "PDF export unavailable.";
-            MessageBox.Show(this, ex.Message, "Standard Details - Open PDF Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            ToggleBusy(false);
-        }
-    }
-
     private async void CreatePdfSheet_Click(object sender, RoutedEventArgs e)
     {
         if (!HasSheetName)
@@ -459,7 +341,7 @@ public partial class SheetComposerWindow : Window
             var spec = new CustomSheetSpec(
                 SheetWidthMm,
                 SheetHeightMm,
-                _assignedSheetNumber ?? "",
+                "", // a personal / project PDF has no master sheet number
                 SheetNameBox.Text.Trim(),
                 Environment.UserName,
                 generatedUtc,
@@ -509,33 +391,6 @@ public partial class SheetComposerWindow : Window
         }
     }
 
-    private static SheetComposerPlacement ToPlacement(ComposerPlacementDisplayRow row)
-    {
-        if (!double.TryParse(row.XmmText, NumberStyles.Float, CultureInfo.InvariantCulture, out var x))
-        {
-            throw new InvalidOperationException($"{row.DetailNumber}: X mm must be a number.");
-        }
-
-        if (!double.TryParse(row.YmmText, NumberStyles.Float, CultureInfo.InvariantCulture, out var y))
-        {
-            throw new InvalidOperationException($"{row.DetailNumber}: Y mm must be a number.");
-        }
-
-        int? scale = null;
-        var scaleText = row.ScaleText?.Trim() ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(scaleText))
-        {
-            if (!int.TryParse(scaleText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) || parsed < 1 || parsed > 24000)
-            {
-                throw new InvalidOperationException($"{row.DetailNumber}: Scale must be blank or an integer from 1 to 24000.");
-            }
-
-            scale = parsed;
-        }
-
-        return new SheetComposerPlacement(row.DetailNumber, row.CanonicalViewName, x, y, scale);
-    }
-
     private bool ConfirmMissingCustomPdfArt(System.Collections.Generic.IReadOnlyList<string> missing)
     {
         var shown = missing.Take(20).ToList();
@@ -553,11 +408,7 @@ public partial class SheetComposerWindow : Window
 
     private string? PromptForCustomSheetPath(DateTime generatedUtc)
     {
-        var sheetNumber = _assignedSheetNumber ?? "";
-        var fallback = $"KOR-Custom-Sheet-{generatedUtc:yyyyMMdd-HHmmss}";
-        var fileName = string.IsNullOrWhiteSpace(sheetNumber)
-            ? $"{fallback}.pdf"
-            : $"{SanitizeFileName(sheetNumber)}.pdf";
+        var fileName = $"KOR-Custom-Sheet-{generatedUtc:yyyyMMdd-HHmmss}.pdf";
         var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var dialog = new SaveFileDialog
         {
@@ -738,8 +589,11 @@ public partial class SheetComposerWindow : Window
         var height = SheetHeightMm * _sheetPxPerMm;
         SheetCanvas.Width = width;
         SheetCanvas.Height = height;
-        PlacementItems.Width = width;
-        PlacementItems.Height = height;
+        foreach (var layer in new FrameworkElement[] { PlacementArt, PlacementItems, PlacementLabels })
+        {
+            layer.Width = width;
+            layer.Height = height;
+        }
 
         SheetPaper.Width = width;
         SheetPaper.Height = height;
@@ -910,7 +764,7 @@ public partial class SheetComposerWindow : Window
     // ------------------------------------------------------------------------------ project detail sets (row 9666)
     // A job's own sheets of approved details, saved in KorStandards through the db 197/198/200 procedures; the office
     // standard sheets are the same thing with Owner 'office', for the gatekeeper only. Nothing here touches the MASTER
-    // (Ian #124982: a project set never saves to MASTER) - Save to master above is unchanged and separate.
+    // (Ian #124982: a project set never saves to MASTER) - and nothing in this window writes a Revit file.
 
     private const string NewSetChoice = "New set…";
     private const string ProjectSetCaption = "Standard Details - Project set";
@@ -1238,7 +1092,7 @@ public partial class SheetComposerWindow : Window
         var size = ComputePlacementSizeMm(row);
         var (left, top) = ProjectSheetFrame.ToStored(centre.X, centre.Y, size.Width, size.Height);
         // The view's 1:N scale. Opened and not resized: as stored. Resized: the scale that shows the same view extents in
-        // the new box (extent = width x scale). Placed here: the composer's own scale value, as Save to master sends it.
+        // the new box (extent = width x scale). Placed here: the composer's own Size value (100 = 155 mm wide).
         int? scale = row.LoadedScale is { } loaded
             ? row.FixedSizeMm is not null || row.LoadedWidthMm <= 0 ? loaded : Math.Max(1, (int)Math.Round(loaded * row.LoadedWidthMm / size.Width))
             : TryParseScale(row.ScaleText);
@@ -1503,6 +1357,21 @@ public partial class SheetComposerWindow : Window
         if (selectedId is { } id) SetSheetsList.SelectedItem = _setSheets.FirstOrDefault(s => s.Id == id);
     }
 
+    /// <summary>Each detail on the canvas: its box in sheet millimetres from the sheet's top-left (as held) and in canvas
+    /// pixels (as drawn), so a test can hold the drawing to the stored values. Internal for SheetComposerCanvasTests.</summary>
+    internal IReadOnlyList<(string DetailNumber, Rect Mm, Rect Px)> CanvasPlacements()
+        => _placements.Select(row =>
+        {
+            var centre = ReadPlacementCenter(row);
+            var size = ComputePlacementSizeMm(row);
+            return (row.DetailNumber,
+                new Rect(centre.X - (size.Width / 2), centre.Y - (size.Height / 2), size.Width, size.Height),
+                new Rect(row.CanvasLeft, row.CanvasTop, row.CanvasWidth, row.CanvasHeight));
+        }).ToList();
+
+    /// <summary>Canvas pixels per sheet millimetre at the current size of the drawing area.</summary>
+    internal double CanvasPixelsPerMm => _sheetPxPerMm;
+
     private void SetFrame(ProjectSheetFrame frame)
     {
         _frame = frame;
@@ -1542,10 +1411,6 @@ public partial class SheetComposerWindow : Window
     // Bumped on every list load so a slow occupancy check cannot annotate a list that has moved on.
     private int _loadGeneration;
 
-    // The number Revit assigned on save; null until then. The label beside "Sheet #" shows a hint before
-    // that, and the hint must never be read as a number, so nothing reads the label's text.
-    private string? _assignedSheetNumber;
-
     private bool HasSheetName => !string.IsNullOrWhiteSpace(SheetNameBox.Text);
 
     private void ToggleBusy(bool busy)
@@ -1567,25 +1432,10 @@ public partial class SheetComposerWindow : Window
 
     private void RefreshActionStates()
     {
-        var actions = GetActionStates(_canPublish, _busy, HasSheetName);
-        OpenPdfButton.IsEnabled = actions.OpenPdf;
-        CreatePdfSheetButton.IsEnabled = actions.CreatePdfSheet;
-        SaveButton.IsEnabled = actions.SaveToMaster;
-
-        // Someone who cannot publish will never use these; leaving them permanently greyed makes the
-        // whole window read as broken, which is exactly how it reached Jim on 2026-09-09.
-        var governed = _canPublish ? Visibility.Visible : Visibility.Collapsed;
-        OpenPdfButton.Visibility = governed;
-        SaveButton.Visibility = governed;
-
-        ActionHintText.Text = DescribeActionState(_canPublish, _busy, HasSheetName, _placements.Count);
+        CreatePdfSheetButton.IsEnabled = CanCreatePdfSheet(_busy, HasSheetName);
+        ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         if (officeOpen) ActionHintText.Text = CurrentProjectSetState().OfficeNextStep();
-        // "Sheet # assigned on save" is the MASTER's next S1.NN: it means nothing for an office sheet (its number is its
-        // shell's) or for a project-set sheet already on the canvas, so it shows only for a sheet not yet in a set.
-        var masterNumber = !officeOpen && _openSheetId is null ? Visibility.Visible : Visibility.Collapsed;
-        SheetNumberLabel.Visibility = masterNumber;
-        SheetNumberText.Visibility = masterNumber;
         // Office sheets carry no job instructions: no "Project changes" column for them.
         if (PlacementsGrid.Columns.Count > 2)
             PlacementsGrid.Columns[2].Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
@@ -1594,30 +1444,28 @@ public partial class SheetComposerWindow : Window
 
     private void SheetNameBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => RefreshActionStates();
 
-    /// <summary>
-    /// Both outputs need a name: the governed sheet carries it in Revit, the personal PDF is stamped with it.
-    /// Save to master and the governed Open PDF also need publisher permission; Open PDF needs no name
-    /// because it opens an already-saved sheet by number.
-    /// </summary>
-    internal static (bool SaveToMaster, bool OpenPdf, bool CreatePdfSheet) GetActionStates(bool canPublish, bool busy, bool hasSheetName)
-        => (!busy && canPublish && hasSheetName, !busy && canPublish, !busy && hasSheetName);
+    /// <summary>The PDF is stamped with the sheet's name, so it needs one. The same for everyone: the composer writes no
+    /// Revit file (Save to master was removed 8 Dec 2026), so no output here needs publisher permission.</summary>
+    internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName) => !busy && hasSheetName;
 
     /// <summary>
     /// Why the buttons are in the state they are, in the words of the thing the user still has to do.
-    /// Empty once there is nothing blocking them.
     /// </summary>
-    internal static string DescribeActionState(bool canPublish, bool busy, bool hasSheetName, int placementCount)
+    internal static string DescribeActionState(bool busy, bool hasSheetName, int placementCount)
     {
         if (busy) return "Working…";
         if (placementCount == 0 && !hasSheetName) return "Add details to the sheet, then give it a name.";
         if (placementCount == 0) return "Add at least one detail to the sheet.";
         if (!hasSheetName) return "Give the sheet a name to create a PDF.";
-        return canPublish ? "" : "Ready. Create PDF sheet gives you a personal copy; the governed sheet is the gatekeeper's.";
+        return "Ready. Create PDF sheet makes the PDF for the drafter.";
     }
+
+    /// <summary>The count under the canvas: these are the details ON the sheet, not a selection (the 8 Dec walk).</summary>
+    internal static string PlacementSummary(int count) => $"{count} detail(s) on this sheet";
 
     private void UpdatePlacementSummary()
     {
-        PlacementSummaryText.Text = $"{_placements.Count} detail(s) selected";
+        PlacementSummaryText.Text = PlacementSummary(_placements.Count);
         // The hint reads on the placement count too, so it has to move when details come and go.
         RefreshActionStates();
     }

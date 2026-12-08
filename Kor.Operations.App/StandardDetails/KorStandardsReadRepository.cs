@@ -417,15 +417,19 @@ WHERE p.DetailNumber=@key AND p.IsPlaceable=1 AND p.IsSheet=0", cn);
             reader.IsDBNull(2) ? null : reader.GetDateTimeOffset(2).UtcDateTime);
     }
 
-    internal async Task<string> LoadDrawingProvenanceAsync(string number)
+    /// <summary>When the drawing was captured, and the capture's own source line (kept for the tooltip: "R24 sheet D1.05
+    /// v15059045 Rvt2026 bw" is machine text, not a caption). Null when no drawing is captured.</summary>
+    internal async Task<(DateTime? CapturedAtUtc, string? Source)?> LoadDrawingProvenanceAsync(string number)
     {
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
         await using var cmd = new SqlCommand(@"
-SELECT CONCAT(COALESCE(Source, N'Source not recorded'), N' · captured ', CONVERT(nvarchar(33), RenderedAtUtc, 127))
+SELECT RenderedAtUtc, Source
 FROM detail.RenderedImage WHERE EntityKind=N'detail' AND EntityKey=@key", cn);
         AddNVarChar(cmd, "@key", 64, number);
-        return (await cmd.ExecuteScalarAsync()) as string ?? "No captured drawing.";
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        return (reader.IsDBNull(0) ? null : reader.GetDateTimeOffset(0).UtcDateTime, reader.IsDBNull(1) ? null : reader.GetString(1));
     }
 
     internal async Task<DataTable> LoadReviewHistoryAsync()

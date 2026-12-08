@@ -42,7 +42,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 [Collection("One WPF Application per test process")]    // never beside IntakeScreensRenderTests: see that class
 public sealed class StandardDetailsLiveRenderTests
 {
-    private const string InstalledConfig = @"C:\KOR-Operations\Kor.Operations.App.dll.config";
+    internal const string InstalledConfig = @"C:\KOR-Operations\Kor.Operations.App.dll.config";
 
     [Fact]
     public void Sheets_tab_lists_the_cover_sheets_live()
@@ -178,7 +178,7 @@ public sealed class StandardDetailsLiveRenderTests
                 Assert.Empty(review.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "review-verified.pdf"), review.Pdf);
 
-                var composer = new SheetComposerWindow(repository, null, null, false, null, Guid.Empty, false, null, null)
+                var composer = new SheetComposerWindow(repository, null, false, null, null)
                 { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
                 composer.Show();
                 Pump(() => composer.DetailsGrid.Items.Count > 1 && composer.SearchBox.IsEnabled, TimeSpan.FromSeconds(30));
@@ -223,7 +223,7 @@ public sealed class StandardDetailsLiveRenderTests
 
     /// <summary>The three option sets StandardDetailsWindow reads on Loaded, from the installed app's own
     /// .config (the testhost has no App.config of the app's) - the same keys CompositionHelpers reads.</summary>
-    private static IServiceProvider BuildServices(XDocument config)
+    internal static IServiceProvider BuildServices(XDocument config, bool withPromoter = false)
     {
         string Conn(string name) => config.Descendants("connectionStrings").Elements("add")
             .FirstOrDefault(x => (string?)x.Attribute("name") == name)?.Attribute("connectionString")?.Value ?? "";
@@ -235,7 +235,9 @@ public sealed class StandardDetailsLiveRenderTests
             {
                 KorStandardsDb = Conn("KorStandardsDb"),
                 KorTransmittalsDb = Conn("KorTransmittalsDb"),
-                // the promoter (write) login is left out on purpose: this harness only reads
+                // the promoter (write) login is left out on purpose: this harness only reads. The UI host (StandardDetailsUiHostTests)
+                // asks for it, so the window offers what the app offers; its walk presses no write.
+                KorStandardsPromoterDb = withPromoter ? Conn("KorStandardsPromoterDb") : "",
             })
             .AddSingleton(new StorageOptions
             {

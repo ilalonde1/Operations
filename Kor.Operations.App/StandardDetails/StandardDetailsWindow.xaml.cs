@@ -124,6 +124,30 @@ public partial class StandardDetailsWindow : Window
         }));
     }
 
+    private string? _longRunning;
+
+    /// <summary>Starts the busy band for a long Tools action: a moving bar, what is running, the latest step under it, and the
+    /// Tools menu and Add detail off until <see cref="EndLongRunning"/>. Internal so a render test shows the state without
+    /// running the action (Publish and Save layout write the MASTER and the office sets).</summary>
+    internal void ShowLongRunning(string what)
+    {
+        _longRunning = what;
+        LongRunningText.Text = what;
+        LongRunningPanel.Visibility = Visibility.Visible;
+        StatusStrip.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF6, 0xEE));
+        UpdateActionStates();
+    }
+
+    internal void EndLongRunning()
+    {
+        _longRunning = null;
+        LongRunningPanel.Visibility = Visibility.Collapsed;
+        StatusStrip.Background = new SolidColorBrush(Color.FromRgb(0xF6, 0xF7, 0xF9));
+        UpdateActionStates();
+    }
+
+    internal bool IsLongRunning => _longRunning is not null;
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
@@ -211,11 +235,14 @@ public partial class StandardDetailsWindow : Window
                 ShowPreviewBytes(bytes);
                 if (row.IsDetail)
                 {
-                    var provenance = "Capture information unavailable.";
+                    (DateTime? CapturedAtUtc, string? Source)? provenance = null;
+                    var failed = false;
                     try { provenance = await _korStandardsRepo.LoadDrawingProvenanceAsync(row.DetailNumber); }
-                    catch (Exception ex) { Log.Warning(ex, "Standard Details: capture information unavailable for {Number}.", row.DetailNumber); }
+                    catch (Exception ex) { failed = true; Log.Warning(ex, "Standard Details: capture information unavailable for {Number}.", row.DetailNumber); }
                     if (token != _previewToken) return;
-                    DrawingFootnote.Text = provenance; DrawingFootnote.Visibility = Visibility.Visible;
+                    DrawingFootnote.Text = failed ? "Capture date unavailable." : CaptureCaption(provenance?.CapturedAtUtc);
+                    DrawingFootnote.ToolTip = provenance?.Source; // the capture's machine line, for whoever needs it
+                    DrawingFootnote.Visibility = Visibility.Visible;
                 }
                 return;
             }
@@ -225,6 +252,15 @@ public partial class StandardDetailsWindow : Window
         ShowPreviewEmpty(row.IsDetail
             ? "No drawing stored for this detail yet."
             : "No image rendered for this part yet — the next parts render adds it to the store.");
+    }
+
+    /// <summary>The line under a drawing: "captured 30 Oct 2026", in the reader's own calendar day (8 Dec walk: it read
+    /// "R24 sheet D1.05 v15059045 Rvt2026 bw · captured 2026-10-30T21:59:38.76849252").</summary>
+    internal static string CaptureCaption(DateTime? capturedAtUtc, TimeZoneInfo? zone = null)
+    {
+        if (capturedAtUtc is not { } utc) return "No captured drawing.";
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
+        return "captured " + local.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void ShowPreviewBytes(byte[] png)
@@ -304,17 +340,28 @@ public partial class StandardDetailsWindow : Window
 
         AddGroupButton.IsEnabled = canManageGroups; AddSubgroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RenameGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RemoveGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null;
         CreateRecordButton.IsEnabled = canContribute; UploadVersionButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false }; LinkDetailButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _korStandardsRepo is not null; RegistersButton.IsEnabled = _korStandardsRepo is not null; PublishToMasterButton.IsEnabled = _korStandardsRepo is not null && (_policy?.CanPublish() == true); ComposeSheetButton.IsEnabled = _korStandardsRepo is not null; AssignRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _groupSchemaAvailable && canAssignToSelectedGroup; DeleteRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false };
-        OpenFileButton.IsEnabled = selectedVersion is not null; SubmitButton.IsEnabled = canContribute && selectedVersion is not null && selectedVersion.Status == StatusDraft; ApproveButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); RejectButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); PublishButton.IsEnabled = (_policy?.CanPublish() == true) && selectedVersion is not null && selectedVersion.Status == StatusApproved;
+        OpenFileButton.IsEnabled = selectedVersion is not null; SubmitButton.IsEnabled = canContribute && selectedVersion is not null && selectedVersion.Status == StatusDraft; ApproveButton.IsEnabled = CanApprove(_policy?.CanApproveOrReject() == true, _promoterRepo is not null, selectedDoc is { IsDetail: true } or { IsPart: true }, selectedDoc?.StatusLabel, selectedVersion is not null && selectedVersion.Status == StatusSubmitted); RejectButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); PublishButton.IsEnabled = (_policy?.CanPublish() == true) && selectedVersion is not null && selectedVersion.Status == StatusApproved;
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
         OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
+        // While Publish or Save layout runs, no second Tools action and no Add detail can start (both go to the one bridge).
+        ToolsButton.IsEnabled = !IsLongRunning;
+        AddDetailButton.IsEnabled = !IsLongRunning;
     }
+
+    /// <summary>Approve is for something not yet approved: an approved detail, sheet or part has nothing to approve (8 Dec walk:
+    /// it stayed enabled). A sheet row is a catalogue detail (IsDetail with IsSheet, LoadDocumentsUiAsync), so it takes the same
+    /// path. A legacy document version is approvable while submitted.</summary>
+    internal static bool CanApprove(bool mayDecide, bool hasPromoter, bool isDetailOrPart, string? statusLabel, bool versionSubmitted)
+        => mayDecide && ((isDetailOrPart && hasPromoter && !string.Equals(statusLabel, "Approved", StringComparison.Ordinal)) || versionSubmitted);
 
     private void ApplyCatalogModeLayout(DocumentRow? row)
     {
         var sheetLayout = _sheetsMode || row?.IsSheet == true;
         CatalogListColumn.MinWidth = sheetLayout ? 470 : 360;
-        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : 2.25, GridUnitType.Star);
+        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : 2.6, GridUnitType.Star);
+        // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
+        ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);
         PreviewEmpty.MaxWidth = sheetLayout ? 520 : 360;

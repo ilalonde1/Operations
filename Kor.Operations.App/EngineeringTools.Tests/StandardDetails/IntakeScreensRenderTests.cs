@@ -112,7 +112,7 @@ public sealed class IntakeScreensRenderTests
         Visibility newSetBoxWithSetChosen = Visibility.Visible, shellBoxInOffice = Visibility.Collapsed, newSetBoxInOffice = Visibility.Collapsed;
         string combineHint = "", officeJob = "", saveLabel = "", officeHidden = "", backToJob = "";
         var detailsScroll = System.Windows.Controls.ScrollBarVisibility.Disabled;
-        var masterNumberWhenOpen = Visibility.Visible;
+        var noRevitWrite = "";
 
         var thread = new Thread(() =>
         {
@@ -126,7 +126,7 @@ public sealed class IntakeScreensRenderTests
 
                 var catalogue = new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;");
                 var promoter = new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;");
-                var window = new SheetComposerWindow(catalogue, null, null, false, null, Guid.Empty, canPublish: true,
+                var window = new SheetComposerWindow(catalogue, null, canPublish: true,
                     projectSetWriter: promoter, canContribute: true, actorIdentity: "lfinnigan@korstructural.com");
                 // A job with one saved set chosen, its first sheet on the canvas and selected: the Name box holds THAT
                 // sheet's name (the first version of this render selected row 2 under row 1's name - a setup fault, since
@@ -153,7 +153,8 @@ public sealed class IntakeScreensRenderTests
                 }, new System.Collections.Generic.Dictionary<string, System.Windows.Media.Imaging.BitmapSource?>());
                 saveLabel = $"{window.SaveToProjectButton.Content}|{window.SaveToProjectButton.IsEnabled}|{window.PlacementsGrid.Items.Count}|{window.SheetNameBox.Text}|{window.SetSheetsList.Items[0]}";
                 detailsScroll = window.DetailsGrid.HorizontalScrollBarVisibility;
-                masterNumberWhenOpen = window.SheetNumberLabel.Visibility;
+                // Save to master and Open saved sheet are gone (8 Dec 2026): the footer holds only the PDF output.
+                noRevitWrite = $"{window.FindName("SaveButton") is null}|{window.FindName("OpenPdfButton") is null}|{window.FindName("SheetNumberLabel") is null}|{window.PlacementSummaryText.Text}";
 
                 foreach (var element in new FrameworkElement[] { window.ProjectSetPanel, window.OfficeSetsCheckBox, window.SaveToProjectButton,
                              window.CombinePdfButton, window.SetSheetsList, window.SheetUpButton, window.FindSetsButton })
@@ -176,7 +177,7 @@ public sealed class IntakeScreensRenderTests
                 shellBoxInOffice = window.ShellSheetNumberBox.Visibility;
                 newSetBoxInOffice = window.NewSetNameBox.Visibility;
                 officeJob = window.ProjectNumberBox.Text + "|" + window.ProjectInstructionsBox.Text + "|" + window.SheetNameBox.Text; // put aside
-                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.SheetNumberLabel.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.ActionHintText.Text}";
+                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.ActionHintText.Text}";
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-office.png"), new Size(window.Width, window.Height));
                 window.OfficeSetsCheckBox.IsChecked = false;
                 backToJob = window.ProjectNumberBox.Text + "|" + window.SheetNameBox.Text + "|" + window.ProjectHandoffRow.Visibility + "|" + window.PlacementsGrid.Items.Count;
@@ -199,13 +200,13 @@ public sealed class IntakeScreensRenderTests
         // The set's sheet 1 is on the canvas: its 3 details are in the grid, the button replaces it, the list says so.
         Assert.Equal("Update in set|True|3|Foundations and slab edges|1.  Foundations and slab edges  (3 details)  - on the canvas", saveLabel);
         Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", combineHint); // the button and its status: one source
-        Assert.Equal(Visibility.Collapsed, masterNumberWhenOpen); // no "Sheet # assigned on save" for a sheet already in a set
+        Assert.Equal("True|True|True|3 detail(s) on this sheet", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
         // Item 5 of the 7 Dec review: the details grid does scroll sideways in the app (WPF's default); the render cannot show it.
         Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, detailsScroll);
         Assert.Equal(Visibility.Visible, shellBoxInOffice);
         Assert.Equal(Visibility.Visible, newSetBoxInOffice);
         Assert.Equal("office||", officeJob);
-        Assert.Equal("Collapsed|Collapsed|Collapsed|Office standard sheets|0|Collapsed|Office sheet: pick an office set (Find sets), or name a new one.", officeHidden); // the job sheet is put aside, canvas too
+        Assert.Equal("Collapsed|Collapsed|Office standard sheets|0|Collapsed|Office sheet: pick an office set (Find sets), or name a new one.", officeHidden); // the job sheet is put aside, canvas too
         Assert.Equal("30816-02|Foundations and slab edges|Visible|3", backToJob);       // and comes back whole
     }
 
