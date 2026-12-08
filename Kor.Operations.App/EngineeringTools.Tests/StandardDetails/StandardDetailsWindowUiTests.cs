@@ -155,7 +155,7 @@ public sealed class StandardDetailsWindowUiTests
     public void A_new_set_does_not_inherit_the_previous_sets_instructions()
     {
         Exception? failure = null;
-        string withSet = "", afterNew = "", typedKept = "", newLabel = "";
+        string withSet = "", afterNew = "", typedKept = "", newLabel = "", afterOffice = "";
         var thread = new Thread(() =>
         {
             try
@@ -180,6 +180,17 @@ public sealed class StandardDetailsWindowUiTests
                 afterNew = window.ProjectInstructionsBox.Text;
                 newLabel = window.NewSetNameBox.Visibility.ToString();
 
+                // Review 4935: a set chosen, the office sets opened and closed again - the set's instructions come back with the job,
+                // the choices are empty ("New set…" until Find sets), so they must not stay for Add to set to give a new set.
+                var gatekeeper = new SheetComposerWindow(new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;"), null,
+                    canPublish: true, projectSetWriter: new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;"),
+                    canContribute: true, actorIdentity: "test");
+                gatekeeper.ProjectNumberBox.Text = "30816-02";
+                apply.Invoke(gatekeeper, new object?[] { new[] { set }, set.Id });
+                gatekeeper.OfficeSetsCheckBox.IsChecked = true;
+                gatekeeper.OfficeSetsCheckBox.IsChecked = false;
+                afterOffice = $"{gatekeeper.ProjectNumberBox.Text}|{gatekeeper.ProjectInstructionsBox.Text}|{gatekeeper.SetCombo.SelectedItem}";
+
                 // Typed before any set was shown: the user's own, kept when the (empty) choices are applied.
                 var fresh = Build();
                 fresh.ProjectNumberBox.Text = "30816-03";
@@ -200,6 +211,7 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("", afterNew);
         Assert.Equal("Visible", newLabel);
         Assert.Equal("Typed by the engineer.", typedKept);
+        Assert.Equal("30816-02||New set…", afterOffice);
     }
 
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)

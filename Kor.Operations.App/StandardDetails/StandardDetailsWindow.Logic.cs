@@ -1010,7 +1010,8 @@ public partial class StandardDetailsWindow
         }
     }
 
-    // Measured, not guessed (walk 2, 8 Dec): Save layout 12:08:35-12:14:04 = 5.5 min; Publish to Master 10:12-10:32 = 20 min.
+    // Each timed once (walk 2, 8 Dec): Save layout 12:08:35-12:14:04 = 5.5 min on a freshly opened MASTER (a later run in the
+    // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
     internal const string SaveLayoutDuration = "about 5-6 minutes";
     internal const string PublishDuration = "about 20 minutes";
 
@@ -1033,7 +1034,7 @@ public partial class StandardDetailsWindow
             $"Bring the layout of the MASTER back into the office sets?\n\nMASTER:\n{options.MasterPath}\n\n"
             + "Every catalogue viewport and title you moved on the MASTER in Revit (and saved) is written to the office sets, so the next "
             + "publish builds them where they are now. Nothing changes in Revit. Only moves are saved: a viewport added, removed or moved to "
-            + "another sheet stops it, and nothing is written.\n\nSave layout takes " + SaveLayoutDuration + ".",
+            + "another sheet stops it, and nothing is written.\n\nSave layout takes " + SaveLayoutDuration + " (timed on a freshly opened MASTER).",
             "Standard Details - Save layout",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
