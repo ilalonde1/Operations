@@ -19,7 +19,10 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///                                              Arch E title block's size (1219.2 x 914.4 mm, the size the office Arch E sheets
 ///                                              are stored at, set 1011), three approved details with short instructions, each with
 ///                                              its occurrence in KOR-Standard-Details-R24.rvt as set 1011 has it; prints the set id.
-///   KOR_PROJECTSET_PROOF_RETIRE=&lt;set id&gt;        retire that set (the procedure refuses a reason under 20 characters).
+///                                              Refuses, creating nothing, while a live set of that name exists for the job.
+///   KOR_PROJECTSET_PROOF_RETIRE=&lt;set id&gt; and KOR_PROJECTSET_PROOF_JOB=&lt;job number&gt;   read the set first and retire it only if
+///                                              it is a live job set of that job named as above (the procedure refuses a reason
+///                                              under 20 characters).
 /// COVERS: the save and the retire reach the database through the app's own repository and come back ok, and the set reads
 /// back through detail.vw_ProjectSetDetails with three placements in order. DOES NOT COVER: the palette or the drafter (they are
 /// proven in Revit), any check that the job's title block really is Arch E. A same-class fault it would NOT catch: a detail that
@@ -38,6 +41,9 @@ public sealed class ProjectSetProof9667Tests
     public async Task Create_the_temporary_job_set()
     {
         var job = Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_CREATE")!.Trim();
+        // review 4932: a variable left set in a shell must not make a second TEST set on the next full run - refuse while one is live
+        var live = (await new KorStandardsReadRepository(Conn("KorStandardsDb")).LoadProjectSetsAsync(job, "job")).Where(s => s.Name == SetName).ToArray();
+        Assert.True(live.Length == 0, $"a live '{SetName}' set already exists for {job} (id {string.Join(", ", live.Select(s => s.Id))}): retire it first, nothing created");
         var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
         // From office set 1011 (Concrete tower - E, Arch E sheets): number, size, scale, viewport type and occurrence as stored there.
         ProjectPlacementPayload P(string number, decimal left, decimal top, decimal w, decimal h, string instruction, string occurrence) =>
@@ -65,6 +71,14 @@ public sealed class ProjectSetProof9667Tests
     public async Task Retire_the_temporary_job_set()
     {
         var id = int.Parse(Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_RETIRE")!.Trim());
+        // review 4932: retire ONLY the TEST set - the id must be a live job set of KOR_PROJECTSET_PROOF_JOB named SetName, read first
+        var job = (Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_JOB") ?? "").Trim();
+        Assert.False(job.Length == 0, "set KOR_PROJECTSET_PROOF_JOB to the TEST set's job number: the set is read before it is retired");
+        var target = (await new KorStandardsReadRepository(Conn("KorStandardsDb")).LoadProjectSetsAsync(job, "job")).SingleOrDefault(s => s.Id == id);
+        Assert.True(target is not null, $"set {id} is not a live job set of {job}: nothing retired");
+        Assert.True(target!.Name == SetName && target.Owner == "job" && target.JobNumber == job,
+            $"set {id} is '{target.Name}' ({target.Owner} {target.JobNumber}), not the TEST set '{SetName}': nothing retired");
+        _out.WriteLine($"READ set {target.Id} '{target.Name}' {target.Owner} {target.JobNumber}, {target.SheetCount} sheet(s)");
         var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
         var r = await promoter.RetireProjectSetAsync(id,
             "Rows 9667/9668 proof on KOR-302N done (8 Dec 2026); temporary TEST set retired as planned.", ChangedBy);
