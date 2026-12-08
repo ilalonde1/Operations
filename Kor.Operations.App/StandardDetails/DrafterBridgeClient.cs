@@ -112,9 +112,14 @@ internal sealed class DrafterBridgeClient
             throw new InvalidOperationException($"Could not queue Drafter bridge command '{verb}' in '{inbox}'.", ex);
         }
 
+        var queuedLocalUtc = DateTime.UtcNow;
         _queued?.Invoke(id, verb);
         var clock = Stopwatch.StartNew();
-        Log.Information("Bridge {Verb} {Id}: queued", verb, id);
+        // The share's clock against this PC's (review 4942): the command file's write time as the share stamped it, minus this PC's
+        // time just after writing it. The reply's lag below is corrected by it, so a skew between the PC and 302N does not go into the
+        // measurement (what remains is at most the command write's own duration). Null when the bridge took the file first.
+        var skewMs = CommandWriteSkewMs(commandPath, queuedLocalUtc);
+        Log.Information("Bridge {Verb} {Id}: queued (share clock minus PC clock {SkewMs} ms)", verb, id, skewMs);
 
         var deadline = DateTime.UtcNow.Add(timeout);
         Exception? lastReadError = null;
@@ -134,9 +139,10 @@ internal sealed class DrafterBridgeClient
             {
                 detectedLogged = true;
                 var written = _probe.LastWriteTimeUtc(replyPath);
-                var lagMs = written is { } w ? (long)(DateTime.UtcNow - w).TotalMilliseconds : (long?)null;
-                Log.Information("Bridge {Verb} {Id}: reply detected at {DetectedMs} ms by {DetectedBy}, {LagMs} ms after the bridge wrote it",
-                    verb, id, clock.ElapsedMilliseconds, notified ? "change notification" : "directory query", lagMs);
+                var lagMs = written is { } w ? (long)(DateTime.UtcNow - w).TotalMilliseconds + (skewMs ?? 0) : (long?)null;
+                Log.Information("Bridge {Verb} {Id}: reply detected at {DetectedMs} ms by {DetectedBy}, {LagMs} ms after the bridge wrote it "
+                    + "(clock skew {Corrected})", verb, id, clock.ElapsedMilliseconds, notified ? "change notification" : "directory query", lagMs,
+                    skewMs is null ? "NOT corrected" : "corrected");
             }
 
             try
@@ -186,6 +192,20 @@ internal sealed class DrafterBridgeClient
                 ? " The request was already picked up; it may still execute."
                 : " The request was withdrawn from the inbox.";
         throw new TimeoutException($"Timed out waiting {timeout:g} for Drafter bridge command '{verb}' reply at '{replyPath}'.{withdrawal}{detail}");
+    }
+
+    /// <summary>The share's clock minus this PC's, in ms, read off the command file just queued; null when it is already gone.</summary>
+    private static long? CommandWriteSkewMs(string commandPath, DateTime localUtcAfterWrite)
+    {
+        try
+        {
+            var info = new FileInfo(commandPath);
+            return info.Exists ? (long)(info.LastWriteTimeUtc - localUtcAfterWrite).TotalMilliseconds : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The reply's text: UTF-8, with a byte-order mark dropped if the writer put one (File.ReadAllText dropped it too).</summary>

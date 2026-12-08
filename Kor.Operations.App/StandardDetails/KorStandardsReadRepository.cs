@@ -647,6 +647,8 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
     /// left on the office sheets, keyed by the master's FILE NAME (e.g. KOR-Standard-Details-R24.rvt). Null when nothing has
     /// been recorded for it - the publish's drift check then stops rather than skip itself. With the hashes the build recorded
     /// (db 203; NEEDS 203 - before it the view has no hash columns and this read fails, stopping the publish before any model opens).
+    /// Its callers: MasterPublisher.PublishAsync (Save layout does not read it) and the gated live tests (OfficeBuildLiveTests, the
+    /// 302N proof), which fail the same way until 203 is applied.
     /// </summary>
     public async Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document)
     {

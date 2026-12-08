@@ -450,16 +450,37 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     public async Task The_build_records_the_hash_of_the_master_read_back_from_the_share_not_the_temps()
     {
         AuthoringOnDiskAndLayoutAsBuilt();
+        _bridge.ExportPdfs = true; // a complete capture: every hash is recorded
         // The share holds other bytes than the temp the publish wrote: what is recorded must be what the next publish will read.
         _recorder.AfterReplace = () => File.AppendAllText(_master, " as the share holds it");
 
-        await PublishAsync();
+        var result = await PublishAsync();
+
+        Assert.True(result.PdfCaptureComplete, string.Join("; ", result.PdfCapture.Failures));
 
         var hashes = Assert.IsType<OfficeBuildHashes>(_recorder.Hashes);
         Assert.Equal(Sha(System.Text.Encoding.UTF8.GetBytes("built master as the share holds it")), hashes.MasterSha256);
         Assert.NotEqual(Sha(System.Text.Encoding.UTF8.GetBytes("built master")), hashes.MasterSha256);
         Assert.Equal(Sha(_authoring), hashes.AuthoringSha256);
         Assert.Equal(await CatalogueShaAsync(), hashes.CatalogueSha256);
+    }
+
+    [Fact]
+    public async Task A_publish_with_incomplete_pdf_capture_records_no_authoring_or_catalogue_hash_so_the_next_one_runs_in_full()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt(); // the fake's exports all fail; the publish is told to allow it (the "publish anyway" path)
+
+        var result = await PublishAsync();
+
+        Assert.False(result.PdfCaptureComplete);
+        var hashes = Assert.IsType<OfficeBuildHashes>(_recorder.Hashes);
+        Assert.Equal(Sha(_master), hashes.MasterSha256); // the MASTER read back: the drift check's skip stays sound
+        Assert.Null(hashes.AuthoringSha256);
+        Assert.Null(hashes.CatalogueSha256);
+        // And so the next publish, nothing else changed, is not "nothing to publish".
+        var next = _catalogue.LastBuild! with { Kind = "publish", Hashes = hashes };
+        Assert.False(PublishSkip.Decide(next, new OfficeBuildHashes(Sha(_master), Sha(_authoring), await CatalogueShaAsync()), false,
+            OfficeLayoutSave.Plan(await _catalogue.LoadOfficeLayoutAsync(), next.Placements, new Dictionary<long, string>())).NothingToPublish);
     }
 
     [Fact]
@@ -497,7 +518,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                      "remove the temp's Revit backups; published" })
             Assert.Contains(messages, m => m.StartsWith("\"Publish to Master\" step: \"" + step, StringComparison.Ordinal) && m.Contains("ms since the start"));
         var requests = _bridge.Requests().Length;
-        Assert.Equal(requests, messages.Count(m => m.EndsWith(": queued", StringComparison.Ordinal)));
+        Assert.Equal(requests, messages.Count(m => m.Contains(": queued (share clock minus PC clock", StringComparison.Ordinal)));
         Assert.Equal(requests, messages.Count(m => m.Contains("reply detected at")));
         Assert.Equal(requests, messages.Count(m => m.Contains("reply read")));
     }
@@ -709,6 +730,35 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         /// <summary>A path whose opendoc opens the document and then fails (a lost reply).</summary>
         internal string? FailOpenOf { get; set; }
 
+        /// <summary>exportviews writes a real one-page PDF per view (&lt;folder&gt;\&lt;key&gt;.pdf) and names it, so PDF capture completes.</summary>
+        internal bool ExportPdfs { get; set; }
+
+        private static object ExportRealPdfs(JsonObject r)
+        {
+            var folder = r["folder"]!.GetValue<string>();
+            Directory.CreateDirectory(folder);
+            return new
+            {
+                views = r["views"]!.AsArray().Select(v =>
+                {
+                    var key = v!["key"]!.GetValue<string>();
+                    var pdf = Path.Combine(folder, key + ".pdf");
+                    using (var doc = new PdfSharp.Pdf.PdfDocument())
+                    {
+                        var page = doc.AddPage();
+                        page.Width = PdfSharp.Drawing.XUnit.FromPoint(200);
+                        page.Height = PdfSharp.Drawing.XUnit.FromPoint(100);
+                        using (var gfx = PdfSharp.Drawing.XGraphics.FromPdfPage(page))
+                            gfx.DrawRectangle(PdfSharp.Drawing.XBrushes.Black, 10, 10, 50, 20);
+                        doc.Save(pdf);
+                    }
+
+                    return new { elementId = v["id"]!.GetValue<long>(), key, pdf, exists = true };
+                }).ToArray(),
+                failures = Array.Empty<object>(),
+            };
+        }
+
         internal JsonObject[] Requests()
         {
             lock (_requests) return _requests.ToArray();
@@ -831,6 +881,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                             new { sheet = Sheet, viewportId = 9003, viewId = 102, left_mm = 120.0, top_mm = 20.0, width_mm = 90.0, height_mm = 60.0, label_offset_mm = (double[]?)null, label_line_mm = (double?)null },
                         },
                     };
+                case "exportviews" when ExportPdfs:
+                    return ExportRealPdfs(r);
                 case "exportviews":
                     return new { views = Array.Empty<object>(), failures = r["views"]!.AsArray().Select(v => new { elementId = v!["id"]!.GetValue<long>(), key = v["key"]!.GetValue<string>(), reason = "not exported in this test" }).ToArray() };
                 default: throw new InvalidOperationException($"The fake bridge does not answer '{S("verb")}'.");

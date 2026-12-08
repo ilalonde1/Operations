@@ -58,7 +58,9 @@ internal sealed record PublishSkipDecision(bool NothingToPublish, string Why);
 ///     unsaved AUTHORING edits, and the office layout equals the last build's placements (<see cref="OfficeLayoutSave.Plan"/>: no
 ///     refusal, no field past the bridge's 0.5 mm) - then it says so in seconds without opening a model.
 /// DOES NOT COVER: a change to the Revit connector, the PDF export settings or anything else outside the three hashes - a publish
-/// made only to pick those up must change one of the inputs (or the MASTER) first.
+/// made only to pick those up must change one of the inputs (or the MASTER) first. AUTHORING already open in Revit with no unsaved
+/// edits: the publish builds from Revit's copy in memory (opendoc does not reload an open document), so a file saved over it by
+/// someone else meanwhile makes the recorded AUTHORING hash name bytes Revit did not publish (review 4942); not detected here.
 /// </summary>
 internal static class PublishSkip
 {

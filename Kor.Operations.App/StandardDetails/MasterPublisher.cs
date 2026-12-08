@@ -411,7 +411,7 @@ internal sealed class MasterPublisher
 
             // Only now, with the MASTER replaced: record what it holds, so the next publish's drift check compares with it - with
             // the hash of the MASTER READ BACK from the share (never the temp's: what the next publish compares is the file there).
-            var built = await HashesOfWhatWasBuiltAsync(controllerMasterPath, inputs);
+            var built = await HashesOfWhatWasBuiltAsync(controllerMasterPath, inputs, pdfCapture.IsComplete);
             steps.Done("hash the MASTER read back");
             var (recordedBuildId, recordFailure) = await RecordBuildAsync(builtPlacements, changedBy, backupPath, lastBuild, built);
             steps.Done("record the build");
@@ -556,6 +556,9 @@ internal sealed class MasterPublisher
         // batch's PDFs are handled, and they are handled CaptureParallelism at a time off the caller's thread. Revit's own export
         // time is unchanged; only the app's share overlaps it. The result is the same set in the same order: drawings and failures
         // are gathered per target and emitted in target order.
+        // SAFE ONLY BECAUSE (review 4942): the connector's exportviews (KOR.Drafter BridgeExec.ExportViews) never clears the folder -
+        // it deletes and rewrites only <key>.pdf for each view it is asked for - and each key is a detail number, which the targets
+        // hold once (grouped by detail number above), so no batch's export can touch a file of another batch.
         var batches = Batch(targets, PdfCaptureBatchSize).ToList();
         Task<BridgeReply> Export(IReadOnlyList<PublishedDetailViewRow> batch)
         {
@@ -776,8 +779,11 @@ internal sealed class MasterPublisher
 
     /// <summary>The hashes recorded with the build: the MASTER as READ BACK from the share now that it is replaced; AUTHORING's only
     /// when Revit held no unsaved edits of it at the start and the file is as it was then (else null: the next publish runs in full);
-    /// the catalogue as read at the start (approvals were re-checked equal before the replace).</summary>
-    private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs)
+    /// the catalogue as read at the start (approvals were re-checked equal before the replace). A publish whose PDF capture was NOT
+    /// complete (published anyway after the "PDFs may remain stale" prompt) records neither AUTHORING's nor the catalogue's hash
+    /// (review 4942): Publish to Master is the only path that captures the MASTER's drawings, so the next publish must not answer
+    /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>
+    private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs, bool pdfCaptureComplete)
     {
         string? master = null;
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -789,6 +795,12 @@ internal sealed class MasterPublisher
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Log.Warning("Publish to Master: the replaced MASTER could not be read back for its hash ({Error}); the next publish checks it in Revit", ex.Message);
+        }
+
+        if (!pdfCaptureComplete)
+        {
+            Log.Warning("Publish to Master: PDF capture was incomplete, so the build records no AUTHORING or catalogue hash; the next publish runs in full");
+            return new OfficeBuildHashes(master, null, null);
         }
 
         var authoringKept = !inputs.AuthoringHasUnsavedEdits && inputs.AuthoringStamp is not null && Equals(inputs.AuthoringStamp, AuthoringStamp());
