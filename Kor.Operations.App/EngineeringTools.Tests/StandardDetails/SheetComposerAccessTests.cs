@@ -9,7 +9,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// <summary>
 /// Covers the composer's one output (Create PDF sheet) and its hint, the count under the canvas, a personal PDF with no
 /// sheet number, and that the composer can no longer write a Revit file: no "Save to master" / "Open saved sheet" in the
-/// window, and no newsheet / placeview / setscale / savedoc verb anywhere in the composer's bridge code (removed 8 Dec 2026;
+/// window, and no newsheet / placeview / setscale / savedoc / delete verb anywhere in the composer's bridge code (removed 8 Dec 2026;
 /// the MASTER is built only by Publish to Master from the office sets).
 /// Does not cover: role lookup, WPF events, AUTHORING occupancy.
 /// A same-class fault this would not catch: a Revit write reached through another class the window calls (the check reads

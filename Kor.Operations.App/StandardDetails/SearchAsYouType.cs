@@ -30,12 +30,13 @@ internal sealed class SearchAsYouType
         _readQuery = readQuery ?? throw new ArgumentNullException(nameof(readQuery));
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _timer = new DispatcherTimer(DispatcherPriority.Input, dispatcher) { Interval = delay };
-        // An async event handler: anything it throws would reach the dispatcher and end the app, so it is logged here.
+        // An async event handler. The search (LoadDocumentsUiAsync) reports its own database failures in the window; anything
+        // else it throws goes to the app's DispatcherUnhandledException handler, which logs it, shows it and, for anything not
+        // fatal (UnhandledExceptionPolicy), lets the app continue - the same path an Enter search takes; never silent here.
         _timer.Tick += async (_, _) =>
         {
             _timer.Stop();
-            try { await SearchIfChangedAsync(); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Standard Details: the search as you type failed."); }
+            await SearchIfChangedAsync();
         };
     }
 
