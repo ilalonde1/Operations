@@ -129,7 +129,8 @@ Add-Check $S 'explicit ACEs on KOR-Standards|MASTER dir|MASTER .rvt' '0|8|0' { (
 Add-Check $S 'BMZ_FS_Drafting_RW rights on MASTER dir (was Modify; read-only since 09-07)' 'ReadAndExecute, Synchronize' { ((Get-Acl -LiteralPath "$fsRoot\template\MASTER").Access | Where-Object { $_.IdentityReference -like '*BMZ_FS_Drafting_RW' } | Select-Object -First 1).FileSystemRights.ToString() }
 Add-Check $S 'identities with write on MASTER dir' 'BUILTIN\Administrators,kor\Domain Admins,kor\ilalonde,NT AUTHORITY\SYSTEM' { (((Get-Acl -LiteralPath "$fsRoot\template\MASTER").Access | Where-Object { $_.FileSystemRights -match 'Modify|FullControl|Write|CreateFiles' } | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique) -join ',') }
 Add-Check $S 'App.config StandardDetails.MasterPath' "$fsRoot\template\MASTER\KOR-Standards-Master-R25.rvt" { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'key="StandardDetails\.MasterPath"\s+value="([^"]+)"').Groups[1].Value }
-Add-Check $S 'App.config StandardDetails.BridgeRoot' '\\KOR-302N\C$\KOR.Drafter\bridge' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'key="StandardDetails\.BridgeRoot"\s+value="([^"]+)"').Groups[1].Value }
+# 8 Dec (Ian, #151126/#151130): the publishers reach the 302N bridge folder through its share, not C$.
+Add-Check $S 'App.config StandardDetails.BridgeRoot' '\\KOR-302N\KorStandardDetails' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'key="StandardDetails\.BridgeRoot"\s+value="([^"]+)"').Groups[1].Value }
 
 # ---------------------------------------------------------------- Deploy state
 $S = 'Deploy'
@@ -182,8 +183,9 @@ Add-Check $S 'composer asks the user to enter a sheet number' 'False' { [bool]((
 Add-Check $S 'composer assigns the number itself (NextSheetNumber)' 'True' { [bool]((Get-Content (Join-Path $sd 'SheetComposer.cs') -Raw) -match 'NextSheetNumber\(') }
 Add-Check $S 'composer sheet size constants 914.4|609.6 ; overflow logic' 'True|True|0' { $t = Get-Content (Join-Path $sd 'SheetComposerWindow.xaml.cs') -Raw; "$([bool]($t -match '914\.4'))|$([bool]($t -match '609\.6'))|$([regex]::Matches($t, '(?i)overflow|next sheet').Count)" }
 # Review: ilalonde was the only approver and publisher. Serban (sacosti) added to Approvers 09-07 per Jim's
-# Sep 3 meeting. Publishing stays with ilalonde until Serban also gets Modify on MASTER.
-Add-Check $S 'App.config Approvers|Publishers' 'ilalonde@korstructural.com;sacosti@korstructural.com;rbeirne@korstructural.com|ilalonde@korstructural.com' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'StandardDetailsApprovers\.Members"\s+value="([^"]+)"').Groups[1].Value + '|' + [regex]::Match($c, 'StandardDetailsPublishers\.Members"\s+value="([^"]+)"').Groups[1].Value }
+# Sep 3 meeting. Publishing stays with ilalonde until Serban also gets Modify on MASTER. Since then: Lindsay, Nelson
+# and administrator added to Approvers (Oct); 8 Dec (Ian, #151126) the five publishers Ian, Griffin, Jim, Nelson, Lindsay.
+Add-Check $S 'App.config Approvers|Publishers' 'ilalonde@korstructural.com;sacosti@korstructural.com;rbeirne@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator;nyu@korstructural.com;nyu|ilalonde@korstructural.com;gdow@korstructural.com;jdesroches@korstructural.com;nyu@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'StandardDetailsApprovers\.Members"\s+value="([^"]+)"').Groups[1].Value + '|' + [regex]::Match($c, 'StandardDetailsPublishers\.Members"\s+value="([^"]+)"').Groups[1].Value }
 Add-Check $S 'App.config StandardDetails.PreviewCachePath key removed' 'False' { [bool]((Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw) -match 'StandardDetails\.PreviewCachePath') }
 # Counts test FILES in a *Tests*\StandardDetails\ folder (tests OF the module). A name-only grep also hits
 # Kor.Operations.Architecture.Tests\ScopedViewTests.cs, which names the same classes as scene boxes.
