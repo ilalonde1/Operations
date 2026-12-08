@@ -202,7 +202,7 @@ public sealed class StandardDetailsPublishProof302NTests
     /// they began, proven 602 of 602 against the last build.
     ///
     /// COVERS: Save layout reads 602, plans exactly 1 changed placement on exactly 1 sheet - that view - at the moved LeftMm within
-    /// 1 mm (inside the transaction the office row reads it back, and vw_LastOfficeBuild's newest build is 'save-layout'); the
+    /// 1 mm (inside the transaction the save-layout build reads it back from vw_LastOfficeBuild - Revit's read value; the office row itself is not readable by the promoter login, so its write is proven by SaveProjectSheet's confirmation row and the asserted plan payload); the
     /// MASTER is closed again; and the drift check of that MASTER against what Save layout recorded reads 0 findings.
     /// DOES NOT COVER: the office MASTER on fs01, the WPF menu item (unit-tested: hidden without the publisher role), a move of a
     /// title only (the read states titles; the pure tests cover them), a committed save.
@@ -241,6 +241,10 @@ public sealed class StandardDetailsPublishProof302NTests
             savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
             if (Environment.GetEnvironmentVariable("KOR_SD_PROOF_MOVE_HELD") == "1")
             {
+                // The flag is checked, not trusted: the office already equals the last build (asserted at START above), and a proof
+                // MASTER that still equals the real one cannot hold the move, so the skip is refused then.
+                var realMaster = @"\\Kor-fs01\Drafting\KOR-Standards\template\MASTER\KOR-Standard-Details-R24.rvt";
+                Assert.NotEqual(Sha256(realMaster), Sha256(ProofMaster));
                 restored = true;
                 Note($"save-layout steps 1-2 skipped: the proof MASTER already holds {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} at +{ShiftMm} mm; "
                      + $"proof MASTER sha256 {Sha256(ProofMaster)[..12]}");
@@ -472,9 +476,9 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
         return rows;
     }
 
-    /// <summary>Mismatches between the office layout and the build, every field the build holds; <paramref name="equal"/> = X of the build's Y.</summary>
+    /// <summary>Mismatches between the office layout and the build, every field the build holds; <paramref name="equal"/> = X of the build's Y.
     /// A publish records REVIT'S read-back, which differs from the stored layout by Revit's rounding (8 Dec build 7: up to 0.01 mm on
-    /// 290 of 602), so the compare allows one rounding step (0.01 mm, with a 1e-9 allowance for double arithmetic).
+    /// 290 of 602), so the compare allows one rounding step (0.01 mm, with a 1e-9 allowance for double arithmetic).</summary>
     private static int CompareOfficeWithBuild(IReadOnlyList<OfficeRow> office, OfficeBuild build, out int equal)
     {
         static bool Near(decimal? a, double? b) => a is null || b is null ? a is null && b is null : Math.Abs((double)a.Value - b.Value) <= 0.01 + 1e-9;

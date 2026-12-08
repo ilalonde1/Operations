@@ -10,7 +10,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// Save layout's decision (board row 9671): <see cref="OfficeLayoutSave.Plan"/> matches a sheetlayout read of the MASTER with the
 /// office sets by (sheet number, view id) and decides what is written - pure, no database, no Revit.
 ///
-/// COVERS: a move under 0.005 mm (the column's 2 places) is no change; a sheet number differing only in case or spaces still
+/// COVERS: a field within the bridge's 0.5 mm (MoveToleranceMm) is no change and one past it is (100.4 stays, 100.6 moves); a sheet number differing only in case or spaces still
 /// matches; a title Revit does not state keeps the stored one, and only BOTH offsets together replace them; a view read twice on
 /// a sheet, held twice by one office set, or the same sheet number AND view in two office sets (named as two sets; two sets
 /// sharing a sheet number with different views are matched per set, not refused), refuses and nothing is planned; a
