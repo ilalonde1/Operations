@@ -132,10 +132,18 @@ public sealed class StandardDetailsPublishProof302NTests
 
             // Run 3: the proof MASTER holds the move; the last build does not.
             var hash2 = Sha256(ProofMaster);
-            // Each published run leaves Revit's backup of its temp (<temp>.0001.rvt, from the temp's second save) beside the
-            // MASTER (attempt 3, 8 Dec: 3 after 3 published runs). So "no temp file" means no NEW one: the set before and after.
+            // Since 9d79a0f6 each published run deletes Revit's backup of its own temp (<temp>.0001.rvt): after runs 1 and 2 none
+            // is left beside the MASTER (attempt 3, before that fix, left 3 after 3 runs).
             var temps2 = Directory.GetFiles(Path.GetDirectoryName(ProofMaster)!, "*.publishing.*.rvt").Select(Path.GetFileName).OrderBy(x => x).ToArray();
+            Note($"after run 2: *.publishing.*.rvt beside the proof MASTER: {temps2.Length} {string.Join(", ", temps2)}");
+            Assert.Empty(temps2);
+            var lockPath = ProofMaster + ".publish.lock";
+            var lock2 = File.ReadAllBytes(lockPath);
+            Note($"before run 3: lock {lock2.Length} bytes: {Encoding.UTF8.GetString(lock2)}");
             var run3 = await PublishAsync("run 3");
+            var lock3 = File.ReadAllBytes(lockPath);
+            Note($"after run 3: lock byte-equal to before run 3: {lock3.SequenceEqual(lock2)} ({lock3.Length} bytes: {Encoding.UTF8.GetString(lock3)})");
+            Assert.Equal(lock2, lock3);
             var drift = Assert.IsType<MasterPublishDriftException>(run3.Error);
             Note($"run 3: stopped by the drift check, {drift.Findings.Count} finding(s): {string.Join(" | ", drift.Findings.Select(f => f.Describe()))}");
             var finding = Assert.Single(drift.Findings);
@@ -189,7 +197,11 @@ public sealed class StandardDetailsPublishProof302NTests
             var result = await new MasterPublisher(bridge, new KorStandardsReadRepository(Conn("KorStandardsDb")),
                     new StandardDetailsMasterPublishOptions(ProofAuthoring, ProofMaster, BridgeRoot), recorder, null)
                 .PublishAsync(TimeSpan.FromMinutes(20), "row-9670 proof 302N", allowPdfCaptureFailures: true);
-            Note($"{name}: published; PDFs {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}; record {(result.BuildRecordFailure ?? "captured")}");
+            Note($"{name}: published; PDFs {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}; record {(result.BuildRecordFailure ?? "captured")}; "
+                 + $"temp backups deleted {result.TempBackups?.Deleted.Count} ({string.Join(", ", result.TempBackups?.Deleted ?? Array.Empty<string>())}), "
+                 + $"not deleted {result.TempBackups?.Failures.Count} ({string.Join("; ", result.TempBackups?.Failures ?? Array.Empty<string>())})");
+            Assert.NotNull(result.TempBackups);
+            Assert.Empty(result.TempBackups!.Failures);
             return new Run(result, null, recorder.Placements, Sent(since));
         }
         catch (Exception ex)
