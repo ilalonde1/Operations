@@ -338,18 +338,36 @@ internal sealed class MasterPublisher
             // What the publish built, read HERE: after the final save, so the open temp document equals the file on disk, and
             // that file is the one ReplaceMaster moves over the MASTER (it is not opened or saved again). It is recorded only
             // once the MASTER is replaced. A build that cannot be read in full stops the publish now, before the MASTER changes.
-            var builtReply = await _bridge.SendAsync(new
+            // Row 9674: the apply already answers it ("built", bridge 1.0.79) - after an apply that moved anything, a second full
+            // read paid Revit's recompute of all 61 sheets again (302N, 8 Dec: 275,376 ms; ~3.8 s with nothing moved). The saves
+            // and view queries between the apply and here move no viewport. Read in full only when the apply could not answer.
+            var catalogueViewIds = verifiedDetails.Select(x => x.ViewId).Distinct().OrderBy(x => x).ToArray();
+            JsonElement builtResult;
+            if (OfficeBuildPayload.BuiltByApply(applied.Result, catalogueViewIds) is { } fromApply)
             {
-                verb = "sheetlayout", mode = "read", docPath = tempMasterPath,
-                catalogueViewIds = verifiedDetails.Select(x => x.ViewId).Distinct().OrderBy(x => x).ToArray(),
-            }, SheetLayoutTimeout(bridgeTimeout));
-            var builtPlacements = OfficeBuildPayload.FromRead(builtReply.Result);
-            var unframed = OfficeBuildPayload.NoTitleBlock(builtReply.Result);
+                builtResult = fromApply;
+                Log.Information("Publish to Master: the built sheets are the apply's reply ({Count} viewports; read after its commit: {Sheets}, {Ms} ms) - no second full read",
+                    TryGetInt32(fromApply, "count", out var n) ? n : -1,
+                    string.Join(", ", EnumerateResultItems(fromApply, "sheetsReadAfterCommit").Select(x => x.GetString())),
+                    TryGetInt64(fromApply, "readAfterCommitMs", out var ms) ? ms : -1);
+                steps.Done("the built sheets (from the apply's reply)");
+            }
+            else
+            {
+                builtResult = (await _bridge.SendAsync(new
+                {
+                    verb = "sheetlayout", mode = "read", docPath = tempMasterPath, catalogueViewIds,
+                }, SheetLayoutTimeout(bridgeTimeout))).Result;
+                steps.Done("read the built sheets in full");
+            }
+
+            var builtPlacements = OfficeBuildPayload.FromRead(builtResult);
+            var unframed = OfficeBuildPayload.NoTitleBlock(builtResult);
             if (unframed.Count > 0)
                 throw new InvalidOperationException($"MASTER verification failed. Catalogue details sit on sheets with no title block, so the build cannot be recorded: {string.Join(", ", unframed)}. MASTER was not replaced.");
             if (builtPlacements.Count != layoutPlacements)
                 throw new InvalidOperationException($"MASTER verification failed. The built sheets hold {builtPlacements.Count} catalogue viewports; the office layout states {layoutPlacements}. MASTER was not replaced.");
-            steps.Done("read the built sheets");
+            steps.Done("check the built sheets");
 
             var captureTargets = verifiedDetails.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new PublishedDetailViewRow(g.Key, g.OrderBy(x => x.ViewId).First().ViewId)).ToList();

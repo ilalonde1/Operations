@@ -203,6 +203,61 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Contains("\"phase\":\"complete\"", File.ReadAllText(LockPath));
     }
 
+    // Row 9674: the apply's "built" block (bridge 1.0.79) stands for the second full read - 275,376 ms on 302N after a 1-move apply.
+    private static object Built(long[] catalogueViewIds, params object[] viewports) => new
+    {
+        mode = "read", count = viewports.Length, viewports, noTitleBlock = Array.Empty<string>(), catalogueViewIds,
+        sheetsReadAfterCommit = new[] { Sheet }, readAfterCommitMs = 12,
+    };
+
+    private static object Row(long viewportId, long viewId, double left) =>
+        new { sheet = Sheet, viewportId, viewId, left_mm = left, top_mm = 20.0, width_mm = 100.0, height_mm = 80.0, label_offset_mm = (double[]?)null, label_line_mm = (double?)null };
+
+    [Fact]
+    public async Task An_apply_that_answers_what_it_built_is_not_followed_by_a_second_read_and_its_rows_are_recorded()
+    {
+        // The verified details are 101 and 102 (103 is deleted as not approved): the apply filtered by exactly those.
+        _bridge.ApplyBuilt = Built(new long[] { 102, 101 }, Row(9001, 101, 11.0), Row(9003, 102, 130.0));
+
+        await PublishAsync();
+
+        Assert.DoesNotContain(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "read");
+        Assert.Equal(new[] { "check", "apply" }, _bridge.All("sheetlayout").Select(r => r["mode"]!.GetValue<string>()));
+        Assert.Equal(new[] { "replace", "record" }, _recorder.Events);
+        Assert.Equal(new[] { new OfficeBuildPlacement(Sheet, 101, 11, 20, 100, 80, null, null, null), new OfficeBuildPlacement(Sheet, 102, 130, 20, 100, 80, null, null, null) },
+            _recorder.Placements);
+        Assert.Contains(_sink.Messages, m => m.Contains("the built sheets are the apply's reply (2 viewports; read after its commit: ")
+                                             && m.Contains("D1.01") && m.Contains(", 12 ms) - no second full read"));
+    }
+
+    [Fact]
+    public async Task An_apply_that_filtered_by_other_view_ids_or_answered_no_build_is_followed_by_one_full_read()
+    {
+        // Filtered by 101 and 103, not 101 and 102: its rows are not what a read of the verified details returns.
+        _bridge.ApplyBuilt = Built(new long[] { 101, 103 }, Row(9001, 101, 11.0));
+
+        await PublishAsync();
+
+        var read = Assert.Single(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "read");
+        Assert.Equal(new long[] { 101, 102 }, read["catalogueViewIds"]!.AsArray().Select(x => x!.GetValue<long>()).ToArray());
+        Assert.Null(read["sheetNumbers"]); // a full read: every sheet
+        Assert.Equal(new[] { 101L, 102L }, _recorder.Placements!.Select(p => p.ViewId)); // the read's rows, not the apply's
+        Assert.Equal(10, _recorder.Placements![0].LeftMm);
+    }
+
+    [Fact]
+    public void A_built_block_stands_for_a_read_only_with_the_same_view_ids()
+    {
+        static JsonElement Reply(object o) => JsonSerializer.SerializeToElement(o);
+        var built = Built(new long[] { 101, 102 }, Row(9001, 101, 11.0));
+        Assert.NotNull(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built }), new long[] { 102, 101 }));
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built }), new long[] { 101 }));          // fewer
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built }), new long[] { 101, 102, 104 })); // more
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built = (object?)null }), new long[] { 101, 102 })); // place/resheet/remove
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true }), new long[] { 101, 102 }));                         // bridge 1.0.78
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built = new { mode = "read", viewports = Array.Empty<object>() } }), new long[] { 101, 102 })); // no filter named
+    }
+
     [Fact]
     public async Task A_stop_after_the_final_save_removes_this_publishs_backup_and_restores_the_lock()
     {
@@ -719,6 +774,10 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         internal object? ApplyReply { get; set; }
 
+        /// <summary>The default apply reply's "built" block (bridge 1.0.79, row 9674); null answers as bridge 1.0.78 and older did, or
+        /// as 1.0.79 does after a place, resheet or remove.</summary>
+        internal object? ApplyBuilt { get; set; }
+
         internal string[] NoTitleBlock { get; set; } = Array.Empty<string>();
 
         /// <summary>What a sheetlayout read answers instead of the two default viewports.</summary>
@@ -870,6 +929,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                             new { action = "move", sheet = Sheet, viewId = 101, viewportId = 9001, center_mm = new[] { 1.0, 2.0 } },
                             new { action = "place", sheet = Sheet, viewId = 102, viewportId = 0, center_mm = new[] { 3.0, 4.0 } },
                         },
+                        built = ApplyBuilt,
                     };
                 case "sheetlayout" when S("mode") == "read":
                     return new
