@@ -5,13 +5,21 @@
 #   -Index n: take the n-th match (0-based, document order) instead of the first.
 # Screenshot: brings the window to the front and copies its bounds from the screen (PrintWindow returned
 #   a white client area for the App's content). Covers what is on screen inside the window's rectangle.
+# Coordinates: the script's thread is made per-monitor DPI aware (v2) before anything is read, so the UIA
+#   rectangles, the cursor and the screen copy are all in physical pixels. Without it, on a mixed-DPI desktop
+#   with a monitor above (window at X=1187,Y=-1359, row 9677) the shot came out ~500 px left and ~280 px high
+#   and clicks landed beside their control.
+# -ClickName: before clicking, the point is hit-tested (AutomationElement.FromPoint); if what is there is not the
+#   control or inside it, the control is Invoked instead and the output says so.
 # Does NOT: verify the click had an effect, scroll a control into view before clicking, or capture a part of
 #   the window that is off screen or covered by another top-most window (a toast over it is captured too).
+#   The thread's awareness is set on the PowerShell thread running the script; a host that runs each statement
+#   on a new thread would lose it (the console hosts reuse one thread).
 param([int]$AppProcessId = 668, [string]$WindowTitle = 'Business Development Workspace',
       [string]$InvokeId, [string]$InvokeName, [string]$ClickName, [string]$Screenshot,
       [string]$Within, [int]$Index = 0, [string]$ScrollName, [double]$ScrollPercent = -1)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Drawing
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -19,8 +27,11 @@ public static class HubClick {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+ [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 }
 '@
+# DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4. Returns the previous context, or 0 when refused (before Windows 10 1607).
+if ([HubClick]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { throw 'Could not make this thread per-monitor DPI aware: screen coordinates would be scaled.' }
 $AE = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
 $root = $AE::RootElement
@@ -53,10 +64,33 @@ function Find-Target([System.Windows.Automation.AutomationProperty]$Property, [s
 if ($ClickName) {
     $element = Find-Target $AE::NameProperty $ClickName
     [void][HubClick]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
+    Start-Sleep -Milliseconds 200
     $rect = $element.Current.BoundingRectangle
-    [void][HubClick]::SetCursorPos([int]($rect.X+$rect.Width/2),[int]($rect.Y+$rect.Height/2))
-    [HubClick]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [HubClick]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-    Write-Output "Clicked $ClickName"
+    $x = [int]($rect.X+$rect.Width/2); $y = [int]($rect.Y+$rect.Height/2)
+    # Hit-test the point first: the element there must be the target or inside it.
+    $hit = $null
+    try { $hit = $AE::FromPoint((New-Object System.Windows.Point($x,$y))) } catch { $hit = $null }
+    $onTarget = $false
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $node = $hit
+    while ($node) {
+        if ([System.Windows.Automation.Automation]::Compare($node,$element)) { $onTarget = $true; break }
+        if ([System.Windows.Automation.Automation]::Compare($node,$window)) { break }
+        $node = $walker.GetParent($node)
+    }
+    if ($onTarget) {
+        [void][HubClick]::SetCursorPos($x,$y)
+        [HubClick]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [HubClick]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        Write-Output "Clicked $ClickName at ($x,$y)"
+    } else {
+        $over = if ($hit) { "'" + $hit.Current.Name + "'" } else { 'nothing' }
+        $invoke = $null
+        if (!$element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {
+            throw "($x,$y) is over $over, not $ClickName, and $ClickName cannot be invoked: not clicked."
+        }
+        $invoke.Invoke()
+        Write-Output "Invoked $ClickName (its centre ($x,$y) is over $over, so it was not clicked)"
+    }
 }
 if ($InvokeId -or $InvokeName) {
     $property = $AE::AutomationIdProperty
