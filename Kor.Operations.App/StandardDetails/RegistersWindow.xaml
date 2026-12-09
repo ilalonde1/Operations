@@ -11,6 +11,12 @@
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
             <GradientStop Color="#FFEEE5DE" Offset="1"/>
         </LinearGradientBrush>
+        <!-- Walk 9 Dec (row 9677): titles and labels were cut at the column edge with no sign. A cut cell ends in an ellipsis
+             and shows the whole text when pointed at. -->
+        <Style x:Key="TrimmedCell" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </Style>
     </Window.Resources>
 
     <Border Margin="10" Style="{StaticResource Card}" Padding="0">
@@ -24,7 +30,7 @@
             <Border Grid.Row="0" Background="{StaticResource DialogHero}" CornerRadius="10,10,0,0" Padding="14,12">
                 <StackPanel>
                     <TextBlock Text="Standards Registers" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock Text="Read-only view of both registers the engineer governs: the KOR-D details and the canonical components."
+                    <TextBlock x:Name="SubtitleText" TextWrapping="Wrap"
                                Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
                 </StackPanel>
             </Border>
@@ -55,13 +61,14 @@
                                   SelectionChanged="DetailsGrid_SelectionChanged">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" Width="110"/>
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/>
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="160" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Discipline" Binding="{Binding Discipline}" Width="110"/>
                                 <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence}" Width="130"/>
                                 <DataGridTextColumn Header="Placeable" Binding="{Binding PlaceableText}" Width="80"/>
                                 <DataGridTextColumn Header="Diverges" Binding="{Binding DivergesText}" Width="75"/>
-                                <DataGridTextColumn Header="Linked Document" Binding="{Binding LinkedDocument}" Width="200"/>
-                                <DataGridTextColumn Header="Doc Status" Binding="{Binding DocStatus}" Width="100"/>
+                                <!-- Shown only when a detail has a linked document (LoadDetailsAsync): none has since the 23 Oct purge. -->
+                                <DataGridTextColumn x:Name="LinkedDocumentColumn" Header="Linked Document" Binding="{Binding LinkedDocument}" Width="200" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn x:Name="DocStatusColumn" Header="Doc Status" Binding="{Binding DocStatus}" Width="100"/>
                             </DataGrid.Columns>
                         </DataGrid>
 
@@ -96,13 +103,15 @@
                                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Palette" Binding="{Binding Palette}" Width="150"/>
-                                <DataGridTextColumn Header="Label" Binding="{Binding Label}" Width="*"/>
-                                <DataGridTextColumn Header="Family" Binding="{Binding FamilyName}" Width="200"/>
+                                <DataGridTextColumn Header="Label" Binding="{Binding Label}" Width="*" MinWidth="140" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn Header="Family" Binding="{Binding FamilyName}" Width="200" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Type" Binding="{Binding TypeName}" Width="130"/>
                                 <DataGridTextColumn Header="Origin" Binding="{Binding Origin}" Width="120"/>
                                 <DataGridTextColumn Header="Retired" Binding="{Binding RetiredText}" Width="70"/>
-                                <DataGridTextColumn Header="Instances" Binding="{Binding InstanceCount}" Width="80"/>
-                                <DataGridTextColumn Header="Used In" Binding="{Binding UsedInDetails}" Width="70"/>
+                                <!-- Shown only when a usage has been observed (LoadComponentsAsync): detail.DetailComponentUsage has
+                                     been empty since the 23 Oct purge, and a column of zeros read as "used nowhere". -->
+                                <DataGridTextColumn x:Name="InstancesColumn" Header="Instances" Binding="{Binding InstanceCount}" Width="80"/>
+                                <DataGridTextColumn x:Name="UsedInColumn" Header="Used In" Binding="{Binding UsedInDetails}" Width="70"/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Grid>
@@ -110,7 +119,8 @@
                 <TabItem x:Name="HistoryTab" Header="Catalogue history">
                     <DockPanel Margin="0,10,0,0">
                         <TextBlock x:Name="ReviewHistoryHint" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                        <DataGrid x:Name="ReviewHistoryGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"/>
+                        <DataGrid x:Name="ReviewHistoryGrid" IsReadOnly="True" AutoGenerateColumns="True" CanUserAddRows="False"
+                                  AutoGeneratingColumn="ReviewHistoryGrid_AutoGeneratingColumn"/>
                     </DockPanel>
                 </TabItem>
             </TabControl>

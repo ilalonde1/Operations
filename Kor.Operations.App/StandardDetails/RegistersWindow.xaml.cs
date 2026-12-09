@@ -30,6 +30,7 @@ public partial class RegistersWindow : Window
         InitializeComponent();
 
         var canAct = _canApproveReject && _promoter != null;
+        SubtitleText.Text = Subtitle(canAct);
         ApproveButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         RejectButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         ApprovalHint.Text = canAct
@@ -73,7 +74,12 @@ public partial class RegistersWindow : Window
             DetailsGrid.ItemsSource = rows;
             var placeable = rows.Count(r => r.PlaceableText == "Yes");
             var linked = rows.Count(r => r.LinkedDocument.Length > 0);
-            DetailSummary.Text = $"{rows.Count} details · {placeable} placeable · {linked} linked";
+            // Walk 9 Dec (row 9677): KorTransmittals holds no document carrying a KOR-D number since the 23 Oct purge (010), so
+            // both columns were blank on every row and the summary said "0 linked". They show again when one is linked.
+            var showLinks = linked > 0;
+            LinkedDocumentColumn.Visibility = showLinks ? Visibility.Visible : Visibility.Collapsed;
+            DocStatusColumn.Visibility = showLinks ? Visibility.Visible : Visibility.Collapsed;
+            DetailSummary.Text = $"{rows.Count} details · {placeable} placeable" + (showLinks ? $" · {linked} linked" : "");
         }
         catch (Exception ex)
         {
@@ -100,7 +106,12 @@ public partial class RegistersWindow : Window
 
             ComponentsGrid.ItemsSource = rows;
             var retired = rows.Count(r => r.RetiredText == "Yes");
-            ComponentSummary.Text = $"{rows.Count} components · {retired} retired";
+            // Walk 9 Dec (row 9677): Instances and Used In were 0 on 410 of 410 because detail.DetailComponentUsage has had no
+            // row since the 23 Oct purge (105), not because no detail uses a part. Zeros are only shown once a usage is observed.
+            var usageObserved = rows.Any(r => r.InstanceCount > 0 || r.UsedInDetails > 0);
+            InstancesColumn.Visibility = usageObserved ? Visibility.Visible : Visibility.Collapsed;
+            UsedInColumn.Visibility = usageObserved ? Visibility.Visible : Visibility.Collapsed;
+            ComponentSummary.Text = $"{rows.Count} components · {retired} retired" + (usageObserved || rows.Count == 0 ? "" : " · usage not observed yet");
         }
         catch (Exception ex)
         {
@@ -134,6 +145,58 @@ public partial class RegistersWindow : Window
             ReviewHistoryGrid.ItemsSource = null;
             ReviewHistoryHint.Text = "Catalogue history unavailable: " + ex.Message;
         }
+    }
+
+    /// <summary>The line under the title. It said "Read-only view" above Approve and Reject (walk 9 Dec, row 9677); it says
+    /// read-only only when the buttons are not there.</summary>
+    internal static string Subtitle(bool canApproveReject) => canApproveReject
+        ? "Both registers the engineer governs: the KOR-D details and the canonical components. You can approve or reject a detail here; nothing else is edited."
+        : "Read-only view of both registers the engineer governs: the KOR-D details and the canonical components.";
+
+    /// <summary>Catalogue history headers in words, not the query's field names (walk 9 Dec, row 9677: DetailNumber,
+    /// FromValue, ChangedAtUtc). A name not listed here keeps its own name.</summary>
+    internal static string HistoryHeader(string column) => column switch
+    {
+        "DetailNumber" => "Detail #",
+        "ToConfidence" => "Set to",
+        "Field" => "What",
+        "FromValue" => "From",
+        "ToValue" => "To",
+        "ChangedBy" => "Changed by",
+        "ChangedAtUtc" => "Changed (local time)",
+        "Basis" => "Why",
+        _ => column
+    };
+
+    /// <summary>A history time as the viewer's local wall time. Both ChangedAtUtc columns are datetimeoffset (an exact instant,
+    /// stored with the server's -07:00/-08:00 offset), so the grid showed "12/8/2026 10:32 AM -07:00" under a header saying UTC.</summary>
+    internal static string HistoryTime(object? value) => value switch
+    {
+        DateTimeOffset at => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        DateTime at => at.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        null or DBNull => string.Empty,
+        _ => value.ToString() ?? string.Empty
+    };
+
+    private void ReviewHistoryGrid_AutoGeneratingColumn(object? sender, System.Windows.Controls.DataGridAutoGeneratingColumnEventArgs e)
+    {
+        e.Column.Header = HistoryHeader(e.PropertyName);
+        if (e.PropertyType == typeof(DateTimeOffset) || e.PropertyType == typeof(DateTime))
+        {
+            e.Column = new System.Windows.Controls.DataGridTextColumn
+            {
+                Header = HistoryHeader(e.PropertyName),
+                Binding = new System.Windows.Data.Binding(e.PropertyName) { Converter = HistoryTimeConverter.Instance },
+                SortMemberPath = e.PropertyName
+            };
+        }
+    }
+
+    private sealed class HistoryTimeConverter : System.Windows.Data.IValueConverter
+    {
+        internal static readonly HistoryTimeConverter Instance = new();
+        public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => HistoryTime(value);
+        public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) => System.Windows.Data.Binding.DoNothing;
     }
 
     private async void DetailSearch_Click(object sender, RoutedEventArgs e) => await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
