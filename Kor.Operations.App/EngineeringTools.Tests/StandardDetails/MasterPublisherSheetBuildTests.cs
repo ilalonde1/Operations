@@ -523,7 +523,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Equal(await CatalogueShaAsync(), hashes.CatalogueSha256);
     }
 
-    private static FileStamp StampOf(string path) => new(new FileInfo(path).Length, new FileInfo(path).LastWriteTimeUtc);
+    private static FileStamp StampOf(string path) => StandardDetailsShareFiles.Instance.Stamp(path) ?? throw new FileNotFoundException(path); // one stat, as the app's
 
     [Fact]
     public async Task The_build_records_each_files_size_and_write_time_beside_its_hash()

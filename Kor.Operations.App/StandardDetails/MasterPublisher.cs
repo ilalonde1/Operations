@@ -781,6 +781,8 @@ internal sealed class MasterPublisher
                 var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, recordedSha256, recordedStamp);
                 Log.Information("Publish to Master: {Label} sha256 {Hash} {How} in {Ms} ms ({Path})", label, Short(read.Sha256),
                     read.Reused ? $"reused from build {lastBuild.Id} (size and write time unchanged; content not read)" : "read", clock.ElapsedMilliseconds, file);
+                // read.Stamp is dropped here on purpose: the build records the MASTER's stamp from its read-back after the replace,
+                // and AUTHORING's from AuthoringStamp() taken around this read (review 4988).
                 return read.Sha256;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
