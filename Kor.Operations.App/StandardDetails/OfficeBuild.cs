@@ -273,14 +273,18 @@ internal static class OfficeBuildPayload
     /// The apply's "built" block (KOR.Drafter bridge 1.0.79, row 9674): what a full sheetlayout read of the built file returns - the
     /// apply's own pre-commit rows for the sheets it did not change and its post-commit read-back of the sheets it did - in the read's
     /// shape, so <see cref="FromRead"/> and <see cref="NoTitleBlock"/> take it as they are. Null - and the caller reads in full, as
-    /// before - when the connector is older (no block), when the apply placed, re-sheeted or removed a viewport (the block is null:
-    /// that can change boxes on sheets it never touched), or when the apply filtered by other view ids than <paramref name="catalogueViewIds"/>
+    /// before - when the connector is older (no block), when the apply placed, re-sheeted or removed a viewport (the block is null,
+    /// and any such move in the reply refuses it here as well: that can change boxes on sheets it never touched), or when the apply filtered by other view ids than <paramref name="catalogueViewIds"/>
     /// (its catalogue is the permit's, from AUTHORING's bindings; the read's is the details verified in the temp file).
     /// </summary>
     internal static JsonElement? BuiltByApply(JsonElement applyResult, IEnumerable<long> catalogueViewIds)
     {
         if (!TryGetProperty(applyResult, "built", out var built) || built.ValueKind != JsonValueKind.Object
             || !TryGetProperty(built, "catalogueViewIds", out var ids) || ids.ValueKind != JsonValueKind.Array)
+            return null;
+        // The bridge sends no block after a place, resheet or remove; checked here too, so a connector that did would not have its
+        // pre-commit rows recorded for sheets whose boxes such a change can alter.
+        if (EnumerateResultItems(applyResult, "moves").Any(m => TryGetString(m, "action") is not ("move" or "title")))
             return null;
         var filtered = ids.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => x.GetInt64()).ToHashSet();
         return filtered.SetEquals(catalogueViewIds) ? built : null;

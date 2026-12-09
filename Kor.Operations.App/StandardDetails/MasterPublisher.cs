@@ -335,12 +335,13 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException($"MASTER verification failed. Non-approved KOR-D views remain in the temp file: {sample}");
             }
 
-            // What the publish built, read HERE: after the final save, so the open temp document equals the file on disk, and
-            // that file is the one ReplaceMaster moves over the MASTER (it is not opened or saved again). It is recorded only
-            // once the MASTER is replaced. A build that cannot be read in full stops the publish now, before the MASTER changes.
-            // Row 9674: the apply already answers it ("built", bridge 1.0.79) - after an apply that moved anything, a second full
-            // read paid Revit's recompute of all 61 sheets again (302N, 8 Dec: 275,376 ms; ~3.8 s with nothing moved). The saves
-            // and view queries between the apply and here move no viewport. Read in full only when the apply could not answer.
+            // What the publish built: the file on disk after the final save, which is the one ReplaceMaster moves over the MASTER
+            // (it is not opened or saved again). It is recorded only once the MASTER is replaced; a build that cannot be accounted
+            // for in full stops the publish now, before the MASTER changes.
+            // Row 9674: it is taken from the apply's reply ("built", bridge 1.0.79) when it can be - a full read here, after an
+            // apply that moved anything, paid Revit's recompute of all 61 sheets again (302N, 8 Dec: 275,376 ms; ~3.8 s with
+            // nothing moved). Those rows were read before the final save, and that holds because the save and the view queries
+            // between the apply and here move no viewport. When the apply could not answer, the file is read HERE, in full.
             var catalogueViewIds = verifiedDetails.Select(x => x.ViewId).Distinct().OrderBy(x => x).ToArray();
             JsonElement builtResult;
             if (OfficeBuildPayload.BuiltByApply(applied.Result, catalogueViewIds) is { } fromApply)
@@ -348,7 +349,7 @@ internal sealed class MasterPublisher
                 builtResult = fromApply;
                 Log.Information("Publish to Master: the built sheets are the apply's reply ({Count} viewports; read after its commit: {Sheets}, {Ms} ms) - no second full read",
                     TryGetInt32(fromApply, "count", out var n) ? n : -1,
-                    string.Join(", ", EnumerateResultItems(fromApply, "sheetsReadAfterCommit").Select(x => x.GetString())),
+                    string.Join(", ", EnumerateResultItems(fromApply, "sheetsReadAfterCommit").Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString())),
                     TryGetInt64(fromApply, "readAfterCommitMs", out var ms) ? ms : -1);
                 steps.Done("the built sheets (from the apply's reply)");
             }

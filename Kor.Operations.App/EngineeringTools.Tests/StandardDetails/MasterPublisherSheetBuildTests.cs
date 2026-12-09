@@ -254,6 +254,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built }), new long[] { 101 }));          // fewer
         Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built }), new long[] { 101, 102, 104 })); // more
         Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built = (object?)null }), new long[] { 101, 102 })); // place/resheet/remove
+        // A block sent with a place anyway (a connector regression) is refused here too; a move and a title are not.
+        Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, moves = new[] { new { action = "move" }, new { action = "place" } }, built }), new long[] { 101, 102 }));
+        Assert.NotNull(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, moves = new[] { new { action = "move" }, new { action = "title" } }, built }), new long[] { 101, 102 }));
         Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true }), new long[] { 101, 102 }));                         // bridge 1.0.78
         Assert.Null(OfficeBuildPayload.BuiltByApply(Reply(new { applied = true, built = new { mode = "read", viewports = Array.Empty<object>() } }), new long[] { 101, 102 })); // no filter named
     }
@@ -919,16 +922,17 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     return ApplyReply ?? new
                     {
                         mode = "apply", applied = true, canApply = true, placements = 2,
+                        // Bridge 1.0.79 sends "built" only when every change is a move or a title: with one, the place is left out.
                         findings = new object[]
                         {
                             new { kind = "moved", sheet = Sheet, viewId = 101, viewportId = 9001, detail = "top-left at (11, 20) mm, stored (10, 20)" },
                             new { kind = "unplaced", sheet = Sheet, viewId = 102, viewportId = 0, detail = "the view is not on this sheet; apply places it" },
-                        },
+                        }.Take(ApplyBuilt is null ? 2 : 1).ToArray(),
                         moves = new object[]
                         {
                             new { action = "move", sheet = Sheet, viewId = 101, viewportId = 9001, center_mm = new[] { 1.0, 2.0 } },
                             new { action = "place", sheet = Sheet, viewId = 102, viewportId = 0, center_mm = new[] { 3.0, 4.0 } },
-                        },
+                        }.Take(ApplyBuilt is null ? 2 : 1).ToArray(),
                         built = ApplyBuilt,
                     };
                 case "sheetlayout" when S("mode") == "read":
