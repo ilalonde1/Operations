@@ -43,8 +43,12 @@ internal sealed record OfficeBuild(
 /// AUTHORING file the publish opened, recorded only when Revit held no unsaved edits of it and the file did not change while the
 /// publish ran; CatalogueSha256 - the approvals, the view bindings and the office layout the publish read
 /// (<see cref="PublishSkip.CatalogueSha256"/>). A value not known is null, and a null never matches anything.
+/// MasterStamp / AuthoringStamp (db 205): the file's size and write time read for the bytes its hash was taken from; the next
+/// publish reuses the hash without reading the file when both still equal (<see cref="StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync"/>).
+/// Null = not known = the file is hashed in full. A stamp is recorded only beside its hash.
 /// </summary>
-internal sealed record OfficeBuildHashes(string? MasterSha256, string? AuthoringSha256, string? CatalogueSha256);
+internal sealed record OfficeBuildHashes(string? MasterSha256, string? AuthoringSha256, string? CatalogueSha256,
+    FileStamp? MasterStamp = null, FileStamp? AuthoringStamp = null);
 
 /// <summary>Whether a publish has anything to do, and why (logged every time; shown to the user when there is nothing).</summary>
 internal sealed record PublishSkipDecision(bool NothingToPublish, string Why);

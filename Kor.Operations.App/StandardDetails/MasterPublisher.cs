@@ -220,7 +220,7 @@ internal sealed class MasterPublisher
 
             steps.Done("catalogue reads");
 
-            var inputs = await ReadPublishInputsAsync(session.Result, approved, bindings, office);
+            var inputs = await ReadPublishInputsAsync(session.Result, lastBuild, approved, bindings, office);
             steps.Done("MASTER and AUTHORING hashes");
             var decision = PublishSkip.Decide(lastBuild, inputs.Hashes, inputs.AuthoringHasUnsavedEdits,
                 office is null ? null : OfficeLayoutSave.Plan(office, lastBuild.Placements, detailNumbers));
@@ -765,19 +765,23 @@ internal sealed class MasterPublisher
     /// <summary>What this publish is about to build from, hashed (row 9674): the MASTER and AUTHORING files as they are on the share
     /// now (read in parallel; a file that cannot be read gives null, which matches nothing), the catalogue as read, and whether Revit
     /// holds unsaved AUTHORING edits (the ping's "modified"; a reply that does not say counts as unsaved). Also AUTHORING's size and
-    /// write time, so the record can tell whether it changed while the publish ran.</summary>
-    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, IReadOnlySet<string> approved,
+    /// write time, so the record can tell whether it changed while the publish ran.
+    /// Db 205: a file whose size and write time equal the ones <paramref name="lastBuild"/> recorded beside its hash is NOT read -
+    /// its recorded hash is reused (<see cref="StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync"/>, which names the fault
+    /// that misses); any other file is hashed in full, as before 205.</summary>
+    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, OfficeBuild lastBuild, IReadOnlySet<string> approved,
         IReadOnlyList<CatalogueBindingRow> bindings, IReadOnlyList<OfficeLayoutRow>? office)
     {
-        async Task<string?> HashOrNull(string label, Func<string> path)
+        async Task<string?> HashOrNull(string label, Func<string> path, string? recordedSha256, FileStamp? recordedStamp)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 var file = path();
-                var hash = await StandardDetailsFileStore.Sha256OfFileAsync(file);
-                Log.Information("Publish to Master: {Label} sha256 {Hash} read in {Ms} ms ({Path})", label, Short(hash), clock.ElapsedMilliseconds, file);
-                return hash;
+                var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, recordedSha256, recordedStamp);
+                Log.Information("Publish to Master: {Label} sha256 {Hash} {How} in {Ms} ms ({Path})", label, Short(read.Sha256),
+                    read.Reused ? $"reused from build {lastBuild.Id} (size and write time unchanged; content not read)" : "read", clock.ElapsedMilliseconds, file);
+                return read.Sha256;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
@@ -786,9 +790,10 @@ internal sealed class MasterPublisher
             }
         }
 
-        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath));
+        var was = lastBuild.Hashes;
+        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath), was?.MasterSha256, was?.MasterStamp);
         var authoringStampBefore = AuthoringStamp();
-        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath));
+        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath), was?.AuthoringSha256, was?.AuthoringStamp);
         await Task.WhenAll(master, authoring);
         var authoringHash = Equals(authoringStampBefore, AuthoringStamp()) ? authoring.Result : null; // written while it was read
         var catalogue = office is null ? null : PublishSkip.CatalogueSha256(approved, bindings, office);
@@ -798,12 +803,11 @@ internal sealed class MasterPublisher
     }
 
     /// <summary>AUTHORING's size and last write time on the share, or null when they cannot be read.</summary>
-    private (long Length, DateTime WrittenUtc)? AuthoringStamp()
+    private FileStamp? AuthoringStamp()
     {
         try
         {
-            var info = new FileInfo(ResolveControllerFilePath(_options.AuthoringPath));
-            return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
+            return StandardDetailsShareFiles.Instance.Stamp(ResolveControllerFilePath(_options.AuthoringPath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
@@ -823,11 +827,16 @@ internal sealed class MasterPublisher
     /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>
     private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs, bool pdfCaptureComplete)
     {
+        // ALWAYS a full read (row 9674, db 205): no recorded hash or stamp is passed, so nothing is reused. The bytes there were
+        // written by Revit's save of the temp and moved in by File.Replace, not by this process, so only reading them proves them.
+        // The stamp returned beside the hash (null when the file changed while it was read) is what the next publish compares.
         string? master = null;
+        FileStamp? masterStamp = null;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            master = await StandardDetailsFileStore.Sha256OfFileAsync(controllerMasterPath);
+            var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(controllerMasterPath, null, null);
+            (master, masterStamp) = (read.Sha256, read.Stamp);
             Log.Information("Publish to Master: the replaced MASTER read back, sha256 {Hash}, in {Ms} ms", Short(master), clock.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -838,14 +847,17 @@ internal sealed class MasterPublisher
         if (!pdfCaptureComplete)
         {
             Log.Warning("Publish to Master: PDF capture was incomplete, so the build records no AUTHORING or catalogue hash; the next publish runs in full");
-            return new OfficeBuildHashes(master, null, null);
+            return new OfficeBuildHashes(master, null, null, MasterStamp: masterStamp);
         }
 
+        // AUTHORING's stamp is the one read before its hash at the start, unchanged after that read and unchanged now.
         var authoringKept = !inputs.AuthoringHasUnsavedEdits && inputs.AuthoringStamp is not null && Equals(inputs.AuthoringStamp, AuthoringStamp());
-        return new OfficeBuildHashes(master, authoringKept ? inputs.Hashes.AuthoringSha256 : null, inputs.Hashes.CatalogueSha256);
+        var authoring = authoringKept ? inputs.Hashes.AuthoringSha256 : null;
+        return new OfficeBuildHashes(master, authoring, inputs.Hashes.CatalogueSha256,
+            MasterStamp: masterStamp, AuthoringStamp: authoring is null ? null : inputs.AuthoringStamp);
     }
 
-    private sealed record PublishInputs(OfficeBuildHashes Hashes, bool AuthoringHasUnsavedEdits, (long Length, DateTime WrittenUtc)? AuthoringStamp);
+    private sealed record PublishInputs(OfficeBuildHashes Hashes, bool AuthoringHasUnsavedEdits, FileStamp? AuthoringStamp);
 
     /// <summary>The first 12 hex characters of a hash, for the log; "none" when it is not known.</summary>
     private static string Short(string? hash) => hash is { Length: >= 12 } ? hash[..12] : "none";

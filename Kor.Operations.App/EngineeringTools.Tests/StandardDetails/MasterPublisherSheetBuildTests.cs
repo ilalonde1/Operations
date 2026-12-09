@@ -523,6 +523,59 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Equal(await CatalogueShaAsync(), hashes.CatalogueSha256);
     }
 
+    private static FileStamp StampOf(string path) => new(new FileInfo(path).Length, new FileInfo(path).LastWriteTimeUtc);
+
+    [Fact]
+    public async Task The_build_records_each_files_size_and_write_time_beside_its_hash()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        _bridge.ExportPdfs = true;
+
+        await PublishAsync();
+
+        var hashes = Assert.IsType<OfficeBuildHashes>(_recorder.Hashes);
+        Assert.Equal(StampOf(_master), hashes.MasterStamp);       // the MASTER as replaced, read back
+        Assert.Equal(StampOf(_authoring), hashes.AuthoringStamp);
+    }
+
+    [Fact]
+    public async Task Files_whose_size_and_write_time_equal_the_last_builds_are_not_read_their_recorded_hashes_are_reused()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        // Recorded hashes that are NOT the files' own: only a reuse (no content read) can make them match, and so answer
+        // "nothing to publish"; a full read would give the real hashes, which differ, and publish in full.
+        var recordedMaster = new string('A', 64);
+        var recordedAuthoring = new string('B', 64);
+        _catalogue.LastBuild = _catalogue.LastBuild! with
+        {
+            Kind = "publish",
+            Hashes = new OfficeBuildHashes(recordedMaster, recordedAuthoring, await CatalogueShaAsync(), StampOf(_master), StampOf(_authoring)),
+        };
+
+        var result = await PublishAsync();
+
+        Assert.StartsWith("Nothing to publish", result.NothingToPublish);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+    }
+
+    [Fact]
+    public async Task A_file_whose_write_time_moved_is_read_in_full_even_with_a_recorded_stamp()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        var stamp = StampOf(_master);
+        _catalogue.LastBuild = _catalogue.LastBuild! with
+        {
+            Kind = "publish",
+            Hashes = new OfficeBuildHashes(new string('A', 64), Sha(_authoring), await CatalogueShaAsync(), stamp, StampOf(_authoring)),
+        };
+        File.SetLastWriteTimeUtc(_master, stamp.WrittenUtc.AddSeconds(2)); // saved again, same bytes, same size
+
+        var result = await PublishAsync();
+
+        Assert.Null(result.NothingToPublish); // the real hash was read and differs from the recorded 'A...A'
+        Assert.Equal("check", _bridge.All("sheetlayout").First()["mode"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task A_publish_with_incomplete_pdf_capture_records_no_authoring_or_catalogue_hash_so_the_next_one_runs_in_full()
     {

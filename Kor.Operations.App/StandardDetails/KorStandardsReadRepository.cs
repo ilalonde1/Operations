@@ -646,7 +646,8 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
     /// The newest recorded build of one document (detail.vw_LastOfficeBuild, db 201): what the last publish or Save layout
     /// left on the office sheets, keyed by the master's FILE NAME (e.g. KOR-Standard-Details-R24.rvt). Null when nothing has
     /// been recorded for it - the publish's drift check then stops rather than skip itself. With the hashes the build recorded
-    /// (db 203; NEEDS 203 - before it the view has no hash columns and this read fails, stopping the publish before any model opens).
+    /// (db 203; NEEDS 203 - before it the view has no hash columns and this read fails, stopping the publish before any model opens)
+    /// and each file's size and write time beside its hash (db 205; NEEDS 205 the same way).
     /// Its callers: MasterPublisher.PublishAsync (Save layout does not read it) and the gated live tests (OfficeBuildLiveTests, the
     /// 302N proof), which fail the same way until 203 is applied.
     /// </summary>
@@ -655,7 +656,8 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
         const string sql = @"
 SELECT OfficeBuildId, Kind, Document, BuiltBy, BuiltAtUtc, SheetNumber, ViewElementId,
        LeftMm, TopMm, WidthMm, HeightMm, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm,
-       MasterSha256, AuthoringSha256, CatalogueSha256
+       MasterSha256, AuthoringSha256, CatalogueSha256,
+       MasterLength, MasterWrittenUtc, AuthoringLength, AuthoringWrittenUtc
 FROM detail.vw_LastOfficeBuild
 WHERE Document = @document
 ORDER BY SheetNumber, ViewElementId;";
@@ -679,7 +681,9 @@ ORDER BY SheetNumber, ViewElementId;";
             builtBy = r.GetString(3);
             builtAt = r.GetDateTimeOffset(4);
             static string? Hash(SqlDataReader reader, int i) => reader.IsDBNull(i) ? null : reader.GetString(i).Trim();
-            hashes ??= new OfficeBuildHashes(Hash(r, 14), Hash(r, 15), Hash(r, 16));
+            static FileStamp? Stamp(SqlDataReader reader, int length, int written)
+                => reader.IsDBNull(length) || reader.IsDBNull(written) ? null : new FileStamp(reader.GetInt64(length), reader.GetDateTime(written));
+            hashes ??= new OfficeBuildHashes(Hash(r, 14), Hash(r, 15), Hash(r, 16), Stamp(r, 17, 18), Stamp(r, 19, 20));
             static double? Mm(SqlDataReader reader, int i) => reader.IsDBNull(i) ? null : (double)reader.GetDecimal(i);
             placements.Add(new OfficeBuildPlacement(r.GetString(5), r.GetInt64(6),
                 (double)r.GetDecimal(7), (double)r.GetDecimal(8), (double)r.GetDecimal(9), (double)r.GetDecimal(10),
