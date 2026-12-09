@@ -13,18 +13,21 @@ namespace Kor.Operations.StandardDetails;
 public partial class RetireDetailWindow : Window
 {
     private readonly int _minimumReason;
+    private readonly string _what;
 
     internal string Reason { get; private set; } = string.Empty;
 
     internal RetireDetailWindow(string detailNumber, string title)
-        : this($"Retire {detailNumber}", title, warning: null, minimumReason: 1, maximumReason: 400, reasonExample: null)
+        : this($"Retire {detailNumber}", title, warning: null, minimumReason: 1, maximumReason: 400, reasonExample: null, what: "A detail")
     {
     }
 
-    private RetireDetailWindow(string heading, string prompt, string? warning, int minimumReason, int maximumReason, string? reasonExample)
+    private RetireDetailWindow(string heading, string prompt, string? warning, int minimumReason, int maximumReason, string? reasonExample,
+        string what)
     {
         InitializeComponent();
         _minimumReason = minimumReason;
+        _what = what;
         WindowTitleText.Text = heading;
         PromptText.Text = prompt;
         if (warning is not null) WarningText.Text = warning;
@@ -44,17 +47,20 @@ public partial class RetireDetailWindow : Window
             + "the set, its sheets and this reason stay in the record.",
             ProjectSetPayload.MinRetireReason,
             ProjectSetPayload.MaxRetireReason,
-            $"Required, at least {ProjectSetPayload.MinRetireReason} characters. Example: saved by mistake under the wrong project number.");
+            $"Required, at least {ProjectSetPayload.MinRetireReason} characters. Example: saved by mistake under the wrong project number.",
+            what: "A set");
         window.Title = "Retire set";
         return window;
     }
 
-    /// <summary>Null when the reason will be accepted; otherwise what is wrong with it, in words a user can act on.</summary>
-    internal static string? ReasonRefusal(string? reason, int minimum)
+    /// <summary>Null when the reason will be accepted; otherwise what is wrong with it, in words a user can act on.
+    /// The count is of the string this dialog SENDS (<see cref="Reason"/> is the text with Trim() applied), so it is the count the
+    /// procedure makes: its LTRIM/RTRIM and LEN find no whitespace left at either end, and blank lines inside count in both.</summary>
+    internal static string? ReasonRefusal(string? reason, int minimum, string what = "A detail")
     {
         var trimmed = (reason ?? string.Empty).Trim();
         if (trimmed.Length == 0)
-            return "A reason is required. Something that vanishes with no reason cannot be defended to the engineer who used it.";
+            return $"A reason is required. {what} that vanishes with no reason cannot be defended to the engineer who used it.";
         if (trimmed.Length < minimum)
             return $"The reason needs at least {minimum} characters ({trimmed.Length} so far): say why, so the record can be understood later.";
         return null;
@@ -62,7 +68,7 @@ public partial class RetireDetailWindow : Window
 
     private void Retire_Click(object sender, RoutedEventArgs e)
     {
-        var refusal = ReasonRefusal(ReasonBox.Text, _minimumReason);
+        var refusal = ReasonRefusal(ReasonBox.Text, _minimumReason, _what);
         if (refusal is not null)
         {
             MessageBox.Show(this, refusal, "Standard Details — Retire", MessageBoxButton.OK, MessageBoxImage.Warning);

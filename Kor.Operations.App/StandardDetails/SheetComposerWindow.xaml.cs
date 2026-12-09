@@ -1258,7 +1258,14 @@ public partial class SheetComposerWindow : Window
         dialog.Owner = this;
         if (dialog.ShowDialog() != true) return;
         var (ok, message) = await RetireSetAsync(set, dialog.Reason);
-        if (!ok) MessageBox.Show(this, message, ProjectSetCaption + " - not retired", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!ok)
+        {
+            MessageBox.Show(this, message, ProjectSetCaption + " - not retired", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        // Another set of the job is now chosen: list its sheets, as choosing it in the box would.
+        if (ChosenSet is { } next) await LoadSetSheetsAsync(next.Id);
     }
 
     /// <summary>Null when this user may retire the set; the writer must exist and the role must fit the SET's owner.</summary>
@@ -1269,7 +1276,9 @@ public partial class SheetComposerWindow : Window
 
     /// <summary>Retires the set through detail.RetireProjectSet and, once the database has said yes, takes it out of the set
     /// list (the procedure succeeding is what proves it is gone; the list is not re-read). Returns the procedure's words on a
-    /// refusal and changes nothing. Separate from the click so a test can drive it without the modal dialog.</summary>
+    /// refusal and changes nothing. The next set chosen (the first left, or "New set…") forgets any open sheet of the retired one
+    /// (ApplyChosenSet). Its sheets are listed by the click, after this returns. Separate from the click so a test can drive it
+    /// without the modal dialog or a database read.</summary>
     internal async Task<(bool ok, string message)> RetireSetAsync(ProjectSetRow set, string reason)
     {
         if (RetireSetRefusal(set) is { } refusal) return (false, refusal);
@@ -1280,11 +1289,10 @@ public partial class SheetComposerWindow : Window
         finally { ToggleBusy(false); }
         if (!result.ok) return result;
 
-        if (_openSheetSetId == set.Id) ForgetOpenSheet();
         var remaining = SetCombo.Items.OfType<ProjectSetRow>().Where(s => s.Id != set.Id).ToList();
         ApplySetChoices(remaining, null);
-        SummaryText.Text = $"Retired the set \"{set.Name}\": it is no longer listed for {set.JobNumber}. Its sheets stay in the record.";
-        if (ChosenSet is { } next) await LoadSetSheetsAsync(next.Id);
+        var listedFor = set.IsOffice ? "the office standard sheets" : $"project {set.JobNumber}";
+        SummaryText.Text = $"Retired the set \"{set.Name}\": it is no longer listed for {listedFor}. Its sheets stay in the record.";
         return result;
     }
 

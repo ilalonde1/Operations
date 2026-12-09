@@ -271,27 +271,41 @@ public sealed class StandardDetailsWindowUiTests
             apply.Invoke(contributor, new object?[] { new[] { office }, office.Id });
             var officeByContributor = $"{contributor.RetireSetButton.IsEnabled}|{(await contributor.RetireSetAsync(office, "The gatekeeper should decide this one.")).ok}|{Listed(contributor)}";
 
-            // The gatekeeper may retire an office set.
+            // The gatekeeper may retire an office set, and is told it left the office standard sheets (not "project office").
             var gatekeeper = Build(canPublish: true, refuse: false);
             apply.Invoke(gatekeeper, new object?[] { new[] { office }, office.Id });
-            var officeByGatekeeper = $"{gatekeeper.RetireSetButton.IsEnabled}";
+            var officeByGatekeeper = $"{gatekeeper.RetireSetButton.IsEnabled}|{(await gatekeeper.RetireSetAsync(office, "Superseded by the 2027 office sheets.")).ok}|{gatekeeper.SummaryText.Text}";
+
+            // Other sets remain: the retired one goes, the first left is chosen, and a sheet of the retired set that was open on
+            // the canvas is forgotten (Update in set must not aim at a retired set).
+            var keep = new ProjectSetRow(78, "job", "30816-02", "Typical details", "", 2);
+            var several = Build(canPublish: false, refuse: false);
+            several.ProjectNumberBox.Text = "30816-02";
+            apply.Invoke(several, new object?[] { new[] { keep, mistake }, mistake.Id });
+            typeof(SheetComposerWindow).GetField("_openSheetId", Private)!.SetValue(several, (int?)501);
+            typeof(SheetComposerWindow).GetField("_openSheetSetId", Private)!.SetValue(several, (int?)mistake.Id);
+            await several.RetireSetAsync(mistake, "Saved under the wrong project number.");
+            var severalAfter = $"{Listed(several)}|{several.SetCombo.SelectedItem}|{typeof(SheetComposerWindow).GetField("_openSheetId", Private)!.GetValue(several) is null}|{several.RetireSetButton.IsEnabled}";
 
             // "New set…" chosen: nothing to retire.
             var fresh = Build(canPublish: false, refuse: false);
             apply.Invoke(fresh, new object?[] { Array.Empty<ProjectSetRow>(), null });
             var nothingChosen = $"{fresh.RetireSetButton.IsEnabled}";
 
-            return new[] { $"{enabledBefore}", after, afterRefusal, officeByContributor, officeByGatekeeper, nothingChosen, string.Join(",", calls) };
+            return new[] { $"{enabledBefore}", after, afterRefusal, officeByContributor, officeByGatekeeper, nothingChosen, string.Join(",", calls), severalAfter };
         });
 
         Assert.Equal("True", outcome[0]);
-        Assert.Equal("True|New set…|False|Retired the set \"Saved by mistake\": it is no longer listed for 30816-02. Its sheets stay in the record.", outcome[1]);
+        Assert.Equal("True|New set…|False|Retired the set \"Saved by mistake\": it is no longer listed for project 30816-02. Its sheets stay in the record.", outcome[1]);
         Assert.Equal("False|RetireProjectSet: that project set does not exist or is already retired.|Saved by mistake  (1 sheet);New set…", outcome[2]);
         Assert.Equal("False|False|Concrete standard sheets  (12 sheets);New set…", outcome[3]);
-        Assert.Equal("True", outcome[4]);
+        Assert.Equal("True|True|Retired the set \"Concrete standard sheets\": it is no longer listed for the office standard sheets. Its sheets stay in the record.", outcome[4]);
         Assert.Equal("False", outcome[5]);
-        // Exactly two calls reached the database stand-in: the job set's retire and the refused one, with the reason and actor.
-        Assert.Equal("77|Saved under the wrong project number.|contributor@kor,77|Saved under the wrong project number.|contributor@kor", outcome[6]);
+        // Exactly four calls reached the database stand-in - the job set, the refused one, the gatekeeper's office set and the
+        // set among several - with the reason and actor; the contributor's office-set attempt never did.
+        Assert.Equal("77|Saved under the wrong project number.|contributor@kor,77|Saved under the wrong project number.|contributor@kor,"
+            + "5|Superseded by the 2027 office sheets.|contributor@kor,77|Saved under the wrong project number.|contributor@kor", outcome[6]);
+        Assert.Equal("Typical details  (2 sheets);New set…|Typical details  (2 sheets)|True|True", outcome[7]);
     }
 
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)

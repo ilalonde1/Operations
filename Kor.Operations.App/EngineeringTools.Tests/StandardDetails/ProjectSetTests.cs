@@ -239,6 +239,14 @@ public sealed class ProjectSetTests
         => Assert.Equal(accepted, RetireDetailWindow.ReasonRefusal(reason, ProjectSetPayload.MinRetireReason) is null);
 
     [Fact]
+    public void An_empty_reason_names_what_is_being_retired_and_the_detail_wording_is_unchanged()
+    {
+        Assert.Equal("A reason is required. A detail that vanishes with no reason cannot be defended to the engineer who used it.",
+            RetireDetailWindow.ReasonRefusal("  ", 1));
+        Assert.StartsWith("A reason is required. A set that vanishes", RetireDetailWindow.ReasonRefusal("", 20, "A set"));
+    }
+
+    [Fact]
     public void Retire_set_needs_a_saved_set_chosen_and_an_idle_window()
     {
         ProjectSetUiState State(bool busy, bool chosen) => new(busy, false, true, chosen, false, true, 1, false, 1, -1);
