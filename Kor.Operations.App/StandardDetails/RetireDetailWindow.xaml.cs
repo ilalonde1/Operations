@@ -43,7 +43,7 @@ public partial class RetireDetailWindow : Window
         var window = new RetireDetailWindow(
             $"Retire set \"{set.Name}\"",
             set.IsOffice ? $"An office standard set, {set.SheetCountText}." : $"Project {set.JobNumber}, {set.SheetCountText}.",
-            "It leaves the set list for this project, and nobody can add sheets to it or print it again. Nothing is deleted: "
+            $"It leaves the set list {(set.IsOffice ? "of the office standard sheets" : "for this project")}, and nobody can add sheets to it or print it again. Nothing is deleted: "
             + "the set, its sheets and this reason stay in the record.",
             ProjectSetPayload.MinRetireReason,
             ProjectSetPayload.MaxRetireReason,

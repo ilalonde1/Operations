@@ -308,6 +308,44 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("Typical details  (2 sheets);New set…|Typical details  (2 sheets)|True|True", outcome[7]);
     }
 
+
+    [Fact]
+    public void The_retire_set_dialog_words_an_office_set_as_the_office_standard_sheets()
+    {
+        Exception? failure = null;
+        string job = "", office = "";
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                if (System.Windows.Application.Current is null) _ = new System.Windows.Application();
+                System.Windows.Application.Current!.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                string Words(ProjectSetRow set)
+                {
+                    var w = RetireDetailWindow.ForProjectSet(set);
+                    return w.PromptText.Text + "|" + w.WarningText.Text;
+                }
+
+                job = Words(new ProjectSetRow(77, "job", "30816-02", "Saved by mistake", "", 1));
+                office = Words(new ProjectSetRow(5, "office", "office", "Concrete standard sheets", "", 12));
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The dialog did not build within a minute.");
+        Assert.True(failure is null, $"The dialog failed: {failure}");
+        Assert.StartsWith("Project 30816-02, 1 sheet.|It leaves the set list for this project,", job);
+        Assert.StartsWith("An office standard set, 12 sheets.|It leaves the set list of the office standard sheets,", office);
+        Assert.DoesNotContain("project", office);
+    }
+
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)
     {
         T result = default!;
