@@ -246,7 +246,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     }
 
     [Fact]
-    public void A_built_block_stands_for_a_read_only_with_the_same_view_ids()
+    public void A_built_block_stands_for_a_read_only_with_the_same_view_ids_and_moves_or_titles_alone()
     {
         static JsonElement Reply(object o) => JsonSerializer.SerializeToElement(o);
         var built = Built(new long[] { 101, 102 }, Row(9001, 101, 11.0));

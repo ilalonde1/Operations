@@ -274,8 +274,9 @@ internal static class OfficeBuildPayload
     /// apply's own pre-commit rows for the sheets it did not change and its post-commit read-back of the sheets it did - in the read's
     /// shape, so <see cref="FromRead"/> and <see cref="NoTitleBlock"/> take it as they are. Null - and the caller reads in full, as
     /// before - when the connector is older (no block), when the apply placed, re-sheeted or removed a viewport (the block is null,
-    /// and any such move in the reply refuses it here as well: that can change boxes on sheets it never touched), or when the apply filtered by other view ids than <paramref name="catalogueViewIds"/>
-    /// (its catalogue is the permit's, from AUTHORING's bindings; the read's is the details verified in the temp file).
+    /// and any such move in the reply refuses it here as well: that can change boxes on sheets it never touched), or when the
+    /// apply filtered by other view ids than <paramref name="catalogueViewIds"/> (its catalogue is the permit's, from AUTHORING's
+    /// bindings; the read's is the details verified in the temp file).
     /// </summary>
     internal static JsonElement? BuiltByApply(JsonElement applyResult, IEnumerable<long> catalogueViewIds)
     {
