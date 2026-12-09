@@ -345,6 +345,149 @@ public sealed class StandardDetailsWindowUiTests
         Assert.DoesNotContain("project", office);
     }
 
+    // ---- Walk 9 Dec (row 9677) ----
+
+    /// <summary>The Parts header accounts for every part: 313 parts, 288 approved, read "0 retired" with 25 nowhere, because a
+    /// part is never labelled Retired. Held counts as pending; rejected appears only when there is one.</summary>
+    [Fact]
+    public void The_parts_header_accounts_for_every_part()
+    {
+        var labels = new List<string?>();
+        labels.AddRange(System.Linq.Enumerable.Repeat<string?>("Approved", 288));
+        labels.AddRange(System.Linq.Enumerable.Repeat<string?>("Pending", 20));
+        labels.AddRange(System.Linq.Enumerable.Repeat<string?>("Held", 5));
+        Assert.Equal("313 parts  ·  288 approved  ·  25 pending", StandardDetailsWindow.PartsSummary(labels));
+
+        labels.Add("Rejected");
+        Assert.Equal("314 parts  ·  288 approved  ·  25 pending  ·  1 rejected", StandardDetailsWindow.PartsSummary(labels));
+        Assert.Equal("1 part  ·  1 approved  ·  0 pending", StandardDetailsWindow.PartsSummary(new string?[] { "Approved" }));
+        Assert.Equal("No parts", StandardDetailsWindow.PartsSummary(Array.Empty<string?>()));
+    }
+
+    /// <summary>The Registers words: the subtitle says read-only only when Approve and Reject are not there; the history headers
+    /// are words for every column either history query returns (KorStandardsReadRepository.LoadReviewHistoryAsync); a history
+    /// time is the viewer's local wall time, with no offset tacked on.</summary>
+    [Fact]
+    public void The_registers_words_match_what_the_window_offers()
+    {
+        Assert.DoesNotContain("Read-only", RegistersWindow.Subtitle(true));
+        Assert.Contains("approve or reject", RegistersWindow.Subtitle(true));
+        Assert.StartsWith("Read-only view", RegistersWindow.Subtitle(false));
+
+        var reviewColumns = new[] { "DetailNumber", "Title", "ToConfidence", "ChangedBy", "ChangedAtUtc", "Basis" };
+        var catalogueColumns = new[] { "DetailNumber", "Field", "FromValue", "ToValue", "ChangedBy", "ChangedAtUtc", "Basis" };
+        foreach (var column in System.Linq.Enumerable.Concat(reviewColumns, catalogueColumns))
+        {
+            var header = RegistersWindow.HistoryHeader(column);
+            Assert.True(column == "Title" || header != column, $"{column} is shown under its field name");
+            Assert.DoesNotContain("Utc", header);
+        }
+
+        var at = new DateTimeOffset(2026, 12, 8, 10, 32, 1, TimeSpan.FromHours(-7));
+        Assert.Equal(at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), RegistersWindow.HistoryTime(at));
+        Assert.DoesNotContain("-07:00", RegistersWindow.HistoryTime(at));
+        Assert.Equal("", RegistersWindow.HistoryTime(DBNull.Value));
+    }
+
+    /// <summary>The 9 Dec walk's look-and-feel fixes, read off built windows (never shown, so no database is read): a disabled
+    /// Approve is grey with grey text and an enabled one green with white (it was the same green at 45% opacity); the Registers
+    /// subtitle follows the approver's buttons; the cut columns (Registers Title, Label, Family; the composer's View) end in an
+    /// ellipsis on one line instead of being clipped or wrapping. Rendered to kor-intake-screens/approve-off-on.png.
+    /// Not covered: how wide a column ends up at a given window size, and the hidden usage/link columns' visibility, which is
+    /// set from loaded rows (LoadDetailsAsync/LoadComponentsAsync read the database). A same-class fault it would NOT catch: a
+    /// new column added later without the TrimmedCell style.</summary>
+    [Fact]
+    public void Off_looks_off_and_cut_text_says_so()
+    {
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-intake-screens");
+        Directory.CreateDirectory(outputDirectory);
+        Exception? failure = null;
+        Color offFill = default, onFill = default, offText = default, onText = default;
+        string subtitle = "", trims = "", composerView = "";
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+
+                var window = new StandardDetailsWindow();
+                var style = (Style)window.FindResource("ApproveButtonStyle");
+                (System.Windows.Controls.Button Button, System.Windows.Controls.TextBlock Text) Make(bool enabled)
+                {
+                    var text = new System.Windows.Controls.TextBlock { Text = "✓  Approve", FontSize = 13.5 };
+                    return (new System.Windows.Controls.Button { Style = style, Content = text, IsEnabled = enabled }, text);
+                }
+
+                var off = Make(false);
+                var on = Make(true);
+                var row = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Background = Brushes.White };
+                row.Children.Add(off.Button);
+                row.Children.Add(new System.Windows.Controls.Border { Width = 20 });
+                row.Children.Add(on.Button);
+                row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                row.Arrange(new Rect(row.DesiredSize));
+                row.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(row.ActualWidth), (int)Math.Ceiling(row.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(row);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using (var stream = File.Create(Path.Combine(outputDirectory, "approve-off-on.png"))) encoder.Save(stream);
+
+                Color Pixel(System.Windows.Controls.Button b)
+                {
+                    // Inside the border, left of the text, half-way down: the fill.
+                    var at = b.TranslatePoint(new Point(6, b.ActualHeight / 2), row);
+                    var px = new byte[4];
+                    bitmap.CopyPixels(new Int32Rect((int)at.X, (int)at.Y, 1, 1), px, 4, 0);
+                    return Color.FromArgb(px[3], px[2], px[1], px[0]);
+                }
+
+                offFill = Pixel(off.Button);
+                onFill = Pixel(on.Button);
+                offText = ((SolidColorBrush)off.Text.Foreground).Color;
+                onText = ((SolidColorBrush)on.Text.Foreground).Color;
+
+                const string Cs = "Server=.;Database=x;Integrated Security=true;";
+                var registers = new RegistersWindow(new KorStandardsReadRepository(Cs), new StandardDetailsRepository(Cs),
+                    new KorStandardsPromoterRepository(Cs), canApproveReject: true, actorIdentity: "test");
+                subtitle = registers.SubtitleText.Text;
+                string Trim(System.Windows.Controls.DataGrid grid, string header)
+                {
+                    var column = (System.Windows.Controls.DataGridTextColumn)System.Linq.Enumerable.Single(grid.Columns, c => (string)c.Header == header);
+                    var probe = new System.Windows.Controls.TextBlock { Style = column.ElementStyle };
+                    return $"{header}:{probe.TextTrimming}/{probe.TextWrapping}";
+                }
+
+                trims = string.Join(",", Trim(registers.DetailsGrid, "Title"), Trim(registers.ComponentsGrid, "Label"), Trim(registers.ComponentsGrid, "Family"));
+
+                var composer = new SheetComposerWindow(new KorStandardsReadRepository(Cs), null, canPublish: false,
+                    projectSetWriter: new KorStandardsPromoterRepository(Cs), canContribute: true, actorIdentity: "test");
+                composerView = Trim(composer.DetailsGrid, "View");
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The windows did not build within a minute.");
+        Assert.True(failure is null, $"The windows failed: {failure}");
+
+        // Off: grey (no channel stands out by more than a few steps), grey text. On: green, white text.
+        Assert.True(Math.Abs(offFill.G - offFill.R) < 16 && Math.Abs(offFill.G - offFill.B) < 16, $"a disabled Approve is not grey: {offFill}");
+        Assert.True(onFill.G > onFill.R + 60, $"an enabled Approve is not green: {onFill}");
+        Assert.Equal(Color.FromRgb(0x8A, 0x93, 0x9C), offText);
+        Assert.Equal(Colors.White, onText);
+        Assert.DoesNotContain("Read-only", subtitle);
+        Assert.Equal("Title:CharacterEllipsis/NoWrap,Label:CharacterEllipsis/NoWrap,Family:CharacterEllipsis/NoWrap", trims);
+        Assert.Equal("View:CharacterEllipsis/NoWrap", composerView);
+    }
+
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)
     {
         T result = default!;
