@@ -151,14 +151,25 @@ public partial class StandardDetailsWindow : Window
     /// <summary>"1 sheet", "2 sheets" (walk 2: "1 sheets · 1 collections").</summary>
     internal static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
 
+    /// <summary>The Parts header. A part is labelled Approved, Held, Pending or Rejected (PartStatusLabel), never "Retired", so
+    /// the old "N parts · A approved · 0 retired" left the rest unaccounted for (walk 9 Dec, row 9677: 313 parts, 288 approved,
+    /// 25 nowhere). Held counts as pending, as it does for details; rejected is shown only when there is one.</summary>
+    internal static string PartsSummary(IEnumerable<string?> statusLabels)
+    {
+        var labels = statusLabels.ToList();
+        if (labels.Count == 0) return "No parts";
+        var approved = labels.Count(x => string.Equals(x, "Approved", StringComparison.Ordinal));
+        var rejected = labels.Count(x => string.Equals(x, "Rejected", StringComparison.Ordinal));
+        var pending = labels.Count - approved - rejected;
+        return $"{Plural(labels.Count, "part")}  ·  {approved} approved  ·  {pending} pending" + (rejected > 0 ? $"  ·  {rejected} rejected" : "");
+    }
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
         if (_partsMode)
         {
-            var active = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
-            var retired = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Retired", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No parts" : $"{Plural(n, "part")}  ·  {active} approved  ·  {retired} retired";
+            HeroSummaryText.Text = PartsSummary(_documentSnapshot.Select(x => x.StatusLabel));
         }
         else if (_sheetsMode)
         {

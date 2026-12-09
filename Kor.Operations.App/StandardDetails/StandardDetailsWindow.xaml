@@ -124,21 +124,33 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Walk 9 Dec (row 9677): off, the green at 45% opacity read as a lighter but live Approve. Off is grey now, with grey
+             text (the content inherits the button's Foreground), and the hand cursor goes with it. -->
         <Style x:Key="ApproveButtonStyle" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/><Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Foreground" Value="White"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" CornerRadius="8" Background="#FF1E7E43" Padding="22,9">
+                        <Border x:Name="b" CornerRadius="8" Background="#FF1E7E43" BorderBrush="#FF1E7E43" BorderThickness="1" Padding="22,9">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FF1A6E3A"/></Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="b" Property="Background" Value="#FFEDEFF2"/>
+                                <Setter TargetName="b" Property="BorderBrush" Value="#FFD5DAE0"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="#FF8A939C"/>
+                    <Setter Property="Cursor" Value="Arrow"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Tools button on the dark band -->
@@ -521,7 +533,7 @@
                             </Button>
                             <Button x:Name="ApproveButton" Style="{StaticResource ApproveButtonStyle}" Click="Approve_Click"
                                     ToolTip="Approve — the detail becomes placeable and goes into the drafters' palette">
-                                <TextBlock Text="&#10003;  Approve" Foreground="White" FontSize="13.5" FontWeight="SemiBold"/>
+                                <TextBlock Text="&#10003;  Approve" FontSize="13.5" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>
                     </Grid>

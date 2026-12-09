@@ -85,9 +85,16 @@
                             <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
                                 <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <!-- The view name wraps too (walk 3, 8 Dec: 'KOR-D201-DET 02 - TYPI' was cut at the column edge with no ellipsis). -->
+                            <!-- The view name is one line (walk 9 Dec, row 9677: wrapped, it took four lines repeating the title and the
+                                 list's last row was clipped). Cut with an ellipsis, the whole name when pointed at. Not cut at " - ": 102 of
+                                 899 placeable view names carry it later ("...BOTTOM OF STAIR - OPTION 1"), where it tells options apart. -->
                             <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140">
-                                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        <Setter Property="ToolTip" Value="{Binding CanonicalViewName}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
                             <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
                             <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
