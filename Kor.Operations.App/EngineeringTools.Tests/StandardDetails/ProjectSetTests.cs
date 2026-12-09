@@ -211,6 +211,42 @@ public sealed class ProjectSetTests
         Assert.False(office.Clamps);
     }
 
+    // ------------------------------------------------------------------ retiring a set (row 9672)
+
+    [Theory]
+    //          owner     contribute publish allowed
+    [InlineData("job",    true,      false,  true)]
+    [InlineData("job",    false,     true,   true)]
+    [InlineData("job",    false,     false,  false)]
+    [InlineData("office", true,      false,  false)]
+    [InlineData("office", false,     true,   true)]
+    [InlineData("office", true,      true,   true)]
+    public void Retiring_a_set_follows_the_sets_owner(string owner, bool canContribute, bool canPublish, bool allowed)
+    {
+        var set = new ProjectSetRow(9, owner, owner == "office" ? "office" : "30816-02", "Any set", "", 2);
+        Assert.Equal(allowed, ProjectSetAccess.RetireRefusal(set, canContribute, canPublish) is null);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("too short", false)]
+    [InlineData("nineteen characters", false)]           // 19
+    [InlineData("   nineteen characters   ", false)]     // padding does not count, as in the procedure
+    [InlineData("twenty characters ok", true)]           // 20
+    [InlineData("Saved under the wrong project number.", true)]
+    public void A_set_is_retired_only_with_a_reason_of_twenty_characters(string reason, bool accepted)
+        => Assert.Equal(accepted, RetireDetailWindow.ReasonRefusal(reason, ProjectSetPayload.MinRetireReason) is null);
+
+    [Fact]
+    public void Retire_set_needs_a_saved_set_chosen_and_an_idle_window()
+    {
+        ProjectSetUiState State(bool busy, bool chosen) => new(busy, false, true, chosen, false, true, 1, false, 1, -1);
+        Assert.True(State(busy: false, chosen: true).CanRetire);
+        Assert.False(State(busy: true, chosen: true).CanRetire);
+        Assert.False(State(busy: false, chosen: false).CanRetire);
+    }
+
     // ------------------------------------------------------------------ live, rolled back (KOR_PROJECTSET_LIVE=1)
 
     [SkippableLiveFact]
@@ -255,6 +291,18 @@ public sealed class ProjectSetTests
                 var shortReason = await promoter.RetireProjectSetAsync(a.ProjectSetId!.Value, "too short", "row-9666-test", cn, tx);
                 Assert.False(shortReason.ok);
                 Assert.Contains("20 characters", shortReason.message);
+
+                // Row 9672: what Retire set sends - a reason of 20+ characters - retires it; after that the set is gone from the
+                // live sets (a second retire and a new sheet are both refused), all inside this rolled-back transaction.
+                var retired = await promoter.RetireProjectSetAsync(a.ProjectSetId!.Value, "Saved under the wrong project number.", "row-9672-test", cn, tx);
+                Assert.True(retired.ok, retired.message);
+                var again = await promoter.RetireProjectSetAsync(a.ProjectSetId!.Value, "Saved under the wrong project number.", "row-9672-test", cn, tx);
+                Assert.False(again.ok);
+                Assert.Contains("already retired", again.message);
+                var intoRetired = await promoter.SaveSetAndSheetAsync(null, a.ProjectSetId,
+                    new ProjectSheetSave(null, "Sheet D", null, 914.4, 609.6, new[] { P(approved[0], null) }), "row-9672-test", cn, tx);
+                Assert.False(intoRetired.Ok);
+                Assert.Contains("retired", intoRetired.Message);
             }
             finally
             {

@@ -78,6 +78,9 @@ public sealed class IntakeScreensRenderTests
                     Path.Combine(outputDirectory, "edit-detail.png"));
                 written += Render(new RetireDetailWindow("KOR-D-00417", "BASEMENT WALL SECTION - 2 LEVELS, HOOK VERTS"),
                     Path.Combine(outputDirectory, "retire-detail.png"));
+                // Row 9672: the same dialog asking why a project set is retired.
+                written += Render(RetireDetailWindow.ForProjectSet(new ProjectSetRow(77, "job", "30816-02", "Typical details for the drafter", "", 3)),
+                    Path.Combine(outputDirectory, "retire-project-set.png"));
             }
             catch (Exception ex)
             {
@@ -92,7 +95,7 @@ public sealed class IntakeScreensRenderTests
         // fails with a message instead of wedging the suite the way an earlier full run did.
         Assert.True(thread.Join(TimeSpan.FromMinutes(2)), "Rendering the intake windows did not finish within two minutes.");
         Assert.True(failure is null, $"An intake window failed to build or render: {failure}");
-        Assert.Equal(3, written);
+        Assert.Equal(4, written);
     }
 
     /// <summary>
@@ -157,7 +160,7 @@ public sealed class IntakeScreensRenderTests
                 noRevitWrite = $"{window.FindName("SaveButton") is null}|{window.FindName("OpenPdfButton") is null}|{window.FindName("SheetNumberLabel") is null}|{window.PlacementSummaryText.Text}";
 
                 foreach (var element in new FrameworkElement[] { window.ProjectSetPanel, window.OfficeSetsCheckBox, window.SaveToProjectButton,
-                             window.CombinePdfButton, window.SetSheetsList, window.SheetUpButton, window.FindSetsButton })
+                             window.CombinePdfButton, window.SetSheetsList, window.SheetUpButton, window.FindSetsButton, window.RetireSetButton })
                 {
                     if (element.Visibility == Visibility.Visible) visible.Add(element.Name);
                 }
@@ -192,7 +195,7 @@ public sealed class IntakeScreensRenderTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(2)), "Rendering the composer did not finish within two minutes.");
         Assert.True(failure is null, $"The composer failed to build or render: {failure}");
-        Assert.Equal(7, visible.Count);
+        Assert.Equal(8, visible.Count);
         // The project panel shares the left column with the approved-details list: at the window's minimum size the
         // list must still show several rows (a DataGrid row is ~22 px plus its header).
         Assert.True(minimumDetailsHeight >= 100, $"At the minimum window size the details list is {minimumDetailsHeight:0} px tall.");

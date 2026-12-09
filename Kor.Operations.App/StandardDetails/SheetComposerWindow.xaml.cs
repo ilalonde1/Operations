@@ -56,6 +56,7 @@ public partial class SheetComposerWindow : Window
         string? actorIdentity = null)
     {
         _projectSetWriter = projectSetWriter;
+        _retireProjectSet = (id, reason, by) => _projectSetWriter!.RetireProjectSetAsync(id, reason, by);
         _canContribute = canContribute;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
@@ -772,6 +773,8 @@ public partial class SheetComposerWindow : Window
     private readonly KorStandardsPromoterRepository? _projectSetWriter;
     private readonly bool _canContribute;
     private readonly string _actorIdentity;
+    // detail.RetireProjectSet through the promoter writer; a field so a UI test can stand in for the database (row 9672).
+    private readonly Func<int, string, string, Task<(bool ok, string message)>> _retireProjectSet;
     private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
     private string _loadedSetInstructions = string.Empty;
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
@@ -1242,6 +1245,49 @@ public partial class SheetComposerWindow : Window
         await LoadSetsAsync(set.Id);
     }
 
+    private async void RetireSet_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChosenSet is not { } set) return;
+        if (RetireSetRefusal(set) is { } refusal)
+        {
+            MessageBox.Show(this, refusal, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dialog = RetireDetailWindow.ForProjectSet(set);
+        dialog.Owner = this;
+        if (dialog.ShowDialog() != true) return;
+        var (ok, message) = await RetireSetAsync(set, dialog.Reason);
+        if (!ok) MessageBox.Show(this, message, ProjectSetCaption + " - not retired", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>Null when this user may retire the set; the writer must exist and the role must fit the SET's owner.</summary>
+    private string? RetireSetRefusal(ProjectSetRow set)
+        => _projectSetWriter is null
+            ? "Project sets need the KorStandards promoter connection (App.config: KorStandardsPromoterDb)."
+            : ProjectSetAccess.RetireRefusal(set, _canContribute, _canPublish);
+
+    /// <summary>Retires the set through detail.RetireProjectSet and, once the database has said yes, takes it out of the set
+    /// list (the procedure succeeding is what proves it is gone; the list is not re-read). Returns the procedure's words on a
+    /// refusal and changes nothing. Separate from the click so a test can drive it without the modal dialog.</summary>
+    internal async Task<(bool ok, string message)> RetireSetAsync(ProjectSetRow set, string reason)
+    {
+        if (RetireSetRefusal(set) is { } refusal) return (false, refusal);
+        ToggleBusy(true);
+        (bool ok, string message) result;
+        try { result = await _retireProjectSet(set.Id, reason, _actorIdentity); }
+        catch (Exception ex) { result = (false, ex.Message); } // reached from async void Retire set: report, never escape
+        finally { ToggleBusy(false); }
+        if (!result.ok) return result;
+
+        if (_openSheetSetId == set.Id) ForgetOpenSheet();
+        var remaining = SetCombo.Items.OfType<ProjectSetRow>().Where(s => s.Id != set.Id).ToList();
+        ApplySetChoices(remaining, null);
+        SummaryText.Text = $"Retired the set \"{set.Name}\": it is no longer listed for {set.JobNumber}. Its sheets stay in the record.";
+        if (ChosenSet is { } next) await LoadSetSheetsAsync(next.Id);
+        return result;
+    }
+
     private async void SheetUp_Click(object sender, RoutedEventArgs e) => await MoveSheetAsync(-1);
 
     private async void SheetDown_Click(object sender, RoutedEventArgs e) => await MoveSheetAsync(+1);
@@ -1410,6 +1456,7 @@ public partial class SheetComposerWindow : Window
         CombinePdfButton.IsEnabled = state.CanCombine;
         OpenSetSheetButton.IsEnabled = state.CanOpen;
         RemoveSetSheetButton.IsEnabled = state.CanRemove;
+        RetireSetButton.IsEnabled = state.CanRetire && ChosenSet is { } chosen && RetireSetRefusal(chosen) is null;
         SheetUpButton.IsEnabled = state.CanMoveUp;
         SheetDownButton.IsEnabled = state.CanMoveDown;
         FindSetsButton.IsEnabled = !_busy;

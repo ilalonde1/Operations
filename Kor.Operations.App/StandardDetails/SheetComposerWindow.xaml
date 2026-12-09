@@ -126,8 +126,9 @@
                             </DockPanel>
                             <Grid Grid.Row="1" Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="40"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Set" VerticalAlignment="Center"/>
@@ -146,9 +147,14 @@
                                         </DataTemplate>
                                     </ComboBox.Resources>
                                 </ComboBox>
-                                <Button x:Name="FindSetsButton" Grid.Column="2" Width="100" Height="34" Margin="8,0,0,0" Content="Find sets"
+                                <Button x:Name="FindSetsButton" Grid.Column="2" Width="86" Height="34" Margin="6,0,0,0" Content="Find sets"
                                         Style="{StaticResource Button.Secondary}" Click="FindSets_Click"
                                         ToolTip="List the sets saved for the Project # entered on the right."/>
+                                <!-- Row 9672: a set saved by mistake must be able to leave the list. Job sets: contributor and up;
+                                     office sets: the gatekeeper only (ProjectSetAccess.RetireRefusal). Asks for a reason first. -->
+                                <Button x:Name="RetireSetButton" Grid.Column="3" Width="86" Height="34" Margin="6,0,0,0" Content="Retire set"
+                                        Style="{StaticResource Button.Secondary}" Click="RetireSet_Click"
+                                        ToolTip="Take the chosen set out of this project's list, with a reason. Its sheets stay in the record."/>
                             </Grid>
                             <Grid Grid.Row="2" Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>

@@ -214,6 +214,86 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("30816-02||New set…", afterOffice);
     }
 
+    /// <summary>Row 9672: Retire set takes the chosen set out of the list once detail.RetireProjectSet says yes, leaves it when the
+    /// procedure refuses, and is gated by the SET's owner: a contributor can retire a job set, never an office set (the procedure
+    /// is not even called). The database is stood in for by the window's retire call; the real procedure is the live test in
+    /// ProjectSetTests. Not covered: the modal reason dialog itself (its rule is ReasonRefusal, tested there; it is rendered).</summary>
+    [Fact]
+    public void Retire_set_removes_the_set_from_the_list_and_is_gated_by_the_sets_owner()
+    {
+        var outcome = RunOnDispatcher(async dispatcher =>
+        {
+            if (Application.Current is null) _ = new Application();
+            Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+            });
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var apply = typeof(SheetComposerWindow).GetMethod("ApplySetChoices", Private)!;
+            var retireField = typeof(SheetComposerWindow).GetField("_retireProjectSet", Private)!;
+            var calls = new List<string>();
+            SheetComposerWindow Build(bool canPublish, bool refuse)
+            {
+                var w = new SheetComposerWindow(new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;"), null,
+                    canPublish: canPublish, projectSetWriter: new KorStandardsPromoterRepository("Server=.;Database=x;Integrated Security=true;"),
+                    canContribute: true, actorIdentity: "contributor@kor");
+                retireField.SetValue(w, (Func<int, string, string, Task<(bool ok, string message)>>)((id, reason, by) =>
+                {
+                    calls.Add($"{id}|{reason}|{by}");
+                    return Task.FromResult(refuse
+                        ? (false, "RetireProjectSet: that project set does not exist or is already retired.")
+                        : (true, "Set retired."));
+                }));
+                return w;
+            }
+
+            static string Listed(SheetComposerWindow w) => string.Join(";", System.Linq.Enumerable.Cast<object>(w.SetCombo.Items));
+
+            // A contributor, one job set chosen: the button is on; retiring it empties the list down to "New set…".
+            var mistake = new ProjectSetRow(77, "job", "30816-02", "Saved by mistake", "", 1);
+            var window = Build(canPublish: false, refuse: false);
+            window.ProjectNumberBox.Text = "30816-02";
+            apply.Invoke(window, new object?[] { new[] { mistake }, mistake.Id });
+            var enabledBefore = window.RetireSetButton.IsEnabled;
+            var retired = await window.RetireSetAsync(mistake, "Saved under the wrong project number.");
+            var after = $"{retired.ok}|{Listed(window)}|{window.RetireSetButton.IsEnabled}|{window.SummaryText.Text}";
+
+            // The procedure refuses: nothing leaves the list, and its words come back.
+            var refusing = Build(canPublish: false, refuse: true);
+            refusing.ProjectNumberBox.Text = "30816-02";
+            apply.Invoke(refusing, new object?[] { new[] { mistake }, mistake.Id });
+            var refused = await refusing.RetireSetAsync(mistake, "Saved under the wrong project number.");
+            var afterRefusal = $"{refused.ok}|{refused.message}|{Listed(refusing)}";
+
+            // An office set in front of a contributor (not a publisher): the button is off and the procedure is never called.
+            var office = new ProjectSetRow(5, "office", "office", "Concrete standard sheets", "", 12);
+            var contributor = Build(canPublish: false, refuse: false);
+            apply.Invoke(contributor, new object?[] { new[] { office }, office.Id });
+            var officeByContributor = $"{contributor.RetireSetButton.IsEnabled}|{(await contributor.RetireSetAsync(office, "The gatekeeper should decide this one.")).ok}|{Listed(contributor)}";
+
+            // The gatekeeper may retire an office set.
+            var gatekeeper = Build(canPublish: true, refuse: false);
+            apply.Invoke(gatekeeper, new object?[] { new[] { office }, office.Id });
+            var officeByGatekeeper = $"{gatekeeper.RetireSetButton.IsEnabled}";
+
+            // "New set…" chosen: nothing to retire.
+            var fresh = Build(canPublish: false, refuse: false);
+            apply.Invoke(fresh, new object?[] { Array.Empty<ProjectSetRow>(), null });
+            var nothingChosen = $"{fresh.RetireSetButton.IsEnabled}";
+
+            return new[] { $"{enabledBefore}", after, afterRefusal, officeByContributor, officeByGatekeeper, nothingChosen, string.Join(",", calls) };
+        });
+
+        Assert.Equal("True", outcome[0]);
+        Assert.Equal("True|New set…|False|Retired the set \"Saved by mistake\": it is no longer listed for 30816-02. Its sheets stay in the record.", outcome[1]);
+        Assert.Equal("False|RetireProjectSet: that project set does not exist or is already retired.|Saved by mistake  (1 sheet);New set…", outcome[2]);
+        Assert.Equal("False|False|Concrete standard sheets  (12 sheets);New set…", outcome[3]);
+        Assert.Equal("True", outcome[4]);
+        Assert.Equal("False", outcome[5]);
+        // Exactly two calls reached the database stand-in: the job set's retire and the refused one, with the reason and actor.
+        Assert.Equal("77|Saved under the wrong project number.|contributor@kor,77|Saved under the wrong project number.|contributor@kor", outcome[6]);
+    }
+
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)
     {
         T result = default!;
