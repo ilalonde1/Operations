@@ -84,6 +84,15 @@ public sealed class BridgeReplyDetectionTests : IDisposable
     }
 
     [Fact]
+    public void A_reply_not_yet_visible_has_no_write_time_rather_than_1601()
+    {
+        // 8 Dec timed proof: a reply noticed by change notification before its name showed logged a 13,441,248,032,304 ms delay,
+        // because File.GetLastWriteTimeUtc answers 1601-01-01 for a missing file.
+        var probe = FileSystemReplyProbe.Instance;
+        Assert.Null(probe.LastWriteTimeUtc(Path.Combine(_folder, "outbox", "not-there-yet.json")));
+    }
+
+    [Fact]
     public async Task Every_call_logs_queued_detected_and_read_with_its_times()
     {
         var share = new FakeShare();

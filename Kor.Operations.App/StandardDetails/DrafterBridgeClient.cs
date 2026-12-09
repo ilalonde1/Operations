@@ -334,7 +334,9 @@ internal sealed class FileSystemReplyProbe : IBridgeReplyProbe
 
     public DateTime? LastWriteTimeUtc(string path)
     {
-        try { return File.GetLastWriteTimeUtc(path); }
+        // File.GetLastWriteTimeUtc answers 1601-01-01 for a file that is not (yet) visible, which logged a reply noticed by
+        // change notification before its name showed as a delay of 13,441,248,032,304 ms (8 Dec timed proof): not known instead.
+        try { var info = new FileInfo(path); return info.Exists ? info.LastWriteTimeUtc : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
