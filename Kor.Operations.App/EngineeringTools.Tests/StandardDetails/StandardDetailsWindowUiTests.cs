@@ -308,7 +308,6 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("Typical details  (2 sheets);New set…|Typical details  (2 sheets)|True|True", outcome[7]);
     }
 
-
     [Fact]
     public void The_retire_set_dialog_words_an_office_set_as_the_office_standard_sheets()
     {
