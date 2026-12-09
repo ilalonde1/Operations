@@ -387,6 +387,9 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal(at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), RegistersWindow.HistoryTime(at));
         Assert.DoesNotContain("-07:00", RegistersWindow.HistoryTime(at));
         Assert.Equal("", RegistersWindow.HistoryTime(DBNull.Value));
+        var bare = new DateTime(2026, 12, 8, 17, 32, 0, DateTimeKind.Unspecified);
+        Assert.Equal(new DateTimeOffset(bare, TimeSpan.Zero).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            RegistersWindow.HistoryTime(bare));
     }
 
     /// <summary>The 9 Dec walk's look-and-feel fixes, read off built windows (never shown, so no database is read): a disabled
@@ -409,10 +412,10 @@ public sealed class StandardDetailsWindowUiTests
             try
             {
                 if (Application.Current is null) _ = new Application();
-                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
-                {
-                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
-                });
+                // Merged once: the suite shares one Application, and the other tests here add it on every run.
+                var theme = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute);
+                if (!System.Linq.Enumerable.Any(Application.Current!.Resources.MergedDictionaries, d => d.Source == theme))
+                    Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = theme });
 
                 var window = new StandardDetailsWindow();
                 var style = (Style)window.FindResource("ApproveButtonStyle");

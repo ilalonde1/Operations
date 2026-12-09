@@ -11,11 +11,14 @@
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
             <GradientStop Color="#FFEEE5DE" Offset="1"/>
         </LinearGradientBrush>
-        <!-- Walk 9 Dec (row 9677): titles and labels were cut at the column edge with no sign. A cut cell ends in an ellipsis
-             and shows the whole text when pointed at. -->
+        <!-- Walk 9 Dec (row 9677): titles and labels were cut at the column edge with no sign. A cut cell ends in an ellipsis;
+             any cell with text shows the whole of it when pointed at (cut or not); an empty cell has no tooltip. -->
         <Style x:Key="TrimmedCell" TargetType="TextBlock">
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="ToolTip" Value="{x:Null}"/></Trigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 

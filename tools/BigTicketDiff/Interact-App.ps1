@@ -13,25 +13,32 @@
 #   control or inside it, the control is Invoked instead and the output says so.
 # Does NOT: verify the click had an effect, scroll a control into view before clicking, or capture a part of
 #   the window that is off screen or covered by another top-most window (a toast over it is captured too).
-#   The thread's awareness is set on the PowerShell thread running the script; a host that runs each statement
-#   on a new thread would lose it (the console hosts reuse one thread).
+#   Awareness is per thread, so it is set again (Use-PhysicalPixels) right before each block that reads a rectangle
+#   or uses the screen; a host that moved one block across threads part-way would still lose it (not checked).
+#   The native calls live in InteractAppNative, added once per PowerShell session (re-running in the same session
+#   reuses it; a session holding an older InteractAppNative without SetThreadDpiAwarenessContext fails at the first Use-PhysicalPixels).
 param([int]$AppProcessId = 668, [string]$WindowTitle = 'Business Development Workspace',
       [string]$InvokeId, [string]$InvokeName, [string]$ClickName, [string]$Screenshot,
       [string]$Within, [int]$Index = 0, [string]$ScrollName, [double]$ScrollPercent = -1)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,System.Drawing
+if (-not ('InteractAppNative' -as [type])) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class HubClick {
+public static class InteractAppNative {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 }
 '@
+}
 # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4. Returns the previous context, or 0 when refused (before Windows 10 1607).
-if ([HubClick]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { throw 'Could not make this thread per-monitor DPI aware: screen coordinates would be scaled.' }
+function Use-PhysicalPixels {
+    if ([InteractAppNative]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { throw 'Could not make this thread per-monitor DPI aware: screen coordinates would be scaled.' }
+}
+Use-PhysicalPixels
 $AE = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
 $root = $AE::RootElement
@@ -62,8 +69,9 @@ function Find-Target([System.Windows.Automation.AutomationProperty]$Property, [s
 }
 
 if ($ClickName) {
+    Use-PhysicalPixels
     $element = Find-Target $AE::NameProperty $ClickName
-    [void][HubClick]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
+    [void][InteractAppNative]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
     Start-Sleep -Milliseconds 200
     $rect = $element.Current.BoundingRectangle
     $x = [int]($rect.X+$rect.Width/2); $y = [int]($rect.Y+$rect.Height/2)
@@ -79,8 +87,8 @@ if ($ClickName) {
         $node = $walker.GetParent($node)
     }
     if ($onTarget) {
-        [void][HubClick]::SetCursorPos($x,$y)
-        [HubClick]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [HubClick]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+        [void][InteractAppNative]::SetCursorPos($x,$y)
+        [InteractAppNative]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [InteractAppNative]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
         Write-Output "Clicked $ClickName at ($x,$y)"
     } else {
         $over = if ($hit) { "'" + $hit.Current.Name + "'" } else { 'nothing' }
@@ -114,7 +122,8 @@ if ($ScrollName) {
     Write-Output "Scrolled the container of $ScrollName to $ScrollPercent%"
 }
 if ($Screenshot) {
-    [void][HubClick]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
+    Use-PhysicalPixels
+    [void][InteractAppNative]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle)
     Start-Sleep -Milliseconds 400
     $rect = $window.Current.BoundingRectangle
     $bitmap = New-Object System.Drawing.Bitmap([int]$rect.Width,[int]$rect.Height)

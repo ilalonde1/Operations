@@ -173,7 +173,9 @@ public partial class RegistersWindow : Window
     internal static string HistoryTime(object? value) => value switch
     {
         DateTimeOffset at => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-        DateTime at => at.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+        // Not returned today (both columns read datetimeoffset in sys.columns, 9 Dec); a bare time under a *Utc name is UTC.
+        DateTime at => (at.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : at).ToLocalTime()
+            .ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
         null or DBNull => string.Empty,
         _ => value.ToString() ?? string.Empty
     };
