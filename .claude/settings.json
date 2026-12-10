@@ -111,6 +111,17 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "Agent|Bash|PowerShell|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py\" --hook",
+            "timeout": 20,
+            "statusMessage": "Checking a second reader reviewed this brief or board row (rows 1310/1311, 9679)"
+          }
+        ]
+      },
+      {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
         "hooks": [
           {
