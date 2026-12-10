@@ -205,15 +205,13 @@ public static class ContextGuard
         return FullWarnText(r, cs, w, m);
     }
 
-    // Keep the full handover text off the repeat path, including its first-call JIT cost in each hook process.
+    // Keep the full warning text off the repeat path, including its first-call JIT cost in each hook process.
+    // Row 9682 (Ian #150968 4 Dec, #151215 9 Dec; supersedes row 2059's handover-at-the-first-warning): save and keep working.
     private static string FullWarnText(ContextReading r, CompactSettings cs, long w, string m)
     {
         return $"{WarnMarker}{N(r.Tokens)} tokens of context ({Of(r.Model, w, cs)}). " +
                "Save your state now: write what is done, what is half-done and the next step to a file, " +
-               $"run `kor state --module {m} --file <file>`, then carry on working. Nothing is refused at this line. " +
-               $"A session that holds a role (OverLORD, conductor, lead, lane) starts its handover AT THIS LINE, not at STOP, so a failed launch can be retried: " +
-               $"{HandoverCommand} --role <role> --module {m} --state-file <handover> --brief-file <the role's brief> (row 2059; Framework docs/OVERLORD-ROLE.md). " +
-               "Run it in the foreground; you keep the role until it prints HANDED. " +
+               $"run `kor state --module {m} --file <file>`, then keep working. Nothing is refused at this line, and it is not a cue to hand over (board row 9682). " +
                $"At {N(StopAt(w))} every work tool is refused and only the handover can be written, so a fresh session continues (G5, board row 1474).";
     }
 
@@ -418,7 +416,8 @@ public static class ContextGuard
         return paths > 0;
     }
 
-    /// <summary>The handover command every role-holding session runs from its first warning line (Framework board row 2059).</summary>
+    /// <summary>The handover command (Framework board row 2059): named in the STOP text and allowed at STOP. Since row 9682 the
+    /// warning no longer prints it.</summary>
     public const string HandoverCommand = "python -I \"C:/VIsual Studio Projects/Framework/tools/kor_handover.py\" hand";
 
     /// <summary>Only Framework's own kor_handover.py at its absolute path: a file of that name anywhere else is any script.</summary>

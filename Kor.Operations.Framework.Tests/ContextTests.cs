@@ -152,13 +152,16 @@ public class ContextTests
         Assert.StartsWith(ContextGuard.WarnMarker + "400,123 tokens", text);
         Assert.Contains("Save your state now", text);
         Assert.Contains("`kor state --module Operations --file <file>`", text);
-        Assert.Contains("carry on working", text);
+        Assert.Contains("keep working", text);
         Assert.Contains("Nothing is refused", text);
         Assert.Contains("850,000", text);
         Assert.Contains("--module <module> --file", ContextGuard.WarnText(new ContextReading(400_123, "claude-opus-5-5", T0, 1), Off, null));
-        // row 2059: a role-holding session's handover starts at the FIRST warning, with the one command
-        Assert.Contains("starts its handover AT THIS LINE", text);
-        Assert.Contains("python -I \"C:/VIsual Studio Projects/Framework/tools/kor_handover.py\" hand --role <role> --module Operations", text);
+        // row 9682 (Ian #150968, #151215; supersedes row 2059): a warning is save-and-keep-working, never a handover cue
+        Assert.Contains("not a cue to hand over", text);
+        Assert.DoesNotContain("starts its handover", text);
+        Assert.DoesNotContain("AT THIS LINE", text);
+        Assert.DoesNotContain("kor_handover.py", text);
+        Assert.DoesNotContain("--role <role>", text);
     }
 
     [Theory]
@@ -273,7 +276,8 @@ public class ContextTests
         var lines = new List<string> { WarnRequest(300_000) };
         var first = WarnDecision(lines, sub: sub);
         Assert.Contains("Save your state now", first.Say);
-        Assert.Contains("starts its handover AT THIS LINE", first.Say);
+        Assert.DoesNotContain("starts its handover", first.Say);
+        Assert.DoesNotContain("kor_handover.py", first.Say);
         lines.Add(WarningAttachment(first.Say!));
         foreach (var tokens in new long[] { 310_000, 320_000 })
         {
@@ -294,7 +298,8 @@ public class ContextTests
         lines.Add(WarnRequest(400_000));
         var next = WarnDecision(lines, sub: sub);
         Assert.StartsWith(ContextGuard.WarnMarker + "400,000 tokens", next.Say);
-        Assert.Contains("starts its handover AT THIS LINE", next.Say);
+        Assert.DoesNotContain("starts its handover", next.Say);
+        Assert.DoesNotContain("kor_handover.py", next.Say);
         lines.Add(WarningAttachment(next.Say!));
         lines.Add(WarnRequest(401_000));
         var again = WarnDecision(lines, sub: sub);
@@ -369,7 +374,8 @@ public class ContextTests
         var d = WarnDecision(lines);
         Assert.StartsWith(ContextGuard.WarnMarker + "400,000 tokens", d.Say);
         Assert.Contains("Save your state now", d.Say);
-        Assert.Contains("starts its handover AT THIS LINE", d.Say);
+        Assert.DoesNotContain("starts its handover", d.Say);
+        Assert.DoesNotContain("kor_handover.py", d.Say);
     }
 
     [Fact]
