@@ -33,6 +33,9 @@ namespace Kor.Operations.Framework.Plan;
 /// is not judged. An order not starting work by StartsWork's grammar ('Go ahead with step C', 'continue row 9640') is not
 /// judged. A plan that cannot be read (file missing, heading renamed, no numbered list) lets everything through and the
 /// caller logs it - kor start's '!! PLAN NOT READ' line shows the same fault at session start.
+/// KNOWN OVERREACH (review 5230): "Serves: row 9657" passes ANY order, because 9657 is the plan's own umbrella row and the
+/// plan cites it. A folder outside any repo whose name is "Framework" counts as the Framework checkout (Git.ModuleOf falls
+/// back to the folder name; the tests rely on it).
 /// </summary>
 public static class PlanStepGate
 {

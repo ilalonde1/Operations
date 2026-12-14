@@ -28,7 +28,9 @@ public static partial class Program
             if (root is null) { if (!hook) output.WriteLine("allow: not a Framework-started session (plan-step judges only Framework)"); return; }
             var call = PlanStepGate.Judge(tool, input, () =>
                 (SessionRoles.ValidSession(session) ? CheckCache.LoadRole(o.Get("--cache-dir") ?? CheckCache.DefaultDir, session!)?.Role?.Name : null)
-                ?? "coordinator");   // a Framework-started session's default role (SessionRoles.DefaultRole)
+                // no cached role: coordinator for every Framework root, worktrees included (wider than SessionRoles.DefaultRole,
+                // which matches only a path ending in /Framework) - so a worker in a worktree with a cold cache is judged as one (review 5230)
+                ?? "coordinator");
             if (call is null) { if (!hook) output.WriteLine($"allow: this {tool} is not a non-read-only brief or a work-starting order"); return; }
             var plan = PlanStepGate.ReadPlanFile(root)
                 ?? throw new InvalidOperationException($"kor enforce plan-step: {PlanStepGate.PlanFile}#{PlanStepGate.PlanHeading} has no numbered steps under {root} - nothing judged (fails open)");
@@ -67,9 +69,13 @@ public static partial class Program
             : new List<string> { what };
         DateTimeOffset? since = sinceText is null ? null : DateTimeOffset.Parse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
         int calls = 0, bad = 0;
+        var unread = 0;
         foreach (var file in files)
         {
-            foreach (var line in File.ReadLines(file))
+            IEnumerable<string> lines;
+            try { lines = File.ReadLines(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unread++; error?.WriteLine($"emit-hook: not read: {file} ({e.Message})"); continue; }
+            foreach (var line in lines)
             {
                 if (!line.Contains("\"tool_use\"", StringComparison.Ordinal)) continue;
                 try
@@ -101,7 +107,7 @@ public static partial class Program
                 catch (Exception e) when (e is JsonException or FormatException) { bad++; }
             }
         }
-        error?.WriteLine($"emit-hook: {files.Count} transcript(s), {calls} Agent/Task/SendMessage call(s), {bad} line(s) not read");
+        error?.WriteLine($"emit-hook: {files.Count} transcript(s) ({unread} not read), {calls} Agent/Task/SendMessage call(s), {bad} line(s) not read");
         return 0;
     }
 }
