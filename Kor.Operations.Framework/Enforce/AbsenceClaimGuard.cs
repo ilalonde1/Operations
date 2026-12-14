@@ -65,7 +65,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// a scratch file, a DB row named only in words); an absence claim in a continuation reply after another Stop hook blocked;
 /// a claim phrased without these verbs ("nothing checks the record", "lacks a checker", "zero"); absence claims in a
 /// SendMessage, a file written or a tool-call description (framework-71's "framework-4d (cf7053fc) has closed" went out in a
-/// SendMessage); a look verb anywhere in a pipeline counts the whole pipeline. It judges the presence and reach of a look,
+/// SendMessage); a look verb anywhere in a pipeline counts the whole pipeline; an 8-hex commit sha said to be "not there" is read as a session id (review 5172). It judges the presence and reach of a look,
 /// never the truth of the claim.
 /// </summary>
 public static class AbsenceClaimGuard
@@ -199,7 +199,7 @@ public static class AbsenceClaimGuard
     /// <summary>The verdict for the turn that is ending. <paramref name="env"/> = the session's environment (the hook
     /// inherits it): KOR_REVIEWER_SESSION=1 is never read.</summary>
     /// <param name="locate">where a claimed FILE NAME is (absolute paths, '/' separators): null = <see cref="GitLocate"/> under
-    /// the projects folder of the turn's cwd. Asked only when a look of the turn names the file - so a turn with none costs nothing.</param>
+    /// the projects folder of the turn's cwd. Asked only when a call of the turn already proves the claim by name (a look naming the file, or a call whose output reports it absent) - a turn with none costs nothing.</param>
     public static Verdict Decide(TurnCapture.Turn? turn, bool stopHookActive, Func<string, string?> env, Func<string, IReadOnlyList<string>>? locate = null)
     {
         if (stopHookActive) return new(false, null, null, "stop_hook_active - once per reply");
@@ -232,6 +232,8 @@ public static class AbsenceClaimGuard
         foreach (Match m in SessionClaim.Matches(reply))
         {
             var subj = m.Groups["subj"];
+            // review 5172: a machine (KOR-210, KOR-302N) is not a session
+            if (Regex.IsMatch(subj.Value, @"^kor-\d", Ci)) continue;
             var before = reply[Math.Max(0, subj.Index - 120)..subj.Index];
             if (Negated.IsMatch(m.Groups["gap"].Value) || SelfSession.IsMatch(before)) continue;
             if (Excused(reply, m.Index, m.Index + m.Length, before, session: true)) continue;
@@ -400,7 +402,7 @@ public static class AbsenceClaimGuard
         return found;
     }
 
-    public static readonly TimeSpan LocateBudget = TimeSpan.FromSeconds(8);
+    public static readonly TimeSpan LocateBudget = TimeSpan.FromSeconds(5);
 
     // case-sensitive: a short flag holding r or R (-r, -rn, -R, -lR), never -Force or -Path
     private static readonly Regex Recursive = new(@"\bfind\b|\s-(?:[a-z]{0,3}r[a-z]{0,3}|[a-zA-Z]{0,2}R)\b|-(?i:recurse)\b|--recursive\b|\btree\b|\bgit\s+(?:ls-files|grep)\b|\brg\s+--files\b|\bwhere\s+/r\b",

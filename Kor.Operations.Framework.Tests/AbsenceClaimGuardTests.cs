@@ -175,6 +175,7 @@ public sealed class AbsenceClaimGuardTests
         Assert.True(Decide(Turn(reply, Call("SendMessage", new { to = "framework-4d", message = "are you there?" }))).Block);
         // not a session claim: a negation, this session, a condition, a quote, the session's own work
         Assert.False(Decide(Turn("The lead has not ended; it is still running its suite.")).Block);
+        Assert.False(Decide(Turn("KOR-210 is not running, so the SAFE run waits.")).Block);                          // a machine (review 5172)
         Assert.False(Decide(Turn("When this session has ended, the next one reads the handover.")).Block);
         Assert.False(Decide(Turn("If the helper has exited, its file is on disk.")).Block);
         Assert.False(Decide(Turn("It printed \"session has ended\" and exited 0.")).Block);

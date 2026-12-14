@@ -37,7 +37,7 @@ public static partial class Program
     {
         if (o.Get("--replay") is { } replay) return CaptureCheckReplay(replay, o.Get("--since"), output);
         if (o.Get("--absence-replay") is { } rows) return AbsenceReplay(rows, o.Get("--judged"), output);
-        if (o.Get("--absence-dump") is { } dump) return AbsenceDump(dump, int.Parse(o.Get("--line") ?? "1", CultureInfo.InvariantCulture), output);
+        if (o.Get("--absence-dump") is { } dump) return int.TryParse(o.Get("--line") ?? "1", NumberStyles.Integer, CultureInfo.InvariantCulture, out var dl) ? AbsenceDump(dump, dl, output) : throw new ArgumentException("--absence-dump --line takes a line number");
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-check reads the Stop JSON on stdin"));
         // row 1393: a continuation Stop is judged too (SessionCapture.Check) - only with no transcript to read is it allowed
         // here without a database call
