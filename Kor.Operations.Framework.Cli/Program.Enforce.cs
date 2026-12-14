@@ -278,10 +278,11 @@ public static partial class Program
             return false;
         }
         var reason = SqlWriteCutGuard.SaysBudget(r);
+        var (guard, rule) = r.Unpinned ? ("board-row-pin", "board UPDATE/MERGE without a literal Id pin (row 9728)") : ("budget", "existing row Budget write");
         try
         {
-            if (board is not null) Stall.StallStore.LogGuardRefusal(board, "budget", "existing row Budget write", session, null, reason);
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, "budget", "existing row Budget write", session, null, reason));
+            if (board is not null) Stall.StallStore.LogGuardRefusal(board, guard, rule, session, null, reason);
+            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, guard, rule, session, null, reason));
         }
         catch (Exception e) { log(e); } // denial stands even if the log is unavailable
         output.WriteLine(hook
