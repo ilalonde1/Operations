@@ -54,7 +54,6 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework/Spend/SpendMeter.cs", 3, 2, "support", "Spend meter sums transcript usage and documents its local scope.", "spend meter"),
         new Allow("Operations", "Kor.Operations.Framework/Stall/StallTranscript.cs", 3, 1, "support", "Stall check resolves its own session or subagent transcript.", "stall check"),
         new Allow("Operations", "Kor.Operations.Framework/Start/ModuleState.cs", 3, 3, "support", "Recognizes imported memory citations and reads the session's compact summary.", "capture/compact summary"),
-        new Allow("Operations", "tools/claude_absence_guard.py", 3, 2, "support", "Stop guard checks absence claims in its own session transcript.", "Stop guard"),
         new Allow("Operations", "tools/claude_asked_guard.py", 3, 1, "support", "Reads the last prompts Ian typed from its OWN session's transcript named by the hook payload (the typed-prompt predicate, #132772); no other session's or machine's state.", "own-session gate (row 2092 item 3)"),
         new Allow("Operations", "tools/claude_instrument_guard.py", 3, 2, "support", "Stop guard reads its own session to check instrumentation evidence.", "Stop guard"),
         new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
