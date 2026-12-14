@@ -23,6 +23,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--emit-hook", "--project-dir",                                  // kor plan-review plan-step (row 9657)
         "--role", "--only",                                              // kor plan-review (IAN'S PLAN step 6)
         "--emit-bash-replay",                                            // kor enforce bash guard replay (IAN'S PLAN step 6)
+        "--guard",                                                       // kor context --replay rows.tsv --guard promise (row 9657)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>

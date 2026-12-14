@@ -26,6 +26,9 @@ public static partial class Program
     /// </summary>
     private static int ContextVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? board, string hookErrorLog)
     {
+        if (o.Get("--replay") is { } promiseRows && o.Get("--guard") == "promise")
+            return PromiseReplay(promiseRows, o.Positional.Contains("--port") || o.Get("--port") is not null,
+                                 o.Positional.Contains("-v") || o.Get("-v") is not null, output);
         if (o.Get("--replay") is { } replay)
             return ContextReplay(replay, o.Get("--since"), o.Get("--auto-compact-window"), o.Get("--auto-compact-model"), output);
         if (o.Get("--read-replay") is { } readReplay) return ReadReplay(readReplay, output);
@@ -159,9 +162,18 @@ public static partial class Program
                     var logged = LogRefusal(" Stop block", "Stop: the turn ended at STOP before the handover was written");
                     output.WriteLine(hook ? JsonSerializer.Serialize(new { decision = "block", reason = d.Say }) : $"{head}\nblock{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {d.Say}");
                 }
-                // row 2139: the turn's reply through the whole-source ledger gate (blocks once: a retry has stop_hook_active)
-                else if (!sub && WholeRefusal(o, "Stop", null, default, path, cwd, stopActive, session, board, hookErrorLog) is { } whole)
-                    output.WriteLine(hook ? WholeJson("Stop", whole) : $"{head}\nblock (kor whole): {whole}");
+                else if (!sub)
+                {
+                    // row 2139: the turn's reply through the whole-source ledger gate, then the promise check (row 9657, the port of
+                    // claude_promise_guard.py); both block once (a retry has stop_hook_active); when both block, one JSON carries both
+                    var whole = WholeRefusal(o, "Stop", null, default, path, cwd, stopActive, session, board, hookErrorLog);
+                    var promise = PromiseRefusal(o, path, stopActive, session, cwd, board, hookErrorLog);
+                    var reason = JoinSay(whole, promise?.Reason);
+                    if (reason is not null)
+                        output.WriteLine(hook ? WholeJson("Stop", reason)
+                            : $"{head}\nblock ({(whole is null ? "" : "kor whole")}{(whole is not null && promise is not null ? " + " : "")}{(promise is null ? "" : $"promise: {promise.Rule}")}): {reason}");
+                    else if (!hook) output.WriteLine($"{head}\nlet it stop: {d.Why}");
+                }
                 else if (!hook) output.WriteLine($"{head}\nlet it stop: {d.Why}");
                 return 0;
             }
