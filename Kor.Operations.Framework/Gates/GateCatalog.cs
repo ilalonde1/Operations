@@ -71,6 +71,9 @@ public static class GateCatalog
         ["kor recall --push-back"] = new[] { new GateName("kor recall --push-back", false) },
         ["kor budget"] = new[] { new GateName(BudgetStore.GuardName, true) },
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },
+        // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review) and item 6's
+        // plan step (row 9657) inside it
+        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true) },
     };
 
     /// <summary>Carriers no hook runs: shown as "not a hook" when only a compiled constant names their gate.</summary>
