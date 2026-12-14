@@ -11,9 +11,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// rule's first sentence as its Rule, so the history stays comparable.
 /// <list type="bullet">
 /// <item>KEPT WHOLE: W8 tree busy (<see cref="TreeBusy"/>, with the run records), a publish/deploy script piped
-/// (<see cref="PublishPipe"/>), the unfiltered App EngineeringTools.Tests suite (<see cref="AppHang"/>).</item>
-/// <item>NARROWED: heredoc (only a \\host share path in an UNQUOTED heredoc, <see cref="Heredoc"/>); pipefail (only a build
-/// piped into a filter that hides a failure, <see cref="PipedBuild"/>); share walks (only unbounded walks of big or shallow
+/// (<see cref="PublishPipe"/>), the unfiltered App EngineeringTools.Tests suite (<see cref="AppHang"/>), pipefail (office
+/// rule 13, as the Python; restored 14 Dec, <see cref="PipedBuild"/>).</item>
+/// <item>NARROWED: heredoc (only a \\host share path in an UNQUOTED heredoc, <see cref="Heredoc"/>); share walks (only unbounded walks of big or shallow
 /// trees, <see cref="ShareWalk"/>); discard (only paths not the session's own in a shared checkout, <see cref="Discard"/>);
 /// hard reset (a clean agent worktree passes, <see cref="HardReset"/>); slow Core test (a class filter passes,
 /// <see cref="SlowCore"/>); full App suite (a deliberate run passes, <see cref="AppSuite"/>).</item>

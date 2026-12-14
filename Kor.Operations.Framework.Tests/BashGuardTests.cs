@@ -46,7 +46,14 @@ public sealed class BashGuardTests : IDisposable
         [11811] = "find -type f over a 3-level demos folder: as shallow as 16898's runner folder (right); size is not known",
         [16162] = "dotnet test | grep -i DEBUG | head: no failure line passes - the judge allowed it as a diagnostic read",
         [14742] = "PowerShell publish | Select-Object -Last 1 (Time Elapsed) and no $LASTEXITCODE read",
+        // office rule 13 restored 14 Dec (#154578): a filter that prints the outcome still replaces the exit code
+        [11831] = Rule13, [11841] = Rule13, [11847] = Rule13, [15781] = Rule13, [16112] = Rule13, [16137] = Rule13,
+        [16145] = Rule13, [16154] = Rule13, [16330] = Rule13, [16454] = Rule13, [16467] = Rule13, [16538] = Rule13,
+        [16554] = Rule13, [16562] = Rule13, [16580] = Rule13, [16634] = Rule13, [16650] = Rule13, [16653] = Rule13,
+        [16860] = Rule13, [17065] = Rule13, [17384] = Rule13, [17750] = Rule13, [18418] = Rule13,
     };
+
+    private const string Rule13 = "pipefail: piped without pipefail or a status read; what the filter prints does not keep the exit code (rule 13)";
 
     /// <summary>Judged right, no longer refused by the bash guard - and by what it is still refused, or why not.</summary>
     private static readonly Dictionary<int, string> ReleasedRight = new()
@@ -86,8 +93,6 @@ public sealed class BashGuardTests : IDisposable
 
     // ---- the Python guard's own CASES table ------------------------------------------------------------------------------
 
-    private const string ShowsOutcome = "pipefail narrowed: the filter (tail, grep error/Passed) shows a failure line";
-
     /// <summary>Line in claude_bash_guard_test.py -> why the C# verdict differs from the Python's.</summary>
     private static readonly Dictionary<int, string> Narrowed = new()
     {
@@ -96,21 +101,11 @@ public sealed class BashGuardTests : IDisposable
         [194] = "walk: the python os.walk branch is dropped (inline Python refused by DrafterPythonGuard)",
         [215] = "walk: python os.walk branch dropped (as 194)", [218] = "walk: python os.walk branch dropped (as 194)",
         [112] = "pipefail: --list-tests runs no build or test, as --help",
-        [102] = ShowsOutcome, [103] = ShowsOutcome, [113] = ShowsOutcome, [123] = ShowsOutcome, [124] = ShowsOutcome, [125] = ShowsOutcome,
-        [126] = ShowsOutcome, [129] = ShowsOutcome, [130] = ShowsOutcome, [131] = ShowsOutcome, [132] = ShowsOutcome, [173] = ShowsOutcome,
-        [174] = ShowsOutcome, [175] = ShowsOutcome, [1281] = ShowsOutcome, [1283] = ShowsOutcome, [1284] = ShowsOutcome, [1285] = ShowsOutcome,
-        [1286] = ShowsOutcome, [1287] = ShowsOutcome, [1288] = ShowsOutcome, [1289] = ShowsOutcome, [1290] = ShowsOutcome, [1291] = ShowsOutcome,
-        [1293] = ShowsOutcome,
     };
 
     public static IEnumerable<object[]> PythonCases() =>
         File.ReadLines(Fixture("python-cases.jsonl")).Select(l => JsonNode.Parse(l)!.AsObject())
             .Select(o => new object[] { (int)o["line"]!, o["command"]!.ToString(), o["python"]!.ToString() });
-
-    // the outcome-showing filter of a Python pipefail case swapped for one that hides it, so the protection logic (pipefail
-    // scope, the PIPESTATUS element, comments, quotes, subshells) is still held to the Python's verdict
-    private static readonly System.Text.RegularExpressions.Regex Showing =
-        new(@"tail(?:\s+-\d+)?(?=\s*(?:[;)}""]|\z))|grep (?:Passed|error|-E ""error"")");
 
     [Theory]
     [MemberData(nameof(PythonCases))]
@@ -123,11 +118,6 @@ public sealed class BashGuardTests : IDisposable
         if (Narrowed.TryGetValue(line, out var why))
         {
             Assert.True(python != csharp, $"line {line} is listed as narrowed ({why}) but C# agrees with the Python: {csharp}");
-            if (why != ShowsOutcome) return;
-            var hiding = Showing.Replace(command, "grep -i warning");
-            Assert.NotEqual(command, hiding);
-            var h = D(tool, hiding);
-            Assert.True(python == (h is null ? "allow" : "deny"), $"line {line} with a hiding filter: python {python}, C# {(h is null ? "allow" : "deny")}: {hiding}");
             return;
         }
         Assert.True(python == csharp, $"line {line}: python {python}, C# {csharp} {(r is null ? "" : r.Rule)}: {command}");
@@ -137,34 +127,46 @@ public sealed class BashGuardTests : IDisposable
     private static bool Moved(string c) =>
         System.Text.RegularExpressions.Regex.IsMatch(c, @"(?i)\b(?:Stop-Process|taskkill|pkill|killall|sqlcmd)\b|python3?\s+-c\b");
 
-    // ---- pipefail: the simulation ----------------------------------------------------------------------------------------
+    // ---- pipefail: office rule 13 (restored 14 Dec, #154578: the port's "filter shows the outcome" allowance let the rule's
+    //      own 14 Oct incident, `dotnet build | tail -30`, through) -------------------------------------------------------
 
     [Theory]
-    [InlineData("dotnet build X.csproj 2>&1 | grep -i warning | sort -u | head")]                    // 17119's shape
-    [InlineData("dotnet build X.csproj 2>&1 | head -2")]
-    [InlineData("dotnet build X.csproj 2>&1 | tail -1")]                                             // Time Elapsed
+    [InlineData("dotnet build X 2>&1 | tail -30")]                                                    // the 14 Oct incident
+    [InlineData("dotnet test X | grep -E \"Passed|Failed\"")]
+    [InlineData("dotnet build x.sln | tail -5")]
+    public void Rule13APipedBuildWithoutPipefailIsRefused(string cmd)
+    {
+        var r = D("Bash", cmd);
+        Assert.NotNull(r);
+        Assert.StartsWith(r!.Rule, BashGuard.PipedReason, StringComparison.Ordinal);   // Rule is the reason's first sentence
+    }
+
+    [Theory]
+    [InlineData("Bash", "set -o pipefail && dotnet build X 2>&1 | tail -3")]
+    [InlineData("Bash", "dotnet build X 2>&1 | tail -3; echo ${PIPESTATUS[0]}")]
+    [InlineData("PowerShell", "dotnet build X | Select-Object -Last 5; $LASTEXITCODE")]
+    public void Rule13APipedBuildThatKeepsTheExitCodePasses(string tool, string cmd) => Assert.Null(D(tool, cmd));
+
+    // ---- pipefail: what counts as keeping the exit code -------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("dotnet build X.csproj -v q 2>&1 | tail -30")]                                       // was allowed as "shows the outcome"
+    [InlineData("dotnet build X -v q -nologo 2>&1 | grep -E \"error|Build succeeded\" | sort -u | head -5")]
+    [InlineData("dotnet test X --filter \"FullyQualifiedName~A|FullyQualifiedName~B\" 2>&1 | grep -E \"Passed!|Failed!\"")]
     [InlineData("dotnet build X.csproj 2>&1 | wc -l")]
-    [InlineData("dotnet build X.csproj 2>&1 | grep -c error")]
-    [InlineData("dotnet build X.csproj 2>&1 | awk '/x/'")]                                           // unknown: hides
-    [InlineData("dotnet test X --no-build 2>&1 | grep -i DEBUG")]
     [InlineData("dotnet build X | tail -1; echo '${PIPESTATUS[0]}'")]                                // single-quoted: no read
     [InlineData("set +o pipefail; set -o pipefail; set +o pipefail; dotnet build X | head -2")]
-    public void APipeThatHidesAFailureIsRefused(string cmd) => Assert.NotNull(D("Bash", cmd));
+    [InlineData("(set -o pipefail); dotnet build X | head -2")]                                      // scope closed before the build
+    public void APipedBuildThatLosesTheExitCodeIsRefused(string cmd) => Assert.NotNull(D("Bash", cmd));
 
     [Theory]
-    [InlineData("dotnet build X.csproj -v q 2>&1 | tail -30")]
-    [InlineData("dotnet build X -v q -nologo 2>&1 | grep -E \"error|Build succeeded\" | sort -u | head -5")]
-    [InlineData("dotnet build X -v q 2>&1 | grep -E \"rror\\(s\\)\"")]
-    [InlineData("dotnet test X --filter \"FullyQualifiedName~A|FullyQualifiedName~B\" 2>&1 | grep -E \"Passed!|Failed!\"")]
-    [InlineData("dotnet test X --no-build 2>&1 | grep -vE \"^\\s*at |^$\" | head -40")]
-    [InlineData("dotnet test X --no-build 2>&1 | grep -A4 \"Assert\\|Collection\" | head -10")]
     [InlineData("set -o pipefail && dotnet build X 2>&1 | tail -3")]
     [InlineData("for f in a b; do set -o pipefail; dotnet test X --no-build 2>&1 | grep Passed; done")]
     [InlineData("dotnet build X 2>&1 | head -2; echo \"rc=${PIPESTATUS[0]}\"")]
     [InlineData("dotnet build --help 2>&1 | head -2")]
     [InlineData("dotnet test X --list-tests 2>&1 | grep -c Foo")]
     [InlineData("echo \"dotnet build X | head -1\"")]
-    public void APipeThatShowsTheOutcomeOrIsProtectedPasses(string cmd) => Assert.Null(D("Bash", cmd));
+    public void APipedBuildThatKeepsTheExitCodeOrRunsNoBuildPasses(string cmd) => Assert.Null(D("Bash", cmd));
 
     [Fact]
     public void PowerShellReadingLastExitCodePasses()
