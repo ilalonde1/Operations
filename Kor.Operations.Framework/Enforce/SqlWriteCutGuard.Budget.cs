@@ -33,7 +33,10 @@ public static partial class SqlWriteCutGuard
     /// no WHEN MATCHED (insert-only) passes, as INSERT does. No override token: a bulk repair lists its literal Ids.
     /// The pin rule inherits the warn-only exits above: a non-literal -Q $var, a missing or unreadable file, a write made
     /// by a program the hook does not read (Python SqlClient, a stored procedure, dynamic SQL) is not refused.
-    /// SAME-CLASS FAULT IT WOULD MISS: `EXEC sp_executesql N'UPDATE oversight.Commitment SET ...'` - the write is a string.
+    /// SAME-CLASS FAULT IT WOULD MISS: `EXEC sp_executesql N'UPDATE oversight.Commitment SET ...'` - the write is a string;
+    /// also a pin qualified by another table that is itself named Commitment (x.Commitment.Id = 5 in a join), since a
+    /// qualifier ending in Commitment is taken as the board. Safe-side limit: a ';'-less script whose pinned WHERE runs
+    /// into a statement keyword not in StatementStart (WAITFOR, a WITH without ';') is refused as unpinned; add the ';'.
     /// </summary>
     public static BudgetRefusal? DecideBudget(string tool, string command, string? cwd, Func<int, bool> approved)
     {
@@ -155,7 +158,7 @@ public static partial class SqlWriteCutGuard
             if (!board) continue;
             // Row 9728: every board UPDATE/MERGE pins its rows, before the Budget-only filter below.
             if (UnpinnedBoardWrite(statement) is { } unpinned) return new(sql, null, unpinned) { Unpinned = true };
-            var sets =Regex.Matches(statement, @"\bSET\s+", BudgetRegex, TimeSpan.FromSeconds(1));
+            var sets = Regex.Matches(statement, @"\bSET\s+", BudgetRegex, TimeSpan.FromSeconds(1));
             if (!sets.Any(m => Regex.IsMatch(Assignments(statement[(m.Index + m.Length)..]), @"(?:^|,|=)\s*(?:\w+\s*\.\s*)?Budget\s*(?:=|\+=)", BudgetRegex, TimeSpan.FromSeconds(1)))) continue;
             int? row = null;
             if (update.Success && !merge.Success && !uncertainTarget && updates.Count == 1)

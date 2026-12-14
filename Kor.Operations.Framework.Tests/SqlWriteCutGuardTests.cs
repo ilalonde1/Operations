@@ -167,6 +167,8 @@ public sealed class SqlWriteRowPinTests : IDisposable
     [InlineData("UPDATE oversight.Commitment SET State='done' WHERE Id = 5\nSET @x = 1")]
     [InlineData("MERGE oversight.Commitment AS c USING #src s ON c.Id = 9728 WHEN MATCHED THEN UPDATE SET State = 'done';")]
     [InlineData("MERGE oversight.Commitment AS c USING #src s ON c.Id = s.Id WHEN NOT MATCHED THEN INSERT (What) VALUES (s.What);")]
+    [InlineData("MERGE oversight.Commitment AS c USING #src s ON c.Id = 9728 WHEN MATCHED THEN UPDATE SET State = 'done' WHEN NOT MATCHED BY TARGET THEN INSERT (What) VALUES (s.What);")]
+    [InlineData("UPDATE oversight.Commitment SET Evidence = N'x' WHERE Id = 5 AND (State = 'a' OR State = 'b')")]
     [InlineData("INSERT INTO oversight.Commitment (What, Budget) VALUES (N'x', N'1 h')")]
     [InlineData("SELECT Id, Evidence FROM oversight.Commitment WHERE State = 'open'")]
     [InlineData("UPDATE brain.Memory SET Says = N'x'")]
