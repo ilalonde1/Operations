@@ -20,6 +20,9 @@
     <None Include="Fixtures\approval-*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <!-- K6: board_render.py's own reads and text, captured 3 Nov 2026 01:47 in one Python process (the golden). -->
     <None Include="Fixtures\board-golden\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Row 9657 (IAN'S PLAN item 6): Framework docs/HANDOVER.md lines 1-113 and lanes/2026-12-13, 2026-12-14 briefs at e4cc792
+         (+ STEP6-KOR-GATES.md, untracked, 14 Dec), and the 4 Dec drift GO's hook JSON read off transcript 8ec703e7. -->
+    <None Include="Fixtures\plan-step\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kor.Operations.Framework\Kor.Operations.Framework.csproj" />

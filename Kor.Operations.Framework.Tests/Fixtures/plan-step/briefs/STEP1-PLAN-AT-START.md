@@ -1,0 +1,15 @@
+# Step 1 of Ian's overnight go (#151653) - IAN'S PLAN is read whole at every Framework session start
+
+Serves: IAN'S PLAN item 6's 4 Dec reopened part ("kor start-docs must deliver THIS block whole at session start"), Ian's overnight go #151653 (13 Dec 23:5x).
+Cost: 1) 30 min; 2) one worker in its own Framework worktree off origin/main; 3) one kor_review per commit; 4) 0 Revit, 0 Codex.
+Scope: 3 items, counted. Progress: one line per item at the top of the DONE report.
+
+Already done by the coordinator (do not redo): docs/HANDOVER.md now has `## IAN'S PLAN - READ THIS FIRST ...` at line 3 (plan only, 111 lines) and `## HISTORY OF IAN'S PLAN ...` at line 114, and a 13 Dec STATE NOW at line 1271. It is uncommitted in the main checkout; copy it into your worktree from `C:\VIsual Studio Projects\Framework\docs\HANDOVER.md` byte for byte (sha256 equal) before item 2.
+
+1. Read how `kor start-docs` matches a `path#Heading` section: Operations Kor.Operations.Framework/Start/StartDocs.cs lines 40-140 and Kor.Operations.Framework.Tests/StartDocsTests.cs (AHeadingIsMatchedAsAWord near line 205). State in the report: which line is the first heading starting with "IAN'S PLAN", where its section ends, and that "HISTORY OF IAN'S PLAN" cannot be taken for it.
+2. In Framework .claude/settings.json line 362, add `--doc \"docs/HANDOVER.md#IAN'S PLAN\"` as the FIRST --doc of the start-docs command; change nothing else in the file. Prove it: run the exact hook command from your worktree with a hook JSON on stdin naming a transcript that has not read the section (any small scratch .jsonl) and show it denies naming `IAN'S PLAN` and its line range; then with a transcript whose Read covers that range, show it allows. No new script files: use kor and inline commands only (no new .py anywhere, row 9647).
+3. Commit both files (HANDOVER.md, .claude/settings.json) by path in your worktree, one commit, message naming #151653 and IAN'S PLAN item 6; run `python -I tools/kor_review.py review` in the worktree; on 'changes', fix and review again. Do not push and do not run guard_locks apply: the coordinator pushes and relocks.
+
+Plan review notes applied (GO, 13 Dec): (a) before copying HANDOVER.md, run `git -C "C:\VIsual Studio Projects\Framework" diff origin/main -- docs/HANDOVER.md` and confirm it shows only the plan split (history moved, 20 added lines incl. the renamed 4 Dec STATE NOW heading) and the 13 Dec STATE NOW block; anything else, stop and report it as a DECISION. (b) Run the deny/allow proof with CLAUDE_PROJECT_DIR set to your worktree (and cwd in the hook JSON = your worktree), else it reads the main checkout; the deny should name lines 3-113. (c) The allow transcript's Read lines need toolUseResult.file with filePath, startLine, numLines and totalLines (= the worktree file's line count), and must cover the other three docs too (STATE NOW, Five questions, BUILD-PLAN.md) or it still denies on them. (d) The live proof settles whether the installed kor.exe matches StartDocs.cs.
+
+DONE report: progress lines; the start-docs match facts (item 1); the deny and allow outputs (item 2); commit sha and review id and verdict.
