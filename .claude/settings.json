@@ -115,7 +115,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -I \"C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py\" --hook",
+            "command": "C:/KOR-Operations/kor/kor.exe plan-review --hook",
             "timeout": 20,
             "statusMessage": "Checking a second reader reviewed this brief or board row (rows 1310/1311, 9679)"
           }
