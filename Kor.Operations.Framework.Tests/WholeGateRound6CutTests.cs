@@ -130,7 +130,8 @@ public class WholeGateRound6CutTests
         Bash(Reader());
         Bash(Reader() + " | head -80");
         Bash(Reader() + " | tail -80");
-        Bash(Reader() + " | head -3", "first\nsecond");
+        // Round 8: N-1 visible lines may hide a trimmed blank Nth (17202), so the kept case needs a line of slack
+        Bash(Reader() + " | head -4", "first\nsecond");
         Assert.Empty(Ledger().Flags);
         foreach (var (cut, how) in new[] { ("head -3", "head"), ("tail -3", "tail"), ("cut -c1-20 | head -80", "cut -c") })
         {

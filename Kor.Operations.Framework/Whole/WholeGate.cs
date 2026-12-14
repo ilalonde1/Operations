@@ -140,6 +140,16 @@ namespace Kor.Operations.Framework.Whole;
 /// of records). Record identity is literal lane/name, not a content hash; omitted lanes are not inferred.
 /// Round 7 DOES NOT CATCH: reworded holes or unequal keys with clipped/changed edges (no prefix or
 /// substring merging); duplicate lines first printed within one call; unrecognised settle wording.
+/// Round 8 CHECKS (row 9657, from step 3a's 25 wrong / 3 right / 3 truly-cut judged refusals): a record read is cut only by
+/// an unkept cut on its own top-level command; the whole line counts when that command is redirected, captured, assigned,
+/// inside a loop or brace group, or not singular. KeptWhole now reads head/tail N (piped or not), sed -n '1,Np',
+/// Select-Object -First N, Get-Content -TotalCount/-Tail N and cut -c1-N, chained, with no filter or redirect after the
+/// first limiter; printed + 1 &lt; N lines (the transcript trims a trailing blank line: 17202) and widest UTF-8 line + 1 &lt; N
+/// bytes. It still judges only the call's printed output, never brain.Memory or the filesystem.
+/// Round 8 DOES NOT CATCH: a cut whose last two or more lines were blank (trimmed out of the transcript); a cut -c line whose
+/// last two or more bytes were trailing spaces on the final line; output of other commands in the line is counted with the
+/// record's (so it can only keep a hole, never lift one); a record read through a variable-named script stays judged by
+/// the whole line. SAME-CLASS FAULT IT WOULD MISS: `show | head -3` of a record whose lines 2 and 3 are blank prints 1.
 /// For a whole FOLDER or package, the file ledger is Framework tools/blind_look_check.py --package (one row per file, X of Y).
 ///
 /// MEASURED (20 Nov 2026, kor whole --replay over the 173 main transcripts written 16-20 Nov in Framework, KOR.Drafter and
@@ -911,34 +921,191 @@ public static class WholeGate
         (new Regex(@"\bcut\s+-c", Ci), "cut -c"),
         (new Regex(@"\b(?:Get-Content|gc)\b[^;|\r\n]*\s-(?:Tail|TotalCount)\b", Ci), "Get-Content limit"),
     };
-    private static readonly Regex HeadLimit = new(@"\G\|\s*(?:head|tail)(?:\s+-n)?\s*(?:-(\d+)|(\d+))?(?=\s*(?:$|[|;&)\n]))", Ci);
-
-    /// <summary>The call's output may not be the whole: a cut command (unless it provably kept every line: the last stage of its pipeline,
-    /// a readable head/tail limit, fewer lines printed - claude_bash_sample_guard.py row 2010), a paginated Grep, a partial Read.</summary>
+    /// <summary>The call's output may not be the whole: a cut command (unless it provably kept every line, <see cref="KeptWhole"/>),
+    /// a paginated Grep, a partial Read.</summary>
     public static bool IsCut(WholeEv e)
     {
         if (e.Kind != WholeKind.Call) return false;
         if (e.Tool == "Read") return e.Partial;
         if (e.Tool == "Grep") return (e.Output ?? "").Contains("[Showing results with pagination", StringComparison.Ordinal);
         if (e.Tool is not ("Bash" or "PowerShell")) return false;
-        var lines = (e.Output ?? "").Split('\n').Length;
-        foreach (var (re, _) in Cuts)
-            foreach (Match m in re.Matches(e.Input))
-                if (!KeptWhole(e.Input, m.Index, lines)) return true;
-        return false;
+        return UnkeptCuts(e, null).Any();
     }
 
-    private static bool KeptWhole(string cmd, int at, int printed)
+    /// <summary>Round 8 (row 9657): a named record read is cut only by an unkept cut on the record's own command (the list
+    /// segment between ;, &amp;&amp;, || and newlines that holds its kor_brain.py show/render). The whole line still counts when
+    /// that command is not a plain pipeline at top level: its output redirected or captured, a loop, a brace group, or no
+    /// single segment found. Lexical, like the rest: the printed output is the only evidence.</summary>
+    internal static bool IsRecordCut(WholeEv e) => e.Kind == WholeKind.Call && e.Tool is "Bash" or "PowerShell" &&
+        UnkeptCuts(e, RecordSegment(e.Input)).Any();
+
+    private static IEnumerable<(int Index, string How)> UnkeptCuts(WholeEv e, (int Start, int End)? scope)
     {
-        var m = HeadLimit.Match(cmd, at);
-        if (!m.Success) return false;
-        var n = m.Groups[1].Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)
-              : m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 10;
-        var rest = cmd[(m.Index + m.Length)..];
-        var end = Regex.Match(rest, @"[;\n)]|&&|\|\|");
-        var stage = end.Success ? rest[..end.Index] : rest;
-        if (stage.Contains('|') || Regex.IsMatch(stage, @"(?<!2)>")) return false;
-        return printed < n;
+        var output = e.Output ?? "";
+        foreach (var (re, how) in Cuts)
+            foreach (Match m in re.Matches(e.Input))
+            {
+                var last = m.Index + m.Length - 1; // inside the cut's own word, never on the separator before it
+                if (scope is { } s && (last < s.Start || last >= s.End)) continue;
+                if (!KeptWhole(e.Input, last, output)) yield return (m.Index, how);
+            }
+    }
+
+    // The transcript stores a result with its trailing whitespace trimmed: a cut of N lines whose last line was blank shows
+    // N-1 (17202: Select-Object -First 80 of a 97-line record printed 79). So a limit is proven unreached only with a line
+    // of slack: printed + 1 < N. A trailing newline is not a line. Widths are UTF-8 bytes (GNU cut -c counts bytes).
+    private static int PrintedLines(string output) => output.TrimEnd() is { Length: > 0 } t ? t.Split('\n').Length : 0;
+    private static int WidestLine(string output) =>
+        output.TrimEnd().Split('\n').Select(l => System.Text.Encoding.UTF8.GetByteCount(l.TrimEnd('\r'))).DefaultIfEmpty(0).Max();
+
+    /// <summary>The cut at <paramref name="at"/> provably kept everything (claude_bash_sample_guard.py row 2010, extended in
+    /// round 8): from its pipeline stage to the end of its command, every stage is a limiter this can read - head/tail N,
+    /// -n N or bare (10); sed -n '1,Np'; Select-Object -First N; Get-Content -TotalCount/-Head/-First/-Tail N; cut -c1-N or
+    /// -c-N - no stage filters or redirects, and the printed output is under every limit with a line (byte) of slack.</summary>
+    private static bool KeptWhole(string cmd, int at, string output)
+    {
+        if (TopLevelSegments(cmd) is not { } segments) return false;
+        var (start, end) = segments.FirstOrDefault(s => at >= s.Start && at < s.End);
+        if (end == 0) return false;
+        if (PipeStages(cmd, start, end) is not { } stages) return false;
+        var first = stages.FindIndex(s => at >= s.Start && at < s.End);
+        if (first < 0) return false;
+        int printed = PrintedLines(output), widest = -1;
+        foreach (var (s, t) in stages.Skip(first))
+        {
+            var stage = cmd[s..t];
+            if (Regex.Replace(stage, @"\s2>(?:&1|/dev/null|\$null|NUL)\b", " ", Ci).Contains('>')) return false;
+            if (ShellSplit(Regex.Replace(stage, @"\s2>(?:&1|/dev/null|\$null|NUL)\b", " ", Ci), words: true) is not { Count: > 0 } args) return false;
+            var limit = LineLimit(args);
+            if (limit is { } n) { if (printed + 1 >= n) return false; continue; }
+            if (WidthLimit(args) is not { } w) return false;
+            if (widest < 0) widest = WidestLine(output);
+            if (widest + 1 >= w) return false;
+        }
+        return true;
+    }
+
+    private static int? Number(string s) => Regex.IsMatch(s, @"^\d{1,9}$") ? int.Parse(s, CultureInfo.InvariantCulture) : null;
+
+    /// <summary>The line count a limiter stage keeps, or null when the stage is not one this can read.</summary>
+    private static int? LineLimit(List<string> args)
+    {
+        var verb = args[0].ToLowerInvariant();
+        var rest = args.Skip(1).ToList();
+        if (verb is "head" or "tail")
+        {
+            int? n = null;
+            var files = 0;
+            for (var i = 0; i < rest.Count; i++)
+            {
+                var a = rest[i];
+                if (a == "-n" && i + 1 < rest.Count && Number(rest[i + 1]) is { } k) { n = k; i++; }
+                else if (Regex.Match(a, @"^-n?(\d{1,9})$") is { Success: true } m) n = Number(m.Groups[1].Value);
+                else if (a.StartsWith('-')) return null; // -c bytes, +N, -f, anything unknown
+                else files++;
+            }
+            return files <= 1 ? n ?? 10 : null; // several files print headers
+        }
+        if (verb == "sed")
+        {
+            if (rest.Count is < 2 or > 3 || rest[0] != "-n") return null;
+            var range = Regex.Match(rest[1].Trim('\'', '"'), @"^1\s*,\s*(\d{1,9})p$");
+            return range.Success ? Number(range.Groups[1].Value) : null; // a range after line 1 always drops lines before it
+        }
+        if (verb is "select-object" or "select")
+            return rest.Count == 2 && rest[0].Equals("-First", StringComparison.OrdinalIgnoreCase) ? Number(rest[1]) : null;
+        if (verb is "get-content" or "gc")
+        {
+            int? n = null;
+            var paths = 0;
+            for (var i = 0; i < rest.Count; i++)
+            {
+                var a = rest[i];
+                if (Regex.IsMatch(a, @"^-(?:TotalCount|Head|First|Tail|Last)$", Ci) && i + 1 < rest.Count && Number(rest[i + 1]) is { } k) { n = k; i++; }
+                else if (Regex.IsMatch(a, @"^-(?:Path|LiteralPath|Encoding)$", Ci) && i + 1 < rest.Count) { i++; if (!a.Equals("-Encoding", StringComparison.OrdinalIgnoreCase)) paths++; }
+                else if (a.StartsWith('-')) return null;
+                else paths++;
+            }
+            return paths == 1 ? n : null;
+        }
+        return null;
+    }
+
+    /// <summary>The byte width cut -c1-N (or -c-N) keeps, or null.</summary>
+    private static int? WidthLimit(List<string> args)
+    {
+        if (!args[0].Equals("cut", StringComparison.Ordinal)) return null;
+        var spec = args.Count >= 2 && args[1] == "-c" && args.Count >= 3 ? args[2] : args.Count >= 2 && args[1].StartsWith("-c", StringComparison.Ordinal) ? args[1][2..] : null;
+        var files = args.Count - (args.Count >= 2 && args[1] == "-c" ? 3 : 2);
+        if (spec is null || files > 1) return null;
+        var m = Regex.Match(spec.Trim('\'', '"'), @"^(?:1)?-(\d{1,9})$");
+        return m.Success ? Number(m.Groups[1].Value) : null;
+    }
+
+    /// <summary>Top-level command-list segments (split at ;, newline, &amp;&amp;, ||), quotes and parentheses as data; null when unbalanced.</summary>
+    private static List<(int Start, int End)>? TopLevelSegments(string text) => Split(text, 0, text.Length, pipes: false);
+
+    private static List<(int Start, int End)>? PipeStages(string text, int start, int end) => Split(text, start, end, pipes: true);
+
+    // ShellSplit's quoting, with positions. pipes: split a segment at a single | (|| never occurs inside a segment).
+    private static List<(int Start, int End)>? Split(string text, int from, int to, bool pipes)
+    {
+        var parts = new List<(int, int)>();
+        int start = from, depth = 0;
+        char quote = '\0';
+        for (var i = from; i < to; i++)
+        {
+            var c = text[i];
+            if (quote != '\'' && i + 1 < to &&
+                (c == '`' || c == '\\' && text[i + 1] is '"' or '\'' or '\\' or '$')) { i++; continue; }
+            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (c is '\'' or '"') { quote = c; continue; }
+            if (c == '(') { depth++; continue; }
+            if (c == ')') { if (--depth < 0) return null; continue; }
+            if (depth != 0) continue;
+            var two = i + 1 < to && text[i + 1] == c && c is '|' or '&';
+            var separator = pipes ? c == '|' && !two : c is ';' or '\n' || two;
+            if (!separator) continue;
+            parts.Add((start, i));
+            if (two) i++;
+            start = i + 1;
+        }
+        if (quote != '\0' || depth != 0) return null;
+        parts.Add((start, to));
+        return parts;
+    }
+
+    private static readonly Regex RecordInvocation = new(@"kor_brain\.py[""']?\s+(?:show|render)\b", Ci);
+    private static readonly Regex CompoundWord = new(@"^\s*[({]*\s*(?<w>for|while|until|if|case|do|done|then|elif|else|fi|esac)(?=\s|;|$)", Ci);
+
+    /// <summary>The span of the one top-level command holding the record read, when its output reaches the result directly;
+    /// null (judge the whole line) otherwise.</summary>
+    internal static (int Start, int End)? RecordSegment(string cmd)
+    {
+        if (TopLevelSegments(cmd) is not { } segments) return null;
+        var holding = segments.Where(s => RecordInvocation.IsMatch(cmd[s.Start..s.End])).ToList();
+        if (holding.Count != 1) return null;
+        var record = holding[0];
+        var depth = 0;
+        foreach (var s in segments)
+        {
+            var text = cmd[s.Start..s.End];
+            var open = text.Count(ch => ch == '{') - text.Count(ch => ch == '}');
+            var words = PipeStages(cmd, s.Start, s.End)?.Select(p => CompoundWord.Match(cmd[p.Start..p.End])).Where(m => m.Success)
+                .Select(m => m.Groups["w"].Value.ToLowerInvariant()).ToList();
+            if (words is null) return null;
+            if (s == record)
+            {
+                // in a loop or group, captured, assigned, or written to a file: a cut anywhere else may cut the record's text
+                if (depth != 0 || open != 0 || words.Count > 0 || text.Contains("$(", StringComparison.Ordinal) || text.Contains('`') ||
+                    Regex.IsMatch(text, @"^\s*\$?[A-Za-z_]\w*\s*=") ||
+                    Regex.Replace(text, @"\s2>(?:&1|/dev/null|\$null|NUL)\b", " ", Ci).Contains('>') ||
+                    Regex.IsMatch(text, @"\|\s*(?:tee|Tee-Object|Out-File|Set-Content|Add-Content|xargs)\b", Ci)) return null;
+                return s;
+            }
+            depth += open + words.Count(w => w is "for" or "while" or "until" or "if" or "case") - words.Count(w => w is "done" or "fi" or "esac");
+        }
+        return null;
     }
 
     internal sealed record StoredRecord(string Name, string Lane);
@@ -975,13 +1142,9 @@ public static class WholeGate
         return found;
     }
 
-    internal static string CutDescription(WholeEv e)
-    {
-        var lines = (e.Output ?? "").Split('\n').Length;
-        return string.Join(", ", Cuts.SelectMany(c => c.Re.Matches(e.Input)
-            .Where(m => !KeptWhole(e.Input, m.Index, lines)).Select(m => (m.Index, c.How)))
-            .OrderBy(c => c.Index).Select(c => c.How).Distinct(StringComparer.Ordinal));
-    }
+    /// <summary>The record read's own unkept cuts, in command order (the hole's label).</summary>
+    internal static string CutDescription(WholeEv e) =>
+        string.Join(", ", UnkeptCuts(e, RecordSegment(e.Input)).OrderBy(c => c.Index).Select(c => c.How).Distinct(StringComparer.Ordinal));
 
     private static readonly Regex SourceFile = new(@"[\w\-.]+\.(?:txt|csv|tsv|md|json|jsonl|log|e2k|f2k|xml|html|py|cs|sql|dxf|pdf|ps1|trx|out|output)\b", Ci);
 
@@ -1187,11 +1350,13 @@ public sealed class WholeLedger
         if (WholeGate.StoredRecordOf(e) is { } record)
         {
             var open = _flags.Where(f => f.Record == record && !f.Discharged).ToList();
-            if (cut && open.Count == 0)
+            // Round 8: only a cut on the record's own command cuts the record (a cut elsewhere in the line does not).
+            var recordCut = WholeGate.IsRecordCut(e);
+            if (recordCut && open.Count == 0)
                 _flags.Add(new Flag { Line = e.Line, CallNo = _calls, Record = record,
                     R = new WholeGate.Reading($"record {record.Name} read cut ({WholeGate.CutDescription(e)})", 1, 0, CutRecordLabel, true) });
             foreach (var f in open)
-                if (cut) f.CallNo = _calls; // Renew the existing hole's window, without adding a second hole.
+                if (recordCut) f.CallNo = _calls; // Renew the existing hole's window, without adding a second hole.
                 else { f.Accounted = true; f.Opened = true; }
         }
         // an output that carries this gate's own refusal (a proof run, a dry run, a self-check) quotes ledgers, it reports no check

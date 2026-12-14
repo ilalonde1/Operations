@@ -11,7 +11,8 @@ namespace Kor.Operations.Framework.Cli;
 /// no settings line is added (plan review 66e8ff5d). A call that is not a door costs one regex pass; a door reads the transcript tail.
 /// Every refusal is a row in oversight.GuardRefusal (guard <see cref="WholeGate.GuardName"/>). Fails OPEN: any fault allows, logged.
 /// <c>kor whole --hook</c>: the same decision alone (hook JSON on stdin). <c>kor whole --replay &lt;transcript.jsonl | list.txt&gt;
-/// [--until LINE] [--quiet] [--enforce all|cut-record]</c>: every door moment through the same ledger.
+/// [--until LINE] [--quiet] [--holes] [--enforce all|cut-record]</c>: every door moment through the same ledger; --holes also prints
+/// each record hole the ledger opened (HOLE file Lline key), the unit row 9657 replays judged refusals by.
 /// Both hook entry points and replay default to cut-record enforcement; all preserves the original rules.
 /// </summary>
 public static partial class Program
@@ -28,7 +29,8 @@ public static partial class Program
         var enforcement = WholeEnforcementOf(o);
         if (o.Get("--replay") is { } replay)
             return WholeReplay(replay, o.Get("--until") is { } u ? int.Parse(u, System.Globalization.CultureInfo.InvariantCulture) : int.MaxValue,
-                               o.Get("--quiet") is not null || o.Positional.Contains("--quiet"), output, enforcement);
+                               o.Get("--quiet") is not null || o.Positional.Contains("--quiet"), output, enforcement,
+                               o.Get("--holes") is not null || o.Positional.Contains("--holes"));
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
         try
@@ -115,7 +117,7 @@ public static partial class Program
     /// <summary>The dry run: each transcript's moments in order; before each PreToolUse door its verdict, and at each turn's end (the next
     /// human or peer prompt, or the end of the file) the Stop verdict on that turn's text. A Stop that was refused is judged once (the
     /// retry is allowed). Prints each refusal (unless --quiet) and one summary line per transcript and in total. Reads only.</summary>
-    private static int WholeReplay(string what, int until, bool quiet, TextWriter output, WholeEnforcement enforcement)
+    private static int WholeReplay(string what, int until, bool quiet, TextWriter output, WholeEnforcement enforcement, bool holes = false)
     {
         var files = what.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
             ? File.ReadAllLines(what).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
@@ -160,6 +162,9 @@ public static partial class Program
                 ledger.Add(e);
             }
             if (turnHasText) Judge(new WholeGate.Door(WholeGate.DoorKind.Reply, ledger.TurnText, true, false, false), Math.Min(until, evs.Count == 0 ? 0 : evs[^1].Line), "Stop");
+            if (holes)
+                foreach (var h in ledger.Flags.Where(x => x.R.Hole && x.R.Label == "record read cut"))
+                    output.WriteLine($"HOLE {Path.GetFileName(f)} L{h.Line} {h.R.Key}{(h.Discharged ? " (discharged)" : "")}");
             doors += fd; refused += fr; flags += ledger.Flags.Count;
             output.WriteLine($"REPLAY {Path.GetFileName(f)}: {ledger.Flags.Count} flags/holes in the ledger, {fd} door moments, {fr} refused.");
         }
