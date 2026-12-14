@@ -36,6 +36,8 @@ public static partial class Program
                                     Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null)
     {
         if (o.Get("--replay") is { } replay) return CaptureCheckReplay(replay, o.Get("--since"), output);
+        if (o.Get("--absence-replay") is { } rows) return AbsenceReplay(rows, o.Get("--judged"), output);
+        if (o.Get("--absence-dump") is { } dump) return AbsenceDump(dump, int.Parse(o.Get("--line") ?? "1", CultureInfo.InvariantCulture), output);
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-check reads the Stop JSON on stdin"));
         // row 1393: a continuation Stop is judged too (SessionCapture.Check) - only with no transcript to read is it allowed
         // here without a database call
@@ -44,9 +46,21 @@ public static partial class Program
             if (!hook) output.WriteLine("allow: stop_hook_active - no database call");
             return 0;
         }
-        var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module"), readResumeAge: readResumeAge));
+        // #150931: the turn is read ONCE and given to both checks (the absence guard and the capture ask)
+        TurnCapture.Turn? turn = null;
+        try { turn = TurnCapture.LastTurn(h.TranscriptPath); } catch (Exception) { turn = null; }
+        if (turn is not null && h.LastAssistantMessage is { Length: > 0 } last) turn = turn with { FinalReply = last };
+        // a caller's own brain session (tests: rolled back) means a test - its block is never logged to the live table
+        var absence = AbsenceVerdict(h, turn, o, hookErrorLog, log: db is null);
+        var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module"), readTurn: _ => turn, readResumeAge: readResumeAge));
         if (d.FreshnessError is { } fault) LogHookError(hookErrorLog, o, fault);
-        if (d.Block) output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
+        if (absence is { Block: true } a)
+        {
+            // one block, both reasons: the absence claim first (it is about the reply about to reach Ian)
+            var reason = a.Reason! + (d.Block ? "\n\n" + d.Reason : "");
+            output.WriteLine(hook ? SessionCapture.BlockJson(reason) : $"block (absence{(d.Block ? $"; capture-ask brain.Event {d.AskEventId}" : "")}): {reason}");
+        }
+        else if (d.Block) output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
         else if (!hook) output.WriteLine($"allow: {d.Why}");
         return 0;
     }

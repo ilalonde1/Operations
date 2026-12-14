@@ -78,6 +78,9 @@ public static class TurnCapture
     {
         public DateTimeOffset? CompletedAt { get; init; }
         public int? ResultLine { get; init; }
+        /// <summary>The call's whole input as JSON (Glob's pattern and path, Grep's, Read's file_path, ListAgents' none) -
+        /// what <see cref="Enforce.AbsenceClaimGuard"/> matches a claimed name against (#150931). Null when it had none.</summary>
+        public string? Input { get; init; }
     }
 
     public sealed record Notification(int Line, string TaskId, string? ToolUseId, string Status, int? ExitCode, string? OutputFile,
@@ -117,6 +120,10 @@ public static class TurnCapture
         };
     }
 
+    /// <summary>The turns of transcript lines already read (line 1 = lines[0]) - a replay that cuts the transcript at the
+    /// moment a Stop saw it (#150931: its last turn is what LastTurn read then).</summary>
+    public static List<Turn> TurnsOf(IReadOnlyList<string> lines) => Build(lines as List<string> ?? lines.ToList(), 1);
+
     /// <summary>Every turn of a transcript, in order (the replay). A missing or unreadable file is no turns.</summary>
     public static List<Turn> Turns(string path)
     {
@@ -154,6 +161,9 @@ public static class TurnCapture
     }
 
     public const long HistoryBytes = 4L << 20;
+
+    /// <summary>The most characters of a tool call's input kept in <see cref="ToolCall.Input"/>.</summary>
+    public const int InputClip = 4000;
 
     private static List<string> Tail(FileStream fs, long len, long take, bool whole)
     {
@@ -270,7 +280,10 @@ public static class TurnCapture
                             var bg = input.ValueKind == JsonValueKind.Object && input.TryGetProperty("run_in_background", out var rb) && rb.ValueKind == JsonValueKind.True;
                             var id = S(b, "id") ?? "";
                             p.ToolIndex[id] = p.Tools.Count;
-                            p.Tools.Add(new ToolCall(no, id, S(b, "name") ?? "", cmd, S(d, "cwd"), bg, null, false, null));
+                            // the input, clipped: a Write's content can be megabytes and is never a listing (#150931)
+                            var inputJson = input.ValueKind == JsonValueKind.Object ? input.GetRawText() : null;
+                            p.Tools.Add(new ToolCall(no, id, S(b, "name") ?? "", cmd, S(d, "cwd"), bg, null, false, null)
+                                        { Input = inputJson is { Length: > InputClip } ? inputJson[..InputClip] : inputJson });
                         }
                     }
                     p.End = no;

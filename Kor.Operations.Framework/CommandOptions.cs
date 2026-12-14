@@ -19,6 +19,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
         "--machine", "--holder", "--purpose", "--wait-seconds",
         "--input", "--owed-row", "--card", "--id", "--superseded-by",   // kor jobs (row 1793)
+        "--absence-replay", "--absence-dump", "--judged",                // kor capture-check (#150931)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
