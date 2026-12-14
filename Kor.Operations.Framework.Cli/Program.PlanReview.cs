@@ -9,7 +9,8 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// IAN'S PLAN step 6 (Ian 14 Dec, #153082): <c>kor plan-review</c>, Framework tools/plan_review_guard.py ported whole, the
 /// SAME command surface and the SAME store:
-///   kor plan-review --hook                                  PreToolUse (Agent|Bash|PowerShell|SendMessage), its own hook line
+///   kor plan-review --hook                                  PreToolUse (Agent|Bash|PowerShell|SendMessage), its own hook line;
+///                                                           a SendMessage is first judged by the board time guard (Program.BoardTime.cs)
 ///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none, 4 already
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 ///   kor plan-review replay &lt;transcripts|list.txt&gt; [--role R] [--full]   the Python's dry-run table, reads only
@@ -76,6 +77,10 @@ public static partial class Program
         var me = Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } s ? s : null;
         var only = o.Get("--only");
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
+        // board_time_guard.py's message mode (IAN'S PLAN step 6): a SendMessage's times and ids are judged first - a message
+        // refused here is never reviewed. --only board-time runs it alone (the replay).
+        if (only is null or "board-time" && Str(payload, "tool_name") == "SendMessage" && BoardTimeRefusal(o, payload, output, hook, board, Log)) return 0;
+        if (only == "board-time") { if (!hook) output.WriteLine("allow: the board time guard allows"); return 0; }
         PlanReviewGate.Decision d;
         try
         {

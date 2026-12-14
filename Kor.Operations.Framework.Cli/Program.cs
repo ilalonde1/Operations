@@ -71,6 +71,7 @@ public static partial class Program
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "plan-review" => PlanReviewVerb(o, stdin, output, error, hook, board, hookErrorLog),
+                "board-time" => BoardTimeVerb(o, output, error),
                 "role" => RoleVerb(o, output, db),
                 "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),
@@ -610,6 +611,7 @@ public static partial class Program
         error.WriteLine("       kor check --module M [--issue N] [--resolved] [--kinds test,gate,query] [--timeout S] | kor check --commit-hook [--dir D]");
         error.WriteLine("       kor resolve --issue N --because \"...\"   (a source-checked issue whose file changed)");
         error.WriteLine("       kor enforce --module M --hook   (PreToolUse JSON on stdin; Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit)");
+        error.WriteLine("       kor board-time audit [--owner NAME] | decide <hooks.jsonl> [--w7] | emit <refusals.json> [--projects-dir D]   (board_time_guard.py ported: the audit reads only; its hook runs inside kor enforce and kor plan-review)");
         error.WriteLine("       kor role set worker|coordinator --session ID [--because TEXT] | role show --session ID | role replay <transcript.jsonl>   (role history, origin and read-only replay)");
         error.WriteLine("       kor check-add --memory ID --module M|Office --tool Bash[,PowerShell] --pattern P --refuse E [--refuse E2]... --allow A [--allow A2]... --says S");
         error.WriteLine("       kor check-retire <id> --because \"...\" | kor check-test [--module M] [--tool T --command C|--path P [--cwd D]] | kor checks [--module M] [--hits N]");

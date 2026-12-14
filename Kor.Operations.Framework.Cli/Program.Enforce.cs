@@ -51,6 +51,15 @@ public static partial class Program
             }
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
+        void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
+        // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
+        // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
+        if (tool == "SendMessage" || o.Get("--only") == "board-time")
+        {
+            using var whole = JsonDocument.Parse(raw);
+            if (!BoardTimeRefusal(o, whole.RootElement, output, hook, board, LogBt) && !hook) output.WriteLine("allow: the board time guard allows");
+            return 0;
+        }
         if (tool is null || !Rules.Enforced(tool) || string.IsNullOrEmpty(input))
         {
             if (!hook) output.WriteLine($"allow: tool {tool ?? "-"} is not enforced or has no {(tool is null ? "input" : Rules.InputFieldOf(tool))}");
@@ -91,6 +100,11 @@ public static partial class Program
             output.WriteLine(new JsonObject { ["hookSpecificOutput"] = hso }.ToJsonString());
         }
         if (!onlyBash && SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
+        if (!onlyBash && BoardTimeGuard.Judges(tool))
+        {
+            using var whole = JsonDocument.Parse(raw);
+            if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log)) return 0;
+        }
         if (BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
         if (onlyBash) { Allow("allow: the bash guard allows (--only bash)"); return 0; }
         IReadOnlyList<LiveCheck>? checks;

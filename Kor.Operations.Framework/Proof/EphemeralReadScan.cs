@@ -37,6 +37,7 @@ public static class EphemeralReadScan
 
     public static IReadOnlyList<Allow> Allowlist { get; } = Array.AsReadOnly(new[]
     {
+        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.BoardTime.cs", 3, 4, "support", "board_time_guard.py's port (IAN'S PLAN step 6, moved from Framework tools/board_time_guard.py): the message gate reads its OWN session's transcript, and the sending subagent's own, named by the hook payload (BoardTimeGuard.GivenText) for ids it was given; the replay verbs (decide, emit) read the refused sessions' own transcripts by hand, never in a hook. No other session's state.", "own-session gate (row 2092 item 3) + replay"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "support", "Context meter reads its OWN session's transcript from the hook payload (line 47) to size that session; no other session's or machine's state.", "context meter (row 2092 item 3, verified 2 Dec)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "support", "Takes the hook payload's transcript field only as metadata (subagent detection) and to ingest the session's own typed prompts into brain.Event; the session origin now comes from brain.Event session-start.", "metadata + capture/ingest (row 2092 item 3)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Recall.cs", 3, 1, "support", "Stop guard reads its own session to check repeated proposals and claims.", "Stop guard"),
@@ -58,6 +59,8 @@ public static class EphemeralReadScan
         new Allow("Operations", "tools/claude_instrument_guard.py", 3, 2, "support", "Stop guard reads its own session to check instrumentation evidence.", "Stop guard"),
         new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
         new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 3, "support", "Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read.", "write protection"),
+        // kept until Framework tools/board_time_guard.py is deleted (lanes/2026-12-14/board-time-port: the delete patch and this
+        // line's removal go together; Program.BoardTime.cs above carries the port's own entry)
         new Allow("Framework", "tools/board_time_guard.py", 3, 7, "support", "Message gate reads its OWN session's transcript (the payload's transcript field, _given_text) for ids Ian gave it; no other session's state.", "own-session gate (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/claude_board_guard.py", 3, 2, "support", "Stop guard reads its own session for board evidence.", "Stop guard"),
         new Allow("Framework", "tools/claude_promise_guard.py", 3, 2, "support", "Stop guard checks promises in the current session's transcript.", "Stop guard"),

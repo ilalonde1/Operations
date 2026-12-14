@@ -59,6 +59,7 @@ public static class GateCatalog
             new GateName(BudgetStore.GuardName, true), new GateName(SqlWriteCutGuard.PinGuardName, true),
             new GateName(SqlWriteCutGuard.GuardName, true), new GateName(CoordinatorRoleGuard.GuardName, true),
             new GateName(BashGuard.GuardName, true),   // IAN'S PLAN step 6: claude_bash_guard.py's kept rules, logged as 'bash'
+            new GateName(BoardTimeGuard.GuardName, true),   // IAN'S PLAN step 6: board_time_guard.py ported whole, logged as 'board_time'
             new GateName(CheckStore.Guard, true),
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },
@@ -75,7 +76,8 @@ public static class GateCatalog
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },
         // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review) and item 6's
         // plan step (row 9657) inside it
-        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true) },
+        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true),
+                                      new GateName(BoardTimeGuard.GuardName, true) },   // a SendMessage's times and ids (board_time_guard.py's message mode)
     };
 
     /// <summary>Carriers no hook runs: shown as "not a hook" when only a compiled constant names their gate.</summary>
