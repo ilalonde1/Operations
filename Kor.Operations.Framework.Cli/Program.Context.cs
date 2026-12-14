@@ -26,6 +26,7 @@ public static partial class Program
     /// </summary>
     private static int ContextVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? board, string hookErrorLog)
     {
+        if (o.Get("--replay") is { } boardRows && o.Get("--guard") == "board") return BoardReplay(boardRows, output);
         if (o.Get("--replay") is { } promiseRows && o.Get("--guard") == "promise")
             return PromiseReplay(promiseRows, o.Positional.Contains("--port") || o.Get("--port") is not null,
                                  o.Positional.Contains("-v") || o.Get("-v") is not null, output);
@@ -61,6 +62,8 @@ public static partial class Program
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         var path = StallTranscript.PathFor(transcript, session, agent);
+        // the personal folders' entry (row 9657): the board check alone, nothing else read, no spend line
+        if (o.Get("--only") == "board") return BoardOnly(o, ev, path, !string.IsNullOrWhiteSpace(agent), stopActive, session, cwd, output, hook, board, hookErrorLog);
         if (path is null || !File.Exists(path))
         {
             // a session's first prompt comes before its transcript: no context to read yet, but the spend line is still owed
@@ -156,22 +159,26 @@ public static partial class Program
             }
             case "Stop":
             {
+                // row 9657, the port of claude_board_guard.py: judged FIRST and on every main-session Stop, as the Python's own
+                // Stop entry ran before kor context in every KOR folder's settings; its reason leads whatever block goes out
+                var boardV = sub ? null : BoardRefusal(o, path, stopActive, session, cwd, o.Get("--no-log") is not null, board, hookErrorLog);
                 var d = ContextGuard.DecideStop(r, sub, stopActive, module, cs);
                 if (d.Deny)
                 {
                     var logged = LogRefusal(" Stop block", "Stop: the turn ended at STOP before the handover was written");
-                    output.WriteLine(hook ? JsonSerializer.Serialize(new { decision = "block", reason = d.Say }) : $"{head}\nblock{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {d.Say}");
+                    var both = JoinSay(boardV?.Reason, d.Say);
+                    output.WriteLine(hook ? JsonSerializer.Serialize(new { decision = "block", reason = both }) : $"{head}\nblock{(boardV is null ? "" : " (board + context)")}{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {both}");
                 }
                 else if (!sub)
                 {
                     // row 2139: the turn's reply through the whole-source ledger gate, then the promise check (row 9657, the port of
-                    // claude_promise_guard.py); both block once (a retry has stop_hook_active); when both block, one JSON carries both
+                    // claude_promise_guard.py); each blocks once (a retry has stop_hook_active); when several block, one JSON carries all
                     var whole = WholeRefusal(o, "Stop", null, default, path, cwd, stopActive, session, board, hookErrorLog);
                     var promise = PromiseRefusal(o, path, stopActive, session, cwd, board, hookErrorLog);
-                    var reason = JoinSay(whole, promise?.Reason);
+                    var reason = JoinSay(JoinSay(boardV?.Reason, whole), promise?.Reason);
+                    var which = string.Join(" + ", new[] { boardV is null ? null : "board", whole is null ? null : "kor whole", promise is null ? null : $"promise: {promise.Rule}" }.Where(w => w is not null));
                     if (reason is not null)
-                        output.WriteLine(hook ? WholeJson("Stop", reason)
-                            : $"{head}\nblock ({(whole is null ? "" : "kor whole")}{(whole is not null && promise is not null ? " + " : "")}{(promise is null ? "" : $"promise: {promise.Rule}")}): {reason}");
+                        output.WriteLine(hook ? WholeJson("Stop", reason) : $"{head}\nblock ({which}): {reason}");
                     else if (!hook) output.WriteLine($"{head}\nlet it stop: {d.Why}");
                 }
                 else if (!hook) output.WriteLine($"{head}\nlet it stop: {d.Why}");

@@ -64,7 +64,8 @@ public static class GateCatalog
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },
         ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true),
-                                  new GateName(PromiseGuard.GuardName, true) },   // IAN'S PLAN step 6: claude_promise_guard.py ported, on Stop
+                                  new GateName(PromiseGuard.GuardName, true),   // IAN'S PLAN step 6: claude_promise_guard.py ported, on Stop
+                                  new GateName(BoardGuard.GuardName, true) },   // IAN'S PLAN step 6: claude_board_guard.py ported, on Stop
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         ["kor repeat"] = new[] { new GateName(RepeatGate.GuardName, true), new GateName(RepeatGate.ReasonGuardName, true) },
