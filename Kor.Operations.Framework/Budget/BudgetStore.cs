@@ -15,6 +15,9 @@ public sealed record BudgetSnapshot(int Row, string? Text, bool Exists, IReadOnl
 /// </summary>
 public static class BudgetStore
 {
+    /// <summary>The oversight.GuardRefusal guard name of a budget refusal (here, and kor enforce's existing-row Budget write).</summary>
+    public const string GuardName = "budget";
+
     private static string Key(int row) => $"budget:row:{row}";
 
     public static BudgetSnapshot Read(BrainDb db, int row, bool forSpend = false)
@@ -67,7 +70,7 @@ public static class BudgetStore
             approvalAtUtc = decision.Outcome == "lifted" ? approval : null
         });
         BrainStore.Insert(new("Framework", "gate", null, null, Key(row), decision.Outcome, detail, "kor budget", session), db);
-        if (!decision.Allowed) StallStore.LogGuardRefusal(db, "budget", $"row {row} {step}", session, null, decision.Message);
+        if (!decision.Allowed) StallStore.LogGuardRefusal(db, GuardName, $"row {row} {step}", session, null, decision.Message);
         return decision;
     }
 }

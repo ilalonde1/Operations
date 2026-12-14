@@ -278,7 +278,7 @@ public static partial class Program
             return false;
         }
         var reason = SqlWriteCutGuard.SaysBudget(r);
-        var (guard, rule) = r.Unpinned ? ("board-row-pin", "board UPDATE/MERGE without a literal Id pin (row 9728)") : ("budget", "existing row Budget write");
+        var (guard, rule) = r.Unpinned ? (SqlWriteCutGuard.PinGuardName, "board UPDATE/MERGE without a literal Id pin (row 9728)") : (Budget.BudgetStore.GuardName, "existing row Budget write");
         try
         {
             if (board is not null) Stall.StallStore.LogGuardRefusal(board, guard, rule, session, null, reason);

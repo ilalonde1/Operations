@@ -32,6 +32,9 @@ public static class LaunchMenu
 {
     public const string DefaultRoot = @"C:\VIsual Studio Projects";
 
+    /// <summary>The oversight.GuardRefusal guard name of a kor launch refusal (elevated window, python missing, guards unlocked).</summary>
+    public const string GuardName = "kor launch";
+
     /// <summary>Rows listed per repo before "and N more".</summary>
     public const int RowsShown = 5;
 

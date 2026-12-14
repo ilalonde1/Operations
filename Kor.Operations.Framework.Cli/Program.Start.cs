@@ -272,7 +272,7 @@ public static partial class Program
         output.WriteLine(hook
             ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = d.Reason } })
             : "deny: " + d.Reason);
-        if (hook) LogStartRefusal(board, hookErrorLog, o, "kor start-docs", "start docs unread", session, cwd, d.Reason);
+        if (hook) LogStartRefusal(board, hookErrorLog, o, StartDocs.GuardName, "start docs unread", session, cwd, d.Reason);
         return 0;
     }
 

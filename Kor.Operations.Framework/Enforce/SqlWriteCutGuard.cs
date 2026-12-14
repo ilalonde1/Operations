@@ -22,6 +22,9 @@ public static partial class SqlWriteCutGuard
     public const string GuardName = "kor-sql-write-cut";
     public const string RuleName = "a SQL write's result is read whole (board row 1212, lesson #132591)";
 
+    /// <summary>The guard name of kor enforce's board UPDATE/MERGE refusal with no literal Id pin (row 9728).</summary>
+    public const string PinGuardName = "board-row-pin";
+
     public sealed record Refusal(string Write, string Cut);
 
     // The PROGRAM of the segment, not a mention (replay 19 Nov: 7 of 26 real sqlcmd commands were refused on `grep ...

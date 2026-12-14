@@ -134,15 +134,9 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
                     l.Add(new OwedRow(r.GetInt32(0), S(r, 1), S(r, 2), r.IsDBNull(3) ? null : Hours(r.GetDecimal(3)), S(r, 4)));
                 return (IReadOnlyList<OwedRow>)l;
             });
+            // the one vw_GuardWeek query, shared with kor gates (Gates.GuardLog.Week)
             (guards, guardsStatus) = Guarded(db, () =>
-            {
-                using var c = db.Command("SELECT Guard, Refusals, JudgedWrong FROM oversight.vw_GuardWeek WHERE JudgedWrong > 0 " +
-                                         "ORDER BY JudgedWrong DESC, Guard", 120);
-                using var r = c.ExecuteReader();
-                var l = new List<GuardRow>();
-                while (r.Read()) l.Add(new GuardRow(S(r, 0), r.IsDBNull(1) ? null : r.GetInt32(1), r.IsDBNull(2) ? null : r.GetInt32(2)));
-                return (IReadOnlyList<GuardRow>)l;
-            });
+                (IReadOnlyList<GuardRow>)Gates.GuardLog.Week(db, wrongOnly: true).Select(w => new GuardRow(w.Guard, w.Refusals, w.JudgedWrong)).ToList());
         }
         return BoardWaits.Read(db, new BoardState(owners, rows, owedApplies, owed, owedStatus, guards, guardsStatus), remaining, fromDir);
     }

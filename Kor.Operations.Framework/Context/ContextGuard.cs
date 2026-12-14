@@ -116,6 +116,9 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// </summary>
 public static class ContextGuard
 {
+    /// <summary>The oversight.GuardRefusal guard name of a G5 refusal (kor context).</summary>
+    public const string GuardName = "kor-context";
+
     public const long OneMillion = 1_000_000;
     public const long TwoHundredK = 200_000;
     /// <summary>Ian's lines (5 Nov, "Yeah to 850", board row 1797): warned at 300k of context and every 100k after, at 850k the

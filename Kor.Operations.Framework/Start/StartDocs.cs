@@ -24,6 +24,9 @@ namespace Kor.Operations.Framework.Start;
 /// </summary>
 public static class StartDocs
 {
+    /// <summary>The oversight.GuardRefusal guard name of a start-docs refusal.</summary>
+    public const string GuardName = "kor start-docs";
+
     /// <summary>Tools that only read or ask: allowed before the docs are read (the read needs them).</summary>
     public static readonly HashSet<string> ReadingTools = new(StringComparer.Ordinal)
         { "Read", "Grep", "Glob", "ToolSearch", "AskUserQuestion", "TaskStop", "ListAgents" };

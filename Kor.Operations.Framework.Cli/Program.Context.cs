@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <see cref="ContextGuard"/>'s header.</summary>
 public static partial class Program
 {
-    public const string ContextGuardName = "kor-context";
+    public const string ContextGuardName = ContextGuard.GuardName;
 
     /// <summary>
     /// Reads the hook JSON, then the session's own transcript tail (the subagent's file when agent_id is given) and the
