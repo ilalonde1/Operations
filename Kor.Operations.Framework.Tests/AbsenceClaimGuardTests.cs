@@ -181,6 +181,36 @@ public sealed class AbsenceClaimGuardTests
         Assert.False(Decide(Turn("It printed \"session has ended\" and exited 0.")).Block);
     }
 
+    // ---- 17654 (14 Dec, the first live false block): a claim DESCRIBED or QUOTED is not a claim ---------------------------
+    /// <summary>GuardRefusal 17654 (f4029ff8, 14 Dec 09:25 UTC), judged wrong: the reply described what the check refuses.
+    /// Skipped only (i) after refuses/blocks/flags/catches/stops + 'a claim that' / 'a reply saying' (and its ", or that ..."
+    /// coordinates), or (ii) when the claim's words are inside quotes or backticks.</summary>
+    internal const string DescribedReply17654 = "- A new check refuses a claim that a session has closed, or that a named file or record doesn't exist, when nothing was actually looked at that turn.";
+
+    [Theory]
+    [InlineData(DescribedReply17654)]
+    [InlineData("The Stop check blocks a claim that a helper has exited when no look ran.")]
+    [InlineData("It flags a claim that the worker is not running.")]
+    [InlineData("This catches a claim that framework-71 has ended.")]
+    [InlineData("The Stop check stops a reply saying the lead has closed.")]
+    [InlineData("It stops a reply saying the board-update script oq.py is missing.")]
+    [InlineData("A new check blocks a reply saying a named file doesn't exist.")]
+    [InlineData("It refused a reply saying the helper has exited, or that the file tools/kor_x.py is missing.")]
+    // (ii) quoted: already allowed at base (the quoted-phrase excuse) - kept as must-allow
+    [InlineData("It printed \"the session has closed\" and exited 0.")]
+    [InlineData("Search the transcript for `session has closed` to find it.")]
+    [InlineData("The old note said “the lead has ended” at 16:25.")]
+    public void AClaimDescribedOrQuotedIsAllowed17654(string reply) => Assert.False(Decide(Turn(reply)).Block, Decide(Turn(reply)).Why);
+
+    [Theory]
+    [InlineData("The session has closed.")]
+    [InlineData("I found that the session has closed.")]                                           // a plain 'that', no such verb
+    [InlineData("`Kor.Foo.cs` doesn't exist.")]                                                     // a backticked NAME in a real claim
+    [InlineData("The check refuses a claim that a file is gone, but the helper has exited.")]      // 'but' ends the description
+    [InlineData("It refuses nothing; the session has closed.")]
+    [InlineData("I stopped the helper and the session has closed.")]                               // the verb, but no 'a claim that'
+    public void AClaimAfterAPlainThatOrABacktickedNameStillBlocks(string reply) => Assert.True(Decide(Turn(reply)).Block, reply);
+
     [Fact]
     public void OncePerReplyAndTheReviewerExemption()
     {

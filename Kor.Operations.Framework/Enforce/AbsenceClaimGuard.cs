@@ -46,7 +46,10 @@ namespace Kor.Operations.Framework.Enforce;
 /// KOR.Drafter/db and */tools are not (16308). Not tracked anywhere: the name match stands.
 ///
 /// NOT BLOCKED (each excuses one match; the next claim in the reply is still read): a condition clause (if, when, unless,
-/// until, once, whether, in case, before, after, without); "yet" next to the phrase ("does not exist yet", 13694); a quoted
+/// until, once, whether, in case, before, after, without); a claim DESCRIBED, not made - after refuses / blocks / flags /
+/// catches / stops + "a claim that" / "a reply saying", or a ", or that ..." coordinate of it (17654: "A new check refuses a
+/// claim that a session has closed, or that a named file or record doesn't exist"; a plain "that" is no excuse: "I found that
+/// the session has closed" blocks); "yet" next to the phrase ("does not exist yet", 13694); a quoted
 /// mention (double quotes or backticks round the phrase - not single quotes, which apostrophes fake); a sentence about model or
 /// drawing content ("in the v2 model", beams, walls, storeys - 16345); a meta sentence about absence, claims, guards or hooks
 /// (16354, 17114); "doesn't mean ... missing" (15968), "nothing ... is missing" (16349), a check being made ("confirming
@@ -57,7 +60,8 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// REPLAY (14 Dec, every 'absence-log' row 30 Nov - 14 Dec, `kor capture-check --absence-replay`): would block 3 of 128; the
 /// judged right 2 of 3 (16308, 17098; 17121 is the known miss), the judged wrong 0 of 29, unjudged 1 of 96 (12495, a session
-/// called closed with no look).
+/// called closed with no look). Re-run 14 Dec with the DESCRIBED excuse (17654): the same 3 of 128 (right 2 of 3, wrong 0 of
+/// 29); 17654 (Guard 'absence', its first live block, judged wrong) and 17653 (the same Stop's 'absence-log' row) allowed.
 ///
 /// DOES NOT COVER (same-class faults it misses): a claim whose artifact ran but could not see the thing - refusal 17121 ("a
 /// slab type that doesn't exist": the type query ran but could not see the category; a model's content, no store noun), and a
@@ -163,6 +167,15 @@ public static class AbsenceClaimGuard
     private static readonly Regex Quoted = new("\"[^\"\\n]{0,160}\"|\u201c[^\u201d\\n]{0,160}\u201d|`[^`\\n]{0,160}`", Ci, T);
     // "yet" next to the phrase ("does not exist yet", 13694), not anywhere in the sentence ("I couldn't find them in the log,
     // so I can't judge these two yet" - 17098 is a claim)
+    // a claim DESCRIBED, not made (17654, 14 Dec: "A new check refuses a claim that a session has closed, or that a named file
+    // or record doesn't exist"): only after refuses/blocks/flags/catches/stops + 'a claim that' / 'a reply saying', in the same
+    // clause or a ", or that ..." / ", and that ..." coordinate of it. Not after a plain 'that' ("I found that the session has
+    // closed" is a claim), not past any other clause end ("..., but the helper has exited" is a claim).
+    private static readonly Regex Described = new(
+        @"\b(?:refus(?:e|es|ed|ing)|blocks?|blocked|blocking|flags?|flagged|flagging|catch(?:es|ing)?|caught|stops?|stopped|stopping)\s+" +
+        @"(?:(?:a|an|any|every|each|the|such)\s+)?(?:claims?|repl(?:y|ies))\s+(?:that|saying)\b" +
+        // a clause's words: no , ; : ! ? newline, and no full stop before a space (the dot of "oq.py" is not an end - ClauseEnd)
+        @"(?:(?:[^.,;:!?\n]|\.(?=\S)){0,100},\s*(?:or|and)\s+(?:that|saying)\b)*(?:[^.,;:!?\n]|\.(?=\S)){0,100}$", Ci, T);
     private static readonly Regex YetAfter = new(@"^[^.,;:!?\n]{0,25}?\byet\b", Ci, T);
     private static readonly Regex YetBefore = new(@"\b(?:not\s+)?yet\s+$", Ci, T);
     // repo rule 12: a truncated command cannot support a claim about the whole - and an absence claim is one (16308's grep |
@@ -277,6 +290,7 @@ public static class AbsenceClaimGuard
     private static bool Excused(string reply, int start, int end, string before, bool session)
     {
         if (Condition.IsMatch(before)) return true;
+        if (Described.IsMatch(reply[Math.Max(0, start - 300)..start])) return true;
         var lineStart = reply.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
         if (start == 0) lineStart = 0;
         var lineEnd = reply.IndexOf('\n', end); if (lineEnd < 0) lineEnd = reply.Length;
