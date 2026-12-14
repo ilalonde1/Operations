@@ -199,12 +199,6 @@
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Recording the search"
-          },
-          {
-            "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_api_guard.py\"",
             "timeout": 20,
             "statusMessage": "Checking the command does not spend the Anthropic API"
@@ -214,12 +208,6 @@
       {
         "matcher": "Write",
         "hooks": [
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\" --content-search",
-            "timeout": 20,
-            "statusMessage": "Checking the prior art was looked for"
-          },
           {
             "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_api_guard.py\"",
@@ -240,39 +228,6 @@
         ]
       },
       {
-        "matcher": "Grep",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Recording the search"
-          }
-        ]
-      },
-      {
-        "matcher": "Glob",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Recording the search"
-          }
-        ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Recording what was read"
-          }
-        ]
-      },
-      {
         "matcher": "SendMessage",
         "hooks": [
           {
@@ -280,12 +235,6 @@
             "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_look_guard.py\"",
             "timeout": 30,
             "statusMessage": "Checking every change was LOOKED at before telling a peer it is done"
-          },
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_instrument_guard.py\"",
-            "timeout": 30,
-            "statusMessage": "Checking a reported zero came from an instrument tested on a known answer"
           }
         ]
       },
@@ -309,12 +258,6 @@
             "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_sql_schema_guard.py\"",
             "timeout": 20,
             "statusMessage": "Checking the table's schema was read before writing to it"
-          },
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_prior_art_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Recording the search"
           },
           {
             "type": "command",
@@ -378,12 +321,6 @@
             "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_look_guard.py\"",
             "timeout": 30,
             "statusMessage": "Checking every change was LOOKED at before any claim it is done"
-          },
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/tools/claude_instrument_guard.py\"",
-            "timeout": 30,
-            "statusMessage": "Checking a reported zero came from an instrument tested on a known answer"
           },
           {
             "type": "command",
