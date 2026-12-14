@@ -1,0 +1,21 @@
+1. **What already exists.** Nothing in Operations duplicates this. I grepped `Kor.Operations.Framework/*.cs` for `copies|worktree|cherry`, and the only hits were unrelated: DrafterPythonGuard's `CopiesToALastWord`, a comment in RepoLocator, and the StallGuard regex. Three things are already there to reuse:
+   - **`Capture/Git.cs` `Git.Run(dir, timeout, args)`** is the git runner, with a per-call timeout and process-tree kill. Use it; don't write a second process wrapper. Pass `-c safe.directory=*` as its first args.
+   - **`kor enroll-check --hook`** is already wired on KOR.Drafter SessionStart with `"timeout": 30` (`KOR.Drafter/.claude/settings.json:47-48`). So the brief is right to extend it, and it needs no settings edit.
+   - **`copies_check.py` is not hooked anywhere** in that settings file, so the port adds a check that isn't running today. It doesn't replace one.
+
+2. **Cheapest path.** Build the ancestor set with one call per shared ref: `git for-each-ref --merged=<ref> refs/heads` (or `git branch --merged <ref>`). Then run `git cherry` only for copies that aren't ancestors. That cuts most of the ~60 cherry calls (30 copies × 2 refs), and it's the part that costs most of the 29 s. Detached HEADs still need `merge-base --is-ancestor` per sha.
+
+3. **What's wrong with it.**
+   - **`Git.Run` returns null for three different things:** a non-zero exit, a timeout and an error (Git.cs:37-44). `git merge-base --is-ancestor` exits 1 to mean "not an ancestor". If you call it through `Git.Run`, "not merged" and "timed out" look the same, which breaks decision 5 ("not reached reads not checked, never ok"). Either add a variant that returns the exit code and a timed-out flag, or use for-each-ref/cherry, which exit 0. State which in the brief, and add a test where a timeout gives "not checked" and does not read as not-merged.
+   - **The same null problem hits `status --porcelain`.** A null (timeout) must count as dirty or "not checked", never clean. Otherwise the decision-3 safety check fails open.
+   - **The live run will FAIL with many faults.** About 30 worktrees against MaxCopies 6, plus names that aren't parts. That's expected. The report should say so, so nobody reads it as a broken build.
+   - **Not checked:** record #134895 (Ian's choice). I took it as the lead quoted it.
+
+4. **NOTES (don't block):**
+   - The .py stays in KOR.Drafter, with `MAX_COPIES = 0` and the old imperative "remove it" wording, and its doc names `docs/THE-PRODUCT.md`. A manual run of it will now contradict the C# rule. The lead should file a row to retire it, or to point it at `kor enroll-check`. This helper must not touch it.
+   - Use `--porcelain -z` or parse paths carefully. Worktree paths contain spaces ("VIsual Studio Projects").
+
+VERDICT: GO
+
+SETTLED BY THE GUARD: the answer says 'timed out' about its own search, so absence of existing work is unproven.
+VERDICT: CHANGE - finish the search for existing commands/tools/gates of this kind, then review again

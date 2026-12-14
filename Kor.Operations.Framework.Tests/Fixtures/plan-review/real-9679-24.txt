@@ -1,0 +1,14 @@
+You are a temporary helper of the KOR.Drafter lead. Track 1 of 31097 (row 9676): finish Omar's corrected package. Do not touch C# and do not run dotnet test (track 2 owns that). Report at DONE only - no interim stops, no questions unless truly blocked.
+
+READ FIRST, WHOLE: work\31097-01-heather-lands\safe-2026-12-08\s8\RESULT.md, LOOKED.md, README.md (repo C:\VIsual Studio Projects\KOR.Drafter); record #151203. Source = 18 Nov StickSet.pdf sha 38fbd1b3... only. kor is "C:/KOR-Operations/kor/kor.exe" (full path).
+
+INTO s9\ on top of s8\:
+1. Openings left: small stair X boxes on B1 L02 (two, NW), B2 L02, B2 L08; B2 L21 core stair landing; B3 L03-L06 podium stairs. Put each in as drawn.
+2. The ~160 tower slab-edge rows S8 did not examine: examine every one (X of 160), fix what the drawing settles, explain the rest by row.
+3. Every remaining off row on all 40 ledgered models: fixed, or explained row by row in RESULT (drawing ambiguity, tolerance, NTS) - not by class.
+4. Re-render and LOOK at every overlay you changed; update LOOKED.md.
+5. Writers (byte gate 41/41 with --line-loads-as-points), ledger standard + XLAYERS, RESULT table S8 -> S9.
+GATE: openings 589 of 589 (or each exception explained); slab edges every off row fixed or explained row by row; README complete. Nothing to KOR-210, 302N, fs01 or Omar.
+
+RULES: awk/sh in the job tools folders only; no new .py, no inline python, no new scratch .ps1, no LocalDB, no API, no worktree, nothing over the VPN. Refusals reported verbatim, never rerouted. End every background process before you stop. Durations off `date`. Record: kor record --module "KOR.Drafter" --kind finding --name 31097-s9-result-9-dec --says "<under 400 chars>" --source run:95808. Final message under 250 words.
+

@@ -1,0 +1,17 @@
+You are a temporary helper of the KOR.Drafter lead. Board row 9676 (31097 Heather Lands SAFE rebuild), step S7: finish what S6 left so the slab gate passes. Report only at DONE or for a DECISION only Ian can make.
+
+READ FIRST, WHOLE: work\31097-01-heather-lands\safe-2026-12-08\s6\RESULT.md (repo C:\VIsual Studio Projects\KOR.Drafter), then s5's result C:\Users\ilalonde\AppData\Local\Temp\claude\s\757927730140\scratchpad\31097-review\OVERNIGHT-RESULT.md, records #151188 #151183 #151181 #151173 (kor memory --module "KOR.Drafter" --last 30). Tools: s5\tools, s6\tools (awk), ledger-run.sh (with S6's optional XLAYERS), writers-run.sh. NOTE from S6: the writer byte-gate passes 41 of 41 only with S5's B1 flag --line-loads-as-points, which S5's RESULT does not mention - state the flag in your RESULT and README.
+
+LEAD'S DECISIONS (binding):
+1. Parking P1-P3 zones (only on PDF p38 as slab tags + dashed lines): transcribe by hand from the PDF, render the result over the PDF sheet and LOOK; every transcribed zone is marked ASSUMED (transcribed from p38) in README and the model notes. No new reader (Ian #131911: finish a live job by the most direct fix).
+2. Finish by hand with the S6 tools: B1 L08, B2 L07, B3 L07 podium roofs (join the double parapet lines into one outline; look at each), B3 L02 (+ its two small balconies), B2 L22, B3 L16 (read the edge from whatever layer/PDF it is on), B1 L27 (register the upper roof view: take its grid from the sheet's own grid bubbles; if that cannot be done, place by the stated best fit and mark ASSUMED).
+3. Thickness zones: P1/P2 9 in with 12/10 in zones, B1 L08 12 in, B1 L26 14 in - from callouts and outlines, each looked at.
+4. Interior lines: classify the 629 (now 623) - X of Y per class (beam / drop / zone edge / step / annotation / other); model only what is structure on the drawing; parking's 505 mostly follow from decision 1.
+5. B3 L15 core: read whether it is open; model it as drawn.
+6. Write EVERY ASSUMED item (S6's five plus yours) into the README and the model notes, not only RESULT.md.
+Ian's one mechanism (#132943): render and LOOK where unsure; still unsure -> best assumption, marked ASSUMED where the engineer reads it. Every outline and zone is looked at against its drawing before it counts.
+
+THEN: apply on top of the S6 e2k into s7\, writers (byte gate 41/41 on the unchanged input, with the flag stated), ledger (standard AND with XLAYERS, both reported), RESULT table S6 -> S7 in the same X-of-Y form. GATE: 41 of 41 models slab as drawn (edges + openings, with the elevator-opening convention stated), zones present, every ASSUMED item listed in README. Do NOT run KOR-210 or 302N, nothing to fs01 or Omar - the lead runs the KOR-210 sample after reading your result.
+
+RULES: no new .py, no inline python, no new scratch .ps1 (awk/sh in the job's tools folders is the pattern); no LocalDB, no Anthropic API, no git worktree, nothing over the VPN. A refused command is reported verbatim, never rerouted (#151163). If you change C#: red test first, fast suite, commit trailers 'Claude-Session: https://claude.ai/code/session_017DdbpEy1fkMMHVWfhjFYfG' and 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', kor_review before push. Durations from `date` or 'not measured'. Write s7\RESULT.md; record: kor record --module "KOR.Drafter" --kind finding --name 31097-s7-result-9-dec --says "<one line under 400 chars>" --source git:<path>@<sha> or run:<event>. Final message under 400 words.
+

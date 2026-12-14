@@ -1,0 +1,44 @@
+Cost: 1. 20 min. 2. One pwsh 7 pass (not Windows PowerShell 5.1): 5 small copies to FS01, then 32 folder deletes, then a read-back. 3. No other writes except the progress file named at the end.
+Reviewer notes applied: (i) before each delete run Get-ChildItem -LiteralPath <f> -Recurse -Force -Attributes ReparsePoint; if anything is found, skip that folder and report it. (ii) A file held open by a program that does not name the folder on its command line shows only as a delete error; mark such a folder "partly deleted" in the table. (iii) In step 2 list the source files that exist first, so X is fixed; a missing source file is reported, not a hash failure. Create the FS01 folder with New-Item -ItemType Directory -Force first. (iv) Caveat for the report: trace-out-0e88ee2f's FS01 copy was matched on names and sizes only, not content hashes (verdict row 16); Ian approved group A with that row in it.
+Goal: delete group A of the C:\ root cleanup, on Ian's typed "Yes" (13 Dec 21:1x, Framework session cd4141a6) to "may I delete group A, the ~49 GB that's safe to delete", from board row 9737's verdict file C:\VIsual Studio Projects\Framework\lanes\2026-12-13\c-root-cleanup\drafter-verdict.tsv (every folder below is a GO row there; the Framework session spot-checked 10 of 10 of its commits on fs01).
+Use PowerShell only, with real UNC paths (\\KOR-FS01\...). Never write a //host/... path from Git Bash: that is how C:\KOR-210 and C:\KOR-FS01 were made by mistake.
+Steps:
+1. Before: for each folder below, record its file count and bytes, and C: free bytes. If a folder is missing, or its GO row in drafter-verdict.tsv is not GO, skip it and report it; never delete a folder not on this list.
+2. Copy the deploy records first (they are the only copy): from each of C:\kor-suite\pin-deploy-302n-18b9d7a1, -4e03c0b9, -84c220de, -f42e0a98, copy RESULT.txt, manifest-*.csv and robocopy-*.log; from C:\kor-suite\pin-deploy-302n-5169e0de copy manifest-bridge-1.0.71.csv; each into \\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-pin-deploy-302n-records\<folder name>\. Read back: SHA-256 of every copied file equals its source, X of X. If any differs or is missing, delete none of the 5 pin-deploy-302n folders and report.
+3. Check nothing holds them: no process whose Path or CommandLine names a folder below (Get-CimInstance Win32_Process). A folder held open is skipped and reported.
+4. Delete, each by its literal path, one Remove-Item -LiteralPath <path> -Recurse -Force -Confirm:$false per folder, no wildcard, no -ErrorAction SilentlyContinue (an error is reported as is and the run continues to the next folder):
+C:\kor-suite\trace-out-0e88ee2f
+C:\kor-suite\trace-out
+C:\kor-suite\harness-src-07a0e927
+C:\kor-suite\harness-src-0e88ee2f
+C:\kor-suite\harness-src-132b9895
+C:\kor-suite\harness-src-18b9d7a1
+C:\kor-suite\harness-src-35b11ebc
+C:\kor-suite\harness-src-4e03c0b9
+C:\kor-suite\harness-src-7a7087d3
+C:\kor-suite\harness-src-7fa5e7d4
+C:\kor-suite\harness-src-8060f4e2
+C:\kor-suite\harness-src-84c220de
+C:\kor-suite\harness-src-85cf8df5
+C:\kor-suite\harness-src-86655b1d
+C:\kor-suite\harness-src-8800cf56
+C:\kor-suite\harness-src-a85aaca9
+C:\kor-suite\harness-src-ac6ebe5c
+C:\kor-suite\harness-src-ae27e3aa
+C:\kor-suite\harness-src-c5f12fc9
+C:\kor-suite\harness-src-e8a79961
+C:\kor-suite\harness-src-f3ba5997
+C:\kor-suite\harness-src-f42e0a98
+C:\kor-suite\harness-src-fcf0a55c
+C:\kor-suite\g7-src-a911f7c0
+C:\kor-suite\g7-2-src-046b40f4
+C:\kor-suite\g7-2-src-f34bf1f8
+C:\kor-suite\jmclean-art
+C:\kor-suite\pin-deploy-302n-18b9d7a1
+C:\kor-suite\pin-deploy-302n-4e03c0b9
+C:\kor-suite\pin-deploy-302n-84c220de
+C:\kor-suite\pin-deploy-302n-f42e0a98
+C:\kor-suite\pin-deploy-302n-5169e0de
+That is 32 folders. Do NOT touch anything else in C:\kor-suite: in particular harness-fixtures, lane-preflight, harness-src-450cb229, g7-2-scratch, chunk0, lead-d0, pin-deploy-85cf8df5, pin-deploy-302n-r25-2c7b9a79, trace-py, replay-*, trace-replay-*, and every folder not listed. Do NOT touch C:\kor-c2, C:\KOR-210, C:\KOR-FS01 (C:\ root: Ian deletes those).
+5. Read back: Test-Path False for each deleted folder, X of 32; Test-Path True for C:\kor-suite\harness-fixtures, lane-preflight, harness-src-450cb229, g7-2-scratch; C: free bytes after; no new folder at C:\ root (list C:\ before and after).
+DONE-when: report a table of the 32 folders (bytes before, deleted yes/no, error if any), the 5 deploy-record copies with hash results X of X, the freed bytes, and the C:\ root listing unchanged. Progress: write one line per folder to C:\VIsual Studio Projects\Framework\lanes\2026-12-13\c-root-cleanup\A-progress.txt as it goes.

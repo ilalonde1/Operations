@@ -1,0 +1,50 @@
+You are build helper P1 for 30816-02 M Residences v2: phase 1 of PLAN-V2, OFFLINE. You compose the whole L37-to-roof
+model as Revit requests and look at it offline. Nothing goes to KOR-302N or any Revit in this phase.
+Cost: time not measured (v1's comparable offline build took one session), up to 1.5M tokens, no model writer on 302N/210.
+
+THE TASK (Ian #151541, #151544, #151545, #151553): a Revit model of L37 to the roof of Jim's new penthouse for the owner
+and their Revit interior designer: KOR's structure with Jim's 9 Dec changes, the finishing items Jim named (raised floor,
+crown band, curbs, parapets, steps, L39 canopy and mech-screen steel) and the architect's finish layers ("fancy").
+
+READ FIRST, whole: `R\v2-rebuild\PLAN-V2.md` (the plan Ian approved; follow it), `R\v2-rebuild\briefs\COMMON-LEDGER.md`
+(rules: no scripts of any kind, pictures under 50 KB, X of Y counted by command, NOT-CHECKED never assumed), and the
+ledger summaries `R\v2-rebuild\ledger\*\LEDGER-*.md`. The rows are in `R\v2-rebuild\ledger\MERGED-ledger.csv` (1,096).
+R = C:\VIsual Studio Projects\KOR.Drafter\work\30816-02-m-residences
+
+HOW v1 WAS BUILT (reuse it; no new tools, no new .py; editing job data and existing tools for this job is allowed):
+`R\look\BUILD-ROUTE.md`, `R\cad-check\V3-BUILD-PLAN.md`, `R\cad-check\PROGRESS-RUN.txt`, `R\run.json`, the job file
+`C:\VIsual Studio Projects\KOR.Drafter\jobs\30816-02-m-residences\job.json`, and the hand-composed bridge request batches
+in `R\mend\06-fix1`, `R\mend\07-crown`, `R\mend\09-pass2` (their JSON is the request format; the crown walls there use the
+sloped-top newwall). Bridge verbs available: `src\KOR.Drafter.Bridge\BridgeExec*.cs`.
+
+STEPS
+1. Structure L37 to roof: produce the requests for L37-L42 through the existing route from KOR's CAD (B: CAD matches the
+   9 Dec base on every storey), into a NEW model from the master template (PLAN-V2 route 1), not v1. Slab edges from the
+   CAD (v1's L38/L39 are 0.6-0.8 m oversize: B279, B282).
+2. Jim's markup (ledger A, 76 rows): every DELETE/CHANGE/ADD applied to those requests.
+3. Finishing items and fancy layers (ledgers B-F2, rows ADD/CHANGE from L37 up): composed as request batches in the mend
+   format, each request naming its ledger ids. Raised floor = its own floor type, 4 in concrete on 7 in foam, 11 in rise
+   (#151548), suite slab dropped so the finish is flush with the core (ASSUMED). Types the master template lacks: create
+   them with newwalltype / newfloortype requests.
+4. Every unanswered ASK row: take the stated assumption in PLAN-V2 (questions 1-5) or the most reasonable reading, write it
+   as ASSUMED in `build\ASSUMED-V2.md` with the ledger id, and mark it in the model where the engineer sees it.
+5. Look offline: render every storey L37-roof with the existing `takeoff render` / `takeoff model-render` from what you
+   built, and compare each with its sources (markup page, CAD, architect plan/section). Pictures under 50 KB.
+OUTPUT in `R\v2-rebuild\build\`: the requests, `COVERAGE.md` (every ledger row from L37 up with action ADD/CHANGE/DELETE/
+KEEP -> the request id(s) that build it, or ASSUMED, or left out with the reason; X of Y counted by command), the
+storey renders with what each look found, ASSUMED-V2.md, PROGRESS.txt (a line per step, time off `date`).
+DONE when: COVERAGE.md shows every such row accounted for, every storey rendered and looked at. Report to the lead at DONE
+or on a blocking question only.
+
+LEAD'S RULINGS AFTER PLAN REVIEW (these override the steps above where they differ):
+- The structure route is the existing one, by name: `takeoff dxf-to-etabs` -> `takeoff plan-to-drafter` -> `takeoff
+  revit-requests` (look\BUILD-ROUTE.md lines 21 and 54; TakeoffVerbs.cs). Apply Jim's markup (step 2) to the composed
+  plan / e2k BEFORE revit-requests, so the renders and the requests come from the same data. Do not patch request JSON
+  after the fact for structure.
+- v1's mend folders hold .sh scripts (mend-crown.sh, mend-pass2.sh, floor-geometry.sh): do NOT copy or run them. Copy only
+  the JSON request format.
+- Step 5 is: `takeoff model-render <e2k> <png> "<title>" --storey <S>` per storey of the marked-up e2k, looked at against the
+  sources. `takeoff render` only rasterizes PDF pages. The finishing and fancy batches cannot be drawn offline by any
+  existing verb: list each batch in COVERAGE.md as "offline look NOT-CHECKED - looked at in the L39 Revit sample". Do not
+  build a renderer.
+

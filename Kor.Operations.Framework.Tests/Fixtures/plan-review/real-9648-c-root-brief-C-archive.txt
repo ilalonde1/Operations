@@ -1,0 +1,39 @@
+Cost: 1. 90 min (about 15 GB to FS01; not measured: report the real copy speed after the first folder). 2. pwsh 7 and C:\Windows\System32\tar.exe only. 3. Writes only to \\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-kor-suite-evidence\, the scratchpad for sample extracts, and the progress file; deletes only the folders listed and the loose files in C:\kor-suite's root.
+Ian's option 1, as the Framework session offered it and he typed "Yes to the option 1 for the 25gb": "Archive the 15 GB that docs cite as evidence to FS01, compressed and hash-checked there, and delete the 10 GB named nowhere."
+Reviewer notes applied: use tar.exe -C C:\kor-suite -czf <unc> <name> (and -C C:\ for kor-g2 and kor-g3-3) so archives hold relative paths; any tar warning about a long or non-ASCII path is an error, reported, and that folder is not deleted. Extract the 1-in-20 sample in ONE tar -xzf ... -T <list> call per archive, not one call per file. Report SET 2's measured size (the TSV rows add to about 10.3 GB). ORDER: loose files (and pid 41300) first, then SET 1, then SET 2. engine0-35b11ebc moved from SET 2 to SET 1 (hard to remake byte-equal).
+Goal: group C of the C:\ root cleanup, on Ian's typed "Yes to the option 1 for the 25gb" (13 Dec 21:0x, Framework session cd4141a6). Option 1 = archive to FS01 the folders that committed docs cite as evidence, then delete them; delete without archive the folders named nowhere. Source: board row 9737's verdict C:\VIsual Studio Projects\Framework\lanes\2026-12-13\c-root-cleanup\drafter-verdict.tsv.
+Use PowerShell with real UNC paths (\\KOR-FS01\...). Never a //host/... path from Git Bash (that made C:\KOR-210 and C:\KOR-FS01 by mistake).
+First read how the last FS01 archive was hash-checked ON FS01, not over SMB from this PC: record #147224 (kor-drafter dead-py archive, "166 of 166 SHA-256 equal hashed ON FS01") - find its method with "C:/KOR-Operations/kor/kor.exe" recall --module "KOR.Drafter" "dead py archived FS01 hashed on FS01" and reuse it. If no on-FS01 method can be found, hash over SMB, say so in the report, and still proceed.
+SET 1, archive then delete (cited as evidence; about 15.0 GB):
+C:\kor-suite\etabs-book-port
+C:\kor-suite\fullsuite-g4
+C:\kor-suite\g4-base-450cb229
+C:\kor-suite\g4-scratch
+C:\kor-suite\g7-scratch
+C:\kor-suite\harness-det
+C:\kor-suite\port-drift
+C:\kor-suite\port-harness
+C:\kor-suite\proofcrash
+C:\kor-suite\snapshot-port
+C:\kor-suite\engine0-35b11ebc
+C:\kor-g2   (archive only; do NOT delete: C:\ root, Ian deletes it)
+C:\kor-g3-3 (archive only; do NOT delete: C:\ root, Ian deletes it)
+plus the loose files directly in C:\kor-suite (49 files, not folders) as one archive kor-suite-loose-files.tgz.
+For each: tar.exe -czf straight to \\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-kor-suite-evidence\<name>.tgz (no local temp copy: C: is short of space). Verify: (a) tar.exe -tzf on the FS01 file lists the same number of files as the local folder, X of X; (b) SHA-256 of the .tgz taken on FS01 recorded in SHA256SUMS.txt beside it; (c) for a 1-in-20 sample of files, extract from the FS01 .tgz to the scratchpad and compare SHA-256 with the local file. Only when (a) and (c) pass is the local folder deleted (Remove-Item -LiteralPath <path> -Recurse -Force -Confirm:$false; no wildcard; no -ErrorAction SilentlyContinue).
+The loose files: two logs (replay-unknowncut-driver.log, replay-unknowncut-base-ac6ebe5c.log) are held by tail.exe pid 41300. Before archiving them, read pid 41300's CommandLine and parent; if it is a tail -f on those logs, Stop-Process -Id 41300 (that pid only, never by name). If it is anything else, leave it, archive the loose files anyway, and do not delete the two held logs. After the loose-file archive verifies, delete each loose file by literal path.
+SET 2, delete without archive (named nowhere; about 11.0 GB):
+C:\kor-suite\suitefix
+C:\kor-suite\harness-exp
+C:\kor-suite\replay-base4-chunk0
+C:\kor-suite\replay-unknowncut-base-ac6ebe5c
+C:\kor-suite\replay-unknowncut-tip-c5f12fc9
+C:\kor-suite\replay-unknowncut2-base-8800cf56
+C:\kor-suite\testruns-chunk1
+C:\kor-suite\trace-merged-all
+C:\kor-suite\trace-out-a85aaca9
+C:\kor-suite\trace-out-0e88ee2f-hb
+C:\kor-suite\trace-replay-0e88ee2f-hb
+C:\kor-suite\trace-replay-a85aaca9
+Before SET 2, re-check each name with one git grep in each of the 7 KOR repos (KOR.Drafter, Operations, Framework, NetworkOps, KOR.RevitTools, KOR Inspections Bookings, KOR Website); a folder that IS named after all moves to SET 1 (archive first).
+Do NOT touch any other C:\kor-suite folder (harness-fixtures, lane-preflight, harness-src-450cb229, g7-2-scratch, chunk0, lead-d0, pin-deploy-85cf8df5, pin-deploy-302n-r25-2c7b9a79, trace-py, replay-chunk1-*, replay-unknowncut2-tip-8060f4e2, trace-replay-0e88ee2f, trace-replay-450cb229, pre-0598f6b, run-c30ab890, pin-r4-*, pin-r5-*, g7-2-src-tip, jmclean-base, jmclean-src, and whatever group A's helper is deleting). Before each delete, no process may hold the folder (Win32_Process Path/CommandLine).
+DONE-when: a table of every folder and the loose-file set: bytes, archived (FS01 path, .tgz SHA-256, file count local vs tar, sample hashes X of X) or not, deleted yes/no, error if any; the freed bytes; C:\ root listing unchanged. Progress: one line per folder to C:\VIsual Studio Projects\Framework\lanes\2026-12-13\c-root-cleanup\C-progress.txt as it goes.

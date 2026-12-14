@@ -1,0 +1,16 @@
+You are a temporary helper of the KOR.Drafter lead. Track 1 of 31097 (board row 9676): finish Omar's corrected SAFE package by the CORRECTIONS route, in parallel with another helper that is fixing the C# drawing reader (track 2 - do NOT touch C# or the reader; do not run dotnet test: one test process at a time and it is running theirs). Report at DONE only.
+
+READ FIRST, WHOLE: work\31097-01-heather-lands\safe-2026-12-08\s6\RESULT.md (repo C:\VIsual Studio Projects\KOR.Drafter), then C:\Users\ilalonde\AppData\Local\Temp\claude\s\757927730140\scratchpad\31097-review\OVERNIGHT-RESULT.md (S5). S6 has 31 of 41 models slab as drawn (S6 e2k files + s6\tools awk; writers-run.sh needs S5's B1 flag --line-loads-as-points for the byte gate; ledger-run.sh with optional XLAYERS). Records #151188, #151183, #151173, #151198.
+
+WHAT IS WRONG WITH THE 18 NOV PACKAGE (record #151198): it was converted from the 10 Oct gravity e2k and compared with the ARCHITECT's plans; Omar reviewed it and laughed. This package must match the 18 Nov STRUCTURAL set - name that set (files + sha256) in the README as the only source compared against.
+
+DO (on top of S6, into s7\):
+1. The 10 models left: B1 L08, B2 L07, B3 L07 podium roofs (join double parapet lines into one outline), B3 L02 (+ its two small drawn balconies), B2 L22, B3 L16 (edge from whatever layer or PDF it is on), B1 L27 (register the upper roof view from the sheet's own grid bubbles; else best fit, ASSUMED), Parking P1-P3 (zones from PDF p38 slab tags + dashed lines, transcribed by hand).
+2. Thickness zones: P1/P2 9 in with 12/10 in zones, B1 L08 12 in, B1 L26 14 in; B3 L15 core open or not, as drawn.
+3. Every outline and zone rendered over its drawing and LOOKED at (pictures in s7\look\) before it counts.
+4. Every hand correction and every ASSUMED item written in the README and the model notes (S6's five + yours), plainly: "corrected from sheet X by hand".
+5. Apply into s7\, writers (byte gate 41/41 on unchanged input, flag stated), ledger standard AND XLAYERS, RESULT table S6 -> S7 X of Y. Also render ONE overlay picture per model (our slab/columns/walls over the 18 Nov structural sheet) into s7\overlay\ - these are for Ian to look at; do NOT claim he has seen them.
+GATE: 41 of 41 slab as drawn (edges + openings; elevator-opening convention stated), zones present, README complete. Do NOT run KOR-210 or 302N; nothing to fs01 or Omar.
+
+RULES: awk/sh in the job's tools folders only; no new .py, no inline python, no new scratch .ps1, no LocalDB, no Anthropic API, no worktree, nothing over the VPN. A refused command is reported verbatim, never rerouted. End every background process you start before you stop. Durations off `date` or 'not measured'. Record: kor record --module "KOR.Drafter" --kind finding --name 31097-s7-corrections-result-9-dec --says "<under 400 chars>" --source run:<event> or git:<path>@<sha>. Commit trailers if you commit anything: 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' and 'Claude-Session: https://claude.ai/code/session_017DdbpGmTwLwsnMgUK5zq44'. Final message under 300 words: gate pass/fail, ledger S6->S7, ASSUMED list, overlay folder.
+

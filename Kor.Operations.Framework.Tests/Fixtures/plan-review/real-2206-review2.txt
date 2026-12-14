@@ -1,0 +1,20 @@
+1. **What already exists.** Nothing else does this job. I searched for `worktree list|MaxCopies|copies_check|is-ancestor|git cherry` in Operations `Kor.Operations.Framework/*.cs` and found nothing. I searched for `worktree list|MaxCopies|copies.check|stale worktree|merged worktree` in the Framework repo's `*.{cs,py,ps1}` files and found nothing. The brief already extends the right pieces: the host is `EnrollCheck.cs` (`Repos` at line 50) plus `Program.Enroll.cs`, and the git runner is `Capture/Git.cs`. KOR.Drafter `.claude/settings.json:47` already runs `kor.exe enroll-check --hook` on SessionStart. The `.py` is not hooked there, so it does not run twice. No new verb is being added. Good.
+
+2. **Cheapest route.** The brief's own route is the cheap one. Build the set of merged refs once per shared ref with `for-each-ref --merged`, and run `git cherry` only for the copies left over. Add one variant of `Git.Run` that returns (exit code, stdout, expired) instead of writing a second process wrapper. Have the existing `Run` call that variant, so there is still only one wrapper.
+
+3. **Faults, risks and order:**
+   - `Git.Run` (`Git.cs:16-50`) takes no `-c` option. `safe.directory=*` has to be passed in `args` before the subcommand (`"-c","safe.directory=*","cherry",...`), or every read of a copy owned by the other account returns null. Those copies would all read "not checked" and the live run would look full of faults that aren't real. Add a test or assertion that the argv starts with `-c`.
+   - `Git.Run` kills the process on timeout, but then calls `stderr.Result` with no bound (line 43). A grandchild git process holding the pipe open can still block. Check the variant against the 12 s total deadline, not only against each call's timeout.
+   - `for-each-ref --merged=<ref> refs/heads` runs in the main repo. Worktrees share refs, so that is correct. Match copies by branch name from the porcelain `branch` line, not by path.
+   - Deadline order: run the cheap checks first (name and count faults use no git), then the merged reads. A deadline overrun then never hides a name or count fault.
+   - Decision 4 says copies faults do not change the exit code. That is the lead's recorded choice, so it is not a blocker. It does mean nothing will ever fail on these faults. Put that in the class doc as a deliberate gap.
+   - The 30 s SessionStart timeout is shared: the DB check plus 12 s for copies leaves only a thin margin. Report the real `--hook` time measured against that 30 s, not just the copies time on its own.
+
+NOTES (not blocking):
+- After merge, add a follow-up board row to retire or redirect `tools/copies_check.py` in KOR.Drafter (MAX_COPIES=0 there), so there is one source of truth.
+- The live FAIL with about 30 copies will now appear at the start of every KOR.Drafter session. Tell the lead before deploying, so it doesn't train sessions to ignore the second line.
+
+VERDICT: GO
+
+SETTLED BY THE GUARD: the answer says 'not checked' about its own search, so absence of existing work is unproven.
+VERDICT: CHANGE - finish the search for existing commands/tools/gates of this kind, then review again

@@ -1,0 +1,17 @@
+You are a temporary helper of the KOR.Drafter lead (repo C:\VIsual Studio Projects\KOR.Drafter, branch standard-details-rendered-image-store). 31097 (row 9676). Ian's method today: look at the WHOLE thing, fix by CLASS once, not one at a time. Report at DONE.
+
+READ FIRST: record #151208 and #151209 (kor memory --module "KOR.Drafter" --last 12; kor = "C:/KOR-Operations/kor/kor.exe"), jobs\31097-01-heather-lands\review\_internal\drafts\ (TEMPLATE-sweep-31097-final.md, ANALYSABILITY-CHECKS.md, SEND-SEQUENCE-31097.md, s8-offline\ outputs), docs/one-tool/run-on-210/send-set.ps1 (gates 1b/1c), Kor.Operations.EngineeringTools.Core/Dxf/E2kCorrections.cs (takeoff e2k-correct), ModelPropertyAudit.cs (model-audit).
+
+TEST SLOT: only one dotnet test process at a time. Another helper (reader re-bank) may still be testing - check for running testhost/dotnet test processes started by others (by command line, never kill by name) and wait for them to end before you test. Code meanwhile.
+
+CLASS FIXES (each: red-first test, fix, fast suite `dotnet test --filter "Speed!=Slow"` unpiped or with set -o pipefail; geometry changes also the slow gates that cover them):
+1. e2k-correct leaves restraints on points no member uses (3T 382/399/420 @Base, T3 609/610 @L01 from S2): after applying rows, drop (and report) any restraint on a point no remaining object uses.
+2. e2k-correct makes near-coincident points (S8 .f2k: 911 pairs < 0.1 in in 39 of 41 vs 432 on 18 Nov; 3,123 pairs 0.1-1.0 in vs 177): snap a new/redrawn vertex to an existing point within a stated tolerance (pick from the repo's existing tolerance rules in KorStandards/code, state it), and never emit two points closer than it.
+3. Self-crossing floor outlines (T3 KF16@L04, KF33@L06 from S5 floor redraw): e2k-correct refuses (or repairs, stated) a redraw whose ring self-intersects; report the two.
+4. Duplicate members (3T L02 W241/KW19, C232/KC229, C233/KC228): e2k-correct refuses/merges an add that duplicates an existing member at the same location.
+5. Gate 1c passes with no ANALYSABILITY-CHECKS.md: make it FAIL (refuse) when the checks file is absent or runs zero checks.
+6. model-audit refuses inch e2k (ModelPropertyAudit.cs:132): support LB/IN (convert units at read, test on a 31097 e2k), so phase S runs on 31097. AN25 is ruled out for 31097 by the lead (no composed model) - make that a stated job-level exclusion, not a silent skip.
+Then re-apply ALL existing 31097 corrections (S2 + S4 + S5 + S6 + S7 + S8 tables, in order, as the s8 chain did; read s8\RESULT.md for the chain) with the fixed e2k-correct into a new folder s8b\ and re-run the offline checks (gate 1b, model-audit phase S, near_miss, duplicates) - report X of Y before/after per check. Do NOT touch s9\ or s10-supports\ (other helpers).
+
+RULES: no new .py, no inline python, no new scratch .ps1; no LocalDB, no API, no worktree; nothing to KOR-210/302N/fs01/Omar. Refusals verbatim, never rerouted. End every background process before you stop. Durations off `date`. Commit trailers 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' and 'Claude-Session: https://claude.ai/code/session_017DdbpGmTwLwsnMgUK5zq44'; kor_review, fix BLOCKING, batch minors, push. Record each class with kor record (under 400 chars). Final message under 300 words.
+

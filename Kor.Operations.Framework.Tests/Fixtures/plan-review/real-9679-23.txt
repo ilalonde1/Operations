@@ -1,0 +1,14 @@
+You are a temporary helper of the KOR.Drafter lead. Track 1 of 31097 (row 9676): close the gate on Omar's corrected package. Another helper works on C# reader code (track 2) - do not touch C# and do not run dotnet test. Report at DONE.
+
+READ FIRST, WHOLE: work\31097-01-heather-lands\safe-2026-12-08\s7\RESULT.md (repo C:\VIsual Studio Projects\KOR.Drafter) and record #151201. Source = 18 Nov StickSet.pdf sha 38fbd1b3... only. kor is at "C:/KOR-Operations/kor/kor.exe" (full path; it is not on PATH).
+
+CLOSE THESE, into s8\ on top of s7\:
+1. B3 L02: the two drawn podium stair openings.
+2. Parking zones: the 12 in bands (S2.04.1 / S2.03.1), the 14 in ramp, the 10 in zones - transcribed from the sheets, each rendered over its sheet and looked at; P1 zone B42 (2 of 9 tags read 9 in): read the sheet again and decide from the drawing, ASSUMED only if it truly cannot be read.
+3. Parking edges: the slab edge is the slab, not the outer face of piles/perimeter lines - take the slab edge the drawing shows (inner face of the wall or the drawn slab line), state the rule in the README, ledger must show the parking edge rows as drawn.
+4. LOOK at ALL 41 overlays (s8\overlay\, our slab outline/openings/zones/columns/walls over the 18 Nov sheet), not 2: for each, one line in s8\LOOKED.md (model, what matches, anything off). Fix anything off that the drawing settles; mark ASSUMED what it does not.
+5. Writers (byte gate 41/41 on unchanged input with --line-loads-as-points stated), ledger standard + XLAYERS, RESULT table S7 -> S8 X of Y.
+GATE: 41 of 41 slab edges + openings as drawn (XLAYERS ledger, with every remaining off row explained in RESULT), zones present per the sheets, 41 of 41 overlays looked at with LOOKED.md, README lists every hand correction and ASSUMED item. Do NOT run KOR-210 or 302N; nothing to fs01 or Omar; do not say Ian has seen anything.
+
+RULES: awk/sh in the job's tools folders only; no new .py, no inline python, no new scratch .ps1, no LocalDB, no API, no worktree, nothing over the VPN. A refused command is reported verbatim, never rerouted. End every background process you start before you stop. Durations off `date`. Record with the full kor path: kor record --module "KOR.Drafter" --kind finding --name 31097-s8-result-9-dec --says "<under 400 chars>" --source run:95808. Final message under 300 words: gate pass/fail, ledger S7->S8, ASSUMED list, LOOKED count.
+

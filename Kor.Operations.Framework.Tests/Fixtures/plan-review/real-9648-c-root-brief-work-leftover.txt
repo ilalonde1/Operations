@@ -1,0 +1,9 @@
+Cost: 1. 5 min. 2. One file copied to FS01 and its hash read back. 3. No delete, no other write.
+Goal: Ian typed "yes" (13 Dec 21:2x, Framework session cd4141a6) to: copy the one file in C:\KOR.Drafter-work to the FS01 archive, check its hash, then delete the folder in his final C:\ root delete command (Ian runs that delete himself; you delete nothing).
+The file: C:\KOR.Drafter-work\31180-01-halifax\1-read\plan\openings.json (6,681 bytes, created 14 Nov 01:06). It differs from C:\VIsual Studio Projects\KOR.Drafter\work\31180-01-halifax\1-read\plan\openings.json (6,628 bytes), so it is the only copy of that version (drafter-verdict.tsv row 86).
+Steps (pwsh, literal UNC paths, never a //host path from Git Bash):
+1. List C:\KOR.Drafter-work recursively: it must hold exactly that one file. If it holds anything else, stop and report without copying.
+2. New-Item -ItemType Directory -Force -Path '\\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-work-leftover\31180-01-halifax\1-read\plan'
+3. Copy-Item -LiteralPath 'C:\KOR.Drafter-work\31180-01-halifax\1-read\plan\openings.json' -Destination '\\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-work-leftover\31180-01-halifax\1-read\plan\'
+4. Read back: SHA-256 of the source and of '\\KOR-FS01\E$\IT\archive\2026-12-13\KOR.Drafter-work-leftover\31180-01-halifax\1-read\plan\openings.json' must be equal; report both hashes and sizes.
+DONE-when: both hashes and sizes reported, equal or not. Do not delete C:\KOR.Drafter-work.
