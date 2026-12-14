@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// Board row 9657, IAN'S PLAN item 6 (4 Dec reopened part): in a Framework-started session, a non-read-only helper brief or a
-/// work-starting order that names no step of IAN'S PLAN is refused by <c>kor enforce --hook</c> (<see cref="PlanStepGate"/>).
+/// work-starting order that names no step of IAN'S PLAN is refused by <c>kor plan-review --hook</c> (<see cref="PlanStepGate"/>; moved from kor enforce 14 Dec).
 /// Fixtures: Framework docs/HANDOVER.md lines 1-113 (the IAN'S PLAN section) and the lanes/2026-12-13 and 2026-12-14 briefs,
 /// both at Framework e4cc792 (plus STEP6-KOR-GATES.md, untracked on 14 Dec); the drift GO is the real hook JSON of
 /// framework-71's 4 Dec 17:55:31Z SendMessage to VirtualDrafter (transcript 8ec703e7), emitted by <c>kor enforce --emit-hook</c>.
@@ -19,6 +19,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Does NOT cover: whether the work really serves the step it names (a Serves: naming any real step passes); the live
 /// CLAUDE_PROJECT_DIR (every case passes --project-dir); the GuardRefusal row (every case runs --no-log).
 /// </summary>
+[Collection(LiveDb.Name)]
 public class PlanStepGateTests
 {
     private static readonly string FixtureDir = Path.Combine(AppContext.BaseDirectory, "Fixtures", "plan-step");
@@ -40,7 +41,7 @@ public class PlanStepGateTests
     {
         var log = Path.Combine(Path.GetTempPath(), "kor-test-planstep-" + Guid.NewGuid().ToString("N") + ".log");
         var o = new StringWriter();
-        var args = new[] { "enforce", "--module", "Framework", "--hook", "--no-log", "--project-dir", projectDir }.Concat(extra).ToArray();
+        var args = new[] { "plan-review", "--hook", "--no-log", "--only", "plan-step", "--project-dir", projectDir }.Concat(extra).ToArray();
         Assert.Equal(0, Program.Run(args, () => json, o, new StringWriter(), log));
         return (o.ToString(), File.Exists(log) ? File.ReadAllText(log) : null);
     }
@@ -82,7 +83,7 @@ public class PlanStepGateTests
     public void AnIdenticalRetryIsRefusedAgain()
     {
         var fw = Folder("Framework");
-        var json = Json("Agent", new { description = "a worker", prompt = Brief("Serves: Ian's go #151653 and record #150953."), subagent_type = "general-purpose" }, fw);
+        var json = Json("Agent", new { description = "a worker", prompt = Brief("Serves: lesson #151502 and record #150953."), subagent_type = "general-purpose" }, fw);   // neither is an Ian decision record (note (i))
         var first = Deny(Hook(json, fw).Out);
         var second = Deny(Hook(json, fw).Out);
         Assert.Equal(first, second);
@@ -92,19 +93,44 @@ public class PlanStepGateTests
     public static IEnumerable<object[]> LaneBriefs() =>
         Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures", "plan-step", "briefs"), "*.md").Select(f => new object[] { Path.GetFileName(f) });
 
-    /// <summary>Every 13-14 Dec lane brief names a step, item or row of the plan - except ROW-9728's, whose Serves: names
-    /// Ian's 12 Dec "Go" (#151626) and nothing the plan holds. Reported to the coordinator, not loosened.</summary>
+    /// <summary>Every 13-14 Dec lane brief names a step, item or row of the plan, or (ROW-9728, since note (i) 14 Dec) one of
+    /// Ian's decision records (#151626), read live from brain.Memory by the hook - so the class runs in the LiveDb collection.</summary>
     [Theory]
     [MemberData(nameof(LaneBriefs))]
-    public void EveryLaneBriefOfThe13thAnd14thPassesExceptRow9728(string file)
+    public void EveryLaneBriefOfThe13thAnd14thPasses(string file)
     {
         var fw = Folder("Framework");
         var prompt = File.ReadAllText(Path.Combine(FixtureDir, "briefs", file));
         var r = Hook(Json("Agent", new { description = file, prompt, subagent_type = "general-purpose" }, fw), fw);
-        if (file == "ROW-9728-BOARD-WRITE-NAMES-ITS-ROW.md")
-            Assert.Contains("Its Serves: line names no step, item or row", Deny(r.Out));
-        else
-            Allows(r);
+        // since note (i), 14 Dec: ROW-9728's Serves: cites Ian's decision record #151626 (brain.Memory 'decision' ian-go-board-evidence-
+        // repair-12-dec), read live by the hook - so every lane brief passes
+        Allows(r);
+    }
+
+    /// <summary>Note (i), 14 Dec: a Serves: line citing one of Ian's decision records passes; any other record does not. The
+    /// lookup is a stand-in here (#151626 and #151649 are Ian's decisions; #150953 is a lesson); the hook's own lookup reads
+    /// brain.Memory live (Kind 'decision', Name 'ian-...') - EveryLaneBriefOfThe13thAnd14thPasses covers it end to end.</summary>
+    [Theory]
+    [InlineData("Serves: Ian 12 Dec 20:5x \"Go\" (#151626), part 3.", true)]
+    [InlineData("Serves: Ian's yes to the C:\\ cleanup, #151649.", true)]
+    [InlineData("Serves: lesson #150953.", false)]
+    [InlineData("Serves: Ian's go #151653 and record #150953.", true)]          // #151653 is ian-overnight-framework-5-steps-13-dec
+    [InlineData("Why: Ian's yes #151649 (not on a Serves: line).", false)]
+    public void AServesLineCitingAnIanDecisionRecordPasses(string serves, bool passes)
+    {
+        var plan = PlanStepGate.ReadPlan(Handover)!;
+        var ian = new HashSet<int> { 151626, 151649, 151653 };
+        var r = PlanStepGate.Decide(new PlanStepGate.Judged("helper brief", Brief(serves)), plan, ids => ids.Where(ian.Contains).ToHashSet());
+        Assert.Equal(passes, r is null);
+    }
+
+    [Fact]
+    public void AllElevenLaneBriefsPassWithIanDecisionRecordsRead()
+    {
+        var plan = PlanStepGate.ReadPlan(Handover)!;
+        var files = Directory.GetFiles(Path.Combine(FixtureDir, "briefs"), "*.md");
+        var passed = files.Count(f => PlanStepGate.Decide(new PlanStepGate.Judged("helper brief", File.ReadAllText(f)), plan, ids => ids.Where(new HashSet<int> { 151626 }.Contains).ToHashSet()) is null);
+        Assert.Equal((11, 11), (passed, files.Length));
     }
 
     [Fact]

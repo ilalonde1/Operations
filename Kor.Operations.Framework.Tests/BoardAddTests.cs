@@ -51,7 +51,7 @@ public sealed class BoardAddTests : IDisposable
     }
     private string Review(string text, string verdict = "VERDICT: GO")
     {
-        var path = Path.Combine(ReviewDir, BoardTestSupport.PythonSha(text) + ".txt");
+        var path = Path.Combine(ReviewDir, BoardTestSupport.Call("TextSha", text) + ".txt");
         File.WriteAllText(path, verdict, new UTF8Encoding(false));
         return path;
     }
@@ -135,10 +135,10 @@ public sealed class BoardAddTests : IDisposable
         {
             var text = File.ReadAllText(path);
             Assert.Equal(Canonical(fields), text);
-            var sha = BoardTestSupport.PythonSha(text);
+            var sha = BoardTestSupport.Call("TextSha", text);
             Assert.Contains("kor-board-add-" + sha[..12], path);
             Assert.Equal(sha, BoardTestSupport.Call("TextSha", text));
-            Assert.Contains("python -I \"C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py\" review", first.Text);
+            Assert.Contains("kor plan-review review \"", first.Text);
             Review(text);
             var second = Run(db, "board", "add", "--file", path);
             Assert.Equal(0, second.Code);
@@ -340,7 +340,6 @@ public sealed class BoardAddTests : IDisposable
 
 internal static class BoardTestSupport
 {
-    internal const string Guard = "C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py";
     internal static string Python(string code, string input = "", Action<ProcessStartInfo>? setup = null)
     {
         var psi = new ProcessStartInfo("python") { RedirectStandardInput = true, RedirectStandardOutput = true,
@@ -359,8 +358,6 @@ internal static class BoardTestSupport
         Assert.True(p.ExitCode == 0, error.GetAwaiter().GetResult());
         return output.GetAwaiter().GetResult().TrimEnd('\r', '\n');
     }
-    internal static string PythonSha(string text) => Python(
-        "import runpy,sys; g=runpy.run_path(" + JsonSerializer.Serialize(Guard) + "); print(g['text_sha'](sys.stdin.read()))", text);
     internal static string Call(string method, params object[] args)
     {
         var type = typeof(BrainDb).Assembly.GetType("Kor.Operations.Framework.Board.BoardReview");

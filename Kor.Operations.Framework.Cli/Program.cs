@@ -70,6 +70,7 @@ public static partial class Program
                 "resolve" => Resolve(o, output, db),
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
+                "plan-review" => PlanReviewVerb(o, stdin, output, error, hook, board, hookErrorLog),
                 "role" => RoleVerb(o, output, db),
                 "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),

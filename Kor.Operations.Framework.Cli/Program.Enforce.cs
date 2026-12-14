@@ -15,8 +15,8 @@ public static partial class Program
 {
     // ---- kor enforce --hook -------------------------------------------------------------------------------------------
     /// <summary>
-    /// PreToolUse. Reads the hook JSON (tool_name, tool_input.command | file_path, cwd, session_id). Agent, Task and SendMessage go
-    /// only to the plan-step rule (row 9657, Program.PlanStep.cs) and return. Otherwise the first live check for
+    /// PreToolUse. Reads the hook JSON (tool_name, tool_input.command | file_path, cwd, session_id). (Agent, Task and SendMessage
+    /// are kor plan-review's, Program.PlanReview.cs.) The first live check for
     /// this module or Office whose known answers pass and whose pattern matches -> the deny JSON naming brain.Check #id and
     /// brain.Memory #id, and ONE oversight.GuardRefusal row (Board login; Matched through SecretGuard). A check failing its
     /// known answers is skipped and said in the hook error log. Bad input, another tool, no DB and no cache -> allow
@@ -25,11 +25,9 @@ public static partial class Program
     private static int EnforceVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
-        if (o.Get("--emit-hook") is { } emit) return EmitHook(emit, o.Get("--since"), output, Console.Error);
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
         string? tool, input, cwd, session, scratch, agent, transcript;
-        JsonElement toolInput = default;
         try
         {
             using var doc = JsonDocument.Parse(raw);
@@ -43,18 +41,9 @@ public static partial class Program
             transcript = Str(root, "transcript_path");
             input = null;
             if (tool is not null && root.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object)
-            {
                 input = Str(ti, Rules.InputFieldOf(tool));
-                toolInput = ti.Clone();
-            }
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
-        // row 9657, IAN'S PLAN item 6: a helper brief or a work-starting order names the plan step it serves (Framework only)
-        if (tool is "Agent" or "Task" or "SendMessage")
-        {
-            PlanStepVerdict(o, tool, toolInput, cwd, session, output, hook, board, e => LogHookError(hookErrorLog, o, e));
-            return 0;
-        }
         if (tool is null || !Rules.Enforced(tool) || string.IsNullOrEmpty(input))
         {
             if (!hook) output.WriteLine($"allow: tool {tool ?? "-"} is not enforced or has no {(tool is null ? "input" : Rules.InputFieldOf(tool))}");

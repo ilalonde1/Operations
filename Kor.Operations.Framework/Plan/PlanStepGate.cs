@@ -9,7 +9,7 @@ namespace Kor.Operations.Framework.Plan;
 /// <summary>
 /// Board row 9657, IAN'S PLAN item 6 (4 Dec reopened part: "an order that names no step of THIS block is refused"; lessons
 /// #150952 "Every coordinator GO names the plan step it serves" and #150953: on 3-4 Dec each GO answered the newest result
-/// and a night of real work drifted). Part of <c>kor enforce --hook</c> for Agent and SendMessage.
+/// and a night of real work drifted). Part of <c>kor plan-review --hook</c> for Agent and SendMessage (moved from kor enforce 14 Dec: enforce's matcher has no Agent/SendMessage).
 ///
 /// WHERE. Only in a session started in the Framework folder: the project dir (CLAUDE_PROJECT_DIR) or the hook's cwd is the
 /// Framework checkout or one of its worktrees (<see cref="Git.ModuleOf"/> is "Framework"). Every other repo is unchanged.
@@ -58,6 +58,7 @@ public static class PlanStepGate
     private static readonly Regex StepRef = new(@"\bsteps?\s+(?<n>[0-9]+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex ItemRef = new(@"\bitems?\s+(?<n>[0-9]+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Timeout);
     private static readonly Regex OpenPart = new(@"^-\s+((?:Item|Step)\s+[0-9]+.*)$", RegexOptions.CultureInvariant, Timeout);
+    private static readonly Regex RecordRef = new(@"#(?<n>[0-9]{3,9})\b", RegexOptions.CultureInvariant, Timeout);
 
     /// <summary>The Framework checkout a session belongs to: the first of <paramref name="folders"/> (project dir, then cwd)
     /// whose module is Framework, as its repository top; null when none is.</summary>
@@ -138,11 +139,18 @@ public static class PlanStepGate
     /// SAME-CLASS MISS: "commit 8ef2bd2f to fs01" meant as an order, and "one worker, Cost: 2 h" mid-sentence, are not read.</summary>
     internal static string Mentions(string text) => MidLineCost.Replace(CommitSha.Replace(text, "$1-"), "$1=");
 
-    /// <summary>The refusal, or null when the text's Serves: line names a step, item or row of <paramref name="plan"/>.</summary>
-    public static Refusal? Decide(Judged call, PlanText plan)
+    /// <summary>The refusal, or null when the text's Serves: line names a step, item or row of <paramref name="plan"/>, or
+    /// (coordinator note (i), 14 Dec) one of Ian's decision records: a #N that <paramref name="ianDecisions"/> returns
+    /// (brain.Memory Kind 'decision' whose Name starts 'ian-', e.g. #151626, #151649). Ian's direct asks outside IAN'S PLAN
+    /// (the 13 Dec C:\ cleanup, the 12 Dec board repair, row 9728's brief) are his to give. Any other record number still
+    /// does not pass; with no lookup (or one that failed and returned none) a record never passes.</summary>
+    public static Refusal? Decide(Judged call, PlanText plan, Func<IReadOnlyList<int>, IReadOnlySet<int>>? ianDecisions = null)
     {
         var named = new List<string>();
         var serves = ServesLine.Matches(call.Text).Select(m => m.Groups["v"].Value).ToList();
+        var records = serves.SelectMany(v => RecordRef.Matches(v).Select(m => int.Parse(m.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .Distinct().ToList();
+        if (records.Count > 0 && ianDecisions is not null && ianDecisions(records).Count > 0) return null;
         foreach (var v in serves)
         {
             foreach (Match m in StepRef.Matches(v))
@@ -167,9 +175,10 @@ public static class PlanStepGate
             : named.Count == 0 ? $"Its Serves: line names no step, item or row: \"{Short(serves[0].Trim(), 120)}\""
             : $"Its Serves: line names {string.Join(", ", named.Distinct().Take(6))} - none of them in the plan";
         var reason =
-            $"kor enforce plan-step (row 9657, IAN'S PLAN item 6; Ian 4 Dec: \"I CARE ABOUT DRIFT\", #150952/#150953): this {call.What} names no step of " +
+            $"kor plan-review plan-step (row 9657, IAN'S PLAN item 6; Ian 4 Dec: \"I CARE ABOUT DRIFT\", #150952/#150953): this {call.What} names no step of " +
             $"IAN'S PLAN ({PlanFile}). {found}.\n" +
             "Add a line such as\n  Serves: IAN'S PLAN item 6 (row 9657) - <what this does for it>\n" +
+            $"(or one of Ian's decision records, '#N' of a brain.Memory 'decision' named ian-...) " +
             $"naming a step ({string.Join(", ", plan.Steps.Order())}), an item ({string.Join(", ", plan.Items)}) or a row the plan cites " +
             $"({string.Join(", ", plan.Rows.Order())}).\n" +
             $"Open now: {(plan.Open.Count == 0 ? "none listed" : string.Join("; ", plan.Open))}.\n" +

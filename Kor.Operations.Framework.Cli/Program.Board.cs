@@ -41,7 +41,7 @@ public static partial class Program
             var file = Path.Combine(BoardReview.TemporaryDirectory(), "kor-board-add-" + sha[..12] + ".txt");
             File.WriteAllText(file, request.CanonicalText, new UTF8Encoding(false));
             output.WriteLine($"kor board add: {(verdict == "CHANGE" ? "CHANGE" : "no GO review")}; review file: {BoardReview.ReviewPath(request.CanonicalText)}");
-            output.WriteLine($"python -I \"C:/VIsual Studio Projects/Framework/tools/plan_review_guard.py\" review \"{file}\"");
+            output.WriteLine($"kor plan-review review \"{file}\"");
             output.WriteLine($"kor board add --file \"{file}\"");
             return 3;
         }

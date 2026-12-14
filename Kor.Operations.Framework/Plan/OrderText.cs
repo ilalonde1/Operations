@@ -23,28 +23,28 @@ public static class OrderText
 
     public static bool ReadOnlyBrief(string? subagentType) => ReadOnlyAgents.Contains((subagentType ?? "").ToLowerInvariant());
 
-    private static readonly Regex HelperId = new(@"^a[0-9a-f]{16}$", C, Timeout);
-    private static readonly Regex StopOrder = new(@"^\s*STOP\b", C, Timeout);
-    private static readonly Regex StartsWorkWords = new(@"\b(?:re)?run\b(?!-)|\b(?:build|deploy|push|migrate|delete|commit|edit)\b(?!-)" +
+    public static readonly Regex HelperId = new(@"^a[0-9a-f]{16}$", C, Timeout);
+    public static readonly Regex StopOrder = new(@"^\s*STOP\b", C, Timeout);
+    public static readonly Regex StartsWorkWords = new(@"\b(?:re)?run\b(?!-)|\b(?:build|deploy|push|migrate|delete|commit|edit)\b(?!-)" +
                                                         @"|\b(?:KOR-)?302N\b|\bKOR-210\b", I, Timeout);
-    private static readonly Regex NewBoardRow = new(@"\b(?:add|open|put|file|write|raise)\b[^.;:!?\r\n]{0,20}\bboard\s+row\b(?!\s*#?\d)", I, Timeout);
-    private static readonly Regex GoOrder = new(@"(?<!VERDICT: )(?<!\b[Tt]he )(?<!\b[Aa] )(?<!\breview )(?<!\d\d:\d\d )\bGO\b(?!-)", C, Timeout);
-    private static readonly Regex InlineCost = new(@"\b(?:Cost|Budget):[ \t]*([^\r\n]*)", I, Timeout);
-    private static readonly Regex CostValue = new(@"(?<![\w.])(?:\d+(?:\.\d+)?[ \t]*(?:min(?:ute)?s?|h(?:r|our)?s?|(?:Codex[ \t]+)?runs?)\b" +
+    public static readonly Regex NewBoardRow = new(@"\b(?:add|open|put|file|write|raise)\b[^.;:!?\r\n]{0,20}\bboard\s+row\b(?!\s*#?\d)", I, Timeout);
+    public static readonly Regex GoOrder = new(@"(?<!VERDICT: )(?<!\b[Tt]he )(?<!\b[Aa] )(?<!\breview )(?<!\d\d:\d\d )\bGO\b(?!-)", C, Timeout);
+    public static readonly Regex InlineCost = new(@"\b(?:Cost|Budget):[ \t]*([^\r\n]*)", I, Timeout);
+    public static readonly Regex CostValue = new(@"(?<![\w.])(?:\d+(?:\.\d+)?[ \t]*(?:min(?:ute)?s?|h(?:r|our)?s?|(?:Codex[ \t]+)?runs?)\b" +
                                                   @"|\$[ \t]*\d+(?:\.\d+)?\b|USD[ \t]+\d+(?:\.\d+)?\b)", I, Timeout);
-    private static readonly Regex ImperativeHead = new(@"(?:^|[.;:!?][""'\u201d)]*|[\r\n]|\s[-\u2013\u2014]|\(\w{1,2}\)|\b\d{1,2}[.)]|--machine|(?<![-\w])then(?=\s))" +
+    public static readonly Regex ImperativeHead = new(@"(?:^|[.;:!?][""'\u201d)]*|[\r\n]|\s[-\u2013\u2014]|\(\w{1,2}\)|\b\d{1,2}[.)]|--machine|(?<![-\w])then(?=\s))" +
                                                        @"\s*(?:[-*]\s*)?(?:(?:please|now|then|and|first|also|only|so|just)\b[\s,]*)*$", I, Timeout);
-    private static readonly Regex ProductRun = new(
+    public static readonly Regex ProductRun = new(
         @"virtual_drafter(?:\.py)?\s+(?:run|check-plot)\b" +
         @"|(?<![\w-])--sample\b" +
         @"|\b(?:run|start|launch|fire|do)\s+(?:a\s+|one\s+|the\s+)?send-set\b|\bsend-set(?:\.ps1)?\s+-" +
         @"|\bsend-set\s+(?:the|a|all|one|both|\d+)\s" +
         @"|\b(?:Revit|ETABS|SAFE)\s+(?:sample\s+|full\s+)?runs?\b(?!-)" +
         @"|\brun\b(?!-)[^.\r\n]{0,60}?\bin\s+(?:Revit|ETABS|SAFE)\b", I, Timeout);
-    private static readonly Regex Negation = new(@"\b(?:no|not|never|without|cancel(?:led)?|nor|don't|stop)\b", I, Timeout);
-    private static readonly Regex ZeroCount = new(@"(?<![\w.])(?:0|zero)[ \t]+(?:[A-Za-z0-9-]+[ \t]*/[ \t]*)*$", I, Timeout);
-    private static readonly Regex SentenceEnd = new(@"[.;:!?\r\n]", C, Timeout);
-    private static readonly Regex Aside = new(@"\([^()\r\n]*\)", C, Timeout);
+    public static readonly Regex Negation = new(@"\b(?:no|not|never|without|cancel(?:led)?|nor|don't|stop)\b", I, Timeout);
+    public static readonly Regex ZeroCount = new(@"(?<![\w.])(?:0|zero)[ \t]+(?:[A-Za-z0-9-]+[ \t]*/[ \t]*)*$", I, Timeout);
+    public static readonly Regex SentenceEnd = new(@"[.;:!?\r\n]", C, Timeout);
+    public static readonly Regex Aside = new(@"\([^()\r\n]*\)", C, Timeout);
 
     /// <summary>order_target(): what a SendMessage is when it can be an order - to a running helper (a subagent id), or a
     /// coordinator's message to another session except 'main' that does not open with STOP; else null.
@@ -80,7 +80,7 @@ public static class OrderText
 
     /// <summary>_ordered(): a match is an ORDER unless its own sentence negates it within 30 characters before it, a zero
     /// count precedes it ("0 Revit runs"), or it sits inside an open parenthesis on its line.</summary>
-    private static bool Ordered(string text, Match m)
+    public static bool Ordered(string text, Match m)
     {
         var head = text[..m.Index];
         var parts = SentenceEnd.Split(head);
