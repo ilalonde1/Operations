@@ -24,6 +24,7 @@
          (+ STEP6-KOR-GATES.md, untracked, 14 Dec), and the 4 Dec drift GO's hook JSON read off transcript 8ec703e7. -->
     <None Include="Fixtures\plan-step\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\plan-review\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\bash-guard\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kor.Operations.Framework\Kor.Operations.Framework.csproj" />

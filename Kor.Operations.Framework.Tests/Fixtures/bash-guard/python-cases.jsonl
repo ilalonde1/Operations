@@ -1,0 +1,96 @@
+{"line":86,"command":"dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj -c Debug --no-build -nologo","python":"deny"}
+{"line":87,"command":"dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj -c Debug --no-build --filter \"FullyQualifiedName~BdReports\"","python":"allow"}
+{"line":88,"command":"FULL_SUITE=1 dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj -c Debug --no-build","python":"allow"}
+{"line":89,"command":"dotnet test Kor.Opportunities.Data.Tests/Kor.Opportunities.Data.Tests.csproj -c Debug --no-build","python":"allow"}
+{"line":90,"command":"dotnet build Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj -c Debug","python":"allow"}
+{"line":92,"command":"Get-Process testhost -ErrorAction SilentlyContinue | Stop-Process -Force","python":"deny"}
+{"line":93,"command":"Get-Process JoeBrain.Web, testhost* -ErrorAction SilentlyContinue | Stop-Process -Force; dotnet build","python":"deny"}
+{"line":94,"command":"cd /c/x && (taskkill //F //IM testhost.exe 2>/dev/null; true) && dotnet build","python":"deny"}
+{"line":95,"command":"Stop-Process -Name testhost -Force","python":"deny"}
+{"line":96,"command":"pkill -f dotnet","python":"deny"}
+{"line":97,"command":"Get-CimInstance Win32_Process -Filter \"Name='testhost.exe'\" | Where-Object { $_.CommandLine -like '*JoeBrain*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }","python":"allow"}
+{"line":98,"command":"Stop-Process -Id 12345 -Force","python":"allow"}
+{"line":99,"command":"tasklist | grep -ic testhost","python":"allow"}
+{"line":100,"command":"git commit -q -m 'the guard denies Stop-Process by the name testhost'","python":"allow"}
+{"line":102,"command":"dotnet build Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj -c Debug -nologo -v q 2>&1 | tail -30","python":"deny"}
+{"line":103,"command":"dotnet test Kor.Opportunities.Data.Tests/Kor.Opportunities.Data.Tests.csproj --filter \"FullyQualifiedName~X\" 2>&1 | grep Passed","python":"deny"}
+{"line":104,"command":"set -o pipefail && dotnet build Kor.Opportunities.Data/Kor.Opportunities.Data.csproj -c Debug 2>&1 | tail -30","python":"allow"}
+{"line":105,"command":"dotnet build Kor.Opportunities.Data/Kor.Opportunities.Data.csproj -c Debug -nologo","python":"allow"}
+{"line":106,"command":"dotnet build Kor.Opportunities.Data/Kor.Opportunities.Data.csproj || echo build failed","python":"allow"}
+{"line":109,"command":"dotnet test X.Tests --filter \"FullyQualifiedName~A|FullyQualifiedName~B\" > /tmp/t1.log 2>&1; echo \"rc=$?\"","python":"allow"}
+{"line":110,"command":"python -I -c \"import json; print(json.dumps({'cmd': 'dotnet build X.csproj'}))\" | head -3","python":"allow"}
+{"line":111,"command":"echo \"run dotnet publish next\" | tee note.txt","python":"allow"}
+{"line":112,"command":"cd \"/c/x\" && dotnet test X.Tests --list-tests 2>&1 | grep -c Test","python":"deny"}
+{"line":113,"command":"dotnet test X.Tests --filter \"A|B\" 2>&1 | tail -5","python":"deny"}
+{"line":118,"command":"cd x && dotnet build X.csproj 2>&1 | grep -E \"error|Warn\" | head -20; echo exit ${PIPESTATUS[0]}","python":"allow"}
+{"line":119,"command":"dotnet build X 2>&1 | tail -5; echo EXIT ${PIPESTATUS[0]}","python":"allow"}
+{"line":120,"command":"dotnet test X | grep -c Passed; rc=${PIPESTATUS[0]}; echo $rc","python":"allow"}
+{"line":121,"command":"dotnet build X | tail -3 && echo \"rc=${PIPESTATUS[0]}\"","python":"allow"}
+{"line":122,"command":"dotnet build X > \"$L\" 2>&1 && P=$(ls bin/*.dll | head -1); echo \"$P\"","python":"allow"}
+{"line":123,"command":"dotnet build X 2>&1 | grep error; ls; echo ${PIPESTATUS[0]}","python":"deny"}
+{"line":124,"command":"echo ${PIPESTATUS[0]}; dotnet build X | tail -3","python":"deny"}
+{"line":125,"command":"dotnet build X > a.log 2>&1 && dotnet test Y | tail -3","python":"deny"}
+{"line":126,"command":"dotnet build X 2>&1 | grep -E \"error\" | sort | head","python":"deny"}
+{"line":127,"command":"dotnet test X |& tail -3","python":"deny"}
+{"line":129,"command":"dotnet build X 2>&1 | tail -3; echo \"PIPESTATUS skipped\"","python":"deny"}
+{"line":130,"command":"dotnet build X 2>&1 | tail -3; echo $PIPESTATUS_X","python":"deny"}
+{"line":131,"command":"( dotnet build X 2>&1 | tail -3 ); echo ${PIPESTATUS[0]}","python":"deny"}
+{"line":132,"command":"{ dotnet build X 2>&1 | tail -3; }; echo ${PIPESTATUS[0]}","python":"deny"}
+{"line":133,"command":"dotnet build X 2>&1 | tail -3; echo $PIPESTATUS","python":"allow"}
+{"line":136,"command":"python - <<'EOF'\nnl = '\\r\\n' if '\\r\\n' in t else '\\n'\nprint('a\\tb')\nEOF","python":"allow"}
+{"line":137,"command":"python - <<'EOF'\nimport re\nR = re.compile(r'\\bLEVEL\\s+\\d+')\nP = r\"C:\\Users\\x\"\nEOF","python":"allow"}
+{"line":138,"command":"python - <<'EOF'\ns = s.replace('x', '@\"\\bLEVEL\\b\"')\nEOF","python":"deny"}
+{"line":139,"command":"python - <<'EOF'\np = 'C:\\Users\\ilalonde\\x.txt'\nEOF","python":"deny"}
+{"line":140,"command":"python - <<'EOF'\nc = '\\03'\nEOF","python":"deny"}
+{"line":141,"command":"cat > x.ps1 <<EOF\n\\\\Kor-fs01\\Projects\nEOF","python":"deny"}
+{"line":142,"command":"python - <<'EOF'\np = 'a\\\\b'\nEOF","python":"allow"}
+{"line":143,"command":"python - <<PY\nprint('\\P')\nPY","python":"deny"}
+{"line":145,"command":"git checkout -- src/File.cs","python":"deny"}
+{"line":146,"command":"git stash push -- src/File.cs","python":"allow"}
+{"line":150,"command":"cd \"/c/x\" && git diff -- tools/s.py > work/s8/attempt.patch && sha256sum work/s8/attempt.patch && git checkout -- tools/s.py","python":"allow"}
+{"line":151,"command":"cd \"/c/x\" && cp coord/sweep.csv \"$TEMP/sweep-new.csv\" && git checkout -- coord/sweep.csv && python -I x.py","python":"allow"}
+{"line":152,"command":"S=\"a.cs b.cs\"; mkdir -p ../_jfl; for f in $S; do cp $f ../_jfl/; done; git checkout -- $S","python":"allow"}
+{"line":153,"command":"cd \"C:/x\" && git diff --stat -- Tests/X.cs && git checkout -- Tests/X.cs","python":"deny"}
+{"line":154,"command":"git diff -- a.py 2>&1 && git checkout -- a.py","python":"deny"}
+{"line":155,"command":"cp a.py /tmp/ && git checkout -- a.py b.py","python":"deny"}
+{"line":156,"command":"git checkout -- a.py && cp a.py /tmp/","python":"deny"}
+{"line":157,"command":"git restore -- a.py","python":"deny"}
+{"line":159,"command":"git stash list; echo a.py; git checkout -- a.py","python":"deny"}
+{"line":160,"command":"cp tools/xa.py /tmp/ && git checkout -- a.py","python":"deny"}
+{"line":161,"command":"git stash && git checkout -- a.py","python":"allow"}
+{"line":162,"command":"git stash push -- a.py && git checkout -- a.py","python":"allow"}
+{"line":163,"command":"git commit -q -m \"never git checkout -- x without a save\"","python":"allow"}
+{"line":168,"command":"sqlcmd -? >/dev/null 2>&1 && echo sqlcmd ok","python":"allow"}
+{"line":171,"command":"sqlcmd -? ; sqlcmd -S h -Q \"SELECT 1\"","python":"deny"}
+{"line":173,"command":"timeout 600 dotnet test X.Tests 2>&1 | tail -5","python":"deny"}
+{"line":174,"command":"time dotnet build X.csproj | tail","python":"deny"}
+{"line":175,"command":"env A=1 dotnet build X.csproj | tail","python":"deny"}
+{"line":176,"command":"timeout 600 dotnet test X.Tests > t.log 2>&1","python":"allow"}
+{"line":178,"command":"find //Kor-fs01/Projects -name '*.e2k'","python":"deny"}
+{"line":179,"command":"ls //Kor-fs01/Projects/Projects","python":"allow"}
+{"line":193,"command":"python -c \"import os; print(sum(len(f) for _, _, f in os.walk('//Kor-fs01/IT')))\"","python":"deny"}
+{"line":194,"command":"python -I -c \"from pathlib import Path; print(sum(1 for _ in Path('//Kor-fs01/IT').rglob('*')))\"","python":"deny"}
+{"line":206,"command":"python -c \"import os; print(os.listdir('//Kor-fs01/IT'))\"","python":"allow"}
+{"line":208,"command":"curl -s https://example.com/a | head","python":"allow"}
+{"line":213,"command":"python -c \"import os; print(len(list(os.walk('.'))))\" && ls //Kor-fs01/IT","python":"allow"}
+{"line":214,"command":"python -c \"import os; print(sum(len(f) for _, _, f in os.walk('.')) //2)\"","python":"allow"}
+{"line":215,"command":"py -c \"import os; print(sum(len(f) for _, _, f in os.walk('//Kor-fs01/IT')))\"","python":"deny"}
+{"line":218,"command":"python - <<'EOF'\nimport os\nn = sum(len(f) for _, _, f in os.walk('//Kor-fs01/IT'))\nprint(n)\nEOF","python":"deny"}
+{"line":220,"command":"python -c \"import os; print(len(list(os.walk('//192.168.1.10/IT'))))\"","python":"deny"}
+{"line":230,"command":"Get-ChildItem . | Select-Object -First 3","python":"allow"}
+{"line":1221,"command":"Tab-stripping quoted heredoc\", \"cat <<-'EOF'\n\tC:\\Users\\x\n\tEOF","python":"allow"}
+{"line":1222,"command":"Tab-stripping unquoted heredoc\", \"cat <<-EOF\n\t\\\\server\\share\n\tEOF","python":"deny"}
+{"line":1281,"command":"dotnet build X | tail; echo '${PIPESTATUS[0]}'","python":"deny"}
+{"line":1283,"command":"dotnet build X | tail; echo ${PIPESTATUS[1]}","python":"deny"}
+{"line":1284,"command":"printf x | dotnet build X | tail; echo ${PIPESTATUS[0]}","python":"deny"}
+{"line":1285,"command":"dotnet build X | tail; # echo ${PIPESTATUS[0]}","python":"deny"}
+{"line":1286,"command":"dotnet build X | tail; echo \"$(true; echo ${PIPESTATUS[0]})\"","python":"deny"}
+{"line":1287,"command":"echo pipefail; dotnet build X | tail","python":"deny"}
+{"line":1288,"command":"set +o pipefail; dotnet build X | tail","python":"deny"}
+{"line":1289,"command":"dotnet build X | tail; set -o pipefail","python":"deny"}
+{"line":1290,"command":"(set -o pipefail); dotnet build X | tail","python":"deny"}
+{"line":1291,"command":"set -o pipefail; set +o pipefail; dotnet build X | tail","python":"deny"}
+{"line":1292,"command":"dotnet build X | tail # pipefail","python":"deny"}
+{"line":1293,"command":"echo \"$(dotnet build X | tail)\"","python":"deny"}
+{"line":1294,"command":"dotnet build X & ls | head","python":"allow"}
+{"line":1295,"command":"dotnet build --help | head -2","python":"allow"}
