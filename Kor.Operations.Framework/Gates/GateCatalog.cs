@@ -58,6 +58,7 @@ public static class GateCatalog
             new GateName(AppZipGuard.GuardName, true), new GateName(NetopsScratchGuard.GuardName, true),
             new GateName(BudgetStore.GuardName, true), new GateName(SqlWriteCutGuard.PinGuardName, true),
             new GateName(SqlWriteCutGuard.GuardName, true), new GateName(CoordinatorRoleGuard.GuardName, true),
+            new GateName(BashGuard.GuardName, true),   // IAN'S PLAN step 6: claude_bash_guard.py's kept rules, logged as 'bash'
             new GateName(CheckStore.Guard, true),
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },

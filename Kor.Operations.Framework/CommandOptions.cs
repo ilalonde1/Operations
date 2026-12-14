@@ -22,12 +22,13 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--absence-replay", "--absence-dump", "--judged",                // kor capture-check (#150931)
         "--emit-hook", "--project-dir",                                  // kor plan-review plan-step (row 9657)
         "--role", "--only",                                              // kor plan-review (IAN'S PLAN step 6)
+        "--emit-bash-replay",                                            // kor enforce bash guard replay (IAN'S PLAN step 6)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--timeouts" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

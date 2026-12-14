@@ -95,14 +95,16 @@ public class GatesTests
         var r = Build(Array.Empty<RefusalRow>());
         var names = r.Gates.Select(g => g.Name).ToHashSet();
         // scripts: the names their source logs under, or the carrier when it logs nothing
-        Assert.Equal("claude_bash_guard.py", Assert.Single(Of(r, "bash").Carriers));
+        // IAN'S PLAN step 6: kor enforce carries the bash guard's kept rules under the same name; the .py carries it too until
+        // its settings entries are removed
+        Assert.Equal(new[] { "claude_bash_guard.py", "kor enforce" }, Of(r, "bash").Carriers);
         Assert.Equal("claude_api_guard.py", Assert.Single(Of(r, "api").Carriers));
         Assert.True(Of(r, "claude_asked_guard.py").LogsNothing);
         Assert.True(Of(r, "kor_handover.py guard").LogsNothing);
         // kor enforce: its compiled gates, never the kor-enforce umbrella (split per check)
         foreach (var n in new[] { DrafterPythonGuard.GuardName, DrafterPythonGuard.EnrolledGuardName, AppZipGuard.GuardName,
                                   NetopsScratchGuard.GuardName, SqlWriteCutGuard.GuardName, SqlWriteCutGuard.PinGuardName,
-                                  Budget.BudgetStore.GuardName, CoordinatorRoleGuard.GuardName })
+                                  Budget.BudgetStore.GuardName, CoordinatorRoleGuard.GuardName, BashGuard.GuardName })
             Assert.Contains("kor enforce", Of(r, n).Carriers);
         Assert.DoesNotContain(CheckStore.Guard, names);
         // kor context carries three logged gates

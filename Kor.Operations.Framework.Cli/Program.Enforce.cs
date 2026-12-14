@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Records;
@@ -24,10 +25,13 @@ public static partial class Program
     /// </summary>
     private static int EnforceVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
+        if (o.Get("--emit-bash-replay") is { } rowsFile)
+            return EmitBashReplay(rowsFile, o.Get("--projects-dir"), o.Get("--timeouts") is not null, output, Console.Error);
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
         string? tool, input, cwd, session, scratch, agent, transcript;
+        JsonElement? toolInput = null;
         try
         {
             using var doc = JsonDocument.Parse(raw);
@@ -41,7 +45,10 @@ public static partial class Program
             transcript = Str(root, "transcript_path");
             input = null;
             if (tool is not null && root.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object)
+            {
                 input = Str(ti, Rules.InputFieldOf(tool));
+                toolInput = ti.Clone();
+            }
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         if (tool is null || !Rules.Enforced(tool) || string.IsNullOrEmpty(input))
@@ -50,23 +57,42 @@ public static partial class Program
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out var pythonWarning, db, transcript)) return 0;
-        if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
-        if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out var scratchWarning)) return 0;
-        if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out var budgetWarning, db, transcript)) return 0;
+        // --only bash: the bash guard alone (the replay of its refusals); every other guard and check is skipped
+        var onlyBash = o.Get("--only") == "bash";
+        string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
+        if (!onlyBash)
+        {
+            if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
+            if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
+            if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;
+            if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out budgetWarning, db, transcript)) return 0;
+        }
+        // claude_bash_guard.py's kept rules (IAN'S PLAN step 6); its run records are read once per Bash/PowerShell call
+        var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd) : null;
         // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
         // Every allow context is joined here before it is serialized (row 9647's widened-Python warning, row 1793's
-        // netops-scratch warning, the budget warning).
-        var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning }.Where(w => w is not null));
+        // netops-scratch warning, the budget warning, W8's overdue-run warning); rule 7's description fill rides along as
+        // updatedInput (the whole input, no permissionDecision: the normal permission flow).
         void Allow(string message)
         {
-            if (!hook) output.WriteLine(message);
-            else if (context.Length > 0) output.WriteLine(JsonSerializer.Serialize(new
+            var (fill, overdue) = BashAllow(tool, input, toolInput, cwd, runs, Log);
+            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, overdue }.Where(w => w is not null));
+            if (!hook)
             {
-                hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = context }
-            }));
+                output.WriteLine(message);
+                if (fill is not null) output.WriteLine("updatedInput: " + fill.ToJsonString());
+                if (overdue is not null) output.WriteLine("additionalContext: " + overdue);
+                return;
+            }
+            if (context.Length == 0 && fill is null) return;
+            var hso = new JsonObject { ["hookEventName"] = "PreToolUse" };
+            if (fill is not null) hso["updatedInput"] = fill;
+            if (context.Length > 0) hso["additionalContext"] = context;
+            output.WriteLine(new JsonObject { ["hookSpecificOutput"] = hso }.ToJsonString());
         }
-        if (SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
+        if (!onlyBash && SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
+        if (BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
+        if (onlyBash) { Allow("allow: the bash guard allows (--only bash)"); return 0; }
         IReadOnlyList<LiveCheck>? checks;
         string source;
         var mainSession = string.IsNullOrEmpty(agent) && transcript?.Replace('\\', '/').Contains("/subagents/", StringComparison.OrdinalIgnoreCase) != true;
