@@ -69,7 +69,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// a scratch file, a DB row named only in words); an absence claim in a continuation reply after another Stop hook blocked;
 /// a claim phrased without these verbs ("nothing checks the record", "lacks a checker", "zero"); absence claims in a
 /// SendMessage, a file written or a tool-call description (framework-71's "framework-4d (cf7053fc) has closed" went out in a
-/// SendMessage); a look verb anywhere in a pipeline counts the whole pipeline; an 8-hex commit sha said to be "not there" is read as a session id (review 5172). It judges the presence and reach of a look,
+/// SendMessage); a real claim in the same clause as a description, within 100 characters of refuses/blocks/... + 'a claim
+/// that' with no clause end between ("The helper stopped a claim that was wrong because the session has closed" - review
+/// 5214); a look verb anywhere in a pipeline counts the whole pipeline; an 8-hex commit sha said to be "not there" is read as a session id (review 5172). It judges the presence and reach of a look,
 /// never the truth of the claim.
 /// </summary>
 public static class AbsenceClaimGuard

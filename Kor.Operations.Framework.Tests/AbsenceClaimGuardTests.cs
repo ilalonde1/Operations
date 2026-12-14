@@ -209,6 +209,7 @@ public sealed class AbsenceClaimGuardTests
     [InlineData("The check refuses a claim that a file is gone, but the helper has exited.")]      // 'but' ends the description
     [InlineData("It refuses nothing; the session has closed.")]
     [InlineData("I stopped the helper and the session has closed.")]                               // the verb, but no 'a claim that'
+    [InlineData("A check refuses a claim that a file is gone. The session has closed.")]           // a later sentence (review 5214)
     public void AClaimAfterAPlainThatOrABacktickedNameStillBlocks(string reply) => Assert.True(Decide(Turn(reply)).Block, reply);
 
     [Fact]
