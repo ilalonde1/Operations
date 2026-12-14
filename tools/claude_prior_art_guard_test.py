@@ -33,7 +33,7 @@ MIGRATION = "Kor.Opportunities.Data/Schema/332_RetireBcMpiFetcher.sql"
 
 # Real siblings, so the family check runs against the actual tree rather than a fixture.
 SIBLING_BRIEF = "docs/codex/CODEX-arcgis-frozen-ingest.md"
-SIBLING_GUARD = "tools/claude_bash_guard.py"
+SIBLING_GUARD = "tools/claude_asked_guard.py"   # was claude_bash_guard.py, deleted (IAN'S PLAN step 6)
 SIBLING_MIGRATION = "Kor.Opportunities.Data/Schema/331_ViewsRespectDismissal.sql"
 
 

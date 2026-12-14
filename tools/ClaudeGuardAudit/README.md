@@ -36,7 +36,6 @@ Widening it took detection from 372 to 669 nil claims: it had been blind to roug
 | `confirm_three_causes.py` | The three reported causes of the wrong refusals, measured against the live regexes rather than taken on report. |
 | `inspect_refusal.py` | One record's refusal text plus the instrument's own runs, for reading a single case. |
 | `scan_destructive.py`, `scan_gitclean.py`, `scan_drafter_deletes.py` | The founding case: which **executed** commands could have removed untracked files. Mentioning a command in prose is not running it, so only `tool_use` inputs count. |
-| `verify_rule9.py`, `guardtest.py` | `claude_bash_guard.py` against the exact command it wrongly denied on 2026-10-25, and the forms that must still be denied. `deny()` exits 0, so the exit code says nothing — read the decision. |
 
 `*.out-2026-10-27*.txt` are the outputs those runs produced that day, kept because the population
 drifts: the same 62 files gave 369, then 372, then 374, then 669 nil claims as the live transcript
