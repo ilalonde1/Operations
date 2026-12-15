@@ -126,6 +126,7 @@ public sealed class KorInstallGuardTests : IDisposable
     {
         const string unstamped = "kor 1.0.0";
         Assert.Null(Rule(unstamped));
+        foreach (var malformed in new[] { "kor 1.0.0+" + _tip[..8], "1.0.0+" + _tip + ".dirty", "1.0.0+", "" }) Assert.Equal("unread", Rule(malformed));   // a stamp, unreadable
         Run("checkout", "-q", "--detach", _base);                                        // on develop, behind its tip
         Assert.Equal("unread", Rule(unstamped));
         Assert.Contains("exactly origin/develop", Pwsh($"& '{Script}'", unstamped)?.Why);

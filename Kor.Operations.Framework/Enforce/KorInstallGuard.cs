@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// THE RULE: a Bash or PowerShell command that installs kor is refused unless, for the checkout it installs from:
 /// (a) HEAD is origin/develop or an ancestor of it, as the local remote-tracking ref has it; (b) the installed kor's commit is
 /// HEAD or an ancestor of HEAD - when the installed kor names no commit (it happened once, 30 Nov, #144563) there is nothing to
-/// compare, so HEAD must be exactly origin/develop; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
+/// compare, so HEAD must be exactly origin/develop, by that same local ref; a stamp that is there but is no full sha stays refused; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
 /// built (the SDK compiles an untracked .cs) or is a root file the build reads. Anything unread (no repo, git failing or past
 /// <see cref="Limit"/>, an unknown sha, a script path or folder that cannot be resolved, a fault) is refused too.
 /// So is an install after one of the git verbs in MovingVerbs (any checkout, any form of the verb) in the SAME command: the guard reads the state before the
@@ -339,6 +339,9 @@ public static class KorInstallGuard
     public static Refusal? Judge(string checkout, string? installed, TimeSpan limit)
     {
         var sha = Regex.Match(installed ?? "", @"(?:\A|\+)(?<s>[0-9a-f]{40})\z", Opt).Groups["s"].Value;
+        var stamped = sha.Length > 0;
+        if (!stamped && !Regex.IsMatch(installed ?? "", @"\A(?:kor )?\d+(?:\.\d+)*\z"))
+            return new("unread", $"the installed kor's commit cannot be read from its version ({installed ?? "no version"}), so an older install cannot be told from a newer one.");
         if (!Directory.Exists(checkout)) return new("unread", $"{checkout} cannot be read.");
         if (limit <= TimeSpan.Zero) return new("unread", $"the time for reading git ran out before {checkout} was read.");
         var paths = BuildPaths(checkout);
@@ -347,8 +350,7 @@ public static class KorInstallGuard
             Git.Exec(checkout, limit - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero, args.Prepend("--no-optional-locks").ToArray()));
         var top = Start("rev-parse", "--show-toplevel");
         var onDevelop = Start("merge-base", "--is-ancestor", "HEAD", Develop);
-        // with no commit stamped on the installed kor, only the tip of develop is known not to be older than it
-        var stamped = sha.Length > 0;
+        // no commit to compare with: only the tip of develop, as the local remote-tracking ref has it, is taken as not older
         var forward = stamped ? Start("merge-base", "--is-ancestor", sha, "HEAD") : Start("rev-parse", "HEAD", Develop);
         var modified = Start("status", "--porcelain", "--untracked-files=no");
         var untracked = Start(new[] { "ls-files", "--others", "--exclude-standard", "--" }.Concat(paths).ToArray());

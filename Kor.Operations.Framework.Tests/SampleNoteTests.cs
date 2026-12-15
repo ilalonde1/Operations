@@ -261,8 +261,8 @@ public sealed class SampleNoteTests
         Assert.Null(Run(Bash(Build, BuildOut), new[] { "capture-tool", "--only", "smaple", "--module", Module, "--hook" }, db));
         Assert.Empty(Events(db));
         var closed = BrainDb.OpenRolledBack();
-        closed.Dispose();   // any use of it throws, and a hook-mode throw is logged: Run asserts there is no log
-        Assert.NotNull(Run(Bash(Build, BuildOut), Alone, closed));
+        closed.Dispose();   // any use of it throws, and a hook-mode throw is logged: Run asserts there is no log (args left out)
+        Assert.NotNull(Run(Bash(Build, BuildOut), db: closed));
     }
 
     [Fact]
