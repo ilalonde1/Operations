@@ -229,6 +229,11 @@ public sealed class AskedGuardTests : IDisposable
         Refused($"echo '{named}' | pwsh -NoProfile -Command -", "Bash");
         Refused($"pwsh -NoProfile -Command - <<'EOF'\n{named}\nEOF", "Bash");
         Refused($"cat > x.sh <<'EOF'\n{named}\nEOF\nbash x.sh", "Bash");
+        // a runner that is assigned, wrapped, behind a keyword, or a file with no extension (review 5362)
+        foreach (var run in new[] { "$r = Invoke-Expression $c", "$r = iex $c", "$out = pwsh -File C:\\x\\a.ps1", "$out = C:\\x\\a", "MyRunner $c" })
+            Refused($"$c = @'\n{named}\n'@\n{run}");
+        foreach (var run in new[] { "timeout 60 bash x.sh", "nice bash x.sh", "if bash x.sh; then :; fi", "/tmp/x", "./x.sh", "setsid sh x.sh", "perl x.sh", "EOF" })
+            Refused($"cat > x.sh <<'EOF'\n{named}\nEOF\n{run}", "Bash");
         Refused($"X=pwsh; echo '{named}' | \"$X\" -Command -", "Bash");
         Refused($"echo '{named}' | $SHELL", "Bash");
         Refused($"echo '{named}' | xargs -I{{}} env {{}}", "Bash");

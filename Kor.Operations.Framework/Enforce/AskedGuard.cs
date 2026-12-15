@@ -24,8 +24,9 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// PASSES, beyond what the Python let pass, each proved on the command or refused as before:
 /// - mention: the text only names the action - a heredoc / here-string body, a comment, a quoted string on its own or assigned,
-///   or the arguments of a program that only prints, searches, commits or writes text (<see cref="Carrier"/>). Not when
-///   anything in the command could run text (a shell, an interpreter, a script file, iex, &amp; $x), nor when it writes to an
+///   or the arguments of a program that only prints, searches, commits or writes text (<see cref="Carrier"/>). Only when every
+///   command present is one of those or on the short <see cref="Harmless"/> list (a program not known here could run the text,
+///   so it refuses: a real mention beside a build or a script is still refused), and never when it writes to an
 ///   admin share.
 /// - fetch: Copy-Item, cp or robocopy whose destination is literal and on this PC (a variable counts only when the same command
 ///   assigns it once, to a literal). Move-Item, xcopy, Expand-Archive, robocopy /MOV /MOVE /MIR /PURGE, an unknown option, or a
@@ -203,14 +204,12 @@ public static class AskedGuard
     private static readonly Regex Redirected = new(@">{1,2}\s*[""']?" + Share, Opt);
     private static readonly Regex ShareWord = new(@"\A" + Share, Opt);
 
-    // what could run text held in a string, a heredoc or a file written by the same command
-    private static readonly HashSet<string> Runners = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd", "wsl", "ssh", "plink", "eval", "source", ".", "exec", "iex",
-        "Invoke-Expression", "python", "python3", "pythonw", "py", "node", "perl", "ruby", "php", "parallel", "Start-Process", "saps",
-        "start", "Start-Job", "sajb", "Start-ThreadJob", "Invoke-Command", "icm", "schtasks", "Register-ScheduledTask", "at",
-        "psexec", "psexec64", "winrs", "wmic", "cscript", "wscript", "mshta", "rundll32", "netops", "awk", "find",
-    };
+    // The other commands that may stand beside a mention: none of them runs text. A LIST OF WHAT IS SAFE, not of what runs: a
+    // runner can be assigned ($r = iex $c), wrapped (timeout 60 bash x) or a file with no extension, so anything not here refuses.
+    private static readonly Regex Harmless = new(
+        @"\A(?:(?:cd|chdir|pushd|popd|Set-Location|Push-Location|Pop-Location|mkdir|date|sleep|Start-Sleep|true|sort|uniq|cut|tr|Out-Null|Out-String|Sort-Object|Format-\w+)(?=\s|\z)" +
+        @"|git(?:\s+-C\s+(?:""[^""]*""|'[^']*'|\S+))?\s+(?:add|status|push|fetch|rev-parse|branch)(?=\s|\z)|[A-Za-z_]\w*=[^\s""'$`]*\z|[^\w$&.]*\z)", Opt);
+    // and these words outside quotes, wherever they stand
     private static readonly Regex RunsText = new(
         @"\bxargs\b|\bscriptblock\b|\.Invoke\w*\(|\bInvokeScript\b|\bCommandLine\b|(?<![&>\d])&\s*(?:[$({]|""[^""]*\$)", Opt);
 
@@ -237,7 +236,7 @@ public static class AskedGuard
             // a body that expands $( ) can run a command from inside the text
             _literalBodies = _shell == Shell.PowerShell ? !Regex.IsMatch(_text, @"@""[ \t]*\n")
                 : !Regex.IsMatch(_text, @"<<-?[ \t]*[A-Za-z_]");
-            _runsText = RunsText.IsMatch(_neutral) || _segments.Any(s => Runs(s, Named(s)));
+            _runsText = RunsText.IsMatch(_neutral) || !_segments.All(s => Named(s) is var n && (Carrier.IsMatch(n) || OnlyAString.IsMatch(n) || Harmless.IsMatch(n) || ClosesABody(n)));
             _writesToShare = _segments.Any(s => Redirected.IsMatch(s.Text)
                 || (Writer.IsMatch(s.Text) && CommandSegments.Words(s.Text).Any(w => ShareWord.IsMatch(w))));
             var from = 0;
@@ -258,14 +257,10 @@ public static class AskedGuard
             return Literal(m.Groups["n"].Value, _text.Length, 1) is { } v ? $"\"{v}\"{s.Text[m.Length..]}" : s.Text;
         }
 
-        private static bool Runs(CommandSegment s, string text)
-        {
-            if (CommandSegments.ScriptOf(text) is not null || text.StartsWith('-')) return true;   // '-': the options of a prefix it skipped (xargs -I{})
-            var first = CommandSegments.Words(text).FirstOrDefault() ?? "";
-            if (s.Shell == Shell.Bash && first.StartsWith('$')) return true;   // bash runs what $x holds
-            var name = first.Replace('\\', '/').Split('/')[^1];
-            return Runners.Contains(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name);
-        }
+        /// <summary>A heredoc's closing word, which the split leaves as a segment: as many of them as bodies it opens, so that
+        /// <c>cat &lt;&lt;'BASH' | BASH</c> is not read as one.</summary>
+        private bool ClosesABody(string segment) => _shell == Shell.Bash && Regex.IsMatch(segment, @"\A\w+\z")
+            && Regex.Matches(_text, $@"<<-?[ \t]*\\?([""']?){segment}\1(?!\w)", RegexOptions.CultureInvariant).Count == _segments.Count(s => s.Text == segment);
 
         /// <summary>Why the rule does not stand at this place in the command, or null when it does.</summary>
         public string? Pass(Kind kind, int at)
