@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Generate per-user signature files from signature-template.html + roster.csv
   and stage them on the LAN share for the deploy logon script.
@@ -94,7 +94,8 @@ foreach ($p in $roster) {
     # line in Aptos 12 so it flows with the user's typed message text
     if (('' + $p.Greeting).Trim()) {
         $gRow = "  <tr>`n    <td style=`"padding: 0 0 16px 0; font-family: Aptos, 'Segoe UI', Calibri, sans-serif; font-size: 12pt; color: #0F0F0F;`">$($p.Greeting)</td>`n  </tr>"
-        $html = $html -replace '(<table[^>]*>)', "`$1`n$gRow"
+        # First table only: the holiday notice brings a nested one
+        $html = [regex]::new('(<table[^>]*>)').Replace($html, "`$1`n$gRow", 1)
     }
 
     $leftover = [regex]::Matches($html, '\{\{\w+\}\}') | ForEach-Object Value | Select-Object -Unique
