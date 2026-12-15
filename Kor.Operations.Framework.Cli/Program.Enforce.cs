@@ -54,7 +54,7 @@ public static partial class Program
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
-        // --only takes a comma list (bash, sql-schema, board-time, commit-scope, run-sample); a name it does not know is ignored
+        // --only takes a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample); a name it does not know is ignored
         var only = OnlyNames(o);
         // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
         // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
@@ -84,9 +84,9 @@ public static partial class Program
                 output.WriteLine("allow: the run-sample guard allows");
             return 0;
         }
-        // --only bash / sql-schema / bash,sql-schema: those guards alone (the replays; the personal folders' line runs
-        // bash,sql-schema); every other guard and check is skipped
-        var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName);
+        // --only bash / sql-schema / asked, or any of them together: those guards alone (the replays; the personal folders' line runs
+        // bash,sql-schema,asked); every other guard and check is skipped
+        var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName) || only.Contains(AskedGuard.OnlyName);
         string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
         if (!onlyBash)
         {
@@ -99,6 +99,9 @@ public static partial class Program
         // claude_sql_schema_guard.py's port (IAN'S PLAN step 6), narrowed to SQL that runs
         if ((!onlyBash || only.Contains(SqlSchemaGuard.OnlyName))
             && SqlSchemaRefusal(o, tool, input, cwd, session, transcript, agent, hookEvent, output, hook, board, Log)) return 0;
+        // claude_asked_guard.py's port (IAN'S PLAN step 6): an action on another machine Ian did not ask for
+        if ((!onlyBash || only.Contains(AskedGuard.OnlyName)) && tool is "Bash" or "PowerShell"
+            && AskedRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, board, Log)) return 0;
         // claude_bash_guard.py's kept rules (IAN'S PLAN step 6); its run records are read once per Bash/PowerShell call
         var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd) : null;
         // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
@@ -134,7 +137,12 @@ public static partial class Program
         }
         if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
         if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
-        if (onlyBash) { Allow($"allow: the {string.Join(" and ", only.Where(n => n is "bash" or SqlSchemaGuard.OnlyName))} guard{(only.Contains("bash") && only.Contains(SqlSchemaGuard.OnlyName) ? "s allow" : " allows")} (--only {o.Get("--only")})"); return 0; }
+        if (onlyBash)
+        {
+            var names = only.Where(n => n is "bash" or SqlSchemaGuard.OnlyName or AskedGuard.OnlyName).ToList();
+            Allow($"allow: the {string.Join(" and ", names)} guard{(names.Count > 1 ? "s allow" : " allows")} (--only {o.Get("--only")})");
+            return 0;
+        }
         IReadOnlyList<LiveCheck>? checks;
         string source;
         var mainSession = string.IsNullOrEmpty(agent) && transcript?.Replace('\\', '/').Contains("/subagents/", StringComparison.OrdinalIgnoreCase) != true;
@@ -360,7 +368,7 @@ public static partial class Program
         return true;
     }
 
-    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, board-time, commit-scope, run-sample), trimmed; empty when absent.</summary>
+    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample), trimmed; empty when absent.</summary>
     private static HashSet<string> OnlyNames(Options o) =>
         (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
 
