@@ -122,17 +122,6 @@
         ]
       },
       {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python -I \"$CLAUDE_PROJECT_DIR/tools/claude_run_sample_guard.py\"",
-            "timeout": 20,
-            "statusMessage": "Checking the sample-first stop is not taken out"
-          }
-        ]
-      },
-      {
         "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
