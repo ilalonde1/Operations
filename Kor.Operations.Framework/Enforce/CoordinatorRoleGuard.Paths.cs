@@ -25,7 +25,7 @@ public static partial class CoordinatorRoleGuard
         return positionals;
     }
 
-    private static bool Under(string path, string root) => path.Equals(root.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+    internal static bool Under(string path, string root) => path.Equals(root.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
         || path.StartsWith(root.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<string> TempRoots()
@@ -141,7 +141,7 @@ public static partial class CoordinatorRoleGuard
 
     /// <summary>Only literal assignments earlier in this command. No process environment except TEMP/TMP; no execution
     /// of substitutions. Loop assignments are tainted. Each shell/script child gets a copy; its changes cannot escape.</summary>
-    private sealed class ShellState
+    internal sealed class ShellState
     {
         private static readonly Regex Variable = new(@"\$(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}|%[A-Za-z_][A-Za-z0-9_]*%",
             RegexOptions.CultureInvariant);

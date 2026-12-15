@@ -65,37 +65,13 @@ public static partial class CoordinatorRoleGuard
 
     private static Decision? ShellDecision(string input, Shell shell, string? cwd, string? session)
     {
-        var dir = cwd;
-        string? previous = null;
-        var stack = new Stack<string?>();
-        var state = new ShellState(input, shell);
-        // State is scoped by depth so a child cd cannot move its parent. The explicitly allowed install script's writes
-        // are part of the check; its descendants are skipped, but later commands at the caller's depth are still judged.
-        var frames = new Dictionary<int, (string? Dir, string? Previous, Stack<string?> Stack, ShellState State)>();
-        var depth = 0;
-        int? skipBelow = null;
-        foreach (var seg in CommandSegments.Of(ShellState.ProtectAssignments(input, shell), shell, cwd))
+        var walk = new ShellWalk(input, shell, cwd);
+        foreach (var step in walk.Steps())
         {
-            if (skipBelow is { } skip && seg.Depth > skip) continue;
-            skipBelow = null;
-            if (seg.Depth > depth)
-            {
-                frames[depth] = (dir, previous, new Stack<string?>(stack.Reverse()), state);
-                stack = new Stack<string?>(stack.Reverse());
-                state = state.Copy();
-            }
-            else if (seg.Depth < depth && frames.TryGetValue(seg.Depth, out var frame))
-                (dir, previous, stack, state) = frame;
-            depth = seg.Depth;
-            if (state.Assign(seg.Text, seg.Shell)) continue;
-            var (words, redirects) = state.Parse(seg.Text, seg.Shell);
-            if (words.Count == 0) continue;
-            if (words[0] is "&" or "." && words.Count > 1) words.RemoveAt(0);
-            var program = Prog(words[0]);
-            var rest = words.Skip(1).ToList();
+            if (step.Assigned) continue;
+            var (seg, program, words, redirects, dir, rest) = (step.Segment, step.Program, step.Words, step.Redirects, step.Dir, step.Rest);
             var args = Arguments(rest, program);
-            state.CheckOutputs(program, rest, dir);
-            Decision? Target(string? word, string rule) => Write(word, dir, session, rule, state.Outputs);
+            Decision? Target(string? word, string rule) => Write(word, dir, session, rule, step.Outputs);
             foreach (var target in redirects)
                 if (Target(target, "shell write") is { } refusal) return refusal;
             var roleArgs = program == "kor" ? rest : program == "dotnet" && rest.Count > 0 && Prog(rest[0]) == "kor" ? rest.Skip(1).ToList()
@@ -105,29 +81,12 @@ public static partial class CoordinatorRoleGuard
                 if (targetSession == session || targetSession is null || ShellState.HasVariable(targetSession))
                     return new(true, "self-demotion", targetSession ?? session);
             }
-            if (ChangesDir.Contains(program))
-            {
-                var target = rest.Contains("-") ? "-" : Named(rest, "-path", "-literalpath") ?? args.FirstOrDefault();
-                if (program is "pushd" or "push-location") stack.Push(dir);
-                // Preserve an unknown variable for the remedy text, never a raw relative cwd that ResolvePath could
-                // anchor to the hook process's directory on the next segment.
-                var next = target == "-" ? previous : Resolve(target, dir)
-                    ?? (target is not null && ShellState.HasVariable(target) ? target : null);
-                previous = dir;
-                dir = next; // unknown cd must NOT leave the old cwd in effect
-                continue;
-            }
-            if (program is "popd" or "pop-location")
-            {
-                previous = dir;
-                dir = stack.Count > 0 ? stack.Pop() : null;
-                continue;
-            }
+            if (step.MovesDir) continue;
             if (ClaudeStart(program, rest, input, seg.Text) is { } start) return new(true, ClaudeStartRule, start);
             if (Product(program, words, dir, session) is { } product) return new(true, "product run", product);
             var script = CommandSegments.ScriptOf(seg.Text);
             if (Resolve(script, dir)?.EndsWith("/tools/install-kor.ps1", StringComparison.OrdinalIgnoreCase) == true)
-                skipBelow = seg.Depth;
+                walk.SkipChildren();   // the allowed install script's own writes are part of the check
             if (FirstTarget.Contains(program))
             {
                 var target = Named(rest, "-path", "-literalpath", "-filepath") ?? args.FirstOrDefault();
@@ -151,9 +110,9 @@ public static partial class CoordinatorRoleGuard
                     if (Target(target, "shell write") is { } r) return r;
                 }
             }
-            else if (Copies.Contains(program) || Moves.Contains(program) || program == "robocopy")
+            else if (CopiesOrMoves(program))
             {
-                var dest = Named(rest, "-destination", "-dest", "-target-directory", "-t") ?? (program == "robocopy" ? args.ElementAtOrDefault(1) : args.LastOrDefault());
+                var dest = CopyDestination(program, rest, args);
                 if (Target(dest, "shell destination") is { } r) return r;
                 // A move removes the source too, even when its destination is an allowed scratchpad.
                 if (Moves.Contains(program))
@@ -167,7 +126,7 @@ public static partial class CoordinatorRoleGuard
                     if (Target(target, "in-place edit") is { } r) return r;
             }
         }
-        return new(false, "coordinator work or check", dir);
+        return new(false, "coordinator work or check", walk.Dir);
     }
 
     /// <summary>Row 9490 (5), Ian 2 Dec 12:0x (#148771): a coordinator never starts a Claude session; Ian opens worker
@@ -290,7 +249,7 @@ public static partial class CoordinatorRoleGuard
         return full is { Length: > 3 } ? full.TrimEnd('/') : full;
     }
 
-    private static List<string> Arguments(List<string> rest, string program)
+    internal static List<string> Arguments(List<string> rest, string program)
     {
         var result = new List<string>();
         var cmdStyle = program is "del" or "erase" or "copy" or "xcopy" or "move" or "rd" or "rmdir" or "robocopy" or "mkdir" or "md";
@@ -304,12 +263,12 @@ public static partial class CoordinatorRoleGuard
         }
         return result;
     }
-    private static string? Named(List<string> rest, params string[] flags)
+    internal static string? Named(List<string> rest, params string[] flags)
     {
         for (var i = 0; i + 1 < rest.Count; i++)
             if (flags.Contains(rest[i], StringComparer.OrdinalIgnoreCase)) return rest[i + 1];
         return null;
     }
-    private static string Prog(string word) => Path.GetFileNameWithoutExtension(word.Replace('\\', '/').Split('/')[^1]).ToLowerInvariant();
+    internal static string Prog(string word) => Path.GetFileNameWithoutExtension(word.Replace('\\', '/').Split('/')[^1]).ToLowerInvariant();
     internal static string? S(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }
