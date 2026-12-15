@@ -19,10 +19,13 @@ namespace Kor.Opportunities.Worker.Services;
 
 /// <summary>
 /// Stores the documents of every pursuit on an Alberta Purchasing Connection posting in the pursuit itself
-/// (opportunities.OpportunityFiles), with the session a person signed in to once from the app (opportunities.PortalSession).
+/// (opportunities.OpportunityFiles), with the session a person signed in to from the app (opportunities.PortalSession).
 ///
-/// Every run first RENEWS that session, whether or not anything is due, so it never goes idle; the renewed refresh token is
-/// stored back. A refused renewal is recorded on the session row (the app shows "sign in to APC again") and nothing is fetched.
+/// Every run first RENEWS that session, whether or not anything is due; the renewed refresh token is stored back. APC ends a
+/// session about 10 hours after the sign-in whatever is renewed (record #124918), so a lapsed sign-in is the normal state. Then
+/// nothing can be downloaded, but the posting's document list is public: every open pursuit's list is compared with the files
+/// it holds, and a run that leaves a document behind FAILS, naming the document, the pursuit and its owner (board row 1572).
+/// From 7 Nov to 15 Dec 2026 these runs all read as successful.
 /// Downloading adds KOR to the posting's public interested list, so only PURSUED tenders are fetched: a CRM pursuit, live
 /// (stage 1 or 3). A pursuit whose package already came from Bids&amp;Tenders (the same tender on both portals, e.g. Leduc) is
 /// skipped. Fetched once, then at most daily until the deadline so addenda arrive; a file already on the pursuit with the same
@@ -60,13 +63,13 @@ internal sealed class ApcDocumentJob : IJob
         var session = await sessions.GetAsync(Portal, ct).ConfigureAwait(false);
         if (session is null)
         {
-            context.Result = "Nobody has signed in to APC from the app yet";
+            await ReportHeldBackAsync(context, db, "nobody has signed in yet", ct).ConfigureAwait(false);
             return;
         }
 
         if (session.LastError is not null)
         {
-            context.Result = "APC sign-in needed: " + session.LastError;
+            await ReportHeldBackAsync(context, db, "the last sign-in has ended", ct).ConfigureAwait(false);
             return;
         }
 
@@ -81,7 +84,7 @@ internal sealed class ApcDocumentJob : IJob
         {
             await sessions.SaveErrorAsync(Portal, ex.Message, ct).ConfigureAwait(false);
             _logger.LogWarning("{Job}: {Message}", nameof(ApcDocumentJob), ex.Message);
-            context.Result = "APC sign-in needed: renewal refused";
+            await ReportHeldBackAsync(context, db, "the last sign-in has ended", ct).ConfigureAwait(false);
             return;
         }
 
@@ -148,6 +151,94 @@ internal sealed class ApcDocumentJob : IJob
 
         context.Result = $"pursuits={targets.Count}; fetched={fetched}; filesStored={stored}; failures={failed}";
         _logger.LogInformation("{Job}: {Result}", nameof(ApcDocumentJob), context.Result);
+        if (failed > 0)
+        {
+            throw new JobExecutionException($"APC: {failed} of {targets.Count} pursuits could not be fetched; the reason is on each pursuit's document fetch row.");
+        }
+    }
+
+    /// <summary>
+    /// No usable sign-in: says which documents of open pursuits are waiting for one. Fails the run when any is, or when a public
+    /// list could not be read; succeeds when no open pursuit is missing anything.
+    /// </summary>
+    private async Task ReportHeldBackAsync(IJobExecutionContext context, string db, string why, CancellationToken ct)
+    {
+        var open = await LoadOpenPursuitsAsync(db, ct).ConfigureAwait(false);
+        var apc = new ApcPortal(_http.CreateClient(nameof(ApcDocumentJob)));
+        var files = new SqlPursuitFileStore(db);
+        var held = new List<HeldBack>();
+        foreach (var p in open)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var posting = await apc.ReadPostingAsync(p.PostingUrl, ct).ConfigureAwait(false);
+                if (posting is null)
+                {
+                    held.Add(new HeldBack(p, null));
+                    continue;
+                }
+
+                var existing = await files.ListByEngagementAsync(p.EngagementId, ct).ConfigureAwait(false);
+                var missing = Missing(posting.Documents, existing.Select(f => f.FileName));
+                if (missing.Count > 0) held.Add(new HeldBack(p, missing));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "{Job}: pursuit {Id}: the public document list could not be read", nameof(ApcDocumentJob), p.EngagementId);
+                held.Add(new HeldBack(p, null));
+            }
+        }
+
+        if (held.Count == 0)
+        {
+            context.Result = $"Not signed in ({why}); {open.Count} open pursued APC tenders, no document waiting";
+            return;
+        }
+
+        var message = Describe(held);
+        context.Result = message;
+        _logger.LogWarning("{Job}: {Message}", nameof(ApcDocumentJob), message);
+        throw new JobExecutionException(message);
+    }
+
+    /// <summary>Pure: the posting's documents the pursuit does not hold, by the same name rule the download uses.</summary>
+    internal static IReadOnlyList<string> Missing(IReadOnlyList<ApcDocument> onPosting, IEnumerable<string> held)
+    {
+        var have = new HashSet<string>(held, StringComparer.OrdinalIgnoreCase);
+        return onPosting.Select(d => d.FileName).Where(n => !have.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Pure: one line a person can act on. A null document list means the public list could not be read.</summary>
+    internal static string Describe(IReadOnlyList<HeldBack> held) =>
+        "Sign in to APC from the app to get these documents. " + string.Join("; ", held.Select(h =>
+            $"{h.Pursuit.Name} (pursuit {h.Pursuit.EngagementId}, {h.Pursuit.Owner ?? "no owner"}): "
+            + (h.Documents is null ? "its document list could not be read, so check it on APC" : string.Join(", ", h.Documents))));
+
+    /// <summary>Open pursuits on an APC posting whose package did not come from Bids&amp;Tenders.</summary>
+    internal const string OpenPursuitsSql = @"
+SELECT e.Id, obs.Url, o.Name, COALESCE(e.OwnerStaffId, o.OwnerStaffId)
+FROM opportunities.CrmEngagements e
+JOIN opportunities.Opportunities o ON o.Id = e.OpportunityId
+CROSS APPLY (SELECT TOP (1) x.Url FROM opportunities.OpportunityObservations x
+             WHERE x.OpportunityId = o.Id AND x.Url LIKE N'https://purchasing.alberta.ca/posting/AB-%'
+             ORDER BY x.IngestedAtUtc DESC, x.Id DESC) obs
+WHERE e.Stage IN (1, 3)
+  AND (o.SubmissionDeadlineUtc IS NULL OR o.SubmissionDeadlineUtc > SYSDATETIMEOFFSET())
+  AND NOT EXISTS (SELECT 1 FROM opportunities.PursuitDocumentFetch b
+                  WHERE b.EngagementId = e.Id AND b.Portal = N'BIDSTENDERS' AND b.Succeeded = 1 AND b.FilesInPackage > 0)
+ORDER BY e.Id;";
+
+    private static async Task<IReadOnlyList<OpenPursuit>> LoadOpenPursuitsAsync(string db, CancellationToken ct)
+    {
+        await using var con = new SqlConnection(db);
+        await con.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(OpenPursuitsSql, con) { CommandTimeout = 30 };
+        var list = new List<OpenPursuit>();
+        await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            list.Add(new OpenPursuit(r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? "(no name)" : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3)));
+        return list;
     }
 
     /// <summary>
@@ -198,4 +289,8 @@ VALUES (@e, @p, @ok, @n, @s, @note);", con) { CommandTimeout = 30 };
     }
 
     private sealed record Target(long EngagementId, long OpportunityId, string PostingUrl);
+
+    internal sealed record OpenPursuit(long EngagementId, string PostingUrl, string Name, string? Owner);
+
+    internal sealed record HeldBack(OpenPursuit Pursuit, IReadOnlyList<string>? Documents);
 }

@@ -18,7 +18,7 @@ namespace Kor.Opportunities.Data.Portals;
 /// Measured 2026-10-21 from the site's own scripts and config (purchasing.alberta.ca/config/config.json):
 /// <list type="bullet">
 /// <item>Sign-in is Keycloak at access.alberta.ca, realm 41898876-…, public client <c>apc-app</c> (oidc-client-ts in the page).
-/// Its sign-in page carries Cloudflare Turnstile, which refuses an automated browser, so a PERSON signs in once
+/// Its sign-in page carries Cloudflare Turnstile, which refuses an automated browser, so a PERSON signs in
 /// (<see cref="ReadBrowserSession"/> reads what the page stored) and this class only ever RENEWS that session.</item>
 /// <item>Every API call carries <c>Authorization: Bearer {access token}</c>.</item>
 /// <item>A document is <c>GET /api/opportunity/{opportunity id}/document/{document id}/az-sas-uri?action=download&amp;intent=view-posting</c>,

@@ -42,6 +42,15 @@ public sealed class BdMorningReportJob : IJob
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    /// <summary>Every job whose newest finished run in the last day failed, with its error.</summary>
+    internal const string FailingJobsSql = @"
+SELECT x.JobName, LEFT(ISNULL(x.Error, N'no reason recorded'), 1000)
+FROM (SELECT j.JobName, j.Success, j.Error, ROW_NUMBER() OVER (PARTITION BY j.JobName ORDER BY j.StartedAtUtc DESC) AS n
+      FROM opportunities.JobRuns j
+      WHERE j.EndedAtUtc IS NOT NULL AND j.StartedAtUtc >= DATEADD(hour, -24, sysdatetimeoffset())) x
+WHERE x.n = 1 AND x.Success = 0
+ORDER BY x.JobName;";
+
     public async Task Execute(IJobExecutionContext context)
     {
         var opt = _options.Value;
@@ -873,6 +882,30 @@ ORDER BY j.StartedAtUtc DESC;", con))
         catch (Exception ex)
         {
             sb.Append($"<p style=\"color:#C8102E\">Research-pipeline section failed: {WebUtility.HtmlEncode(ex.Message)}</p>");
+        }
+
+        // --- Jobs failing now ---------------------------------------------------
+        // A failed run was recorded in JobRuns and shown to nobody (found 15 Dec 2026 on the APC job, board row 1572).
+        try
+        {
+            var failing = new List<string>();
+            await using (var cmd = new SqlCommand(FailingJobsSql, con) { CommandTimeout = 60 })
+            await using (var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+            {
+                while (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    failing.Add($"<li style=\"font-size:12px\"><b>{WebUtility.HtmlEncode(r.GetString(0))}</b>: {WebUtility.HtmlEncode(r.GetString(1))}</li>");
+                }
+            }
+
+            if (failing.Count > 0)
+            {
+                sb.Append($"<h3 style=\"color:#C8102E\">Jobs failing now</h3><ul>{string.Concat(failing)}</ul>");
+            }
+        }
+        catch (Exception ex)
+        {
+            sb.Append($"<p style=\"color:#C8102E\">Failing-jobs section failed: {WebUtility.HtmlEncode(ex.Message)}</p>");
         }
 
         // --- Paused / idle jobs ------------------------------------------------

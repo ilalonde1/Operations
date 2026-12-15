@@ -7,7 +7,7 @@
     <DockPanel Margin="18">
         <TextBlock DockPanel.Dock="Top" Text="Sign in to Alberta Purchasing Connection" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,6"/>
         <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,12"
-                   Text="Sign in with the company APC account below, the way you would in a browser. Once you are in, the app saves the session and this window says so; you can then close it. From then on the app downloads the documents of every APC tender someone has made a pursuit, into that pursuit."/>
+                   Text="Sign in with the company APC account below, the way you would in a browser. Once you are in, the app saves the session and this window says so; you can then close it. The app then downloads the documents of every APC tender someone has made a pursuit, into that pursuit. APC ends the session about 10 hours after you sign in; sign in again when the morning report says a document is waiting."/>
         <Border DockPanel.Dock="Bottom" Margin="0,12,0,0" Padding="12,8" CornerRadius="6" Background="{StaticResource Panel.Background}" BorderBrush="{StaticResource Panel.Border}" BorderThickness="1">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Close" Width="90" Click="Close_Click" Margin="12,0,0,0"/>

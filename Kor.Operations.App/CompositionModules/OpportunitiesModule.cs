@@ -283,7 +283,7 @@ internal static class OpportunitiesModule
         // Pursuit attachments (Ian, 2026-07-08): DB index + LAN-share bytes.
         services.AddSingleton<IPursuitFileStore>(_ => new SqlPursuitFileStore(options.OpportunitiesDb));
         services.AddSingleton<IPursuitRequirementStore>(_ => new SqlPursuitRequirementStore(options.OpportunitiesDb));
-        // 2026-10-21: the APC session a person signs in to once (My Pursuits > More > Sign in to APC); the Worker keeps it alive.
+        // 2026-10-21: the APC session a person signs in to (My Pursuits > More > Sign in to APC); APC ends it about 10 hours later.
         services.AddSingleton(_ => new Kor.Opportunities.Data.Portals.SqlPortalSessionStore(options.OpportunitiesDb));
         // 2026-10-21: Claude's RFP review of a grabbed tender (migration 377), opened in Claude Code by RfpReviewLauncher.
         services.AddSingleton(_ => new SqlPursuitReviewStore(options.OpportunitiesDb));
