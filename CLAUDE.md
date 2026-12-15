@@ -28,12 +28,14 @@ was reported while California had been live for weeks. **Ian found all three, no
 asked the only question that matters: *"Should I trust you? The answer is no. So how do we move
 forward constructively?"*
 
-`tools/claude_prior_art_guard.py` now **denies a Write that creates a file under `docs/`,
+`tools/claude_prior_art_guard.py` **denied a Write that creates a file under `docs/`,
 `tools/`, `Schema/*.sql` or `db/*.sql` unless this session has already listed that directory or
 run a content search sharing a word with the filename.** Reading one file does not count — going
 looking is the whole point. It carries, in its own header, the properties it checks, the ones it
 does not, and two same-class faults it would miss: mentioning a path in any command satisfies the
 directory check, and searching the right place with the wrong word still ends in a false absence.
+That hook was retired on 14 Dec 2026 (IAN'S PLAN step 6, Ian #154294) and the file deleted: the
+content-search duty now rests with the C# absence-claim guard in kor and plan review's existence read.
 
 The pattern worth generalising, because this is now the third time it has held: **everything Ian
 catches is a claim about ABSENCE; everything caught without him comes from a mechanical check.**
