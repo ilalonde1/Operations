@@ -79,6 +79,10 @@ internal static class ProjectSetPayload
     internal const int MaxJobNumber = 32;
     internal const int MaxName = 200;
     internal const int MaxSheetNumber = 64;
+    /// <summary>detail.RetireProjectSet refuses a reason shorter than this, counted after trimming (db 197/200: LEN of the
+    /// trimmed @Reason &lt; 20 throws 51972). @Reason is nvarchar(800).</summary>
+    internal const int MinRetireReason = 20;
+    internal const int MaxRetireReason = 800;
 
     private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 
@@ -148,6 +152,11 @@ internal static class ProjectSetAccess
         return canContribute || canPublish ? null : "Project detail sets need the Standard Details contributor role or higher.";
     }
 
+    /// <summary>Retiring a set is gated by the SET's owner, not by which sets are open: a job set needs the contributor role or
+    /// higher, an office set the gatekeeper (publisher) - the same rule as every other write to that set (row 9672).</summary>
+    internal static string? RetireRefusal(ProjectSetRow set, bool canContribute, bool canPublish)
+        => Refusal(set.Owner, canContribute, canPublish);
+
     internal static bool CanSeeProjectSets(bool canContribute, bool canPublish) => canContribute || canPublish;
 
     internal static bool CanSeeOfficeSets(bool canPublish) => canPublish;
@@ -185,6 +194,8 @@ internal sealed record ProjectSetUiState(
     internal bool CanCombine => !Busy && HasChosenSet && SheetCount > 0;
     internal bool CanOpen => !Busy && SelectedSheetIndex >= 0;
     internal bool CanRemove => !Busy && SelectedSheetIndex >= 0;
+    /// <summary>Retire set needs a saved set chosen (not "New set…"); who may retire it is ProjectSetAccess.RetireRefusal.</summary>
+    internal bool CanRetire => !Busy && HasChosenSet;
     internal bool CanMoveUp => !Busy && SelectedSheetIndex > 0;
     internal bool CanMoveDown => !Busy && SelectedSheetIndex >= 0 && SelectedSheetIndex < SheetCount - 1;
 

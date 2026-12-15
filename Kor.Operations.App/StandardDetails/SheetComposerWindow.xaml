@@ -85,9 +85,16 @@
                             <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
                                 <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <!-- The view name wraps too (walk 3, 8 Dec: 'KOR-D201-DET 02 - TYPI' was cut at the column edge with no ellipsis). -->
+                            <!-- The view name is one line (walk 9 Dec, row 9677: wrapped, it took four lines repeating the title and the
+                                 list's last row was clipped). Cut with an ellipsis, the whole name when pointed at. Not cut at " - ": 102 of
+                                 899 placeable view names carry it later ("...BOTTOM OF STAIR - OPTION 1"), where it tells options apart. -->
                             <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140">
-                                <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        <Setter Property="ToolTip" Value="{Binding CanonicalViewName}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
                             <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
                             <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
@@ -126,8 +133,9 @@
                             </DockPanel>
                             <Grid Grid.Row="1" Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="40"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Set" VerticalAlignment="Center"/>
@@ -146,9 +154,14 @@
                                         </DataTemplate>
                                     </ComboBox.Resources>
                                 </ComboBox>
-                                <Button x:Name="FindSetsButton" Grid.Column="2" Width="100" Height="34" Margin="8,0,0,0" Content="Find sets"
+                                <Button x:Name="FindSetsButton" Grid.Column="2" Width="86" Height="34" Margin="6,0,0,0" Content="Find sets"
                                         Style="{StaticResource Button.Secondary}" Click="FindSets_Click"
                                         ToolTip="List the sets saved for the Project # entered on the right."/>
+                                <!-- Row 9672: a set saved by mistake must be able to leave the list. Job sets: contributor and up;
+                                     office sets: the gatekeeper only (ProjectSetAccess.RetireRefusal). Asks for a reason first. -->
+                                <Button x:Name="RetireSetButton" Grid.Column="3" Width="86" Height="34" Margin="6,0,0,0" Content="Retire set"
+                                        Style="{StaticResource Button.Secondary}" Click="RetireSet_Click"
+                                        ToolTip="Take the chosen set out of this project's list, with a reason. Its sheets stay in the record."/>
                             </Grid>
                             <Grid Grid.Row="2" Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>

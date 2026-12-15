@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
+using Serilog;
 // The bridge-reply readers and the KOR-D pattern live in BridgeJson, imported unqualified so the
 // call sites below read exactly as they did when this class carried its own private copies.
 using static Kor.Operations.StandardDetails.BridgeJson;
@@ -66,9 +68,16 @@ internal sealed record MasterPublishResult(
     bool Verified,
     string? BackupPath = null,
     MasterPublishSheetBuild? SheetBuild = null,
-    MasterPublishTempBackups? TempBackups = null)
+    MasterPublishTempBackups? TempBackups = null,
+    string? NothingToPublish = null)
 {
     internal bool PdfCaptureComplete => PdfCapture.IsComplete;
+
+    /// <summary>A publish that had nothing to do (<see cref="PublishSkip.Decide"/>): no model opened, nothing written, the MASTER
+    /// as it was. <paramref name="why"/> says so in words.</summary>
+    internal static MasterPublishResult Nothing(string why, int approvedCount)
+        => new(approvedCount, 0, 0, Array.Empty<MasterPublishRemovedView>(), Array.Empty<string>(), MasterPublishPdfCaptureResult.Empty,
+            Verified: false, NothingToPublish: why);
 
     /// <summary>The MASTER was replaced but what it holds was not recorded: the next publish's drift check would compare it with
     /// the build before. Never swallowed - the summary leads with it.</summary>
@@ -94,9 +103,11 @@ internal interface IMasterPublishRecorder
         Func<string?> replaceMaster, Action<string?> restoreMaster,
         Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null);
 
+    /// <param name="hashes">What the build was made from (db 203); null records none (Save layout).</param>
     Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
         string? note, string changedBy,
-        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null);
+        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null,
+        OfficeBuildHashes? hashes = null);
 
     Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
         IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy,
@@ -127,6 +138,9 @@ internal sealed class MasterPublisher
     private readonly StandardDetailsMasterPublishOptions _options;
     private readonly IMasterPublishRecorder? _promoterRepository;
     private readonly Action<string>? _reportProgress;
+
+    /// <summary>The publisher logs its steps where its bridge client logs each call (the app's log, or a test's).</summary>
+    private ILogger Log => _bridge.Log;
 
     internal MasterPublisher(
         DrafterBridgeClient bridge,
@@ -173,6 +187,7 @@ internal sealed class MasterPublisher
         var liveMasterReplaced = false;
         var commitStarted = false;
         var failureRecorded = false;
+        var steps = new PublishSteps(Log, "Publish to Master");
         try
         {
             var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
@@ -180,8 +195,10 @@ internal sealed class MasterPublisher
             var masterFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.MasterPath }, bridgeTimeout);
             RequireCompatibleRevitVersion(TryGetString(session.Result, "revit"),
                 TryGetString(sourceFile.Result, "format"), TryGetString(masterFile.Result, "format"));
-            await OpenAuthoringAsync(bridgeTimeout);
+            steps.Done("ping and file formats");
 
+            // The catalogue is read BEFORE any model is opened (row 9674): with the hashes below it decides whether there is
+            // anything to publish at all.
             var approved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (approved.Count == 0)
             {
@@ -192,14 +209,40 @@ internal sealed class MasterPublisher
             var detailNumbers = bindings.Where(x => x.ViewElementId is not null)
                 .GroupBy(x => x.ViewElementId!.Value)
                 .ToDictionary(g => g.Key, g => g.First().DetailNumber);
+            var lastBuild = await LoadLastBuildAsync(detailNumbers);
+            IReadOnlyList<OfficeLayoutRow>? office = null;
+            try { office = await _standardsRepository.LoadOfficeLayoutAsync(); }
+            catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException)
+            {
+                // Only the 'nothing to publish' decision needs it: without it the publish runs in full, as before row 9674.
+                Log.Warning(ex, "Publish to Master: the office layout could not be read for the nothing-to-publish decision; publishing in full");
+            }
+
+            steps.Done("catalogue reads");
+
+            var inputs = await ReadPublishInputsAsync(session.Result, lastBuild, approved, bindings, office);
+            steps.Done("MASTER and AUTHORING hashes");
+            var decision = PublishSkip.Decide(lastBuild, inputs.Hashes, inputs.AuthoringHasUnsavedEdits,
+                office is null ? null : OfficeLayoutSave.Plan(office, lastBuild.Placements, detailNumbers));
+            Log.Information("Publish to Master: {Decision} (last build {BuildId} {Kind}; MASTER {Master}, AUTHORING {Authoring}, catalogue {Catalogue})",
+                decision.Why, lastBuild.Id, lastBuild.Kind, Short(inputs.Hashes.MasterSha256), Short(inputs.Hashes.AuthoringSha256), Short(inputs.Hashes.CatalogueSha256));
+            if (decision.NothingToPublish)
+            {
+                steps.Done("nothing to publish");
+                return MasterPublishResult.Nothing(decision.Why, approved.Count);
+            }
+
+            await OpenAuthoringAsync(bridgeTimeout);
+            steps.Done("open AUTHORING");
 
             // Before anything is prepared or written: has the MASTER been edited in Revit since the last build was recorded?
-            var drift = await CheckMasterAgainstLastBuildAsync(session.Result, detailNumbers, bridgeTimeout);
-            var lastBuild = drift.Build;
+            var drift = await CheckMasterAgainstLastBuildAsync(session.Result, detailNumbers, lastBuild, inputs.Hashes.MasterSha256, bridgeTimeout);
+            steps.Done(drift.SkippedByHash ? "drift check (skipped: MASTER hash equals the last build's)" : "drift check in Revit");
 
             var initialViews = await QueryViewsAsync(_options.AuthoringPath, bridgeTimeout);
             var initialPrefixes = await GetViewPrefixesAsync(initialViews.Select(x => x.Id), _options.AuthoringPath, bridgeTimeout);
             var authoringDetails = ResolveDetailViews(initialViews.ToDictionary(x => x.Id, x => x.Name), initialPrefixes, bindings);
+            steps.Done("AUTHORING views and prefixes");
             if (authoringDetails.Count == 0)
             {
                 throw new InvalidOperationException("Publish to MASTER refused because AUTHORING contains no KOR-D detail views.");
@@ -244,14 +287,18 @@ internal sealed class MasterPublisher
             if (!TryGetInt32(prepared.Result, "layoutSheets", out var layoutSheets) || layoutSheets <= 0
                 || !TryGetInt32(prepared.Result, "layoutPlacements", out var layoutPlacements) || layoutPlacements <= 0)
                 throw new InvalidOperationException("The Revit connector did not bind the office sheet layout to this publish (it needs KOR.Drafter bridge 1.0.74 or later). No model was changed.");
+            steps.Done("prepare (permit)");
             tempDocumentMayBeOpen = true;
             await SaveDocumentAsync(tempMasterPath, _options.AuthoringPath, permit, bridgeTimeout);
             await AssertTempMasterActiveAsync(tempDocToken, "initial temp save", bridgeTimeout);
+            steps.Done("save-as temp");
             await AssertTempMasterActiveAsync(tempDocToken, "delete", bridgeTimeout);
             if (toRemove.Count > 0)
             {
                 await _bridge.SendAsync(new { verb = "delete", docPath = tempMasterPath, publishPermit = permit, ids = toRemove.Select(x => x.ViewId).ToArray() }, bridgeTimeout);
             }
+
+            steps.Done($"delete {toRemove.Count} non-approved view(s)");
 
             // Build the standard sheets from the layout the permit bound at prepare time. The permit accepts exactly these keys:
             // the layout is never one this request supplies.
@@ -264,14 +311,17 @@ internal sealed class MasterPublisher
                     + (TryGetString(applied.Result, "refused") ?? "the connector did not confirm the build")
                     + ". MASTER was not replaced." + Environment.NewLine
                     + string.Join(Environment.NewLine, buildFindings.Select(f => "- " + f.Describe())));
+            steps.Done($"sheet build (apply, {buildMoves.Count} change(s))");
 
             await AssertTempMasterActiveAsync(tempDocToken, "post-delete save", bridgeTimeout);
             await SaveDocumentAsync(tempMasterPath, tempMasterPath, permit, bridgeTimeout);
             await AssertTempMasterActiveAsync(tempDocToken, "verification", bridgeTimeout);
+            steps.Done("save temp");
 
             var verifiedViews = await QueryViewsAsync(tempMasterPath, bridgeTimeout);
             var verifiedPrefixes = await GetViewPrefixesAsync(verifiedViews.Select(x => x.Id), tempMasterPath, bridgeTimeout);
             var verifiedDetails = ResolveDetailViews(verifiedViews.ToDictionary(x => x.Id, x => x.Name), verifiedPrefixes, bindings);
+            steps.Done("verify temp views and prefixes");
             RequireApprovedDetails(approved, verifiedDetails, "the prepared MASTER");
             var strayDetails = verifiedDetails
                 .Where(x => !approved.Contains(x.DetailNumber))
@@ -285,24 +335,45 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException($"MASTER verification failed. Non-approved KOR-D views remain in the temp file: {sample}");
             }
 
-            // What the publish built, read HERE: after the final save, so the open temp document equals the file on disk, and
-            // that file is the one ReplaceMaster moves over the MASTER (it is not opened or saved again). It is recorded only
-            // once the MASTER is replaced. A build that cannot be read in full stops the publish now, before the MASTER changes.
-            var builtReply = await _bridge.SendAsync(new
+            // What the publish built: the file on disk after the final save, which is the one ReplaceMaster moves over the MASTER
+            // (it is not opened or saved again). It is recorded only once the MASTER is replaced; a build that cannot be accounted
+            // for in full stops the publish now, before the MASTER changes.
+            // Row 9674: it is taken from the apply's reply ("built", bridge 1.0.79) when it can be - a full read here, after an
+            // apply that moved anything, paid Revit's recompute of all 61 sheets again (302N, 8 Dec: 275,376 ms; ~3.8 s with
+            // nothing moved). Those rows were read before the final save, and that holds because the save and the view queries
+            // between the apply and here move no viewport. When the apply could not answer, the file is read HERE, in full.
+            var catalogueViewIds = verifiedDetails.Select(x => x.ViewId).Distinct().OrderBy(x => x).ToArray();
+            JsonElement builtResult;
+            if (OfficeBuildPayload.BuiltByApply(applied.Result, catalogueViewIds) is { } fromApply)
             {
-                verb = "sheetlayout", mode = "read", docPath = tempMasterPath,
-                catalogueViewIds = verifiedDetails.Select(x => x.ViewId).Distinct().OrderBy(x => x).ToArray(),
-            }, SheetLayoutTimeout(bridgeTimeout));
-            var builtPlacements = OfficeBuildPayload.FromRead(builtReply.Result);
-            var unframed = OfficeBuildPayload.NoTitleBlock(builtReply.Result);
+                builtResult = fromApply;
+                Log.Information("Publish to Master: the built sheets are the apply's reply ({Count} viewports; read after its commit: {Sheets}, {Ms} ms) - no second full read",
+                    TryGetInt32(fromApply, "count", out var n) ? n : -1,
+                    string.Join(", ", EnumerateResultItems(fromApply, "sheetsReadAfterCommit").Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString())),
+                    TryGetInt64(fromApply, "readAfterCommitMs", out var ms) ? ms : -1);
+                steps.Done("the built sheets (from the apply's reply)");
+            }
+            else
+            {
+                builtResult = (await _bridge.SendAsync(new
+                {
+                    verb = "sheetlayout", mode = "read", docPath = tempMasterPath, catalogueViewIds,
+                }, SheetLayoutTimeout(bridgeTimeout))).Result;
+                steps.Done("read the built sheets in full");
+            }
+
+            var builtPlacements = OfficeBuildPayload.FromRead(builtResult);
+            var unframed = OfficeBuildPayload.NoTitleBlock(builtResult);
             if (unframed.Count > 0)
                 throw new InvalidOperationException($"MASTER verification failed. Catalogue details sit on sheets with no title block, so the build cannot be recorded: {string.Join(", ", unframed)}. MASTER was not replaced.");
             if (builtPlacements.Count != layoutPlacements)
                 throw new InvalidOperationException($"MASTER verification failed. The built sheets hold {builtPlacements.Count} catalogue viewports; the office layout states {layoutPlacements}. MASTER was not replaced.");
+            steps.Done("check the built sheets");
 
             var captureTargets = verifiedDetails.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new PublishedDetailViewRow(g.Key, g.OrderBy(x => x.ViewId).First().ViewId)).ToList();
             var (pdfCapture, drawings) = await CapturePublishedPdfsAsync(captureTargets, tempMasterPath, bridgeTimeout);
+            steps.Done($"PDF capture ({pdfCapture.CapturedCount} of {pdfCapture.TargetCount})");
             pdfCapture.EnsurePublishAllowed(allowPdfCaptureFailures);
 
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
@@ -310,14 +381,18 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException("Catalogue approvals changed during publishing. MASTER was not replaced; publish again to use the current approvals.");
 
             await ReleaseTempDocumentAsync(tempDocToken, bridgeTimeout);
+            steps.Done("release the temp document");
+            long? replaceMs = null;
             string? backupPath;
             try
             {
                 string? Replace()
                 {
                     commitStarted = true;
+                    var replaceClock = System.Diagnostics.Stopwatch.StartNew();
                     WritePublishLock(publishLock, "committing", controllerTempMasterPath, null);
                     var backup = ReplaceMaster(controllerTempMasterPath, controllerMasterPath);
+                    replaceMs = replaceClock.ElapsedMilliseconds;
                     try { WritePublishLock(publishLock, "committing", controllerTempMasterPath, backup); }
                     catch (Exception writeFailure)
                     {
@@ -338,6 +413,9 @@ internal sealed class MasterPublisher
                         Replace,
                         backup => RestoreMaster(controllerMasterPath, backup));
                 liveMasterReplaced = true;
+                // G4 (row 9674): the drawings write and the replace run inside one commit; the replace is timed on its own, so
+                // the database's share is the rest (it is one stored-procedure pair per drawing, in one transaction).
+                steps.Done($"commit: {drawings.Count} drawing(s) written and the MASTER replaced (the replace itself {replaceMs} ms)");
             }
             catch (Exception ex)
             {
@@ -350,8 +428,12 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException("MASTER replacement failed after verification. Verify the live MASTER file before retrying.", ex);
             }
 
-            // Only now, with the MASTER replaced: record what it holds, so the next publish's drift check compares with it.
-            var (recordedBuildId, recordFailure) = await RecordBuildAsync(builtPlacements, changedBy, backupPath, lastBuild);
+            // Only now, with the MASTER replaced: record what it holds, so the next publish's drift check compares with it - with
+            // the hash of the MASTER READ BACK from the share (never the temp's: what the next publish compares is the file there).
+            var built = await HashesOfWhatWasBuiltAsync(controllerMasterPath, inputs, pdfCapture.IsComplete);
+            steps.Done("hash the MASTER read back");
+            var (recordedBuildId, recordFailure) = await RecordBuildAsync(builtPlacements, changedBy, backupPath, lastBuild, built);
+            steps.Done("record the build");
 
             // Outside the try above: by here the MASTER is replaced and the catalogue committed, so a lock that cannot be
             // marked complete is not a failed replacement (review 4873/4874) and must not be reported as one.
@@ -369,6 +451,7 @@ internal sealed class MasterPublisher
 
             // The temp file was moved over the MASTER; Revit's backups of it (from its second save) stay behind - remove them.
             var tempBackups = DeleteTempBackups(controllerTempMasterPath);
+            steps.Done("remove the temp's Revit backups; published");
 
             return new MasterPublishResult(
                 approved.Count,
@@ -380,8 +463,13 @@ internal sealed class MasterPublisher
                 Verified: true,
                 BackupPath: backupPath,
                 SheetBuild: new MasterPublishSheetBuild(drift.Build.Id, drift.Build.Kind, drift.Compared, drift.Findings, layoutSheets, layoutPlacements,
-                    buildMoves, buildFindings, builtPlacements.Count, recordedBuildId, recordFailure),
+                    buildMoves, buildFindings, builtPlacements.Count, recordedBuildId, recordFailure, drift.SkippedByHash),
                 TempBackups: tempBackups);
+        }
+        catch (Exception ex)
+        {
+            steps.Stopped(ex);
+            throw;
         }
         finally
         {
@@ -482,67 +570,128 @@ internal sealed class MasterPublisher
         var processed = 0;
         _reportProgress?.Invoke($"Capturing PDFs… 0 of {targets.Count}");
 
-        foreach (var batch in Batch(targets, PdfCaptureBatchSize))
+        // G1 (row 9674): the 8 Dec publish spent ~122 s between exportviews replies handling each batch's PDFs one at a time
+        // (read over SMB, normalise, render a 2400 px PNG) while Revit sat idle. Now the NEXT batch's export is queued before this
+        // batch's PDFs are handled, and they are handled CaptureParallelism at a time off the caller's thread. Revit's own export
+        // time is unchanged; only the app's share overlaps it. The result is the same set in the same order: drawings and failures
+        // are gathered per target and emitted in target order.
+        // SAFE ONLY BECAUSE (review 4942): the connector's exportviews (KOR.Drafter BridgeExec.ExportViews) never clears the folder -
+        // it deletes and rewrites only <key>.pdf for each view it is asked for - and each key is a detail number, which the targets
+        // hold once (grouped by detail number above), so no batch's export can touch a file of another batch.
+        var batches = Batch(targets, PdfCaptureBatchSize).ToList();
+        Task<BridgeReply> Export(IReadOnlyList<PublishedDetailViewRow> batch)
         {
-            BridgeReply reply;
-            try
+            Directory.CreateDirectory(exportFolder);
+            return _bridge.SendAsync(new
             {
-                Directory.CreateDirectory(exportFolder);
-                reply = await _bridge.SendAsync(new
-                {
-                    verb = "exportviews",
-                    docPath = documentPath,
-                    folder = exportFolder,
-                    colors = "color",
-                    views = batch.Select(x => new { id = x.ViewElementId, key = x.DetailNumber }).ToArray()
-                }, bridgeTimeout);
-            }
-            catch (Exception ex)
+                verb = "exportviews",
+                docPath = documentPath,
+                folder = exportFolder,
+                colors = "color",
+                views = batch.Select(x => new { id = x.ViewElementId, key = x.DetailNumber }).ToArray()
+            }, bridgeTimeout);
+        }
+
+        Task<BridgeReply>? pending = null;
+        try { pending = Export(batches[0]); }
+        catch (Exception ex) { pending = Task.FromException<BridgeReply>(ex); }
+        try
+        {
+            for (var b = 0; b < batches.Count; b++)
             {
-                foreach (var target in batch)
+                var batch = batches[b];
+                BridgeReply? reply = null;
+                Exception? exportFailure = null;
+                try { reply = await pending!; }
+                catch (Exception ex) { exportFailure = ex; }
+
+                // Queue the next export now, so Revit works on it while this batch's PDFs are handled here.
+                if (b + 1 < batches.Count)
                 {
-                    failures.Add($"{target.DetailNumber}: export failed ({ex.Message})");
+                    try { pending = Export(batches[b + 1]); }
+                    catch (Exception ex) { pending = Task.FromException<BridgeReply>(ex); }
                 }
 
-                processed += batch.Count;
-                _reportProgress?.Invoke($"Capturing PDFs… {processed} of {targets.Count}");
-                continue;
-            }
-
-            foreach (var target in batch)
-            {
-                try
+                if (exportFailure is not null)
                 {
-                    if (!TryResolveExportedViewPdf(reply.Result, target.ViewElementId, target.DetailNumber, batch.Count == 1, out var exportedPdf, out var error))
+                    foreach (var target in batch)
                     {
-                        failures.Add($"{target.DetailNumber}: {error}");
+                        failures.Add($"{target.DetailNumber}: export failed ({exportFailure.Message})");
                     }
-                    else if (!File.Exists(ResolveControllerFilePath(exportedPdf)))
+
+                    processed += batch.Count;
+                    _reportProgress?.Invoke($"Capturing PDFs… {processed} of {targets.Count}");
+                    continue;
+                }
+
+                var handleClock = System.Diagnostics.Stopwatch.StartNew();
+                var outcomes = new (PublishedDrawingCapture? Drawing, string? Failure)[batch.Count];
+                using (var gate = new SemaphoreSlim(CaptureParallelism))
+                {
+                    await Task.WhenAll(batch.Select(async (target, i) =>
                     {
-                        failures.Add($"{target.DetailNumber}: export returned '{exportedPdf}', but the PDF was not readable.");
+                        await gate.WaitAsync();
+                        try { outcomes[i] = await Task.Run(() => CaptureOneAsync(reply!.Result, target, batch.Count == 1)); }
+                        finally { gate.Release(); }
+                        _reportProgress?.Invoke($"Capturing PDFs… {Interlocked.Increment(ref processed)} of {targets.Count}");
+                    }));
+                }
+
+                foreach (var (drawing, failure) in outcomes)
+                {
+                    if (drawing is not null)
+                    {
+                        drawings.Add(drawing);
+                        captured++;
                     }
                     else
                     {
-                        var bytes = File.ReadAllBytes(ResolveControllerFilePath(exportedPdf));
-                        var preview = await CapturedDetailPdf.RenderPreviewAsync(bytes);
-                        drawings.Add(new PublishedDrawingCapture(target.DetailNumber, bytes, preview.Png, preview.Width, preview.Height));
-                        captured++;
+                        failures.Add(failure!);
                     }
                 }
-                catch (Exception ex)
-                {
-                    failures.Add($"{target.DetailNumber}: {ex.Message}");
-                }
-                finally
-                {
-                    processed++;
-                    _reportProgress?.Invoke($"Capturing PDFs… {processed} of {targets.Count}");
-                }
+
+                Log.Information("Publish to Master: PDF batch {Batch} of {Batches} ({Count} views) handled in {Ms} ms while the next export ran",
+                    b + 1, batches.Count, batch.Count, handleClock.ElapsedMilliseconds);
             }
+        }
+        catch
+        {
+            // Review 4945: a stop here must not leave the next batch's export running in Revit with nobody waiting for it - wait for
+            // it (its own failure is not the one reported) so nothing the cleanup sends next can overtake it.
+            if (pending is { IsCompleted: false } running)
+            {
+                try { await running; }
+                catch (Exception ex) { Log.Warning("Publish to Master: the export queued ahead also failed ({Error})", ex.Message); }
+            }
+
+            throw;
         }
 
         // Every target is either captured or a failure; this path skips none, so SkippedCount is 0 by construction.
         return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures), drawings);
+    }
+
+    /// <summary>How many exported PDFs are read and rendered at once. Each holds one PDF (about 0.1-1 MB) and one 2400 px PNG.</summary>
+    internal const int CaptureParallelism = 4;
+
+    /// <summary>One exported view: its PDF read from the share, normalised and previewed - or why it could not be.</summary>
+    private async Task<(PublishedDrawingCapture? Drawing, string? Failure)> CaptureOneAsync(JsonElement exportReply, PublishedDetailViewRow target, bool singleViewRequest)
+    {
+        try
+        {
+            if (!TryResolveExportedViewPdf(exportReply, target.ViewElementId, target.DetailNumber, singleViewRequest, out var exportedPdf, out var error))
+                return (null, $"{target.DetailNumber}: {error}");
+            var path = ResolveControllerFilePath(exportedPdf);
+            if (!File.Exists(path))
+                return (null, $"{target.DetailNumber}: export returned '{exportedPdf}', but the PDF was not readable.");
+            var bytes = File.ReadAllBytes(path);
+            var preview = await CapturedDetailPdf.RenderPreviewAsync(bytes);
+            return (new PublishedDrawingCapture(target.DetailNumber, bytes, preview.Png, preview.Width, preview.Height), null);
+        }
+        catch (Exception ex)
+        {
+            return (null, $"{target.DetailNumber}: {ex.Message}");
+        }
     }
 
     internal static void RestoreMaster(string masterPath, string? backupPath)
@@ -597,15 +746,9 @@ internal sealed class MasterPublisher
         }, bridgeTimeout);
     }
 
-    /// <summary>
-    /// THE DRIFT CHECK (row 9670, db 201). Publish rebuilds the MASTER's sheets from the database, so a viewport the gatekeeper
-    /// moved in Revit on the MASTER and never saved back would be silently overwritten. So, before anything is prepared or
-    /// written, the MASTER is compared with WHAT THE LAST BUILD LEFT (detail.vw_LastOfficeBuild for the master's file name) -
-    /// not with the office sets, which may have been edited since on purpose. ANY finding, of any kind, stops the publish;
-    /// no recorded build stops it too (the check is never skipped). The MASTER is opened the way AUTHORING is (opendoc,
-    /// not detached) unless it is already open, checked read-only (sheetlayout check), and closed again without saving.
-    /// </summary>
-    private async Task<MasterDriftCheck> CheckMasterAgainstLastBuildAsync(JsonElement session, IReadOnlyDictionary<long, string> detailNumbers, TimeSpan bridgeTimeout)
+    /// <summary>The newest recorded build of the MASTER (detail.vw_LastOfficeBuild for its file name). No build, an empty one, or a
+    /// catalogue that binds no views STOPS the publish - before any model is opened - and is never read as "nothing changed".</summary>
+    private async Task<OfficeBuild> LoadLastBuildAsync(IReadOnlyDictionary<long, string> detailNumbers)
     {
         var document = Path.GetFileName(_options.MasterPath);
         var lastBuild = await _standardsRepository.LoadLastOfficeBuildAsync(document)
@@ -616,6 +759,132 @@ internal sealed class MasterPublisher
             throw new InvalidOperationException($"The last recorded build of {document} (build {lastBuild.Id}) holds no placements. Nothing was published.");
         if (detailNumbers.Count == 0)
             throw new InvalidOperationException("The catalogue binds no detail views, so the MASTER's sheets cannot be checked. Nothing was published.");
+        return lastBuild;
+    }
+
+    /// <summary>What this publish is about to build from, hashed (row 9674): the MASTER and AUTHORING files as they are on the share
+    /// now (read in parallel; a file that cannot be read gives null, which matches nothing), the catalogue as read, and whether Revit
+    /// holds unsaved AUTHORING edits (the ping's "modified"; a reply that does not say counts as unsaved). Also AUTHORING's size and
+    /// write time, so the record can tell whether it changed while the publish ran.
+    /// Db 205: a file whose size and write time equal the ones <paramref name="lastBuild"/> recorded beside its hash is NOT read -
+    /// its recorded hash is reused (<see cref="StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync"/>, which names the fault
+    /// that misses); any other file is hashed in full, as before 205.</summary>
+    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, OfficeBuild lastBuild, IReadOnlySet<string> approved,
+        IReadOnlyList<CatalogueBindingRow> bindings, IReadOnlyList<OfficeLayoutRow>? office)
+    {
+        async Task<string?> HashOrNull(string label, Func<string> path, string? recordedSha256, FileStamp? recordedStamp)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var file = path();
+                var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, recordedSha256, recordedStamp);
+                Log.Information("Publish to Master: {Label} sha256 {Hash} {How} in {Ms} ms ({Path})", label, Short(read.Sha256),
+                    read.Reused ? $"reused from build {lastBuild.Id} (size and write time unchanged; content not read)" : "read", clock.ElapsedMilliseconds, file);
+                // read.Stamp is dropped here on purpose: the build records the MASTER's stamp from its read-back after the replace,
+                // and AUTHORING's from AuthoringStamp() taken around this read (review 4988).
+                return read.Sha256;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
+            {
+                Log.Warning("Publish to Master: the {Label} could not be hashed ({Error}); it counts as changed", label, ex.Message);
+                return null;
+            }
+        }
+
+        var was = lastBuild.Hashes;
+        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath), was?.MasterSha256, was?.MasterStamp);
+        var authoringStampBefore = AuthoringStamp();
+        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath), was?.AuthoringSha256, was?.AuthoringStamp);
+        await Task.WhenAll(master, authoring);
+        var authoringHash = Equals(authoringStampBefore, AuthoringStamp()) ? authoring.Result : null; // written while it was read
+        var catalogue = office is null ? null : PublishSkip.CatalogueSha256(approved, bindings, office);
+        var open = FindOpenDocument(session, _options.AuthoringPath);
+        var unsaved = open is { } doc && (!TryGetBool(doc, "modified", out var modified) || modified);
+        return new PublishInputs(new OfficeBuildHashes(master.Result, authoringHash, catalogue), unsaved, authoringStampBefore);
+    }
+
+    /// <summary>AUTHORING's size and last write time on the share, or null when they cannot be read.</summary>
+    private FileStamp? AuthoringStamp()
+    {
+        try
+        {
+            return StandardDetailsShareFiles.Instance.Stamp(ResolveControllerFilePath(_options.AuthoringPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The hashes recorded with the build: the MASTER as READ BACK from the share now that it is replaced; AUTHORING's only
+    /// when Revit held no unsaved edits of it at the start and the file is as it was then (else null: the next publish runs in full);
+    /// the catalogue as read at the start (approvals were re-checked equal before the replace; bindings and the layout were NOT - the
+    /// connector binds the layout at prepare, later). An edit to either made during the publish and LEFT is caught: the catalogue hash
+    /// covers approvals, bindings and layout, so the next publish's hash differs and it runs in full. The gap is an edit made during
+    /// the publish and UNDONE before the next one (review 4946): the hash matches again while the MASTER holds the edited state - the
+    /// placements comparison in PublishSkip.Decide catches that for a layout position, not for a binding. A publish whose PDF capture was NOT
+    /// complete (published anyway after the "PDFs may remain stale" prompt) records neither AUTHORING's nor the catalogue's hash
+    /// (review 4942): Publish to Master is the only path that captures the MASTER's drawings, so the next publish must not answer
+    /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>
+    private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs, bool pdfCaptureComplete)
+    {
+        // ALWAYS a full read (row 9674, db 205): no recorded hash or stamp is passed, so nothing is reused. The bytes there were
+        // written by Revit's save of the temp and moved in by File.Replace, not by this process, so only reading them proves them.
+        // The stamp returned beside the hash (null when the file changed while it was read) is what the next publish compares.
+        string? master = null;
+        FileStamp? masterStamp = null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(controllerMasterPath, null, null);
+            (master, masterStamp) = (read.Sha256, read.Stamp);
+            Log.Information("Publish to Master: the replaced MASTER read back, sha256 {Hash}, in {Ms} ms", Short(master), clock.ElapsedMilliseconds);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("Publish to Master: the replaced MASTER could not be read back for its hash ({Error}); the next publish checks it in Revit", ex.Message);
+        }
+
+        if (!pdfCaptureComplete)
+        {
+            Log.Warning("Publish to Master: PDF capture was incomplete, so the build records no AUTHORING or catalogue hash; the next publish runs in full");
+            return new OfficeBuildHashes(master, null, null, MasterStamp: masterStamp);
+        }
+
+        // AUTHORING's stamp is the one read before its hash at the start, unchanged after that read and unchanged now.
+        var authoringKept = !inputs.AuthoringHasUnsavedEdits && inputs.AuthoringStamp is not null && Equals(inputs.AuthoringStamp, AuthoringStamp());
+        var authoring = authoringKept ? inputs.Hashes.AuthoringSha256 : null;
+        return new OfficeBuildHashes(master, authoring, inputs.Hashes.CatalogueSha256,
+            MasterStamp: masterStamp, AuthoringStamp: authoring is null ? null : inputs.AuthoringStamp);
+    }
+
+    private sealed record PublishInputs(OfficeBuildHashes Hashes, bool AuthoringHasUnsavedEdits, FileStamp? AuthoringStamp);
+
+    /// <summary>The first 12 hex characters of a hash, for the log; "none" when it is not known.</summary>
+    private static string Short(string? hash) => hash is { Length: >= 12 } ? hash[..12] : "none";
+
+    /// <summary>
+    /// THE DRIFT CHECK (row 9670, db 201). Publish rebuilds the MASTER's sheets from the database, so a viewport the gatekeeper
+    /// moved in Revit on the MASTER and never saved back would be silently overwritten. So, before anything is prepared or
+    /// written, the MASTER is compared with WHAT THE LAST BUILD LEFT (detail.vw_LastOfficeBuild for the master's file name) -
+    /// not with the office sets, which may have been edited since on purpose. ANY finding, of any kind, stops the publish;
+    /// no recorded build stops it too (<see cref="LoadLastBuildAsync"/>, before any model is opened). The check runs IN REVIT
+    /// only when the MASTER file's sha256 differs from the one the last build recorded (row 9674, db 203; a build recorded without
+    /// one - before 203, a baseline, a Save layout - always differs): a MASTER byte-identical to what the build left cannot hold an
+    /// edit made since. A MASTER open in Revit with unsaved edits stops the publish either way. When it runs, the MASTER is opened
+    /// the way AUTHORING is (opendoc, not detached) unless it is already open, checked read-only (sheetlayout check), and closed
+    /// again without saving.
+    /// </summary>
+    private async Task<MasterDriftCheck> CheckMasterAgainstLastBuildAsync(JsonElement session, IReadOnlyDictionary<long, string> detailNumbers,
+        OfficeBuild lastBuild, string? masterSha256Now, TimeSpan bridgeTimeout)
+    {
+        if (!PublishSkip.DriftCheckNeeded(lastBuild, masterSha256Now))
+        {
+            RequireCleanIfOpen(FindOpenMaster(session), MasterUse.Check);
+            Log.Information("Publish to Master: drift check not sent to Revit - the MASTER's sha256 {Hash} equals build {BuildId}'s", Short(masterSha256Now), lastBuild.Id);
+            return new MasterDriftCheck(lastBuild, 0, 0, SkippedByHash: true);
+        }
 
         var check = await OnMasterAsync(session, new
         {
@@ -651,20 +920,10 @@ internal sealed class MasterPublisher
     /// </summary>
     private async Task<BridgeReply> OnMasterAsync(JsonElement session, object request, MasterUse use, TimeSpan bridgeTimeout)
     {
-        var (nothing, then, failedTo) = use == MasterUse.Check
-            ? ("Nothing was published.", "then publish", "checked")
-            : ("Nothing was saved.", "then Save layout", "read");
+        var (nothing, _, failedTo) = Words(use);
         var openMaster = FindOpenMaster(session);
         var masterWasOpen = openMaster is not null;
-        if (openMaster is { } open)
-        {
-            if (!TryGetBool(open, "modified", out var modified))
-                throw new InvalidOperationException($"The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be {failedTo}. Close the MASTER in Revit, {then}. {nothing}");
-            if (modified)
-                throw new InvalidOperationException(use == MasterUse.Check
-                    ? $"The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, {then}. {nothing}"
-                    : $"The MASTER is open in Revit with unsaved changes. Save it in Revit (Save layout reads the saved file), {then}. {nothing}");
-        }
+        RequireCleanIfOpen(openMaster, use);
 
         BridgeReply? reply = null;
         Exception? failure = null;
@@ -771,13 +1030,34 @@ internal sealed class MasterPublisher
         return new MasterLayoutSaveResult(read, plan, buildId);
     }
 
+    private static (string Nothing, string Then, string FailedTo) Words(MasterUse use) => use == MasterUse.Check
+        ? ("Nothing was published.", "then publish", "checked")
+        : ("Nothing was saved.", "then Save layout", "read");
+
+    /// <summary>A MASTER open in Revit is used only when the connector says it has NO unsaved changes (a reply that does not say is
+    /// not a clean MASTER). Throws, naming what was and was not done, otherwise. Nothing to do when it is not open.</summary>
+    private static void RequireCleanIfOpen(JsonElement? openMaster, MasterUse use)
+    {
+        if (openMaster is not { } open) return;
+        var (nothing, then, failedTo) = Words(use);
+        if (!TryGetBool(open, "modified", out var modified))
+            throw new InvalidOperationException($"The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be {failedTo}. Close the MASTER in Revit, {then}. {nothing}");
+        if (modified)
+            throw new InvalidOperationException(use == MasterUse.Check
+                ? $"The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, {then}. {nothing}"
+                : $"The MASTER is open in Revit with unsaved changes. Save it in Revit (Save layout reads the saved file), {then}. {nothing}");
+    }
+
     /// <summary>The MASTER's entry in a ping's "openDocs", or null when it is not open.</summary>
-    private JsonElement? FindOpenMaster(JsonElement ping)
+    private JsonElement? FindOpenMaster(JsonElement ping) => FindOpenDocument(ping, _options.MasterPath);
+
+    /// <summary>The entry for <paramref name="documentPath"/> in a ping's "openDocs", or null when it is not open.</summary>
+    private static JsonElement? FindOpenDocument(JsonElement ping, string documentPath)
     {
         foreach (var doc in EnumerateResultItems(ping, "openDocs"))
         {
             if (TryGetString(doc, "path") is { Length: > 0 } path
-                && string.Equals(Path.GetFullPath(path), Path.GetFullPath(_options.MasterPath), StringComparison.OrdinalIgnoreCase))
+                && string.Equals(Path.GetFullPath(path), Path.GetFullPath(documentPath), StringComparison.OrdinalIgnoreCase))
                 return doc;
         }
 
@@ -786,7 +1066,8 @@ internal sealed class MasterPublisher
 
     /// <summary>Records the build after the MASTER is replaced. A failure is returned, loud, never thrown away: the MASTER is
     /// already replaced, and the next publish's drift check would compare it with the build before this one.</summary>
-    private async Task<(int? BuildId, string? Failure)> RecordBuildAsync(IReadOnlyList<OfficeBuildPlacement> built, string changedBy, string? backupPath, OfficeBuild lastBuild)
+    private async Task<(int? BuildId, string? Failure)> RecordBuildAsync(IReadOnlyList<OfficeBuildPlacement> built, string changedBy, string? backupPath, OfficeBuild lastBuild,
+        OfficeBuildHashes hashes)
     {
         string Failed(string why) =>
             $"The MASTER was replaced, but what it holds was NOT recorded in KorStandards: {why} "
@@ -797,7 +1078,8 @@ internal sealed class MasterPublisher
         try
         {
             var recorded = await _promoterRepository.RecordOfficeBuildAsync("publish", Path.GetFileName(_options.MasterPath), built,
-                $"Publish to Master {DateTime.UtcNow:O}" + (backupPath is null ? "" : $"; previous MASTER kept as {Path.GetFileName(backupPath)}"), changedBy);
+                $"Publish to Master {DateTime.UtcNow:O}" + (backupPath is null ? "" : $"; previous MASTER kept as {Path.GetFileName(backupPath)}"), changedBy,
+                hashes: hashes);
             return recorded.Ok && recorded.BuildId is { } id ? (id, null) : (null, Failed(recorded.Message));
         }
         catch (Exception ex)
@@ -1300,4 +1582,37 @@ internal sealed class MasterPublisher
     }
 
     private sealed record BridgeView(long Id, string Name);
+}
+
+/// <summary>
+/// The step log of a publish (board row 9674): each step's own time and the time since the start, as Serilog lines in the app's
+/// log (%APPDATA%\KorOperations\logs), so a real run is measured from the log alone. Each bridge call inside a step logs its own
+/// queued / detected / read lines (<see cref="DrafterBridgeClient"/>); the step line closes the gap between them.
+/// </summary>
+internal sealed class PublishSteps
+{
+    private readonly ILogger _log;
+    private readonly string _what;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private long _last;
+    private string _lastStep = "start";
+
+    internal PublishSteps(ILogger log, string what)
+    {
+        _log = log;
+        _what = what;
+        _log.Information("{What}: started", what);
+    }
+
+    internal void Done(string step)
+    {
+        var now = _clock.ElapsedMilliseconds;
+        _log.Information("{What} step: {Step} took {StepMs} ms ({TotalMs} ms since the start)", _what, step, now - _last, now);
+        _last = now;
+        _lastStep = step;
+    }
+
+    internal void Stopped(Exception ex)
+        => _log.Warning("{What}: stopped {StepMs} ms after step '{LastStep}' ({TotalMs} ms since the start): {Error}",
+            _what, _clock.ElapsedMilliseconds - _last, _lastStep, _clock.ElapsedMilliseconds, ex.Message);
 }

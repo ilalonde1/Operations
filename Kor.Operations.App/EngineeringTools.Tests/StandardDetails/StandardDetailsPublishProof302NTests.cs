@@ -242,11 +242,15 @@ public sealed class StandardDetailsPublishProof302NTests
             savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
             if (Environment.GetEnvironmentVariable("KOR_SD_PROOF_MOVE_HELD") == "1")
             {
-                // The flag is checked, not trusted: the office already equals the last build (asserted at START above), and a proof
-                // MASTER that still equals the real one cannot hold the move, so the skip is refused then.
+                // A NECESSARY condition only, not proof the move is held (review 4915): the office already equals the last build
+                // (asserted at START above), and a proof MASTER byte-identical to the real one cannot hold the move, so the skip is
+                // refused then. A different hash does not show the +20 mm move is there (a re-saved copy without it, or a real
+                // MASTER changed since the copy, would pass); step 3's Changed == 1 assert is what fails in that case.
+                // Nothing was shifted on this path, so the finally must not write the office sheet back - set before the check,
+                // so a refusal (or a hash read that throws) makes no needless database write.
+                restored = true;
                 var realMaster = @"\\Kor-fs01\Drafting\KOR-Standards\template\MASTER\KOR-Standard-Details-R24.rvt";
                 Assert.NotEqual(Sha256(realMaster), Sha256(ProofMaster));
-                restored = true;
                 Note($"save-layout steps 1-2 skipped: the proof MASTER already holds {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} at +{ShiftMm} mm; "
                      + $"proof MASTER sha256 {Sha256(ProofMaster)[..12]}");
             }
@@ -436,8 +440,8 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
 
     private static string Sha256(string path)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        // The app's one file hasher (row 9674), so the proof compares what the publish records.
+        return StandardDetailsFileStore.Sha256OfFileAsync(path).GetAwaiter().GetResult();
     }
 
     // ------------------------------------------------------------------ the office layout (vw_ProjectSetDetails, Owner 'office')
@@ -531,7 +535,7 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
             => Task.FromResult(replaceMaster()); // the proof MASTER only; no drawing goes to the database
 
         public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
-            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
+            string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null, OfficeBuildHashes? hashes = null)
         {
             Placements = placements;
             return Task.FromResult(new OfficeBuildRecordResult(true, "captured by the proof, not recorded", 0));
