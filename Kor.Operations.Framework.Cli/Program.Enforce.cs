@@ -54,7 +54,7 @@ public static partial class Program
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
-        // --only takes a comma list (bash, sql-schema, board-time, commit-scope); a name it does not know is ignored
+        // --only takes a comma list (bash, sql-schema, board-time, commit-scope, run-sample); a name it does not know is ignored
         var only = OnlyNames(o);
         // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
         // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
@@ -77,12 +77,20 @@ public static partial class Program
                 output.WriteLine("allow: the commit scope guard allows");
             return 0;
         }
+        // claude_run_sample_guard.py's port (IAN'S PLAN step 6): --only run-sample runs this guard alone (the replay)
+        if (only.Contains(RunSampleGuard.OnlyName))
+        {
+            if (!RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log) && !hook)
+                output.WriteLine("allow: the run-sample guard allows");
+            return 0;
+        }
         // --only bash / sql-schema / bash,sql-schema: those guards alone (the replays; the personal folders' line runs
         // bash,sql-schema); every other guard and check is skipped
         var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName);
         string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
         if (!onlyBash)
         {
+            if (RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log)) return 0;
             if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
             if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
             if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;

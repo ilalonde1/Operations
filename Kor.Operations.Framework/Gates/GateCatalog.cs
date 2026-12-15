@@ -62,6 +62,7 @@ public static class GateCatalog
             new GateName(BoardTimeGuard.GuardName, true),   // IAN'S PLAN step 6: board_time_guard.py ported whole, logged as 'board_time'
             new GateName(CommitScopeGuard.GuardName, true),   // IAN'S PLAN step 6: commit_scope_guard.py ported, narrowed, logged as 'commit_scope'
             new GateName(SqlSchemaGuard.GuardName, true),   // IAN'S PLAN step 6: claude_sql_schema_guard.py ported, narrowed to SQL that runs, logged as 'sql_schema'
+            new GateName(RunSampleGuard.GuardName, true),   // IAN'S PLAN step 6: claude_run_sample_guard.py's SAMPLE-FIRST STOP rule, logged as 'run-sample'
             new GateName(CheckStore.Guard, true),
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },
