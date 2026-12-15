@@ -73,6 +73,7 @@ public static partial class Program
                 "plan-review" => PlanReviewVerb(o, stdin, output, error, hook, board, hookErrorLog),
                 "board-time" => BoardTimeVerb(o, output, error),
                 "commit-scope" => CommitScopeVerb(o, output, error),
+                "sql-schema" => SqlSchemaVerb(o, output, error),
                 "role" => RoleVerb(o, output, db),
                 "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),

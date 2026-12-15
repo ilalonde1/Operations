@@ -54,9 +54,11 @@ public static partial class Program
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
+        // --only takes a comma list (bash, sql-schema, board-time, commit-scope); a name it does not know is ignored
+        var only = OnlyNames(o);
         // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
         // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
-        if (tool == "SendMessage" || o.Get("--only") == "board-time")
+        if (tool == "SendMessage" || only.Contains("board-time"))
         {
             using var whole = JsonDocument.Parse(raw);
             if (!BoardTimeRefusal(o, whole.RootElement, output, hook, board, LogBt) && !hook) output.WriteLine("allow: the board time guard allows");
@@ -69,14 +71,15 @@ public static partial class Program
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         // commit_scope_guard.py's port (IAN'S PLAN step 6): --only commit-scope runs this guard alone (the replay)
-        if (o.Get("--only") == "commit-scope")
+        if (only.Contains("commit-scope"))
         {
             if (!CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log) && !hook)
                 output.WriteLine("allow: the commit scope guard allows");
             return 0;
         }
-        // --only bash: the bash guard alone (the replay of its refusals); every other guard and check is skipped
-        var onlyBash = o.Get("--only") == "bash";
+        // --only bash / sql-schema / bash,sql-schema: those guards alone (the replays; the personal folders' line runs
+        // bash,sql-schema); every other guard and check is skipped
+        var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName);
         string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
         if (!onlyBash)
         {
@@ -85,6 +88,9 @@ public static partial class Program
             if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;
             if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out budgetWarning, db, transcript)) return 0;
         }
+        // claude_sql_schema_guard.py's port (IAN'S PLAN step 6), narrowed to SQL that runs
+        if ((!onlyBash || only.Contains(SqlSchemaGuard.OnlyName))
+            && SqlSchemaRefusal(o, tool, input, cwd, session, transcript, agent, hookEvent, output, hook, board, Log)) return 0;
         // claude_bash_guard.py's kept rules (IAN'S PLAN step 6); its run records are read once per Bash/PowerShell call
         var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd) : null;
         // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
@@ -119,8 +125,8 @@ public static partial class Program
             if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log)) return 0;
         }
         if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
-        if (BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
-        if (onlyBash) { Allow("allow: the bash guard allows (--only bash)"); return 0; }
+        if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
+        if (onlyBash) { Allow($"allow: the {string.Join(" and ", only.Where(n => n is "bash" or SqlSchemaGuard.OnlyName))} guard{(only.Contains("bash") && only.Contains(SqlSchemaGuard.OnlyName) ? "s allow" : " allows")} (--only {o.Get("--only")})"); return 0; }
         IReadOnlyList<LiveCheck>? checks;
         string source;
         var mainSession = string.IsNullOrEmpty(agent) && transcript?.Replace('\\', '/').Contains("/subagents/", StringComparison.OrdinalIgnoreCase) != true;
@@ -345,6 +351,10 @@ public static partial class Program
             : "deny: " + reason);
         return true;
     }
+
+    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, board-time, commit-scope), trimmed; empty when absent.</summary>
+    private static HashSet<string> OnlyNames(Options o) =>
+        (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

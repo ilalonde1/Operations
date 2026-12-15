@@ -46,73 +46,22 @@ public static partial class SqlWriteCutGuard
             $"Budget guard could not check {input} in segment [{segment}] for a Budget write or an unpinned board UPDATE (row 9728): {why}. " +
             "Use a literal path to a readable .sql file, or a literal -Q query.");
         BudgetRefusal? Warning() => warnings.Count == 0 ? null : new(command, null, string.Join(" ", warnings)) { IsWarning = true };
-        IReadOnlyList<CommandSegment> segments;
-        try
-        {
-            segments = CommandSegments.Of(command, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, cwd);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
+        // the shared extraction (SqlWriteCutGuard.Runs.cs), also read by SqlSchemaGuard
+        if (SqlRuns(tool, command, cwd) is not { } runs)
         {
             Warn(command, "the command's SQL inputs", "SQL command inspection failed");
             return Warning();
         }
-        var dir = cwd;
-        foreach (var seg in segments)
+        foreach (var run in runs)
         {
+            if (run.Sql is null) { Warn(run.Segment, run.Input, run.Unreadable ?? "SQL inspection failed"); continue; }
             try
             {
-                var (words, _) = DrafterPythonGuard.Parse(seg.Text, seg.Shell);
-                if (words.Count == 0) continue;
-                if (words[0] == "&" && words.Count > 1) words.RemoveAt(0);
-                var program = Path.GetFileNameWithoutExtension(words[0].Replace('\\', '/')).ToLowerInvariant();
-                if (program is "cd" or "set-location" or "sl" or "pushd" && words.Count > 1)
-                {
-                    dir = CommandSegments.ResolvePath(words[^1], dir ?? Environment.CurrentDirectory);
-                    continue;
-                }
-                var sqlClient = program is "sqlcmd" or "invoke-sqlcmd";
-                var oqStart = program is "python" or "python3" or "py" ? OqArgumentsStart(words) : -1;
-                var oq = oqStart >= 0;
-                var script = program == "invoke-korsqlscript" || program is "powershell" or "pwsh" && words.Skip(1).Any(w => Path.GetFileNameWithoutExtension(w.Replace('\\', '/')).Equals("Invoke-KorSqlScript", StringComparison.OrdinalIgnoreCase));
-                if (!sqlClient && !oq && !script) continue;
-                for (var i = oq ? oqStart : 1; i < words.Count; i++)
-                {
-                    // sqlcmd (also oq.py's forwarded arguments) is case-sensitive: -I is a switch, -i is a file.
-                    // PowerShell parameter names remain case-insensitive.
-                    var sqlcmdFlags = program == "sqlcmd" || oq;
-                    var flag = sqlcmdFlags ? words[i] : words[i].ToLowerInvariant();
-                    var file = sqlcmdFlags ? flag == "-i" : flag is "-i" or "-inputfile" || script && flag == "-path";
-                    var query = sqlcmdFlags ? flag is "-q" or "-Q" : flag is "-q" or "-query";
-                    if (!file && !query) continue;
-                    if (++i >= words.Count) { Warn(seg.Text, flag, "SQL input is missing"); continue; }
-                    var input = $"{flag} {words[i]}";
-                    try
-                    {
-                        string sql;
-                        if (file)
-                        {
-                            var path = CommandSegments.ResolvePath(words[i], dir ?? Environment.CurrentDirectory);
-                            if (path is null || !File.Exists(path) || new FileInfo(path).Length > CommandSegments.MaxScriptBytes)
-                            { Warn(seg.Text, input, "SQL input file cannot be inspected"); continue; }
-                            sql = File.ReadAllText(path);
-                        }
-                        else
-                        {
-                            sql = words[i];
-                            if (sql.StartsWith('$') || sql.StartsWith('@'))
-                            { Warn(seg.Text, input, "SQL input is not literal"); continue; }
-                        }
-                        if (BudgetSql(sql, approved) is { } refusal) return refusal;
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
-                    {
-                        Warn(seg.Text, input, "SQL inspection failed");
-                    }
-                }
+                if (BudgetSql(run.Sql, approved) is { } refusal) return refusal;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException or NotSupportedException)
             {
-                Warn(seg.Text, "the segment's SQL inputs", "SQL segment inspection failed");
+                Warn(run.Segment, run.Input, "SQL inspection failed");
             }
         }
         return Warning();
@@ -348,7 +297,7 @@ public static partial class SqlWriteCutGuard
     }
 
     // Preserve identifiers and punctuation; remove string values and comments before looking for assignments/row IDs.
-    private static string SqlIdentifiers(string sql)
+    internal static string SqlIdentifiers(string sql)
     {
         var result = new StringBuilder();
         for (var i = 0; i < sql.Length; i++)
