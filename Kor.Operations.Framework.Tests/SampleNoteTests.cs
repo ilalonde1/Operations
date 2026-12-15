@@ -179,6 +179,17 @@ public sealed class SampleNoteTests
     [InlineData("python tools/ls/find.py | head -5")]
     public void ACutPageOfAFile_OrTheEndOfARun_IsSilent(string command) => Assert.Null(Note(command, Lines(5)));
 
+    // review 5477: the $( ) a loop runs over, or one inside a group, changes nothing that the group holds (a list that only feeds a
+    // loop of cat leaves pages to cut); xargs options with a value
+    [Theory]
+    [InlineData("for f in $(ls); do grep -n x $f; done | head -5", true)]
+    [InlineData("for f in $(ls); do cat $f; done | head -5", false)]
+    [InlineData("(echo $(ls); cat x) | head -5", false)]
+    [InlineData("cat names.txt | xargs -I % grep -l x % | head -5", true)]
+    [InlineData("cat names.txt | xargs -d '\\n' grep -l x | head -5", true)]
+    public void ASubstitutionInALoopOrGroup_AndXargsOptions_AreReadPast(string command, bool noted) =>
+        Assert.Equal(noted, Note(command, Lines(5)) is not null);
+
     // ---- Python's own readings --------------------------------------------------------------------------------------------------
 
     [Fact]

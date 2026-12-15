@@ -47,7 +47,8 @@ internal static class OutputCuts
 /// the end of a build, test, push, commit, review or other tool run. NOT SEEN, the same class: a program's own list cut by head
 /// (takeoff ... | head, kor approval find | head); SQL through a .py (oq.py ... | head); a search kept in a variable or a file and then
 /// cut (x=$(grep ...); echo "$x" | head), or run by a function, alias or script; a search with backticks in its arguments; a
-/// powershell -Command "..." followed by a redirect. Noted though it lists nothing: git branch -D x | tail, git diff --stat | tail -1.
+/// powershell -Command "..." followed by a redirect; fgrep, git stash list, git tag and git reflog, which the rule does not name.
+/// Noted though it lists nothing: git branch -D x | tail, git diff --stat | tail -1.
 ///
 /// DOES NOT COVER. A failed call (PostToolUseFailure). PowerShell and Glob. Bash: a cut whose limit cannot be read (tail -n +N, grep
 /// -m, a sed window not from line 1, head -c) or that another stage follows is noted even when nothing was cut, and so is a
@@ -132,6 +133,7 @@ public static class SampleNote
         var pieces = BashGuard.Pieces(cmd, Shell.Bash);
         var k = pieces.FindLastIndex(p => p.Start <= at);
         var (held, group) = (IsSearch(pieces[k].Text), 0);
+        var before = new Stack<bool>();   // what was held to the right of each ) not yet opened
         while (!(held && group == 0) && --k >= 0)
         {
             var (text, sep) = (pieces[k].Text, pieces[k].After);
@@ -139,7 +141,8 @@ public static class SampleNote
             if (group == 0 && sep is not ("|" or ")")) return false;
             group += (sep == ")" ? 1 : sep == "(" ? -1 : 0) + (Closes.IsMatch(text) ? 1 : 0) - Opens.Match(text).Groups["o"].Captures.Count;
             group = Math.Max(0, group);
-            if (group == 0 && sep == "(" && Regex.IsMatch(text, @"[$<>]\z", Opt)) held = false;   // that was an argument: $( ) or <( )
+            if (sep == ")") before.Push(held);
+            else if (sep == "(" && before.TryPop(out var was) && Regex.IsMatch(text, @"[$<>]\z", Opt)) held = was;   // that was an argument: $( ) or <( )
             held |= IsSearch(text);
         }
         return held;
@@ -150,7 +153,7 @@ public static class SampleNote
         CommandSegments.Of(BashGuard.Head(Opens.Replace(piece, "")), Shell.Bash, readScripts: false).Any(s =>
         {
             // xargs is off the front already: its own options and their values are skipped here
-            var words = BashGuard.Words(BashGuard.Head(s.Text), s.Shell).SkipWhile(w => w.StartsWith('-') || w == "{}" || w.All(char.IsDigit)).ToList();
+            var words = BashGuard.Words(BashGuard.Head(s.Text), s.Shell).SkipWhile(w => w.StartsWith('-') || !w.Any(char.IsLetter) || w == @"\n").ToList();
             var program = words.Count > 0 ? BashGuard.Program(words[0]) : "";
             return Searches.Contains(program)
                 || (program == "kor" || program.StartsWith('$')) && words.ElementAtOrDefault(1) is "recall" or "events" or "memory" or "start"
