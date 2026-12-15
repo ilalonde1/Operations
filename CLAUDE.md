@@ -219,7 +219,8 @@ on — so a defect was marked CLOSED on evidence that never supported it, and th
 report was telling her 4.3 in for linework she would have gone back to five locations to find.
 
 It was caught by an audit, not by anything in the loop. So it is a hook now:
-`kor capture-tool` (until 14 Dec `claude_bash_sample_guard.py`) stamps every truncated result as a sample, in the same text the
+`kor capture-tool` (until 14 Dec `claude_bash_sample_guard.py`) stamps a cut search or list as a sample
+(since 15 Dec; a page of a file or the end of a build is not stamped), in the same text the
 claim gets written from. Silent when the command already counts the population.
 
 ⚠ The general lesson is the one this file keeps proving: **a rule that lives only in prose loses to
