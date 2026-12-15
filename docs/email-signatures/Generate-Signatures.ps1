@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Generate per-user signature files from signature-template.html + roster.csv
   and stage them on the LAN share for the deploy logon script.
@@ -39,6 +39,16 @@ $roster = Import-Csv $rosterPath
 
 $template = Get-Content (Join-Path $PSScriptRoot 'signature-template.html') -Raw
 $template = $template -replace '(?s)^<!--.*?-->\s*', ''   # strip the instruction comment
+
+# Seasonal notice: appended as the last row. Delete holiday-notice.html and regenerate to remove it.
+$noticePath = Join-Path $PSScriptRoot 'holiday-notice.html'
+if (Test-Path $noticePath) {
+    $hat = 'data:image/jpeg;base64,' + [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'santa-hat.jpg')))
+    $notice = (Get-Content $noticePath -Raw).TrimEnd().Replace('{{HAT_B64}}', $hat)
+    $end = $template.LastIndexOf('</table>')
+    if ($end -lt 0) { throw 'signature-template.html has no closing table tag' }
+    $template = $template.Insert($end, "$notice`n")
+}
 
 # Logo as base64 data URI — Word embeds it as cid: attachment at send and it
 # survives roaming-signature sync (same mechanism as the fleet's old sigs)

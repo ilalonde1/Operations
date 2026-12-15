@@ -68,6 +68,14 @@ touches their own Outlook.
 > want it maximally clean. If the wording and look are good I can roll it out
 > to everyone automatically; nobody has to touch their own Outlook.
 
+## Seasonal notice (holiday closure)
+
+If `holiday-notice.html` exists, `Generate-Signatures.ps1` appends it as the last
+row of every signature, with `santa-hat.jpg` embedded. To remove it: delete
+`holiday-notice.html`, regenerate, and rerun both pushes. Before any push, compare the
+live files with `generated\`: people edit their own, and the push overwrites them.
+`Push-CloudSignatures.ps1` does not handle the hat (Exchange strips data URIs).
+
 ## Notes / caveats
 
 - **jbryson is OPTED OUT (2026-07-10, Ian's instruction)**: reverted to his
