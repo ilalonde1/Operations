@@ -260,10 +260,10 @@ against you to get things done."
 The general fault: a decision the user has already made, re-decided by drawing a finer line than he
 drew, and written into a document instead of asked in chat. The line is his, not Claude's. Any
 design that would call the API stops, says so in one sentence in chat, and proposes the in-session
-equivalent. So it is a hook now: `tools/claude_api_guard.py` denies a Write or Edit that carries an
-API marker into `docs/codex/` or the Director, Knowledge or CLI code paths, and denies any command
-that fires `/ask`, a `run-now`, or api.anthropic.com. Only a user message containing
-`IAN-APPROVED-API-USE` lifts it. The existing `/ask` and COO card are Ian's call, not precedent.
+equivalent. It was a hook until 14 Dec 2026 (`tools/claude_api_guard.py`, lifted only by a user message
+containing `IAN-APPROVED-API-USE`); the check was dropped on Ian's word that day ("drop 4 - I will
+eventually use the api", #155899). Nothing mechanical refuses an API call now and that phrase lifts
+nothing; the rule stands until Ian changes it. The existing `/ask` and COO card are Ian's call, not precedent.
 
 ## 15. HOW WE BUILD IS EDICT: the process is a product.
 
