@@ -15,8 +15,9 @@ run and shows the password is not in it (it goes in `SQLCMDPASSWORD`). `oqwide.p
     python -I tools/SqlQuery/oqwide.py -q "SELECT ..."        # same as oq.py --wide
 
 Both pass `-l 15 -t 120` (login 15 s, query 120 s), so a VPN stall is an error, never a hang. That is
-what the bash guard's SQL rule (rule 6 in `tools/claude_bash_guard.py`) relies on: a raw `sqlcmd`
-without `-t` is denied; these helpers are allowed.
+why to use them: a raw `sqlcmd` without `-t` waits forever. The bash guard's rule that denied one
+(rule 6 of `claude_bash_guard.py`) was not carried into `kor enforce` when that file was deleted on
+14 Dec 2026, so nothing refuses it now.
 
 `sqlcmd` defaults `QUOTED_IDENTIFIER` OFF. Any script that writes to a table with a filtered index
 (IntelPerson has one) must start with `SET QUOTED_IDENTIFIER ON;`.

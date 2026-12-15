@@ -24,8 +24,8 @@ form: 33 of the 33 cut calls that have a structured record stamped. Text form: 5
 silent cuts stay invisible, which is the reason the structured form is read first.
 DOES NOT COVER:
   - a search that is complete but in the WRONG PLACE or with the WRONG WORD: nothing was cut, so it stays silent,
-    and the absence claim it supports is just as false (CLAUDE.md rule 1's second blind spot; claude_absence_guard
-    is the check for the claim itself);
+    and the absence claim it supports is just as false (CLAUDE.md rule 1's second blind spot; the C# absence-claim
+    guard in `kor capture-check --hook` is the check for the claim itself);
   - an `offset` that skips the start of the results (only a cut at the end sets appliedLimit);
   - truncation inside a single over-long line, or a result saved to a file because it was too big for the context.
 SAME-CLASS FAULT IT WOULD MISS: a Glob listing cut off at its own result cap -- Glob has no appliedLimit field.

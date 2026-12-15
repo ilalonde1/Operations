@@ -11,7 +11,7 @@ How it decides: the session's own transcript (the hook payload names it) holds t
 (row 2092 item 3; it was claude_prompt_recorder.py's local file).
 A command in one of the CLASSES below is allowed only if one of that class's verbs appears
 in the last LOOKBACK messages. Otherwise it is denied with a one-line reason, before the
-action -- the same moment claude_bash_guard.py fires.
+action -- the same moment kor enforce's bash rules fire.
 
 What it gates: only actions on ANOTHER machine -- remote services, remote process execution,
 copying onto or deleting from a c$/admin$ share, and pulling event logs or dumps off one.

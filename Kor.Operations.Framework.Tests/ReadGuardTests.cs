@@ -9,8 +9,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Board row 1936: a main session holds findings, not raw material. The sizes are ReadGuard's; the hook is driven with real
 /// hook JSON and a transcript on disk; the refusal row is on live KorStandards in a rolled-back transaction.
 /// Covers: what is refused, what passes, a subagent, the row, the fail-open; the output warning, once per crossing; the replay.
-/// Does NOT cover: Claude Code applying the deny (the live proof pipes JSON through the built kor), or the look guard's credit
-/// for a helper's look, which is tested in tools/claude_look_guard_test.py beside the guard.
+/// Does NOT cover: Claude Code applying the deny (the live proof pipes JSON through the built kor).
 /// </summary>
 [Collection(LiveDb.Name)]
 public sealed class ReadGuardTests : IDisposable
