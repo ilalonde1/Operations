@@ -21,7 +21,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// WHERE: sessions whose --module is Framework, whatever repo they commit in, as the Python hook was wired. Widening it to the other
 /// KOR folders is a separate decision of Ian's.
 /// DOES NOT SEE: a step inside ( ), { } or a called script; a step behind timeout, then or another wrapper, git with an option other
-/// than -C, a python test whose path holds a space (the Python's limits); a
+/// than -C, a python script (test or kor_review) whose path holds a space, a quoted "HEAD" (the Python's limits); which branch of an
+/// `if` on the result a step is in (else is the right one after `-ne 0`); a
 /// failure hidden by a pipe (BashGuard's pipefail rule); a failed push or review; a test's repo is the folder it runs in, not the
 /// project it names. A command the lexer cannot read is allowed.
 /// SAME-CLASS MISS: `dotnet test X; echo "exit $?" &amp;&amp; kor-publish` - a send that is not git runs after the failed test.
@@ -57,7 +58,7 @@ public static class CommitProofGuard
     private static readonly Regex Condition = new(@"\A(?:(?:if|elif)\b|\[|test\s)", RegexOptions.CultureInvariant, T);
     private static readonly Regex Status = new(@"\$\?|PIPESTATUS|LASTEXITCODE", I, T);
     private static readonly Regex Assigned = new(@"\A(?:export\s+)?\$?([A-Za-z_]\w*)\s*=", RegexOptions.CultureInvariant, T);
-    private static readonly Regex Output = new(@"(?:>>?|\btee(?:\s+-a)?|Out-File|Tee-Object)\s*(?!/dev/null|\$null)(""[^""]+""|'[^']+'|[^\s""'&|;]+)", I, T);
+    private static readonly Regex Output = new(@"(?:>>?(?!>)|\btee(?:\s+-a)?|Out-File|Tee-Object)\s*(?!/dev/null|\$null)(""[^""]+""|'[^']+'|[^\s""'&|;]+)", I, T);
 
     /// <summary>The refusal for a Bash / PowerShell command, or null (allow).</summary>
     public static Refusal? Decide(string tool, string command, string? cwd)
@@ -101,7 +102,7 @@ public static class CommitProofGuard
     {
         var cut = Enumerable.Range(j + 1, k - j).FirstOrDefault(x => s[x].Before is ";" or "\n", -1);
         if (cut < 0) return false;
-        if (Enumerable.Range(j + 1, cut - j - 1).Any(x => s[x].Before == "||" && Regex.IsMatch(s[x].Text, @"\b(?:exit|return)\b", I, T))) return false;
+        if (Enumerable.Range(j + 1, cut - j - 1).Any(x => s[x].Before == "||" && Regex.IsMatch(s[x].Text, @"(?:\A|[;{&|\n])\s*(?:exit|return)\b", I, T))) return false;
         // the && chain k ends: a condition on j's result, or (after a test or build) a later test or build whose own exit code counts
         for (var x = k; x - 1 > j && s[x].Before is "&&" or "|"; x--)
             if (s[x].Before == "&&" && (test && Test.IsMatch(s[x - 1].Text) || OnResult(s, j, x - 1))) return false;

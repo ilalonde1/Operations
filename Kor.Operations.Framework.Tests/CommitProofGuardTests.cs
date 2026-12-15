@@ -139,6 +139,7 @@ public sealed class CommitProofGuardTests : IDisposable
     [InlineData(true, "dotnet test X; if [ $? -eq 0 ]; then echo ok; fi; git commit -m x")]
     [InlineData(true, "dotnet test X; echo \"exit $?\" && git commit -m x")]
     [InlineData(true, "dotnet test X 2>/dev/null; if ls y 2>/dev/null; then git add a && git commit -m x; fi")]
+    [InlineData(false, "dotnet test X; if [ $? -ne 0 ]; then echo bad; else git add a && git commit -m x; fi")]
     // a later test or build, joined with && and its own exit code
     [InlineData(false, "python x_test.py; python x_test.py && git commit -m x")]
     [InlineData(true, "python x_test.py; python x_test.py | tail -1 && git commit -m x")]
@@ -146,6 +147,12 @@ public sealed class CommitProofGuardTests : IDisposable
     // R4
     [InlineData(false, "python -I tools/kor_review.py review --shas $(git rev-parse --short HEAD)")]
     public void TheNarrowings(bool refused, string command) => Assert.Equal(refused, Rule(command) is not null);
+
+    /// <summary>Review 5445: a quoted "exit" is no exit, and >>/dev/null is no output file a later if can read.</summary>
+    [Theory]
+    [InlineData("dotnet test X || echo \"exit $?\"; git commit -m x")]
+    [InlineData("dotnet test X >>/dev/null; if ls y 2>/dev/null; then git add a && git commit -m x; fi")]
+    public void WhatOnlyLooksLikeAGate_IsRefused(string command) => Assert.Equal("R3", Rule(command));
 
     [Theory]
     [InlineData(true, "git commit -m 'x' 2>&1 | Select-Object -Last 1; git push")]
