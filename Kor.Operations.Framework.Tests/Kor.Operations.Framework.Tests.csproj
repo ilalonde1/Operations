@@ -26,6 +26,7 @@
     <None Include="Fixtures\plan-review\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\bash-guard\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\board-time\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\commit-proof\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kor.Operations.Framework\Kor.Operations.Framework.csproj" />

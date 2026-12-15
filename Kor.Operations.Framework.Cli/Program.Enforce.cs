@@ -54,7 +54,7 @@ public static partial class Program
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
         void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
-        // --only takes a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install); a name it does not know is ignored
+        // --only takes a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install, commit-proof); a name it does not know is ignored
         var only = OnlyNames(o);
         // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
         // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
@@ -91,6 +91,13 @@ public static partial class Program
                 output.WriteLine("allow: the kor install guard allows");
             return 0;
         }
+        // commit_proof_guard.py's port (IAN'S PLAN step 6): --only commit-proof runs this guard alone (the replay)
+        if (only.Contains(CommitProofGuard.OnlyName))
+        {
+            if (!CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log) && !hook)
+                output.WriteLine("allow: the commit proof guard allows");
+            return 0;
+        }
         // --only bash / sql-schema / asked, or any of them together: those guards alone (the replays; the personal folders' line runs
         // bash,sql-schema,asked); every other guard and check is skipped
         var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName) || only.Contains(AskedGuard.OnlyName);
@@ -99,6 +106,7 @@ public static partial class Program
         {
             if (RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log)) return 0;
             if (KorInstallRefusal(o, tool, input, cwd, session, hookEvent, output, hook, board, Log)) return 0;
+            if (CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log)) return 0;
             if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
             if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
             if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;
@@ -376,7 +384,7 @@ public static partial class Program
         return true;
     }
 
-    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install), trimmed; empty when absent.</summary>
+    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install, commit-proof), trimmed; empty when absent.</summary>
     private static HashSet<string> OnlyNames(Options o) =>
         (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
 
