@@ -908,19 +908,14 @@ public static class WholeGate
         }
     }
 
-    // claude_bash_sample_guard.py's cut list (repo rule 7: raw patterns), ported; tail -n +N keeps every line after N, so it is no cut
-    private static readonly (Regex Re, string How)[] Cuts =
-    {
-        (new Regex(@"\|\s*head\b", Ci), "head"),
-        (new Regex(@"\|\s*tail\b(?!\s+-n\s*\+)(?!\s+\+)", Ci), "tail"),
-        (new Regex(@"(?:^|[;&|]\s*)head\s+-", Ci), "head"),
-        (new Regex(@"(?:^|[;&|]\s*)tail\s+-(?!n\s*\+)", Ci), "tail"),
-        (new Regex(@"grep\b[^|;]*\s-\w*m\s*\d+", Ci), "grep -m"),
-        (new Regex(@"sed\s+-n\s+['""]?\d+\s*,\s*\d+p", Ci), "sed -n range"),
-        (new Regex(@"Select-Object\s+-First\b", Ci), "Select-Object -First"),
-        (new Regex(@"\bcut\s+-c", Ci), "cut -c"),
-        (new Regex(@"\b(?:Get-Content|gc)\b[^;|\r\n]*\s-(?:Tail|TotalCount)\b", Ci), "Get-Content limit"),
-    };
+    // the shared cut list (OutputCuts, beside the sample note's port of claude_bash_sample_guard.py) read without case; tail -n +N keeps
+    // every line after N, so it is no cut; two limiters of this gate's own are added
+    internal static readonly (Regex Re, string How)[] Cuts = Enforce.OutputCuts.All.Select(c => (new Regex(c.Pattern + c.NotFromLine, Ci), c.How))
+        .Concat(new[]
+        {
+            (new Regex(@"\bcut\s+-c", Ci), "cut -c"),
+            (new Regex(@"\b(?:Get-Content|gc)\b[^;|\r\n]*\s-(?:Tail|TotalCount)\b", Ci), "Get-Content limit"),
+        }).ToArray();
     /// <summary>The call's output may not be the whole: a cut command (unless it provably kept every line, <see cref="KeptWhole"/>),
     /// a paginated Grep, a partial Read.</summary>
     public static bool IsCut(WholeEv e)

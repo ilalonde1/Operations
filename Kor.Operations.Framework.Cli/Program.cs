@@ -393,9 +393,21 @@ public static partial class Program
         return 0;
     }
 
+    /// <summary>PostToolUse and PostToolUseFailure. In hook mode a cut Bash output's note (<see cref="SampleNote"/>) goes out first, from
+    /// the payload alone: a capture or a database that fails or stalls cannot cost it, and nothing else is printed in hook mode. --only
+    /// sample makes the note alone, for a Bash or a Grep result: no database, no event, no file. Any other --only name does nothing.</summary>
     private static int CaptureTool(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
     {
-        var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
+        var input = stdin();
+        var only = o.Get("--only");
+        if (only is not null && only != SampleNote.OnlyName) return 0;
+        if ((only is not null || hook) && SampleNote.HookJson(input, grep: only is not null) is { } note)
+        {
+            output.WriteLine(note);
+            output.Flush();
+        }
+        if (only is not null) return 0;
+        var h = ClaudeCapture.Parse(input ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
         ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
         var e = ClaudeCapture.Tool(h, o.Get("--module"));
         if (e is null)
@@ -600,7 +612,7 @@ public static partial class Program
     {
         error.WriteLine("usage: kor --version | kor ping [--hook]");
         error.WriteLine("       kor capture-git <post-commit|post-merge|post-checkout|pre-push> [git's hook args] [--result N] [--module M] [--dir D] [--hook]");
-        error.WriteLine("       kor capture-tool|capture-compact|capture-end [--module M] [--hook]   (hook JSON on stdin)");
+        error.WriteLine("       kor capture-tool|capture-compact|capture-end [--module M] [--hook]   (hook JSON on stdin; capture-tool --only sample: the cut-output note alone)");
         error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");

@@ -145,8 +145,9 @@ public static class EnrollCheck
                  c => c.Opt("--part") == "board" && (c.Opt("--owner") is not null || c.Opt("--tag") is not null)),
         new Hook("SessionStart kor capture-start", "SessionStart", Array.Empty<string>(), "capture-start", _ => true),
         new Hook("SessionStart kor enroll-check", "SessionStart", Array.Empty<string>(), "enroll-check", _ => true),
-        new Hook("PostToolUse (Bash|PowerShell) kor capture-tool", "PostToolUse", Shell, "capture-tool", _ => true),
-        new Hook("PostToolUseFailure (Bash|PowerShell) kor capture-tool", "PostToolUseFailure", Shell, "capture-tool", _ => true),
+        // --only sample makes the cut-output note alone (IAN'S PLAN step 6): it records nothing, so it is not the capture hook
+        new Hook("PostToolUse (Bash|PowerShell) kor capture-tool", "PostToolUse", Shell, "capture-tool", c => c.Opt("--only") is null),
+        new Hook("PostToolUseFailure (Bash|PowerShell) kor capture-tool", "PostToolUseFailure", Shell, "capture-tool", c => c.Opt("--only") is null),
         // row 1393: the Stop check reads the ending turn off the transcript (a 4 MB tail; a background run's launch is found
         // by one pass over the file - 1.15 s warm on the 789 MB OverLORD transcript, 3 Nov) before its DB calls: at least
         // 30 s, so a cold read is never cut off (a hook cut off by its timeout is an ask silently lost)
