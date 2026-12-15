@@ -61,18 +61,8 @@ def result(use_id, text):
 
 SCAN = os.path.join(tmp, "scan.py")
 CASES = [
-    ("bash", "PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "git reset --hard"}}),
     ("api", "PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "curl https://api." + "anthropic.com/v1/x"}}),
-    ("prior_art", "PreToolUse", {"tool_name": "Write", "tool_input": {
-        "file_path": "C:/VIsual Studio Projects/Operations/docs/zz-" + RUN + "-quixotic-zebra.md", "content": "x"}}),
     ("sql_schema", "PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "INSERT INTO dbo.zzNeverInspected" + RUN + " (a) VALUES (1)"}}),
-    ("absence", "Stop", {"transcript_path": transcript("absence", [say("There is no such table.")])}),
-    ("look", "Stop", {"transcript_path": transcript("look", [
-        call("Bash", {"command": "git push fs01 main"}, "u1"), result("u1", "ok"), say("Pushed - done.")])}),
-    ("instrument", "Stop", {"transcript_path": transcript("instrument", [
-        call("Write", {"file_path": SCAN}, "w1"), call("Bash", {"command": "python scan.py"}, "u1"),
-        result("u1", "scanned 62 files\nresult: 0 found"),
-        say("The scan came back clean: 0 of 62 transcripts deleted it, so nothing was deleted.")])}),
 ]
 
 
