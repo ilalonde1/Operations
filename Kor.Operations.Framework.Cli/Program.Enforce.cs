@@ -30,7 +30,7 @@ public static partial class Program
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
-        string? tool, input, cwd, session, scratch, agent, transcript;
+        string? tool, input, cwd, session, scratch, agent, transcript, toolUseId, hookEvent;
         JsonElement? toolInput = null;
         try
         {
@@ -43,6 +43,8 @@ public static partial class Program
             scratch = Str(root, "scratchpad_dir");
             agent = Str(root, "agent_id");
             transcript = Str(root, "transcript_path");
+            toolUseId = Str(root, "tool_use_id");
+            hookEvent = Str(root, "hook_event_name");
             input = null;
             if (tool is not null && root.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object)
             {
@@ -66,6 +68,13 @@ public static partial class Program
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
+        // commit_scope_guard.py's port (IAN'S PLAN step 6): --only commit-scope runs this guard alone (the replay)
+        if (o.Get("--only") == "commit-scope")
+        {
+            if (!CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log) && !hook)
+                output.WriteLine("allow: the commit scope guard allows");
+            return 0;
+        }
         // --only bash: the bash guard alone (the replay of its refusals); every other guard and check is skipped
         var onlyBash = o.Get("--only") == "bash";
         string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
@@ -85,7 +94,11 @@ public static partial class Program
         void Allow(string message)
         {
             var (fill, overdue) = BashAllow(tool, input, toolInput, cwd, runs, Log);
-            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, overdue }.Where(w => w is not null));
+            // the first-edit warning is worked out only here, so a call another guard denies spends no first-edit check
+            // (a fixture with no hook_event_name, as kor's tests and replays send, spends no record and runs no git)
+            var dirty = onlyBash || string.IsNullOrEmpty(hookEvent) ? null : CommitScopeWarning(o, tool, toolInput, cwd, session, transcript, toolUseId);
+            if (!hook && dirty is not null) output.WriteLine("additionalContext: " + dirty);
+            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, overdue, dirty }.Where(w => w is not null));
             if (!hook)
             {
                 output.WriteLine(message);
@@ -105,6 +118,7 @@ public static partial class Program
             using var whole = JsonDocument.Parse(raw);
             if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log)) return 0;
         }
+        if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
         if (BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
         if (onlyBash) { Allow("allow: the bash guard allows (--only bash)"); return 0; }
         IReadOnlyList<LiveCheck>? checks;

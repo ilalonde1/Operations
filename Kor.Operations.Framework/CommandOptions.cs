@@ -25,6 +25,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--emit-bash-replay",                                            // kor enforce bash guard replay (IAN'S PLAN step 6)
         "--guard",                                                       // kor context --replay rows.tsv --guard promise (row 9657)
         "--now",                                                         // kor enforce / plan-review --only board-time, a replay clock (row 9657)
+        "--out", "--dirty-state-dir",                                    // kor commit-scope emit; kor enforce's first-edit records (row 9657)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>

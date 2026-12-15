@@ -306,8 +306,8 @@ public static class CommandSegments
 
     private static bool IsScript(string w) => ScriptExt.Any(e => w.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Words, quotes removed (a quoted word may hold spaces).</summary>
-    private static List<string> Words(string s)
+    /// <summary>Words, quotes removed (a quoted word may hold spaces). Also <see cref="Enforce.CommitScopeGuard"/>'s argv.</summary>
+    internal static List<string> Words(string s)
     {
         var words = new List<string>();
         var sb = new StringBuilder();
