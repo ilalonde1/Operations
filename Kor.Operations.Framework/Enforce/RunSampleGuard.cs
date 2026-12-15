@@ -81,9 +81,9 @@ public static class RunSampleGuard
             var edits = tool == "MultiEdit"
                 ? inp.TryGetProperty("edits", out var e) && e.ValueKind == JsonValueKind.Array ? e.EnumerateArray().ToList() : new List<JsonElement>()
                 : new List<JsonElement> { inp };
-            if (edits.Any(x => x.ValueKind != JsonValueKind.Object)) return null;   // the Python faulted on it, and a fault allows
             foreach (var x in edits)
-                if (EditTouches(cur, key, S(x, "old_string"), S(x, "new_string"), x.TryGetProperty("replace_all", out var ra) && ra.ValueKind == JsonValueKind.True))
+                if (x.ValueKind != JsonValueKind.Object) return null;   // the Python judged in order and faulted here; a fault allows
+                else if (EditTouches(cur, key, S(x, "old_string"), S(x, "new_string"), x.TryGetProperty("replace_all", out var ra) && ra.ValueKind == JsonValueKind.True))
                     return $"{tool} would change the SAMPLE-FIRST STOP block of {p} (between its markers)";
             return null;
         }

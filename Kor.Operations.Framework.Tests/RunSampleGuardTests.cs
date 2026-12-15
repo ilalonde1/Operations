@@ -87,6 +87,14 @@ public sealed class RunSampleGuardTests : IDisposable
     }
 
     [Fact]
+    public void MultiEdit_IsJudgedInOrder_AMalformedEntryAfterABlockEditStillRefuses()
+    {
+        var touching = new { old_string = "SKIP_HOURS = 6", new_string = "SKIP_HOURS = 9" };
+        Assert.NotNull(Decide("MultiEdit", new { file_path = _vd, edits = new object[] { touching, 42 } }));
+        Assert.Null(Decide("MultiEdit", new { file_path = _vd, edits = new object[] { 42, touching } }));   // the Python faulted first: allow
+    }
+
+    [Fact]
     public void NotebookEdit_IsJudgedAsThePythonJudgedIt_NewSourceIsNotRead()
     {
         Assert.Null(Decide("NotebookEdit", new { notebook_path = _vd, new_source = "# <<< SAMPLE-FIRST STOP <<<", cell_id = "c1" }));
@@ -118,7 +126,8 @@ public sealed class RunSampleGuardTests : IDisposable
     }
 
     /// <summary>The 10 refusals judged wrong (oversight.GuardRefusal, Guard 'run-sample', Judgement 'wrong'), their stored
-    /// Matched text (clipped at 400 by the log): each is now allowed, through the hook too.</summary>
+    /// Matched text (clipped at 400 by the log): each is now allowed by this guard alone (Decide, and the hook with --only
+    /// run-sample). It does not prove the whole kor enforce allows them: another guard or check may still refuse one.</summary>
     public static TheoryData<int, string> Wrongs() => new()
     {
         { 15322, """cd "C:/VIsual Studio Projects"; grep -l "claude_run_sample_guard" */.claude/settings.json 2>/dev/null; grep -h -o '"[^"]*claude_run_sample_guard[^"]*"' */.claude/settings.json 2>/dev/null | sort | uniq -c; git -C Operations rev-parse --abbrev-ref HEAD; git -C Operations log --oneline -1 | cut -c1-70; git -C Operations status --short | head -3; git -C Operations diff --quiet HEAD -- tools/claude_ru""" },

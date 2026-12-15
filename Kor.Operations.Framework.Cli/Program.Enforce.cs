@@ -360,7 +360,7 @@ public static partial class Program
         return true;
     }
 
-    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, board-time, commit-scope), trimmed; empty when absent.</summary>
+    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, board-time, commit-scope, run-sample), trimmed; empty when absent.</summary>
     private static HashSet<string> OnlyNames(Options o) =>
         (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
 
