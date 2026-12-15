@@ -137,6 +137,15 @@ public sealed class SqlSchemaGuardTests : IDisposable
         Assert.Null(Judge(probe, Transcript(Bash(Oq + " -q \"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID('oversight.Commitment')\""))));
     }
 
+    [Fact]
+    public void Review5334_AScriptTheCommandRuns_AndTopWrites_AreJudged()
+    {
+        var script = File_("apply.sh", "sqlcmd -S x -t 30 -Q \"INSERT INTO opportunities.JobTriggerRequests (JobName) VALUES (N'x')\"\n");
+        Assert.NotNull(Judge($"bash \"{script}\""));
+        Assert.NotNull(Judge(Oq + " -Q \"UPDATE TOP (5) opportunities.JobTriggerRequests SET Status = N'x'\""));
+        Assert.NotNull(Judge(Oq + " -Q \"DELETE TOP (5) FROM opportunities.JobTriggerRequests\""));
+    }
+
     // ---- the narrowing and the widening -------------------------------------------------------------------------------------
 
     [Fact]

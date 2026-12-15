@@ -25,7 +25,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// <see cref="StallTranscript.TailBytes"/> (the session's early inspections may lie beyond what a hook reads).
 /// WIDER THAN THE PYTHON: the SQL of an -i file is read (the Python left -i out, its header lines 32-33).
 /// DOES NOT: prove the columns were UNDERSTOOD; see SQL run by a program it does not read (python x.py with SqlClient, a stored
-/// procedure, dynamic SQL, oqwide.py); see an INSERT without INTO or a DELETE without FROM.
+/// procedure, dynamic SQL, oqwide.py); see an INSERT without INTO, a DELETE without FROM, or db..T. History limits that can
+/// refuse wrongly (review 5334): an earlier command's relative -i path is resolved from THIS call's cwd; a transcript Write
+/// is read as written (clipped at 20,000 characters, later Edits not applied) in preference to the disk copy.
 /// SAME-CLASS FAULT IT WOULD MISS: `python -I tools/SqlQuery/oqwide.py -q "UPDATE x.T SET ..."` (oqwide.py is not read).
 /// </summary>
 public static class SqlSchemaGuard
@@ -44,7 +46,8 @@ public static class SqlSchemaGuard
     private static readonly TimeSpan T = TimeSpan.FromSeconds(1);
     private const RegexOptions O = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private const string Name = @"(?<name>[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*){1,3})(?![\w.])";
-    private static readonly Regex Dml = new(@"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE(?:\s+INTO)?)\s+" + Name, O, T);
+    private const string Top = @"(?:TOP\s*\([^)]*\)\s*(?:PERCENT\s+)?)?";
+    private static readonly Regex Dml = new(@"\b(?:INSERT\s+" + Top + @"INTO|UPDATE\s+" + Top + @"|DELETE\s+" + Top + @"FROM|MERGE\s+" + Top + @"(?:INTO\s+)?)\s*" + Name, O, T);
     private static readonly Regex Create = new(@"\bCREATE\s+TABLE\s+" + Name, O, T);
     private static readonly Regex Inspects = new(@"sys\.columns|INFORMATION_SCHEMA\.COLUMNS|sp_help\b", O, T);
     private static readonly Regex Quoted = new(@"'([A-Za-z_]\w*)'", O, T);
@@ -59,10 +62,7 @@ public static class SqlSchemaGuard
     public static Refusal? Judge(string tool, string command, string? cwd, Func<IReadOnlyList<StallCall>?> history, Func<string, string?>? read)
     {
         if (tool is not ("Bash" or "PowerShell") || string.IsNullOrWhiteSpace(command)) return null;
-        if (!command.Contains("insert", StringComparison.OrdinalIgnoreCase) && !command.Contains("update", StringComparison.OrdinalIgnoreCase)
-            && !command.Contains("delete", StringComparison.OrdinalIgnoreCase) && !command.Contains("merge", StringComparison.OrdinalIgnoreCase)
-            && !command.Contains("-i", StringComparison.OrdinalIgnoreCase) && !command.Contains("-path", StringComparison.OrdinalIgnoreCase))
-            return null;   // fast path: no DML word and no file input
+        // no fast path on the command's words: a script the command runs (bash apply.sh) is read by SqlRuns (review 5334)
         var runs = SqlWriteCutGuard.SqlRuns(tool, command, cwd, read);
         if (runs is null) return null;
         var writes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // table -> schema.table as written
