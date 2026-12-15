@@ -21,7 +21,7 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// <list type="number">
 /// <item>.claude/settings.json holds every framework hook (<see cref="Required"/>): the kor start parts record, state,
 /// memory (pages 1..M, every one), records (pages 1..4, every one - 3 Nov) and board (--owner or --tag); capture-start; capture-tool on PostToolUse AND PostToolUseFailure covering
-/// Bash and PowerShell; capture-check on Stop with a timeout of at least 30 s (row 1393: it reads the ending turn off the
+/// Bash and PowerShell; capture-tool --only sample on PostToolUse covering Grep; capture-check on Stop with a timeout of at least 30 s (row 1393: it reads the ending turn off the
 /// transcript - an entry left at the old 15 s fails, naming the timeout); capture-compact; capture-end; kor enforce; kor stall on PreToolUse
 /// covering Bash, PowerShell, WebFetch and MCP tools (G1, board row 1308); kor context on PreToolUse covering every tool,
 /// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; and this
@@ -148,6 +148,8 @@ public static class EnrollCheck
         // --only sample makes the cut-output note alone (IAN'S PLAN step 6): it records nothing, so it is not the capture hook
         new Hook("PostToolUse (Bash|PowerShell) kor capture-tool", "PostToolUse", Shell, "capture-tool", c => c.Opt("--only") is null),
         new Hook("PostToolUseFailure (Bash|PowerShell) kor capture-tool", "PostToolUseFailure", Shell, "capture-tool", c => c.Opt("--only") is null),
+        // the Grep entry (IAN'S PLAN step 6): dropped, a cut search is no longer marked as a sample and nothing else says so
+        new Hook("PostToolUse (Grep) kor capture-tool --only sample", "PostToolUse", new[] { "Grep" }, "capture-tool", c => c.Opt("--only") == "sample"),
         // row 1393: the Stop check reads the ending turn off the transcript (a 4 MB tail; a background run's launch is found
         // by one pass over the file - 1.15 s warm on the 789 MB OverLORD transcript, 3 Nov) before its DB calls: at least
         // 30 s, so a cold read is never cut off (a hook cut off by its timeout is an ask silently lost)
