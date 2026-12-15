@@ -210,12 +210,14 @@ public sealed class KorInstallGuardTests : IDisposable
         { "Bash", "pwsh -Command \"cd '{R}'; ./tools/" + Name + "\" > out.txt" },
         { "Bash", "pwsh -Command \"\\$O = '{R}'; & \\\"\\$O/tools/" + Name + "\\\"\" 2>&1" },
         { "Bash", "bash -lc \"cd '{R}' && pwsh -File tools/" + Name + "\" 2>&1" },
+        { "Bash", "bash -euo pipefail -c \"pwsh -File '{R}/tools/" + Name + "' | tail -3\" 2>&1" },
         { "PowerShell", "cmd /c \"pwsh -File \"\"{R}/tools/" + Name + "\"\"\" 2>&1" },
         { "Bash", "pwsh -File \"$(git rev-parse --show-toplevel)/tools/" + Name + "\"" },
         { "Bash", "S=\"$(git rev-parse --show-toplevel)/tools/" + Name + "\"; pwsh -File \"$S\"" },
         { "PowerShell", "dotnet publish '{R}/Kor.Operations.Framework.Cli/Kor.Operations.Framework.Cli.csproj' -c Release -o " + Kor },
         { "PowerShell", "$dest = '" + Kor + "'; dotnet publish '{R}/Kor.Operations.Framework.Cli' --output $dest" },
         { "Bash", "cd '{R}/Kor.Operations.Framework.Cli' && dotnet publish -c Release -p:PublishDir=C:/KOR-Operations/kor/" },
+        { "Bash", "cd '{R}/Kor.Operations.Framework.Cli' && dotnet publish -p Configuration=Release -p PublishDir=C:/KOR-Operations/kor/" },
     };
 
     [Theory]
@@ -244,6 +246,9 @@ public sealed class KorInstallGuardTests : IDisposable
     [InlineData("PowerShell", "Copy-Item stage\\* C:\\KOR-Operations\\kor -Recurse -ErrorAction Stop")]
     [InlineData("PowerShell", "Copy-Item -ErrorAction Stop -Path stage\\kor.dll C:\\KOR-Operations\\kor")]
     [InlineData("PowerShell", "Copy-Item kor.dll -Dest:C:\\KOR-Operations\\kor")]
+    [InlineData("PowerShell", "Copy-Item a.dll, b.dll C:\\KOR-Operations\\kor")]
+    [InlineData("PowerShell", "Copy-Item -Path a.dll, b.dll C:\\KOR-Operations\\kor")]
+    [InlineData("PowerShell", "Copy-Item -Force:$true kor.dll C:\\KOR-Operations\\kor")]
     [InlineData("Bash", "cp --target-directory=/c/KOR-Operations/kor stage/kor.dll")]
     [InlineData("Bash", "pwsh -Command \"Copy-Item kor.dll 'C:/KOR-Operations/kor'\" 2>&1")]
     [InlineData("PowerShell", "Move-Item kor.exe c:\\kor-operations\\KOR\\kor.exe")]

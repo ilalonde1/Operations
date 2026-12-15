@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// HEAD or an ancestor of HEAD; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
 /// built (the SDK compiles an untracked .cs) or is a root file the build reads. Anything unread (no repo, git failing or past
 /// <see cref="Limit"/>, an unknown sha, a script path or folder that cannot be resolved, a fault) is refused too.
-/// So is an install after a git verb that can move a HEAD or edit files (any checkout, any form) in the SAME command: the guard reads the state before the
+/// So is an install after one of the git verbs in MovingVerbs (any checkout, any form of the verb) in the SAME command: the guard reads the state before the
 /// command runs. No typed lift: Ian can run the script in his own terminal, where no hook runs.
 ///
 /// COVERS (read by <see cref="CoordinatorRoleGuard.ShellWalk"/>, which follows cd, pushd and the command's own variables):
@@ -62,7 +62,7 @@ public static class KorInstallGuard
     private static readonly string[] ShellValues = { "-executionpolicy", "-ep", "-ex", "-outputformat", "-o", "-of", "-inputformat", "-if", "-windowstyle", "-w",
         "-workingdirectory", "-wd", "-version", "-configurationname", "-config", "-configurationfile", "-custompipename", "-settingsfile", "-settings" };
     private static readonly string[] MovingVerbs = { "checkout", "switch", "reset", "pull", "merge", "rebase", "cherry-pick", "stash", "restore", "apply", "am",
-        "commit", "revert", "bisect", "clean", "rm", "mv", "read-tree", "checkout-index", "update-ref", "sparse-checkout" };
+        "commit", "revert", "bisect", "clean", "rm", "mv", "read-tree", "checkout-index", "update-ref", "symbolic-ref", "submodule", "sparse-checkout" };
 
     /// <summary>Why this command is refused, or null (it installs no kor, or every install in it may run). Git runs only once an
     /// install is recognised. A fault before that is thrown; a fault after it is a refusal.</summary>
@@ -248,7 +248,7 @@ public static class KorInstallGuard
             if (!flag)
             {
                 if (inner == Shell.PowerShell && w.Length > 1 && "-file".StartsWith(w, StringComparison.Ordinal)) return null;
-                if (inner == Shell.PowerShell && ShellValues.Contains(w)) i++;
+                if (inner == Shell.PowerShell ? ShellValues.Contains(w) : inner == Shell.Bash && Regex.IsMatch(w, @"\A(?:[-+][a-z]*o|--rcfile|--init-file)\z")) i++;
                 else if (w[..Math.Min(1, w.Length)] is not ("-" or "/")) return null;   // a script and its arguments
                 continue;
             }
@@ -268,14 +268,18 @@ public static class KorInstallGuard
         "-errorvariable", "-ev", "-warningvariable", "-wv", "-informationvariable", "-iv", "-outvariable", "-ov", "-outbuffer", "-ob", "-pipelinevariable", "-pv",
         "-credential", "-filter", "-include", "-exclude", "-tosession", "-fromsession", "-newname" };
 
+    private static bool TakesValue(string flag) => CopyValues.Contains(flag, StringComparer.OrdinalIgnoreCase)
+        || flag.ToLowerInvariant() is "-path" or "-literalpath" or "-lp" or "--target-directory" || flag.Length > 2 && "-destination".StartsWith(flag, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Where a copy, move or rename puts its file, as written.</summary>
     private static string? Destination(string program, List<string> rest, Shell shell)
     {
         var words = new List<string>();
         foreach (var word in rest)
         {
-            // -Destination:X and --target-directory=X are a flag and its value
-            if (Regex.Match(word, @"\A(?<f>--?[A-Za-z][A-Za-z-]*)[:=](?<v>.+)\z", RegexOptions.Singleline) is { Success: true } m) words.AddRange(new[] { m.Groups["f"].Value, m.Groups["v"].Value });
+            // a, b is one list; -Destination:X and --target-directory=X are a flag and its value; -Force:$true is a switch
+            if (words.Count > 0 && shell == Shell.PowerShell && (words[^1].EndsWith(',') || word.StartsWith(','))) words[^1] += word;
+            else if (Regex.Match(word, @"\A(?<f>--?[A-Za-z][A-Za-z-]*)[:=](?<v>.+)\z", RegexOptions.Singleline) is { Success: true } m && TakesValue(m.Groups["f"].Value)) words.AddRange(new[] { m.Groups["f"].Value, m.Groups["v"].Value });
             else words.Add(word);
         }
         words = words.Select(w => w is ['-', 'd' or 'D', 'e' or 'E', ..] && "-destination".StartsWith(w, StringComparison.OrdinalIgnoreCase) ? "-destination" : w == "--target-directory" ? "-t" : w).ToList();
@@ -291,7 +295,7 @@ public static class KorInstallGuard
     }
 
     private static readonly string[] BuildValues = { "-c", "--configuration", "-f", "--framework", "-r", "--runtime", "-o", "--output", "-v", "--verbosity", "-a", "--arch", "--os",
-        "--version-suffix", "-s", "--source", "--manifest", "--artifacts-path" };
+        "--version-suffix", "-s", "--source", "--manifest", "--artifacts-path", "-p", "--property", "-property" };
 
     /// <summary>The project dotnet publish, build or msbuild is given; null when it takes the one in its folder.</summary>
     private static string? BuiltProject(List<string> rest)
@@ -310,7 +314,7 @@ public static class KorInstallGuard
         for (var i = 1; i < rest.Count; i++)
         {
             if (rest[i] is "-o" or "--output") return rest.ElementAtOrDefault(i + 1);
-            if (Regex.Match(rest[i], @"\A(?:(?:-o|--output)[:=]|(?:-{1,2}|/)p(?:roperty)?:(?:PublishDir|OutputPath|OutDir)=)(?<o>.+)\z", Opt) is { Success: true } m)
+            if (Regex.Match(rest[i - 1] is "-p" or "--property" or "-property" ? "-p:" + rest[i] : rest[i], @"\A(?:(?:-o|--output)[:=]|(?:-{1,2}|/)p(?:roperty)?:(?:PublishDir|OutputPath|OutDir)=)(?<o>.+)\z", Opt) is { Success: true } m)
                 return m.Groups["o"].Value;
         }
         return null;
