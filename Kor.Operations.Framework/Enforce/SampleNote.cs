@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Enforce;
 
@@ -32,11 +33,21 @@ internal static class OutputCuts
 /// (five outlines were 4.3 in); the command as it ran had its grep -c in ANOTHER pipeline (row 2139). Grep: 2026-10-27, 15 of 65
 /// lines shown, "nothing in the service implements an amend" (oversight.Mistake 76).
 ///
-/// COVERS. Bash: head, tail, grep -m, sed -n ranges and Select-Object -First, unless the cut's own pipeline counts its population
+/// COVERS. Bash, where the cut is of a search or list: head, tail, grep -m, sed -n ranges and Select-Object -First, unless the
+/// cut's own pipeline counts its population
 /// (wc -l, uniq -c, grep -c, Measure-Object) or the output proves the cut dropped nothing: the last stage of its pipeline, not
 /// redirected or captured, its limit readable (head/tail -N, -n N or bare; sed -n '1,Np'; Select-Object -First N), and fewer lines
-/// printed than that (row 2010). No tool_response: every cut is noted. Grep: every result whose appliedLimit is set, in every
+/// printed than that (row 2010). No tool_response: every such cut is noted. Grep: every result whose appliedLimit is set, in every
 /// output mode, given or by default; in the text form, the line "[Showing results with pagination = limit: N]".
+///
+/// ONLY A CUT SEARCH OR LIST (Ian's yes of 15 Dec, #156654): a Bash cut is noted when its own stage, or a stage before it in its
+/// pipeline, is a search or a list (<see cref="IsSearch"/>: grep, rg, find, ls, diff, comm, sort, uniq, sqlcmd, Get-ChildItem,
+/// Select-String; git grep, log, ls-files, status, diff, branch, worktree list, show --stat; kor recall, events, memory, start), or is
+/// a ( ), { } or loop that holds one. NO LONGER COVERED, on purpose: a page of a file (sed -n 1,60p f, head -40 f, cat f | head), and
+/// the end of a build, test, push, commit, review or other tool run. NOT SEEN, the same class: a program's own list cut by head
+/// (takeoff ... | head, kor approval find | head); SQL through a .py (oq.py ... | head); a search kept in a variable or a file and then
+/// cut (x=$(grep ...); echo "$x" | head), or run by a function, alias or script; a search with backticks in its arguments; a
+/// powershell -Command "..." followed by a redirect. Noted though it lists nothing: git branch -D x | tail, git diff --stat | tail -1.
 ///
 /// DOES NOT COVER. A failed call (PostToolUseFailure). PowerShell and Glob. Bash: a cut whose limit cannot be read (tail -n +N, grep
 /// -m, a sed window not from line 1, head -c) or that another stage follows is noted even when nothing was cut, and so is a
@@ -99,13 +110,53 @@ public static class SampleNote
         // row 2139: a count excuses a cut only in the cut's OWN pipeline
         foreach (var (re, how) in Cuts)
             foreach (Match m in re.Matches(cmd))
-                if (!Counts.IsMatch(PipelineAt(cmd, m.Index)) && (printed is not { } lines || !KeptWhole(cmd, m.Index, lines)))
+                if (!Counts.IsMatch(PipelineAt(cmd, m.Index)) && (printed is not { } lines || !KeptWhole(cmd, m.Index, lines))
+                    && CutsASearch(cmd, m.Index))
                     return $"TRUNCATED OUTPUT ({how}). This is a SAMPLE, not the population.\n"
                         + "Do not write \"all\", \"every\", \"none\", \"only\", or a range/distribution from it, and do not close a finding on it.\n"
                         + "To make a claim about the whole, re-run so the command counts it:  ... | wc -l   or   ... | sort | uniq -c\n"
                         + "Then state it as X of Y.";
         return null;
     }
+
+    private static readonly string[] Searches = { "grep", "egrep", "rg", "find", "ls", "diff", "comm", "sort", "uniq", "sqlcmd", "get-childitem", "gci", "select-string", "sls" };
+    // the words in front of a piece's first command, the ones that open a loop or group counted in o; and the words that close one
+    private static readonly Regex Opens = new(@"\A\s*(?:(?:(?<o>\{|for|while|until|if|case)|do|then|else|!)(?=\s|\z)\s*)*", Opt);
+    private static readonly Regex Closes = new(@"\A\s*(?:done|fi|esac|\})(?=[\s<>]|\z)", Opt);
+
+    /// <summary>The cut at <paramref name="cut"/> is in a search's or list's own stage, or a stage before it in its pipeline is one, or
+    /// is a group or loop that holds one. An argument's $( ) is no stage.</summary>
+    private static bool CutsASearch(string cmd, int cut)
+    {
+        var at = cut + cmd.Skip(cut).TakeWhile(c => !char.IsLetter(c)).Count();
+        var pieces = BashGuard.Pieces(cmd, Shell.Bash);
+        var k = pieces.FindLastIndex(p => p.Start <= at);
+        var (held, group) = (IsSearch(pieces[k].Text), 0);
+        while (!(held && group == 0) && --k >= 0)
+        {
+            var (text, sep) = (pieces[k].Text, pieces[k].After);
+            if (sep is "\n" or "&" && text.Trim().Length == 0 && k > 0 && pieces[k - 1].After == "|") continue;   // a line break after |, or |&
+            if (group == 0 && sep is not ("|" or ")")) return false;
+            group += (sep == ")" ? 1 : sep == "(" ? -1 : 0) + (Closes.IsMatch(text) ? 1 : 0) - Opens.Match(text).Groups["o"].Captures.Count;
+            group = Math.Max(0, group);
+            if (group == 0 && sep == "(" && Regex.IsMatch(text, @"[$<>]\z", Opt)) held = false;   // that was an argument: $( ) or <( )
+            held |= IsSearch(text);
+        }
+        return held;
+    }
+
+    /// <summary>The piece runs a search or a list: itself, through xargs, or inside a bash -c or powershell -Command string.</summary>
+    private static bool IsSearch(string piece) =>
+        CommandSegments.Of(BashGuard.Head(Opens.Replace(piece, "")), Shell.Bash, readScripts: false).Any(s =>
+        {
+            // xargs is off the front already: its own options and their values are skipped here
+            var words = BashGuard.Words(BashGuard.Head(s.Text), s.Shell).SkipWhile(w => w.StartsWith('-') || w == "{}" || w.All(char.IsDigit)).ToList();
+            var program = words.Count > 0 ? BashGuard.Program(words[0]) : "";
+            return Searches.Contains(program)
+                || (program == "kor" || program.StartsWith('$')) && words.ElementAtOrDefault(1) is "recall" or "events" or "memory" or "start"
+                || program == "git" && (KorInstallGuard.GitVerb(words.Skip(1).ToList()) is "grep" or "log" or "ls-files" or "status" or "diff" or "branch"
+                    || words.Contains("worktree") && words.Contains("list") || words.Contains("show") && words.Any(w => w.StartsWith("--stat", StringComparison.Ordinal)));
+        });
 
     /// <summary>The cut at <paramref name="start"/> provably removed nothing: it is the last stage of its pipeline and the command
     /// printed fewer lines than it keeps. One that keeps 5 and printed 5 may have dropped the sixth.</summary>

@@ -323,7 +323,7 @@ public static class KorInstallGuard
 
     private static bool InFolder(string path) => CoordinatorRoleGuard.Under(path, InstallFolder);
 
-    private static string? GitVerb(List<string> rest)
+    internal static string? GitVerb(List<string> rest)
     {
         for (var i = 0; i < rest.Count; i++)
         {

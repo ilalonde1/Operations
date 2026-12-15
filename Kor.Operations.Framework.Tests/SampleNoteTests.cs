@@ -13,9 +13,9 @@ namespace Kor.Operations.Framework.Tests;
 /// <summary>
 /// IAN'S PLAN step 6 (row 9657): <see cref="SampleNote"/>, the C# port of claude_bash_sample_guard.py and
 /// claude_grep_sample_guard.py, run as the hook runs it (kor capture-tool --only sample --hook, and --hook alone).
-/// COVERS: the 28 cases of the bash test (17 noted, 10 silent, 1 with no tool_response; that one gains the event and tool name every
+/// COVERS: the 28 cases of the bash test (13 noted, 14 silent, 1 with no tool_response; 4 went silent on 15 Dec, #156654; that one gains the event and tool name every
 /// hook payload carries) and the 16 checks of the grep test, the two origins among them; Python's search window, splitlines and
-/// case; a failed call; --only sample touching no database and writing no event; a full capture recording what it did, with the note
+/// case; which cuts are of a search or list (#156654), groups, loops and quoted words among them; a failed call; --only sample touching no database and writing no event; a full capture recording what it did, with the note
 /// as one JSON object beside it; the note standing when the capture throws, and out before a database that does not answer;
 /// WholeGate's cut patterns unchanged by the shared list.
 /// DOES NOT COVER: the installed kor.exe under the real settings; Claude Code showing the note to the model; a hook killed at its
@@ -67,20 +67,16 @@ public sealed class SampleNoteTests
         + "To make a claim about the whole, re-run so the command counts it:  ... | wc -l   or   ... | sort | uniq -c\n"
         + "Then state it as X of Y.";
 
-    // ---- claude_bash_sample_guard_test.py: 17 NOTICE, 10 SILENT, 1 without a tool_response ---------------------------------
+    // ---- claude_bash_sample_guard_test.py: 13 NOTICE, 14 SILENT, 1 without a tool_response ---------------------------------
 
     public static TheoryData<string, string, string> Noted() => new()
     {
         { "grep -oE \"implied thickness [0-9.]+ in\" report.txt | head -5", Lines(5), "head" },   // ORIGIN, 2026-09-01
         { "git log --oneline | head", Lines(10), "head" },
-        { "dotnet test x 2>&1 | tail -n 3", Lines(3), "tail" },
         { "grep -n x a.py | head -20 | cut -c1-100", Lines(4), "head" },
         { "grep -n x a.py | head -3 > top.txt; echo ok", "ok", "head" },
-        { "sed -n 1,80p tools/guard_log.py", Lines(80), "sed -n range" },
-        { "sed -n 40,80p tools/guard_log.py", Lines(10), "sed -n range" },
         { "Get-ChildItem | Select-Object -First 5", Lines(5), "Select-Object -First" },
         { "grep -m 3 x a.txt", Lines(3), "grep -m" },
-        { "tail -n +2 x.csv", Lines(2), "tail" },
         { "for f in $(ls | head -5); do grep -n x $f; done", Lines(2), "head" },
         { "x=$(git log --oneline | head -3); echo $x", Lines(1), "head" },
         { "n=`ls | head -5`; echo $n", Lines(1), "head" },
@@ -109,6 +105,11 @@ public sealed class SampleNoteTests
         { "grep -c x f | head -5", Lines(5) },
         { "ls | wc -l", Lines(1) },
         { "echo hi", Lines(1) },
+        // noted until 15 Dec (#156654): a page of a file, the end of a run
+        { "dotnet test x 2>&1 | tail -n 3", Lines(3) },
+        { "sed -n 1,80p tools/guard_log.py", Lines(80) },
+        { "sed -n 40,80p tools/guard_log.py", Lines(10) },
+        { "tail -n +2 x.csv", Lines(2) },
     };
 
     [Theory]
@@ -121,6 +122,62 @@ public sealed class SampleNoteTests
 
     [Fact]
     public void TheBashTestsCasesAreAllHere() => Assert.Equal(28, Noted().Count + Silent().Count + 1);
+
+    // ---- which cuts matter: a cut search or list (Ian's yes, 15 Dec, #156654) ------------------------------------------------------
+
+    [Theory]
+    [InlineData("grep -oE \"implied thickness [0-9.]+ in\" report.txt | head -5")]   // ORIGIN, 2026-09-01
+    [InlineData("rg x src | head -5")]
+    [InlineData("find . -name '*.cs' | head -5")]
+    [InlineData("ls -la /c/x | tail -5")]
+    [InlineData("git log --oneline | head -5")]
+    [InlineData("git -C \"C:/VIsual Studio Projects/Framework\" log --oneline | head -5")]
+    [InlineData("git --no-pager diff --name-only | head -5")]
+    [InlineData("git worktree list | head -5")]
+    [InlineData("git show --stat HEAD | head -5")]
+    [InlineData("sqlcmd -S x -Q \"SELECT 1\" | head -5")]
+    [InlineData("/c/KOR-Operations/kor/kor.exe recall \"x y\" | head -5")]
+    [InlineData("K=/c/KOR-Operations/kor/kor.exe; \"$K\" recall x | head -5")]
+    [InlineData("dotnet test x 2>&1 | grep Failed | head -5")]
+    [InlineData("timeout 60 grep -rn x . | head -5")]
+    [InlineData("git ls-files | xargs -0 grep -l x | head -5")]
+    [InlineData("cat names.txt | xargs -n 1 grep -l x | head -5")]
+    [InlineData("grep x $(cat names.txt) | head -5")]
+    [InlineData("cat f | grep x |\n  head -5")]
+    [InlineData("ls | sed -n 1,5p")]
+    [InlineData("grep -m 5 x a.txt")]
+    [InlineData("powershell -Command \"gci C:/x | Select-Object -First 5\"")]
+    [InlineData("echo \"$(ls | head -5)\"")]
+    // a group or a loop that holds a search
+    [InlineData("for f in a b; do grep -n x $f; done | head -5")]
+    [InlineData("(grep a f; grep b f) | head -5")]
+    [InlineData("{ grep a f; grep b f; } | head -5")]
+    [InlineData("for f in a b; do if [ -f $f ]; then grep x $f; fi; cat $f; done 2>/dev/null | head -5")]
+    public void ACutSearchOrList_IsNoted(string command) => Assert.NotNull(Note(command, Lines(5)));
+
+    [Theory]
+    [InlineData("sed -n 1,5p file.cs")]
+    [InlineData("cat file | head -5")]
+    [InlineData("head -5 file")]
+    [InlineData("cd x && head -5 file")]
+    [InlineData("dotnet test x 2>&1 | tail -5")]
+    [InlineData("git push 2>&1 | tail -1")]
+    [InlineData("git commit -m \"grep x -m 5\" | tail -1")]
+    [InlineData("git show HEAD:a.cs | sed -n 1,5p")]
+    [InlineData("python x_test.py | tail -1")]
+    [InlineData("python kor_review.py review $(git log -1 --format=%H) | tail -1")]
+    [InlineData("python x.py `git log -1 --format=%H` | tail -1")]
+    [InlineData("ls; dotnet build x | tail -5")]           // the list is in another pipeline
+    [InlineData("grep -c x f\ncat f | head -5")]
+    [InlineData("for f in a b; do cat $f; done | head -5")]
+    [InlineData("ls; (cat a; cat b) | head -5")]
+    [InlineData("ls && { cat a | head -5; }")]
+    // a search word in quotes or a path is no search
+    [InlineData("cat find-list.txt | head -5")]
+    [InlineData("cat \"a grep | sort.txt\" | head -5")]
+    [InlineData("echo 'ls; grep x' | head -5")]
+    [InlineData("python tools/ls/find.py | head -5")]
+    public void ACutPageOfAFile_OrTheEndOfARun_IsSilent(string command) => Assert.Null(Note(command, Lines(5)));
 
     // ---- Python's own readings --------------------------------------------------------------------------------------------------
 
@@ -152,8 +209,8 @@ public sealed class SampleNoteTests
     }
 
     [Theory]
-    [InlineData("sed -n '1,9p' a.txt", 8, false)]
-    [InlineData("sed -n '1,9p' a.txt", 9, true)]
+    [InlineData("ls | sed -n '1,9p'", 8, false)]
+    [InlineData("ls | sed -n '1,9p'", 9, true)]
     [InlineData("gci | Select-Object -First 9", 8, false)]
     [InlineData("gci | Select-Object -First 9", 9, true)]
     [InlineData("ls | HEAD -5", 5, false)]                       // case as typed, as the Python
@@ -236,7 +293,7 @@ public sealed class SampleNoteTests
     // ---- beside the capture --------------------------------------------------------------------------------------------------------------
 
     private const string BuildOut = "Build succeeded.\n    0 Warning(s)\n    0 Error(s)\n\nTime Elapsed 00:00:09.16";
-    private const string Build = "dotnet build Kor.Operations.Framework.Cli 2>&1 | tail -5";
+    private const string Build = "dotnet build Kor.Operations.Framework.Cli 2>&1 | grep -v warning | tail -5";
     private static string[] Full => new[] { "capture-tool", "--module", Module, "--hook" };
     private static List<StoredEvent> Events(BrainDb db) => BrainStore.Last(Module, 50, null, db).ToList();
 
