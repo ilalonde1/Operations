@@ -55,13 +55,7 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework/Stall/StallTranscript.cs", 3, 1, "support", "Stall check resolves its own session or subagent transcript.", "stall check"),
         new Allow("Operations", "Kor.Operations.Framework/Start/ModuleState.cs", 3, 3, "support", "Recognizes imported memory citations and reads the session's compact summary.", "capture/compact summary"),
         new Allow("Operations", "tools/claude_asked_guard.py", 3, 1, "support", "Reads the last prompts Ian typed from its OWN session's transcript named by the hook payload (the typed-prompt predicate, #132772); no other session's or machine's state.", "own-session gate (row 2092 item 3)"),
-        new Allow("Operations", "tools/claude_instrument_guard.py", 3, 2, "support", "Stop guard reads its own session to check instrumentation evidence.", "Stop guard"),
-        new Allow("Operations", "tools/claude_look_guard.py", 3, 2, "support", "Stop guard checks its own session's evidence that output was viewed.", "Stop guard"),
         new Allow("Operations", "tools/claude_run_sample_guard.py", 3, 3, "support", "Denies writes into Claude transcripts (the record kor ingests); its lift is read from brain.Event through kor approval find, no transcript is read.", "write protection"),
-        // kept until Framework tools/board_time_guard.py is deleted (lanes/2026-12-14/board-time-port: the delete patch and this
-        // line's removal go together; Program.BoardTime.cs above carries the port's own entry)
-        new Allow("Framework", "tools/board_time_guard.py", 3, 7, "support", "Message gate reads its OWN session's transcript (the payload's transcript field, _given_text) for ids Ian gave it; no other session's state.", "own-session gate (row 2092 item 3, verified 2 Dec)"),
-        new Allow("Framework", "tools/claude_board_guard.py", 3, 2, "support", "Stop guard reads its own session for board evidence.", "Stop guard"),
         new Allow("Framework", "tools/claude_promise_guard.py", 3, 2, "support", "Stop guard checks promises in the current session's transcript.", "Stop guard"),
         new Allow("Framework", "tools/commit_scope_guard.py", 3, 8, "support", "judge() gates a commit on its OWN session's transcript; dirty_warning reads same-PC transcripts only for a warn-only owner hint (#140940) that decides nothing.", "own-session gate + warn-only hint (row 2092 item 3, verified 2 Dec)"),
         new Allow("Framework", "tools/kor_brain_import.py", 3, 1, "support", "Documents the memory source ingested into durable brain records.", "capture/ingest"),
