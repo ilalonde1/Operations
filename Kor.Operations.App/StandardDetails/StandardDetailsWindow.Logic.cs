@@ -198,6 +198,7 @@ public partial class StandardDetailsWindow
         var discipline = _selectedDiscipline;
         var kind = _selectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
+        Search.Loaded(q); // a pause in typing with this same text then searches nothing more
 
         // The main list IS the standard details — the governed content the engineer approves — read
         // live from KorStandards. (Document records were an empty file-wrapper; the details are the point.)
@@ -376,11 +377,22 @@ public partial class StandardDetailsWindow
         }
     }
 
+    // Filters as you type (8 Dec walk: it filtered only on Enter, with no hint). Created on first use: the dispatcher is
+    // the window's, and the first keystroke always comes after the window is built.
+    private SearchAsYouType? _searchAsYouType;
+    private SearchAsYouType Search => _searchAsYouType ??= new SearchAsYouType(SearchAsYouType.DefaultDelay,
+        () => SearchBox.Text ?? string.Empty, LoadDocumentsUiAsync, Dispatcher);
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_uiReady) Search.TextChanged();
+    }
+
     private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        await LoadDocumentsUiAsync();
+        await Search.NowAsync();
     }
 
     private async void DisciplineChip_Checked(object sender, RoutedEventArgs e)
@@ -477,7 +489,7 @@ public partial class StandardDetailsWindow
         if (MessageBox.Show(this, "Re-sync all Quick Insert part thumbnails into the image store?" + Environment.NewLine + Environment.NewLine + "Reads the current thumbnails and refreshes the DB store the app shows. Production Quick Insert is not affected.", "Standard Details — Sync Part Images", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
         SetActivityMessage("Syncing part images...", BannerTone.Info);
-        ToolsButton.IsEnabled = false;
+        ShowLongRunning("Syncing part images into the image store.");
         try
         {
             var (total, done, missing, failed) = await Task.Run(SyncPartImagesCoreAsync);
@@ -492,7 +504,7 @@ public partial class StandardDetailsWindow
         }
         finally
         {
-            ToolsButton.IsEnabled = true;
+            EndLongRunning();
         }
     }
 
@@ -615,10 +627,12 @@ public partial class StandardDetailsWindow
             : $"Details on this sheet ({details.Count}) - click one to open it";
         foreach (var (number, title) in details)
         {
-            var label = title.Length > 46 ? title[..45] + "…" : title;
+            // The whole title (walk 2: cut at 45 characters). A chip too long for the pane wraps inside itself.
             var button = new Button
             {
-                Content = $"{number}  {label}",
+                // A WrapPanel measures its children unbounded, so the text needs its own limit to wrap at all.
+                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = 500 },
+                HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = number,
                 ToolTip = $"{number}  {title}",
                 Margin = new Thickness(0, 0, 6, 6),
@@ -775,7 +789,7 @@ public partial class StandardDetailsWindow
         await PublishToMasterAsync();
     }
 
-    private async void ComposeSheet_Click(object sender, RoutedEventArgs e)
+    private void ComposeSheet_Click(object sender, RoutedEventArgs e)
     {
         if (_korStandardsRepo == null)
         {
@@ -791,14 +805,11 @@ public partial class StandardDetailsWindow
             composer = new StandardDetailsSheetComposer(bridge, options);
         }
 
-        var dlg = new SheetComposerWindow(_korStandardsRepo, _repo, composer, _groupSchemaAvailable, _selectedGroupId, _actorUserId,
-            _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind,
+        // The composer writes no Revit file (its "Save to master" was removed 8 Dec 2026): it keeps sheets in the project
+        // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
+        var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
-        if (dlg.ShowDialog() == true)
-        {
-            SetActivityMessage("Composed Standard Details sheet and created governance record.", BannerTone.Success);
-            await LoadDocumentsUiAsync();
-        }
+        dlg.ShowDialog();
     }
 
     // ------------------------------------------------------------------------------------ intake
@@ -932,7 +943,9 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        PublishToMasterButton.IsEnabled = false;
+        // The band ends before each result box (a box over a moving bar reads as still working), and again in finally for
+        // every other way out (EndLongRunning is idempotent).
+        ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
         SetActivityMessage("Publishing approved details to MASTER...", BannerTone.Info);
 
         try
@@ -973,6 +986,7 @@ public partial class StandardDetailsWindow
                 + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details.")
                 + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary."),
                 clean ? BannerTone.Success : BannerTone.Warning);
+            EndLongRunning();
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,
                 clean ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
@@ -980,19 +994,26 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage($"Publish stopped: the MASTER differs from the last build in {ex.Findings.Count} place(s). Nothing was published.", BannerTone.Warning);
             Log.Warning("Standard Details: publish stopped by the MASTER drift check. {Findings}", ex.Message);
+            EndLongRunning();
             MessageBox.Show(this, BuildMasterDriftSummary(ex), "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             SetActivityMessage("Publish to MASTER failed. Review the error before retrying.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: publish to MASTER failed.");
+            EndLongRunning();
             MessageBox.Show(this, ex.Message, "Standard Details - Publish to Master Failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
-            UpdateActionStates();
+            EndLongRunning();
         }
     }
+
+    // Each timed once (walk 2, 8 Dec): Save layout 12:08:35-12:14:04 = 5.5 min on a freshly opened MASTER (a later run in the
+    // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
+    internal const string SaveLayoutDuration = "about 5-6 minutes";
+    internal const string PublishDuration = "about 20 minutes";
 
     private async void SaveLayout_Click(object sender, RoutedEventArgs e)
     {
@@ -1013,7 +1034,7 @@ public partial class StandardDetailsWindow
             $"Bring the layout of the MASTER back into the office sets?\n\nMASTER:\n{options.MasterPath}\n\n"
             + "Every catalogue viewport and title you moved on the MASTER in Revit (and saved) is written to the office sets, so the next "
             + "publish builds them where they are now. Nothing changes in Revit. Only moves are saved: a viewport added, removed or moved to "
-            + "another sheet stops it, and nothing is written.\n\nThe first read of the MASTER takes about 4 minutes.",
+            + "another sheet stops it, and nothing is written.\n\nSave layout takes " + SaveLayoutDuration + " (timed on a freshly opened MASTER).",
             "Standard Details - Save layout",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -1023,6 +1044,8 @@ public partial class StandardDetailsWindow
         }
 
         SaveLayoutMenuItem.IsEnabled = false;
+        // As in Publish: the band ends before each result box, and again in finally.
+        ShowLongRunning($"Saving the MASTER's layout to the office sets: {SaveLayoutDuration}. Nothing changes in Revit.");
         SetActivityMessage("Saving the MASTER's layout to the office sets...", BannerTone.Info);
         try
         {
@@ -1030,12 +1053,14 @@ public partial class StandardDetailsWindow
                 message => Dispatcher.Invoke(() => SetActivityMessage(message, BannerTone.Info)));
             var result = await publisher.SaveLayoutAsync(TimeSpan.FromMinutes(15), _userIdentity);
             SetActivityMessage($"Saved layout: {result.Plan.Changed} placement(s) on {result.Plan.Sheets.Count} sheet(s); build {result.BuildId} recorded.", BannerTone.Success);
+            EndLongRunning();
             MessageBox.Show(this, BuildSaveLayoutSummary(result), "Standard Details - Save layout", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (MasterLayoutSaveRefusedException ex)
         {
             SetActivityMessage($"Save layout stopped: {ex.Refusals.Count} edit(s) on the MASTER are not moves. Nothing was saved.", BannerTone.Warning);
             Log.Warning("Standard Details: Save layout refused. {Refusals}", ex.Message);
+            EndLongRunning();
             MessageBox.Show(this, BuildListSummary(MasterLayoutSaveRefusedException.Instruction, ex.Refusals), "Standard Details - Save layout Stopped",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -1043,11 +1068,13 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage("Save layout failed. Review the error before retrying.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: Save layout failed.");
+            EndLongRunning();
             MessageBox.Show(this, ex.Message, "Standard Details - Save layout Failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
             SaveLayoutMenuItem.IsEnabled = true;
+            EndLongRunning();
         }
     }
 

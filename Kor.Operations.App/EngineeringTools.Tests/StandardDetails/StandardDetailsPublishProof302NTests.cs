@@ -39,7 +39,8 @@ public sealed class StandardDetailsPublishProof302NTests
 {
     private const string Root = @"\\KOR-302N\C$\KOR.Drafter";
     // The connector's root holds the policy file; the request queue is its "bridge" folder (root\bridge\inbox), and that
-    // folder is what Operations calls BridgeRoot (as App.config's C:\KOR.Drafter\bridge is).
+    // folder is what Operations calls BridgeRoot. App.config's BridgeRoot (8 Dec) is the same folder through its share,
+    // \\KOR-302N\KorStandardDetails; this proof reaches it, and the policy file above it, through C$ instead.
     private static readonly string ConnectorRoot = Path.Combine(Root, "standard-details-r24");
     private static readonly string BridgeRoot = Path.Combine(ConnectorRoot, "bridge");
     private static readonly string Policy = Path.Combine(ConnectorRoot, "standard-details-publish.json");
