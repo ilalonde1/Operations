@@ -24,7 +24,8 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// Bash and PowerShell; capture-tool --only sample on PostToolUse covering Grep; capture-check on Stop with a timeout of at least 30 s (row 1393: it reads the ending turn off the
 /// transcript - an entry left at the old 15 s fails, naming the timeout); capture-compact; capture-end; kor enforce; kor stall on PreToolUse
 /// covering Bash, PowerShell, WebFetch and MCP tools (G1, board row 1308); kor context on PreToolUse covering every tool,
-/// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; and this
+/// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; kor plan-review on PreToolUse covering
+/// Agent, Bash, PowerShell and SendMessage, in the 3 modules of PlanReviewModules only; and this
 /// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module. Every parsed start
 /// call also passes StartOptions' shared pre-read option checks, without ever running a start.</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
@@ -90,7 +91,9 @@ public static class EnrollCheck
 
     /// <summary>One framework hook: the settings event, the tools its matcher must cover (none = no matcher needed), the
     /// kor verb and what its arguments must say.</summary>
-    public sealed record Hook(string Name, string Event, string[] Tools, string Verb, Func<KorCall, bool> Fits, int? MinTimeout = null);
+    /// <param name="Modules">the modules it is asked of; null = every one.</param>
+    public sealed record Hook(string Name, string Event, string[] Tools, string Verb, Func<KorCall, bool> Fits, int? MinTimeout = null,
+                              string[]? Modules = null);
 
     /// <summary>A kor call found in a settings hook: the event, its matcher, the verb and the parsed options.</summary>
     /// <param name="Timeout">the entry's "timeout" in seconds; null = not set (Claude Code's default, 60 s).</param>
@@ -123,6 +126,11 @@ public static class EnrollCheck
     // G5 (row 1474): every work tool, so its matcher must reach them all ("*" or none does); an MCP tool's name stands for them
     private static readonly string[] ContextTools = { "Bash", "PowerShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "Agent",
                                                      "WebFetch", "WebSearch", "SendMessage", "NotebookEdit", "mcp__networkops__networkops_run" };
+
+    private static readonly string[] PlanReviewTools = { "Agent", "Bash", "PowerShell", "SendMessage" };
+
+    /// <summary>The repos row 9679 wired kor plan-review in; the other four never had it (read 15 Dec), so it is not asked of them.</summary>
+    private static readonly string[] PlanReviewModules = { "Framework", "Operations", "KOR.Drafter" };
 
     public const int RecordsPages = 4;
 
@@ -176,6 +184,9 @@ public static class EnrollCheck
         new Hook("Stop kor recall --push-back (row 1893, push back on Ian's decisions)", "Stop", Array.Empty<string>(), "recall",
                  c => c.Has("--push-back")),
         new Hook("Stop kor context (G5 context cliff, row 1474)", "Stop", Array.Empty<string>(), "context", _ => true),
+        // --only runs one part of the check, so it is not the whole hook
+        new Hook("PreToolUse (Agent|Bash|PowerShell|SendMessage) kor plan-review (row 9679)", "PreToolUse", PlanReviewTools, "plan-review",
+                 c => c.Opt("--only") is null, Modules: PlanReviewModules),
     };
 
     // kor.exe (or a bare kor) as the program, then its arguments
@@ -259,6 +270,7 @@ public static class EnrollCheck
             else validStarts.Add(call);
         foreach (var need in Required)
         {
+            if (need.Modules is { } asked && !asked.Contains(module, StringComparer.OrdinalIgnoreCase)) continue;
             var fit = calls.Where(c => c.Event == need.Event && c.Verb == need.Verb && need.Fits(c)).ToList();
             var named = need.Name + " --hook";
             if (fit.Count == 0) { findings.Add($"missing {named}"); continue; }

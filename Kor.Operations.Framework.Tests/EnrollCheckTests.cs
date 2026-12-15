@@ -262,6 +262,31 @@ public class EnrollCheckTests
         root["hooks"]![ev]!.AsArray().SelectMany(g => g!["hooks"]!.AsArray())
             .Where(h => (h!["command"]?.GetValue<string>() ?? "").Contains($"kor.exe {verb}"))!;
 
+    /// <summary>The plan-review findings of the real settings with every plan-review hook removed, read as one module's.</summary>
+    private static List<string> FindingsWithoutPlanReview(string module)
+    {
+        var s = Mutate(r =>
+        {
+            foreach (var h in KorHooks(r, "PreToolUse", "plan-review").ToList()) h.Parent!.AsArray().Remove(h);
+        });
+        Assert.DoesNotContain("plan-review", s);   // the mutation took
+        return EnrollCheck.SettingsFindings(s, module).Where(f => f.Contains("plan-review", StringComparison.Ordinal)).ToList();
+    }
+
+    [Theory]
+    [InlineData("Framework")]
+    [InlineData("Operations")]
+    [InlineData("KOR.Drafter")]
+    public void ARemovedPlanReviewHookIsAFindingWhereItIsWired(string module) =>
+        Assert.StartsWith("missing PreToolUse", Assert.Single(FindingsWithoutPlanReview(module)));
+
+    [Theory]
+    [InlineData("KOR.RevitTools")]
+    [InlineData("NetworkOps")]
+    [InlineData("KOR Inspections Bookings")]
+    [InlineData("KOR Website")]
+    public void PlanReviewIsNotAskedOfTheOtherRepos(string module) => Assert.Empty(FindingsWithoutPlanReview(module));
+
     [Fact]
     public void ANarrowedMatcherFailsNamingTheToolLeftOut()
     {
