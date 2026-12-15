@@ -120,10 +120,29 @@ public sealed class KorInstallGuardTests : IDisposable
         Assert.Equal(refused ? "untracked files" : null, Rule());
     }
 
+    /// <summary>An installed kor with no commit in its version (30 Nov, #144563) must not lock every install out.</summary>
+    [Fact]
+    public void AnUnstampedKor_IsReplacedOnlyFromTheTipOfDevelop_Clean()
+    {
+        const string unstamped = "kor 1.0.0";
+        Assert.Null(Rule(unstamped));
+        Run("checkout", "-q", "--detach", _base);                                        // on develop, behind its tip
+        Assert.Equal("unread", Rule(unstamped));
+        Assert.Contains("exactly origin/develop", Pwsh($"& '{Script}'", unstamped)?.Why);
+        Run("checkout", "-q", "--detach", _tip);
+        File.AppendAllText($"{_repo}/.gitignore", "bin/\n");
+        Assert.Equal("modified files", Rule(unstamped));
+        Run("checkout", "-q", "--", ".");
+        File.WriteAllText($"{_repo}/Kor.Operations.Framework/New.cs", "x");
+        Assert.Equal("untracked files", Rule(unstamped));
+        File.Delete($"{_repo}/Kor.Operations.Framework/New.cs");
+        Commit("local");                                                                 // ahead of it, unpushed
+        Assert.Equal("not on origin/develop", Rule(unstamped));
+    }
+
     [Fact]
     public void WhatCannotBeRead_IsRefused()
     {
-        Assert.Equal("unread", Rule("kor 1.0.0"));                                       // an unstamped kor
         Assert.Equal("unread", Rule(new string('a', 40)));                              // a commit this repo does not hold
         Assert.Equal("unread", Pwsh($"& '{_t}/nowhere/tools/{Name}'")?.Rule);           // no such script
         Directory.CreateDirectory($"{_t}/plain/tools");

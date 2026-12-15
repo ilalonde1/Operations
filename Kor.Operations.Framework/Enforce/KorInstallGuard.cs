@@ -12,7 +12,8 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// THE RULE: a Bash or PowerShell command that installs kor is refused unless, for the checkout it installs from:
 /// (a) HEAD is origin/develop or an ancestor of it, as the local remote-tracking ref has it; (b) the installed kor's commit is
-/// HEAD or an ancestor of HEAD; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
+/// HEAD or an ancestor of HEAD - when the installed kor names no commit (it happened once, 30 Nov, #144563) there is nothing to
+/// compare, so HEAD must be exactly origin/develop; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
 /// built (the SDK compiles an untracked .cs) or is a root file the build reads. Anything unread (no repo, git failing or past
 /// <see cref="Limit"/>, an unknown sha, a script path or folder that cannot be resolved, a fault) is refused too.
 /// So is an install after one of the git verbs in MovingVerbs (any checkout, any form of the verb) in the SAME command: the guard reads the state before the
@@ -338,7 +339,6 @@ public static class KorInstallGuard
     public static Refusal? Judge(string checkout, string? installed, TimeSpan limit)
     {
         var sha = Regex.Match(installed ?? "", @"(?:\A|\+)(?<s>[0-9a-f]{40})\z", Opt).Groups["s"].Value;
-        if (sha.Length == 0) return new("unread", $"the installed kor names no commit ({installed ?? "no version"}), so an older install cannot be told from a newer one.");
         if (!Directory.Exists(checkout)) return new("unread", $"{checkout} cannot be read.");
         if (limit <= TimeSpan.Zero) return new("unread", $"the time for reading git ran out before {checkout} was read.");
         var paths = BuildPaths(checkout);
@@ -347,7 +347,9 @@ public static class KorInstallGuard
             Git.Exec(checkout, limit - clock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero, args.Prepend("--no-optional-locks").ToArray()));
         var top = Start("rev-parse", "--show-toplevel");
         var onDevelop = Start("merge-base", "--is-ancestor", "HEAD", Develop);
-        var forward = Start("merge-base", "--is-ancestor", sha, "HEAD");
+        // with no commit stamped on the installed kor, only the tip of develop is known not to be older than it
+        var stamped = sha.Length > 0;
+        var forward = stamped ? Start("merge-base", "--is-ancestor", sha, "HEAD") : Start("rev-parse", "HEAD", Develop);
         var modified = Start("status", "--porcelain", "--untracked-files=no");
         var untracked = Start(new[] { "ls-files", "--others", "--exclude-standard", "--" }.Concat(paths).ToArray());
         var all = new Task[] { top, onDevelop, forward, modified, untracked };
@@ -359,8 +361,17 @@ public static class KorInstallGuard
             return new("unread", $"{checkout} is not the top of a git checkout.");
         if (Ancestor(onDevelop.Result) is not { } pushed) return Unread("merge-base against origin/develop", onDevelop.Result);
         if (!pushed) return new("not on origin/develop", $"HEAD of {checkout} is not on origin/develop. If it is yours to push, push it first, in a command of its own.");
-        if (Ancestor(forward.Result) is not { } newer) return Unread($"merge-base against the installed kor's commit {sha[..8]}", forward.Result);
-        if (!newer) return new("older than the installed kor", $"the installed kor's commit {sha[..8]} is not in the history of {checkout}'s HEAD, so this install would go backwards.");
+        if (!stamped)
+        {
+            if (!forward.Result.Ok) return Unread("rev-parse of HEAD and origin/develop", forward.Result);
+            if (forward.Result.Stdout!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is not [var head, var tip] || head != tip)
+                return new("unread", $"the installed kor names no commit ({installed ?? "no version"}), so an older install cannot be told from a newer one unless HEAD is exactly origin/develop, and HEAD of {checkout} is not.");
+        }
+        else
+        {
+            if (Ancestor(forward.Result) is not { } newer) return Unread($"merge-base against the installed kor's commit {sha[..8]}", forward.Result);
+            if (!newer) return new("older than the installed kor", $"the installed kor's commit {sha[..8]} is not in the history of {checkout}'s HEAD, so this install would go backwards.");
+        }
         if (!modified.Result.Ok) return Unread("status", modified.Result);
         if (First(modified.Result) is { } edit) return new("modified files", $"{checkout} has modified tracked files ({edit}).");
         if (!untracked.Result.Ok) return Unread("ls-files", untracked.Result);
