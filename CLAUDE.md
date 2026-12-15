@@ -34,8 +34,9 @@ run a content search sharing a word with the filename.** Reading one file does n
 looking is the whole point. It carries, in its own header, the properties it checks, the ones it
 does not, and two same-class faults it would miss: mentioning a path in any command satisfies the
 directory check, and searching the right place with the wrong word still ends in a false absence.
-That hook was retired on 14 Dec 2026 (IAN'S PLAN step 6, Ian #154294) and the file deleted: the
-content-search duty now rests with the C# absence-claim guard in kor and plan review's existence read.
+That hook was retired on 14 Dec 2026 on Ian's keep-or-cut yes (#154294) and the file deleted: nothing
+now refuses a new file under `docs/` or `tools/` without a search first - the C# absence-claim guard
+and plan review's existence read cover only claims and briefs.
 
 The pattern worth generalising, because this is now the third time it has held: **everything Ian
 catches is a claim about ABSENCE; everything caught without him comes from a mechanical check.**
@@ -223,7 +224,7 @@ claim gets written from. Silent when the command already counts the population.
 
 ⚠ The general lesson is the one this file keeps proving: **a rule that lives only in prose loses to
 momentum.** Rule 7 is the one repeat offence that actually stopped, and it stopped because
-`claude_bash_guard.py` blocks the command. Recognising a mistake afterwards costs nothing and
+`kor enforce` blocks the command (the bash rules, ported from `claude_bash_guard.py` 14 Dec). Recognising a mistake afterwards costs nothing and
 changes nothing; the gate is what changes the next action.
 
 ## 13. A piped build has the pipe's exit code, not the compiler's.
@@ -236,7 +237,7 @@ What this cost: on 2026-10-14 four CS0104 errors were reported as a green build.
 gates ran on the 12:22 binaries and passed, the render harness wrote five fresh PNGs from the
 old code, and all five were read and reported as the new screens. Ian: "I won't stand for this
 today." Rule 5 in prose did not hold against momentum, so it is a hook now:
-`tools/claude_bash_guard.py` denies a `dotnet build`, `test` or `publish` that is piped unless
+`kor enforce` (the bash rules, ported 14 Dec) denies a `dotnet build`, `test` or `publish` that is piped unless
 the command sets `pipefail`. Prefix with `set -o pipefail &&`, read `${PIPESTATUS[0]}`, or do
 not pipe. And after any build, prove the binary carries the change before trusting what runs on
 it: .NET string literals are UTF-16 in the assembly, so grep for the UTF-16 bytes, not ASCII.
