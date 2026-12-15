@@ -224,7 +224,7 @@ claim gets written from. Silent when the command already counts the population.
 
 ⚠ The general lesson is the one this file keeps proving: **a rule that lives only in prose loses to
 momentum.** Rule 7 is the one repeat offence that actually stopped, and it stopped because
-`kor enforce` blocks the command (the bash rules, ported from `claude_bash_guard.py` 14 Dec). Recognising a mistake afterwards costs nothing and
+a gate blocks the command (then `claude_bash_guard.py`; since 14 Dec, kor enforce's no-inline-Python guard, which refuses `python -c` and heredoc Python outright). Recognising a mistake afterwards costs nothing and
 changes nothing; the gate is what changes the next action.
 
 ## 13. A piped build has the pipe's exit code, not the compiler's.

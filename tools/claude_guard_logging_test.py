@@ -2,8 +2,8 @@ r"""F11 (Framework row 1159): every guard behaves EXACTLY as before when its ref
 Run: python -I tools/claude_guard_logging_test.py
 
 The Operations api guard, wired to Framework tools/guard_log.py, is run as a real subprocess on a payload it refuses,
-three ways (the other six it once ran - bash, prior_art, sql_schema, look, instrument, absence - were deleted by
-14 Dec 2026, IAN'S PLAN step 6, their checks now in C#):
+three ways (the other six it once ran were deleted by 14 Dec 2026, IAN'S PLAN step 6: bash and sql_schema ported to
+kor enforce, absence to the C# absence-claim guard; look, instrument and prior_art retired with no replacement):
   (a) fixture  - no hook_event_name, so guard_log writes nothing (the guards' own suites run this way);
   (b) live, bad DB - hook_event_name set, KOR_OPPORTUNITIES_OPPORTUNITIESDB pointing at a host that does not exist;
   (c) live, raising - hook_event_name set, a fake guard_log first on PYTHONPATH whose record() raises.
