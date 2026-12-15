@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// HEAD or an ancestor of HEAD; (c) no tracked file is modified, and no untracked, non-ignored file is in the projects being
 /// built (the SDK compiles an untracked .cs) or is a root file the build reads. Anything unread (no repo, git failing or past
 /// <see cref="Limit"/>, an unknown sha, a script path or folder that cannot be resolved, a fault) is refused too.
-/// So is an install after a git verb that moves HEAD or edits files in the SAME command: the guard reads the state before the
+/// So is an install after a git verb that can move a HEAD or edit files (any checkout, any form) in the SAME command: the guard reads the state before the
 /// command runs. No typed lift: Ian can run the script in his own terminal, where no hook runs.
 ///
 /// COVERS (read by <see cref="CoordinatorRoleGuard.ShellWalk"/>, which follows cd, pushd and the command's own variables):
@@ -28,7 +28,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// DOES NOT COVER: a program that itself calls the installer (python, node, a C# tool; a shell script past CommandSegments'
 /// depth, size or file limits); a person's own terminal; the personal folders, whose kor line runs --only bash,sql-schema,asked;
 /// a stale or hand-moved origin/develop ref (no fetch is made); an ignored file the build compiles; a file edited earlier in the
-/// same command by something other than git; a redirect, tee or [IO.File]::Copy into the kor folder; a UNC path to it.
+/// same command by something other than git; a script fed to a shell on stdin; a redirect, tee or [IO.File]::Copy into the kor folder; a UNC path to it.
 /// SAME-CLASS FAULT IT WOULD MISS: a commit ON develop that drops a ported guard - it is clean, pushed and newer, so it installs.
 /// </summary>
 public static class KorInstallGuard
@@ -54,9 +54,9 @@ public static class KorInstallGuard
     private static readonly Regex Variables = new(@"\$\{?(?:env:)?([A-Za-z_]\w*)|%([A-Za-z_]\w*)%", Opt);
     private static readonly Regex Assignment = new(@"\A(?:export\s+)?\$?(?:\{)?(?<n>[A-Za-z_]\w*)\}?\s*\+?=(?<v>[\s\S]*)\z", Opt);
     // a wrapper's payload: a shell running the script, else the script itself in a program position
-    private const string Payload = @"(?<p>(?:[A-Za-z]:|\.{0,2}[\\/]|[\w$%])[^""'`,;|&]*?install-kor\.ps1)(?![\w.-])";
-    private static readonly Regex ShellWrapped = new(@"\b(?:pwsh|powershell)\b[\s\S]*?(?:-f(?:ile)?[\s,""'`\\]+|[\s,""'`]+)" + Payload, Opt);
-    private static readonly Regex DirectlyWrapped = new(@"(?:\A|&)[\s""'`]*" + Payload, Opt);
+    private const string WrappedPath = @"(?<p>(?:[A-Za-z]:|\.{0,2}[\\/]|[\w$%])[^""'`,;|&]*?install-kor\.ps1)(?![\w.-])";
+    private static readonly Regex ShellWrapped = new(@"\b(?:pwsh|powershell)\b[\s\S]*?(?:-f(?:ile)?[\s,""'`\\]+|[\s,""'`]+)" + WrappedPath, Opt);
+    private static readonly Regex DirectlyWrapped = new(@"(?:\A|&)[\s""'`]*" + WrappedPath, Opt);
     private static readonly string[] Wrappers = { "start-process", "saps", "start", "runas", "wt", "timeout", "nice", "winpty", "stdbuf", "invoke-expression", "iex", "eval" };
     private static readonly string[] Shells = { "pwsh", "powershell" };
     private static readonly string[] ShellValues = { "-executionpolicy", "-ep", "-ex", "-outputformat", "-o", "-of", "-inputformat", "-if", "-windowstyle", "-w",
@@ -105,11 +105,11 @@ public static class KorInstallGuard
 
     private static Install Unresolved(string what) => new(null, new("unread", $"the {what} cannot be resolved from the command. Write it as a literal path."));
 
-    private static IEnumerable<Install> Installs(string command, Shell shell, string? cwd, Action<string> moves)
+    private static IEnumerable<Install> Installs(string command, Shell shell, string? cwd, Action<string> moves, HashSet<string>? known = null, int depth = 0)
     {
         var walk = new CoordinatorRoleGuard.ShellWalk(command, shell, cwd);
         // variables this command gave a value naming the installer or the kor folder; asked only when one stayed unresolved
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = known ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool Tainted(string? word) => word is not null && (Named.IsMatch(word)
             || Variables.Matches(word).Any(m => names.Contains(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)));
         var at = 0;
@@ -139,6 +139,13 @@ public static class KorInstallGuard
             }
             if (Script.IsMatch(words[0])) walk.SkipChildren();   // run or only named, the installer's own copies are not this command's
             if (program == "git" && GitVerb(rest) is { } verb && MovingVerbs.Contains(verb)) moves(verb);
+            if (depth < CommandSegments.MaxDepth && Payload(program, rest, text, step.Segment.Shell) is { } inner)
+            {
+                // read here, not from CommandSegments' children: it leaves a quoted payload quoted when a redirect follows it
+                walk.SkipChildren();
+                foreach (var found in Installs(inner.Text, inner.Shell, step.Dir, moves, names, depth + 1)) yield return found;
+                continue;
+            }
             if (Runs(words, rest, program, text, value, before, step.Segment.Shell, Tainted, names) is { } script)
             {
                 walk.SkipChildren();
@@ -151,10 +158,7 @@ public static class KorInstallGuard
             }
             else if (CoordinatorRoleGuard.CopiesOrMoves(program))
             {
-                var args = CoordinatorRoleGuard.Arguments(rest, program);
-                var destination = program is "rename-item" or "ren" or "rename"   // the new name is a leaf beside the source
-                    ? CoordinatorRoleGuard.Named(rest, "-path", "-literalpath") ?? args.FirstOrDefault()
-                    : CoordinatorRoleGuard.CopyDestination(program, rest, args);
+                var destination = Destination(program, rest, step.Segment.Shell);
                 var target = CoordinatorRoleGuard.Resolve(destination, step.Dir);
                 if (target is null ? Tainted(destination) : InFolder(target))
                     yield return new(null, new("copy into the kor folder", $"{program} puts a file in C:\\KOR-Operations\\kor. tools/install-kor.ps1 is the only way in."));
@@ -190,7 +194,7 @@ public static class KorInstallGuard
                 var w = rest[i].ToLowerInvariant();
                 if (!w.StartsWith('-')) return Installer(rest[i]) ? (rest[i], folder) : null;
                 if (w is "-c" or "-e" or "-ec" or "-enc" || w.Length > 2 && ("-command".StartsWith(w, StringComparison.Ordinal) || "-encodedcommand".StartsWith(w, StringComparison.Ordinal)))
-                    return null;   // CommandSegments gives what it runs as its own segments
+                    return null;   // Installs reads what it runs (Payload)
                 if (w.Length > 1 && "-file".StartsWith(w, StringComparison.Ordinal))
                     return Installer(rest.ElementAtOrDefault(i + 1)) ? (rest[i + 1], folder) : null;
                 if (!ShellValues.Contains(w)) continue;
@@ -217,13 +221,88 @@ public static class KorInstallGuard
 
     private static Install FromProject(List<string> rest, string? dir)
     {
-        var named = rest.Skip(1).FirstOrDefault(w => !w.StartsWith('-') && !w.StartsWith('/') && w.Contains(Project, StringComparison.OrdinalIgnoreCase)) ?? ".";
+        var named = BuiltProject(rest) ?? ".";
         var folder = CoordinatorRoleGuard.Resolve(named, dir);
         if (folder?.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) == true) folder = Path.GetDirectoryName(folder);
         if (folder is null) return Unresolved("project being published");
         return Path.GetFileName(folder).Equals(Project, StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(folder) is { } checkout
             ? new(checkout.Replace('\\', '/'), null)
             : new(null, new("another project", $"it builds something other than {Project} into C:\\KOR-Operations\\kor."));
+    }
+
+    /// <summary>What a shell runs from its own command line (-c, -Command, /c), unquoted, and in which shell; null when it runs none.
+    /// An -EncodedCommand is left to CommandSegments, which decodes it.</summary>
+    private static (string Text, Shell Shell)? Payload(string program, List<string> rest, string text, Shell outer)
+    {
+        var inner = Shells.Contains(program) ? Shell.PowerShell : program is "bash" or "sh" or "zsh" ? Shell.Bash : program == "cmd" ? Shell.Cmd : (Shell?)null;
+        if (inner is null) return null;
+        for (var i = 0; i + 1 < rest.Count; i++)
+        {
+            var w = rest[i].ToLowerInvariant();
+            var flag = inner switch
+            {
+                Shell.PowerShell => w.Length > 1 && "-command".StartsWith(w, StringComparison.Ordinal),
+                Shell.Bash => Regex.IsMatch(w, @"\A-[a-z]*c\z"),
+                _ => w is "/c" or "/k",
+            };
+            if (!flag)
+            {
+                if (inner == Shell.PowerShell && w.Length > 1 && "-file".StartsWith(w, StringComparison.Ordinal)) return null;
+                if (inner == Shell.PowerShell && ShellValues.Contains(w)) i++;
+                else if (w[..Math.Min(1, w.Length)] is not ("-" or "/")) return null;   // a script and its arguments
+                continue;
+            }
+            // "" inside a PowerShell "..." is a quote, which the word split drops: read the string as typed, its variables unexpanded
+            if (outer == Shell.PowerShell && Regex.Match(text, @"\s" + Regex.Escape(rest[i]) + @"\s+""(?<b>(?:[^""`]|`[\s\S]|"""")*)""", Opt) is { Success: true } typed
+                && typed.Groups["b"].Value.Contains("\"\""))
+                return (typed.Groups["b"].Value.Replace("\"\"", "\"").Replace("`\"", "\""), inner.Value);
+            // one quoted word is the whole command; several are put back as typed
+            var command = rest.Count == i + 2 ? rest[i + 1] : string.Join(" ", rest.Skip(i + 1).Select(x => x.Contains(' ') ? "\"" + x + "\"" : x));
+            return (outer == Shell.Bash && text.Contains('"') ? Regex.Replace(command, @"\\([$`])", "$1") : command, inner.Value);
+        }
+        return null;
+    }
+
+    // PowerShell's common parameters and the copy cmdlets' own that take a value (a value is never the destination)
+    private static readonly string[] CopyValues = { "-erroraction", "-ea", "-warningaction", "-wa", "-informationaction", "-infa", "-progressaction", "-proga",
+        "-errorvariable", "-ev", "-warningvariable", "-wv", "-informationvariable", "-iv", "-outvariable", "-ov", "-outbuffer", "-ob", "-pipelinevariable", "-pv",
+        "-credential", "-filter", "-include", "-exclude", "-tosession", "-fromsession", "-newname" };
+
+    /// <summary>Where a copy, move or rename puts its file, as written.</summary>
+    private static string? Destination(string program, List<string> rest, Shell shell)
+    {
+        var words = new List<string>();
+        foreach (var word in rest)
+        {
+            // -Destination:X and --target-directory=X are a flag and its value
+            if (Regex.Match(word, @"\A(?<f>--?[A-Za-z][A-Za-z-]*)[:=](?<v>.+)\z", RegexOptions.Singleline) is { Success: true } m) words.AddRange(new[] { m.Groups["f"].Value, m.Groups["v"].Value });
+            else words.Add(word);
+        }
+        words = words.Select(w => w is ['-', 'd' or 'D', 'e' or 'E', ..] && "-destination".StartsWith(w, StringComparison.OrdinalIgnoreCase) ? "-destination" : w == "--target-directory" ? "-t" : w).ToList();
+        if (shell == Shell.PowerShell)
+            for (var i = words.Count - 2; i >= 0; i--)
+                if (CopyValues.Contains(words[i], StringComparer.OrdinalIgnoreCase)) words.RemoveRange(i, 2);
+        var source = CoordinatorRoleGuard.Named(words, "-path", "-literalpath", "-lp");
+        var args = CoordinatorRoleGuard.Arguments(words, program);
+        if (program is "rename-item" or "ren" or "rename") return source ?? args.FirstOrDefault();   // the new name is a leaf beside the source
+        if (shell != Shell.PowerShell || program is "robocopy" or "xcopy") return CoordinatorRoleGuard.CopyDestination(program, words, args);
+        // a cmdlet's destination is its second position, or its first when the source is named
+        return CoordinatorRoleGuard.Named(words, "-destination") ?? (source is null ? args.ElementAtOrDefault(1) : args.FirstOrDefault(a => a != source));
+    }
+
+    private static readonly string[] BuildValues = { "-c", "--configuration", "-f", "--framework", "-r", "--runtime", "-o", "--output", "-v", "--verbosity", "-a", "--arch", "--os",
+        "--version-suffix", "-s", "--source", "--manifest", "--artifacts-path" };
+
+    /// <summary>The project dotnet publish, build or msbuild is given; null when it takes the one in its folder.</summary>
+    private static string? BuiltProject(List<string> rest)
+    {
+        for (var i = 1; i < rest.Count; i++)
+        {
+            if (BuildValues.Contains(rest[i].ToLowerInvariant())) { i++; continue; }
+            if (rest[i].StartsWith('-') || rest[i] is "true" or "false" || Regex.IsMatch(rest[i], @"\A/[A-Za-z]+(?::.*)?\z")) continue;
+            return rest[i];
+        }
+        return null;
     }
 
     private static string? Output(List<string> rest)

@@ -206,6 +206,11 @@ public sealed class KorInstallGuardTests : IDisposable
         { "Bash", "R='{R}'; pwsh -File \"$R/tools/" + Name + "\"" },
         { "Bash", "pwsh -NoProfile -Command '& \"{R}/tools/" + Name + "\" 2>&1 | Select-Object -Last 2'" },
         { "Bash", "timeout 300 pwsh -NoProfile -File '{R}/tools/" + Name + "'" },
+        { "Bash", "pwsh -NoProfile -Command \"& '{R}/tools/" + Name + "'\" 2>&1 | tail -3" },
+        { "Bash", "pwsh -Command \"cd '{R}'; ./tools/" + Name + "\" > out.txt" },
+        { "Bash", "pwsh -Command \"\\$O = '{R}'; & \\\"\\$O/tools/" + Name + "\\\"\" 2>&1" },
+        { "Bash", "bash -lc \"cd '{R}' && pwsh -File tools/" + Name + "\" 2>&1" },
+        { "PowerShell", "cmd /c \"pwsh -File \"\"{R}/tools/" + Name + "\"\"\" 2>&1" },
         { "Bash", "pwsh -File \"$(git rev-parse --show-toplevel)/tools/" + Name + "\"" },
         { "Bash", "S=\"$(git rev-parse --show-toplevel)/tools/" + Name + "\"; pwsh -File \"$S\"" },
         { "PowerShell", "dotnet publish '{R}/Kor.Operations.Framework.Cli/Kor.Operations.Framework.Cli.csproj' -c Release -o " + Kor },
@@ -236,6 +241,11 @@ public sealed class KorInstallGuardTests : IDisposable
     [InlineData("PowerShell", "$d = 'C:\\KOR-Operations\\kor'; Copy-Item kor.dll $d")]
     [InlineData("PowerShell", "$d = Join-Path 'C:\\KOR-Operations\\kor' $f; Move-Item kor.dll $d")]
     [InlineData("PowerShell", "robocopy C:\\stage C:\\KOR-Operations\\kor /MIR")]
+    [InlineData("PowerShell", "Copy-Item stage\\* C:\\KOR-Operations\\kor -Recurse -ErrorAction Stop")]
+    [InlineData("PowerShell", "Copy-Item -ErrorAction Stop -Path stage\\kor.dll C:\\KOR-Operations\\kor")]
+    [InlineData("PowerShell", "Copy-Item kor.dll -Dest:C:\\KOR-Operations\\kor")]
+    [InlineData("Bash", "cp --target-directory=/c/KOR-Operations/kor stage/kor.dll")]
+    [InlineData("Bash", "pwsh -Command \"Copy-Item kor.dll 'C:/KOR-Operations/kor'\" 2>&1")]
     [InlineData("PowerShell", "Move-Item kor.exe c:\\kor-operations\\KOR\\kor.exe")]
     [InlineData("PowerShell", "Rename-Item C:\\KOR-Operations\\kor\\kor.exe.old-1 kor.exe")]
     [InlineData("Bash", "cp -r stage/. /c/KOR-Operations/kor/")]
@@ -245,8 +255,11 @@ public sealed class KorInstallGuardTests : IDisposable
         Assert.Equal("copy into the kor folder", Decide(tool, command)?.Rule);
 
     [Fact]
-    public void AnotherProjectPublishedIntoTheKorFolder_IsRefused() =>
+    public void AnotherProjectPublishedIntoTheKorFolder_IsRefused()
+    {
         Assert.Equal("another project", Pwsh($"dotnet publish '{_repo}/Other/Other.csproj' -o {Kor}")?.Rule);
+        Assert.Equal("another project", Pwsh($"Set-Location '{_repo}/Kor.Operations.Framework.Cli'; dotnet publish -c Release ../Other/Other.csproj -o {Kor}")?.Rule);
+    }
 
     // ---- text that only names it -------------------------------------------------------------------------------------------------
 
@@ -262,6 +275,9 @@ public sealed class KorInstallGuardTests : IDisposable
     [InlineData("Bash", "C:/KOR-Operations/kor/kor.exe record --says 'pwsh tools/" + Name + " ran; cp x C:/KOR-Operations/kor'")]
     [InlineData("Bash", "pwsh -File check.ps1 tools/" + Name)]
     [InlineData("Bash", "cp C:/KOR-Operations/kor/kor.exe /c/backup/")]
+    [InlineData("Bash", "pwsh -Command \"Get-Content '{R}/tools/" + Name + "'\" 2>&1 | head -3")]
+    [InlineData("PowerShell", "Copy-Item C:\\KOR-Operations\\kor\\kor.dll C:\\backup -ErrorAction Stop")]
+    [InlineData("Bash", "cp C:/KOR-Operations/kor/a.dll C:/KOR-Operations/kor/b.dll /c/backup/")]
     [InlineData("Bash", "cp x C:/KOR-Operations/cli/ && cp x C:/KOR-Operations/kor-old/")]
     [InlineData("PowerShell", "Get-Content '{R}/tools/" + Name + "'")]
     [InlineData("PowerShell", "$s = '{R}/tools/" + Name + "'; Test-Path $s; $s; Get-Content $s")]
