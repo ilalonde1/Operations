@@ -1,16 +1,17 @@
 r"""F11 (Framework row 1159): every guard behaves EXACTLY as before when its refusal log fails.
 Run: python -I tools/claude_guard_logging_test.py
 
-Each of the seven Operations guards wired to Framework tools/guard_log.py (bash, api, prior_art, sql_schema, look,
-instrument, absence) is run as a real subprocess on a payload it refuses, three ways:
+The Operations api guard, wired to Framework tools/guard_log.py, is run as a real subprocess on a payload it refuses,
+three ways (the other six it once ran - bash, prior_art, sql_schema, look, instrument, absence - were deleted by
+14 Dec 2026, IAN'S PLAN step 6, their checks now in C#):
   (a) fixture  - no hook_event_name, so guard_log writes nothing (the guards' own suites run this way);
   (b) live, bad DB - hook_event_name set, KOR_OPPORTUNITIES_OPPORTUNITIESDB pointing at a host that does not exist;
   (c) live, raising - hook_event_name set, a fake guard_log first on PYTHONPATH whose record() raises.
 stdout and exit code must be byte-identical across (a), (b) and (c), and (a) must be a refusal. A guard whose logging
 call were not behind its try/except fails (c). Added after review row 58: no guard's own suite sends hook_event_name,
 so the logging path ran in none of them.
-Does NOT cover: the two Framework guards (claude_board_guard, pre_push_review - Framework tools/guard_log_test.py and
-pre_push_review_test.py); a live run that SUCCEEDS writing (guard_log_test.py does the round trip); a DB that hangs
+Does NOT cover: claude_run_sample_guard.py (it calls guard_log too but has no case here); Framework pre_push_review
+(pre_push_review_test.py); a live run that SUCCEEDS writing (guard_log_test.py does the round trip); a DB that hangs
 past 3 s (guard_log kills sqlcmd at 3 s; (b) times out at the login instead).
 """
 import json
@@ -62,7 +63,6 @@ def result(use_id, text):
 SCAN = os.path.join(tmp, "scan.py")
 CASES = [
     ("api", "PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "curl https://api." + "anthropic.com/v1/x"}}),
-    ("sql_schema", "PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "INSERT INTO dbo.zzNeverInspected" + RUN + " (a) VALUES (1)"}}),
 ]
 
 
