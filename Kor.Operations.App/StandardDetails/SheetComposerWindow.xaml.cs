@@ -334,7 +334,7 @@ public partial class SheetComposerWindow : Window
                     size.Height,
                     drawing.Title,
                     row.Instructions,
-                    drawing.CapturedAtUtc is { } captured ? $"KOR catalogue drawing captured {captured:yyyy-MM-dd HH:mm} UTC" : "No captured drawing"));
+                    CaptureSource(drawing.CapturedAtUtc)));
             }
 
             var generatedUtc = DateTime.UtcNow;
@@ -406,9 +406,19 @@ public partial class SheetComposerWindow : Window
         return MessageBox.Show(this, message, "Standard Details - Missing PDF Art", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
     }
 
+    // What the PDFs print and are named by is the user's own date and time; a zone is passed only by tests.
+    internal static string CustomSheetFileName(DateTime generatedUtc, TimeZoneInfo? zone = null)
+        => $"KOR-Custom-Sheet-{StandardDetailsWindow.LocalTime(generatedUtc, zone):yyyyMMdd-HHmmss}.pdf";
+
+    internal static string CombinedPdfFileName(string jobNumber, string setName, DateTime generatedUtc, TimeZoneInfo? zone = null)
+        => $"{SanitizeFileName(jobNumber)}-{SanitizeFileName(setName)}-{StandardDetailsWindow.LocalTime(generatedUtc, zone):yyyyMMdd-HHmm}.pdf";
+
+    internal static string CaptureSource(DateTime? capturedAtUtc, TimeZoneInfo? zone = null)
+        => capturedAtUtc is { } captured ? $"KOR catalogue drawing captured {StandardDetailsWindow.LocalTime(captured, zone):yyyy-MM-dd HH:mm}" : "No captured drawing";
+
     private string? PromptForCustomSheetPath(DateTime generatedUtc)
     {
-        var fileName = $"KOR-Custom-Sheet-{generatedUtc:yyyyMMdd-HHmmss}.pdf";
+        var fileName = CustomSheetFileName(generatedUtc);
         var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var dialog = new SaveFileDialog
         {
@@ -1355,7 +1365,7 @@ public partial class SheetComposerWindow : Window
                     placements.Add(new CustomSheetPlacementSpec(p.DetailNumber, drawing?.Pdf is { Length: > 0 } pdf ? pdf : null,
                         p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm, drawing?.Title ?? p.Title, p.Instructions,
                         drawing is null ? "No longer an approved catalogue detail - check before drafting"
-                            : drawing.CapturedAtUtc is { } captured ? $"KOR catalogue drawing captured {captured:yyyy-MM-dd HH:mm} UTC" : "No captured drawing"));
+                            : CaptureSource(drawing.CapturedAtUtc)));
                 }
 
                 var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
@@ -1376,7 +1386,7 @@ public partial class SheetComposerWindow : Window
                 DefaultExt = ".pdf",
                 AddExtension = true,
                 OverwritePrompt = true,
-                FileName = $"{SanitizeFileName(set.JobNumber)}-{SanitizeFileName(set.Name)}-{generatedUtc:yyyyMMdd-HHmm}.pdf",
+                FileName = CombinedPdfFileName(set.JobNumber, set.Name, generatedUtc),
             };
             var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             if (Directory.Exists(documents)) dialog.InitialDirectory = documents;

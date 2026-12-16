@@ -22,7 +22,12 @@ internal sealed record ReviewSetSpec(
     string FilterLabel,
     string AuthorLabel,
     DateTime GeneratedUtc,
-    IReadOnlyList<ReviewSetItem> Items);
+    IReadOnlyList<ReviewSetItem> Items,
+    TimeZoneInfo? Zone = null)
+{
+    /// <summary>The generated time as the pages print it (this PC's zone unless a test passes one).</summary>
+    internal DateTime GeneratedLocal => StandardDetailsWindow.LocalTime(GeneratedUtc, Zone);
+}
 
 /// <summary>
 /// Assembles the details an engineer has on screen into ONE PDF for Bluebeam markup: a cover page
@@ -115,7 +120,7 @@ internal static class ReviewSetComposer
                 gfx.DrawString(spec.Title, titleFont, ink, new XRect(40, y, LetterWidthPt - 80, 28), XStringFormats.TopLeft);
                 y += 32;
                 gfx.DrawString(
-                    $"{spec.Items.Count} detail(s) — {spec.FilterLabel} — generated {spec.GeneratedUtc:yyyy-MM-dd HH:mm} UTC by {spec.AuthorLabel}",
+                    $"{spec.Items.Count} detail(s) — {spec.FilterLabel} — generated {spec.GeneratedLocal:yyyy-MM-dd HH:mm} by {spec.AuthorLabel}",
                     subFont, grey, new XRect(40, y, LetterWidthPt - 80, 16), XStringFormats.TopLeft);
                 y += 18;
                 gfx.DrawString(
@@ -248,8 +253,8 @@ internal static class ReviewSetComposer
         var brush = new XSolidBrush(XColor.FromArgb(255, 120, 128, 138));
         // A narrow detail page cannot carry the full line; it keeps the part that matters.
         var text = widthPt < 560
-            ? $"REVIEW SET — not the governed master — {spec.GeneratedUtc:yyyy-MM-dd}"
-            : $"REVIEW SET — {spec.Title} — generated {spec.GeneratedUtc:yyyy-MM-dd} by {spec.AuthorLabel} from the KOR Standard Details store. Not the governed master.";
+            ? $"REVIEW SET — not the governed master — {spec.GeneratedLocal:yyyy-MM-dd}"
+            : $"REVIEW SET — {spec.Title} — generated {spec.GeneratedLocal:yyyy-MM-dd} by {spec.AuthorLabel} from the KOR Standard Details store. Not the governed master.";
         gfx.DrawString(text, font, brush, new XRect(8, heightPt - 11, Math.Max(0, widthPt - 16), 9), XStringFormats.CenterLeft);
     }
 

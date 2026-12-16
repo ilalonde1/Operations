@@ -94,6 +94,26 @@ public sealed class ReviewSetComposerTests
         Assert.Equal(3 + 80, doc.PageCount);
     }
 
+
+    /// <summary>01:00 UTC on 17 Dec is 17:00 on the 16th, Pacific Standard Time: the cover and every page's footer say so.</summary>
+    [Fact]
+    public void The_dates_are_the_users_own()
+    {
+        var spec = Spec(Item("KOR-D-00001", SyntheticPdf(400, 300)), Item("KOR-D-00002", SyntheticPdf(800, 300))) with
+        {
+            GeneratedUtc = new DateTime(2026, 12, 17, 1, 0, 0, DateTimeKind.Utc),
+            Zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time"),
+        };
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReviewSetComposer.Build(spec));
+        foreach (var page in pdf.GetPages())
+        {
+            Assert.Contains("2026-12-16", page.Text);
+            Assert.DoesNotContain("2026-12-17", page.Text);
+        }
+
+        var cover = string.Join(" ", pdf.GetPage(1).GetWords());
+        Assert.Contains("generated 2026-12-16 17:00 by tester", cover);
+    }
     [Fact]
     public void An_empty_set_is_refused()
     {

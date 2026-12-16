@@ -80,6 +80,37 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.Contains("Instruction0900", text);
         }
 
+
+        /// <summary>15 Dec walk: after 5 pm in Vancouver the PDFs and their names carried tomorrow's (UTC) date. 01:00 UTC on the
+        /// 17th is 17:00 on the 16th, Pacific Standard Time. Covers the project panel, the instruction pages, the personal sheet's footer, both
+        /// file names and the capture time in the source text. Not covered: the list PDF (ReviewSetComposerTests).</summary>
+        [Fact]
+        public void DatesOnAProjectPdfAndInItsNameAreTheUsersOwn()
+        {
+            var pacific = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time");
+            var evening = new DateTime(2026, 12, 17, 1, 0, 0, DateTimeKind.Utc);
+            var source = SheetComposerWindow.CaptureSource(evening, pacific);
+            CustomSheetSpec Spec(string? project) => new(SheetWidthMm, SheetHeightMm, null, "Review", "Ian", evening,
+                new[] { new CustomSheetPlacementSpec("KOR-D-01004", null, 20, 20, 200, 100, "Detail", "", source) }, project, Zone: pacific);
+
+            foreach (var (project, pages) in new[] { ("31180-01", 2), ((string?)null, 1) })
+            {
+                var bytes = CustomPdfSheetComposer.Build(Spec(project));
+                File.WriteAllBytes(Path.Combine(Path.GetTempPath(), $"custompdf_date_{project ?? "personal"}.pdf"), bytes);
+                using var pdf = UglyToad.PdfPig.PdfDocument.Open(bytes);
+                Assert.Equal(pages, pdf.NumberOfPages);
+                foreach (var page in pdf.GetPages())
+                {
+                    Assert.Contains("2026-12-16", page.Text);
+                    Assert.DoesNotContain("2026-12-17", page.Text);
+                }
+            }
+
+            Assert.Equal("KOR catalogue drawing captured 2026-12-16 17:00", source);
+            Assert.Equal("No captured drawing", SheetComposerWindow.CaptureSource(null, pacific));
+            Assert.Equal("KOR-Custom-Sheet-20261216-170000.pdf", SheetComposerWindow.CustomSheetFileName(evening, pacific));
+            Assert.Equal("31180-01-Typical-details-20261216-1700.pdf", SheetComposerWindow.CombinedPdfFileName("31180-01", "Typical details", evening, pacific));
+        }
         [Fact]
         public void ProjectPanelCannotCoverADrawing()
         {

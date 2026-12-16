@@ -161,7 +161,7 @@ public sealed class StandardDetailsLiveRenderTests
                     "Engineer-to-drafter workflow verification", "test", DateTime.UtcNow,
                     new[] { new CustomSheetPlacementSpec("KOR-D-01014", projectSource.Drawing.Pdf, 20, 100, 650, 350,
                         projectSource.Drawing.Title, "Example only: coordinate the marked project locations before drafting.",
-                        $"KOR catalogue drawing captured {projectSource.Drawing.CapturedAtUtc:yyyy-MM-dd HH:mm} UTC") },
+                        SheetComposerWindow.CaptureSource(projectSource.Drawing.CapturedAtUtc)) },
                     "WORKFLOW CHECK", "Demonstration only; no engineering changes are specified by this test."));
                 Assert.Empty(handoff.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "project-handoff-verified.pdf"), handoff.Pdf);
