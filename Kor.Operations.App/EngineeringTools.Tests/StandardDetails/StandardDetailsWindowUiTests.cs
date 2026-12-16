@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -489,6 +490,62 @@ public sealed class StandardDetailsWindowUiTests
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.Equal("Title:CharacterEllipsis/NoWrap,Label:CharacterEllipsis/NoWrap,Family:CharacterEllipsis/NoWrap", trims);
         Assert.Equal("View:CharacterEllipsis/NoWrap", composerView);
+    }
+
+    /// <summary>15 Dec walk: Compose Sheet silently kept the main window's discipline chip and type list, so with Steel on it
+    /// offered 28 of 573 and a concrete number found nothing. The composer must have no way to be given a filter it does not show.
+    /// The same thing on the real windows is StandardDetailsLiveRenderTests.Compose_Sheet_opened_from_Steel_offers_every_discipline.</summary>
+    [Fact]
+    public void Compose_Sheet_cannot_be_given_a_filter_it_does_not_show()
+    {
+        var window = typeof(SheetComposerWindow).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single();
+        var read = typeof(KorStandardsReadRepository).GetMethod(nameof(KorStandardsReadRepository.LoadSheetComposerDetailsAsync),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity",
+            string.Join(",", window.GetParameters().Select(p => p.Name)));
+        Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
+    }
+
+    /// <summary>A search that finds nothing says so, and the master assignments check (ticked here, its bridge unreachable) does not
+    /// write over it; a search that finds something still gets the check's line. The catalogue read is stood in for.</summary>
+    [Fact]
+    public void Compose_Sheet_says_when_a_search_finds_nothing()
+    {
+        var lines = RunOnDispatcher(async dispatcher =>
+        {
+            if (Application.Current is null) _ = new Application();
+            Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+            });
+            // A bridge root that is a FILE: queuing the first command fails at once, as an unreachable bridge would in the end.
+            var notAFolder = Path.GetTempFileName();
+            try
+            {
+                var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(notAFolder),
+                    new StandardDetailsMasterPublishOptions("authoring.rvt", "master.rvt", notAFolder));
+                var window = new SheetComposerWindow(new KorStandardsReadRepository("Server=.;Database=x;Integrated Security=true;"), composer, canPublish: true);
+                typeof(SheetComposerWindow).GetField("_loadDetails", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(window, (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(search => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
+                        search is "01300" ? Array.Empty<SheetComposerDetailRow>() : new[] { new SheetComposerDetailRow("KOR-D-01004", "Footing", "Concrete", "typical", "Footing") })));
+
+                async Task<string> Search(string text, bool checkMaster)
+                {
+                    window.MasterAssignmentsCheckBox.IsChecked = checkMaster;
+                    window.SearchBox.Text = text;
+                    await window.LoadDetailsAsync();
+                    return window.SummaryText.Text;
+                }
+
+                return new[] { await Search(" 01300 ", false), await Search("01300", true), await Search("footing", false), await Search("footing", true) };
+            }
+            finally { File.Delete(notAFolder); }
+        });
+
+        Assert.Equal("No approved detail matches \"01300\".", lines[0]);
+        Assert.Equal("No approved detail matches \"01300\".", lines[1]);
+        Assert.Equal("1 approved detail(s) loaded.", lines[2]);
+        Assert.StartsWith("1 approved detail(s) loaded. Occupancy check unavailable", lines[3]);
     }
 
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)

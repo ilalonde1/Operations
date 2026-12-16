@@ -262,7 +262,7 @@ ORDER BY DetailNumber;";
         return rows;
     }
 
-    internal async Task<IReadOnlyList<SheetComposerDetailRow>> LoadSheetComposerDetailsAsync(string query, string? discipline = null, string? kind = null)
+    internal async Task<IReadOnlyList<SheetComposerDetailRow>> LoadSheetComposerDetailsAsync(string query)
     {
         const string sql = @"
 SELECT DetailNumber,
@@ -287,8 +287,6 @@ FROM
     WHERE IsPlaceable = 1
       AND IsSheet = 0
       AND (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like)
-      AND (@discipline IS NULL OR Discipline = @discipline)
-      AND (@kind IS NULL OR Kind = @kind)
 ) ranked
 WHERE rn = 1
 ORDER BY DetailNumber;";
@@ -301,8 +299,6 @@ ORDER BY DetailNumber;";
         cmd.CommandTimeout = SqlTimeouts.UiFacing;
         AddNVarChar(cmd, "@q", QueryMax, q);
         AddNVarChar(cmd, "@like", QueryMax + 2, $"%{q}%");
-        AddNullableNVarChar(cmd, "@discipline", 80, discipline);
-        AddNullableNVarChar(cmd, "@kind", 16, kind);
 
         var skipped = 0;
         await using var r = await cmd.ExecuteReaderAsync();

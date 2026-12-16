@@ -178,7 +178,7 @@ public sealed class StandardDetailsLiveRenderTests
                 Assert.Empty(review.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "review-verified.pdf"), review.Pdf);
 
-                var composer = new SheetComposerWindow(repository, null, false, null, null)
+                var composer = new SheetComposerWindow(repository, null, canPublish: false)
                 { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
                 composer.Show();
                 Pump(() => composer.DetailsGrid.Items.Count > 1 && composer.SearchBox.IsEnabled, TimeSpan.FromSeconds(30));
@@ -219,6 +219,104 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.Contains("preview shown True", summary);
         Assert.Contains("S1.03 lists 30 details", summary);
         Assert.Matches(@"jump to (KOR-D-\d{5}) landed on \1; details tab True", summary);
+    }
+
+    /// <summary>
+    /// The 15 Dec walk's trap, on the real windows and the live catalogue: the main window on Steel, then Compose Sheet. The
+    /// composer must offer every approved detail, find a concrete number, and say so when a search finds nothing. Nothing is
+    /// written. Renders compose-from-steel*.png to look at. Does not cover: the type list (the composer takes neither filter:
+    /// StandardDetailsWindowUiTests), or the project-set area, which has no promoter connection here.
+    /// </summary>
+    [Fact]
+    public void Compose_Sheet_opened_from_Steel_offers_every_discipline()
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(outputDirectory);
+        Exception? failure = null;
+        int steelRows = 0, offered = 0, everyApproved = 0;
+        string found = "", nothing = "";
+        string[] disciplines = Array.Empty<string>();
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var config = XDocument.Load(InstalledConfig);
+                AppServices.Initialize(BuildServices(config));
+                var connection = config.Descendants("connectionStrings").Elements("add")
+                    .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
+                var all = Task.Run(() => new KorStandardsReadRepository(connection).LoadSheetComposerDetailsAsync(""));
+                Pump(() => all.IsCompleted, TimeSpan.FromSeconds(30));
+                everyApproved = all.GetAwaiter().GetResult().Count;
+
+                var window = new StandardDetailsWindow
+                {
+                    Left = -20000, Top = -20000, Width = 1600, Height = 1000,
+                    ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+                };
+                window.Show();
+                Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
+                var unfiltered = window.DocumentsGrid.Items.Count;
+                ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == "Steel").IsChecked = true;
+                Pump(() => window.DocumentsGrid.Items.Count > 0 && window.DocumentsGrid.Items.Count != unfiltered, TimeSpan.FromSeconds(30));
+                steelRows = window.DocumentsGrid.Items.Count;
+
+                // Compose Sheet opens a dialog: this runs inside it, and closes it whatever happens so the click returns.
+                Exception? inside = null;
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
+                    var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
+                    try
+                    {
+                        void Search(string text)
+                        {
+                            composer.SearchBox.Text = text;
+                            var load = composer.LoadDetailsAsync();
+                            Pump(() => load.IsCompleted, TimeSpan.FromSeconds(30));
+                            Assert.True(load.IsCompleted, "The composer's search did not finish.");
+                        }
+
+                        Search("");
+                        offered = composer.DetailsGrid.Items.Count;
+                        disciplines = composer.DetailsGrid.Items.Cast<object>()
+                            .Select(x => (string?)x.GetType().GetProperty("Discipline")?.GetValue(x) ?? "").Distinct().OrderBy(x => x).ToArray();
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel.png"));
+                        Search("01004"); // a concrete detail
+                        found = string.Join(",", composer.DetailsGrid.Items.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel-search-01004.png"));
+                        Search("no such detail");
+                        nothing = composer.SummaryText.Text;
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel-nothing.png"));
+                    }
+                    catch (Exception ex) { inside = ex; }
+                    finally { composer.Close(); }
+                }));
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                window.Close();
+                failure = inside;
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "Compose Sheet from Steel did not finish within three minutes.");
+        Assert.True(failure is null, $"Compose Sheet from Steel failed: {failure}");
+        File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
+            $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
+        Assert.Equal(everyApproved, offered);
+        Assert.True(offered > steelRows, $"The composer offers {offered}, the Steel list has {steelRows}.");
+        Assert.Contains("Steel", disciplines);
+        Assert.Contains("Concrete", disciplines);
+        Assert.Contains("KOR-D-01004", found);
+        Assert.Equal("No approved detail matches \"no such detail\".", nothing);
     }
 
     /// <summary>The three option sets StandardDetailsWindow reads on Loaded, from the installed app's own

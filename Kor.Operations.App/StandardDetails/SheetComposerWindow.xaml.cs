@@ -38,8 +38,8 @@ public partial class SheetComposerWindow : Window
     // Read-only use of the AUTHORING model: which details are already on a sheet (Check master sheet assignments).
     private readonly StandardDetailsSheetComposer? _composer;
     private readonly bool _canPublish;
-    private readonly string? _selectedDiscipline;
-    private readonly string? _selectedKind;
+    // The catalogue read, as a field so a test can stand in for the database (as _retireProjectSet below).
+    private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<SheetComposerDetailRow>>> _loadDetails;
     private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
     private readonly ObservableCollection<ComposerPlacementDisplayRow> _placements = new();
     private double _sheetPxPerMm = 1;
@@ -49,8 +49,6 @@ public partial class SheetComposerWindow : Window
         KorStandardsReadRepository catalogRepository,
         StandardDetailsSheetComposer? composer,
         bool canPublish,
-        string? selectedDiscipline = null,
-        string? selectedKind = null,
         KorStandardsPromoterRepository? projectSetWriter = null,
         bool canContribute = false,
         string? actorIdentity = null)
@@ -60,10 +58,9 @@ public partial class SheetComposerWindow : Window
         _canContribute = canContribute;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
+        _loadDetails = _catalogRepository.LoadSheetComposerDetailsAsync;
         _composer = composer;
         _canPublish = canPublish;
-        _selectedDiscipline = string.IsNullOrWhiteSpace(selectedDiscipline) ? null : selectedDiscipline.Trim();
-        _selectedKind = string.IsNullOrWhiteSpace(selectedKind) ? null : selectedKind.Trim();
         InitializeComponent();
         MasterAssignmentsCheckBox.Visibility = canPublish ? Visibility.Visible : Visibility.Collapsed;
         DetailsGrid.ItemsSource = _details;
@@ -108,16 +105,17 @@ public partial class SheetComposerWindow : Window
         await LoadDetailsAsync();
     }
 
-    private async Task LoadDetailsAsync()
+    internal async Task LoadDetailsAsync()
     {
         // Load the catalogue first, then annotate occupancy without delaying the usable list.
         var generation = ++_loadGeneration;
 
         ToggleBusy(true);
+        var search = SearchBox.Text?.Trim() ?? string.Empty;
         SummaryText.Text = "Loading approved details…";
         try
         {
-            var rows = await _catalogRepository.LoadSheetComposerDetailsAsync(SearchBox.Text?.Trim() ?? string.Empty, _selectedDiscipline, _selectedKind);
+            var rows = await _loadDetails(search);
 
             if (generation != _loadGeneration) return;
             _details.Clear();
@@ -133,7 +131,7 @@ public partial class SheetComposerWindow : Window
                 });
             }
 
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded."
+            SummaryText.Text = (_details.Count == 0 && search.Length > 0 ? $"No approved detail matches \"{search}\"." : $"{_details.Count} approved detail(s) loaded.")
                 + (_catalogRepository.LastComposerRowsSkipped > 0
                     ? $" {_catalogRepository.LastComposerRowsSkipped} catalogue row(s) skipped: no detail number or no view to place."
                     : "");
@@ -150,7 +148,7 @@ public partial class SheetComposerWindow : Window
             if (generation == _loadGeneration) ToggleBusy(false);
         }
 
-        if (MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
+        if (_details.Count > 0 && MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
     }
 
     private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
