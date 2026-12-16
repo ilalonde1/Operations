@@ -737,14 +737,17 @@ internal sealed class MasterPublisher
 
     private async Task OpenAuthoringAsync(TimeSpan bridgeTimeout)
     {
-        await _bridge.SendAsync(new
-        {
-            verb = "opendoc",
-            path = _options.AuthoringPath,
-            detach = false,
-            worksets = "preserve"
-        }, bridgeTimeout);
+        await _bridge.SendAsync(OpenDocumentCommand(_options.AuthoringPath), bridgeTimeout);
     }
+
+    /// <summary>How Standard Details opens a file in Revit: the file itself, not a detached copy. Shared with <see cref="AuthoringFile"/>.</summary>
+    internal static object OpenDocumentCommand(string path) => new
+    {
+        verb = "opendoc",
+        path,
+        detach = false,
+        worksets = "preserve"
+    };
 
     /// <summary>The newest recorded build of the MASTER (detail.vw_LastOfficeBuild for its file name). No build, an empty one, or a
     /// catalogue that binds no views STOPS the publish - before any model is opened - and is never read as "nothing changed".</summary>
@@ -1052,7 +1055,7 @@ internal sealed class MasterPublisher
     private JsonElement? FindOpenMaster(JsonElement ping) => FindOpenDocument(ping, _options.MasterPath);
 
     /// <summary>The entry for <paramref name="documentPath"/> in a ping's "openDocs", or null when it is not open.</summary>
-    private static JsonElement? FindOpenDocument(JsonElement ping, string documentPath)
+    internal static JsonElement? FindOpenDocument(JsonElement ping, string documentPath)
     {
         foreach (var doc in EnumerateResultItems(ping, "openDocs"))
         {
@@ -1281,7 +1284,10 @@ internal sealed class MasterPublisher
         stream.Flush(flushToDisk: true);
     }
 
-    private string ResolveControllerFilePath(string revitHostPath)
+    private string ResolveControllerFilePath(string revitHostPath) => ResolveControllerFilePath(_options, revitHostPath);
+
+    /// <summary>The path this PC reaches a Revit-host file by. Shared with <see cref="AuthoringFile"/>.</summary>
+    internal static string ResolveControllerFilePath(StandardDetailsMasterPublishOptions options, string revitHostPath)
     {
         var fullPath = Path.GetFullPath(revitHostPath);
         if (!IsLocalDrivePath(fullPath))
@@ -1289,9 +1295,9 @@ internal sealed class MasterPublisher
             return fullPath;
         }
 
-        if (!TryGetBridgeDriveShare(out var host, out var driveLetter))
+        if (!TryGetBridgeDriveShare(options, out var host, out var driveLetter))
         {
-            var bridgeRoot = Path.GetPathRoot(_options.BridgeRoot);
+            var bridgeRoot = Path.GetPathRoot(options.BridgeRoot);
             if (!string.IsNullOrWhiteSpace(bridgeRoot) && bridgeRoot.StartsWith(@"\\", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("BridgeRoot must use an admin-share root like \\\\host\\C$ when MASTER uses a Revit-host local drive path.");
@@ -1315,12 +1321,12 @@ internal sealed class MasterPublisher
            && (path[2] == Path.DirectorySeparatorChar || path[2] == Path.AltDirectorySeparatorChar)
            && char.IsLetter(path[0]);
 
-    private bool TryGetBridgeDriveShare(out string host, out char driveLetter)
+    private static bool TryGetBridgeDriveShare(StandardDetailsMasterPublishOptions options, out string host, out char driveLetter)
     {
         host = "";
         driveLetter = '\0';
 
-        var root = Path.GetPathRoot(_options.BridgeRoot);
+        var root = Path.GetPathRoot(options.BridgeRoot);
         if (string.IsNullOrWhiteSpace(root) || !root.StartsWith(@"\\", StringComparison.Ordinal))
         {
             return false;

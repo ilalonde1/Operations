@@ -40,7 +40,7 @@
                 <StackPanel>
                     <TextBlock Text="Add a Standard Detail" FontSize="17" FontWeight="SemiBold"/>
                     <TextBlock x:Name="SummaryText"
-                               Text="Draw the detail in AUTHORING first. Pick its view below, give it a title, and it becomes a numbered standard."
+                               Text="Draw the detail in the authoring file, save it and close the file. Then pick the drawing below and give it a title."
                                Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
                 </StackPanel>
             </Border>
@@ -62,7 +62,7 @@
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Style="{StaticResource FieldLabel}"
-                               Text="DRAWINGS IN THE MODEL THAT ARE NOT YET STANDARDS"/>
+                               Text="DRAWINGS IN THE AUTHORING FILE THAT ARE NOT YET STANDARDS"/>
 
                     <Grid Grid.Row="1" Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
@@ -158,7 +158,7 @@
                                        Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,6"/>
                             <TextBlock x:Name="ExplainerText" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{StaticResource Text.Secondary}"
-                                       Text="The catalogue mints the next KOR-D number, records the detail and the Revit view it lives in, and stamps that number onto the view's View Prefix so the model and the catalogue cannot disagree. The detail starts unverified: capture its drawing, approve it, then publish to MASTER and every drafter has it."/>
+                                       Text="The drawing gets the next KOR-D number in the catalogue. Nothing in the Revit file changes, so keep the drawing's name as it is from now on. Next, open its PDF to check the drawing, approve it, then publish to the master. Drafters have it after that."/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -172,8 +172,8 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{StaticResource Text.Secondary}" TextTrimming="CharacterEllipsis"
-                               Text="Connecting to the Revit session..."/>
+                               Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,12,0"
+                               Text="Connecting to the Revit computer..."/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button x:Name="CancelButton" Content="Close" Width="104" Height="34" Margin="0,0,8,0"
                                 Style="{StaticResource Button.Secondary}" Click="Cancel_Click"/>

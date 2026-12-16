@@ -22,7 +22,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///
 /// WHAT IT DOES NOT COVER: concurrency — the UPDLOCK/HOLDLOCK path that stops two gatekeepers
 /// minting the same number is reasoned, not exercised; anything the app does around these
-/// procedures (the bridge view picker, stamping View Prefix back onto the Revit view, art
+/// procedures (choosing and checking the drawing in Revit: AddDetailAuthoringFileTests; art
 /// capture); and the production catalogue's own 612 rows.
 ///
 /// A same-class fault it would NOT catch: a procedure that journals the right number of rows with
