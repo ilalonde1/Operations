@@ -1,6 +1,10 @@
 # Operations - HANDOVER
 
-## STATE NOW - 15 Dec 18:01 (session 128dfbb9, Operations lead; closed by Ian). Read first.
+## STATE NOW - 15 Dec 18:13 (session 1534a567, Operations lead; parked by Ian). Read first.
+
+**PARKED.** Ian 15 Dec: "I'm going to come back to all of this but close it for now". Every row stays open; start nothing until Ian
+says so. BD waits too: "I don't really want to focus on BD right now" (#156700), so do not propose BD work.
+What session 128dfbb9's handover lacked is in #156696 (six failing feeds with their errors, the scan files on FS01, promises).
 
 **Nothing of Operations' is running.** The live checkout is on develop; Operations' last code commit is 3c9afbeb, pushed. ANOTHER SESSION
 (the 15 Dec server patching, NetworkOps' work) commits in this same checkout: 336b2e23 and the changed tools/NetworkOpsMaint/ files are
@@ -19,16 +23,16 @@ about; but before BUILDING anything, say in a sentence or two what and why. Neve
   Rollback copy: _Publish/_Ops/Opportunities/20261206_133724. Blocked until a real APC pursuit shows a failed run.
 - RDS01, APP01, DC01 and FS01 were updated and restarted on 15 Dec by another session; that the patch took was not checked here.
 
-**Next, in order**
-1. Temp cleanse (row 10336, #156679 "make the list now, we'll delete over Christmas break"): the list is on the row. Before the
-   break: check group B, get the Drafter lead's answer on group C. Delete NOTHING without Ian's yes on the day.
-2. Kept rows, only when Ian says start: 1582 (BD feeds that fail: MERX-DCC, Bonfire PHSA, Vancouver applications on 15 Dec),
-   1580 (wrong Banff date in the morning email), 1591 (standard KOR proposal, his call).
-3. Not Operations' work, tell Ian if nobody has it: both Veeam copy jobs fail, the offsite copy of FS01 included (NetworkOps
-   row 1557, #156695). No NetworkOps session was open.
+**When Ian comes back, in the order offered (session plan, not ruled on)**
+1. Read-only check of three things due by now: the Friday reminder (row 8517, first due 4 Dec), the report list append (row 8515,
+   first due 1 Dec), report emails to former staff (row 2462).
+2. Temp cleanse (row 10336, #156679): check group B before the Christmas break; the Drafter session owes the line-by-line answer
+   on group C, all KEEP until then. Delete NOTHING without Ian's yes on the day.
+3. The Opportunities login can write the brain tables (row 9278): show Ian the plan first.
+BD rows 1582, 1580 and 1591 stay open and wait for Ian. Both Veeam copy jobs were reported failing on 15 Dec (NetworkOps row
+1557, #156695); not rechecked.
 
-**Not checked:** RDP Residence 270654 closes 16 Dec 14:00 Alberta time; row 9104 was closed on Ian's word and nobody confirmed
-that the package went to Group2. CEQAnet after its 403 of 6 Dec.
+**RDP Residence 270654 is closed** on Ian's word (#156698): do not raise it again. **Not checked:** CEQAnet after its 403 of 6 Dec.
 
 **Traps**
 - The untracked files in docs/ are Operations' and kept on purpose (RDP Residence, Omar US entry v3, Standard Details how-to). Leave the
