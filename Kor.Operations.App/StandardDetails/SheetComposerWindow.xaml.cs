@@ -40,6 +40,12 @@ public partial class SheetComposerWindow : Window
     private readonly bool _canPublish;
     // The catalogue read, as a field so a test can stand in for the database (as _retireProjectSet below).
     private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<SheetComposerDetailRow>>> _loadDetails;
+    // The yes/no question before the canvas is replaced, the other reads and the one write of a set: fields for the same reason.
+    private readonly Func<string, bool> _ask;
+    private readonly Func<string, Task<byte[]?>> _loadArt;
+    private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
+    private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
+    private readonly Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>> _saveSetAndSheet;
     private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
     private readonly ObservableCollection<ComposerPlacementDisplayRow> _placements = new();
     private double _sheetPxPerMm = 1;
@@ -59,6 +65,11 @@ public partial class SheetComposerWindow : Window
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
         _loadDetails = _catalogRepository.LoadSheetComposerDetailsAsync;
+        _loadArt = number => _catalogRepository.LoadRenderedImageAsync("detail", number);
+        _ask = question => MessageBox.Show(this, question, ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        _loadSets = _catalogRepository.LoadProjectSetsAsync;
+        _loadSetContent = _catalogRepository.LoadProjectSetContentAsync;
+        _saveSetAndSheet = (set, existingId, sheet, by) => _projectSetWriter!.SaveSetAndSheetAsync(set, existingId, sheet, by);
         _composer = composer;
         _canPublish = canPublish;
         InitializeComponent();
@@ -75,6 +86,13 @@ public partial class SheetComposerWindow : Window
         var projectSets = _projectSetWriter is not null && ProjectSetAccess.CanSeeProjectSets(canContribute, canPublish);
         ProjectSetPanel.Visibility = projectSets ? Visibility.Visible : Visibility.Collapsed;
         OfficeSetsCheckBox.Visibility = projectSets && ProjectSetAccess.CanSeeOfficeSets(canPublish) ? Visibility.Visible : Visibility.Collapsed;
+        FindSetsButton.Visibility = ProjectSetPanel.Visibility;
+        if (!projectSets)
+        {
+            ProjectSetTitleText.Text = "Job";
+            ProjectSetJobText.Text = ProjectSetAccess.Refusal(ProjectSetAccess.JobOwner, canContribute, canPublish)
+                ?? "Project sets need the KorStandards promoter connection.";
+        }
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);
     }
@@ -282,6 +300,8 @@ public partial class SheetComposerWindow : Window
             SetPlacementCenter(row, gap + (i % columns) * (cellWidth + gap) + cellWidth / 2,
                 gap + (i / columns) * (cellHeight + gap) + cellHeight / 2, updateText: true);
         }
+
+        RefreshActionStates(); // the layout changed: a saved sheet has something to save again
     }
 
     private void Remove_Click(object sender, RoutedEventArgs e)
@@ -515,7 +535,7 @@ public partial class SheetComposerWindow : Window
         byte[]? bytes;
         try
         {
-            bytes = await _catalogRepository.LoadRenderedImageAsync("detail", detailNumber);
+            bytes = await _loadArt(detailNumber);
         }
         catch
         {
@@ -576,6 +596,7 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
+        if (e.PropertyName is nameof(ComposerPlacementDisplayRow.Instructions)) RefreshActionStates(); // a note was written
         if (e.PropertyName is nameof(ComposerPlacementDisplayRow.ScaleText))
         {
             row.FixedSizeMm = null; // a size typed (or Fit layout) replaces the stored box
@@ -793,6 +814,7 @@ public partial class SheetComposerWindow : Window
     private bool _jobInstructionsFromSetBeforeOffice;
     private string _jobSheetNameBeforeOffice = string.Empty;
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
+    private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted) _jobGuideBeforeOffice;
     private bool _applyingSets;
 
     private bool OfficeMode => OfficeSetsCheckBox.IsChecked == true && _canPublish;
@@ -812,6 +834,7 @@ public partial class SheetComposerWindow : Window
 
     private void ProjectNumberBox_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter) JudgeField();
         if (e.Key == Key.Enter && !_busy && ProjectSetPanel.Visibility == Visibility.Visible)
         {
             e.Handled = true;
@@ -821,6 +844,7 @@ public partial class SheetComposerWindow : Window
 
     private void ProjectSetInput_Changed(object sender, TextChangedEventArgs e)
     {
+        if (sender is TextBox typed && ReferenceEquals(typed, _focusedField)) _typing = true;
         // A set belongs to one job: a different Project # must not leave the old job's set chosen for Save.
         if (ReferenceEquals(sender, ProjectNumberBox) && ChosenSet is { } chosen
             && !string.Equals(chosen.JobNumber, CurrentJobNumber, StringComparison.OrdinalIgnoreCase))
@@ -848,6 +872,8 @@ public partial class SheetComposerWindow : Window
             _instructionsFromSet = false; // the box is emptied for the office sets just below
             _jobSheetNameBeforeOffice = SheetNameBox.Text;
             _jobCanvasBeforeOffice = (_placements.ToList(), _frame, _openSheetId, _openSheetSetId);
+            _jobGuideBeforeOffice = (_savedSheet, _notesSkipped, _newSheetStarted);
+            (_notesSkipped, _newSheetStarted) = (false, false);
             ProjectNumberBox.Text = ProjectSetAccess.OfficeJobNumber;
             ProjectInstructionsBox.Text = string.Empty;
             SheetNameBox.Text = string.Empty;
@@ -877,20 +903,21 @@ public partial class SheetComposerWindow : Window
         ProjectHandoffRow.Visibility = jobOnly;
         ProjectInstructionsLabel.Visibility = jobOnly;
         ProjectInstructionsBox.Visibility = jobOnly;
-        ProjectSetTitleText.Text = OfficeMode ? "Office standard sheets" : "Project set";
+        ProjectSetTitleText.Text = OfficeMode ? "Office standard sheets" : "Job set";
         ProjectNumberBox.IsReadOnly = OfficeMode;
         ShellNumberLabel.Visibility = OfficeMode ? Visibility.Visible : Visibility.Collapsed;
         ShellSheetNumberBox.Visibility = ShellNumberLabel.Visibility;
-        ProjectSetJobText.Text = OfficeMode ? "" : "uses Project # as the job number";
+
         ForgetOpenSheet();
         if (_placements.Count == 0) SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         // Back on the job: the sheet that was open stays the one Update in set replaces, once its set is found again.
         (_openSheetId, _openSheetSetId) = restoreOpen;
+        if (!OfficeMode) (_savedSheet, _notesSkipped, _newSheetStarted) = _jobGuideBeforeOffice;
         SummaryText.Text = OfficeMode
             ? "Office standard sheets: pick a set (Find sets), or name a new one. The job's sheet is put aside."
             : $"Back on project {ProjectNumberBox.Text.Trim()}: its sheet is back on the canvas. Find sets to pick its set again.";
-        RefreshActionStates();
+        JudgeField(); // the boxes were just filled here, not typed in
         // Data loads once the window is up, as the catalogue does (Window_Loaded); a window built but not yet shown reads nothing.
         if (OfficeMode && IsLoaded) await LoadSetsAsync(selectId: null);
     }
@@ -908,11 +935,12 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
-            var sets = await _catalogRepository.LoadProjectSetsAsync(job, CurrentOwner);
+            var sets = await _loadSets(job, CurrentOwner);
+            _setsFoundFor = job;
             ApplySetChoices(sets, selectId);
             SummaryText.Text = sets.Count == 0
                 ? $"No sets saved for {job} yet. Name a new set to start one."
-                : $"{sets.Count} set(s) saved for {job}.";
+                : $"{sets.Count} set(s) saved for {job}. Picked \"{ChosenSet?.Name}\": choose another in the Set list, or New set to name one.";
         }
         catch (Exception ex)
         {
@@ -947,6 +975,7 @@ public partial class SheetComposerWindow : Window
     private async void SetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_applyingSets) return;
+        _newSheetStarted = false;
         ApplyChosenSet();
         if (ChosenSet is { } chosen) await LoadSetSheetsAsync(chosen.Id);
     }
@@ -985,7 +1014,7 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
-            var content = await _catalogRepository.LoadProjectSetContentAsync(setId);
+            var content = await _loadSetContent(setId);
             _setSheets.Clear();
             foreach (var sheet in content.Sheets) _setSheets.Add(sheet);
             MarkSheetOnCanvas();
@@ -1032,7 +1061,7 @@ public partial class SheetComposerWindow : Window
         ProjectSheetSaveResult result;
         try
         {
-            result = await _projectSetWriter!.SaveSetAndSheetAsync(setSave, chosen?.Id, sheetSave, _actorIdentity);
+            result = await _saveSetAndSheet(setSave, chosen?.Id, sheetSave, _actorIdentity);
         }
         catch (Exception ex)
         {
@@ -1059,6 +1088,8 @@ public partial class SheetComposerWindow : Window
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         MarkSheetOnCanvas();
+        (_newSheetStarted, _savedSheet) = (false, SheetSnapshot()); // saved as it stands: the next step is the PDF
+        SummaryText.Text = result.Message; // not the set count the reload left there
         RefreshActionStates();
     }
 
@@ -1137,8 +1168,7 @@ public partial class SheetComposerWindow : Window
         if (RefuseProjectSetAction()) return;
         if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
         if (_placements.Count > 0 && _openSheetId != sheet.Id
-            && MessageBox.Show(this, $"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost.",
-                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            && !_ask($"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
         {
             return;
         }
@@ -1146,7 +1176,7 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
-            var content = await _catalogRepository.LoadProjectSetContentAsync(set.Id);
+            var content = await _loadSetContent(set.Id);
             var stored = content.PlacementsOf(sheet.Id);
             var thumbnails = new System.Collections.Generic.Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
             foreach (var p in stored)
@@ -1206,6 +1236,7 @@ public partial class SheetComposerWindow : Window
             _openSheetId = sheet.Id;
             _openSheetSetId = set.Id;
             MarkSheetOnCanvas();
+            (_newSheetStarted, _notesSkipped, _savedSheet) = (false, false, SheetSnapshot());
             SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
             RefreshActionStates();
         }
@@ -1214,8 +1245,7 @@ public partial class SheetComposerWindow : Window
     private void NewSetSheet_Click(object sender, RoutedEventArgs e)
     {
         if (_placements.Count > 0
-            && MessageBox.Show(this, $"Clear the {_placements.Count} detail(s) on the canvas to start another sheet? Unsaved changes are lost.",
-                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            && !_ask($"Clear the {_placements.Count} detail(s) on the canvas to start another sheet? Unsaved changes are lost."))
         {
             return;
         }
@@ -1225,6 +1255,8 @@ public partial class SheetComposerWindow : Window
         SheetNameBox.Text = string.Empty;
         ShellSheetNumberBox.Text = string.Empty;
         SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
+        (_newSheetStarted, _notesSkipped, _typing) = (true, false, false);
+        RefreshActionStates();
     }
 
     private async void RemoveSetSheet_Click(object sender, RoutedEventArgs e)
@@ -1341,7 +1373,7 @@ public partial class SheetComposerWindow : Window
         try
         {
             SummaryText.Text = $"Combining every sheet of {set.Name}…";
-            var content = await _catalogRepository.LoadProjectSetContentAsync(set.Id);
+            var content = await _loadSetContent(set.Id);
             if (content.Sheets.Count == 0)
             {
                 MessageBox.Show(this, "This set has no saved sheets yet. Save a sheet to it first.", ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1418,6 +1450,7 @@ public partial class SheetComposerWindow : Window
 
     private void ForgetOpenSheet()
     {
+        _savedSheet = null;
         _openSheetId = null;
         _openSheetSetId = null;
         MarkSheetOnCanvas();
@@ -1462,7 +1495,15 @@ public partial class SheetComposerWindow : Window
         => new(_busy, OfficeMode, !string.IsNullOrWhiteSpace(CurrentJobNumber), ChosenSet is not null,
             !string.IsNullOrWhiteSpace(NewSetNameBox.Text), HasSheetName, _placements.Count,
             !string.IsNullOrWhiteSpace(ShellSheetNumberBox.Text), _setSheets.Count, SetSheetsList.SelectedIndex,
-            IsUpdate: _openSheetId is not null && ChosenSet is { } chosen && chosen.Id == _openSheetSetId);
+            IsUpdate: _openSheetId is not null && ChosenSet is { } chosen && chosen.Id == _openSheetSetId,
+            SetsFound: string.Equals(_setsFoundFor, CurrentJobNumber, StringComparison.OrdinalIgnoreCase),
+            HasNotes: _placements.Any(p => !string.IsNullOrWhiteSpace(p.Instructions))
+                || !string.Equals(ProjectInstructionsBox.Text.Trim(), _instructionsFromSet ? _loadedSetInstructions.Trim() : string.Empty, StringComparison.Ordinal),
+            NotesSkipped: _notesSkipped,
+            ChangedSinceSave: !string.Equals(_savedSheet, SheetSnapshot(), StringComparison.Ordinal),
+            NewSheetStarted: _newSheetStarted,
+            DetailPicked: DetailsGrid.SelectedItem is not null,
+            CanSaveSets: ProjectSetPanel.Visibility == Visibility.Visible);
 
     private void RefreshProjectSetActions()
     {
@@ -1487,6 +1528,147 @@ public partial class SheetComposerWindow : Window
         SaveToProjectButton.Content = state.SaveLabel; // the same state the hint text is written from
     }
 
+    // ------------------------------------------------------------------------------ the guide (row 9677, Ian 15 Dec)
+    // The step bar, its sentence and the one highlight. ProjectSetUiState decides all three from the facts; this only hands it
+    // the facts and draws the answer. It never blocks: no control is enabled, disabled or skipped because of the step.
+
+    private TextBox? _focusedField;  // the guide's text box the cursor is in
+    private bool _typing;            // text there changed since the cursor came in or Enter: the guide holds still until it is judged
+    private string? _setsFoundFor;   // the job number Find sets last listed
+    private bool _notesSkipped;      // "Skip notes", or going to Save or PDF with no note; New sheet and Edit sheet reset it
+    private bool _newSheetStarted;   // New sheet was clicked: the next step is naming it, not combining what is saved
+    private string? _savedSheet;     // SheetSnapshot as last saved or opened; null when the sheet on the canvas is not a saved one
+
+    /// <summary>Everything Add to set / Update in set would store, as text, so "changed since the save" is one comparison. Compared,
+    /// not flagged from TextChanged: opening a sheet raises the same events as typing.</summary>
+    private string SheetSnapshot()
+        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), ShellSheetNumberBox.Text.Trim(), ProjectInstructionsBox.Text.Trim() }
+            .Concat(_placements.SelectMany(row =>
+            {
+                var size = ComputePlacementSizeMm(row);
+                return new[] { row.DetailNumber, row.XmmText.Trim(), row.YmmText.Trim(), FormattableString.Invariant($"{size.Width:0.##}x{size.Height:0.##}"), row.Instructions.Trim() };
+            })));
+
+    private FrameworkElement ControlOf(GuideTarget target) => target switch
+    {
+        GuideTarget.JobNumber => ProjectNumberBox,
+        GuideTarget.FindSets => FindSetsButton,
+        GuideTarget.SetChoice => SetCombo,
+        GuideTarget.NewSetName => NewSetNameBox,
+        GuideTarget.SavedSheets => SetSheetsList,
+        GuideTarget.EditSheet => OpenSetSheetButton,
+        GuideTarget.SheetName => SheetNameBox,
+        GuideTarget.ShellNumber => ShellSheetNumberBox,
+        GuideTarget.Search => SearchBox,
+        GuideTarget.AddDetail => AddButton,
+        GuideTarget.Canvas => SheetHost,
+        GuideTarget.Notes => PlacementsGrid,
+        GuideTarget.Save => SaveToProjectButton,
+        GuideTarget.Combine => CombinePdfButton,
+        _ => CreatePdfSheetButton,
+    };
+
+    private void DrawGuide()
+    {
+        if (_busy || _typing) return; // what is drawn stays until the work is done, or the field being typed in is left
+        var state = CurrentProjectSetState();
+        var steps = state.Steps();
+        if (GuideBar.ItemsSource is not System.Collections.Generic.IEnumerable<GuideStep> drawn || !drawn.SequenceEqual(steps)) GuideBar.ItemsSource = steps;
+        GuideText.Text = state.Sentence();
+        GuideAsideText.Text = state.Aside();
+        SkipNotesButton.Visibility = state.CurrentStep() == ComposeStep.Notes ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var target in Enum.GetValues<GuideTarget>())
+        {
+            if (ControlOf(target).Parent is Border ring) ring.Tag = target == state.CurrentTarget ? "Current" : null;
+        }
+    }
+
+    private void GuideField_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        _focusedField = sender as TextBox;
+        _typing = false;
+    }
+
+    private void GuideField_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        _focusedField = null;
+        JudgeField();
+    }
+
+    private void GuideField_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) JudgeField();
+    }
+
+    /// <summary>The field is finished (left, or Enter): the guide may move on.</summary>
+    private void JudgeField()
+    {
+        _typing = false;
+        RefreshActionStates();
+    }
+
+    private void PlacementsGrid_BeginningEdit(object? sender, DataGridBeginningEditEventArgs e) => _typing = true;
+
+    private void PlacementsGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
+    {
+        // The cells' bindings write as they are typed, so the note is already in its row here.
+        JudgeField();
+    }
+
+    private void PlacementThumb_DragCompleted(object sender, DragCompletedEventArgs e) => RefreshActionStates();
+
+    private void PlacementsGrid_GotFocus(object sender, KeyboardFocusChangedEventArgs e) => _typing = e.NewFocus is TextBox;
+
+    private void PlacementsGrid_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // Leaving the grid with a cell still open (a click on a button elsewhere) ends nothing in WPF, so judge it here too.
+        if (!PlacementsGrid.IsKeyboardFocusWithin) JudgeField();
+    }
+
+    private void DetailsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => DrawGuide();
+
+    private void SkipNotes_Click(object sender, RoutedEventArgs e) => SkipNotes();
+
+    private void SkipNotes()
+    {
+        _notesSkipped = true;
+        RefreshActionStates();
+    }
+
+    private void GuideStep_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_busy && sender is FrameworkElement { DataContext: GuideStep step }) GoToStep(step.Step);
+    }
+
+    /// <summary>Puts the cursor in a step's field. Going on to Save or PDF from Notes is how someone passes on writing a note.</summary>
+    internal void GoToStep(ComposeStep step)
+    {
+        if (step > ComposeStep.Notes && CurrentProjectSetState().CurrentStep() == ComposeStep.Notes) SkipNotes();
+        var state = CurrentProjectSetState();
+        var target = state.TargetOf(step);
+        // A button that cannot be pressed yet takes no cursor: go to what it is waiting for.
+        if (!ControlOf(target).IsEnabled) target = state.CurrentTarget;
+        if (target is GuideTarget.Notes or GuideTarget.Canvas)
+        {
+            PlacementsGrid.Focus();
+            if (target != GuideTarget.Notes || _placements.Count == 0) return;
+            var row = PlacementsGrid.SelectedItem ?? _placements[0];
+            PlacementsGrid.SelectedItem = row;
+            PlacementsGrid.CurrentCell = new DataGridCellInfo(row, PlacementsGrid.Columns[2]);
+            PlacementsGrid.BeginEdit();
+            return;
+        }
+
+        ControlOf(target).Focus();
+    }
+
+    private void More_Changed(object sender, RoutedEventArgs e)
+    {
+        var more = MoreCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        MorePanel.Visibility = more; // the master check inside keeps its own rule: the gatekeeper only
+        foreach (var column in PlacementsGrid.Columns.Skip(3)) column.Visibility = more; // X mm, Y mm, Size
+    }
+
     private bool _busy;
 
     // Bumped on every list load so a slow occupancy check cannot annotate a list that has moved on.
@@ -1497,6 +1679,7 @@ public partial class SheetComposerWindow : Window
     private void ToggleBusy(bool busy)
     {
         _busy = busy;
+        _typing = false; // work started or finished: whatever was being typed is in its box
         // A visible cue, not just dead controls: the window said nothing at all while it worked.
         Mouse.OverrideCursor = busy ? Cursors.Wait : null;
         SearchBox.IsEnabled = !busy;
@@ -1516,33 +1699,37 @@ public partial class SheetComposerWindow : Window
         CreatePdfSheetButton.IsEnabled = CanCreatePdfSheet(_busy, HasSheetName);
         ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
-        if (officeOpen) ActionHintText.Text = CurrentProjectSetState().OfficeNextStep();
         // Office sheets carry no job instructions: no "Project changes" column for them.
         if (PlacementsGrid.Columns.Count > 2)
             PlacementsGrid.Columns[2].Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
         RefreshProjectSetActions();
+        DrawGuide(); // outside RefreshProjectSetActions, which stops when the set controls are hidden
     }
 
-    private void SheetNameBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => RefreshActionStates();
+    private void SheetNameBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, _focusedField)) _typing = true;
+        RefreshActionStates();
+    }
 
     /// <summary>The PDF is stamped with the sheet's name, so it needs one. The same for everyone: the composer writes no
     /// Revit file (Save to master was removed 8 Dec 2026), so no output here needs publisher permission.</summary>
     internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName) => !busy && hasSheetName;
 
     /// <summary>
-    /// Why the buttons are in the state they are, in the words of the thing the user still has to do.
+    /// The line beside Create PDF sheet: what that button still needs. What to do next is the guide's (ProjectSetUiState.Sentence).
     /// </summary>
     internal static string DescribeActionState(bool busy, bool hasSheetName, int placementCount)
     {
         if (busy) return "Working…";
-        if (placementCount == 0 && !hasSheetName) return "Add details to the sheet, then give it a name.";
-        if (placementCount == 0) return "Add at least one detail to the sheet.";
-        if (!hasSheetName) return "Give the sheet a name to create a PDF.";
-        return "Ready. Create PDF sheet makes the PDF for the drafter.";
+        if (placementCount == 0 && !hasSheetName) return "Create PDF sheet needs a sheet name and a detail.";
+        if (placementCount == 0) return "Create PDF sheet needs a detail on the sheet.";
+        if (!hasSheetName) return "Create PDF sheet needs a sheet name.";
+        return "Create PDF sheet: this page only, no set needed.";
     }
 
-    /// <summary>The count under the canvas: these are the details ON the sheet, not a selection (the 8 Dec walk).</summary>
-    internal static string PlacementSummary(int count) => $"{count} detail(s) on this sheet";
+    /// <summary>The count beside the heading "Details on this sheet": the details ON the sheet, not a selection (the 8 Dec walk).</summary>
+    internal static string PlacementSummary(int count) => $"{count} detail(s)";
 
     private void UpdatePlacementSummary()
     {

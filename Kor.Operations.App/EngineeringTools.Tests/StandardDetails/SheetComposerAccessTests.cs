@@ -7,7 +7,7 @@ using Xunit;
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
 /// <summary>
-/// Covers the composer's one output (Create PDF sheet) and its hint, the count under the canvas, a personal PDF with no
+/// Covers the composer's one output (Create PDF sheet) and its hint, the count of details on the sheet, a personal PDF with no
 /// sheet number, and that the composer can no longer write a Revit file: no "Save to master" / "Open saved sheet" in the
 /// window, and no newsheet / placeview / setscale / savedoc / delete verb anywhere in the composer's bridge code (removed 8 Dec 2026;
 /// the MASTER is built only by Publish to Master from the office sets).
@@ -29,17 +29,17 @@ public sealed class SheetComposerAccessTests
     [Theory]
     // A disabled button must always be accompanied by the reason. Jim hit exactly the second row on
     // 2026-09-09: three details placed, no name, every button greyed and nothing saying why.
-    [InlineData(false, false, 0, "Add details to the sheet, then give it a name.")]
-    [InlineData(false, false, 3, "Give the sheet a name to create a PDF.")]
-    [InlineData(false, true, 0, "Add at least one detail to the sheet.")]
-    [InlineData(false, true, 2, "Ready. Create PDF sheet makes the PDF for the drafter.")]
+    [InlineData(false, false, 0, "Create PDF sheet needs a sheet name and a detail.")]
+    [InlineData(false, false, 3, "Create PDF sheet needs a sheet name.")]
+    [InlineData(false, true, 0, "Create PDF sheet needs a detail on the sheet.")]
+    [InlineData(false, true, 2, "Create PDF sheet: this page only, no set needed.")]
     [InlineData(true, true, 2, "Working…")]
     public void A_blocked_action_says_what_is_missing(bool busy, bool hasName, int placements, string expected)
         => Assert.Equal(expected, SheetComposerWindow.DescribeActionState(busy, hasName, placements));
 
     [Fact]
-    public void The_count_under_the_canvas_says_the_details_are_on_the_sheet()
-        => Assert.Equal("12 detail(s) on this sheet", SheetComposerWindow.PlacementSummary(12));
+    public void The_count_beside_the_heading_counts_the_details_on_the_sheet()
+        => Assert.Equal("12 detail(s)", SheetComposerWindow.PlacementSummary(12));
 
     [Fact]
     public void The_composer_writes_no_revit_file()

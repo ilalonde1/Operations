@@ -156,9 +156,9 @@ public sealed class ProjectSetTests
         var update = ready with { IsUpdate = true };
         Assert.Equal("Update in set", update.SaveLabel);
         Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", update.Describe());
-        Assert.Equal("To update in the set: finish the sheet (see the note at the bottom).", (update with { PlacementCount = 0 }).SaveReason());
+        Assert.Equal("To update in the set: finish the sheet (see the step at the top).", (update with { PlacementCount = 0 }).SaveReason());
         Assert.Equal("Add to set", ready.SaveLabel);
-        // The office sheet's next step, for the composer's bottom note.
+        // The office sheet's next step, the guide's sentence.
         var office0 = ready with { Office = true, HasChosenSet = false, HasShellNumber = false };
         Assert.Equal("Office sheet: pick an office set (Find sets), or name a new one.", office0.OfficeNextStep());
         Assert.Equal("Office sheet: enter its shell sheet #.", (office0 with { HasChosenSet = true }).OfficeNextStep());
@@ -179,9 +179,9 @@ public sealed class ProjectSetTests
         Assert.True((newSet with { HasNewSetName = true }).CanSave);
         Assert.Equal("To combine: add a sheet to this set first.", (ready with { SheetCount = 0, SelectedSheetIndex = -1 }).Describe());
 
-        // A missing detail or name is said once, by the composer's own note; the panel only points to it.
-        Assert.Equal("To add to a set: finish the sheet (see the note at the bottom).", (ready with { PlacementCount = 0 }).SaveReason());
-        Assert.Equal("To add to a set: finish the sheet (see the note at the bottom).", (ready with { HasSheetName = false }).SaveReason());
+        // A missing detail or name is said once, by the guide; the panel only points to it.
+        Assert.Equal("To add to a set: finish the sheet (see the step at the top).", (ready with { PlacementCount = 0 }).SaveReason());
+        Assert.Equal("To add to a set: finish the sheet (see the step at the top).", (ready with { HasSheetName = false }).SaveReason());
         Assert.False((ready with { SelectedSheetIndex = 0 }).CanMoveUp);
         Assert.False((ready with { SelectedSheetIndex = 2 }).CanMoveDown);
         Assert.False((ready with { Busy = true }).CanSave);
