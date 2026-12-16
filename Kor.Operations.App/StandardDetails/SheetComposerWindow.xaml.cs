@@ -275,8 +275,9 @@ public partial class SheetComposerWindow : Window
             _placements.Add(row);
             PlacementsGrid.SelectedItem = row;
             PlacementsGrid.ScrollIntoView(row);
-            if (!fitted && FitsItself)
-                SummaryText.Text = $"Fit layout cannot keep more drawings readable on this sheet, so {row.DetailNumber} went into free space. Start a new sheet for more.";
+            SummaryText.Text = !fitted && FitsItself
+                ? $"Fit layout cannot keep more drawings readable on this sheet, so {row.DetailNumber} went into free space. Start a new sheet for more."
+                : $"Added {row.DetailNumber}.";
         }
         catch (Exception ex)
         {
@@ -342,6 +343,8 @@ public partial class SheetComposerWindow : Window
         if (PlacementsGrid.SelectedItem is ComposerPlacementDisplayRow row)
         {
             _placements.Remove(row);
+            if (_placements.Count == 0) _placedByHand = false; // nothing placed by hand is left
+            SummaryText.Text = $"Took {row.DetailNumber} off this sheet.";
         }
     }
 
@@ -765,7 +768,7 @@ public partial class SheetComposerWindow : Window
             }
         }
 
-        throw new InvalidOperationException(_frame.Office || FitsItself // Fit layout would not help: never used, or already refused
+        throw new InvalidOperationException(_frame.Office || FitsItself // Fit layout is not the answer: it would move the master's viewports, or it has just refused
             ? "This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet."
             : "This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.");
     }
@@ -1295,6 +1298,7 @@ public partial class SheetComposerWindow : Window
         ShellSheetNumberBox.Text = string.Empty;
         SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
         (_newSheetStarted, _notesSkipped, _placedByHand, _typing) = (true, false, false, false);
+        SummaryText.Text = "A new, empty sheet.";
         RefreshActionStates();
     }
 

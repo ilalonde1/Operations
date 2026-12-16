@@ -560,6 +560,30 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Review 5517: an emptied sheet has nothing placed by hand left on it, and the line under the sentence is never an old
+    /// sheet's warning.</summary>
+    [Fact]
+    public void An_emptied_sheet_fits_itself_again_and_the_line_says_what_just_happened()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var log = new List<string>();
+            world.Add(0);
+            log.Add(world.Window.SummaryText.Text);
+            world.ByHand("drag");
+            world.Window.PlacementsGrid.SelectedIndex = 0;
+            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            log.Add(world.Window.SummaryText.Text);
+            world.Add(1);
+            log.Add($"large {world.Widths()[0] > 300}");
+            world.Click(world.Window.NewSetSheetButton);
+            log.Add(world.Window.SummaryText.Text);
+            return log;
+        });
+        Assert.Equal(new[] { "Added KOR-D-01001.", "Took KOR-D-01001 off this sheet.", "large True", "A new, empty sheet." }, seen);
+    }
+
     /// <summary>The automatic fit on the live catalogue's drawings (placeholders without the installed app's config): 12 details added one
     /// by one pass the PDF's check each time; 1, 3, 6 and 12 are pictured; the slowest Add is written to fit-add-times.txt.</summary>
     [Fact]
