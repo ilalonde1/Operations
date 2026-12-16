@@ -18,6 +18,7 @@ foreach ($f in Get-ChildItem -LiteralPath $old -File | Where-Object Name -match 
 }
 $back = "C:\inetpub\_backup\JoeBrain-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 & robocopy.exe 'C:\inetpub\JoeBrain' $back /E /R:1 /W:1 /NP /NFL /NDL /NJH /NJS | Out-Null
+if ($LASTEXITCODE -ge 8) { $problems += "the site copy is not complete: robocopy exit $LASTEXITCODE" }
 $n0 = @(Get-ChildItem 'C:\inetpub\JoeBrain' -Recurse -File).Count; $n1 = @(Get-ChildItem $back -Recurse -File).Count
 [pscustomobject]@{
     Moved = $moved; Problems = @($problems); InOwnFolder = @(Get-ChildItem $own -File | Sort-Object Name | ForEach-Object Name)

@@ -32,14 +32,18 @@ $byW3wp = @(if ($audit -notmatch 'No Auditing') { Read-Events @{ LogName = 'Secu
 $procs = Get-CimInstance Win32_Process
 $workers = @($procs | Where-Object Name -eq 'w3wp.exe')
 $children = @($procs | Where-Object { $_.ParentProcessId -in $workers.ProcessId -and $_.ProcessId -notin $workers.ProcessId })
-$tasks = @(Get-ChildItem "$env:windir\System32\Tasks" -Recurse -File -Force | Where-Object { $_.CreationTime -ge $since })
+$tasks = @(Get-ChildItem "$env:windir\System32\Tasks" -Recurse -File -Force | Where-Object { $_.CreationTime -ge $since -or $_.LastWriteTime -ge $since })
 
 [pscustomobject]@{
     Read = (Get-Date).ToString('yyyy-MM-dd HH:mm'); Oldest = $oldest -join '; '; ProcessAuditing = $audit
     NotRead = @($notRead)
     LogCleared = @($cleared | ForEach-Object { "$($_.TimeCreated) $($_.LogName)" })
     NewServices = Format-Groups $services { "$($_.Properties[0].Value) | $($_.Properties[1].Value)" -replace '[0-9a-f]{8}', '#' }
-    AccountChanges = Format-Groups $accounts { "$($_.Id) target=$($_.Properties[0].Value) by=$($_.Properties[4].Value)" }
+    # A group change (4728/4732/4756) carries its values in other places than an account change (4720/4722/4724).
+    AccountChanges = Format-Groups $accounts {
+        $p = $_.Properties
+        if ($_.Id -in 4728, 4732, 4756) { "$($_.Id) member=$($p[0].Value) $($p[1].Value) group=$($p[2].Value) by=$($p[6].Value)" }
+        else { "$($_.Id) target=$($p[0].Value) by=$($p[4].Value)" } }
     W3wpCrashes = Format-Groups $crash { "$($_.Properties[0].Value) in $($_.Properties[3].Value) code $($_.Properties[6].Value)" }
     WasEvents = Format-Groups $was { "$($_.Id) $(("$($_.Message)" -split "`n")[0] -replace "'\d+'", '#')" }
     AspNetEvents = Format-Groups $asp { $_.Id }
@@ -52,6 +56,9 @@ $tasks = @(Get-ChildItem "$env:windir\System32\Tasks" -Recurse -File -Force | Wh
     StartedByW3wp = Format-Groups $byW3wp { "$($_.Properties[5].Value)" }
     Workers = @($workers | ForEach-Object { "$($_.ProcessId) $((($_.CommandLine -split '-ap ')[1] -split '"')[1])" })
     WorkerChildrenNow = @($children | ForEach-Object { "$($_.Name) pid $($_.ProcessId) started $($_.CreationDate) | $($_.ExecutablePath)" })
-    TaskFilesSince = @($tasks | ForEach-Object { "$($_.CreationTime.ToString('MM-dd HH:mm')) $($_.FullName -replace '^.*\\Tasks\\', '')" })
+    # Windows rewrites its own task files in normal running, so what a changed one RUNS is printed, to be read by eye.
+    TaskFilesSince = @($tasks | ForEach-Object {
+        $x = Get-Content -LiteralPath $_.FullName -Raw; $run = if ($x -match '(?s)<Command>(.*?)</Command>(?:\s*<Arguments>(.*?)</Arguments>)?') { "$($Matches[1]) $($Matches[2])" } else { 'no command (a Windows COM task)' }
+        "$(if ($_.CreationTime -ge $since) { 'new' } else { 'changed' }) $($_.LastWriteTime.ToString('MM-dd HH:mm')) $($_.FullName -replace '^.*\\Tasks\\', '') -> $($run.Substring(0, [Math]::Min(160, $run.Length)))" })
     LocalAdmins = @(net localgroup Administrators | Select-Object -Skip 6 | Where-Object { $_ -and $_ -notmatch 'command completed' })
 }

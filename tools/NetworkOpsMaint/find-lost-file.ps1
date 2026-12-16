@@ -45,8 +45,8 @@ $rel = $Folder.Substring(3)
 "shadow copies total: $(@(Get-CimInstance Win32_ShadowCopy).Count); on $($Folder.Substring(0,2)) ($vol): $(@(Get-CimInstance Win32_ShadowCopy | Where-Object VolumeName -eq $vol).Count)"
 Get-CimInstance Win32_ShadowCopy | Where-Object VolumeName -eq $vol | Sort-Object InstallDate | ForEach-Object {
   $p = Join-Path ($_.DeviceObject + '\') $rel
-  $hits = @(Get-ChildItem -LiteralPath $p -Force -File -Filter $Pattern | Where-Object Extension -match '^\.(edb|ebk)$')
-  '{0:yyyy-MM-dd HH:mm}  {1}  folder: {2}  edb/ebk hits: {3}' -f $_.InstallDate, $_.DeviceObject, (Test-Path -LiteralPath $p), $hits.Count
+  $hits = @(Get-ChildItem -LiteralPath $p -Force -File -Filter $Pattern)
+  '{0:yyyy-MM-dd HH:mm}  {1}  folder: {2}  name hits: {3}' -f $_.InstallDate, $_.DeviceObject, (Test-Path -LiteralPath $p), $hits.Count
   $hits | ForEach-Object { '    ' + (Show-File $_) }
 }
 "== signed-in user: $((Get-CimInstance Win32_ComputerSystem).UserName)"

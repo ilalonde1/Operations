@@ -2,6 +2,8 @@
 # Reaches every BACKUP that names no folder of its own or asks for InstanceDefaultBackupPath (JoeBrain's nightly, TraderBrain's,
 # hand-made backups). Does NOT touch the nightly KOR backups to FS01 (they name their folder) or IanBrain (its own folder).
 # NOT D:\SqlBackupArchive: an app that prunes "its" folder must never be pointed at the archive.
+# Its test backup is refused to SYSTEM (Msg 916, seen 15 Dec) and proves nothing then: read the folder's rights, and look for
+# the first real backup there. The default is changed BEFORE that test and is not put back if it fails.
 # Restarts nothing. Prints the old value (to put it back: the same registry value) and what SQL itself answers afterwards.
 $ErrorActionPreference = 'Stop'
 $dir = 'D:\SqlBackups'; $svc = 'NT SERVICE\MSSQL$SQLEXPRESS'

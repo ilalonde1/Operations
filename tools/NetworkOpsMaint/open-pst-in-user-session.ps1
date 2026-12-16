@@ -1,6 +1,7 @@
 # open-pst-in-user-session.ps1 - run through `netops run` (as SYSTEM) on a fleet PC.
 # Opens one .pst in the signed-in user's Outlook the way a double-click does (OUTLOOK.EXE /pst "file"),
 # from a one-time task in their session. For old files on which the COM AddStore call never returns.
+# CAUTION: a reply being typed in the reading pane is NOT counted as an open window; ask the user first.
 # $Restart: first closes Outlook NORMALLY (Application.Quit) - only when it has no open message or
 # appointment window (so nothing unsaved is at risk) - and waits for it to exit; it is never killed.
 # If it does not exit in 90 s nothing more is done and that is reported.

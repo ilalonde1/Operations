@@ -1,13 +1,12 @@
-# pst-diagnose.ps1 - READ-ONLY, run through `netops run` (as SYSTEM) on a fleet PC.
+# pst-diagnose.ps1 - run through `netops run` (as SYSTEM) on a fleet PC.
 # Why will Outlook not open a .pst? (1) reads each .pst header: magic, format (ANSI <2 GB vs Unicode),
 # encryption byte; (2) lists every top-level window owned by OUTLOOK.EXE in the user's session (title,
 # class, visible) through a one-time task in that session, so a hidden prompt (password, repair, upgrade)
-# is named. Changes nothing but a script and a result file under C:\Users\Public\pst-diag.
+# is named. Changes: a script and a result file under C:\Users\Public\pst-diag, and the read-only flag, cleared on the COPIES.
 $User = 'KOR\jmarkulin'
 $Dir  = 'C:\Users\Public\pst-diag'
 $Psts = @(Get-ChildItem 'C:\Users\jmarkulin\Documents\Outlook Files\KOR-search-copies','C:\Users\jmarkulin\AppData\Local\Temp\pstwork' -Filter *.pst -File -ErrorAction SilentlyContinue)
 foreach ($q in $Psts) { $ads = @(Get-Item -LiteralPath $q.FullName -Stream * -ErrorAction SilentlyContinue | Where-Object Stream -ne ':$DATA' | ForEach-Object Stream) -join ','; "$($q.Name): attributes $($q.Attributes); extra streams: $ads"; if ($q.IsReadOnly) { $q.IsReadOnly = $false; "  cleared read-only on this COPY: now $((Get-Item -LiteralPath $q.FullName).Attributes)" } }
-foreach ($src in '\\Kor-fs01\Home\John Markulin\JM E Drive\My Documents\My Email\Outlook.pst') { "original on FS01 (not changed): read as SYSTEM may be denied" }
 New-Item -ItemType Directory -Force $Dir | Out-Null
 foreach ($p in $Psts) {
   $fs = [IO.File]::Open($p.FullName, 'Open', 'Read', 'ReadWrite'); $b = New-Object byte[] 1024; [void]$fs.Read($b, 0, 1024); $fs.Close()

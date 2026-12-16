@@ -2,12 +2,13 @@
 # Reads old Outlook .pst files at office-network / local-disk speed through the signed-in user's own
 # Outlook: writes a search script to C:\Users\Public\pst-search, registers a one-time scheduled task in
 # the user's interactive session (no password needed while they are signed in) and starts it.
-# In the user's session, for each .pst in $Psts: COPY it to the user's own %TEMP%\pstwork (so the
-# original, e.g. an archive on FS01, is never opened or changed), attach the copy, save every message in
-# the date range whose sender/subject matches $Match as .msg into %TEMP%\pstwork\out (private to that
+# In the user's session, for each .pst in $Psts: COPY it to $Work, beside the user's own Outlook files (so the
+# original, e.g. an archive on FS01, is never opened or changed). The COPY must be opened in Outlook by hand first
+# (open-pst-in-user-session.ps1): attaching it from a script never returns on these old files. Then save every message in
+# the date range whose sender/subject matches $Match as .msg into $Work\out (private to that
 # user), log every hit and an items-by-year count, detach, delete the copy. log.txt ends with DONE.
 # Deletes nothing but its own copies; sends nothing. Afterwards: read the log, take the .msg files from
-# C:\Users\<user>\AppData\Local\Temp\pstwork\out, then run again with $Cleanup = $true.
+# $Work\out FIRST ($Cleanup deletes that folder), then run again with $Cleanup = $true.
 # Ian 14 Dec 2026: "yes stop it and run it in John's session" (Waterfront / McIntosh Lalani 2010 emails).
 $User    = 'KOR\jmarkulin'
 $Psts    = @(
@@ -56,7 +57,8 @@ foreach (`$src in @($pstList)) {
     `$sw = [Diagnostics.Stopwatch]::StartNew()
     if (-not (Test-Path -LiteralPath `$src)) { L "MISSING `$src"; continue }
     `$copy = Join-Path `$work ((`$src -replace '^.*\\Home\\John Markulin\\', '' -replace '[\\ ]', '_'))
-    if (-not (Test-Path -LiteralPath `$copy)) {
+    # a copy smaller than its source was cut short: copied again, never searched as if whole
+    if (-not (Test-Path -LiteralPath `$copy) -or (Get-Item -LiteralPath `$copy).Length -lt (Get-Item -LiteralPath `$src).Length) {
       Copy-Item -LiteralPath `$src -Destination `$copy
       L "copied `$src (`$([math]::Round((Get-Item -LiteralPath `$copy).Length/1GB,2)) GB) in `$([int]`$sw.Elapsed.TotalSeconds) s"
     }
@@ -65,12 +67,7 @@ foreach (`$src in @($pstList)) {
     for (`$i = 1; `$i -le `$ns.Stores.Count; `$i++) { `$x = `$ns.Stores.Item(`$i); if (`$x.FilePath -eq `$copy) { `$st = `$x } }
     if (`$st) { L "already open in Outlook (opened by hand): '`$(`$st.DisplayName)'" } else {
       L "NOT OPEN in Outlook, skipped (open it by hand: the AddStore call never returns on these old files): `$copy"; continue
-      L "attaching `$copy"
-      `$ns.AddStore(`$copy)
-      L "AddStore returned; finding the store by file path"
-      for (`$i = 1; `$i -le `$ns.Stores.Count; `$i++) { `$x = `$ns.Stores.Item(`$i); if (`$x.FilePath -eq `$copy) { `$st = `$x } }
     }
-    if (-not `$st) { L "store for `$copy not found after AddStore"; continue }
     L "attached as '`$(`$st.DisplayName)'"
     `$script:rows = 0; `$script:hits = 0; `$script:folders = 0; `$script:years = @{}
     `$tag = [IO.Path]::GetFileNameWithoutExtension(`$src)

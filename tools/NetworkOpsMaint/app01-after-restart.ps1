@@ -14,10 +14,11 @@ $services = foreach ($s in Get-Service | Where-Object { $_.Name -match 'SQLEXPRE
 }
 $apps = foreach ($a in $sites) {
     $e = $events | Where-Object { $_.ProviderName -match 'AspNetCore|\.NET Runtime' -and $_.Message -match "\\$a\\|/$a|$a\.Web" } | Sort-Object TimeCreated
+    if (-not $e) { "$a | no failed start since the boot; left alone"; continue }
     $text = "$(($e | Select-Object -First 1).Message)" -replace '\s+', ' '
     $cause = if ($text -match '((?:[A-Za-z.]+Exception)[^:]{0,40}:.{0,260})') { $Matches[1] } else { $text.Substring(0, [Math]::Min(300, $text.Length)) }
     $cause = $cause -replace '(?i)(password|pwd|user id|uid)\s*=\s*[^;]*', '$1=***'
     $out = (& $appcmd recycle apppool "/apppool.name:$a" 2>&1 | Out-String).Trim()
-    "$a | first error $(if ($e) { ($e | Select-Object -First 1).TimeCreated.ToString('HH:mm:ss') } else { 'none found' }): $cause | $out"
+    "$a | first error $(($e | Select-Object -First 1).TimeCreated.ToString('HH:mm:ss')): $cause | $out"
 }
 [pscustomobject]@{ Boot = $boot.ToString('yyyy-MM-dd HH:mm:ss'); Services = @($services); Apps = @($apps) }

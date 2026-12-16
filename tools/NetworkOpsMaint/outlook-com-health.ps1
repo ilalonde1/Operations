@@ -1,7 +1,8 @@
 # outlook-com-health.ps1 - run through `netops run` (as SYSTEM) on a fleet PC.
 # Ends the pst-search task (its own script only), then asks the signed-in user's Outlook three trivial
 # questions through COM from a one-time task in their session, each step timed, and lists its stores.
-# Answers whether Outlook accepts automation calls at all. Changes nothing in Outlook.
+# Answers whether Outlook accepts automation calls at all. It attaches and removes an empty test .pst (empty-test.pst), which can stay listed if a call hangs, and
+# it starts Outlook when it is not running.
 $User = 'KOR\jmarkulin'; $Dir = 'C:\Users\Public\pst-diag'
 Stop-ScheduledTask -TaskName 'KOR-PstSearch-Once' -ErrorAction SilentlyContinue
 Start-Sleep 2
