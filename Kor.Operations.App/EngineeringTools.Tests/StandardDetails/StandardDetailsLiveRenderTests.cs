@@ -224,7 +224,8 @@ public sealed class StandardDetailsLiveRenderTests
     /// <summary>
     /// The 15 Dec walk's trap, on the real windows and the live catalogue: the main window on Steel, then Compose Sheet. The
     /// composer must offer every approved detail, find a concrete number, and say so when a search finds nothing. Nothing is
-    /// written. Renders compose-from-steel*.png to look at. Does not cover: the type list (the composer takes neither filter:
+    /// written. Renders compose-from-steel*.png to look at. On a machine without the installed app's config it passes doing
+    /// nothing, so a green there proves nothing. Does not cover: the type list (the composer takes neither filter:
     /// StandardDetailsWindowUiTests), or the project-set area, which has no promoter connection here.
     /// </summary>
     [Fact]
@@ -317,6 +318,55 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.Contains("Concrete", disciplines);
         Assert.Contains("KOR-D-01004", found);
         Assert.Equal("No approved detail matches \"no such detail\".", nothing);
+    }
+
+    /// <summary>
+    /// "Open list as PDF" on the real drawings: the Steel, Concrete and Sheets lists built as the window builds them, every page
+    /// checked by ReviewSetLayout, and the cover plus the pages with the longest titles and the largest and narrowest drawings
+    /// rendered to list-*.png to look at. Read only; no PDF is opened. Like every test here it passes doing nothing on a machine
+    /// without the installed app's config.
+    /// </summary>
+    [Theory]
+    [InlineData("Steel", false)]
+    [InlineData("Concrete", false)]
+    [InlineData(null, true)]
+    public async Task The_list_PDF_is_clean_on_the_real_catalogue(string? discipline, bool sheets)
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var name = sheets ? "Sheets" : discipline!;
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(outputDirectory);
+        var repository = new KorStandardsReadRepository(XDocument.Load(InstalledConfig).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+        var items = new System.Collections.Generic.List<ReviewSetItem>();
+        foreach (var row in await repository.LoadPaletteDetailsAsync("", discipline, null, isSheet: sheets, orderByViewGroup: sheets))
+            items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, row.IsPlaceable ? "Approved" : "Pending",
+                await repository.LoadRenderedPdfAsync("detail", row.DetailNumber)));
+        Assert.NotEmpty(items);
+        var spec = new ReviewSetSpec($"KOR Standard Details — {(sheets ? "Sheets" : "Details")} — {discipline ?? "All"}", $"{discipline ?? "All disciplines"} · all types",
+            "ilalonde@korstructural.com", DateTime.UtcNow, items);
+        var pdf = ReviewSetComposer.BuildWithReport(spec).Pdf;
+        await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"list-{name}.pdf"), pdf);
+
+        var sizes = items.Select(x => ReviewSetLayout.ArtSize(x.Pdf)).ToList();
+        int pageCount;
+        using (var doc = PdfSharp.Pdf.IO.PdfReader.Open(new MemoryStream(pdf), PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import)) pageCount = doc.PageCount;
+        var covers = pageCount - items.Count;
+        var drawn = Enumerable.Range(0, items.Count).Where(i => sizes[i] is not null).ToList();
+        var look = drawn.OrderByDescending(i => items[i].Title.Length).Take(5)
+            .Concat(drawn.OrderByDescending(i => sizes[i]!.Value.Width * sizes[i]!.Value.Height).Take(4))
+            .Concat(drawn.OrderBy(i => sizes[i]!.Value.Width).Take(3)).Distinct().Select(i => i + covers).Prepend(0).ToList();
+        foreach (var old in Directory.GetFiles(outputDirectory, $"list-{name}-page*.png")) File.Delete(old);
+        foreach (var p in look)
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"list-{name}-page{p + 1:000}.png"),
+                (await CapturedDetailPdf.RenderPreviewAsync(ReviewSetLayout.SinglePage(pdf, p))).Png);
+
+        var faults = ReviewSetLayout.Faults(spec);
+        var widths = drawn.Select(i => sizes[i]!.Value.Width).OrderBy(x => x).ToList();
+        await File.WriteAllLinesAsync(Path.Combine(outputDirectory, $"list-{name}.txt"), faults.Prepend(
+            $"{items.Count} items, {pageCount} pages ({covers} cover); drawing widths {widths[0]:0}..{widths[widths.Count / 2]:0}..{widths[^1]:0} pt; "
+            + $"longest title {items.Max(x => x.Title.Length)}; {faults.Count} fault(s)"));
+        Assert.True(faults.Count == 0, $"{faults.Count} fault(s) in the {name} list: {string.Join("; ", faults.Take(20))}");
     }
 
     /// <summary>The three option sets StandardDetailsWindow reads on Loaded, from the installed app's own

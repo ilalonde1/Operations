@@ -80,10 +80,10 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.Contains("Instruction0900", text);
         }
 
-
         /// <summary>15 Dec walk: after 5 pm in Vancouver the PDFs and their names carried tomorrow's (UTC) date. 01:00 UTC on the
         /// 17th is 17:00 on the 16th, Pacific Standard Time. Covers the project panel, the instruction pages, the personal sheet's footer, both
-        /// file names and the capture time in the source text. Not covered: the list PDF (ReviewSetComposerTests).</summary>
+        /// file names and the capture time in the source text. Not covered: the list PDF
+        /// (ReviewSetComposerTests), that the two save dialogs use these names, and the default zone (this PC's).</summary>
         [Fact]
         public void DatesOnAProjectPdfAndInItsNameAreTheUsersOwn()
         {
@@ -111,6 +111,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.Equal("KOR-Custom-Sheet-20261216-170000.pdf", SheetComposerWindow.CustomSheetFileName(evening, pacific));
             Assert.Equal("31180-01-Typical-details-20261216-1700.pdf", SheetComposerWindow.CombinedPdfFileName("31180-01", "Typical details", evening, pacific));
         }
+
         [Fact]
         public void ProjectPanelCannotCoverADrawing()
         {

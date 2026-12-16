@@ -270,7 +270,7 @@ internal static class CustomPdfSheetComposer
         finally { gfx?.Dispose(); }
     }
 
-    private static IReadOnlyList<string> WrapText(XGraphics gfx, string text, XFont font, double width)
+    internal static IReadOnlyList<string> WrapText(XGraphics gfx, string text, XFont font, double width)
     {
         var lines = new List<string>();
         foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))

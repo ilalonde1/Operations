@@ -268,8 +268,8 @@ public partial class StandardDetailsWindow : Window
             : "No image rendered for this part yet — the next parts render adds it to the store.");
     }
 
-    /// <summary>A stored or generated UTC time as the reader's own wall time: what every caption, PDF and file name prints
-    /// (15 Dec walk: after 5 pm in Vancouver the PDFs carried tomorrow's date). Null zone = this PC's; tests pass theirs.</summary>
+    /// <summary>A stored or generated UTC time as the reader's own wall time, for the capture caption and the composed
+    /// PDFs, their save names and their source text (15 Dec walk: after 5 pm in Vancouver they carried tomorrow's date). Null zone = this PC's; tests pass theirs.</summary>
     internal static DateTime LocalTime(DateTime utc, TimeZoneInfo? zone = null)
         => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
 
