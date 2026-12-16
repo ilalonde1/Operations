@@ -13,7 +13,7 @@ $services = foreach ($s in Get-Service | Where-Object { $_.Name -match 'SQLEXPRE
     "$($s.Name): was $($s.Status), now $((Get-Service -Name $s.Name).Status)$err"
 }
 $apps = foreach ($a in $sites) {
-    $e = $events | Where-Object { $_.ProviderName -match 'AspNetCore|\.NET Runtime' -and $_.Message -match "\\$a\\|/$a|$a\.Web" } | Sort-Object TimeCreated
+    $e = $events | Where-Object { $_.ProviderName -match 'AspNetCore|\.NET Runtime' -and $_.Message -match "\\$a\\|/$a|$a\.Web" -and $_.Message -match 'failed to start|failed to load|Unhandled exception|exited' } | Sort-Object TimeCreated
     if (-not $e) { "$a | no failed start since the boot; left alone"; continue }
     $text = "$(($e | Select-Object -First 1).Message)" -replace '\s+', ' '
     $cause = if ($text -match '((?:[A-Za-z.]+Exception)[^:]{0,40}:.{0,260})') { $Matches[1] } else { $text.Substring(0, [Math]::Min(300, $text.Length)) }

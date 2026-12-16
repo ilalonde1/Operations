@@ -59,7 +59,8 @@ foreach (`$src in @($pstList)) {
     `$copy = Join-Path `$work ((`$src -replace '^.*\\Home\\John Markulin\\', '' -replace '[\\ ]', '_'))
     # a copy smaller than its source was cut short: copied again, never searched as if whole
     if (-not (Test-Path -LiteralPath `$copy) -or (Get-Item -LiteralPath `$copy).Length -lt (Get-Item -LiteralPath `$src).Length) {
-      Copy-Item -LiteralPath `$src -Destination `$copy
+      Copy-Item -LiteralPath `$src -Destination `$copy -Force -ErrorAction Stop
+      if ((Get-Item -LiteralPath `$copy).Length -ne (Get-Item -LiteralPath `$src).Length) { L "COPY NOT WHOLE, skipped: `$copy"; continue }
       L "copied `$src (`$([math]::Round((Get-Item -LiteralPath `$copy).Length/1GB,2)) GB) in `$([int]`$sw.Elapsed.TotalSeconds) s"
     }
     if ($([int]$CopyOnly)) { L "copy ready: `$copy"; continue }

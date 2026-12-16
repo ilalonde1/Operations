@@ -3,7 +3,7 @@
 # with size and last write time, so an old mailbox (e.g. pre-2014 jbp.ca mail) can be found.
 # The name filter is pushed to the filesystem (cmd dir /s), never a recursive walk filtered after.
 # Changes nothing. Bounded: each disk's search stops at $PerDiskSeconds.
-$PerDiskSeconds = 240   # under the ~285 s cap of one netops run; a bigger disk: start-mail-archive-search.ps1
+$PerDiskSeconds = 240   # ONE disk fits the ~285 s cap of a netops run; two large disks do not: start-mail-archive-search.ps1
 $ErrorActionPreference = 'SilentlyContinue'
 $drives = Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { $_.DeviceID }
 "== $env:COMPUTERNAME fixed disks: $($drives -join ' ')"

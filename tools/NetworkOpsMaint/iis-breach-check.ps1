@@ -58,7 +58,9 @@ $tasks = @(Get-ChildItem "$env:windir\System32\Tasks" -Recurse -File -Force | Wh
     WorkerChildrenNow = @($children | ForEach-Object { "$($_.Name) pid $($_.ProcessId) started $($_.CreationDate) | $($_.ExecutablePath)" })
     # Windows rewrites its own task files in normal running, so what a changed one RUNS is printed, to be read by eye.
     TaskFilesSince = @($tasks | ForEach-Object {
-        $x = Get-Content -LiteralPath $_.FullName -Raw; $run = if ($x -match '(?s)<Command>(.*?)</Command>(?:\s*<Arguments>(.*?)</Arguments>)?') { "$($Matches[1]) $($Matches[2])" } else { 'no command (a Windows COM task)' }
-        "$(if ($_.CreationTime -ge $since) { 'new' } else { 'changed' }) $($_.LastWriteTime.ToString('MM-dd HH:mm')) $($_.FullName -replace '^.*\\Tasks\\', '') -> $($run.Substring(0, [Math]::Min(160, $run.Length)))" })
+        $x = Get-Content -LiteralPath $_.FullName -Raw
+        $cmds = @([regex]::Matches("$x", '(?s)<Command>(.*?)</Command>(?:\s*<Arguments>(.*?)</Arguments>)?') | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value)".Trim() })
+        $run = if (-not $x) { 'NOT READ' } elseif ($cmds) { "$($cmds.Count) command(s): $($cmds -join ' && ')" } else { 'no command (a Windows COM task)' }
+        "$(if ($_.CreationTime -ge $since) { 'new' } else { 'changed' }) $($_.LastWriteTime.ToString('MM-dd HH:mm')) $($_.FullName -replace '^.*\\Tasks\\', '') -> $($run.Substring(0, [Math]::Min(400, $run.Length)))" })
     LocalAdmins = @(net localgroup Administrators | Select-Object -Skip 6 | Where-Object { $_ -and $_ -notmatch 'command completed' })
 }

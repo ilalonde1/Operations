@@ -3,7 +3,7 @@
 # from a one-time task in their session. For old files on which the COM AddStore call never returns.
 # CAUTION: a reply being typed in the reading pane is NOT counted as an open window; ask the user first.
 # $Restart: first closes Outlook NORMALLY (Application.Quit) - only when it has no open message or
-# appointment window (so nothing unsaved is at risk) - and waits for it to exit; it is never killed.
+# appointment window - and waits for it to exit; it is never killed.
 # If it does not exit in 90 s nothing more is done and that is reported.
 # Reports the real signs of progress: is the file held open, its last write time (not Outlook's CPU).
 $User    = 'KOR\jmarkulin'
