@@ -25,7 +25,7 @@ namespace Kor.Opportunities.Worker.Services;
 /// session about 10 hours after the sign-in whatever is renewed (record #124918), so a lapsed sign-in is the normal state. Then
 /// nothing can be downloaded, but the posting's document list is public: every open pursuit's list is compared with the files
 /// it holds, and a run that leaves a document behind FAILS, naming the document, the pursuit and its owner (board row 1572).
-/// From 7 Nov to 15 Dec 2026 these runs all read as successful.
+/// In the history kept on 15 Dec 2026 (from 15 Nov), 4,414 such runs read as successful.
 /// Downloading adds KOR to the posting's public interested list, so only PURSUED tenders are fetched: a CRM pursuit, live
 /// (stage 1 or 3). A pursuit whose package already came from Bids&amp;Tenders (the same tender on both portals, e.g. Leduc) is
 /// skipped. Fetched once, then at most daily until the deadline so addenda arrive; a file already on the pursuit with the same
@@ -170,24 +170,25 @@ internal sealed class ApcDocumentJob : IJob
         foreach (var p in open)
         {
             ct.ThrowIfCancellationRequested();
+            ApcPosting? posting = null;
             try
             {
-                var posting = await apc.ReadPostingAsync(p.PostingUrl, ct).ConfigureAwait(false);
-                if (posting is null)
-                {
-                    held.Add(new HeldBack(p, null));
-                    continue;
-                }
-
-                var existing = await files.ListByEngagementAsync(p.EngagementId, ct).ConfigureAwait(false);
-                var missing = Missing(posting.Documents, existing.Select(f => f.FileName));
-                if (missing.Count > 0) held.Add(new HeldBack(p, missing));
+                posting = await apc.ReadPostingAsync(p.PostingUrl, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // an HTTP timeout is a TaskCanceledException too
             {
                 _logger.LogWarning(ex, "{Job}: pursuit {Id}: the public document list could not be read", nameof(ApcDocumentJob), p.EngagementId);
-                held.Add(new HeldBack(p, null));
             }
+
+            if (posting is null)
+            {
+                held.Add(new HeldBack(p, null));
+                continue;
+            }
+
+            var existing = await files.ListByEngagementAsync(p.EngagementId, ct).ConfigureAwait(false);
+            var missing = Missing(posting.Documents, existing.Select(f => f.FileName));
+            if (missing.Count > 0) held.Add(new HeldBack(p, missing));
         }
 
         if (held.Count == 0)
@@ -211,7 +212,7 @@ internal sealed class ApcDocumentJob : IJob
 
     /// <summary>Pure: one line a person can act on. A null document list means the public list could not be read.</summary>
     internal static string Describe(IReadOnlyList<HeldBack> held) =>
-        "Sign in to APC from the app to get these documents. " + string.Join("; ", held.Select(h =>
+        (held.Any(h => h.Documents is not null) ? "Sign in to APC from the app to get these documents. " : "APC's public list could not be read. ") + string.Join("; ", held.Select(h =>
             $"{h.Pursuit.Name} (pursuit {h.Pursuit.EngagementId}, {h.Pursuit.Owner ?? "no owner"}): "
             + (h.Documents is null ? "its document list could not be read, so check it on APC" : string.Join(", ", h.Documents))));
 

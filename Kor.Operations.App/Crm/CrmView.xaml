@@ -58,7 +58,7 @@
                                   ToolTip="Open the Sales Brochure Builder pre-named for this pursuit."/>
                         <Separator/>
                         <MenuItem Header="Sign in to APC…" Click="ApcSignIn_Click"
-                                  ToolTip="Sign in once with the company Alberta Purchasing Connection account, so the app can download the documents of pursued APC tenders."/>
+                                  ToolTip="Sign in with the company Alberta Purchasing Connection account, so the app can download the documents of pursued APC tenders."/>
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>

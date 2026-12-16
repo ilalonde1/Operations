@@ -40,6 +40,7 @@ public sealed class ApcDocumentJobTests
         Assert.Contains("Banff Centre (pursuit 1142, owner@example.com): Addendum 2.pdf", text);
         Assert.Contains("Pool (pursuit 1163, no owner): its document list could not be read", text);
         Assert.StartsWith("Sign in to APC", text);
+        Assert.DoesNotContain("Sign in", ApcDocumentJob.Describe([new(pool, null)])); // signing in does not fix an unreadable list
     }
 
     [Fact]

@@ -42,12 +42,12 @@ public sealed class BdMorningReportJob : IJob
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>Every job whose newest finished run in the last day failed, with its error.</summary>
+    /// <summary>Every job whose newest finished run failed, with its error; 8 days back, so a weekly job is covered.</summary>
     internal const string FailingJobsSql = @"
 SELECT x.JobName, LEFT(ISNULL(x.Error, N'no reason recorded'), 1000)
 FROM (SELECT j.JobName, j.Success, j.Error, ROW_NUMBER() OVER (PARTITION BY j.JobName ORDER BY j.StartedAtUtc DESC) AS n
       FROM opportunities.JobRuns j
-      WHERE j.EndedAtUtc IS NOT NULL AND j.StartedAtUtc >= DATEADD(hour, -24, sysdatetimeoffset())) x
+      WHERE j.EndedAtUtc IS NOT NULL AND j.StartedAtUtc >= DATEADD(day, -8, sysdatetimeoffset())) x
 WHERE x.n = 1 AND x.Success = 0
 ORDER BY x.JobName;";
 
@@ -885,7 +885,7 @@ ORDER BY j.StartedAtUtc DESC;", con))
         }
 
         // --- Jobs failing now ---------------------------------------------------
-        // A failed run was recorded in JobRuns and shown to nobody (found 15 Dec 2026 on the APC job, board row 1572).
+        // A failed run showed only on the app's Admin page, if someone opened it (found 15 Dec 2026, board row 1572).
         try
         {
             var failing = new List<string>();
@@ -900,7 +900,7 @@ ORDER BY j.StartedAtUtc DESC;", con))
 
             if (failing.Count > 0)
             {
-                sb.Append($"<h3 style=\"color:#C8102E\">Jobs failing now</h3><ul>{string.Concat(failing)}</ul>");
+                sb.Append($"<h3 style=\"color:#C8102E\">Jobs whose last run failed</h3><ul>{string.Concat(failing)}</ul>");
             }
         }
         catch (Exception ex)
