@@ -386,6 +386,211 @@ public sealed class ComposeGuideWindowTests
         Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
     }
 
+    // ------------------------------------------------------------------ the automatic fit (Ian, 16 Dec)
+    // Covers: after Add the sheet is what Fit layout makes of it, 1 to 12 details, checked by the PDF's own layout check; what turns
+    // that off and on; office, reopened and new sheets; a full sheet. Does not cover: a real mouse drag (the thumb's event is raised).
+    // A same-class fault it would NOT catch: a detail whose drawing is so narrow that Fit layout gives it a poor size.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Adding_fits_the_layout_by_itself_for_one_to_twelve_details(bool mayMakeSets)
+    {
+        var faults = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: mayMakeSets);
+            var found = new List<string>();
+            for (var count = 1; count <= 12; count++)
+            {
+                world.Add(count - 1);
+                var added = world.Layout();
+                if (world.PdfRefusal() is { } refusal) found.Add($"{count}: {refusal}");
+                world.Click(world.FitButton);
+                if (world.Layout() != added) found.Add($"{count}: Fit layout would change it");
+            }
+
+            if (world.Told.Count > 0) found.Add("told: " + world.Told[0]);
+            return found;
+        });
+        Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
+    }
+
+    [Theory]
+    [InlineData("drag")]
+    [InlineData("resize")]
+    [InlineData("XmmText")]
+    [InlineData("YmmText")]
+    [InlineData("ScaleText")]
+    public void Placing_by_hand_stops_the_automatic_fit_until_Fit_layout_is_clicked(string hand)
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            world.Add(0);
+            world.Add(1);
+            world.ByHand(hand);
+            var placed = world.Layout();
+            world.Add(2);
+            var log = new List<string> { $"others stay {world.Layout().StartsWith(placed, StringComparison.Ordinal)}", $"new one is 155 wide {world.Widths().Last()}", $"refused {world.PdfRefusal()}" };
+            world.Click(world.FitButton);
+            world.Add(3);
+            var added = world.Layout();
+            world.Click(world.FitButton);
+            log.Add($"fitted again {world.Layout() == added}");
+            return log;
+        });
+        Assert.Equal(new[] { "others stay True", "new one is 155 wide 155", "refused ", "fitted again True" }, seen);
+    }
+
+    [Fact]
+    public void A_reopened_sheet_is_never_rearranged_and_a_new_sheet_is()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var stored = world.Layout();
+            world.Add(4);
+            var log = new List<string> { $"reopened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}" };
+
+            // The office sets and back: still placed by hand.
+            stored = world.Layout();
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Add(0);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(5);
+            log.Add($"after the office sets stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
+
+            world.Click(w.NewSetSheetButton);
+            world.Add(0);
+            world.Add(1);
+            log.Add($"new sheet fitted {world.Widths().All(x => x > 300)}");
+
+            // And the other way: a sheet that fits itself still does after an office sheet was opened in between.
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(2);
+            var added = world.Layout();
+            world.Click(world.FitButton);
+            log.Add($"still fits itself {world.Layout() == added}");
+            return log;
+        });
+        Assert.Equal(new[] { "reopened stays True", "after the office sets stays True", "new sheet fitted True", "still fits itself True" }, seen);
+    }
+
+    [Fact]
+    public void An_office_sheet_is_never_rearranged_by_adding()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Add(0); // a new office sheet
+            var first = world.Layout();
+            world.Add(1);
+            var log = new List<string> { $"new office sheet stays {world.Layout().StartsWith(first, StringComparison.Ordinal)} {world.Widths()[0]}" };
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var stored = world.Layout();
+            world.Add(2);
+            log.Add($"opened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
+            world.Click(world.FitButton); // even after Fit layout was asked for
+            var fitted = world.Layout();
+            w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            world.Add(3);
+            log.Add($"after Fit layout stays {world.Layout().StartsWith(string.Join(";", fitted.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
+            return log;
+        });
+        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "after Fit layout stays True" }, seen);
+    }
+
+    [Fact]
+    public void Remove_detail_moves_nothing()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            for (var i = 0; i < 4; i++) world.Add(i);
+            var before = world.Layout().Split(';');
+            world.Window.PlacementsGrid.SelectedIndex = 1;
+            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            return new List<string> { $"{world.Layout() == string.Join(";", before.Where((_, i) => i != 1))}" };
+        });
+        Assert.Equal(new[] { "True" }, seen);
+    }
+
+    [Fact]
+    public void A_full_sheet_says_what_to_do_and_never_stacks_details()
+    {
+        var seen = Run(() =>
+        {
+            // Placed by hand and full: the message names Fit layout, nothing is added, and Fit layout then makes the room.
+            var world = new World(canPublish: false, canContribute: true);
+            world.Add(0);
+            world.ByHand("drag");
+            world.TryAdd(1);
+            var log = new List<string> { $"{world.Widths().Count} {string.Join("|", world.Told)}" };
+            world.Click(world.FitButton);
+            world.Add(1);
+            log.Add($"{world.Widths().Count} {world.PdfRefusal()}");
+
+            // More than Fit layout can keep readable: the new one goes into free space if there is any, and the window says so.
+            var many = new World(canPublish: false, canContribute: true);
+            for (var i = 0; i < 30; i++) many.Add(i);
+            var fitted = many.Layout();
+            many.TryAdd(30);
+            log.Add($"{many.Widths().Count} others stay {many.Layout().StartsWith(fitted, StringComparison.Ordinal)} {many.PdfRefusal()}{string.Join("|", many.Told)}{many.Window.SummaryText.Text}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "1 This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.",
+            "2 ",
+            "31 others stay True Fit layout cannot keep more drawings readable on this sheet, so KOR-D-01031 went into free space. Start a new sheet for more.",
+        }, seen);
+    }
+
+    /// <summary>The automatic fit on the live catalogue's drawings (placeholders without the installed app's config): 12 details added one
+    /// by one pass the PDF's check each time; 1, 3, 6 and 12 are pictured; the slowest Add is written to fit-add-times.txt.</summary>
+    [Fact]
+    public void Adding_real_drawings_fits_them_and_is_pictured()
+    {
+        Directory.CreateDirectory(Pictures);
+        var faults = Run(() =>
+        {
+            var live = File.Exists(StandardDetailsLiveRenderTests.InstalledConfig);
+            var world = new World(canPublish: true, canContribute: true, live);
+            world.Type(world.Window.SheetNameBox, "Typical details");
+            world.Leave(world.Window.SheetNameBox);
+            var found = new List<string>();
+            var times = new List<string>();
+            var numbers = new[] { "01287", "01300", "01407", "01233", "01004", "01014", "01003", "01005", "01409", "01410", "01362", "01315" };
+            for (var count = 1; count <= numbers.Length; count++)
+            {
+                if (live) world.Search(numbers[count - 1]);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                world.Add(live ? 0 : count - 1);
+                times.Add($"{count} {numbers[count - 1]} {clock.ElapsedMilliseconds} ms");
+                if (world.PdfRefusal() is { } refusal) found.Add($"{count}: {refusal}");
+                if (count is 1 or 3 or 6 or 12) found.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, $"fit-{count:00}-1366.png")));
+            }
+
+            File.WriteAllLines(Path.Combine(Pictures, "fit-add-times.txt"), times);
+            return found;
+        });
+        Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
+    }
+
     private static List<string> Run(Func<List<string>> body)
     {
         List<string>? result = null;
@@ -433,11 +638,12 @@ public sealed class ComposeGuideWindowTests
             if (!live)
             {
                 Replace("_loadDetails", (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(_ => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
-                    Enumerable.Range(1, 8).Select(i => new SheetComposerDetailRow($"KOR-D-0100{i}", $"Detail {i}", "Concrete", "typical", $"View {i}")).ToArray())));
+                    Enumerable.Range(1, 40).Select(i => new SheetComposerDetailRow($"KOR-D-{1000 + i:00000}", $"Detail {i}", "Concrete", "typical", $"View {i}")).ToArray())));
                 Replace("_loadArt", (Func<string, Task<byte[]?>>)(_ => Task.FromResult<byte[]?>(null)));
             }
 
             Replace("_ask", (Func<string, bool>)(_ => true));
+            Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
             Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
                 _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
             Replace("_loadSetContent", (Func<int, Task<ProjectSetContent>>)(id => Task.FromResult(
@@ -452,6 +658,47 @@ public sealed class ComposeGuideWindowTests
         }
 
         internal SheetComposerWindow Window { get; }
+
+        internal List<string> Told { get; } = new();
+
+        internal Button FitButton => Window.Descendants<Button>().Single(b => (b.Content as string) == "Fit layout");
+
+        /// <summary>Every detail's box on the sheet, in order, in millimetres.</summary>
+        internal string Layout() => string.Join(";", Window.CanvasPlacements().Select(p => FormattableString.Invariant(
+            $"{p.DetailNumber} {p.Mm.Left:0.0},{p.Mm.Top:0.0} {p.Mm.Width:0.0}x{p.Mm.Height:0.0}")));
+
+        internal List<double> Widths() => Window.CanvasPlacements().Select(p => Math.Round(p.Mm.Width)).ToList();
+
+        /// <summary>What the project PDF's own check says of this layout; null when it passes.</summary>
+        internal string? PdfRefusal()
+        {
+            try
+            {
+                CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(914.4, 609.6, null, "x", "test", DateTime.UtcNow, Window.CanvasPlacements()
+                    .Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, p.Mm.Left, p.Mm.Top, p.Mm.Width, p.Mm.Height)).ToList(), "99999"));
+                return null;
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        /// <summary>The first detail placed by hand: the thumbs' own events, or a value typed in its cell.</summary>
+        internal void ByHand(string how)
+        {
+            var item = Window.PlacementsGrid.Items[0]!;
+            var thumb = new Thumb { DataContext = item };
+            if (how == "drag") Call("PlacementThumb_DragDelta", thumb, new DragDeltaEventArgs(5, 5));
+            else if (how == "resize") Call("ResizeThumb_DragDelta", thumb, new DragDeltaEventArgs(-60, 0));
+            else item.GetType().GetProperty(how)!.SetValue(item, how == "ScaleText" ? "70" : "190");
+        }
+
+        internal void TryAdd(int row)
+        {
+            Window.DetailsGrid.SelectedIndex = row;
+            Click(Window.AddButton);
+        }
 
         private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height)
             => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, null, 96, null, null, null, null);

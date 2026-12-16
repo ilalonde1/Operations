@@ -42,6 +42,7 @@ public partial class SheetComposerWindow : Window
     private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<SheetComposerDetailRow>>> _loadDetails;
     // The yes/no question before the canvas is replaced, the other reads and the one write of a set: fields for the same reason.
     private readonly Func<string, bool> _ask;
+    private readonly Action<string, string, MessageBoxImage> _tell;
     private readonly Func<string, Task<byte[]?>> _loadArt;
     private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
     private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
@@ -67,6 +68,7 @@ public partial class SheetComposerWindow : Window
         _loadDetails = _catalogRepository.LoadSheetComposerDetailsAsync;
         _loadArt = number => _catalogRepository.LoadRenderedImageAsync("detail", number);
         _ask = question => MessageBox.Show(this, question, ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        _tell = (message, title, image) => MessageBox.Show(this, message, title, MessageBoxButton.OK, image);
         _loadSets = _catalogRepository.LoadProjectSetsAsync;
         _loadSetContent = _catalogRepository.LoadProjectSetContentAsync;
         _saveSetAndSheet = (set, existingId, sheet, by) => _projectSetWriter!.SaveSetAndSheetAsync(set, existingId, sheet, by);
@@ -235,13 +237,13 @@ public partial class SheetComposerWindow : Window
     {
         if (DetailsGrid.SelectedItem is not ComposerDetailDisplayRow detail)
         {
-            MessageBox.Show(this, "Select a detail first.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Information);
+            _tell("Select a detail first.", "Standard Details - Sheet Composer", MessageBoxImage.Information);
             return;
         }
 
         if (_placements.Any(x => string.Equals(x.DetailNumber, detail.DetailNumber, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, $"{detail.DetailNumber} is already on this composed sheet.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Information);
+            _tell($"{detail.DetailNumber} is already on this composed sheet.", "Standard Details - Sheet Composer", MessageBoxImage.Information);
             return;
         }
 
@@ -260,16 +262,25 @@ public partial class SheetComposerWindow : Window
                     : (double)thumbnail.PixelWidth / thumbnail.PixelHeight
             };
 
-            var size = ComputePlacementSizeMm(row);
-            var spot = FindFreeSpot(size.Width, size.Height);
-            SetPlacementCenter(row, spot.X, spot.Y, updateText: true);
+            // Fitted before it goes on, so it is never seen small first. If the fit cannot keep the drawings readable, nothing has
+            // moved and the new one goes where there is room.
+            var fitted = FitsItself && TryFitLayout(_placements.Append(row).ToList());
+            if (!fitted)
+            {
+                var size = ComputePlacementSizeMm(row);
+                var spot = FindFreeSpot(size.Width, size.Height);
+                SetPlacementCenter(row, spot.X, spot.Y, updateText: true);
+            }
+
             _placements.Add(row);
             PlacementsGrid.SelectedItem = row;
             PlacementsGrid.ScrollIntoView(row);
+            if (!fitted && FitsItself)
+                SummaryText.Text = $"Fit layout cannot keep more drawings readable on this sheet, so {row.DetailNumber} went into free space. Start a new sheet for more.";
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Standard Details - Add Detail", MessageBoxButton.OK, MessageBoxImage.Error);
+            _tell(ex.Message, "Standard Details - Add Detail", MessageBoxImage.Error);
         }
         finally
         {
@@ -280,28 +291,50 @@ public partial class SheetComposerWindow : Window
     private void FitLayout_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _placements.Count == 0) return;
-        var columns = _placements.Count == 1 ? 1 : _placements.Count <= 6 ? 2 : 3;
-        var rows = (int)Math.Ceiling((double)_placements.Count / columns);
+        if (!TryFitLayout(_placements))
+        {
+            _tell("Too many drawings to fit legibly on this sheet. Prepare another sheet for the remaining details.",
+                "Standard Details — Fit Layout", MessageBoxImage.Information);
+            return;
+        }
+
+        _placedByHand = false; // asked for the fitted layout: the next detail added is fitted too
+        RefreshActionStates(); // the layout changed: a saved sheet has something to save again
+    }
+
+    /// <summary>Adding to a job's or a personal sheet fits the whole sheet (Ian, 16 Dec) until someone places a detail by hand. An office
+    /// sheet's viewports are where the master has them: never.</summary>
+    private bool FitsItself => !_placedByHand && !_frame.Office;
+
+    /// <summary>The one layout: even cells in the drawing area, each detail as big as its cell allows. False, and nothing is
+    /// touched, when a detail would be narrower than can be read.</summary>
+    private bool TryFitLayout(System.Collections.Generic.IReadOnlyList<ComposerPlacementDisplayRow> details)
+    {
+        var columns = details.Count == 1 ? 1 : details.Count <= 6 ? 2 : 3;
+        var rows = (int)Math.Ceiling((double)details.Count / columns);
         const double gap = 20;
         var cellWidth = (SheetWidthMm - TitleBlockWidthMm - gap * (columns + 1)) / columns;
         var cellHeight = (SheetHeightMm - gap * (rows + 1)) / rows;
-        var widths = _placements.Select(row => Math.Min(cellWidth, cellHeight * row.ImageAspect)).ToArray();
-        if (widths.Any(width => width < MinPlacementWidthMm))
+        var widths = details.Select(row => Math.Min(cellWidth, cellHeight * row.ImageAspect)).ToArray();
+        if (widths.Any(width => width < MinPlacementWidthMm)) return false;
+        _fitting = true; // its sizes are not typed ones
+        try
         {
-            MessageBox.Show(this, "Too many drawings to fit legibly on this sheet. Prepare another sheet for the remaining details.",
-                "Standard Details — Fit Layout", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
+            for (var i = 0; i < details.Count; i++)
+            {
+                var row = details[i];
+                row.FixedSizeMm = null; // a stored box gives way even when its Size number happens to stay the same
+                row.ScaleText = ((int)Math.Ceiling(DefaultPlacementWidthMm * 100 / widths[i])).ToString(CultureInfo.InvariantCulture);
+                SetPlacementCenter(row, gap + (i % columns) * (cellWidth + gap) + cellWidth / 2,
+                    gap + (i / columns) * (cellHeight + gap) + cellHeight / 2, updateText: true);
+            }
         }
-        for (var i = 0; i < _placements.Count; i++)
+        finally
         {
-            var row = _placements[i];
-            var width = widths[i];
-            row.ScaleText = ((int)Math.Ceiling(DefaultPlacementWidthMm * 100 / width)).ToString(CultureInfo.InvariantCulture);
-            SetPlacementCenter(row, gap + (i % columns) * (cellWidth + gap) + cellWidth / 2,
-                gap + (i / columns) * (cellHeight + gap) + cellHeight / 2, updateText: true);
+            _fitting = false;
         }
 
-        RefreshActionStates(); // the layout changed: a saved sheet has something to save again
+        return true;
     }
 
     private void Remove_Click(object sender, RoutedEventArgs e)
@@ -473,6 +506,7 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
+        _placedByHand = true;
         var center = ReadPlacementCenter(row);
         var size = ComputePlacementSizeMm(row);
         var x = center.X + PixelsToMm(e.HorizontalChange);
@@ -515,6 +549,7 @@ public partial class SheetComposerWindow : Window
         var scale = ClampInt((int)Math.Round(DefaultPlacementWidthMm * 100 / width), 1, 24000);
         var center = ReadPlacementCenter(row);
         row.FixedSizeMm = null; // resized by hand: from here on the composer's size rule applies
+        _placedByHand = true;
 
         _syncingPlacementFields = true;
         try
@@ -606,6 +641,7 @@ public partial class SheetComposerWindow : Window
             or nameof(ComposerPlacementDisplayRow.YmmText)
             or nameof(ComposerPlacementDisplayRow.ScaleText))
         {
+            _placedByHand |= !_fitting; // typed: drags and the fit's own positions are written under the sync guard
             UpdatePlacementFromFields(row);
         }
     }
@@ -729,7 +765,9 @@ public partial class SheetComposerWindow : Window
             }
         }
 
-        throw new InvalidOperationException("This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet.");
+        throw new InvalidOperationException(_frame.Office || FitsItself // Fit layout would not help: never used, or already refused
+            ? "This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet."
+            : "This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.");
     }
 
     private bool Overlaps(double xMm, double yMm, double widthMm, double heightMm, ComposerPlacementDisplayRow row)
@@ -814,7 +852,7 @@ public partial class SheetComposerWindow : Window
     private bool _jobInstructionsFromSetBeforeOffice;
     private string _jobSheetNameBeforeOffice = string.Empty;
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
-    private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted) _jobGuideBeforeOffice;
+    private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted, bool PlacedByHand) _jobGuideBeforeOffice;
     private bool _applyingSets;
 
     private bool OfficeMode => OfficeSetsCheckBox.IsChecked == true && _canPublish;
@@ -873,7 +911,7 @@ public partial class SheetComposerWindow : Window
             _instructionsFromSet = false; // the box is emptied for the office sets just below
             _jobSheetNameBeforeOffice = SheetNameBox.Text;
             _jobCanvasBeforeOffice = (_placements.ToList(), _frame, _openSheetId, _openSheetSetId);
-            _jobGuideBeforeOffice = (_savedSheet, _notesSkipped, _newSheetStarted);
+            _jobGuideBeforeOffice = (_savedSheet, _notesSkipped, _newSheetStarted, _placedByHand);
             (_notesSkipped, _newSheetStarted) = (false, false);
             ProjectNumberBox.Text = ProjectSetAccess.OfficeJobNumber;
             ProjectInstructionsBox.Text = string.Empty;
@@ -914,7 +952,7 @@ public partial class SheetComposerWindow : Window
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         // Back on the job: the sheet that was open stays the one Update in set replaces, once its set is found again.
         (_openSheetId, _openSheetSetId) = restoreOpen;
-        if (!OfficeMode) (_savedSheet, _notesSkipped, _newSheetStarted) = _jobGuideBeforeOffice;
+        if (!OfficeMode) (_savedSheet, _notesSkipped, _newSheetStarted, _placedByHand) = _jobGuideBeforeOffice;
         SummaryText.Text = OfficeMode
             ? "Office standard sheets: pick a set (Find sets), or name a new one. The job's sheet is put aside."
             : $"Back on project {ProjectNumberBox.Text.Trim()}: its sheet is back on the canvas. Find sets to pick its set again.";
@@ -1237,7 +1275,7 @@ public partial class SheetComposerWindow : Window
             _openSheetId = sheet.Id;
             _openSheetSetId = set.Id;
             MarkSheetOnCanvas();
-            (_newSheetStarted, _notesSkipped, _savedSheet) = (false, false, SheetSnapshot());
+            (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, SheetSnapshot());
             SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
             RefreshActionStates();
         }
@@ -1256,7 +1294,7 @@ public partial class SheetComposerWindow : Window
         SheetNameBox.Text = string.Empty;
         ShellSheetNumberBox.Text = string.Empty;
         SetFrame(OfficeMode ? new ProjectSheetFrame(ProjectSheetFrame.DefaultWidthMm, ProjectSheetFrame.DefaultHeightMm, true) : ProjectSheetFrame.DefaultJob);
-        (_newSheetStarted, _notesSkipped, _typing) = (true, false, false);
+        (_newSheetStarted, _notesSkipped, _placedByHand, _typing) = (true, false, false, false);
         RefreshActionStates();
     }
 
@@ -1538,6 +1576,8 @@ public partial class SheetComposerWindow : Window
     private string? _setsFoundFor;   // the job number Find sets last listed
     private bool _notesSkipped;      // "Skip notes", or going to Save or PDF with no note; New sheet and Edit sheet reset it
     private bool _newSheetStarted;   // New sheet was clicked: the next step is naming it, not combining what is saved
+    private bool _placedByHand;      // a detail of this sheet was dragged, resized or typed into place, or the sheet was opened as saved
+    private bool _fitting;           // TryFitLayout is writing the sizes
     private string? _savedSheet;     // SheetSnapshot as last saved or opened; null when the sheet on the canvas is not a saved one
 
     /// <summary>What a person can change on the sheet, as text (names, notes, instructions, which details, where and how big), so
