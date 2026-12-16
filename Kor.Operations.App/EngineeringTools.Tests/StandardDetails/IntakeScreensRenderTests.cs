@@ -72,8 +72,12 @@ public sealed class IntakeScreensRenderTests
                     @"\\example\bridge");
                 var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
 
-                written += Render(new AddDetailWindow(promoter, catalogue, intake, "lfinnigan@korstructural.com"),
-                    Path.Combine(outputDirectory, "add-detail.png"));
+                // With the longest stop it can show (AuthoringFile), which has to wrap rather than be cut.
+                var add = new AddDetailWindow(promoter, catalogue, intake, "lfinnigan@korstructural.com");
+                ((System.Windows.Controls.TextBlock)add.FindName("StatusText")).Text =
+                    "Revit is still showing the authoring file, so it could not be closed and opened again. Close it on the Revit computer, then try again. No number was used. "
+                    + "The published master may still be open on the Revit computer; close it there without saving.";
+                written += Render(add, Path.Combine(outputDirectory, "add-detail.png"));
                 written += Render(new EditDetailWindow("KOR-D-00417", "BASEMENT WALL SECTION - 2 LEVELS, HOOK VERTS", "Concrete"),
                     Path.Combine(outputDirectory, "edit-detail.png"));
                 written += Render(new RetireDetailWindow("KOR-D-00417", "BASEMENT WALL SECTION - 2 LEVELS, HOOK VERTS"),

@@ -836,7 +836,7 @@ public partial class StandardDetailsWindow
         if (dlg.AddedDetailNumbers.Count > 0)
         {
             SetActivityMessage(dlg.AddedDetailNumbers.Count == 1
-                ? $"Added {dlg.AddedDetailNumbers[0]}. It is unverified until its drawing is captured and approved."
+                ? $"Added {dlg.AddedDetailNumbers[0]}. Open its PDF to check the drawing, approve it, then publish to the master."
                 : $"Added {dlg.AddedDetailNumbers.Count} details: {string.Join(", ", dlg.AddedDetailNumbers)}.", BannerTone.Success);
             await LoadDocumentsUiAsync();
         }
@@ -893,11 +893,11 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        SetActivityMessage("Comparing the catalogue against the open model...", BannerTone.Info);
+        SetActivityMessage("Opening the authoring file on the Revit computer and comparing it with the catalogue. This can take a few minutes...", BannerTone.Info);
         try
         {
             var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
-            var report = await DetailReconciler.CompareAsync(intake, _korStandardsRepo, TimeSpan.FromSeconds(120));
+            var report = await DetailReconciler.CompareAsync(intake, _korStandardsRepo, TimeSpan.FromMinutes(5));
 
             SetActivityMessage(report.Headline, report.IsClean ? BannerTone.Success : BannerTone.Warning);
             MessageBox.Show(this, report.ToText(), "Standard Details — Reconcile", MessageBoxButton.OK,
@@ -907,8 +907,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage("Reconcile could not read the model. Nothing was changed.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: reconcile failed.");
-            MessageBox.Show(this, ex.Message + Environment.NewLine + Environment.NewLine
-                + "AUTHORING has to be open in the Revit session the bridge is watching.",
+            MessageBox.Show(this, ex is AuthoringFileException ? ex.Message : "The catalogue could not be read. Nothing was changed.",
                 "Standard Details — Reconcile", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }

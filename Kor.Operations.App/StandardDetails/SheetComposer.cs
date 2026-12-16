@@ -30,6 +30,7 @@ internal sealed record SheetComposerOccupiedDetail(
 internal sealed class StandardDetailsSheetComposer
 {
     private const int ParameterBatchSize = 300;
+    internal const string NoPdfMade = "No PDF was made.";
     private static readonly TimeSpan TempPdfRetention = TimeSpan.FromDays(1);
     // The KOR-D identity lives in a view's "View Prefix" parameter, not necessarily in its name.
     // Occupancy matches on that, via BridgeJson.IsDetailNumber — which MasterPublisher and the
@@ -109,50 +110,59 @@ internal sealed class StandardDetailsSheetComposer
         }
 
         var viewElementId = await reader.GetCanonicalViewElementIdAsync(detailNumber);
-        if (viewElementId is null)
+        var binding = (await reader.LoadCatalogueBindingAsync(includeRetired: true)).FirstOrDefault(x =>
+            viewElementId is not null && x.ViewElementId == viewElementId
+            && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+        if (viewElementId is null || binding is null)
         {
-            throw new InvalidOperationException($"No drawing view is recorded for {detailNumber}; it cannot be exported as a PDF from the catalog.");
+            throw new InvalidOperationException($"The catalogue does not say which drawing {detailNumber} is. {NoPdfMade}");
         }
 
-        try
-        {
-            await AssertDocumentActiveAsync("export catalog PDF", bridgeTimeout);
-        }
-        catch (Exception ex) when (IsBridgeUnavailable(ex))
-        {
-            throw NoCapturedPdf(detailNumber, ex);
-        }
-
-        var exportFolder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-views");
-
-        BridgeReply reply;
-        try
-        {
-            Directory.CreateDirectory(exportFolder);
-            reply = await _bridge.SendAsync(new
-            {
-                verb = "exportviews",
-                folder = exportFolder,
-                colors = "color",
-                views = new[] { new { id = viewElementId.Value, key = detailNumber } }
-            }, bridgeTimeout);
-        }
-        catch (Exception ex) when (IsBridgeUnavailable(ex))
-        {
-            throw NoCapturedPdf(detailNumber, ex);
-        }
-
-        var exportedPdf = ResolveExportedViewPdf(reply.Result, viewElementId.Value, detailNumber);
-        if (!File.Exists(exportedPdf))
-        {
-            throw new InvalidOperationException($"Drafter exported '{detailNumber}' to '{exportedPdf}', but the app could not read the PDF from that share path.");
-        }
-
-        return CopyPdfToTempAndOpen(exportedPdf, detailNumber);
+        return CopyPdfToTempAndOpen(await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout), detailNumber);
     }
 
-    private static InvalidOperationException NoCapturedPdf(string detailNumber, Exception? inner = null)
-        => new($"No PDF captured for {detailNumber} yet. Publish to capture it, or open Drafter/Revit for a one-time live export.", inner);
+    /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and
+    /// only when the view still has the name the catalogue records: a view id alone could be another drawing.</summary>
+    internal Task<string> ExportDetailPdfAsync(string detailNumber, long viewElementId, string viewName, TimeSpan bridgeTimeout)
+        => new AuthoringFile(_bridge, _options).WithCurrentAsync(NoPdfMade, async reads =>
+        {
+            var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
+                ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
+            if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
+            {
+                throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
+            }
+
+            var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-views");
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw reads.Stop("The Revit computer's PDF folder cannot be reached. Check that you are on the office network.", ex);
+            }
+
+            var reply = await reads.SendAsync(new
+            {
+                verb = "exportviews",
+                docPath = reads.DocPath,
+                folder,
+                colors = "color",
+                views = new[] { new { id = viewElementId, key = detailNumber } }
+            }, $"make the PDF of {detailNumber}");
+
+            if (!MasterPublisher.TryResolveExportedViewPdf(reply.Result, viewElementId, detailNumber, singleViewRequest: true, out var pdf, out var why))
+            {
+                _bridge.Log.Warning("Standard Details: the PDF of {DetailNumber} was not exported: {Why}", detailNumber, why);
+                throw reads.Stop($"Revit could not make the PDF of {detailNumber}. The app's log says why.");
+            }
+
+            return File.Exists(pdf) ? pdf : throw reads.Stop($"Revit made the PDF of {detailNumber}, but it cannot be reached from this PC.");
+        }, bridgeTimeout);
+
+    private static InvalidOperationException NoCapturedPdf(string detailNumber)
+        => new($"There is no PDF of {detailNumber} yet. Publishing to the master makes it.");
 
     private async Task AssertAuthoringActiveAsync(string stage, TimeSpan bridgeTimeout)
     {
@@ -167,17 +177,6 @@ internal sealed class StandardDetailsSheetComposer
 
         var activeDoc = string.IsNullOrWhiteSpace(reply.ActiveDoc) ? "(none)" : reply.ActiveDoc;
         throw new InvalidOperationException($"Drafter active document is {activeDoc}; expected AUTHORING '{expected}' before {stage}.");
-    }
-
-    private async Task AssertDocumentActiveAsync(string stage, TimeSpan bridgeTimeout)
-    {
-        var reply = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
-        if (!string.IsNullOrWhiteSpace(reply.ActiveDoc))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException($"Drafter bridge has no active Revit document before {stage}.");
     }
 
     private async Task<IReadOnlyList<BridgeSheet>> QuerySheetsAsync(TimeSpan bridgeTimeout)
@@ -216,61 +215,6 @@ internal sealed class StandardDetailsSheetComposer
         }
 
         return sheets;
-    }
-
-    private static string ResolveExportedViewPdf(JsonElement result, long viewElementId, string detailNumber)
-    {
-        if (TryGetBool(result, "exists", out var topExists) && !topExists)
-        {
-            throw new InvalidOperationException($"Drafter did not export view '{detailNumber}'.");
-        }
-
-        if (TryFindViewExportItem(result, viewElementId, detailNumber, out var item))
-        {
-            if (TryGetBool(item, "exists", out var itemExists) && !itemExists)
-            {
-                throw new InvalidOperationException($"Drafter did not export view '{detailNumber}'.");
-            }
-
-            if (TryGetString(item, "pdf") is { Length: > 0 } itemPdf)
-            {
-                return itemPdf;
-            }
-        }
-
-        if (TryGetString(result, "pdf") is { Length: > 0 } pdf)
-        {
-            return pdf;
-        }
-
-        throw new InvalidOperationException($"Drafter export for view '{detailNumber}' did not return a PDF path.");
-    }
-
-    private static bool TryFindViewExportItem(JsonElement result, long viewElementId, string detailNumber, out JsonElement item)
-    {
-        item = default;
-        var fallback = default(JsonElement);
-        var count = 0;
-        foreach (var candidate in EnumerateResultItems(result, "views", "items", "results"))
-        {
-            count++;
-            fallback = candidate;
-            if ((TryGetInt64(candidate, "id", out var id) && id == viewElementId)
-                || string.Equals(TryGetString(candidate, "key"), detailNumber, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(TryGetString(candidate, "detailNumber"), detailNumber, StringComparison.OrdinalIgnoreCase))
-            {
-                item = candidate;
-                return true;
-            }
-        }
-
-        if (count == 1)
-        {
-            item = fallback;
-            return true;
-        }
-
-        return false;
     }
 
     private static string CopyPdfToTempAndOpen(string exportedPdf, string identity)
@@ -340,14 +284,6 @@ internal sealed class StandardDetailsSheetComposer
         cleaned = Regex.Replace(cleaned, "-{2,}", "-").Trim('-', '.');
         return string.IsNullOrWhiteSpace(cleaned) ? "sheet" : cleaned;
     }
-
-    private static bool IsBridgeUnavailable(Exception ex)
-        => ex is TimeoutException
-           || ex is IOException
-           || ex is UnauthorizedAccessException
-           || ex is InvalidOperationException invalid
-              && (invalid.Message.Contains("Could not queue Drafter bridge command", StringComparison.OrdinalIgnoreCase)
-                  || invalid.Message.Contains("no active Revit document", StringComparison.OrdinalIgnoreCase));
 
     // View Prefix ("KOR-D-#####") read over getparams, the same reader MasterPublisher uses.
     // If one view is omitted from an otherwise valid reply, the view-name fallback and Revit's
