@@ -100,7 +100,6 @@ Invoke-Command -ComputerName $ComputerName -ArgumentList $ServiceName -ScriptBlo
         $procGone = -not (Get-Process -Name $svc -ErrorAction SilentlyContinue)
         if ($tries -gt 60) { throw "Timed out waiting for $svc to stop" }
     } until ($stopped -and $procGone)
-    Get-Process -Name $svc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep 8   # handle release
 }
 
