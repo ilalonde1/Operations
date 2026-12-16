@@ -268,13 +268,17 @@ public partial class StandardDetailsWindow : Window
             : "No image rendered for this part yet — the next parts render adds it to the store.");
     }
 
+    /// <summary>A stored or generated UTC time as the reader's own wall time, for the capture caption and the composed
+    /// PDFs, their save names and their source text (15 Dec walk: after 5 pm in Vancouver they carried tomorrow's date). Null zone = this PC's; tests pass theirs.</summary>
+    internal static DateTime LocalTime(DateTime utc, TimeZoneInfo? zone = null)
+        => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
+
     /// <summary>The line under a drawing: "captured 30 Oct 2026", in the reader's own calendar day (8 Dec walk: it read
     /// "R24 sheet D1.05 v15059045 Rvt2026 bw · captured 2026-10-30T21:59:38.76849252").</summary>
     internal static string CaptureCaption(DateTime? capturedAtUtc, TimeZoneInfo? zone = null)
     {
         if (capturedAtUtc is not { } utc) return "No captured drawing.";
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
-        return "captured " + local.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return "captured " + LocalTime(utc, zone).ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void ShowPreviewBytes(byte[] png)

@@ -15,11 +15,10 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// each detail page sized to its own stored art plus the header strip; a detail with no stored PDF or
 /// a corrupt one still gets a page (placeholder) so the set stays complete and the gap is visible.
 ///
-/// COVERS: page count against ExpectedPageCount for small and index-spilling sets; per-page size
-/// follows the art; missing and corrupt art degrade to a page, not a throw; an empty set is refused.
-/// DOES NOT COVER (no rasteriser here): that the header text, index text or stamp are legible or
-/// positioned; that the art lands unclipped under the header. Verified by opening the emitted PDF
-/// (written to %TEMP%\reviewset_verify.pdf) and LOOKING.
+/// COVERS: page count for small and index-spilling sets; per-page size follows the art; missing and corrupt art degrade to a
+/// page, not a throw; an empty set is refused; the printed dates; titles, cover columns and footer each in their own space
+/// (ReviewSetLayout).
+/// DOES NOT COVER (no rasteriser here): that it looks good. StandardDetailsLiveRenderTests renders the real lists to LOOK at.
 /// A same-class fault it would NOT catch: two items with the same DetailNumber, which produce two
 /// identical pages and a duplicated index line.
 /// </summary>
@@ -55,12 +54,11 @@ public sealed class ReviewSetComposerTests
             Item("KOR-D-00002", SyntheticPdf(600, 200))));
 
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
-        Assert.Equal(ReviewSetComposer.ExpectedPageCount(2), doc.PageCount);
         Assert.Equal(3, doc.PageCount);
         Assert.Equal(400, doc.Pages[1].Width.Point, 1);
-        Assert.Equal(300 + 34, doc.Pages[1].Height.Point, 1);
+        Assert.Equal(34 + 300 + 15, doc.Pages[1].Height.Point, 1);
         Assert.Equal(600, doc.Pages[2].Width.Point, 1);
-        Assert.Equal(200 + 34, doc.Pages[2].Height.Point, 1);
+        Assert.Equal(34 + 200 + 15, doc.Pages[2].Height.Point, 1);
 
         File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "reviewset_verify.pdf"), bytes);
     }
@@ -90,8 +88,46 @@ public sealed class ReviewSetComposerTests
         var bytes = ReviewSetComposer.Build(Spec(items.ToArray()));
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
 
-        Assert.Equal(ReviewSetComposer.ExpectedPageCount(80), doc.PageCount);
-        Assert.Equal(3 + 80, doc.PageCount);
+        Assert.Equal(2 + 80, doc.PageCount); // 22 one-line rows a column above the review block, the rest on the second page
+    }
+
+    /// <summary>01:00 UTC on 17 Dec is 17:00 on the 16th, Pacific Standard Time: the cover and every page's footer say so.</summary>
+    [Fact]
+    public void The_dates_are_the_users_own()
+    {
+        var spec = Spec(Item("KOR-D-00001", SyntheticPdf(400, 300)), Item("KOR-D-00002", SyntheticPdf(800, 300))) with
+        {
+            GeneratedUtc = new DateTime(2026, 12, 17, 1, 0, 0, DateTimeKind.Utc),
+            Zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time"),
+        };
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReviewSetComposer.Build(spec));
+        foreach (var page in pdf.GetPages())
+        {
+            Assert.Contains("2026-12-16", page.Text);
+            Assert.DoesNotContain("2026-12-17", page.Text);
+        }
+
+        var cover = string.Join(" ", pdf.GetPage(1).GetWords());
+        Assert.Contains("generated 2026-12-16 17:00 by tester", cover);
+    }
+
+    /// <summary>The shapes the real catalogue has, at their worst: a page narrower than its title, a wide one, a title longer
+    /// than any page, no drawing, and enough rows to spill the index (ReviewSetLayout says what is and is not checked; the real
+    /// catalogue is StandardDetailsLiveRenderTests.The_list_PDF_is_clean_on_the_real_catalogue).</summary>
+    [Fact]
+    public void Titles_cover_columns_and_footer_keep_their_own_space()
+    {
+        const string Long = "TYPICAL STEEL BEAM TO STEEL  COLUMN CONNECTION DETAIL UNO";
+        var longest = string.Join(" ", System.Linq.Enumerable.Repeat(Long, 4));
+        var items = new List<ReviewSetItem>
+        {
+            Item("KOR-D-00001", SyntheticPdf(60, 300), Long), Item("KOR-D-00002", SyntheticPdf(250, 200), Long),
+            Item("KOR-D-00003", SyntheticPdf(250, 200), longest), Item("KOR-D-00004", SyntheticPdf(1400, 300), longest),
+            Item("KOR-D-00005", null, longest), Item("KOR-D-00006", SyntheticPdf(560, 30), Long),
+        };
+        for (var i = 7; i <= 90; i++) items.Add(Item($"KOR-D-{i:00000}", SyntheticPdf(300, 100), i % 3 == 0 ? Long : "STEP"));
+        var faults = ReviewSetLayout.Faults(Spec(items.ToArray()));
+        Assert.True(faults.Count == 0, $"{faults.Count} fault(s): {string.Join("; ", System.Linq.Enumerable.Take(faults, 20))}");
     }
 
     [Fact]

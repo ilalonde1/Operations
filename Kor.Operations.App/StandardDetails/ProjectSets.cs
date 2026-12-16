@@ -162,7 +162,31 @@ internal static class ProjectSetAccess
     internal static bool CanSeeOfficeSets(bool canPublish) => canPublish;
 }
 
-/// <summary>What the project-set controls can do right now, and why not when they cannot.</summary>
+/// <summary>The steps of composing a sheet, in order. An office sheet uses Set, Name ("Sheet"), Details ("Change it") and Save
+/// ("Update in set"); someone who may not save sets uses Name, Details, Notes and Pdf (ProjectSetUiState.Steps).</summary>
+internal enum ComposeStep { Job, Set, Name, Details, Notes, Save, Pdf }
+
+/// <summary>The one field or button the guide lights up (SheetComposerWindow maps each to its control).</summary>
+internal enum GuideTarget
+{
+    JobNumber, FindSets, SetChoice, NewSetName, SavedSheets, EditSheet, SheetName, ShellNumber, Search, AddDetail, Canvas, Notes, Save, Combine, CreatePdf,
+}
+
+internal enum StepLook { Done, Skipped, Current, Later }
+
+/// <summary>One step as the bar draws it: never by colour alone (a check mark, a filled number, an outlined number).</summary>
+internal sealed record GuideStep(ComposeStep Step, int Number, string Label, StepLook Look, bool IsLast)
+{
+    public string Mark => Look switch { StepLook.Done => "✓", StepLook.Skipped => "–", _ => Number.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    public string LookName => Look.ToString();
+    public bool IsFirst => Number == 1;
+
+    /// <summary>What a screen reader (and UI Automation) calls the step; never the same as a button's own words.</summary>
+    public string SpokenName => $"Step {Number}: {Label} ({Look switch { StepLook.Done => "done", StepLook.Skipped => "skipped", StepLook.Current => "do this now", _ => "later" }})";
+}
+
+/// <summary>What the project-set controls can do right now, and why not when they cannot; and which step comes next. The step is
+/// worked out from these facts each time, so reopening saved work lands where that work is, not at the start.</summary>
 internal sealed record ProjectSetUiState(
     bool Busy,
     bool Office,
@@ -174,20 +198,119 @@ internal sealed record ProjectSetUiState(
     bool HasShellNumber,
     int SheetCount,
     int SelectedSheetIndex,
-    bool IsUpdate = false)
+    bool IsUpdate = false,
+    bool SetsFound = false,
+    bool HasNotes = false,
+    bool NotesSkipped = false,
+    bool ChangedSinceSave = false,
+    bool NewSheetStarted = false,
+    bool DetailPicked = false,
+    bool CanSaveSets = true)
 {
+    private bool HasSet => HasChosenSet || HasNewSetName;
+
+    /// <summary>A set with saved sheets is chosen and no sheet is being made: what is there is finished work.</summary>
+    private bool OnlySavedWork => HasChosenSet && SheetCount > 0 && !NewSheetStarted && !HasSheetName && PlacementCount == 0;
+
+    /// <summary>The step to do now: the first one still missing. Busy does not move it (the window keeps what it drew).</summary>
+    internal ComposeStep CurrentStep()
+    {
+        if (CanSaveSets && !Office && !HasJobNumber) return ComposeStep.Job;
+        if (CanSaveSets && !HasSet) return ComposeStep.Set;
+        if (CanSaveSets && !Office && OnlySavedWork) return ComposeStep.Pdf;
+        if (!HasSheetName || (Office && !HasShellNumber)) return ComposeStep.Name;
+        if (PlacementCount == 0) return ComposeStep.Details;
+        // A saved sheet: nothing left to save until it is changed, and then straight to Save (its notes were dealt with before).
+        if (IsUpdate && CanSaveSets) return ChangedSinceSave ? ComposeStep.Save : Office ? ComposeStep.Details : ComposeStep.Pdf;
+        if (!Office && !HasNotes && !NotesSkipped) return ComposeStep.Notes;
+        return CanSaveSets ? ComposeStep.Save : ComposeStep.Pdf;
+    }
+
+    /// <summary>The steps this person has, in order, as the bar shows them.</summary>
+    internal IReadOnlyList<GuideStep> Steps()
+    {
+        (ComposeStep Step, string Label)[] steps = Office
+            ? new[] { (ComposeStep.Set, "Set"), (ComposeStep.Name, "Sheet"), (ComposeStep.Details, "Change it"), (ComposeStep.Save, "Update in set") }
+            : CanSaveSets
+                ? new[]
+                {
+                    (ComposeStep.Job, "Job"), (ComposeStep.Set, "Set"), (ComposeStep.Name, "Name the sheet"), (ComposeStep.Details, "Add details"),
+                    (ComposeStep.Notes, "Notes"), (ComposeStep.Save, "Save"), (ComposeStep.Pdf, "PDF"),
+                }
+                : new[] { (ComposeStep.Name, "Name the sheet"), (ComposeStep.Details, "Add details"), (ComposeStep.Notes, "Notes"), (ComposeStep.Pdf, "PDF") };
+        var current = CurrentStep();
+        // Only a sheet on the canvas without a note has skipped Notes; with just saved work listed, nothing is known of its notes.
+        return steps.Select((s, i) => new GuideStep(s.Step, i + 1, s.Label,
+            s.Step == current ? StepLook.Current
+            : s.Step > current ? StepLook.Later
+            : s.Step == ComposeStep.Notes && !HasNotes && !OnlySavedWork ? StepLook.Skipped
+            : StepLook.Done, IsLast: i == steps.Length - 1)).ToList();
+    }
+
+    /// <summary>The field or button of a step: lit while it is the current step, and where the cursor goes when it is clicked.</summary>
+    internal GuideTarget TargetOf(ComposeStep step) => step switch
+    {
+        ComposeStep.Job => GuideTarget.JobNumber,
+        ComposeStep.Set => HasChosenSet ? GuideTarget.SetChoice : SetsFound || HasNewSetName ? GuideTarget.NewSetName : GuideTarget.FindSets,
+        ComposeStep.Name when Office && OnlySavedWork => SelectedSheetIndex >= 0 ? GuideTarget.EditSheet : GuideTarget.SavedSheets,
+        ComposeStep.Name => Office && HasSheetName && !HasShellNumber ? GuideTarget.ShellNumber : GuideTarget.SheetName,
+        ComposeStep.Details when Office && PlacementCount > 0 => GuideTarget.Canvas,
+        ComposeStep.Details => DetailPicked ? GuideTarget.AddDetail : GuideTarget.Search,
+        ComposeStep.Notes => GuideTarget.Notes,
+        ComposeStep.Save => GuideTarget.Save,
+        _ => CanSaveSets ? GuideTarget.Combine : GuideTarget.CreatePdf,
+    };
+
+    internal GuideTarget CurrentTarget => TargetOf(CurrentStep());
+
+    /// <summary>The one sentence under the step bar.</summary>
+    internal string Sentence()
+    {
+        if (Office) return OfficeNextStep();
+        return CurrentStep() switch
+        {
+            ComposeStep.Job => "Type the job number.",
+            ComposeStep.Set => SetsFound ? "Pick the job's set, or name a new one." : "Click Find sets to see the job's sets.",
+            ComposeStep.Name => "Name this sheet, for example \"Foundations\".",
+            ComposeStep.Details => "Find a detail, then click Add.",
+            ComposeStep.Notes => "Add a note beside any detail, or skip this.",
+            ComposeStep.Save => $"Click {SaveLabel}.",
+            _ => CanSaveSets ? "Click Combine PDF, or New sheet for another page." : "Click Create PDF sheet.",
+        };
+    }
+
+    /// <summary>The quiet words after the sentence; empty when there is nothing worth adding.</summary>
+    internal string Aside()
+    {
+        if (Office) return string.Empty;
+        return CurrentStep() switch
+        {
+            ComposeStep.Job => "No job? Leave it empty: Create PDF sheet makes a page of your own.",
+            ComposeStep.Notes => "Type it under Project changes. More details to add? Keep adding them.",
+            ComposeStep.Pdf when OnlySavedWork => "To change a saved sheet, pick it in the list and click Edit sheet.",
+            _ => string.Empty,
+        };
+    }
+
     /// <summary>The save button's label, and the words every status text uses for it (one source for both).</summary>
     internal string SaveLabel => IsUpdate ? "Update in set" : "Add to set";
 
-    /// <summary>The composer's bottom note while the OFFICE sets are open: the next thing to do for an office sheet.</summary>
+    /// <summary>The guide's sentence while the OFFICE sets are open: the next thing to do for an office sheet.</summary>
     internal string OfficeNextStep()
     {
         if (Busy) return "Working…";
-        if (!HasChosenSet && !HasNewSetName) return "Office sheet: pick an office set (Find sets), or name a new one.";
-        if (PlacementCount == 0) return "Office sheet: add the catalogue details it carries.";
-        if (!HasSheetName) return "Office sheet: name it as its shell is named.";
-        if (!HasShellNumber) return "Office sheet: enter its shell sheet #.";
-        return $"Office sheet ready: {SaveLabel} stores it in the office set.";
+        return CurrentStep() switch
+        {
+            ComposeStep.Set => "Office sheet: pick an office set (Find sets), or name a new one.",
+            ComposeStep.Name when OnlySavedWork => SelectedSheetIndex >= 0
+                ? "Office sheet: click Edit sheet to open it."
+                : "Office sheet: pick a sheet in the list, or click New sheet.",
+            ComposeStep.Name => HasSheetName ? "Office sheet: enter its shell sheet #." : "Office sheet: name it as its shell is named.",
+            ComposeStep.Details => PlacementCount == 0
+                ? "Office sheet: add the catalogue details it carries."
+                : "Office sheet: drag to move a detail, or add and remove details.",
+            _ => $"Office sheet ready: {SaveLabel} stores it in the office set.",
+        };
     }
 
     internal bool CanSave => !Busy && HasJobNumber && (HasChosenSet || HasNewSetName) && HasSheetName && PlacementCount > 0 && (!Office || HasShellNumber);
@@ -200,14 +323,14 @@ internal sealed record ProjectSetUiState(
     internal bool CanMoveDown => !Busy && SelectedSheetIndex >= 0 && SelectedSheetIndex < SheetCount - 1;
 
     /// <summary>Why Add to set is unavailable; null when it is available. A missing detail or sheet name is said once, by the
-    /// composer's own note at the bottom of the window, so here it only points there.</summary>
+    /// guide at the top of the window, so here it only points there.</summary>
     internal string? SaveReason()
     {
         if (Busy || CanSave) return null;
         var to = IsUpdate ? "To update in the set" : "To add to a set";
         if (!HasJobNumber) return $"{to}: enter the Project #, then Find sets.";
         if (!HasChosenSet && !HasNewSetName) return $"{to}: pick a set, or name a new one.";
-        if (PlacementCount == 0 || !HasSheetName) return $"{to}: finish the sheet (see the note at the bottom).";
+        if (PlacementCount == 0 || !HasSheetName) return $"{to}: finish the sheet (see the step at the top).";
         if (Office && !HasShellNumber) return $"{to}: enter the shell sheet #.";
         return null;
     }

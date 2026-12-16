@@ -1,0 +1,905 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Xml.Linq;
+using Kor.Operations.StandardDetails;
+using Xunit;
+
+namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
+
+/// <summary>
+/// The Compose Sheet guide on the real window, walked the way a person does it, through the window's own button and key handlers.
+/// The set reads and the save are stood in for by a list in memory; nothing reaches a database except, in the pictures test, the
+/// live catalogue's approved details and their drawings (read only).
+///
+/// Covers: the window feeds the guide the truth at each step; exactly one highlight, on the control the step names; no
+/// step change while a field is being typed in; every control name and button word the walk and the quick start use; every
+/// visible button, box and list whole, inside the window and not covered, at 1366 x 768 and at 1920 x 1080 with 125 % scaling; More.
+/// Does not cover: real keyboard focus (the focus events are raised, the window is not shown), the save itself, dialogs, or how it
+/// looks: the pictures are written to %TEMP%\kor-compose-guide to be looked at.
+/// A same-class fault it would NOT catch: a button whose words are cut by its own width (the layout and the hit-test both pass).
+/// </summary>
+[Trait("Speed", "Slow")]
+[Collection("One WPF Application per test process")]
+public sealed class ComposeGuideWindowTests
+{
+    // The work area of the two screens (a 40 px taskbar). WindowFit.Fit cuts the window to it, here as in the app.
+    private static readonly Rect Laptop = new(0, 0, 1366, 728);
+    private static readonly Rect Scaled125 = new(0, 0, 1536, 824);
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "kor-compose-guide");
+
+    [Fact]
+    public void A_job_sheet_is_walked_from_the_job_number_to_the_PDF()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            var log = new List<string> { world.Guide() };
+
+            world.Type(w.ProjectNumberBox, "31180-01");
+            log.Add("typing " + world.Guide());
+            world.Leave(w.ProjectNumberBox);
+            log.Add(world.Guide());
+            world.Click(w.FindSetsButton);
+            log.Add(world.Guide() + " " + w.SummaryText.Text);
+            world.Type(w.NewSetNameBox, "Foundations package");
+            log.Add("typing " + world.Guide());
+            world.Enter(w.NewSetNameBox);
+            log.Add(world.Guide());
+            world.Type(w.SheetNameBox, "Foundations");
+            log.Add("typing " + world.Guide());
+            world.Enter(w.SheetNameBox);
+            log.Add(world.Guide());
+            w.DetailsGrid.SelectedIndex = 0;
+            log.Add("picked " + world.Guide());
+            world.Click(w.AddButton);
+            log.Add(world.Guide());
+            world.Add(1);
+            world.StartNote();
+            world.Note(0, "B");
+            log.Add("typing " + world.Guide());
+            world.Note(0, "Bar size to suit schedule");
+            world.EndNote();
+            log.Add(world.Guide());
+            world.Click(w.SaveToProjectButton);
+            log.Add(world.Guide());
+
+            // An edit makes it Save again; putting it back as saved makes it PDF again.
+            world.Note(0, "Bar size to suit schedule, 20M");
+            log.Add("edited " + world.Guide());
+            world.Note(0, "Bar size to suit schedule");
+            log.Add("put back " + world.Guide());
+            world.Type(w.SheetNameBox, "Footings");
+            log.Add("typing " + world.Guide());
+            world.Leave(w.SheetNameBox);
+            log.Add("renamed " + world.Guide());
+            world.Click(w.SaveToProjectButton);
+            log.Add(world.Guide());
+
+            // Another page: naming it is next, and its notes have not been skipped.
+            world.Click(w.NewSetSheetButton);
+            log.Add("new sheet " + world.Guide());
+            world.Type(w.SheetNameBox, "Walls");
+            world.Leave(w.SheetNameBox);
+            world.Add(2);
+            log.Add(world.Guide());
+            world.Click(w.SkipNotesButton);
+            log.Add("skipped " + world.Guide());
+            world.Click(w.NewSetSheetButton);
+            world.Type(w.SheetNameBox, "Roof");
+            world.Leave(w.SheetNameBox);
+            world.Add(3);
+            log.Add("not carried over " + world.Guide());
+            w.GoToStep(ComposeStep.Save); // the bar's Save step: going on is also a way to skip
+            log.Add("went on " + world.Guide());
+            world.Click(w.SaveToProjectButton);
+            log.Add(world.Guide());
+            return log;
+        });
+
+        Assert.Equal(new[]
+        {
+            "Job>ProjectNumberBox",
+            "typing Job>ProjectNumberBox",
+            "Set>FindSetsButton",
+            "Set>NewSetNameBox No sets saved for 31180-01 yet. Name a new set to start one.",
+            "typing Set>NewSetNameBox",
+            "Name>SheetNameBox",
+            "typing Name>SheetNameBox",
+            "Details>SearchBox",
+            "picked Details>AddButton",
+            "Notes>PlacementsGrid",
+            "typing Notes>PlacementsGrid",
+            "Save>SaveToProjectButton",
+            "Pdf>CombinePdfButton",
+            "edited Save>SaveToProjectButton",
+            "put back Pdf>CombinePdfButton",
+            "typing Pdf>CombinePdfButton",
+            "renamed Save>SaveToProjectButton",
+            "Pdf>CombinePdfButton",
+            "new sheet Name>SheetNameBox",
+            "Notes>PlacementsGrid",
+            "skipped Save>SaveToProjectButton",
+            "not carried over Notes>PlacementsGrid",
+            "went on Save>SaveToProjectButton",
+            "Pdf>CombinePdfButton",
+        }, seen);
+    }
+
+    [Fact]
+    public void Reopened_work_lands_on_its_own_step_and_the_picked_set_is_named()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            var log = new List<string>();
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox); // Enter finds the sets
+            log.Add(world.Guide() + " " + w.SummaryText.Text);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            log.Add("opened " + world.Guide());
+            world.Click(w.Descendants<Button>().Single(b => (b.Content as string) == "Fit layout"));
+            log.Add("fitted " + world.Guide());
+
+            // The office sets and back: the job's sheet, and where the guide was with it, are put aside and returned.
+            w.OfficeSetsCheckBox.IsChecked = true;
+            log.Add("office " + world.Guide());
+            world.Click(w.FindSetsButton);
+            log.Add(world.Guide());
+            w.SetSheetsList.SelectedIndex = 0;
+            log.Add(world.Guide());
+            world.Click(w.OpenSetSheetButton);
+            log.Add(world.Guide());
+            world.MoveFirst();
+            log.Add("moved " + world.Guide());
+            world.Click(w.SaveToProjectButton);
+            log.Add("updated " + world.Guide());
+            w.OfficeSetsCheckBox.IsChecked = false;
+            log.Add("back " + world.Guide());
+            world.Click(w.FindSetsButton);
+            log.Add(world.Guide() + " " + w.SaveToProjectButton.Content);
+            return log;
+        });
+
+        Assert.Equal(new[]
+        {
+            "Pdf>CombinePdfButton 1 set(s) saved for 31180-01. Picked \"Typical details\": choose another in the Set list, or New set to name one.",
+            "opened Pdf>CombinePdfButton",
+            "fitted Save>SaveToProjectButton",
+            "office Set>FindSetsButton",
+            "Name>SetSheetsList",
+            "Name>OpenSetSheetButton",
+            "Details>SheetHost",
+            "moved Save>SaveToProjectButton",
+            "updated Details>SheetHost",
+            "back Set>FindSetsButton",
+            "Save>SaveToProjectButton Update in set",
+        }, seen);
+    }
+
+    /// <summary>Review 5513: an office shell number left in its hidden box made an unchanged job sheet read as changed, and a job number
+    /// altered and typed back counted as "sets found" over an emptied list. Also: the guide stays as drawn while the window works.</summary>
+    [Fact]
+    public void Nothing_changed_stays_nothing_changed_and_an_emptied_set_list_is_looked_up_again()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            var log = new List<string>();
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Click(w.FindSetsButton);
+            log.Add("office and back, unchanged " + world.Guide());
+
+            world.Busy(true);
+            w.SheetNameBox.Text = "Renamed while it works";
+            log.Add("working " + world.Guide());
+            world.Busy(false);
+            log.Add("done " + world.Guide());
+
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            log.Add($"number retyped {world.Guide()} {w.SetCombo.Items.Count} choice");
+            return log;
+        });
+
+        Assert.Equal(new[]
+        {
+            "office and back, unchanged Pdf>CombinePdfButton",
+            "working Pdf>CombinePdfButton",
+            "done Save>SaveToProjectButton",
+            "number retyped Set>FindSetsButton 1 choice",
+        }, seen);
+    }
+
+    [Fact]
+    public void Someone_who_may_not_save_sets_gets_the_steps_they_can_use_and_the_reason()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: false);
+            var w = world.Window;
+            var log = new List<string>
+            {
+                world.Guide(), w.ProjectSetJobText.Text,
+                $"{w.ProjectSetPanel.Visibility}|{w.FindSetsButton.Visibility}|{w.ProjectNumberBox.IsEnabled}",
+                string.Join(",", w.GuideBar.Items.Cast<GuideStep>().Select(s => s.Label)),
+            };
+            world.Type(w.SheetNameBox, "My page");
+            world.Leave(w.SheetNameBox);
+            world.Add(0);
+            log.Add(world.Guide());
+            w.GoToStep(ComposeStep.Pdf);
+            log.Add(world.Guide());
+
+            // More shows the sizes to everyone and the master check to the gatekeeper only.
+            log.Add(More(w));
+            w.MoreCheckBox.IsChecked = true;
+            log.Add(More(w));
+            var gatekeeper = new World(canPublish: true, canContribute: true).Window;
+            log.Add(More(gatekeeper));
+            gatekeeper.MoreCheckBox.IsChecked = true;
+            log.Add(More(gatekeeper));
+            return log;
+        });
+
+        Assert.Equal(new[]
+        {
+            "Name>SheetNameBox",
+            "Project detail sets need the Standard Details contributor role or higher.",
+            "Collapsed|Collapsed|True",
+            "Name the sheet,Add details,Notes,PDF",
+            "Notes>PlacementsGrid",
+            "Pdf>CreatePdfSheetButton",
+            "panel Collapsed, master Collapsed, snap True, X mm Collapsed, Y mm Collapsed, Size Collapsed",
+            "panel Visible, master Collapsed, snap True, X mm Visible, Y mm Visible, Size Visible",
+            "panel Collapsed, master Visible, snap True, X mm Collapsed, Y mm Collapsed, Size Collapsed",
+            "panel Visible, master Visible, snap True, X mm Visible, Y mm Visible, Size Visible",
+        }, seen);
+
+        static string More(SheetComposerWindow w) => $"panel {w.MorePanel.Visibility}, master {w.MasterAssignmentsCheckBox.Visibility}, snap {w.SnapCheckBox.IsChecked}, "
+            + string.Join(", ", w.PlacementsGrid.Columns.Skip(3).Select(c => $"{c.Header} {c.Visibility}"));
+    }
+
+    /// <summary>The automatic test finds controls by these names and the printed quick start says these words. The names are every
+    /// x:Name the window had at 7d9a41f2, before the guide.</summary>
+    [Fact]
+    public void Every_control_name_and_button_word_is_still_there()
+    {
+        var result = Run(() =>
+        {
+            var w = new World(canPublish: true, canContribute: true).Window;
+            var names = ("ActionHintText AddButton CombinePdfButton CreatePdfSheetButton CurrentSheetColumn DetailsGrid FindSetsButton MasterAssignmentsCheckBox "
+                + "NewSetNameBox NewSetNameLabel NewSetSheetButton OfficeSetsCheckBox OpenSetSheetButton PlacementArt PlacementItems PlacementLabels PlacementsGrid "
+                + "PlacementSummaryText ProjectHandoffRow ProjectInstructionsBox ProjectInstructionsLabel ProjectNumberBox ProjectSetHintText ProjectSetJobText "
+                + "ProjectSetPanel ProjectSetTitleText RemoveSetSheetButton RetireSetButton SaveToProjectButton SearchBox SetCombo SetSheetsList SheetCanvas "
+                + "SheetDownButton SheetHost SheetNameBox SheetPaper SheetUpButton ShellNumberLabel ShellSheetNumberBox SnapCheckBox SummaryText "
+                + "TitleBlockBottomLine TitleBlockMiddleLine TitleBlockRegion TitleBlockTopLine").Split(' ');
+            var words = w.Descendants<Button>().Select(b => b.Content as string).ToHashSet();
+            var wanted = new[]
+            {
+                "Find sets", "Add", "Add to set", "Combine PDF", "New sheet", "Edit sheet", "Retire set", "Fit layout", "Remove detail",
+                "Create PDF sheet", "Remove sheet", "Up", "Down", "Search", "Refresh", "Cancel",
+            };
+            return new List<string>
+            {
+                string.Join(",", names.Where(n => w.FindName(n) is null)),
+                string.Join(",", wanted.Where(x => !words.Contains(x))),
+                string.Join(",", w.PlacementsGrid.Columns.Select(c => c.Header)),
+                // A step that took the focus would lose its own click (the bar is redrawn when the field left behind is judged).
+                $"{((Button)((DataTemplate)w.Resources["GuideStepTemplate"]).LoadContent()).Focusable}",
+            };
+        });
+        Assert.Equal(new[] { "", "", "Detail #,Title,Project changes,X mm,Y mm,Size", "False" }, result);
+    }
+
+    /// <summary>Every step at both screen sizes: one highlight, nothing cut off, nothing covered; and a picture of each. With the
+    /// installed app's config the details and drawings are the live catalogue's; without it, placeholders.</summary>
+    [Fact]
+    public void Every_step_fits_both_screens_whole_and_is_pictured()
+    {
+        Directory.CreateDirectory(Pictures);
+        var faults = Run(() =>
+        {
+            var found = new List<string>();
+            var live = File.Exists(StandardDetailsLiveRenderTests.InstalledConfig);
+            var world = new World(canPublish: true, canContribute: true, live);
+            var w = world.Window;
+            void Look(string name)
+            {
+                foreach (var (screen, label) in new[] { (Laptop, "1366"), (Scaled125, "1920at125") })
+                    found.AddRange(world.Arrange(screen, Path.Combine(Pictures, $"{name}-{label}.png")).Select(f => $"{name} {label}: {f}"));
+            }
+
+            world.Search("");
+            Look("1-job");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            Look("2a-find-sets");
+            world.Click(w.FindSetsButton);
+            Look("2b-set");
+            world.Type(w.NewSetNameBox, "Base plates and stairs");
+            world.Leave(w.NewSetNameBox);
+            Look("3-name");
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            Look("4a-find");
+            var numbers = new[] { "01287", "01300", "01407" };
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                world.Search(live ? numbers[i] : "");
+                w.DetailsGrid.SelectedIndex = live ? 0 : i;
+                if (i == 0) Look("4b-add");
+                world.Add(live ? 0 : i);
+            }
+
+            world.Search(live ? "stair" : "");
+            Look("5-notes");
+            world.Note(2, "Bar size to suit schedule");
+            Look("6-save");
+            world.Click(w.SaveToProjectButton);
+            Look("7-pdf");
+            w.MoreCheckBox.IsChecked = true;
+            Look("8-more");
+            w.MoreCheckBox.IsChecked = false;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            Look("office-1-set");
+            world.Click(w.FindSetsButton);
+            Look("office-2-sheet");
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            Look("office-3-change");
+            world.MoveFirst();
+            Look("office-4-update");
+
+            world = new World(canPublish: false, canContribute: false, live);
+            w = world.Window;
+            world.Search("");
+            Look("no-right");
+            return found;
+        });
+        Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
+    }
+
+    // ------------------------------------------------------------------ the automatic fit (Ian, 16 Dec)
+    // Covers: after Add the sheet is what Fit layout makes of it, 1 to 12 details, checked by the PDF's own layout check; what turns
+    // that off and on; office, reopened and new sheets; a full sheet. Does not cover: a real mouse drag (the thumb's event is raised).
+    // A same-class fault it would NOT catch: a detail whose drawing is so narrow that Fit layout gives it a poor size.
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Adding_fits_the_layout_by_itself_for_one_to_twelve_details(bool mayMakeSets)
+    {
+        var faults = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: mayMakeSets);
+            var found = new List<string>();
+            for (var count = 1; count <= 12; count++)
+            {
+                world.Add(count - 1);
+                var added = world.Layout();
+                if (world.PdfRefusal() is { } refusal) found.Add($"{count}: {refusal}");
+                world.Click(world.FitButton);
+                if (world.Layout() != added) found.Add($"{count}: Fit layout would change it");
+            }
+
+            if (world.Told.Count > 0) found.Add("told: " + world.Told[0]);
+            return found;
+        });
+        Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
+    }
+
+    [Theory]
+    [InlineData("drag")]
+    [InlineData("resize")]
+    [InlineData("XmmText")]
+    [InlineData("YmmText")]
+    [InlineData("ScaleText")]
+    public void Placing_by_hand_stops_the_automatic_fit_until_Fit_layout_is_clicked(string hand)
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            world.Add(0);
+            world.Add(1);
+            world.ByHand(hand);
+            var placed = world.Layout();
+            world.Add(2);
+            var log = new List<string> { $"others stay {world.Layout().StartsWith(placed, StringComparison.Ordinal)}", $"new one is 155 wide {world.Widths().Last()}", $"refused {world.PdfRefusal()}" };
+            world.Click(world.FitButton);
+            world.Add(3);
+            var added = world.Layout();
+            world.Click(world.FitButton);
+            log.Add($"fitted again {world.Layout() == added}");
+            return log;
+        });
+        Assert.Equal(new[] { "others stay True", "new one is 155 wide 155", "refused ", "fitted again True" }, seen);
+    }
+
+    [Fact]
+    public void A_reopened_sheet_is_never_rearranged_and_a_new_sheet_is()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var stored = world.Layout();
+            world.Add(4);
+            var log = new List<string> { $"reopened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}" };
+
+            // The office sets and back: still placed by hand.
+            stored = world.Layout();
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Add(0);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(5);
+            log.Add($"after the office sets stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
+
+            world.Click(w.NewSetSheetButton);
+            world.Add(0);
+            world.Add(1);
+            log.Add($"new sheet fitted {world.Widths().All(x => x > 300)}");
+
+            // And the other way: a sheet that fits itself still does after an office sheet was opened in between.
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(2);
+            var added = world.Layout();
+            world.Click(world.FitButton);
+            log.Add($"still fits itself {world.Layout() == added}");
+            return log;
+        });
+        Assert.Equal(new[] { "reopened stays True", "after the office sets stays True", "new sheet fitted True", "still fits itself True" }, seen);
+    }
+
+    [Fact]
+    public void An_office_sheet_is_never_rearranged_by_adding()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Add(0); // a new office sheet
+            var first = world.Layout();
+            world.Add(1);
+            var log = new List<string> { $"new office sheet stays {world.Layout().StartsWith(first, StringComparison.Ordinal)} {world.Widths()[0]}" };
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var stored = world.Layout();
+            world.Add(2);
+            log.Add($"opened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
+            world.Click(world.FitButton); // even after Fit layout was asked for
+            var fitted = world.Layout();
+            w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            world.Add(3);
+            log.Add($"after Fit layout stays {world.Layout().StartsWith(string.Join(";", fitted.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
+            return log;
+        });
+        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "after Fit layout stays True" }, seen);
+    }
+
+    [Fact]
+    public void Remove_detail_moves_nothing()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            for (var i = 0; i < 4; i++) world.Add(i);
+            var before = world.Layout().Split(';');
+            world.Window.PlacementsGrid.SelectedIndex = 1;
+            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            return new List<string> { $"{world.Layout() == string.Join(";", before.Where((_, i) => i != 1))}" };
+        });
+        Assert.Equal(new[] { "True" }, seen);
+    }
+
+    [Fact]
+    public void A_full_sheet_says_what_to_do_and_never_stacks_details()
+    {
+        var seen = Run(() =>
+        {
+            // Placed by hand and full: the message names Fit layout, nothing is added, and Fit layout then makes the room.
+            var world = new World(canPublish: false, canContribute: true);
+            world.Add(0);
+            world.ByHand("drag");
+            world.TryAdd(1);
+            var log = new List<string> { $"{world.Widths().Count} {string.Join("|", world.Told)}" };
+            world.Click(world.FitButton);
+            world.Add(1);
+            log.Add($"{world.Widths().Count} {world.PdfRefusal()}");
+
+            // More than Fit layout can keep readable: the new one goes into free space if there is any, and the window says so.
+            var many = new World(canPublish: false, canContribute: true);
+            for (var i = 0; i < 30; i++) many.Add(i);
+            var fitted = many.Layout();
+            many.TryAdd(30);
+            log.Add($"{many.Widths().Count} others stay {many.Layout().StartsWith(fitted, StringComparison.Ordinal)} {many.PdfRefusal()}{string.Join("|", many.Told)}{many.Window.SummaryText.Text}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "1 This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.",
+            "2 ",
+            "31 others stay True Fit layout cannot keep more drawings readable on this sheet, so KOR-D-01031 went into free space. Start a new sheet for more.",
+        }, seen);
+    }
+
+    /// <summary>Review 5517: an emptied sheet has nothing placed by hand left on it, and the line under the sentence is never an old
+    /// sheet's warning.</summary>
+    [Fact]
+    public void An_emptied_sheet_fits_itself_again_and_the_line_says_what_just_happened()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var log = new List<string>();
+            world.Add(0);
+            log.Add(world.Window.SummaryText.Text);
+            world.ByHand("drag");
+            world.Window.PlacementsGrid.SelectedIndex = 0;
+            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            log.Add(world.Window.SummaryText.Text);
+            world.Add(1);
+            log.Add($"large {world.Widths()[0] > 300}");
+            world.Click(world.Window.NewSetSheetButton);
+            log.Add(world.Window.SummaryText.Text);
+            return log;
+        });
+        Assert.Equal(new[] { "Added KOR-D-01001.", "Took KOR-D-01001 off this sheet.", "large True", "A new, empty sheet." }, seen);
+    }
+
+    /// <summary>The automatic fit on the live catalogue's drawings (placeholders without the installed app's config): 12 details added one
+    /// by one pass the PDF's check each time; 1, 3, 6 and 12 are pictured; the slowest Add is written to fit-add-times.txt.</summary>
+    [Fact]
+    public void Adding_real_drawings_fits_them_and_is_pictured()
+    {
+        Directory.CreateDirectory(Pictures);
+        var faults = Run(() =>
+        {
+            var live = File.Exists(StandardDetailsLiveRenderTests.InstalledConfig);
+            var world = new World(canPublish: true, canContribute: true, live);
+            world.Type(world.Window.SheetNameBox, "Typical details");
+            world.Leave(world.Window.SheetNameBox);
+            var found = new List<string>();
+            var times = new List<string>();
+            var numbers = new[] { "01287", "01300", "01407", "01233", "01004", "01014", "01003", "01005", "01409", "01410", "01362", "01315" };
+            for (var count = 1; count <= numbers.Length; count++)
+            {
+                if (live) world.Search(numbers[count - 1]);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                world.Add(live ? 0 : count - 1);
+                times.Add($"{count} {numbers[count - 1]} {clock.ElapsedMilliseconds} ms");
+                if (world.PdfRefusal() is { } refusal) found.Add($"{count}: {refusal}");
+                if (count is 1 or 3 or 6 or 12) found.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, $"fit-{count:00}-1366.png")));
+            }
+
+            File.WriteAllLines(Path.Combine(Pictures, "fit-add-times.txt"), times);
+            return found;
+        });
+        Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
+    }
+
+    private static List<string> Run(Func<List<string>> body)
+    {
+        List<string>? result = null;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                result = body();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The composer did not finish within three minutes.");
+        Assert.True(failure is null, $"The composer failed: {failure}");
+        return result!;
+    }
+
+    /// <summary>The window, with sets kept in memory and the hands of a person.</summary>
+    private sealed class World
+    {
+        private const string NoDatabase = "Server=.;Database=x;Integrated Security=true;";
+        private readonly Dictionary<int, (ProjectSetRow Set, List<(ProjectSheetRow Sheet, List<ProjectPlacementRow> Rows)> Sheets)> _sets = new();
+        private int _nextId = 100;
+
+        internal World(bool canPublish, bool canContribute, bool live = false)
+        {
+            var read = !live
+                ? NoDatabase
+                : XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig).Descendants("connectionStrings").Elements("add")
+                    .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
+
+            // The promoter is never opened: every call the set buttons make is replaced below.
+            Window = new SheetComposerWindow(new KorStandardsReadRepository(read), null, canPublish, new KorStandardsPromoterRepository(NoDatabase), canContribute, "test");
+            if (!live)
+            {
+                Replace("_loadDetails", (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(_ => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
+                    Enumerable.Range(1, 40).Select(i => new SheetComposerDetailRow($"KOR-D-{1000 + i:00000}", $"Detail {i}", "Concrete", "typical", $"View {i}")).ToArray())));
+                Replace("_loadArt", (Func<string, Task<byte[]?>>)(_ => Task.FromResult<byte[]?>(null)));
+            }
+
+            Replace("_ask", (Func<string, bool>)(_ => true));
+            Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
+            Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
+                _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
+            Replace("_loadSetContent", (Func<int, Task<ProjectSetContent>>)(id => Task.FromResult(
+                new ProjectSetContent(_sets[id].Sheets.Select(s => s.Sheet).ToArray(), _sets[id].Sheets.SelectMany(s => s.Rows).ToArray()))));
+            Replace("_saveSetAndSheet", (Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>>)(
+                (set, existing, sheet, _) => Task.FromResult(Save(set, existing, sheet))));
+            Save(new ProjectSetSave(null, "office", "Concrete tower - D", "", "office"), null, new ProjectSheetSave(null, "TYPICAL DETAILS", "D1.05", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01315", 436.08, 8.41, 189.80, 218.99), Placed("KOR-D-01422", 70.76, 8.65, 177.78, 143.71), Placed("KOR-D-01405", 70.76, 424.51, 204.79, 151.33),
+            }));
+            Search("");
+        }
+
+        internal SheetComposerWindow Window { get; }
+
+        internal List<string> Told { get; } = new();
+
+        internal Button FitButton => Window.Descendants<Button>().Single(b => (b.Content as string) == "Fit layout");
+
+        /// <summary>Every detail's box on the sheet, in order, in millimetres.</summary>
+        internal string Layout() => string.Join(";", Window.CanvasPlacements().Select(p => FormattableString.Invariant(
+            $"{p.DetailNumber} {p.Mm.Left:0.0},{p.Mm.Top:0.0} {p.Mm.Width:0.0}x{p.Mm.Height:0.0}")));
+
+        internal List<double> Widths() => Window.CanvasPlacements().Select(p => Math.Round(p.Mm.Width)).ToList();
+
+        /// <summary>What the project PDF's own check says of this layout; null when it passes.</summary>
+        internal string? PdfRefusal()
+        {
+            try
+            {
+                CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(914.4, 609.6, null, "x", "test", DateTime.UtcNow, Window.CanvasPlacements()
+                    .Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, p.Mm.Left, p.Mm.Top, p.Mm.Width, p.Mm.Height)).ToList(), "99999"));
+                return null;
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ex.Message;
+            }
+        }
+
+        /// <summary>The first detail placed by hand: the thumbs' own events, or a value typed in its cell.</summary>
+        internal void ByHand(string how)
+        {
+            var item = Window.PlacementsGrid.Items[0]!;
+            var thumb = new Thumb { DataContext = item };
+            if (how == "drag") Call("PlacementThumb_DragDelta", thumb, new DragDeltaEventArgs(5, 5));
+            else if (how == "resize") Call("ResizeThumb_DragDelta", thumb, new DragDeltaEventArgs(-60, 0));
+            else item.GetType().GetProperty(how)!.SetValue(item, how == "ScaleText" ? "70" : "190");
+        }
+
+        internal void TryAdd(int row)
+        {
+            Window.DetailsGrid.SelectedIndex = row;
+            Click(Window.AddButton);
+        }
+
+        private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height)
+            => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, null, 96, null, null, null, null);
+
+        internal void SeedJobSet()
+            => Save(new ProjectSetSave(null, "31180-01", "Typical details", "", "job"), null, new ProjectSheetSave(null, "Foundations", null, 914.4, 609.6,
+                new[] { Placed("KOR-D-01001", 20, 20, 200, 150), Placed("KOR-D-01002", 300, 20, 200, 150) }));
+
+        private ProjectSheetSaveResult Save(ProjectSetSave? set, int? existing, ProjectSheetSave sheet)
+        {
+            var id = set?.ProjectSetId ?? existing ?? _nextId++;
+            if (!_sets.ContainsKey(id)) _sets[id] = (new ProjectSetRow(id, set!.Owner, set.JobNumber, set.Name, set.Instructions ?? "", 0), new());
+            var sheets = _sets[id].Sheets;
+            var sheetId = sheet.ProjectSheetId ?? _nextId++;
+            var at = sheets.FindIndex(s => s.Sheet.Id == sheetId);
+            var rows = sheet.Placements.Select((p, i) => new ProjectPlacementRow(sheetId, i + 1, p.DetailNumber, p.DetailNumber, p.Instructions ?? "",
+                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, null, p.Scale, null, null, null, null, null)).ToList();
+            var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count), rows);
+            if (at < 0) sheets.Add(row);
+            else sheets[at] = row;
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId);
+        }
+
+        private void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);
+
+        /// <summary>"step>control": the bar's current step and the control lit. Two of either, or none, shows in the text.</summary>
+        internal string Guide()
+        {
+            var current = Window.GuideBar.Items.Cast<GuideStep>().Where(s => s.Look == StepLook.Current).Select(s => s.Step.ToString());
+            var lit = Window.Descendants<Border>().Where(b => Equals(b.Tag, "Current")).Select(b => ((FrameworkElement)b.Child).Name);
+            return $"{string.Join("+", current)}>{string.Join("+", lit)}";
+        }
+
+        internal void Type(TextBox box, string text)
+        {
+            box.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, box) { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+            foreach (var length in Enumerable.Range(1, text.Length)) box.Text = text[..length];
+        }
+
+        internal void Leave(TextBox box)
+        {
+            box.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, box, null) { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            Settle();
+        }
+
+        internal void Enter(TextBox box)
+        {
+            using var source = new System.Windows.Interop.HwndSource(0, 0, 0, 0, 0, "", IntPtr.Zero);
+            box.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+            Settle();
+        }
+
+        internal void Click(Button button)
+        {
+            Assert.True(button.IsEnabled, $"{button.Content} is greyed. {Window.ProjectSetHintText.Text}");
+            button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Settle();
+        }
+
+        internal void Search(string text)
+        {
+            Window.SearchBox.Text = text;
+            var load = Window.LoadDetailsAsync();
+            Pump(() => load.IsCompleted);
+            load.GetAwaiter().GetResult();
+        }
+
+        internal void Add(int row)
+        {
+            Window.DetailsGrid.SelectedIndex = row;
+            var before = Window.PlacementsGrid.Items.Count;
+            Click(Window.AddButton);
+            Assert.Equal(before + 1, Window.PlacementsGrid.Items.Count);
+        }
+
+        internal void Note(int row, string text)
+        {
+            var item = Window.PlacementsGrid.Items[row]!;
+            item.GetType().GetProperty("Instructions")!.SetValue(item, text);
+        }
+
+        // The grid's own edit events, as opening a cell and leaving it raise them.
+        internal void StartNote() => Call("PlacementsGrid_BeginningEdit", Window.PlacementsGrid, null);
+
+        internal void EndNote() => Call("PlacementsGrid_CellEditEnding", Window.PlacementsGrid, null);
+
+        internal void MoveFirst()
+        {
+            var item = Window.PlacementsGrid.Items[0]!;
+            item.GetType().GetProperty("XmmText")!.SetValue(item, "500");
+            Call("PlacementThumb_DragCompleted", Window, new DragCompletedEventArgs(0, 0, false));
+        }
+
+        internal void Busy(bool on) => Call("ToggleBusy", on);
+
+        private void Call(string handler, params object?[] args) => typeof(SheetComposerWindow).GetMethod(handler, Private)!.Invoke(Window, args);
+
+        private void Settle() => Pump(() => !(bool)typeof(SheetComposerWindow).GetField("_busy", Private)!.GetValue(Window)!);
+
+        private static void Pump(Func<bool> done)
+        {
+            var until = DateTime.UtcNow.AddSeconds(60);
+            do Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            while (!done() && DateTime.UtcNow < until);
+            Assert.True(done(), "The window stayed busy for a minute.");
+        }
+
+        /// <summary>Lays the window out as WindowFit would on that screen, pictures it, and names every button, box and list that
+        /// is cut off by the window or a panel, or covered by something else.</summary>
+        internal List<string> Arrange(Rect screen, string picture)
+        {
+            Window.Width = 1480;
+            Window.Height = 980;
+            WindowFit.Fit(Window, screen);
+            var size = new Size(Window.Width - 16, Window.Height - 39); // less the window's own frame and title bar
+            var root = (FrameworkElement)Window.Content;
+            for (var pass = 0; pass < 2; pass++)
+            {
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                root.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            }
+
+            var bitmap = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var stream = File.Create(picture)) encoder.Save(stream);
+
+            var faults = new List<string>();
+            var lit = Window.Descendants<Border>().Count(b => Equals(b.Tag, "Current"));
+            if (lit != 1) faults.Add($"{lit} highlights");
+            foreach (var control in Window.Descendants<Control>().Where(c => c is ButtonBase or TextBox or ComboBox or ListBox or DataGrid).Where(Shown))
+            {
+                var name = string.IsNullOrEmpty(control.Name) ? (control as ContentControl)?.Content?.ToString() ?? control.GetType().Name : control.Name;
+                var box = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
+                if (box.Width < 20 || box.Height < 12)
+                {
+                    faults.Add($"{name} is {box.Width:0} x {box.Height:0}");
+                    continue;
+                }
+
+                // The centre and a little way in from the four corners: each must hit the control itself.
+                foreach (var (fx, fy) in new[] { (0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0) })
+                {
+                    var point = new Point(box.Left + 5 + ((box.Width - 10) * fx), box.Top + 5 + ((box.Height - 10) * fy));
+                    var hit = VisualTreeHelper.HitTest(root, point)?.VisualHit;
+                    if (hit is null || (hit != control && !control.IsAncestorOf(hit))) faults.Add($"{name} is cut off or covered at {point.X:0},{point.Y:0}");
+                }
+            }
+
+            if (Window.DetailsGrid.ActualHeight < 90) faults.Add($"the details list is {Window.DetailsGrid.ActualHeight:0} px tall");
+            return faults;
+        }
+
+        private static bool Shown(FrameworkElement element)
+        {
+            for (DependencyObject? at = element; at is not null and not System.Windows.Window; at = LogicalTreeHelper.GetParent(at))
+            {
+                if (at is UIElement { Visibility: not Visibility.Visible }) return false;
+            }
+
+            return true;
+        }
+    }
+}
+
+internal static class LogicalTree
+{
+    /// <summary>Everything of one kind written in the window's XAML (not what templates add).</summary>
+    internal static IEnumerable<T> Descendants<T>(this DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T hit) yield return hit;
+            foreach (var below in child.Descendants<T>()) yield return below;
+        }
+    }
+}

@@ -807,7 +807,7 @@ public partial class StandardDetailsWindow
 
         // The composer writes no Revit file (its "Save to master" was removed 8 Dec 2026): it keeps sheets in the project
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
-        var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind,
+        var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
         dlg.ShowDialog();
     }
@@ -1743,7 +1743,7 @@ public partial class StandardDetailsWindow
         await LoadVersionsUiAsync(documentId);
     }
 
-    private static string DetailStatusLabel(PaletteDetailRow d)
+    internal static string DetailStatusLabel(PaletteDetailRow d)
     {
         if (string.Equals(d.Confidence, "rejected", StringComparison.OrdinalIgnoreCase)) return "Rejected";
         if (d.IsPlaceable) return "Approved";
