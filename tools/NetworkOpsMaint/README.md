@@ -13,6 +13,7 @@ where it runs and what it changes. Run scripts on servers through NetworkOps (`n
 | app01-restart.ps1 | Restarts APP01 via a one-off SYSTEM task 60 s out (NetworkOps lives on APP01) |
 | app01-readback.ps1 / fs01-readback.ps1 / dc01-readback.ps1 / dc01-kb.ps1 | Read-only checks after a server restart |
 | bk01-jobs-now.ps1 | Read-only: every Veeam job's enabled/running state on BK01 |
+| bk01-copy-job-history.ps1 | Read-only on BK01: the off-site copy jobs, good and failed runs, whether the provider answers, and the log lines under the last connection error (15 Dec, action 12906) |
 | mcp-call.ps1 | HTTP JSON-RPC to APP01 /mcp with `netops token`, cert pinned |
 | bank-cards.ps1 / accept-cards.ps1 | Bank and accept NetworkOps knowledge cards through the service's own API |
 | cards-*.json / card-shrink-*.json | The cards banked 27 Oct (cards 14-33) |
