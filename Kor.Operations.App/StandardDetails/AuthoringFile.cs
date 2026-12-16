@@ -21,7 +21,8 @@ internal sealed class AuthoringFileException : InvalidOperationException
 internal sealed record AuthoringView(long Id, string Name, string Kind);
 
 /// <summary>
-/// The authoring file, open and CURRENT in the connected Revit, for whoever reads it: Add detail, Reconcile and Open PDF.
+/// The authoring file, open and CURRENT in the connected Revit, for whoever uses it: Add detail, Reconcile, Open PDF, Publish to
+/// Master and Save layout.
 /// Every read is sent with the file's path (never "whatever is active"), under the same lock a publish holds, so neither can
 /// switch files under the other.
 ///
@@ -71,6 +72,10 @@ internal sealed class AuthoringFile
         }
     }
 
+    /// <summary>The same for a caller that already holds the publish lock (Publish to Master). Returns the size and write time of the
+    /// file that was opened, so the caller can tell whether it is the one it hashed.</summary>
+    internal Task<FileStamp> OpenCurrentUnderHeldLockAsync(string nothing, TimeSpan timeout) => MakeCurrentAsync(new Reads(this, nothing, timeout));
+
     private (FileStream Held, byte[] Previous) TakeLock(string nothing)
     {
         var master = PathFromHere(_options.MasterPath, nothing);
@@ -106,13 +111,14 @@ internal sealed class AuthoringFile
         }
     }
 
-    private async Task MakeCurrentAsync(Reads reads)
+    private async Task<FileStamp> MakeCurrentAsync(Reads reads)
     {
         var file = PathFromHere(_options.AuthoringPath, reads.Nothing);
         var onShare = await StampAsync(file)
             ?? throw reads.Stop("The authoring file cannot be reached. Check that you are on the office network.");
 
         var ping = await reads.PingAsync(FirstAnswerTimeout);
+        reads.Session = ping;
         await RequireSameYearAsync(ping, reads);
 
         var open = MasterPublisher.FindOpenDocument(ping, _options.AuthoringPath);
@@ -121,7 +127,7 @@ internal sealed class AuthoringFile
             RequireSaved(already, "authoring file", reads);
             if (_openedAt is { } opened && opened == onShare)
             {
-                return;
+                return onShare;
             }
 
             _openedAt = null;
@@ -133,15 +139,13 @@ internal sealed class AuthoringFile
             await OpenAsync(_options.AuthoringPath, "open the authoring file", reads);
         }
 
-        var now = MasterPublisher.FindOpenDocument(await reads.PingAsync(), _options.AuthoringPath)
-            ?? throw reads.Stop("Revit did not open the authoring file.");
-        RequireSaved(now, "authoring file", reads);
         if (await StampAsync(file) is not { } after || after != onShare)
         {
             throw reads.Stop("The authoring file was being saved while it was opened. Wait a minute, then try again.");
         }
 
         _openedAt = onShare;
+        return onShare;
     }
 
     /// <summary>Closes the open copy and opens the file again. The MASTER stands in as the active file while that happens and is closed
@@ -299,6 +303,9 @@ internal sealed class AuthoringFile
 
         /// <summary>The path every read names, as the bridge's "docPath".</summary>
         internal string DocPath => _file._options.AuthoringPath;
+
+        /// <summary>Revit's answer to the ping taken under the lock, before anything was opened. Reopening leaves the same files open.</summary>
+        internal JsonElement Session { get; set; }
 
         internal AuthoringFileException Stop(string why, Exception? inner = null) => new($"{why} {Nothing}", inner);
 
