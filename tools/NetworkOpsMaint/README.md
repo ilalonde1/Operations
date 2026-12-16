@@ -19,5 +19,13 @@ where it runs and what it changes. Run scripts on servers through NetworkOps (`n
 | fs01-wrapped-exe-census.ps1 | Read-only on FS01: zip-wrapped executables in Library\03 Programs, top vs nested per product folder (28 Oct, action 11530) |
 | make-remote-unwrap.ps1 | Builds a netops-run copy of tools\Expand-WrappedExecutables.ps1 with its parameters fixed in and `exit` turned into `return` (a script that exits publishes no result) |
 | make-fs01-unwrap-task.ps1 | From that copy, builds a launcher (a one-off SYSTEM task under E:\IT\netops-unwrap\<stamp>, for runs longer than netops' 90 s) and a status reader (shared read of result.txt; unregisters the task once done.txt exists). Used 28 Oct: 1,271 nested installer exes restored on FS01 (actions 11553, 11724-11726) |
+| app01-after-restart.ps1 | Run after ANY APP01 restart: starts SQL's automatic helper services that are stopped, and recycles JoeBrain / IanBrain / VentureBrain, which stay on HTTP 500.30 when they start before SQL has opened the databases (15 Dec, action 12883) |
+| iis-breach-check.ps1 | Read-only on an IIS server: event-log and live-process signs that an IIS / ASP.NET attack succeeded; its header says what it cannot see (15 Dec, APP01 and RDS01, actions 12870-12871) |
+| app01-backup-default-to-d.ps1 | One-off, done 15 Dec (action 12886): SQL's default backup folder to D:\SqlBackups; prints the old value |
+| app01-joebrain-backup-folder.ps1 | One-off, done 15 Dec (action 12891): D:\SqlBackups\JoeBrain with Modify for the site's pool, the kept backups moved in, a rollback copy of the site |
+| find-lost-file.ps1 | Read-only on a PC: a deleted or moved file by last folder, name pattern, Recycle Bin records and shadow copies |
+| find-mail-archives.ps1 / start-mail-archive-search.ps1 | Read-only: every .pst / .olm on a machine's fixed disks; the second runs detached, for a server too big for one netops run |
+| pst-search-in-user-session.ps1 / pst-search-status.ps1 / pst-search-cleanup.ps1 | Search COPIES of old .pst files through the signed-in user's own Outlook, read its state, then remove only what it made (14 Dec, KOR-202) |
+| open-pst-in-user-session.ps1 / pst-diagnose.ps1 / outlook-com-health.ps1 | When Outlook will not open a .pst or answer automation: open it as a double-click does, name hidden prompts, time three trivial calls |
 
 Evidence and decisions live in KorStandards `oversight` (board rows 30-46, Mistake 69) and NetworkOps.KnowledgeCards.
