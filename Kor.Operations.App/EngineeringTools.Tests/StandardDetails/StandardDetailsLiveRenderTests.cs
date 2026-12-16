@@ -340,7 +340,7 @@ public sealed class StandardDetailsLiveRenderTests
             .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
         var items = new System.Collections.Generic.List<ReviewSetItem>();
         foreach (var row in await repository.LoadPaletteDetailsAsync("", discipline, null, isSheet: sheets, orderByViewGroup: sheets))
-            items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, row.IsPlaceable ? "Approved" : "Pending",
+            items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, StandardDetailsWindow.DetailStatusLabel(row),
                 await repository.LoadRenderedPdfAsync("detail", row.DetailNumber)));
         Assert.NotEmpty(items);
         var spec = new ReviewSetSpec($"KOR Standard Details — {(sheets ? "Sheets" : "Details")} — {discipline ?? "All"}", $"{discipline ?? "All disciplines"} · all types",

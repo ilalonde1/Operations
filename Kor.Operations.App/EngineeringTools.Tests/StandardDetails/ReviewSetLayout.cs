@@ -16,12 +16,13 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// Reads a FINISHED list PDF and names every place its own words are rough (row 9677, 15 Dec walk: titles cut or run into
 /// "n of 28", the cover's columns overlapping, the footer printed over the drawing).
 ///
-/// COVERS, on every page: a letter of ours outside the page; two letters of ours on top of each other; a letter of ours
-/// inside the drawing's rectangle as built (read off the page's own content stream); a detail number or title not there in
+/// COVERS, on every page: a letter of ours outside the page; two letters of ours overlapping by more than a quarter of the
+/// smaller (less is kerning); a letter of ours inside the drawing's rectangle as built (read off the page's own content stream); a detail number or title not there in
 /// full, on its page or in the index. Our letters are read from a twin of the set with blank drawings of the same sizes,
 /// since a drawing's own words may lawfully overlap.
 /// DOES NOT COVER: whether it looks good (StandardDetailsLiveRenderTests renders pages to look at), colours, the header
-/// rule and band, or anything inside the drawing. A same-class fault it would NOT catch: a title printed too small to read.
+/// rule and band, or anything inside the drawing. A stored PDF that cannot be read throws here
+/// (the composer gives it a placeholder page: ReviewSetComposerTests). A same-class fault it would NOT catch: a title printed too small to read.
 /// </summary>
 internal static class ReviewSetLayout
 {

@@ -1743,7 +1743,7 @@ public partial class StandardDetailsWindow
         await LoadVersionsUiAsync(documentId);
     }
 
-    private static string DetailStatusLabel(PaletteDetailRow d)
+    internal static string DetailStatusLabel(PaletteDetailRow d)
     {
         if (string.Equals(d.Confidence, "rejected", StringComparison.OrdinalIgnoreCase)) return "Rejected";
         if (d.IsPlaceable) return "Approved";

@@ -88,7 +88,7 @@ public sealed class ReviewSetComposerTests
         var bytes = ReviewSetComposer.Build(Spec(items.ToArray()));
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
 
-        Assert.Equal(2 + 80, doc.PageCount); // 48 one-line rows above the review block, the rest on the second page
+        Assert.Equal(2 + 80, doc.PageCount); // 22 one-line rows a column above the review block, the rest on the second page
     }
 
     /// <summary>01:00 UTC on 17 Dec is 17:00 on the 16th, Pacific Standard Time: the cover and every page's footer say so.</summary>
