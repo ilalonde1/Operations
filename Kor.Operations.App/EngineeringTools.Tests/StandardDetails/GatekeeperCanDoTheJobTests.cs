@@ -18,13 +18,13 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///
 /// WHAT IT COVERS: that the App.config that ships gives each person the role Ian named on 16 Dec 2026 ("Nelson and Lindsay
 /// as Gatekeepers who make the changes in Revit. Griffin and Jim who are Engineers"): all four, and Ian, see the module; the
-/// gatekeepers are in Approvers and Publishers; the engineers are in Contributors (saving a job's set) and in none of
-/// Approvers, Publishers, Admins; and Publishers holds exactly Ian, Nelson, Lindsay and administrator. Matched the same way
-/// SecurityGroupAccess matches — full identity or the part before the '@', case-insensitive, separators ; , tab or newline,
-/// "*" for everyone.
+/// gatekeepers are in Approvers and Publishers; the engineers, and Rory and Serban with them, are in Contributors (saving a
+/// job's set) and in none of Approvers, Publishers, Admins; and Approvers and Publishers each hold exactly Ian, Nelson,
+/// Lindsay and administrator. Matched the same way SecurityGroupAccess matches — full identity or the part before the '@',
+/// case-insensitive, separators ; , tab or newline, "*" for everyone.
 /// WHAT IT DOES NOT COVER: whether the address is the one Windows resolves for each person at runtime (that
-/// comes from Environment.UserName or a UPN override on their machine, not from here); who else is in Members,
-/// Contributors or Approvers; whether each button asks StandardDetailsAccessPolicy at all; whether a gatekeeper may write
+/// comes from Environment.UserName or a UPN override on their machine, not from here); who else is in Members or
+/// Contributors; whether each button asks StandardDetailsAccessPolicy at all; whether a gatekeeper may write
 /// the MASTER's folder on the file server, or reach StandardDetails.BridgeRoot (both are outside the repo); and anything
 /// about the KorStandards SQL logins, which are a separate gate entirely — being in these groups does not grant a single
 /// database permission.
@@ -54,11 +54,14 @@ public sealed class GatekeeperCanDoTheJobTests
     /// The engineers (Ian 16 Dec 2026; this replaces his 8 Dec "initially" of #151126, when both were publishers). They open
     /// the module and save a job's set. Add detail, Edit, Retire, Approve and Reject ask for an approver or higher; Publish to
     /// Master, Save layout and the "Office standard sheets" box ask for a publisher or higher. So being in none of Approvers,
-    /// Publishers and Admins is what keeps the office catalogue out of their hands.
+    /// Publishers and Admins is what keeps the office catalogue out of their hands. Serban and Rory have the same access, also
+    /// on Ian's word of 16 Dec 2026: "Rory and Serban no longer approve" (#156867), and both keep saving a job's set.
     /// </summary>
     [Theory]
     [InlineData("gdow@korstructural.com")]
     [InlineData("jdesroches@korstructural.com")]
+    [InlineData("sacosti@korstructural.com")]
+    [InlineData("rbeirne@korstructural.com")]
     public void An_engineer_saves_job_sets_and_cannot_change_the_office_catalogue(string person)
     {
         Assert.True(IsIn("StandardDetails", person), $"{person} does not see the Standard Details tile.");
@@ -81,8 +84,16 @@ public sealed class GatekeeperCanDoTheJobTests
     /// <summary>The whole Publishers list, so a name added later has to be put here too, on Ian's word.</summary>
     [Fact]
     public void Only_Ian_the_gatekeepers_and_administrator_publish()
+        => AssertHoldsOnlyIanTheGatekeepersAndAdministrator("StandardDetailsPublishers");
+
+    /// <summary>The whole Approvers list, the same way (Ian 16 Dec 2026, #156867: "Rory and Serban no longer approve").</summary>
+    [Fact]
+    public void Only_Ian_the_gatekeepers_and_administrator_approve()
+        => AssertHoldsOnlyIanTheGatekeepersAndAdministrator("StandardDetailsApprovers");
+
+    private static void AssertHoldsOnlyIanTheGatekeepersAndAdministrator(string group)
     {
-        var people = MembersOf("StandardDetailsPublishers")
+        var people = MembersOf(group)
             .Select(LocalPart)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
