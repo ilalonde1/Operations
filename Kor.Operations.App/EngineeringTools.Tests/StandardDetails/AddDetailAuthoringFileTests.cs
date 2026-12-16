@@ -23,7 +23,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// the cover sheets' own rules, run from KOR.Drafter's code (skipped when it is not built beside this repository).
 /// DOES NOT COVER: Revit itself (whether it locks a file it holds open, how it words a refusal), the WPF windows, detail.AddDetail
 /// (office rule #115289: no stand-in database).
-/// A same-class fault it would NOT catch: a connector whose "modified" is wrong - the real closedoc would then discard an edit.
+/// A same-class fault it would NOT catch: an edit made on the Revit computer between the last "modified" answer and closedoc, or a
+/// connector whose "modified" is wrong - the real closedoc would then discard an edit.
 /// </summary>
 public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
 {
@@ -252,6 +253,23 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         File.WriteAllText(LockPath, "{\"phase\":\"committing\"}");
         await StopsAsync("The last publish stopped part way and has to be checked first. Tell Ian. No number was used.");
         Assert.Contains("committing", File.ReadAllText(LockPath));
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"state\":\"x\"}")]
+    public Task The_publish_record_is_damaged(string record)
+    {
+        File.WriteAllText(LockPath, record);
+        return StopsAsync("The record the last publish left beside the master cannot be read. Tell Ian. No number was used.");
+    }
+
+    [Fact]
+    public Task The_settings_are_wrong()
+    {
+        var wrong = new StandardDetailsMasterPublishOptions(_authoring, @"C:\MASTER\x.rvt", @"\\host\NotAnAdminShare");
+        return StopsAsync("The Standard Details settings on this PC are not right. Tell Ian. No number was used.",
+            () => AddAsync(new DetailIntake(new DrafterBridgeClient(_options.BridgeRoot), wrong)));
     }
 
     [Fact]

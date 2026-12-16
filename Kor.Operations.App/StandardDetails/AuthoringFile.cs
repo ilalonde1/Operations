@@ -31,6 +31,9 @@ internal sealed record AuthoringView(long Id, string Name, string Kind);
 /// (and closed again when it was not open), and just before closing, Revit is asked again: unsaved edits, an answer that does
 /// not say, a file still active, or two open files with one title, all stop it.
 ///
+/// Asking and closing are two requests: an edit made on the Revit computer in the moment between them would be lost, and only the
+/// connector could close that gap (a closedoc that refuses a changed file).
+///
 /// DOES NOT: see a drawing somebody has not saved, or write to any model. Whether Revit keeps the file locked while it holds it
 /// open (so whether "open on another computer" is ever noticed here) is not known until it is tried in Revit.
 /// </summary>
@@ -70,12 +73,13 @@ internal sealed class AuthoringFile
 
     private (FileStream Held, byte[] Previous) TakeLock(string nothing)
     {
+        var master = PathFromHere(_options.MasterPath, nothing);
         try
         {
-            var held = MasterPublisher.AcquirePublishLock(MasterPublisher.ResolveControllerFilePath(_options, _options.MasterPath), out var previous);
+            var held = MasterPublisher.AcquirePublishLock(master, out var previous);
             return (held, previous);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or KeyNotFoundException)
         {
             _bridge.Log.Warning(ex, "Standard Details: the publish lock was not taken");
             throw new AuthoringFileException(ex.InnerException switch
@@ -83,14 +87,28 @@ internal sealed class AuthoringFile
                 DirectoryNotFoundException => "The master's folder cannot be reached. Check that you are on the office network.",
                 IOException => "Someone is publishing, or using the authoring file, right now. Wait until they finish, then try again.",
                 UnauthorizedAccessException => "You do not have permission to write in the master's folder, which this needs.",
+                _ when ex is not InvalidOperationException => "The record the last publish left beside the master cannot be read. Tell Ian.",
                 _ => "The last publish stopped part way and has to be checked first. Tell Ian.",
             } + " " + nothing, ex);
         }
     }
 
+    private string PathFromHere(string path, string nothing)
+    {
+        try
+        {
+            return MasterPublisher.ResolveControllerFilePath(_options, path);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _bridge.Log.Warning(ex, "Standard Details: a configured path cannot be reached from this PC");
+            throw new AuthoringFileException("The Standard Details settings on this PC are not right. Tell Ian. " + nothing, ex);
+        }
+    }
+
     private async Task MakeCurrentAsync(Reads reads)
     {
-        var file = MasterPublisher.ResolveControllerFilePath(_options, _options.AuthoringPath);
+        var file = PathFromHere(_options.AuthoringPath, reads.Nothing);
         var onShare = await StampAsync(file)
             ?? throw reads.Stop("The authoring file cannot be reached. Check that you are on the office network.");
 
@@ -272,15 +290,17 @@ internal sealed class AuthoringFile
     internal sealed class Reads
     {
         private readonly AuthoringFile _file;
-        private readonly string _nothing;
         private readonly TimeSpan _timeout;
 
-        internal Reads(AuthoringFile file, string nothing, TimeSpan timeout) => (_file, _nothing, _timeout) = (file, nothing, timeout);
+        internal Reads(AuthoringFile file, string nothing, TimeSpan timeout) => (_file, Nothing, _timeout) = (file, nothing, timeout);
+
+        /// <summary>What a stop did not do, as a sentence; it ends every message.</summary>
+        internal string Nothing { get; }
 
         /// <summary>The path every read names, as the bridge's "docPath".</summary>
         internal string DocPath => _file._options.AuthoringPath;
 
-        internal AuthoringFileException Stop(string why, Exception? inner = null) => new($"{why} {_nothing}", inner);
+        internal AuthoringFileException Stop(string why, Exception? inner = null) => new($"{why} {Nothing}", inner);
 
         internal async Task<JsonElement> PingAsync(TimeSpan? atMost = null)
             => (await SendAsync(new { verb = "ping" }, "answer", atMost)).Result;
