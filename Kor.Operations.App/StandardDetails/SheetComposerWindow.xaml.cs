@@ -849,6 +849,7 @@ public partial class SheetComposerWindow : Window
         if (ReferenceEquals(sender, ProjectNumberBox) && ChosenSet is { } chosen
             && !string.Equals(chosen.JobNumber, CurrentJobNumber, StringComparison.OrdinalIgnoreCase))
         {
+            _setsFoundFor = null; // the list is emptied: typing the number back does not fill it
             ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
             return;
         }
@@ -1539,10 +1540,11 @@ public partial class SheetComposerWindow : Window
     private bool _newSheetStarted;   // New sheet was clicked: the next step is naming it, not combining what is saved
     private string? _savedSheet;     // SheetSnapshot as last saved or opened; null when the sheet on the canvas is not a saved one
 
-    /// <summary>Everything Add to set / Update in set would store, as text, so "changed since the save" is one comparison. Compared,
+    /// <summary>What a person can change on the sheet, as text (names, notes, instructions, which details, where and how big), so
+    /// "changed since the save" is one comparison. The scale, labels and ids a placement carries follow from those. Compared,
     /// not flagged from TextChanged: opening a sheet raises the same events as typing.</summary>
     private string SheetSnapshot()
-        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), ShellSheetNumberBox.Text.Trim(), ProjectInstructionsBox.Text.Trim() }
+        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), OfficeMode ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
             .Concat(_placements.SelectMany(row =>
             {
                 var size = ComputePlacementSizeMm(row);

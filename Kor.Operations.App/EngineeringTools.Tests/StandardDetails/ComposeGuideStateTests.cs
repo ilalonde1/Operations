@@ -9,7 +9,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// <summary>
 /// Which step the Compose Sheet guide says is next, for job sets, office sheets and people who may not save sets, from the
 /// facts alone (no window). Covers: the step, the one field or button it lights, its sentence, the bar's marks, and for
-/// all combinations of the facts that the bar has exactly one current step and that step is one this person has.
+/// all combinations of the 17 facts that the bar has exactly one current step and that step is one this person has.
 /// Does not cover: that the window feeds the facts in truthfully or lights the control (ComposeGuideWindowTests).
 /// A same-class fault it would NOT catch: a step that is right by these rules but whose button is greyed for a reason the
 /// record does not hold (a name that is too long, say).
@@ -82,24 +82,27 @@ public sealed class ComposeGuideStateTests
     [Fact]
     public void Every_combination_has_one_current_step_that_this_person_has()
     {
+        // Every fact on its own bit. Left out as impossible: the office sets open to someone who may not save sets.
         var checkedStates = 0;
-        foreach (var bits in Enumerable.Range(0, 1 << 14))
+        foreach (var bits in Enumerable.Range(0, 1 << 17))
         {
             bool On(int i) => (bits & (1 << i)) != 0;
-            var state = new ProjectSetUiState(false, On(0), On(0) || On(1), On(2), On(3), On(4), On(5) ? 2 : 0, On(6), On(7) ? 2 : 0, On(7) && On(8) ? 0 : -1,
-                On(9), On(10), On(11), On(12), On(13), NewSheetStarted: On(8), DetailPicked: On(3), CanSaveSets: !(On(12) && !On(0)));
+            var (office, canSave) = (On(0), On(16));
+            if (office && !canSave) continue;
+            var state = new ProjectSetUiState(false, office, office || On(1), On(2), On(3), On(4), On(5) ? 2 : 0, On(6), On(7) ? 2 : 0, On(8) ? 0 : -1,
+                IsUpdate: On(9), SetsFound: On(10), HasNotes: On(11), NotesSkipped: On(12), ChangedSinceSave: On(13), NewSheetStarted: On(14),
+                DetailPicked: On(15), CanSaveSets: canSave);
             var steps = state.Steps();
-            Assert.Single(steps, s => s.Look == StepLook.Current);
-            Assert.Equal(state.CurrentStep(), steps.Single(s => s.Look == StepLook.Current).Step);
+            var current = steps.Where(s => s.Look == StepLook.Current).ToList();
+            Assert.True(current.Count == 1 && current[0].Step == state.CurrentStep(), state.ToString());
             Assert.Equal(Enumerable.Range(1, steps.Count), steps.Select(s => s.Number));
-            Assert.Equal((state with { Busy = true }).CurrentStep(), state.CurrentStep());
             // A step that says "press Save" or "Combine" must point at a button that can be pressed.
             if (state.CurrentTarget == GuideTarget.Save) Assert.True(state.CanSave, state.ToString());
             if (state.CurrentTarget == GuideTarget.Combine && !state.IsUpdate) Assert.True(state.CanCombine, state.ToString());
             checkedStates++;
         }
 
-        Assert.Equal(16384, checkedStates);
+        Assert.Equal((1 << 17) * 3 / 4, checkedStates);
     }
 
     [Fact]

@@ -193,6 +193,50 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Review 5513: an office shell number left in its hidden box made an unchanged job sheet read as changed, and a job number
+    /// altered and typed back counted as "sets found" over an emptied list. Also: the guide stays as drawn while the window works.</summary>
+    [Fact]
+    public void Nothing_changed_stays_nothing_changed_and_an_emptied_set_list_is_looked_up_again()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            var log = new List<string>();
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Click(w.FindSetsButton);
+            log.Add("office and back, unchanged " + world.Guide());
+
+            world.Busy(true);
+            w.SheetNameBox.Text = "Renamed while it works";
+            log.Add("working " + world.Guide());
+            world.Busy(false);
+            log.Add("done " + world.Guide());
+
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            log.Add($"number retyped {world.Guide()} {w.SetCombo.Items.Count} choice");
+            return log;
+        });
+
+        Assert.Equal(new[]
+        {
+            "office and back, unchanged Pdf>CombinePdfButton",
+            "working Pdf>CombinePdfButton",
+            "done Save>SaveToProjectButton",
+            "number retyped Set>FindSetsButton 1 choice",
+        }, seen);
+    }
+
     [Fact]
     public void Someone_who_may_not_save_sets_gets_the_steps_they_can_use_and_the_reason()
     {
@@ -500,6 +544,8 @@ public sealed class ComposeGuideWindowTests
             item.GetType().GetProperty("XmmText")!.SetValue(item, "500");
             Call("PlacementThumb_DragCompleted", Window, new DragCompletedEventArgs(0, 0, false));
         }
+
+        internal void Busy(bool on) => Call("ToggleBusy", on);
 
         private void Call(string handler, params object?[] args) => typeof(SheetComposerWindow).GetMethod(handler, Private)!.Invoke(Window, args);
 
