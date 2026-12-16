@@ -1,6 +1,44 @@
 # Operations - HANDOVER
 
-## STATE NOW - 6 Dec 12:26 (session 217fc379, Operations lead, "DCC BD meeting" + row 9663). Read first.
+## STATE NOW - 15 Dec 18:01 (session 128dfbb9, Operations lead; closed by Ian). Read first.
+
+**Nothing of Operations' is running.** The live checkout is on develop; Operations' last code commit is 3c9afbeb, pushed. ANOTHER SESSION
+(the 15 Dec server patching, NetworkOps' work) commits in this same checkout: 336b2e23 and the changed tools/NetworkOpsMaint/ files are
+its own. Read the push range first. Full record: LaneState of 15 Dec, and the rows named here.
+
+**How Ian wants it (said 15 Dec):** plain words; show the list itself, not a summary of it; a plain error is fixed, not asked
+about; but before BUILDING anything, say in a sentence or two what and why. Never call a thing a Financials fault that is not.
+
+**Done 14-15 Dec**
+- V38 Standard Details and sd-publish-speed are on develop (row 10264); release/v38-sd-publishers takes no more commits. Code
+  only: no zip. The old Python guard hooks are gone from this repo; their checks run in kor (row 10071).
+- 37 stale board rows dropped (#156659). Do not raise them again unless Ian does.
+- Billed totals (row 1630): no app query had the fault. Only the 1 Oct Graham dossier (sent, left as it is) and three BD notes,
+  now corrected. Fees invoiced = IN rows at revenue accounts, never ABS (#156663).
+- APC tender job (row 1572): it logged success while signed out. Fixed, live on APP01 since 15 Dec 17:11 (99972c92, #156689).
+  Rollback copy: _Publish/_Ops/Opportunities/20261206_133724. Blocked until a real APC pursuit shows a failed run.
+- RDS01, APP01, DC01 and FS01 were updated and restarted on 15 Dec by another session; that the patch took was not checked here.
+
+**Next, in order**
+1. Temp cleanse (row 10336, #156679 "make the list now, we'll delete over Christmas break"): the list is on the row. Before the
+   break: check group B, get the Drafter lead's answer on group C. Delete NOTHING without Ian's yes on the day.
+2. Kept rows, only when Ian says start: 1582 (BD feeds that fail: MERX-DCC, Bonfire PHSA, Vancouver applications on 15 Dec),
+   1580 (wrong Banff date in the morning email), 1591 (standard KOR proposal, his call).
+3. Not Operations' work, tell Ian if nobody has it: both Veeam copy jobs fail, the offsite copy of FS01 included (NetworkOps
+   row 1557, #156695). No NetworkOps session was open.
+
+**Not checked:** RDP Residence 270654 closes 16 Dec 14:00 Alberta time; row 9104 was closed on Ian's word and nobody confirmed
+that the package went to Group2. CEQAnet after its 403 of 6 Dec.
+
+**Traps**
+- The untracked files in docs/ are Operations' and kept on purpose (RDP Residence, Omar US entry v3, Standard Details how-to). Leave the
+  three stashes alone.
+- Kor.Opportunities.Data.Tests, which the Worker publish script runs, fires the real portal jobs on live (#156692).
+- The full App.Tests suite hangs in a session (#117872): run it filtered. This repo has no .sln: build per project.
+- A BD total for a client needs each job matched to its own client; a 5-digit prefix mixes clients.
+- C:\VIsual Studio Projects\Operations-merge-back is a leftover that nothing uses; it goes with row 10336.
+
+## STATE at 6 Dec 12:26 (session 217fc379, "DCC BD meeting" + row 9663). The DCC package was sent by Ian on 6 Dec (#151067).
 
 **DCC BD meeting of 4 Dec (Jim, Conor, Omar) - package DONE, NOT SENT.** `docs/KOR-Defence-Canada-BD-Meeting-Synopsis-2026-12-04-web.pdf`
 (7 pages, every page looked at): what was said, where it is in the app, and the 17 real DCC opportunities (incl. NORAD Northern
