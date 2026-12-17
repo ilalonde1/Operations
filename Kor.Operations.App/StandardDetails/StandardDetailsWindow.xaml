@@ -499,6 +499,10 @@
                     <!-- title + status pill -->
                     <Grid Grid.Row="0" Margin="0,0,0,12">
                         <StackPanel>
+                            <Button x:Name="BackToSheetButton" HorizontalAlignment="Left" Margin="0,0,0,10" Style="{StaticResource RejectButtonStyle}"
+                                    Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to the sheet this detail was opened from">
+                                <TextBlock x:Name="BackToSheetText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
                             <TextBlock x:Name="DetailTitleText" Text="Select a detail" FontSize="19" FontWeight="SemiBold" Foreground="#FF20262D" TextTrimming="CharacterEllipsis"/>
                             <TextBlock x:Name="DetailSubtitleText" Text="Pick a detail on the left to review it." FontSize="12.5" Foreground="#FF8A929B" Margin="0,3,0,0"/>
                             <StackPanel x:Name="DetailTypePanel" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">

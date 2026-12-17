@@ -21,7 +21,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// set in a testhost, so this user may not approve). Read only. Each step is rendered to walk-*.png to look at, in
 /// %TEMP%\kor-standard-details-live. Like StandardDetailsLiveRenderTests it passes doing nothing without the installed app.
 ///
-/// Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects.
+/// Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects; Back
+/// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked.
 /// Does not cover: how it looks (look at the pictures), or a gatekeeper's view.
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -63,6 +64,51 @@ public sealed class StandardDetailsEngineerWalkTests
         Assert.True(Shown(window).Single(x => x.Number == last).IsSelected);
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-thumbnail-chosen.png"));
         Assert.True(StandardDetailsView.Load().Thumbnails);
+    });
+
+    [Fact]
+    public void Back_to_the_sheet() => Walk("back", window =>
+    {
+        var chips = ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().ToList();
+        window.SheetsTab.IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+        chips.Single(x => (string?)x.Content == "Concrete").IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 27, TimeSpan.FromSeconds(30));
+        window.SearchBox.Text = "typ";
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count is > 0 and < 27, TimeSpan.FromSeconds(10));
+        var listed = window.DocumentsGrid.Items.Count;
+        var sheet = window.DocumentsGrid.Items[^1]; // the end of the list, so there is a place to come back to
+        var name = (string)Value(sheet, "ListId")!;
+        window.DocumentsGrid.SelectedItem = sheet;
+        window.DocumentsGrid.ScrollIntoView(sheet);
+        StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0 && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        var place = Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset;
+        var number = (string)Value(sheet, "DetailNumber")!;
+
+        var detail = (Button)window.SheetDetailsWrap.Children[0];
+        detail.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        StandardDetailsLiveRenderTests.Pump(() => (string?)Value(window.DocumentsGrid.SelectedItem, "DetailNumber") == (string)detail.Tag && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        Assert.Equal(Visibility.Visible, window.BackToSheetButton.Visibility);
+        Assert.True(place > 0);
+        Assert.EndsWith(" " + name, window.BackToSheetText.Text);
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-back.png"));
+
+        window.BackToSheetButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        StandardDetailsLiveRenderTests.Pump(() => (string?)Value(window.DocumentsGrid.SelectedItem, "DetailNumber") == number && window.SheetDetailsWrap.Children.Count > 0 && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        Say($"back on {number}, {window.DocumentsGrid.Items.Count} of {listed} sheets listed, scrolled {Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset:0} of {place:0}");
+        Assert.Equal(number, Value(window.DocumentsGrid.SelectedItem, "DetailNumber"));
+        Assert.Equal(listed, window.DocumentsGrid.Items.Count);
+        Assert.Equal("typ", window.SearchBox.Text);
+        Assert.Equal("Concrete", chips.Single(x => x.IsChecked == true).Content);
+        Assert.True(window.SheetsTab.IsChecked);
+        Assert.Equal(place, Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset, 1.0);
+        Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-back-on-sheet.png"));
+
+        ((Button)window.SheetDetailsWrap.Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        StandardDetailsLiveRenderTests.Pump(() => window.DetailsTab.IsChecked == true && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        window.PartsTab.IsChecked = true;
+        Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });
 
     private void Say(string line) => _said.Add(line);

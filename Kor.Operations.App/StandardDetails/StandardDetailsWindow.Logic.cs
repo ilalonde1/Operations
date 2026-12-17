@@ -417,7 +417,8 @@ public partial class StandardDetailsWindow
 
     private async void CatalogTab_Checked(object sender, RoutedEventArgs e)
     {
-        if (_switchingTab) return;
+        if (!_uiReady || _switchingTab) return;
+        SetWayBack(null); // the person has gone elsewhere on their own
         await SwitchCatalogModeAsync(ReferenceEquals(sender, PartsTab), ReferenceEquals(sender, SheetsTab));
     }
 
@@ -427,6 +428,9 @@ public partial class StandardDetailsWindow
     // Clear filters before opening a sheet-linked detail.
     private async Task JumpToDetailAsync(string detailNumber)
     {
+        SetWayBack(DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
+            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0)
+            : null);
         _uiReady = false;
         _selectedDiscipline = null; _selectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
@@ -453,6 +457,49 @@ public partial class StandardDetailsWindow
         DocumentsGrid.SelectedItem = row;
         ScrollToRow(row);
         SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
+    }
+
+    /// <summary>The sheet a detail was opened from, and how the sheet list stood then.</summary>
+    private sealed record WayBack(string SheetNumber, string SheetName, string? Discipline, string? Kind, string Search, double Scrolled);
+
+    private WayBack? _wayBack;
+
+    private void SetWayBack(WayBack? wayBack)
+    {
+        _wayBack = wayBack;
+        BackToSheetButton.Visibility = wayBack is null ? Visibility.Collapsed : Visibility.Visible;
+        BackToSheetText.Text = wayBack is null ? "" : $"\u2039  Back to sheet {wayBack.SheetName}";
+    }
+
+    // Jim, 16 Dec (2-006): after opening a detail from a sheet there was no way back. The same filters, the same place, that sheet.
+    private async void BackToSheet_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wayBack is not { } back) return;
+        SetWayBack(null);
+        _uiReady = false;
+        _selectedDiscipline = back.Discipline;
+        _selectedKind = back.Kind;
+        ((Panel)ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == (back.Discipline ?? "All")).IsChecked = true;
+        KindFilterCombo.SelectedItem = KindFilterCombo.Items.OfType<ComboBoxItem>().First(x => (string?)x.Tag == (back.Kind ?? ""));
+        SearchBox.Text = back.Search;
+        _uiReady = true;
+        _switchingTab = true;
+        try { SheetsTab.IsChecked = true; }
+        finally { _switchingTab = false; }
+        await SwitchCatalogModeAsync(false, true);
+        if (_documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        DocumentsGrid.SelectedItem = row;
+        DocumentsGrid.UpdateLayout();
+        ListScroller()?.ScrollToVerticalOffset(back.Scrolled);
+        DocumentsGrid.UpdateLayout();
+        ScrollToRow(row); // moves nothing when that place already shows it
+    }
+
+    private ScrollViewer? ListScroller()
+    {
+        DependencyObject? at = DocumentsGrid;
+        while (at is not null and not ScrollViewer) at = VisualTreeHelper.GetChildrenCount(at) > 0 ? VisualTreeHelper.GetChild(at, 0) : null;
+        return at as ScrollViewer;
     }
 
     private async Task SwitchCatalogModeAsync(bool parts, bool sheets)
