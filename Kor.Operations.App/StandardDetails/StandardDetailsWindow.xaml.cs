@@ -90,19 +90,22 @@ public partial class StandardDetailsWindow : Window
         SetActivityMessage("Ready.", BannerTone.Info);
     }
 
-    /// <summary>The buttons this person can use (16 Dec call: engineers met grey Approve and Reject, and asked how to approve). Someone
-    /// who cannot approve does not see what only a gatekeeper does; Compose Sheet, the registers and Refresh are for everyone.</summary>
+    /// <summary>The buttons this person can use (16 Dec call: engineers met grey Approve and Reject, and asked how to approve). Each is
+    /// shown by the right its own handler asks for, so nobody is offered what they would be refused: approving for most, publishing
+    /// for Publish and Sync Part Images (and Save layout, UpdateActionStates). The rest is for everyone.</summary>
     private void ShowForRole()
     {
         PurposeText.Text = Purpose(MayDecide);
-        var gatekeeper = MayDecide ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var element in new UIElement[]
+        var mayPublish = _policy?.CanPublish() == true;
+        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton,
+            EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator);
+        Show(mayPublish, PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem);
+        if (!mayPublish) ToolsButton.ToolTip = MayDecide ? "Edit, retire, reconcile, compose a sheet" : "Compose a sheet, see the registers, refresh the list";
+
+        static void Show(bool shown, params UIElement[] elements)
         {
-            AddDetailButton, RejectButton, ApproveButton,
-            EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator,
-            PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem,
-        }) element.Visibility = gatekeeper;
-        if (!MayDecide) ToolsButton.ToolTip = "Compose a sheet, see the registers, refresh the list";
+            foreach (var element in elements) element.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private static Guid CreateStableUserGuid(string input)

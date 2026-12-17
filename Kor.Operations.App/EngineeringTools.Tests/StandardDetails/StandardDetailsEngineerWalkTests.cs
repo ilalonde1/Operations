@@ -27,8 +27,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both;
 /// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
 /// an engineer reads "Not ready yet" on the pending details, in the list, under the thumbnail and on the PDF's strip, and on no sheet;
-/// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
-/// CanSeeSaveLayout's own test); in a small window nothing over the list or beside the drawing, and no heading, is cut or covered, and the drawing keeps a usable height; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
+/// only a gatekeeper sees Approve, Reject, Add detail and Change Type; an engineer, a contributor, an approver and a publisher each see
+/// the Tools they have the right to use, and Reconcile refuses who may not approve; in a small window nothing over the list or beside the drawing, and no heading, is cut or covered, and the drawing keeps a usable height; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures); in a small window, the search box, the words on the chips, and the bar of picks.
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -506,6 +506,21 @@ public sealed class StandardDetailsEngineerWalkTests
         }
     }
 
+    /// <summary>The Tools menu each person sees, line by line: a line for every right they have and none they would be refused.</summary>
+    private void CheckMenu(StandardDetailsWindow window, string who)
+    {
+        var menu = window.ToolsButton.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
+            .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();
+        Say($"{who} Tools: {string.Join(" | ", menu)}");
+        Assert.Equal(who switch
+        {
+            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "Save layout from Master", "-", "Sync Part Images", "-", "Registers and catalogue history", "Refresh" },
+            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "-", "Registers and catalogue history", "Refresh" },
+            _ => new[] { "Compose Sheet", "-", "Registers and catalogue history", "Refresh" },
+        }, menu);
+        Assert.Equal(who == "publisher", ((string)window.ToolsButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static readonly (string Who, string[] Roles)[] People =
     {
         // Approvers, Publishers, Admins, Contributors: "*" is everybody, so this user
@@ -528,6 +543,7 @@ public sealed class StandardDetailsEngineerWalkTests
             try
             {
                 var refused = new List<string>();
+                CheckMenu(window, who);
                 window.ShowRefusal = (message, _, _) => refused.Add(message);
                 if (who == "publisher") continue; // asks as the approver does
                 window.ReconcileMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -549,12 +565,7 @@ public sealed class StandardDetailsEngineerWalkTests
         foreach (var button in new[] { window.ApproveButton, window.RejectButton, window.AddDetailButton }) Assert.Equal(gatekeeper, button.IsVisible);
         Assert.True(window.OpenSheetPdfButton.IsVisible && window.OpenSheetPdfButton.IsEnabled);
         Assert.Equal(gatekeeper && !sheet, window.DetailTypePanel.IsVisible);
-        var menu = window.ToolsButton.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
-            .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();
-        Say($"{(gatekeeper ? "gatekeeper" : "engineer")} Tools: {string.Join(" | ", menu)}");
-        Assert.Equal(gatekeeper
-            ? new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "-", "Sync Part Images", "-", "Registers and catalogue history", "Refresh" }
-            : new[] { "Compose Sheet", "-", "Registers and catalogue history", "Refresh" }, menu);
+        CheckMenu(window, gatekeeper ? "approver" : "engineer");
     }
 
     private void Say(string line) => _said.Add(line);
