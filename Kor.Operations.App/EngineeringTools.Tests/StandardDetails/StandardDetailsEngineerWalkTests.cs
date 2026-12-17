@@ -28,7 +28,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
 /// an engineer reads "Not ready yet" on the pending details, in the list, under the thumbnail and on the PDF's strip, and on no sheet;
 /// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
-/// CanSeeSaveLayout's own test); in a small window nothing in the row over the list, and no heading, is cut or covered; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
+/// CanSeeSaveLayout's own test); in a small window nothing over the list or beside the drawing, and no heading, is cut or covered, and the drawing keeps a usable height; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -334,19 +334,25 @@ public sealed class StandardDetailsEngineerWalkTests
         finally { theirs.Close(); }
     });
 
-    /// <summary>The smallest window, two between and the usual one, for both roles: the row over the list is whole on every tab.</summary>
+    /// <summary>The smallest window, two between and the usual one, for both roles, with each kind of thing chosen and with nothing: the
+    /// filters and counts, the row over the list, the title and its label, the drawing and the buttons under it are whole.</summary>
     [Fact]
-    public void Nothing_over_the_list_is_cut_in_a_small_window() => Walk("small", window =>
+    public void Nothing_is_cut_in_a_small_window() => Walk("small", window =>
     {
-        SmallWindows(window, "engineer");
+        var faults = SmallWindows(window, "engineer");
         window.Close();
         SetRoles(new[] { "*", "nobody", "nobody" });
         var theirs = Open();
-        try { SmallWindows(theirs, "gatekeeper"); }
+        try { faults.AddRange(SmallWindows(theirs, "gatekeeper")); }
         finally { theirs.Close(); }
+        Assert.True(faults.Count == 0, $"{faults.Count} fault(s): {string.Join("; ", faults)}");
     });
 
-    private void SmallWindows(StandardDetailsWindow window, string who)
+    /// <summary>The least height left for a drawing. A sheet is 36 x 24 in: in 120 it shows 150 px wide, enough to tell which one it
+    /// is and to click for the zoom. A detail has wider margins round it, so it needs 150 to show about 100 px high.</summary>
+    private const double LeastSheetHeight = 120, LeastDetailHeight = 150;
+
+    private List<string> SmallWindows(StandardDetailsWindow window, string who)
     {
         var faults = new List<string>();
         window.ListSwitch.IsChecked = true; // the one before left its choice
@@ -363,33 +369,62 @@ public sealed class StandardDetailsEngineerWalkTests
                 "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is > 0 and not 57,
                 _ => window.DocumentsGrid.Items.Count == 631,
             }, TimeSpan.FromSeconds(30));
-            window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[1];
-            StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null && (show != "sheets" || window.SheetDetailsWrap.Children.Count > 0), TimeSpan.FromSeconds(10));
-            foreach (var width in new[] { window.MinWidth, 1140, 1230, 1320 })
+            var items = window.DocumentsGrid.Items.Cast<object>().ToList();
+            var choices = show switch
             {
-                (window.Width, window.Height) = (width, width < 1320 ? window.MinHeight : 800);
-                StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
-                if (show == "thumbnails") StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
-                if (width != 1140 && width != 1230) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{who}-{width:0}-{show}.png"));
-
-                var root = (FrameworkElement)window.Content;
-                var row = new Control[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.ListSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
-                    .Where(x => x.IsVisible).ToList();
-                Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, row.Count);
-                var found = LogicalTree.CutOrCovered(root, row);
-                var boxes = row.Select(x => (x.Name, Box: x.TransformToAncestor(root).TransformBounds(new Rect(x.RenderSize)))).ToList();
-                for (var i = 0; i < boxes.Count; i++)
-                    for (var j = i + 1; j < boxes.Count; j++)
-                        if (Rect.Intersect(boxes[i].Box, boxes[j].Box) is { IsEmpty: false, Width: > 0.5, Height: > 0.5 }) found.Add($"{boxes[i].Name} and {boxes[j].Name} overlap");
-                if (show != "thumbnails") found.AddRange(CutHeadings(window));
-                var twoRows = boxes.Any(x => x.Box.Top > boxes[0].Box.Bottom);
-                Say($"{who}, {show}, {width:0}: {row.Count} controls on {(twoRows ? 2 : 1)} row(s), {found.Count} fault(s)");
-                if (width >= 1320) Assert.False(twoRows); // the usual window looks as it did
-                faults.AddRange(found.Select(x => $"{who}, {show}, {width:0}: {x}"));
+                "sheets" => new[] { ("nothing", null), ("D1.02", items.Single(x => (string)Value(x, "ListId")! == "D1.02")), ("S1.03, 30 links", items.First(x => (string)Value(x, "ListId")! == "S1.03")) },
+                "parts" => new[] { ("nothing", null), ("a part", items[1]) },
+                _ => new[] { ("nothing", null), ("approved", items.First(x => (string)Value(x, "StatusLabel")! == "Approved")), ("pending", (object?)items.First(x => (string)Value(x, "StatusLabel")! == "Pending")) },
+            };
+            foreach (var (chosen, row) in choices)
+            {
+                window.DocumentsGrid.SelectedItem = row;
+                StandardDetailsLiveRenderTests.Pump(() => row is null || (window.PreviewImage.Source is not null && (show != "sheets" || window.SheetDetailsWrap.Children.Count > 0)), TimeSpan.FromSeconds(10));
+                foreach (var (width, height) in new[] { (window.MinWidth, window.MinHeight), (1140, window.MinHeight), (1230, window.MinHeight), (1320, window.MinHeight), (1320, 800) })
+                {
+                    (window.Width, window.Height) = (width, height);
+                    StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(150));
+                    if (show == "thumbnails") StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+                    var name = $"{who}, {show}, {chosen}, {width:0} x {height:0}";
+                    if (width <= window.MinWidth || height >= 800) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{who}-{width:0}-{show}-{chosen.Split(',')[0].Replace(' ', '-')}.png"));
+                    faults.AddRange(SmallWindowFaults(window, show, row is not null, name, oneRow: width >= 1320).Select(x => $"{name}: {x}"));
+                }
             }
         }
 
-        Assert.True(faults.Count == 0, string.Join("; ", faults));
+        return faults;
+    }
+
+    private List<string> SmallWindowFaults(StandardDetailsWindow window, string show, bool chosen, string name, bool oneRow)
+    {
+        var root = (FrameworkElement)window.Content;
+        var over = new FrameworkElement[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.ListSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
+            .Where(x => x.IsVisible).ToList();
+        Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, over.Count);
+        var decide = new[] { window.RejectButton, window.ApproveButton }.Where(x => x.IsVisible).ToList();
+        var all = over.Concat(((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>())
+            .Concat(new FrameworkElement[] { window.KindFilterCombo, window.HeroSummaryText, window.DetailTitleText, window.DetailStatusPill, window.DetailTypeCombo, window.OpenSheetPdfButton, window.ActionHintText })
+            .Concat(decide).Where(x => x.IsVisible).ToList();
+        var found = LogicalTree.CutOrCovered(root, all.Where(x => x is not RadioButton || over.Contains(x))); // the chips are round, with nothing at their corners
+        found.AddRange(LogicalTree.CutOrCovered(root, decide.Append(window.OpenSheetPdfButton).Where(x => x.IsVisible).Select(x => (FrameworkElement)x.Content)).Select(x => "the words of a button: " + x));
+
+        Rect Box(FrameworkElement of) => of.TransformToAncestor(root).TransformBounds(new Rect(of.RenderSize));
+        for (var i = 0; i < all.Count; i++)
+            for (var j = i + 1; j < all.Count; j++)
+                if (Rect.Intersect(Box(all[i]), Box(all[j])) is { IsEmpty: false, Width: > 0.5, Height: > 0.5 }) found.Add($"{all[i].Name} {(all[i] as RadioButton)?.Content} and {all[j].Name} overlap");
+
+        // Reject and Approve are as tall as Open PDF's own words make a button, whatever the hint needs.
+        found.AddRange(decide.Where(x => x.ActualHeight is < 34 or > 42).Select(x => $"{x.Name} is {x.ActualHeight:0} tall"));
+        if (!Equals(window.DetailTitleText.ToolTip, window.DetailTitleText.Text)) found.Add("the title's full words are not under the pointer");
+        var drawing = (FrameworkElement)((FrameworkElement)window.PreviewImage.Parent).Parent;
+        var least = show is "list" or "thumbnails" ? LeastDetailHeight : LeastSheetHeight;
+        if (drawing.ActualHeight < least) found.Add($"the drawing has {drawing.ActualHeight:0} of {least:0}");
+        else if (chosen) found.AddRange(LogicalTree.CutOrCovered(root, new[] { drawing }));
+        if (show != "thumbnails") found.AddRange(CutHeadings(window));
+        var twoRows = over.Any(x => Box(x).Top > Box(over[0]).Bottom);
+        Say($"{name}: drawing {drawing.ActualHeight:0} high, hint {window.ActionHintText.ActualHeight:0}, {(twoRows ? 2 : 1)} row(s) over the list, {found.Count} fault(s)");
+        if (oneRow && twoRows) found.Add("the row over the list broke at the usual width");
+        return found;
     }
 
     // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.

@@ -876,8 +876,17 @@ public sealed class ComposeGuideWindowTests
 
 internal static class LogicalTree
 {
+    // What is seen at a point: the plain hit test also finds an element that is hidden now and was drawn before.
+    private static DependencyObject? Hit(Visual root, Point at)
+    {
+        DependencyObject? found = null;
+        VisualTreeHelper.HitTest(root, x => x is UIElement { Visibility: not Visibility.Visible } ? HitTestFilterBehavior.ContinueSkipSelfAndChildren : HitTestFilterBehavior.Continue,
+            x => { found = x.VisualHit; return HitTestResultBehavior.Stop; }, new PointHitTestParameters(at));
+        return found;
+    }
+
     /// <summary>Every one of these that is cut off by the window or a panel, or covered by something else.</summary>
-    internal static List<string> CutOrCovered(FrameworkElement root, IEnumerable<Control> controls)
+    internal static List<string> CutOrCovered(FrameworkElement root, IEnumerable<FrameworkElement> controls)
     {
         var faults = new List<string>();
         foreach (var control in controls)
@@ -894,8 +903,8 @@ internal static class LogicalTree
             foreach (var (fx, fy) in new[] { (0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0) })
             {
                 var point = new Point(box.Left + 5 + ((box.Width - 10) * fx), box.Top + 5 + ((box.Height - 10) * fy));
-                var hit = VisualTreeHelper.HitTest(root, point)?.VisualHit;
-                if (hit is null || (hit != control && !control.IsAncestorOf(hit))) faults.Add($"{name} is cut off or covered at {point.X:0},{point.Y:0}");
+                var hit = Hit(root, point);
+                if (hit is null || (hit != control && !control.IsAncestorOf(hit))) faults.Add($"{name} is cut off or covered at {point.X:0},{point.Y:0} by {(hit as FrameworkElement)?.Name ?? ""} {hit?.GetType().Name ?? "nothing"}");
             }
         }
 

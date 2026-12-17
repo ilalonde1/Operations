@@ -373,6 +373,10 @@ public partial class StandardDetailsWindow : Window
         PreviewEmpty.Visibility = Visibility.Visible;
     }
 
+    // In a short window the links of a sheet leave more of the pane to its drawing; in the usual one they have their 120.
+    private void DetailPane_SizeChanged(object sender, SizeChangedEventArgs e)
+        => SheetDetailsScroll.MaxHeight = Math.Clamp(e.NewSize.Height * 0.24, 60, 120);
+
     private void ApplyStatusPill(string label)
     {
         string bg, fg;
