@@ -78,7 +78,7 @@ public sealed class StandardDetailsEngineerWalkTests
     {
         var chips = ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().ToList();
         window.SheetsTab.IsChecked = true;
-        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _sheetRows, TimeSpan.FromSeconds(30));
         chips.Single(x => (string?)x.Content == "Concrete").IsChecked = true;
         StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 27, TimeSpan.FromSeconds(30));
         window.SearchBox.Text = "typ";
@@ -133,7 +133,7 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsSheetComposer.OpenTempPdf = path => made = path;
         try
         {
-            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 631, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _detailRows, TimeSpan.FromSeconds(30));
             Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
 
             // The harness does press: a title selects its row. A tick does not.
@@ -150,7 +150,7 @@ public sealed class StandardDetailsEngineerWalkTests
 
             // Search, then a thumbnail: the tick beside it does not select, and pressing the drawing does not tick.
             window.SearchBox.Text = "beam";
-            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count is > 0 and < 631, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count is var n && n > 0 && n < _detailRows, TimeSpan.FromSeconds(30));
             window.ThumbnailsSwitch.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 2 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
             var listed = window.DocumentsGrid.Items.Count;
@@ -167,7 +167,7 @@ public sealed class StandardDetailsEngineerWalkTests
 
             window.SheetsTab.IsChecked = true;
             window.SearchBox.Text = "";
-            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _sheetRows, TimeSpan.FromSeconds(30));
             Tick(window, window.DocumentsGrid, 1);
             var sheet = Number(window, 1);
             Assert.Equal("3 details, 1 sheet picked", window.PickCountText.Text);
@@ -208,7 +208,7 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.Equal("3 details picked", window.PickCountText.Text);
             window.SearchBox.Text = "";
             window.SheetsTab.IsChecked = true;
-            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _sheetRows, TimeSpan.FromSeconds(30));
             Tick(window, window.DocumentsGrid, 1);
 
             var clock = Stopwatch.StartNew();
@@ -366,9 +366,9 @@ public sealed class StandardDetailsEngineerWalkTests
             (show switch { "sheets" => window.SheetsTab, "parts" => window.PartsTab, "thumbnails" => window.ThumbnailsSwitch, _ => window.ListSwitch }).IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => show switch
             {
-                "sheets" => window.DocumentsGrid.Items.Count == 57,
-                "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is > 0 and not 57 and not 631,
-                _ => window.DocumentsGrid.Items.Count == 631,
+                "sheets" => window.DocumentsGrid.Items.Count == _sheetRows,
+                "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is var n && n > 0 && n != _sheetRows && n != _detailRows,
+                _ => window.DocumentsGrid.Items.Count == _detailRows,
             }, TimeSpan.FromSeconds(30));
             var items = window.DocumentsGrid.Items.Cast<object>().ToList();
             var choices = show switch
@@ -471,7 +471,7 @@ public sealed class StandardDetailsEngineerWalkTests
         foreach (var tab in new[] { window.DetailsTab, window.SheetsTab })
         {
             tab.IsChecked = true;
-            var rows = tab == window.DetailsTab ? 631 : 57;
+            var rows = tab == window.DetailsTab ? _detailRows : _sheetRows;
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == rows, TimeSpan.FromSeconds(30));
             window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[1];
             StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
@@ -598,10 +598,21 @@ public sealed class StandardDetailsEngineerWalkTests
         return window;
     }
 
+    private int _detailRows, _sheetRows;
+
     private void Walk(string name, Action<StandardDetailsWindow> steps)
     {
         if (!File.Exists(StandardDetailsLiveRenderTests.InstalledConfig)) return;
         Directory.CreateDirectory(_pictures);
+
+        // The rows the window lists, read from the same store with the same calls (StandardDetailsWindow.Logic: the Details list is
+        // LoadPaletteDetailsAsync("", isSheet: false), the Sheets list the same with isSheet and orderByViewGroup). Never typed in: the
+        // catalogue moves (16 Dec 22:20, KOR-D-01388 retired, 631 rows became 630, and the Parts wait below took the Details list for Parts).
+        var catalogue = new KorStandardsReadRepository(XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+        _detailRows = catalogue.LoadPaletteDetailsAsync("", isSheet: false).GetAwaiter().GetResult().Count;
+        _sheetRows = catalogue.LoadPaletteDetailsAsync("", isSheet: true, orderByViewGroup: true).GetAwaiter().GetResult().Count;
+        Assert.True(_detailRows > 0 && _sheetRows > 0, $"The catalogue lists {_detailRows} detail(s) and {_sheetRows} sheet(s).");
         Exception? failure = null;
         var usual = StandardDetailsView.StatePath; // never the choice of whoever runs the test
         StandardDetailsView.StatePath = Path.Combine(Path.GetTempPath(), $"kor-sd-view-{Guid.NewGuid():N}.json");

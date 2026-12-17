@@ -131,6 +131,36 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.Equal("mine", File.ReadAllText(Local("Steel")));
     }
 
+    // Ian, 16 Dec about 22:45: "once the master gets republished we close and reopen bluebeam and it automatically updates? Right?"
+    private int Poll(BluebeamCloseWatch watch, bool running)
+        => BluebeamCloseWatch.OnPoll(watch, running, () => BluebeamProfile.AutoRefresh(Shared, Profile, () => running));
+
+    [Fact]
+    public void Closing_Bluebeam_after_a_newer_office_file_refreshes_at_once()
+    {
+        ProfiledAll();
+        Have("Concrete", "old", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        var watch = new BluebeamCloseWatch();
+        Assert.Equal(0, Poll(watch, running: true));
+        Assert.Equal(0, Poll(watch, running: true));
+        Assert.Equal("old", File.ReadAllText(Local("Concrete")));
+        Assert.Equal(1, Poll(watch, running: false));   // the poll that sees it closed
+        Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+        Assert.Equal(0, Poll(watch, running: false));   // closed and current: nothing more
+    }
+
+    [Fact]
+    public void While_Bluebeam_stays_open_or_was_never_open_the_close_watch_does_nothing()
+    {
+        ProfiledAll();
+        Have("Concrete", "old", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        var open = new BluebeamCloseWatch();
+        for (var i = 0; i < 5; i++) Assert.Equal(0, Poll(open, running: true));
+        var closed = new BluebeamCloseWatch();
+        for (var i = 0; i < 3; i++) Assert.Equal(0, Poll(closed, running: false));   // no close seen: the start and 30-min rounds cover it
+        Assert.Equal("old", File.ReadAllText(Local("Concrete")));
+    }
+
     [Fact]
     public void Running_is_a_process_named_Revu_and_installed_is_RevuExe_with_a_profile()
     {
