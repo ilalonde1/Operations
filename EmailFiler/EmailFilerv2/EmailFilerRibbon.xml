@@ -5,7 +5,7 @@
 			<!-- Main Outlook window (Explorer) Home tab -->
 			<tab idMso="TabMail">
 				<group id="grpEmailTools"
-					   label="** KOR NewerForma **"
+					   label="KOR Operations"
 					   insertAfterMso="GroupMailNew">
 
 					<!-- LEFT COLUMN: stacked Quick File / Quick Transfer with KOR icons -->
@@ -49,7 +49,7 @@
 			<!-- New: compose window (Inspector) Message tab -->
 			<tab idMso="TabNewMailMessage">
 				<group id="grpEmailToolsCompose"
-					   label="** KOR NewerForma **"
+					   label="KOR Operations"
 					   insertAfterMso="GroupInclude">
 
 					<box id="boxQuickCompose" boxStyle="vertical">
