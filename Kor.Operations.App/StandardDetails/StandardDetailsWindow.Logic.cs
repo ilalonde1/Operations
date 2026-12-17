@@ -288,6 +288,7 @@ public partial class StandardDetailsWindow
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
                 Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
                 _documentSnapshot.Clear();
+                ShowPickBar();
                 UpdateHeroMetrics();ApplyDocumentsItemsSource();UpdateDetailPane(null);
                 return;
             }
@@ -1567,10 +1568,11 @@ public partial class StandardDetailsWindow
             var bytes = result.Pdf;
             var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, fileName);
             var missing = result.ArtIssues.Count;
+            var opened = cover ? $"{items.Count} detail(s)" : Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet));
             SetActivityMessage(
                 missing == 0
-                    ? $"Opened {items.Count} detail(s) as one PDF."
-                    : $"Opened {items.Count} detail(s) as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
+                    ? $"Opened {opened} as one PDF."
+                    : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
                 missing == 0 ? BannerTone.Success : BannerTone.Warning);
             Log.Information("Standard Details: {What} opened, {Count} details, {Missing} without art, {Path}", what, items.Count, missing, path);
         }

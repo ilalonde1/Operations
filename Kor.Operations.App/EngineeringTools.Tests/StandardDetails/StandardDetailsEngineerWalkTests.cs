@@ -218,6 +218,7 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.NotNull(made);
             Assert.True(window.OpenReviewSetButton.IsEnabled);
             Assert.Equal("Make PDF", window.MakePdfButtonText.Text);
+            Assert.Equal("Opened 3 details, 1 sheet as one PDF.", window.ActivityMessageText.Text);
             using (var pdf = UglyToad.PdfPig.PdfDocument.Open(made!))
             {
                 var pages = pdf.GetPages().ToList();

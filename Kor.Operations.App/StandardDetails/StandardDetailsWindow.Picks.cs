@@ -50,8 +50,10 @@ public partial class StandardDetailsWindow
     private readonly PickList<DocumentRow> _picks = new();
     private bool _showPicked;
 
-    internal static string PickedText(int details, int sheets)
-        => string.Join(", ", new[] { details > 0 ? Plural(details, "detail") : "", sheets > 0 ? Plural(sheets, "sheet") : "" }.Where(x => x != "")) + " picked";
+    internal static string PickedText(int details, int sheets) => Counted(details, sheets) + " picked";
+
+    internal static string Counted(int details, int sheets)
+        => string.Join(", ", new[] { details > 0 ? Plural(details, "detail") : "", sheets > 0 ? Plural(sheets, "sheet") : "" }.Where(x => x != ""));
 
     /// <summary>While the picked items are shown, what this tab leaves out.</summary>
     internal static string PickedElsewhere(int details, int sheets, bool onSheets)

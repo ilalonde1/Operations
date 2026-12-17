@@ -22,7 +22,8 @@ internal sealed record ReviewSetItem(
     internal bool IsSheet => Kind == "sheet";
 }
 
-/// <param name="Cover">False for what a person ticked: no cover or index and no footer, each page as Open PDF gives it.</param>
+/// <param name="Cover">False for what a person ticked: no cover or index and no footer, each stored drawing as Open PDF gives it.
+/// Open PDF asks Revit for a drawing that is not stored; a set never does, and gives a placeholder page.</param>
 internal sealed record ReviewSetSpec(
     string Title,
     string FilterLabel,
