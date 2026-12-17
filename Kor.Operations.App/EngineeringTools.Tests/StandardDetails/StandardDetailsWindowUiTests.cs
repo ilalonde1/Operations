@@ -92,6 +92,36 @@ public sealed class StandardDetailsWindowUiTests
     public void The_status_is_for_those_who_decide_it(bool mayDecide, bool isPart, bool sees)
         => Assert.Equal(sees, StandardDetailsWindow.SeesStatus(mayDecide, isPart));
 
+    /// <summary>16 Dec call: Griffin could not approve and nothing said why; the words promised drafters more than Approve gives.</summary>
+    [Theory]
+    //          approve enabled mayDecide promoter status      part   says
+    [InlineData(true,  true,  true,  true,  "Pending",  false, "after the next Publish to Master")]
+    [InlineData(true,  true,  true,  true,  "Pending",  true,  "Quick Insert")]
+    [InlineData(false, true,  true,  true,  "Approved", false, "never place it")]
+    [InlineData(true,  false, false, true,  "Pending",  false, "Only a gatekeeper")]
+    [InlineData(false, false, false, false, null,       false, "Only a gatekeeper")]
+    [InlineData(true,  false, true,  true,  "Approved", false, "already approved")]
+    [InlineData(true,  false, true,  true,  null,       false, "Choose something")]
+    [InlineData(false, false, true,  false, "Pending",  false, "only reads")]
+    public void Approve_and_Reject_say_what_they_do_or_why_they_are_grey(bool approve, bool enabled, bool mayDecide, bool promoter, string? status, bool part, string says)
+        => Assert.Contains(says, StandardDetailsWindow.DecideTip(approve, enabled, mayDecide, promoter, status, part));
+
+    [Fact]
+    public void The_words_fit_who_reads_them()
+    {
+        Assert.DoesNotContain("pprov", StandardDetailsWindow.Purpose(mayDecide: false));
+        Assert.DoesNotContain("pprov", StandardDetailsWindow.DetailHint(mayDecide: false));
+        Assert.Contains("after the next Publish to Master", StandardDetailsWindow.DetailHint(mayDecide: true));
+    }
+
+    [Theory]
+    [InlineData(125, "General", "", "There are no General sheets. 125 General details are on the Details tab.", "Show the 125 details")]
+    [InlineData(1, "Steel", "hss", "There are no Steel sheets matching \"hss\". 1 Steel detail is on the Details tab.", "Show the 1 detail")]
+    [InlineData(44, null, "steel", "There are no sheets matching \"steel\". 44 details are on the Details tab.", "Show the 44 details")]
+    [InlineData(0, null, "zzz", "There are no sheets matching \"zzz\". No details match either.", "")]
+    public void An_empty_sheet_list_says_where_the_details_are(int details, string? discipline, string search, string text, string button)
+        => Assert.Equal((text, button), StandardDetailsWindow.EmptySheets(details, discipline, search));
+
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()
     {

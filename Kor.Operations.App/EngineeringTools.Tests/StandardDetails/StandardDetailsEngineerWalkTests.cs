@@ -23,7 +23,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 ///
 /// Each walk runs alone in its process (--filter one). Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects; Back
 /// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked; an
-/// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both.
+/// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both;
+/// each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -118,6 +119,41 @@ public sealed class StandardDetailsEngineerWalkTests
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });
 
+    [Fact]
+    public void Plain_words() => Walk("words", window =>
+    {
+        Assert.Equal(StandardDetailsWindow.Purpose(mayDecide: false), window.PurposeText.Text);
+        Assert.False(window.ApproveButton.IsEnabled);
+        Assert.Equal("Only a gatekeeper can approve or reject.", window.ApproveButton.ToolTip);
+        Assert.True(ToolTipService.GetShowOnDisabled(window.ApproveButton) && ToolTipService.GetShowOnDisabled(window.RejectButton));
+
+        var chips = ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().ToList();
+        foreach (var (discipline, picture) in new[] { ("Steel", ""), ("General", "walk-empty-sheets.png") })
+        {
+            window.SheetsTab.IsChecked = true;
+            chips.Single(x => (string?)x.Content == discipline).IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.EmptySheetsPanel.IsVisible && window.EmptySheetsText.Text.Contains(discipline), TimeSpan.FromSeconds(30));
+            Assert.True(window.EmptySheetsPanel.IsVisible);
+            Say(window.EmptySheetsText.Text);
+            if (picture != "") StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, picture));
+            window.GoToDetailsButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(30));
+            Assert.Contains($" {window.DocumentsGrid.Items.Count} {discipline} detail", window.EmptySheetsText.Text);
+            Assert.False(window.EmptySheetsPanel.IsVisible);
+        }
+
+        chips.Single(x => (string?)x.Content == "Concrete").IsChecked = true;
+        window.SheetsTab.IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 27, TimeSpan.FromSeconds(30));
+        window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[0];
+        StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0, TimeSpan.FromSeconds(30));
+        ((Button)window.SheetDetailsWrap.Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        StandardDetailsLiveRenderTests.Pump(() => window.ActivityMessageText.Text.StartsWith("Opened", StringComparison.Ordinal), TimeSpan.FromSeconds(30));
+        Assert.StartsWith("Opened KOR-D-", window.ActivityMessageText.Text);
+        window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[0];
+        Assert.Equal("Ready.", window.ActivityMessageText.Text);
+    });
+
     // Both in one walk: WPF allows one Application a process, and it belongs to the thread that made it.
     [Fact]
     public void The_status_and_the_date() => Walk("status", window =>
@@ -145,8 +181,9 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.All(all, x => Assert.NotEqual("", Value(x, "CapturedDay")));
             var words = string.Join("|", Find<TextBlock>(window).Where(x => x.IsVisible).Select(x => x.Text));
             foreach (var status in new[] { "Approved", "approved", "Pending", "pending" })
-                if (!gatekeeper) Assert.DoesNotContain(status, words.Replace("Approve the details", ""));
+                if (!gatekeeper) Assert.DoesNotContain(status, words);
             if (gatekeeper) Assert.Contains("Pending", words);
+            Assert.Equal(StandardDetailsWindow.Purpose(gatekeeper), window.PurposeText.Text);
             if (tab == window.DetailsTab) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}.png"));
         }
     }

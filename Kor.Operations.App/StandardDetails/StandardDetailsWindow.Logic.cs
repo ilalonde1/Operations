@@ -198,6 +198,7 @@ public partial class StandardDetailsWindow
         var discipline = _selectedDiscipline;
         var kind = _selectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
+        EmptySheetsPanel.Visibility = Visibility.Collapsed;
         Search.Loaded(q); // a pause in typing with this same text then searches nothing more
 
         // The main list IS the standard details — the governed content the engineer approves — read
@@ -231,7 +232,9 @@ public partial class StandardDetailsWindow
                 else
                 {
                     var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
+                    var elsewhere = sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
+                    if (sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q);
                     _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
                     {
                         var (d, status) = x;
@@ -371,6 +374,25 @@ public partial class StandardDetailsWindow
             _ => "None"
         };
 
+    private void ShowEmptySheets(int details, string? discipline, string search)
+    {
+        (EmptySheetsText.Text, GoToDetailsText.Text) = EmptySheets(details, discipline, search);
+        GoToDetailsButton.Visibility = details > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptySheetsPanel.Visibility = Visibility.Visible;
+    }
+
+    internal static (string Text, string Button) EmptySheets(int details, string? discipline, string search)
+    {
+        var of = discipline is null ? "" : discipline + " ";
+        var matching = search.Length == 0 ? "" : $" matching \"{search}\"";
+        var none = $"There are no {of}sheets{matching}.";
+        if (details == 0) return ($"{none} No details match either.", "");
+        return ($"{none} {Plural(details, $"{of}detail")} {(details == 1 ? "is" : "are")} on the Details tab.", $"Show the {Plural(details, "detail")}");
+    }
+
+    // The same filters and search, on the other tab.
+    private void GoToDetails_Click(object sender, RoutedEventArgs e) => DetailsTab.IsChecked = true;
+
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
     private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
 
@@ -464,8 +486,11 @@ public partial class StandardDetailsWindow
         DocumentsGrid.SelectedItem = row;
         ScrollToRow(row);
         SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
-        SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
+        _openedMessage = $"Opened {detailNumber}. The list shows every detail again.";
+        SetActivityMessage(_openedMessage, BannerTone.Info);
     }
+
+    private string? _openedMessage;
 
     /// <summary>The sheet a detail was opened from, and how the sheet list stood then.</summary>
     private sealed record WayBack(string SheetNumber, string SheetName, string? Discipline, string? Kind, string Search, double Scrolled);
@@ -644,6 +669,8 @@ public partial class StandardDetailsWindow
     {
         var selected = DocumentsGrid.SelectedItem as DocumentRow;
         ShowSelectedTile(scroll: false);
+        if (_openedMessage is not null && ActivityMessageText.Text == _openedMessage) SetActivityMessage("Ready.", BannerTone.Info); // it was about the one before
+        _openedMessage = null;
         // Only the legacy document-record rows (real DocumentId) have version history; details and parts
         // do not, so don't fire a spurious version query for them.
         if (selected is { IsDetail: false, DocumentId: > 0 } record)

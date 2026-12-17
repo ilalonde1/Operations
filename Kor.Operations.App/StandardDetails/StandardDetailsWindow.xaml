@@ -189,7 +189,7 @@
                     </Border>
                     <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Standard Details" Foreground="White" FontSize="17" FontWeight="SemiBold"/>
-                        <TextBlock Text="Approve the details drafters are allowed to place." Foreground="#FFAEB6BF" FontSize="12" Margin="0,1,0,0"/>
+                        <TextBlock x:Name="PurposeText" Text="" Foreground="#FFAEB6BF" FontSize="12" Margin="0,1,0,0"/>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
@@ -494,6 +494,13 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+                    <!-- An empty Sheets list says where the matching details are (Jim, 16 Dec: General and Steel "have nothing"). -->
+                    <StackPanel x:Name="EmptySheetsPanel" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" MaxWidth="360">
+                        <TextBlock x:Name="EmptySheetsText" FontSize="13.5" Foreground="#FF48515B" TextWrapping="Wrap" TextAlignment="Center"/>
+                        <Button x:Name="GoToDetailsButton" Margin="0,14,0,0" HorizontalAlignment="Center" Style="{StaticResource RejectButtonStyle}" Click="GoToDetails_Click">
+                            <TextBlock x:Name="GoToDetailsText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                        </Button>
+                    </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
@@ -599,14 +606,14 @@
                         </Button>
                         <TextBlock x:Name="ActionHintText" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0"
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
-                                   Text="This is the actual drawing. Approve it and it goes into the drafters' palette."/>
+                                   Text=""/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
                             <Button x:Name="RejectButton" Style="{StaticResource RejectButtonStyle}" Margin="0,0,10,0" Click="Reject_Click"
-                                    ToolTip="Reject — the detail is not a standard and never goes in the palette">
+                                    ToolTipService.ShowOnDisabled="True">
                                 <TextBlock Text="&#10005;  Reject" Foreground="#FF48515B" FontSize="13.5" FontWeight="SemiBold"/>
                             </Button>
                             <Button x:Name="ApproveButton" Style="{StaticResource ApproveButtonStyle}" Click="Approve_Click"
-                                    ToolTip="Approve — the detail becomes placeable and goes into the drafters' palette">
+                                    ToolTipService.ShowOnDisabled="True">
                                 <TextBlock Text="&#10003;  Approve" FontSize="13.5" FontWeight="SemiBold"/>
                             </Button>
                         </StackPanel>

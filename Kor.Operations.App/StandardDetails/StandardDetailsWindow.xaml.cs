@@ -77,6 +77,7 @@ public partial class StandardDetailsWindow : Window
         _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
+        PurposeText.Text = Purpose(MayDecide);
         _filterRecordsBySelectedGroup = FilterByGroupCheckBox.IsChecked == true;
         RestoreView();
         await EnsureGroupSchemaStateAsync();
@@ -177,6 +178,32 @@ public partial class StandardDetailsWindow : Window
     internal static string Day(DateTime? utc, TimeZoneInfo? zone = null)
         => utc is { } at ? LocalTime(at, zone).ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "";
 
+    /// <summary>The line beside the buttons. A drafter can place a detail only once it is approved AND published (16 Dec call:
+    /// "approve it and it goes into the drafters' palette" was not so).</summary>
+    internal static string DetailHint(bool mayDecide) => mayDecide
+        ? "Approving does not give it to drafters yet: they can place it after the next Publish to Master."
+        : "Open PDF to mark this detail up. Its number and title are on the page.";
+
+    /// <summary>The line under the window's name, for what this person is here to do.</summary>
+    internal static string Purpose(bool mayDecide) => mayDecide
+        ? "Approve the details drafters are allowed to place."
+        : "Find a detail or a sheet, open it as a PDF and mark it up.";
+
+    /// <summary>What Approve or Reject says under the pointer: what it does, or why it is grey.</summary>
+    internal static string DecideTip(bool approve, bool enabled, bool mayDecide, bool hasPromoter, string? statusLabel, bool isPart)
+    {
+        if (enabled)
+        {
+            if (!approve) return "Reject: it is not a standard, and drafters can never place it.";
+            return isPart ? "Approve: the part goes into the Quick Insert palette." : "Approve: drafters can place it after the next Publish to Master.";
+        }
+
+        if (!mayDecide) return "Only a gatekeeper can approve or reject.";
+        if (statusLabel is null) return "Choose something in the list first.";
+        if (!hasPromoter) return "This PC cannot save a decision: its connection to the catalogue only reads.";
+        return approve && statusLabel == "Approved" ? "This is already approved." : "There is nothing here to approve or reject.";
+    }
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
@@ -216,7 +243,7 @@ public partial class StandardDetailsWindow : Window
                 ? "Approve a part and it goes into the Quick Insert palette."
                 : _sheetsMode
                     ? "Sheets are reviewed in the larger pane and can be opened as PDFs."
-                    : "This is the actual drawing. Approve it and it goes into the drafters' palette.";
+                    : DetailHint(MayDecide);
             ApproveButton.Visibility = Visibility.Visible;
             RejectButton.Visibility = Visibility.Visible;
             DrawingFootnote.Visibility = Visibility.Collapsed;
@@ -234,8 +261,8 @@ public partial class StandardDetailsWindow : Window
         ActionHintText.Text = row.IsPart
             ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does."
             : row.IsSheet
-                ? "This sheet is a catalog detail. Open its PDF, approve it, or reject it from the catalog."
-                : "This is the actual drawing. Approve it and it goes into the drafters' palette.";
+                ? MayDecide ? "This sheet is a catalog detail. Open its PDF, approve it, or reject it from the catalog." : "Open PDF to print this sheet or mark it up."
+                : DetailHint(MayDecide);
         DrawingFootnote.Visibility = Visibility.Collapsed;
         SetDetailTypeControl(row, row.IsDetail);
         // a sheet's type is not a detail type: its Change Type picker goes, its Open PDF (same flag above) stays
@@ -373,6 +400,8 @@ public partial class StandardDetailsWindow : Window
         AddGroupButton.IsEnabled = canManageGroups; AddSubgroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RenameGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RemoveGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null;
         CreateRecordButton.IsEnabled = canContribute; UploadVersionButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false }; LinkDetailButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _korStandardsRepo is not null; RegistersButton.IsEnabled = _korStandardsRepo is not null; PublishToMasterButton.IsEnabled = _korStandardsRepo is not null && (_policy?.CanPublish() == true); ComposeSheetButton.IsEnabled = _korStandardsRepo is not null; AssignRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _groupSchemaAvailable && canAssignToSelectedGroup; DeleteRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false };
         OpenFileButton.IsEnabled = selectedVersion is not null; SubmitButton.IsEnabled = canContribute && selectedVersion is not null && selectedVersion.Status == StatusDraft; ApproveButton.IsEnabled = CanApprove(_policy?.CanApproveOrReject() == true, _promoterRepo is not null, selectedDoc is { IsDetail: true } or { IsPart: true }, selectedDoc?.StatusLabel, selectedVersion is not null && selectedVersion.Status == StatusSubmitted); RejectButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); PublishButton.IsEnabled = (_policy?.CanPublish() == true) && selectedVersion is not null && selectedVersion.Status == StatusApproved;
+        ApproveButton.ToolTip = DecideTip(true, ApproveButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true);
+        RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
         OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
