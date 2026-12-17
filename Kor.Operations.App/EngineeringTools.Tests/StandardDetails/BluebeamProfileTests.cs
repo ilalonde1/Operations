@@ -190,6 +190,118 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.Null(BluebeamProfile.Find(Path.Combine(_root, "no-pf"), Path.Combine(_root, "no-ad")));
     }
 
+    /// <summary>The proof file for KOR-302N: AddMissing run on a fresh copy of a real profile (%TEMP%\kor-bluebeam-live\app-profile-in\Revu.bpx,
+    /// copied from KOR-302N) in %TEMP%\kor-bluebeam-live\app-profile, emptied first, with the real sets (%TEMP%\kor-bluebeam-live\sets).
+    /// Passes doing nothing when they are not there.</summary>
+    [Fact]
+    [Trait("Speed", "Slow")]
+    public void Live_AddMissing_on_a_copy_of_a_real_profile()
+    {
+        var live = Path.Combine(Path.GetTempPath(), "kor-bluebeam-live");
+        var input = Path.Combine(live, "app-profile-in", "Revu.bpx");
+        var profile = Path.Combine(live, "app-profile");
+        if (!File.Exists(input) || !Directory.Exists(Path.Combine(live, "sets"))) return;
+        if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
+        Directory.CreateDirectory(profile);
+        File.Copy(input, Path.Combine(profile, "Revu.bpx"));
+        var added = BluebeamProfile.AddMissing(Path.Combine(live, "sets"), profile, () => false, DateTime.UtcNow);
+        Assert.True(added.Failure is null, added.Failure);
+        Assert.Equal(BluebeamToolSets.Disciplines, added.Added);
+    }
+
+    // ---- adding the sets with no click (Ian, 17 Dec about 00:14: "I want you to automatically push them to bluebeam") ----
+
+    private static readonly DateTime Now = new(2026, 12, 17, 0, 30, 0, DateTimeKind.Utc);
+    private string Bpx => Path.Combine(Profile, "Revu.bpx");
+
+    private static string WithoutKorEntries(string bpx)
+        => System.Text.RegularExpressions.Regex.Replace(bpx, "    <ToolSet Index=\"\\d+\">\r\n(      <[^\r\n]*\r\n)*?      <Title>KOR Standard Details - [^<]+</Title>\r\n(      <[^\r\n]*\r\n)*?    </ToolSet>\r\n", "");
+
+    [Fact]
+    public void Missing_sets_are_listed_in_the_profile_with_Bluebeam_closed_after_a_backup_and_nothing_else_changes()
+    {
+        Profiled(("My Tools", "My Tools.btx"), ("KOR Standard Details - Steel", "KOR Standard Details - Steel.btx"));
+        Have("Steel", "office Steel", new DateTime(2026, 12, 16, 22, 0, 0, DateTimeKind.Utc));
+        var before = File.ReadAllText(Bpx);
+
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now);
+
+        Assert.Null(added.Failure);
+        Assert.Equal(new[] { "Concrete", "General", "Wood Frame" }, added.Added);
+        Assert.All(BluebeamProfile.Compare(Shared, Profile), s => Assert.NotEqual(BluebeamSetState.NotAdded, s.State));
+        var after = File.ReadAllText(Bpx);
+        Assert.Contains("    <ToolSet Index=\"2\">\r\n      <Hidden>False</Hidden>\r\n      <Path>KOR Standard Details - Concrete.btx</Path>\r\n      <Title>KOR Standard Details - Concrete</Title>\r\n      <Collapsed>False</Collapsed>\r\n      <ViewSymbol>True</ViewSymbol>\r\n    </ToolSet>\r\n", after);
+        Assert.Contains("<ToolSet Index=\"4\">", after);
+        Assert.Equal(before, WithoutKorEntries(after));                                  // every other character as it was
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, File.ReadAllBytes(Bpx).Take(3));   // UTF-8 with BOM, as Bluebeam writes it
+        Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+        Assert.Equal(File.GetLastWriteTimeUtc(Path.Combine(Shared, BluebeamToolSets.FileName("Concrete"))), File.GetLastWriteTimeUtc(Local("Concrete")));
+        var backup = Assert.Single(Directory.GetFiles(Profile, "Revu.bpx.kor-backup-*"));
+        Assert.EndsWith("Revu.bpx.kor-backup-20261217-003000", backup);
+        Assert.Equal(before, File.ReadAllText(backup));
+        Assert.Empty(Directory.GetFiles(Profile, "*.kor-new"));
+    }
+
+    [Fact]
+    public void Nothing_is_added_while_Bluebeam_is_open_or_if_it_opens_just_before_the_swap()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        var before = File.ReadAllBytes(Bpx);
+        Assert.Empty(BluebeamProfile.AddMissing(Shared, Profile, () => true, Now).Added);
+        var calls = 0;
+        Assert.Empty(BluebeamProfile.AddMissing(Shared, Profile, () => ++calls > 1, Now).Added);
+        Assert.Equal(before, File.ReadAllBytes(Bpx));
+        Assert.DoesNotContain(Directory.GetFiles(Profile), f => Path.GetFileName(f).StartsWith("KOR Standard Details", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_profile_that_does_not_read_back_is_put_back_byte_for_byte()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        var before = File.ReadAllBytes(Bpx);
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now, afterWrite: bpx => File.WriteAllText(bpx, "<RevuProfile Version=\"1\" />"));
+        Assert.NotNull(added.Failure);
+        Assert.Empty(added.Added);
+        Assert.Equal(before, File.ReadAllBytes(Bpx));
+        Assert.DoesNotContain(Directory.GetFiles(Profile), f => Path.GetFileName(f).StartsWith("KOR Standard Details", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Nothing_to_add_writes_nothing_and_backs_up_nothing()
+    {
+        ProfiledAll();
+        foreach (var d in BluebeamToolSets.Disciplines) Have(d, "x", new DateTime(2026, 12, 16, 22, 0, 0, DateTimeKind.Utc));
+        var before = File.ReadAllBytes(Bpx);
+        Assert.Empty(BluebeamProfile.AddMissing(Shared, Profile, () => false, Now).Added);
+        Assert.Equal(before, File.ReadAllBytes(Bpx));
+        Assert.Empty(Directory.GetFiles(Profile, "*.kor-backup-*"));
+    }
+
+    [Fact]
+    public void A_set_listed_without_its_file_gets_the_file_and_no_second_entry()
+    {
+        ProfiledAll();
+        foreach (var d in new[] { "Steel", "General", "Wood Frame" }) Have(d, "x", new DateTime(2026, 12, 16, 22, 0, 0, DateTimeKind.Utc));
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now);
+        Assert.Equal(new[] { "Concrete" }, added.Added);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Bpx), "<Title>KOR Standard Details - Concrete</Title>"));
+        Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+    }
+
+    [Fact]
+    public void The_sets_go_into_the_profile_Bluebeam_saved_last()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        var other = Path.Combine(Profile, "Revu Advanced.bpx");
+        File.Copy(Bpx, other);
+        File.SetLastWriteTimeUtc(other, new DateTime(2025, 6, 12, 0, 0, 0, DateTimeKind.Utc));
+        File.SetLastWriteTimeUtc(Bpx, new DateTime(2026, 12, 16, 23, 2, 0, DateTimeKind.Utc));
+        var otherBefore = File.ReadAllBytes(other);
+        Assert.Equal(4, BluebeamProfile.AddMissing(Shared, Profile, () => false, Now).Added.Count);
+        Assert.Contains("KOR Standard Details - Steel", File.ReadAllText(Bpx));
+        Assert.Equal(otherBefore, File.ReadAllBytes(other));
+    }
+
     [Fact]
     public void The_import_is_Bluebeams_own_switch_without_prompts()
         => Assert.Equal("/s /btximport:\"X:\\a b.btx\" /btximport:\"X:\\c.btx\"", BluebeamProfile.ImportArguments(new[] { @"X:\a b.btx", @"X:\c.btx" }));

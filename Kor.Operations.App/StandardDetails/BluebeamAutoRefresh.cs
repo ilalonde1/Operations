@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -46,7 +47,7 @@ internal sealed class BluebeamCloseWatch
 /// Keeps a person's copies of the KOR Standard Details tool sets up to date by itself (Ian, 16 Dec 2026 about 22:33: "yes make it
 /// automatic"): once when the app starts, every 30 minutes, and at once when Bluebeam closes (BluebeamCloseWatch, a 3 s poll), for
 /// every user of the app on a PC with Bluebeam installed. Each round runs <see cref="BluebeamProfile.AutoRefresh"/> off the UI thread:
-/// only sets the person already added, only when the office's file is newer, only while Bluebeam (process "Revu") is closed. Silent
+/// first the sets the person lacks are listed in their profile while Bluebeam is closed (AddMissing), then newer office files replace their copies, only while Bluebeam (process "Revu") is closed. Silent
 /// when there is nothing to do; one log line when it replaces; a failure is logged, never shown. Same shape as Crm.RfpReviewLauncher
 /// (CanRunHere, a DispatcherTimer, a busy guard); started beside it in App.xaml.cs OnStartup, stopped in OnExit.
 /// </summary>
@@ -118,6 +119,21 @@ internal static class BluebeamAutoRefresh
         if (Interlocked.Exchange(ref _busy, 1) == 1) return false;
         try
         {
+            // First the sets this person lacks, listed in their profile with no window, only while Bluebeam is closed (Ian, 17 Dec: "I want you to
+            // automatically push them to bluebeam"); then the newer office files over the ones they have.
+            var added = await Task.Run(() => BluebeamProfile.Find() is { } install
+                ? BluebeamProfile.AddMissing(shared, install.ProfileFolder, BluebeamProfile.IsRunning, DateTime.UtcNow)
+                : BluebeamAddResult.None).ConfigureAwait(true);
+            if (added.Added.Count > 0)
+            {
+                Log.Information("Bluebeam: added {Sets} to this person's Tool Chest from {Shared}.", string.Join(", ", added.Added.Select(BluebeamToolSets.SetTitle)), shared);
+            }
+
+            if (added.Failure is not null)
+            {
+                Log.Warning("Bluebeam: adding the KOR Standard Details tool sets failed: {Failure}", added.Failure);
+            }
+
             var replaced = await Task.Run(() => BluebeamProfile.Find() is { } install
                 ? (Count: BluebeamProfile.AutoRefresh(shared, install.ProfileFolder, BluebeamProfile.IsRunning), install.ProfileFolder)
                 : (Count: 0, ProfileFolder: "")).ConfigureAwait(true);

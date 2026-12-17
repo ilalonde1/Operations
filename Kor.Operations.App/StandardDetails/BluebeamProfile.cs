@@ -5,6 +5,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace Kor.Operations.StandardDetails;
@@ -14,13 +17,20 @@ internal sealed record BluebeamInstall(string Version, string RevuExe, string Pr
 
 internal enum BluebeamSetState
 {
-    /// <summary>Not in this person's Tool Chest: added with Bluebeam's own import.</summary>
+    /// <summary>Not in this person's Tool Chest: added by AddMissing (automatically) or by the Add button (Bluebeam's own import).</summary>
     NotAdded,
 
     /// <summary>In the Tool Chest, older than the office's: the office's file is copied over it while Bluebeam is closed.</summary>
     Older,
 
     Current,
+}
+
+/// <param name="Added">The disciplines whose sets Bluebeam now lists.</param>
+/// <param name="Failure">Why nothing was added, when something was tried; null when added or when there was nothing to do.</param>
+internal sealed record BluebeamAddResult(IReadOnlyList<string> Added, string? Failure)
+{
+    internal static BluebeamAddResult None { get; } = new(Array.Empty<string>(), null);
 }
 
 internal sealed record BluebeamSetStatus(string Discipline, string SharedPath, string? LocalPath, BluebeamSetState State);
@@ -31,7 +41,7 @@ internal sealed record BluebeamSetStatus(string Discipline, string SharedPath, s
 /// profile directory", "/s turns off any on-screen prompts"): a set not yet in the person's Tool Chest is imported, which copies it into
 /// their profile folder, so nobody holds a lock on the office's file. A set already there is refreshed by copying the office's newer file
 /// over that copy. Both only while Bluebeam is closed: Bluebeam keeps its tool sets in memory and writes its profile when it closes.
-/// Nothing here writes Bluebeam's profile (.bpx); it is only read, to find where the person's copy of a set is.
+/// Bluebeam writes its own profile (.bpx). This code reads it, and AddMissing lists the KOR sets in it while Bluebeam is closed, after a backup.
 /// </summary>
 internal static class BluebeamProfile
 {
@@ -112,6 +122,77 @@ internal static class BluebeamProfile
             var older = File.GetLastWriteTimeUtc(shared) > File.GetLastWriteTimeUtc(local).AddSeconds(2);
             return new BluebeamSetStatus(d, shared, local, older ? BluebeamSetState.Older : BluebeamSetState.Current);
         }).ToList();
+
+    /// <summary>
+    /// Adds the KOR sets this person lacks, with no click and no window (Ian, 17 Dec about 00:14: "I want you to automatically push them
+    /// to bluebeam"), while Bluebeam is closed: each set's file is copied into the profile folder and listed in the ToolSetManager of the
+    /// profile Bluebeam saved last (the active one: Bluebeam rewrites it when it closes), in the form Bluebeam's shipped Revu.bpx lists its
+    /// sets (Hidden, Path = the bare file name, Title, Collapsed, ViewSymbol). Every other character of that file stays as it was.
+    /// Why not Bluebeam's own "Revu.exe /s /btximport": on KOR-302N, 17 Dec 00:25:30, importing the four sets put Bluebeam's main window on
+    /// the screen for 10-20 s. This route was proved there at 00:28-00:30: Bluebeam opened with the four sets, a search for 01287 found
+    /// it, and Bluebeam's own save on closing kept all four.
+    /// Safety: Bluebeam closed at the start and again just before the swap; the profile first copied beside itself as
+    /// "&lt;name&gt;.kor-backup-&lt;time&gt;"; the files copied as "&lt;name&gt;.kor-new" and swapped in; and if the sets do not then read back, the
+    /// profile is put back byte for byte and the files taken out. A set already listed whose file is missing gets its file only.
+    /// </summary>
+    /// <param name="afterWrite">Tests only: called with the profile's path after it is written, before it is read back.</param>
+    internal static BluebeamAddResult AddMissing(string sharedFolder, string profileFolder, Func<bool> isRunning, DateTime nowUtc, Action<string>? afterWrite = null)
+    {
+        if (isRunning() || !Directory.Exists(sharedFolder)) return BluebeamAddResult.None;
+        var missing = Compare(sharedFolder, profileFolder).Where(s => s.State == BluebeamSetState.NotAdded && File.Exists(s.SharedPath)).ToList();
+        if (missing.Count == 0) return BluebeamAddResult.None;
+
+        var profile = Directory.GetFiles(profileFolder, "*.bpx").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        if (profile is null) return new BluebeamAddResult(Array.Empty<string>(), $"No Bluebeam profile (.bpx) in {profileFolder}.");
+        var before = File.ReadAllBytes(profile);
+        var text = new UTF8Encoding(false).GetString(before).TrimStart('\uFEFF');
+        var record = text.IndexOf("<Record Key=\"ToolSetManager\">", StringComparison.Ordinal);
+        var end = record < 0 ? -1 : text.IndexOf("</Record>", record, StringComparison.Ordinal);
+        if (end < 0) return new BluebeamAddResult(Array.Empty<string>(), $"{profile} has no ToolSetManager list; nothing was changed.");
+        var lineStart = text.LastIndexOf('\n', end) + 1;
+        var next = Regex.Matches(text.Substring(record, end - record), "<ToolSet Index=\"(\\d+)\"")
+            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).DefaultIfEmpty(-1).Max() + 1;
+
+        var entries = new StringBuilder();
+        var files = new List<(string Fresh, string Final)>();
+        foreach (var set in missing)
+        {
+            var name = BluebeamToolSets.FileName(set.Discipline);
+            var final = set.LocalPath ?? Path.Combine(profileFolder, name);
+            files.Add((final + ".kor-new", final));
+            if (set.LocalPath is not null) continue;   // listed already, file missing: the file only
+            entries.Append($"    <ToolSet Index=\"{next++}\">\r\n      <Hidden>False</Hidden>\r\n      <Path>{SecurityElement.Escape(name)}</Path>\r\n"
+                + $"      <Title>{SecurityElement.Escape(BluebeamToolSets.SetTitle(set.Discipline))}</Title>\r\n      <Collapsed>False</Collapsed>\r\n"
+                + "      <ViewSymbol>True</ViewSymbol>\r\n    </ToolSet>\r\n");
+        }
+
+        File.Copy(profile, $"{profile}.kor-backup-{nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}", overwrite: true);
+        var shared = missing.Select(s => s.SharedPath).ToList();
+        for (var i = 0; i < files.Count; i++)
+        {
+            File.Copy(shared[i], files[i].Fresh, overwrite: true);
+            File.SetLastWriteTimeUtc(files[i].Fresh, File.GetLastWriteTimeUtc(shared[i]));
+        }
+
+        if (isRunning())
+        {
+            foreach (var (fresh, _) in files) File.Delete(fresh);
+            return BluebeamAddResult.None;   // opened meanwhile: nothing was changed, the next round tries again
+        }
+
+        foreach (var (fresh, final) in files) File.Move(fresh, final, overwrite: true);
+        File.WriteAllText(profile, text.Substring(0, lineStart) + entries + text.Substring(lineStart), new UTF8Encoding(true));
+        afterWrite?.Invoke(profile);
+
+        var after = Compare(sharedFolder, profileFolder);
+        var stillMissing = missing.Where(m => after.Single(a => a.Discipline == m.Discipline).State == BluebeamSetState.NotAdded).ToList();
+        if (stillMissing.Count == 0) return new BluebeamAddResult(missing.Select(m => m.Discipline).ToList(), null);
+
+        File.WriteAllBytes(profile, before);
+        foreach (var (_, final) in files) File.Delete(final);
+        return new BluebeamAddResult(Array.Empty<string>(),
+            $"{string.Join(", ", stillMissing.Select(s => BluebeamToolSets.SetTitle(s.Discipline)))} did not read back from {profile}; it was put back as it was.");
+    }
 
     /// <summary>The arguments for Revu.exe that import these sets without prompts (Deployment Guide, Revu 21).</summary>
     internal static string ImportArguments(IEnumerable<string> sharedFiles)
