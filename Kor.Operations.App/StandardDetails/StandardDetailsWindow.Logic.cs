@@ -366,7 +366,7 @@ public partial class StandardDetailsWindow
         };
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
+    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e)
     {
@@ -451,7 +451,7 @@ public partial class StandardDetailsWindow
         }
 
         DocumentsGrid.SelectedItem = row;
-        DocumentsGrid.ScrollIntoView(row);
+        ScrollToRow(row);
         SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
     }
 
@@ -588,6 +588,7 @@ public partial class StandardDetailsWindow
     private async void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var selected = DocumentsGrid.SelectedItem as DocumentRow;
+        ShowSelectedTile(scroll: false);
         // Only the legacy document-record rows (real DocumentId) have version history; details and parts
         // do not, so don't fire a spurious version query for them.
         if (selected is { IsDetail: false, DocumentId: > 0 } record)
@@ -666,10 +667,12 @@ public partial class StandardDetailsWindow
             view.GroupDescriptions.Clear();
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.GroupName)));
             DocumentsGrid.ItemsSource = view;
+            ApplyDocumentsView();
             return;
         }
 
         DocumentsGrid.ItemsSource = _documentSnapshot;
+        ApplyDocumentsView();
     }
 
     private async void AddGroup_Click(object sender, RoutedEventArgs e)
@@ -1336,7 +1339,7 @@ public partial class StandardDetailsWindow
             if (refreshed is not null)
             {
                 DocumentsGrid.SelectedItem = refreshed;
-                DocumentsGrid.ScrollIntoView(refreshed);
+                ScrollToRow(refreshed);
             }
 
             DetailTypeSavedText.Visibility = Visibility.Visible;

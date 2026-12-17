@@ -580,11 +580,14 @@ public partial class SheetComposerWindow : Window
             return null;
         }
 
-        if (bytes is not { Length: > 0 })
-        {
-            return null;
-        }
+        return DecodeArt(bytes);
+    }
 
+    /// <summary>A stored drawing's picture, decoded no wider than asked; null when there is none or it cannot be read. Also
+    /// decodes the Details tab's thumbnails, off the screen's thread.</summary>
+    internal static BitmapSource? DecodeArt(byte[]? bytes, int? width = null)
+    {
+        if (bytes is not { Length: > 0 }) return null;
         try
         {
             var bmp = new BitmapImage();
@@ -592,6 +595,7 @@ public partial class SheetComposerWindow : Window
             {
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
+                if (width is { } pixels) bmp.DecodePixelWidth = pixels;
                 bmp.StreamSource = ms;
                 bmp.EndInit();
             }

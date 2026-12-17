@@ -78,6 +78,7 @@ public partial class StandardDetailsWindow : Window
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
         _filterRecordsBySelectedGroup = FilterByGroupCheckBox.IsChecked == true;
+        RestoreView();
         await EnsureGroupSchemaStateAsync();
         ApplyCatalogModeLayout(null);
         await LoadGroupsUiAsync();
@@ -377,7 +378,7 @@ public partial class StandardDetailsWindow : Window
     {
         var sheetLayout = _sheetsMode || row?.IsSheet == true;
         CatalogListColumn.MinWidth = sheetLayout ? 470 : 360;
-        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : 2.6, GridUnitType.Star);
+        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : ShowsThumbnails ? 4.5 : 2.6, GridUnitType.Star);
         // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
         ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);

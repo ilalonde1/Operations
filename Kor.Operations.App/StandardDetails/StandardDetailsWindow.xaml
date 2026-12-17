@@ -305,6 +305,17 @@
                             <RadioButton x:Name="PartsTab" GroupName="Catalog" Content="Parts" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
                         </StackPanel>
                     </Border>
+                    <StackPanel x:Name="ViewSwitchPanel" Grid.Column="1" Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+                        <Border Background="#FFE7EAEE" CornerRadius="9" Padding="3">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="ListSwitch" GroupName="DetailsView" Content="List" IsChecked="True" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="One line for each detail"/>
+                                <RadioButton x:Name="ThumbnailsSwitch" GroupName="DetailsView" Content="Thumbnails" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="The drawings side by side"/>
+                            </StackPanel>
+                        </Border>
+                        <Slider x:Name="ThumbnailSizeSlider" Width="110" Margin="12,0,0,0" VerticalAlignment="Center" Minimum="140" Maximum="420" Value="220"
+                                SmallChange="20" LargeChange="60" TickFrequency="20" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Visibility="Collapsed"
+                                ValueChanged="ThumbnailSize_Changed" ToolTip="Smaller or larger thumbnails" AutomationProperties.Name="Thumbnail size"/>
+                    </StackPanel>
                     <!-- The whole filtered list as ONE PDF for Bluebeam markup, built on demand from the store.
                          Not a package: nothing is saved anywhere but a temp file the viewer opens. -->
                     <!-- No Height and no Padding: RejectButtonStyle's template hard-codes Padding="20,9"
@@ -321,6 +332,54 @@
                 </Grid>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
+                    <Grid>
+                    <!-- Rows of tiles, only those in view built (StandardDetailsWindow.Thumbnails.cs); a click selects in the list below. -->
+                    <ListBox x:Name="ThumbnailList" Visibility="Collapsed" Margin="10,10,0,6" Background="Transparent" BorderThickness="0"
+                             SizeChanged="ThumbnailList_SizeChanged" Focusable="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ItemsControl ItemsSource="{Binding}" Focusable="False">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Click="Thumbnail_Click" Width="{Binding Tag.Width, ElementName=ThumbnailList}" Margin="0,0,10,10" Cursor="Hand"
+                                                    ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Number}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="b" Background="White" BorderBrush="#FFE1E4E8" BorderThickness="2" CornerRadius="8" Padding="6">
+                                                            <StackPanel>
+                                                                <Grid Height="{Binding Tag.Height, ElementName=ThumbnailList}">
+                                                                    <Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                                    <TextBlock Text="{Binding Note}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#FF7B8B9A"/>
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" Foreground="#FF20262D" Margin="0,6,0,0"/>
+                                                                <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="32"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFF8FAFC"/></Trigger>
+                                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF5E7185"/></Trigger>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FFDD5A2A"/></DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <DataGrid x:Name="DocumentsGrid" HorizontalScrollBarVisibility="Disabled"
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
@@ -425,6 +484,7 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+                    </Grid>
                 </Border>
             </Grid>
 

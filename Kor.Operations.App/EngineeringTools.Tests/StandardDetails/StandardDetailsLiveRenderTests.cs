@@ -411,7 +411,7 @@ public sealed class StandardDetailsLiveRenderTests
 
     /// <summary>Runs the dispatcher until the condition holds or the time is up - the window's loads are
     /// async continuations on this thread, so nothing completes unless the dispatcher runs.</summary>
-    private static void Pump(Func<bool> done, TimeSpan limit)
+    internal static void Pump(Func<bool> done, TimeSpan limit)
     {
         var until = DateTime.UtcNow + limit;
         while (!done() && DateTime.UtcNow < until)
@@ -427,7 +427,7 @@ public sealed class StandardDetailsLiveRenderTests
         Dispatcher.PushFrame(last);
     }
 
-    private static void Render(Window window, string path)
+    internal static void Render(Window window, string path)
     {
         var root = (FrameworkElement)window.Content;
         root.UpdateLayout();

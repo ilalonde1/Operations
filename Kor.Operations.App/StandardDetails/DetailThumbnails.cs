@@ -1,0 +1,163 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+
+namespace Kor.Operations.StandardDetails;
+
+/// <summary>
+/// The pictures of the Details tab's thumbnails, read only when a thumbnail comes into view: a few at a time, the newest
+/// request first (what is on screen now, not what was scrolled past), decoded off the screen's thread at the size shown, and
+/// the last ones kept. Used from the window's thread only.
+/// </summary>
+internal sealed class DetailThumbnails
+{
+    internal const int Kept = 200;      // at most about half a megabyte each
+    private const int AtOnce = 4;
+    private const int Waiting = 60;     // more than any screen shows; older requests were scrolled past and are asked for again
+
+    private readonly Func<string, Task<byte[]?>> _loadArt;
+    private readonly Dictionary<(string Number, int Width), LinkedListNode<((string Number, int Width) Key, BitmapSource? Picture)>> _ready = new();
+    private readonly LinkedList<((string Number, int Width) Key, BitmapSource? Picture)> _byUse = new();
+    private readonly List<((string Number, int Width) Key, Action Ready)> _waiting = new();
+    private int _loading;
+    private int _generation;
+
+    internal DetailThumbnails(Func<string, Task<byte[]?>> loadArt) => _loadArt = loadArt;
+
+    /// <summary>The drawings may have changed: read them again.</summary>
+    internal void Clear()
+    {
+        _generation++;
+        _ready.Clear();
+        _byUse.Clear();
+        _waiting.Clear();
+    }
+
+    /// <summary>True with the picture (null when the detail has none) if it is here; otherwise it is asked for, and ready is
+    /// called when it has come.</summary>
+    internal bool TryGet(string number, int width, Action ready, out BitmapSource? picture)
+    {
+        if (_ready.TryGetValue((number, width), out var node))
+        {
+            _byUse.Remove(node);
+            _byUse.AddFirst(node);
+            picture = node.Value.Picture;
+            return true;
+        }
+
+        picture = null;
+        _waiting.RemoveAll(x => x.Key == (number, width));
+        _waiting.Add(((number, width), ready));
+        if (_waiting.Count > Waiting) _waiting.RemoveAt(0);
+        while (_loading < AtOnce && _waiting.Count > 0) _ = LoadNewestAsync();
+        return false;
+    }
+
+    private async Task LoadNewestAsync()
+    {
+        _loading++;
+        try
+        {
+            while (_waiting.Count > 0)
+            {
+                var (key, ready) = _waiting[^1];
+                _waiting.RemoveAt(_waiting.Count - 1);
+                var generation = _generation;
+                BitmapSource? picture = null;
+                try { picture = await Task.Run(async () => SheetComposerWindow.DecodeArt(await _loadArt(key.Number), key.Width)); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Standard Details: the thumbnail of {Number} could not be read.", key.Number); }
+                if (generation != _generation) continue;
+                if (!_ready.ContainsKey(key)) _ready[key] = _byUse.AddFirst((key, picture));
+                if (_byUse.Count > Kept)
+                {
+                    _ready.Remove(_byUse.Last!.Value.Key);
+                    _byUse.RemoveLast();
+                }
+
+                ready();
+            }
+        }
+        finally { _loading--; }
+    }
+}
+
+/// <summary>One thumbnail: its picture is asked for when the list first shows it, which is when it is bound.</summary>
+internal sealed class ThumbnailTile : INotifyPropertyChanged
+{
+    private readonly DetailThumbnails _pictures;
+    private readonly Func<int> _width;
+    private bool _isSelected;
+
+    internal ThumbnailTile(object row, string number, string title, DetailThumbnails pictures, Func<int> width)
+        => (Row, Number, Title, _pictures, _width) = (row, number, title, pictures, width);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal object Row { get; }
+
+    public string Number { get; }
+
+    public string Title { get; }
+
+    public string Note { get; private set; } = "";
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set { _isSelected = value; Changed(nameof(IsSelected)); }
+    }
+
+    public BitmapSource? Picture
+    {
+        get
+        {
+            var here = _pictures.TryGet(Number, _width(), () => Changed(nameof(Picture)), out var picture);
+            var note = picture is not null ? "" : here ? "No drawing" : "Loading…";
+            if (note != Note) { Note = note; Changed(nameof(Note)); }
+            return picture;
+        }
+    }
+
+    private void Changed(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+}
+
+/// <summary>How this user last looked at the Details tab, kept beside the app's other window states
+/// (FileSync.FileSyncWindowState). Losing it costs one click, so a failure is not shown.</summary>
+internal sealed class StandardDetailsView
+{
+    internal const double SmallestTile = 140, LargestTile = 420;
+
+    public bool Thumbnails { get; set; }
+
+    public double TileWidth { get; set; } = 220;
+
+    /// <summary>Where it is kept; a test points it elsewhere.</summary>
+    internal static string StatePath { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KorOperations", "standard-details-view.json");
+
+    internal static StandardDetailsView Load()
+    {
+        try
+        {
+            var view = File.Exists(StatePath) ? JsonSerializer.Deserialize<StandardDetailsView>(File.ReadAllText(StatePath)) ?? new() : new();
+            view.TileWidth = Math.Clamp(view.TileWidth, SmallestTile, LargestTile);
+            return view;
+        }
+        catch { return new(); }
+    }
+
+    internal void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(this));
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "Standard Details: the view choice was not kept."); }
+    }
+}
