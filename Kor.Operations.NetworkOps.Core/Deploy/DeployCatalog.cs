@@ -23,9 +23,9 @@ public static class DeployCatalog
     public static readonly IReadOnlyList<DeployOp> All =
     [
         new(MigrateToKorOps, "Migrate / update to KOR Operations",
-            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V39 (2026-12-16, app 2026.12.16.1), the Standard Details build: V37 plus project detail sets and the guided Compose Sheet, Publish to Master and Save layout from Master. Publishers: Ian, Nelson, Lindsay; Griffin and Jim save job sets only. V38 was never put on the share. Which PCs get it is the device list given when the op is run, not this package; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
+            "Puts this PC on the current KOR Operations build at C:\\KOR-Operations (add-in 1.0.0.56): migrates it off C:\\Newerforma the first time, or updates it in place after that. Re-registers the Outlook add-in to the new path, replaces stale shortcuts, removes C:\\Newerforma. Closes the app and Outlook for about a minute. V40 (2026-12-16, app 2026.12.16.2), the Standard Details follow-up: V39 plus black-and-white capture at publish, tick details and sheets then one click for the PDF, plain words and only usable buttons for engineers, small-window fixes, and the KOR Bluebeam tool sets (Tools > Update Bluebeam tool sets, Tools > Add KOR details to my Bluebeam). Publishers unchanged from V39: Ian, Nelson, Lindsay; Griffin and Jim save job sets only. V38 was never put on the share. Which PCs get it is the device list given when the op is run, not this package; the add-in is unchanged, so a PC already on it keeps its Outlook add-in and only the app is replaced.",
             Disruptive: true, TimeoutSeconds: 900,
-            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V39.zip"),
+            PackageSharePath: @"\\KOR-FS01\Library\11 IT\_Applications\Newerforma\New\V40.zip"),
     ];
 
     public static DeployOp? Get(string key) => All.FirstOrDefault(o => o.Key == key);
