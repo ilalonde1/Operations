@@ -26,6 +26,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked; an
 /// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both;
 /// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
+/// an engineer reads "Not ready yet" on the pending details, in the list, under the thumbnail and on the PDF's strip, and on no sheet;
 /// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
 /// CanSeeSaveLayout's own test); each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
@@ -177,6 +178,7 @@ public sealed class StandardDetailsEngineerWalkTests
             Click(window.ShowPickedButton);
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 3 && Shown(window).Count == 3 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
             Assert.Equal(new[] { first, second, third }, Enumerable.Range(0, window.DocumentsGrid.Items.Count).Select(x => Number(window, x)));
+            var rows = window.DocumentsGrid.Items.Cast<object>().ToList();
             Assert.Equal("1 sheet is on the Sheets tab.", window.PickNoteText.Text);
             StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-shown.png"));
             window.SheetsTab.IsChecked = true;
@@ -188,6 +190,7 @@ public sealed class StandardDetailsEngineerWalkTests
             StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-none-here.png"));
             (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
             StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+            Assert.True(window.ListPickColumn.ActualWidth >= 36, "the tick boxes are cut");
             StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-smallest.png"));
             (window.Width, window.Height) = (1600, 1000);
             Click(window.GoToDetailsButton);
@@ -220,7 +223,14 @@ public sealed class StandardDetailsEngineerWalkTests
                 var pages = pdf.GetPages().ToList();
                 Say(string.Join("; ", pages.Select(x => $"{x.Width:0} x {x.Height:0}")));
                 Assert.Equal(4, pages.Count);
-                foreach (var (number, page) in new[] { first, second, third }.Zip(pages)) Assert.Contains(number, string.Join(" ", page.GetWords()));
+                foreach (var (row, page) in rows.Zip(pages))
+                {
+                    var words = string.Join(" ", page.GetWords());
+                    Assert.Contains((string)Value(row, "DetailNumber")!, words);
+                    Assert.Equal((string)Value(row, "NotReadyText")! != "", words.Contains("Not ready yet"));
+                }
+
+                Assert.Contains(rows, x => (string)Value(x, "NotReadyText")! != "");
             }
 
             File.Copy(made!, Path.Combine(_pictures, "walk-picks.pdf"), overwrite: true);
@@ -322,9 +332,28 @@ public sealed class StandardDetailsEngineerWalkTests
             foreach (var status in new[] { "Approved", "approved", "Pending", "pending" })
                 if (!gatekeeper) Assert.DoesNotContain(status, words);
             if (gatekeeper) Assert.Contains("Pending", words);
+            var marked = all.Where(x => (string)Value(x, "NotReadyText")! != "").ToList();
+            Say($"{marked.Count} of {all.Count} say \"Not ready yet\"");
+            Assert.All(marked, x => Assert.Contains((string)Value(x, "StatusLabel")!, new[] { "Pending", "Held" }));
+            Assert.Equal(!gatekeeper && tab == window.DetailsTab, marked.Count > 0);
+            Assert.Equal(marked.Count > 0, words.Contains("Not ready yet"));
             Assert.Equal(StandardDetailsWindow.Purpose(gatekeeper), window.PurposeText.Text);
             ReadButtons(window, gatekeeper, sheet: tab == window.SheetsTab);
-            if (tab == window.DetailsTab) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}.png"));
+            var picture = Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}");
+            StandardDetailsLiveRenderTests.Render(window, picture + (tab == window.DetailsTab ? ".png" : "-sheets.png"));
+            if (tab == window.SheetsTab) continue;
+            Tick(window, window.DocumentsGrid, 0);
+            (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+            StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+            StandardDetailsLiveRenderTests.Render(window, picture + "-smallest.png");
+            (window.Width, window.Height) = (1320, 800);
+            window.ThumbnailsSwitch.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 2 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+            Assert.Equal(!gatekeeper, Find<TextBlock>(window.ThumbnailList).Any(x => x.IsVisible && x.Text == "Not ready yet"));
+            StandardDetailsLiveRenderTests.Render(window, picture + "-thumbnails.png");
+            (window.Width, window.Height) = (1600, 1000);
+            window.ThumbnailsSwitch.IsChecked = false;
+            window.ListSwitch.IsChecked = true;
         }
     }
 

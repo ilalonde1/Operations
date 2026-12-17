@@ -187,6 +187,12 @@ public partial class StandardDetailsWindow : Window
     /// instead (Jim, 16 Dec). Parts keep their status for everyone: nothing records when a part was drawn.</summary>
     internal static bool SeesStatus(bool mayDecide, bool isPart) => mayDecide || isPart;
 
+    /// <summary>What someone who does not decide reads on a detail that is pending or on hold (Griffin, 16 Dec: "how is it in the library if
+    /// it's pending?"). The rest say nothing: an approved one still waits for a publish, so none is called ready. Nor does a sheet:
+    /// all 57 were pending on 16 Dec, and a mark on every one says nothing.</summary>
+    internal static string NotReady(bool mayDecide, bool isPart, bool isSheet, string statusLabel)
+        => !SeesStatus(mayDecide, isPart) && !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+
     private bool MayDecide => _policy?.CanApproveOrReject() == true;
 
     /// <summary>A day as the list, the pane and the PDFs write it, in the reader's own calendar.</summary>
@@ -436,7 +442,7 @@ public partial class StandardDetailsWindow : Window
         // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
         ListStatusColumn.Header = _partsMode ? "STATUS" : MayDecide ? "STATUS, CAPTURED" : "DRAWING CAPTURED";
         ListPickColumn.Visibility = _partsMode || _korStandardsRepo is null ? Visibility.Collapsed : Visibility.Visible;
-        ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
+        ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : _sheetsMode ? 76 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);
         PreviewEmpty.MaxWidth = sheetLayout ? 520 : 360;

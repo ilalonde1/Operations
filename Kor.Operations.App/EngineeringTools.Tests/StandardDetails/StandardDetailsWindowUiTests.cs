@@ -92,6 +92,18 @@ public sealed class StandardDetailsWindowUiTests
     public void The_status_is_for_those_who_decide_it(bool mayDecide, bool isPart, bool sees)
         => Assert.Equal(sees, StandardDetailsWindow.SeesStatus(mayDecide, isPart));
 
+    [Theory]
+    [InlineData(false, false, false, "Pending", "Not ready yet")]
+    [InlineData(false, false, false, "Held", "Not ready yet")]
+    [InlineData(false, false, false, "Approved", "")] // it may still wait for a publish, so nothing is promised
+    [InlineData(false, false, false, "Rejected", "")]
+    [InlineData(false, false, true, "Pending", "")]
+    [InlineData(false, true, false, "Pending", "")]
+    [InlineData(true, false, false, "Pending", "")]
+    [InlineData(true, false, false, "Held", "")]
+    public void An_engineer_is_told_which_details_are_not_ready(bool mayDecide, bool isPart, bool isSheet, string status, string says)
+        => Assert.Equal(says, StandardDetailsWindow.NotReady(mayDecide, isPart, isSheet, status));
+
     /// <summary>16 Dec call: Griffin could not approve and nothing said why; the words promised drafters more than Approve gives.</summary>
     [Theory]
     //          approve enabled mayDecide promoter status      part   says

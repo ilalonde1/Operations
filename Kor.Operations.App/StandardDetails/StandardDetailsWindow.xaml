@@ -372,7 +372,12 @@
                                                                     <TextBlock Text="{Binding Note}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#FF7B8B9A"/>
                                                                 </Grid>
                                                                 <TextBlock Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" Foreground="#FF20262D" Margin="0,6,0,0"/>
-                                                                <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="32"/>
+                                                                <DockPanel Height="32">
+                                                                    <TextBlock DockPanel.Dock="Top" Text="{Binding Row.NotReadyText}" FontSize="12" FontWeight="SemiBold" Foreground="#FF8A6D1F" ToolTip="No gatekeeper has cleared this detail for drafters to place.">
+                                                                        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Row.NotReadyText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                                    </TextBlock>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                                                </DockPanel>
                                                             </StackPanel>
                                                         </Border>
                                                         <ControlTemplate.Triggers>
@@ -428,7 +433,7 @@
                             </GroupStyle>
                         </DataGrid.GroupStyle>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn x:Name="ListPickColumn" Width="34" CanUserResize="False">
+                            <DataGridTemplateColumn x:Name="ListPickColumn" Width="36" MinWidth="36" CanUserResize="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="Transparent" Padding="10,14,4,14" Cursor="Hand" PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="Tick to add it to your PDF">
@@ -446,7 +451,7 @@
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="10,4,10,4"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF3B434C"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="160">
+                            <DataGridTextColumn Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="130">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,4,10,4"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#FF252B31"/></Style>
                                 </DataGridTextColumn.ElementStyle>
@@ -505,6 +510,11 @@
                                                     </TextBlock.Style>
                                                 </TextBlock>
                                             </StackPanel>
+                                        </Border>
+                                        <!-- For those who do not see the status above (NotReady). -->
+                                        <Border CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" Background="#FFFBF3E2" ToolTip="No gatekeeper has cleared this detail for drafters to place.">
+                                            <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding NotReadyText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+                                            <TextBlock Text="{Binding NotReadyText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF8A6D1F"/>
                                         </Border>
                                         <!-- The day the stored drawing was captured from Revit: not a claim that the detail changed that day. -->
                                         <TextBlock Text="{Binding CapturedDay}" FontSize="12" Foreground="#FF68727D" Margin="2,2,0,0"
