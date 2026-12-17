@@ -29,7 +29,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// an engineer reads "Not ready yet" on the pending details, in the list, under the thumbnail and on the PDF's strip, and on no sheet;
 /// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
 /// CanSeeSaveLayout's own test); in a small window nothing over the list or beside the drawing, and no heading, is cut or covered, and the drawing keeps a usable height; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
-/// Does not cover: how it looks (look at the pictures).
+/// Does not cover: how it looks (look at the pictures); in a small window, the search box, the words on the chips, and the bar of picks.
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
 [Trait("Speed", "Slow")]
@@ -366,7 +366,7 @@ public sealed class StandardDetailsEngineerWalkTests
             StandardDetailsLiveRenderTests.Pump(() => show switch
             {
                 "sheets" => window.DocumentsGrid.Items.Count == 57,
-                "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is > 0 and not 57,
+                "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is > 0 and not 57 and not 631,
                 _ => window.DocumentsGrid.Items.Count == 631,
             }, TimeSpan.FromSeconds(30));
             var items = window.DocumentsGrid.Items.Cast<object>().ToList();
@@ -378,21 +378,41 @@ public sealed class StandardDetailsEngineerWalkTests
             };
             foreach (var (chosen, row) in choices)
             {
+                window.SheetDetailsWrap.Children.Clear(); // the links of the one before are not what is waited for
                 window.DocumentsGrid.SelectedItem = row;
-                StandardDetailsLiveRenderTests.Pump(() => row is null || (window.PreviewImage.Source is not null && (show != "sheets" || window.SheetDetailsWrap.Children.Count > 0)), TimeSpan.FromSeconds(10));
-                foreach (var (width, height) in new[] { (window.MinWidth, window.MinHeight), (1140, window.MinHeight), (1230, window.MinHeight), (1320, window.MinHeight), (1320, 800) })
-                {
-                    (window.Width, window.Height) = (width, height);
-                    StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(150));
-                    if (show == "thumbnails") StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
-                    var name = $"{who}, {show}, {chosen}, {width:0} x {height:0}";
-                    if (width <= window.MinWidth || height >= 800) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{who}-{width:0}-{show}-{chosen.Split(',')[0].Replace(' ', '-')}.png"));
-                    faults.AddRange(SmallWindowFaults(window, show, row is not null, name, oneRow: width >= 1320).Select(x => $"{name}: {x}"));
-                }
+                StandardDetailsLiveRenderTests.Pump(() => Loaded(show, row), TimeSpan.FromSeconds(30));
+                Assert.True(Loaded(show, row), $"{who}, {show}, {chosen}: the drawing or the links did not load");
+                Sizes(show, chosen, row is not null);
             }
+
+            if (show != "sheets") continue;
+
+            // A detail opened from a sheet has the Back button over its title, which takes height from the drawing.
+            window.SheetDetailsWrap.Children.Clear();
+            window.DocumentsGrid.SelectedItem = choices[1].Item2;
+            StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0, TimeSpan.FromSeconds(30));
+            Click((Button)window.SheetDetailsWrap.Children[0]);
+            StandardDetailsLiveRenderTests.Pump(() => window.BackToSheetButton.IsVisible && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+            Assert.True(window.BackToSheetButton.IsVisible && window.PreviewImage.Source is not null);
+            Sizes("thumbnails", "opened from a sheet", true);
         }
 
         return faults;
+
+        bool Loaded(string show, object? row) => row is null || (window.PreviewImage.Source is not null && (show != "sheets" || window.SheetDetailsWrap.Children.Count > 0));
+
+        void Sizes(string show, string chosen, bool any)
+        {
+            foreach (var (width, height) in new[] { (window.MinWidth, window.MinHeight), (1140, window.MinHeight), (1230, window.MinHeight), (1320, window.MinHeight), (1320, 800) })
+            {
+                (window.Width, window.Height) = (width, height);
+                StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(150));
+                if (show == "thumbnails") StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+                var name = $"{who}, {show}, {chosen}, {width:0} x {height:0}";
+                if (width <= window.MinWidth || height >= 800) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{who}-{width:0}-{show}-{chosen.Split(',')[0].Replace(' ', '-')}.png"));
+                faults.AddRange(SmallWindowFaults(window, show, any, name, oneRow: width >= 1320).Select(x => $"{name}: {x}"));
+            }
+        }
     }
 
     private List<string> SmallWindowFaults(StandardDetailsWindow window, string show, bool chosen, string name, bool oneRow)
@@ -403,7 +423,7 @@ public sealed class StandardDetailsEngineerWalkTests
         Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, over.Count);
         var decide = new[] { window.RejectButton, window.ApproveButton }.Where(x => x.IsVisible).ToList();
         var all = over.Concat(((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>())
-            .Concat(new FrameworkElement[] { window.KindFilterCombo, window.HeroSummaryText, window.DetailTitleText, window.DetailStatusPill, window.DetailTypeCombo, window.OpenSheetPdfButton, window.ActionHintText })
+            .Concat(new FrameworkElement[] { window.KindFilterCombo, window.HeroSummaryText, window.BackToSheetButton, window.DetailTitleText, window.DetailStatusPill, window.DetailTypeCombo, window.OpenSheetPdfButton, window.ActionHintText })
             .Concat(decide).Where(x => x.IsVisible).ToList();
         var found = LogicalTree.CutOrCovered(root, all.Where(x => x is not RadioButton || over.Contains(x))); // the chips are round, with nothing at their corners
         found.AddRange(LogicalTree.CutOrCovered(root, decide.Append(window.OpenSheetPdfButton).Where(x => x.IsVisible).Select(x => (FrameworkElement)x.Content)).Select(x => "the words of a button: " + x));
