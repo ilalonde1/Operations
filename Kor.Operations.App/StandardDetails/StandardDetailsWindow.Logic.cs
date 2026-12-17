@@ -224,6 +224,7 @@ public partial class StandardDetailsWindow
                         Title = string.IsNullOrWhiteSpace(p.TypeName) ? p.FamilyName : p.TypeName,
                         GroupName = p.Palette,
                         StatusLabel = PartStatusLabel(p),
+                        ShowsStatus = SeesStatus(MayDecide, isPart: true),
                         RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}  ·  {StatusWord(PartStatusLabel(p))}"
                     }).ToList();
                 }
@@ -231,8 +232,11 @@ public partial class StandardDetailsWindow
                 {
                     var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
                     if (generation != _catalogLoadGeneration) return;
-                    _documentSnapshot = details.Select(d => new DocumentRow
+                    _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
                     {
+                        var (d, status) = x;
+                        return new DocumentRow
+                        {
                         DocumentId = 0,
                         IsDetail = true,
                         IsSheet = d.IsSheet,
@@ -245,10 +249,12 @@ public partial class StandardDetailsWindow
                         CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
                         LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
                         StatusLabel = DetailStatusLabel(d),
-                        CapturedAtUtc = d.CapturedAtUtc,
+                        ShowsStatus = SeesStatus(MayDecide, isPart: false),
+                        CapturedDay = Day(d.CapturedAtUtc),
                         RightSubtitle = sheetsMode
-                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}  ·  {StatusWord(DetailStatusLabel(d))}"
-                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}  ·  {StatusWord(DetailStatusLabel(d))}"
+                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
+                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
+                        };
                     }).ToList();
                 }
                 _versionSnapshot = new List<VersionRow>();
@@ -1529,7 +1535,7 @@ public partial class StandardDetailsWindow
 
     /// <summary>What a detail's PDF page says of it. The drawing and its date are read when the page is made, not taken from the list.</summary>
     private static ReviewSetItem PdfItem(DocumentRow row)
-        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, null);
+        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.ShowsStatus ? row.StatusLabel : "", null);
 
     private void ShowScrollableMessage(string title, string message, MessageBoxImage icon)
     {
@@ -1899,7 +1905,8 @@ public partial class StandardDetailsWindow
         // is the sheet collection instead. Editing off that would write the wrong value.
         public string Discipline { get; set; } = string.Empty;
         public bool IsSheet { get; set; }
-        public DateTime? CapturedAtUtc { get; set; }
+        public bool ShowsStatus { get; set; }
+        public string CapturedDay { get; set; } = string.Empty;
         // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
         // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
         // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.

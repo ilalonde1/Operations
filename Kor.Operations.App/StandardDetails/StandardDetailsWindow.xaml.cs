@@ -165,6 +165,16 @@ public partial class StandardDetailsWindow : Window
         return $"{Plural(labels.Count, "part")}  ·  {approved} approved  ·  {pending} pending" + (rejected > 0 ? $"  ·  {rejected} rejected" : "");
     }
 
+    /// <summary>Who sees Approved, Pending and the rest: the people who decide it. An engineer sees when the drawing was captured
+    /// instead (Jim, 16 Dec). Parts keep their status for everyone: nothing records when a part was drawn.</summary>
+    internal static bool SeesStatus(bool mayDecide, bool isPart) => mayDecide || isPart;
+
+    private bool MayDecide => _policy?.CanApproveOrReject() == true;
+
+    /// <summary>A day as the list, the pane and the PDFs write it, in the reader's own calendar.</summary>
+    internal static string Day(DateTime? utc, TimeZoneInfo? zone = null)
+        => utc is { } at ? LocalTime(at, zone).ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "";
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
@@ -176,13 +186,13 @@ public partial class StandardDetailsWindow : Window
         {
             var collections = _documentSnapshot.Select(x => x.ViewGroup).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}  ·  {approved} approved";
+            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}" + (MayDecide ? $"  ·  {approved} approved" : "");
         }
         else
         {
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             var pending = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Pending", StringComparison.Ordinal) || string.Equals(x.StatusLabel, "Held", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No details" : $"{Plural(n, "detail")}  ·  {approved} approved  ·  {pending} pending";
+            HeroSummaryText.Text = n == 0 ? "No details" : Plural(n, "detail") + (MayDecide ? $"  ·  {approved} approved  ·  {pending} pending" : "");
         }
     }
 
@@ -215,7 +225,8 @@ public partial class StandardDetailsWindow : Window
 
         DetailTitleText.Text = string.IsNullOrWhiteSpace(row.Title) ? row.DetailNumber : row.Title;
         DetailSubtitleText.Text = row.RightSubtitle;
-        ApplyStatusPill(row.StatusLabel);
+        if (row.ShowsStatus) ApplyStatusPill(row.StatusLabel);
+        else DetailStatusPill.Visibility = Visibility.Collapsed;
         ApproveButton.Visibility = Visibility.Visible;
         RejectButton.Visibility = Visibility.Visible;
         ActionHintText.Text = row.IsPart
@@ -279,7 +290,7 @@ public partial class StandardDetailsWindow : Window
     internal static string CaptureCaption(DateTime? capturedAtUtc, TimeZoneInfo? zone = null)
     {
         if (capturedAtUtc is not { } utc) return "No captured drawing.";
-        return "captured " + LocalTime(utc, zone).ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return "captured " + Day(utc, zone);
     }
 
     private void ShowPreviewBytes(byte[] png)
@@ -380,6 +391,7 @@ public partial class StandardDetailsWindow : Window
         CatalogListColumn.MinWidth = sheetLayout ? 470 : 360;
         CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : ShowsThumbnails ? 4.5 : 2.6, GridUnitType.Star);
         // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
+        ListStatusColumn.Header = _partsMode ? "STATUS" : MayDecide ? "STATUS, CAPTURED" : "DRAWING CAPTURED";
         ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);

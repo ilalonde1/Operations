@@ -82,6 +82,16 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("No captured drawing.", StandardDetailsWindow.CaptureCaption(null, pacific));
     }
 
+    /// <summary>Jim, 16 Dec: when a detail was drawn says more to an engineer than "pending". Who may decide still sees the status;
+    /// a part keeps it, having no date. Does not cover the window itself (StandardDetailsEngineerWalkTests).</summary>
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void The_status_is_for_those_who_decide_it(bool mayDecide, bool isPart, bool sees)
+        => Assert.Equal(sees, StandardDetailsWindow.SeesStatus(mayDecide, isPart));
+
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()
     {

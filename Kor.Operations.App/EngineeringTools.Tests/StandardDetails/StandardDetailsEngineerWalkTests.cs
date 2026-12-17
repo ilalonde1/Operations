@@ -17,13 +17,14 @@ using Xunit;
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
 /// <summary>
-/// What the engineers asked for on 16 Dec, walked on the real window and the live catalogue as an engineer sees it (no role is
-/// set in a testhost, so this user may not approve). Read only. Each step is rendered to walk-*.png to look at, in
+/// What the engineers asked for on 16 Dec, walked on the real window and the live catalogue as an engineer sees it (the
+/// walk takes this user out of every role, whoever runs it). Read only. Each step is rendered to walk-*.png to look at, in
 /// %TEMP%\kor-standard-details-live. Like StandardDetailsLiveRenderTests it passes doing nothing without the installed app.
 ///
-/// Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects; Back
-/// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked.
-/// Does not cover: how it looks (look at the pictures), or a gatekeeper's view.
+/// Each walk runs alone in its process (--filter one). Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects; Back
+/// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked; an
+/// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both.
+/// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
 [Trait("Speed", "Slow")]
@@ -111,6 +112,39 @@ public sealed class StandardDetailsEngineerWalkTests
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });
 
+    // Both in one walk: WPF allows one Application a process, and it belongs to the thread that made it.
+    [Fact]
+    public void The_status_and_the_date() => Walk("status", window =>
+    {
+        ReadStatuses(window, gatekeeper: false);
+        window.Close();
+        SetRoles(new[] { "*", "nobody", "nobody" });
+        var theirs = Open();
+        try { ReadStatuses(theirs, gatekeeper: true); }
+        finally { theirs.Close(); }
+    });
+
+    private void ReadStatuses(StandardDetailsWindow window, bool gatekeeper)
+    {
+        foreach (var tab in new[] { window.DetailsTab, window.SheetsTab })
+        {
+            tab.IsChecked = true;
+            var rows = tab == window.DetailsTab ? 631 : 57;
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == rows, TimeSpan.FromSeconds(30));
+            window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[1];
+            StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+            var all = window.DocumentsGrid.Items.Cast<object>().ToList();
+            Say($"{tab.Content}: {all.Count(x => (string)Value(x, "CapturedDay")! != "")} of {all.Count} have a date; {all.Count(x => (bool)Value(x, "ShowsStatus")!)} show a status; \"{window.HeroSummaryText.Text}\"; \"{window.DetailSubtitleText.Text}\"");
+            Assert.Equal(rows, all.Count);
+            Assert.All(all, x => Assert.NotEqual("", Value(x, "CapturedDay")));
+            var words = string.Join("|", Find<TextBlock>(window).Where(x => x.IsVisible).Select(x => x.Text));
+            foreach (var status in new[] { "Approved", "approved", "Pending", "pending" })
+                if (!gatekeeper) Assert.DoesNotContain(status, words.Replace("Approve the details", ""));
+            if (gatekeeper) Assert.Contains("Pending", words);
+            if (tab == window.DetailsTab) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}.png"));
+        }
+    }
+
     private void Say(string line) => _said.Add(line);
 
     private static object? Value(object? row, string property) => row?.GetType().GetProperty(property)?.GetValue(row);
@@ -129,6 +163,18 @@ public sealed class StandardDetailsEngineerWalkTests
         }
     }
 
+    private static StandardDetailsWindow Open()
+    {
+        var window = new StandardDetailsWindow
+        {
+            Left = -20000, Top = -20000, Width = 1600, Height = 1000,
+            ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+        };
+        window.Show();
+        StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count > 0 && window.ActivityMessageText.Text == "Ready.", TimeSpan.FromSeconds(60));
+        return window;
+    }
+
     private void Walk(string name, Action<StandardDetailsWindow> steps)
     {
         if (!File.Exists(StandardDetailsLiveRenderTests.InstalledConfig)) return;
@@ -136,6 +182,7 @@ public sealed class StandardDetailsEngineerWalkTests
         Exception? failure = null;
         var usual = StandardDetailsView.StatePath; // never the choice of whoever runs the test
         StandardDetailsView.StatePath = Path.Combine(Path.GetTempPath(), $"kor-sd-view-{Guid.NewGuid():N}.json");
+        var usualRoles = SetRoles(new[] { "nobody", "nobody", "nobody" });
         var thread = new Thread(() =>
         {
             try
@@ -147,13 +194,7 @@ public sealed class StandardDetailsEngineerWalkTests
                     Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
                 });
                 AppServices.Initialize(StandardDetailsLiveRenderTests.BuildServices(XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig)));
-                var window = new StandardDetailsWindow
-                {
-                    Left = -20000, Top = -20000, Width = 1600, Height = 1000,
-                    ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
-                };
-                window.Show();
-                StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count > 0 && window.ActivityMessageText.Text == "Ready.", TimeSpan.FromSeconds(60));
+                var window = Open();
                 try { steps(window); }
                 catch { StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{name}-failed.png")); throw; }
                 finally { window.Close(); }
@@ -163,10 +204,24 @@ public sealed class StandardDetailsEngineerWalkTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         var ended = thread.Join(TimeSpan.FromMinutes(4));
+        SetRoles(usualRoles);
         File.Delete(StandardDetailsView.StatePath);
         StandardDetailsView.StatePath = usual;
         File.WriteAllLines(Path.Combine(_pictures, $"walk-{name}.txt"), _said);
         Assert.True(ended, "The walk did not finish.");
         Assert.True(failure is null, $"The walk failed: {failure}");
+    }
+
+    // As StandardDetailsUiHostTests does it: the roles are read from the process's own settings, which are read-only.
+    private static string?[] SetRoles(string?[] members)
+    {
+        var keys = new[] { "Approvers", "Publishers", "Admins" }.Select(x => $"SecurityGroup.StandardDetails{x}.Members").ToArray();
+        var settings = System.Configuration.ConfigurationManager.AppSettings;
+        typeof(System.Collections.Specialized.NameObjectCollectionBase)
+            .GetProperty("IsReadOnly", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(settings, false);
+        var before = keys.Select(x => settings[x]).ToArray();
+        for (var i = 0; i < keys.Length; i++) settings.Set(keys[i], members[i] ?? ""); // an empty list lets nobody in, as a missing one does
+        return before;
     }
 }

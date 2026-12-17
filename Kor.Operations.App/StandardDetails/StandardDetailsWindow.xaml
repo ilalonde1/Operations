@@ -431,9 +431,10 @@
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,10,0"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF68727D"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTemplateColumn Header="STATUS" Width="104">
+                            <DataGridTemplateColumn x:Name="ListStatusColumn" Header="STATUS" Width="142">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,4">
                                         <Border CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <Border.Style>
                                                 <Style TargetType="Border">
@@ -445,6 +446,7 @@
                                                         <DataTrigger Binding="{Binding StatusLabel}" Value="Held"><Setter Property="Background" Value="#FFFBF3E2"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding StatusLabel}" Value="Rejected"><Setter Property="Background" Value="#FFFBECEB"/></DataTrigger>
                                                         <DataTrigger Binding="{Binding StatusLabel}" Value="Retired"><Setter Property="Background" Value="#FFEDEEF0"/></DataTrigger>
+                                                        <DataTrigger Binding="{Binding ShowsStatus}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
@@ -479,6 +481,14 @@
                                                 </TextBlock>
                                             </StackPanel>
                                         </Border>
+                                        <!-- The day the stored drawing was captured from Revit: not a claim that the detail changed that day. -->
+                                        <TextBlock Text="{Binding CapturedDay}" FontSize="12" Foreground="#FF68727D" Margin="2,2,0,0"
+                                                   ToolTip="The day this drawing was last captured from Revit. Publishing captures it again, changed or not.">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding CapturedDay}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
