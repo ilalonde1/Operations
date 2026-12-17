@@ -31,6 +31,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// the summary prints the check's stored count; every stop leaves the publish lock byte-for-byte as it was, a success marks
 /// it complete; Revit's backup of THIS publish's temp (from its second save) is removed on success - and reported - and on a
 /// stop after that save, while the MASTER's own backup and another publish's files beside it are never touched.
+/// Row 9677: publish and Save layout open the saved authoring file, not a copy left open; unsaved edits stop both; a save while a
+/// publish runs stops it before the MASTER is replaced.
 /// DOES NOT COVER: Revit (the fake answers what bridge 1.0.74's code says it answers; the real verb is proven in Revit
 /// separately), the permit's own refusals (CataloguePublishPermit, tested in KOR.Drafter), PDF capture (every export fails
 /// and the publish is told to allow it), the WPF message boxes, the live procedure (see the gated live test below).
@@ -55,6 +57,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         _master = Path.Combine(_folder, "MASTER", "KOR-Standard-Details-R24.rvt");
         _authoring = Path.Combine(_folder, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
         File.WriteAllText(_master, "last good master");
+        // A publish and Save layout open the authoring file current, so it has to be there (row 9677).
+        Directory.CreateDirectory(Path.GetDirectoryName(_authoring)!);
+        File.WriteAllText(_authoring, "authoring as saved");
         // What a real MASTER folder holds besides the MASTER: none of it is this publish's, so none of it may be removed.
         foreach (var decoy in Decoys) File.WriteAllText(Path.Combine(MasterDir, decoy), "not this publish's");
         File.WriteAllText(LockPath, "{\"phase\":\"complete\",\"candidate\":null,\"backup\":null}");
@@ -437,7 +442,6 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     [InlineData("authoring")]
     [InlineData("catalogue")]
     [InlineData("layout")]
-    [InlineData("unsaved")]
     [InlineData("save-layout")]
     public async Task Any_one_input_changed_publishes_in_full(string changed)
     {
@@ -449,7 +453,6 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             case "authoring": File.WriteAllText(_authoring, "authoring saved again"); break;
             case "catalogue": _catalogue.OfficeLayout[1] = _catalogue.OfficeLayout[1] with { Payload = _catalogue.OfficeLayout[1].Payload with { Instructions = "new words" } }; break;
             case "layout": _catalogue.LastBuild = _catalogue.LastBuild with { Placements = new[] { _catalogue.LastBuild.Placements[0] with { LeftMm = 11 }, _catalogue.LastBuild.Placements[1] } }; break;
-            case "unsaved": _bridge.OpenDocs[_authoring] = true; _bridge.ExportPdfs = true; break; // a complete capture, so only the unsaved rule can null the hash
         }
 
         var result = await PublishAsync();
@@ -459,7 +462,152 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Equal("built master", File.ReadAllText(_master));
         // The MASTER's hash still equals the last build's in every case, so the drift check is never sent to Revit.
         Assert.DoesNotContain(_bridge.All("sheetlayout"), r => r["mode"]!.GetValue<string>() == "check");
-        if (changed == "unsaved") Assert.Null(_recorder.Hashes!.AuthoringSha256); // what Revit published is not the file's bytes
+    }
+
+    // ------------------------------------------------------------------ The file publish and Save layout build from (row 9677)
+
+    /// <summary>Saves the authoring file with a write time no other save has.</summary>
+    private void SaveAuthoring(string content)
+    {
+        File.WriteAllText(_authoring, content);
+        File.SetLastWriteTimeUtc(_authoring, new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc).AddMinutes(++_authoringSaves));
+    }
+
+    private int _authoringSaves;
+
+    /// <summary>The authoring file open in Revit as it was before the last save, as the previous publish leaves it.</summary>
+    private void AuthoringLeftOpenFromBefore()
+    {
+        _bridge.OpenDocs[_authoring] = false;
+        _bridge.LoadedAs[_authoring] = "authoring of the last publish";
+        SaveAuthoring("authoring as saved");
+    }
+
+    [Fact]
+    public async Task A_publish_builds_from_the_saved_authoring_file_not_a_copy_left_open()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        AuthoringLeftOpenFromBefore();
+        _bridge.ExportPdfs = true;
+
+        var result = await PublishAsync();
+
+        Assert.Null(result.NothingToPublish);
+        Assert.Equal("authoring as saved", _bridge.BuiltFrom);
+        Assert.Equal(Sha(_authoring), _recorder.Hashes!.AuthoringSha256); // the hash recorded is of the file that was built from
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);
+    }
+
+    /// <summary>The stored drawings are captured with Revit's black lines (Jim, 16 Dec: yellow cannot be read on white). "bw" is
+    /// the word the bridge's exportviews takes for it. Does not cover what Revit then draws, or the drawings already stored.</summary>
+    [Fact]
+    public async Task A_publish_captures_the_drawings_in_black_and_white()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        SaveAuthoring("authoring as saved");
+        _bridge.ExportPdfs = true;
+
+        await PublishAsync();
+
+        var exports = _bridge.All("exportviews");
+        Assert.NotEmpty(exports);
+        Assert.All(exports, r => Assert.Equal("bw", r["colors"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Unsaved_authoring_edits_on_the_Revit_computer_stop_the_publish_before_anything_is_built()
+    {
+        _bridge.OpenDocs[_authoring] = true;
+        var lockBefore = File.ReadAllBytes(LockPath);
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Equal("The authoring file is open on the Revit computer with unsaved changes. Save it or close it there, then try again. Nothing was published.", error.Message);
+        Assert.DoesNotContain(_bridge.Verbs(), v => v is "opendoc" or "closedoc" or "preparestandarddetailspublish" or "savedoc");
+        Assert.True(_bridge.OpenDocs[_authoring]); // the edits are still there
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Equal(lockBefore, File.ReadAllBytes(LockPath));
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
+    public async Task An_authoring_file_saved_while_the_publish_runs_stops_it_before_the_master_is_replaced()
+    {
+        _bridge.OnApply = () => SaveAuthoring("saved by a gatekeeper meanwhile");
+        var lockBefore = File.ReadAllBytes(LockPath);
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Equal("The authoring file was saved while the publish was running, so the master was not replaced. Publish again to use the saved file. Nothing was published.", error.Message);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+        Assert.Equal(lockBefore, File.ReadAllBytes(LockPath));
+        Assert.Equal(Decoys.OrderBy(x => x), Directory.GetFiles(MasterDir, "*.rvt").Select(Path.GetFileName).Where(n => n != Path.GetFileName(_master)).OrderBy(x => x)); // no temp left
+    }
+
+    [Fact]
+    public async Task An_authoring_file_out_of_reach_at_the_end_stops_the_publish_before_the_master_is_replaced()
+    {
+        _bridge.OnApply = () => File.Delete(_authoring);
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Equal("The authoring file cannot be reached any more, so it is not known whether it was saved while the publish was running. The master was not replaced. Nothing was published.", error.Message);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
+    public async Task An_authoring_file_saved_between_its_hash_and_its_opening_stops_the_publish()
+    {
+        var saveAfterTheHash = new OnStep("MASTER and AUTHORING hashes", () => SaveAuthoring("saved just after it was hashed"));
+        var log = new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(saveAfterTheHash).CreateLogger();
+        var publisher = new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge"), log: log), _catalogue,
+            new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge")), _recorder, null);
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => publisher.PublishAsync(TimeSpan.FromSeconds(15), "row-9677-test", allowPdfCaptureFailures: true));
+
+        Assert.Equal("The authoring file was saved while the publish was starting. Publish again to use the saved file. Nothing was published.", error.Message);
+        Assert.DoesNotContain("preparestandarddetailspublish", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+    }
+
+    private sealed class OnStep(string step, Action act) : Serilog.Core.ILogEventSink
+    {
+        public void Emit(Serilog.Events.LogEvent logEvent)
+        {
+            if (logEvent.Properties.TryGetValue("Step", out var name) && name.ToString().Contains(step, StringComparison.Ordinal)) act();
+        }
+    }
+
+    [Fact]
+    public async Task Save_layout_opens_the_saved_authoring_file_again_and_holds_the_publish_lock()
+    {
+        AuthoringLeftOpenFromBefore();
+        var lockBefore = File.ReadAllBytes(LockPath);
+        var held = false;
+        _bridge.OnRead = () => held = Record.Exception(() => File.ReadAllBytes(LockPath)) is IOException;
+
+        await SaveLayoutAsync();
+
+        Assert.Equal("authoring as saved", _bridge.LoadedAs[_authoring]);
+        Assert.True(held);
+        Assert.Equal(lockBefore, File.ReadAllBytes(LockPath));
+        Assert.Equal(new[] { "save-layout" }, _recorder.Events);
+        Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);
+    }
+
+    [Fact]
+    public async Task Unsaved_authoring_edits_on_the_Revit_computer_stop_Save_layout()
+    {
+        _bridge.OpenDocs[_authoring] = true;
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(SaveLayoutAsync);
+
+        Assert.Equal("The authoring file is open on the Revit computer with unsaved changes. Save it or close it there, then try again. Nothing was saved.", error.Message);
+        Assert.DoesNotContain(_bridge.Verbs(), v => v is "opendoc" or "closedoc" or "sheetlayout");
+        Assert.True(_bridge.OpenDocs[_authoring]);
+        Assert.Empty(_recorder.Events);
     }
 
     [Fact]
@@ -842,6 +990,16 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         /// <summary>Open documents by path, with "modified" (null: the ping leaves it out).</summary>
         internal Dictionary<string, bool?> OpenDocs { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>What each open document held when it was opened: opening an open one again changes nothing, as in Revit.</summary>
+        internal Dictionary<string, string> LoadedAs { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>What the document the temp was saved from held.</summary>
+        internal string? BuiltFrom { get; private set; }
+
+        internal Action? OnApply { get; set; }
+
+        internal Action? OnRead { get; set; }
+
         /// <summary>A path whose opendoc opens the document and then fails (a lost reply).</summary>
         internal string? FailOpenOf { get; set; }
 
@@ -925,7 +1083,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     // BridgeExec.Ping: title, path, workshared, modified per open document. A null "modified" is left OUT.
                     return new
                     {
-                        bridge = "1.0.75", revit = "2024",
+                        bridge = "1.0.75", revit = "2024", activeDoc = _active,
                         openDocs = OpenDocs.Select(d => d.Value is { } modified
                             ? (object)new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false, modified }
                             : new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false }).ToArray(),
@@ -940,7 +1098,12 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                 case "getparams": return new { elements = r["ids"]!.AsArray().Select(x => new { id = x!.GetValue<long>() }).ToArray() };
                 case "opendoc":
                     _active = Path.GetFileNameWithoutExtension(S("path"));
-                    if (!OpenDocs.ContainsKey(S("path"))) OpenDocs[S("path")] = false;
+                    if (!OpenDocs.ContainsKey(S("path")))
+                    {
+                        OpenDocs[S("path")] = false;
+                        LoadedAs[S("path")] = File.ReadAllText(S("path"));
+                    }
+
                     if (FailOpenOf is { } failing && string.Equals(S("path"), failing, StringComparison.OrdinalIgnoreCase))
                         throw new TimeoutException("Revit opened the document but the reply was lost."); // opened, then failed
                     return new { title = _active };
@@ -954,6 +1117,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                 case "savedoc":
                     if (!string.Equals(S("path"), S("docPath"), StringComparison.OrdinalIgnoreCase))
                     {
+                        BuiltFrom = LoadedAs.GetValueOrDefault(S("docPath"));
                         File.WriteAllText(S("path"), "built master"); // save-as: Revit renames the open document to the new file
                         _active = Path.GetFileNameWithoutExtension(S("path"));
                         OpenDocs[S("path")] = false;
@@ -972,6 +1136,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     return new { mode = "check", placements = r["sheets"]!.AsArray().Sum(s => s!["placements"]!.AsArray().Count), canApply = true, applied = false,
                         findings = CheckFindings, moves = Array.Empty<object>() };
                 case "sheetlayout" when S("mode") == "apply":
+                    OnApply?.Invoke();
                     return ApplyReply ?? new
                     {
                         mode = "apply", applied = true, canApply = true, placements = 2,
@@ -989,6 +1154,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                         built = ApplyBuilt,
                     };
                 case "sheetlayout" when S("mode") == "read":
+                    OnRead?.Invoke();
                     return new
                     {
                         mode = "read", count = 2, noTitleBlock = NoTitleBlock,

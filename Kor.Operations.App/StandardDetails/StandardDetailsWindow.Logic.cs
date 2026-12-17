@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -198,6 +199,9 @@ public partial class StandardDetailsWindow
         var discipline = _selectedDiscipline;
         var kind = _selectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
+        if (partsMode) _showPicked = false;
+        var showPicked = _showPicked; // it leaves the filters and the search out, and they are as they were after it
+        EmptySheetsPanel.Visibility = Visibility.Collapsed;
         Search.Loaded(q); // a pause in typing with this same text then searches nothing more
 
         // The main list IS the standard details — the governed content the engineer approves — read
@@ -224,17 +228,26 @@ public partial class StandardDetailsWindow
                         Title = string.IsNullOrWhiteSpace(p.TypeName) ? p.FamilyName : p.TypeName,
                         GroupName = p.Palette,
                         StatusLabel = PartStatusLabel(p),
+                        ShowsStatus = SeesStatus(MayDecide, isPart: true),
                         RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}  ·  {StatusWord(PartStatusLabel(p))}"
                     }).ToList();
                 }
                 else
                 {
-                    var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
+                    var details = showPicked
+                        ? await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: sheetsMode)
+                        : await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
+                    var elsewhere = !showPicked && sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
-                    _documentSnapshot = details.Select(d => new DocumentRow
+                    if (!showPicked && sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
+                    _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
                     {
+                        var (d, status) = x;
+                        return new DocumentRow
+                        {
                         DocumentId = 0,
                         IsDetail = true,
+                        Host = this,
                         IsSheet = d.IsSheet,
                         Title = d.Title,
                         DetailNumber = d.DetailNumber,
@@ -245,12 +258,24 @@ public partial class StandardDetailsWindow
                         CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
                         LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
                         StatusLabel = DetailStatusLabel(d),
+                        ShowsStatus = SeesStatus(MayDecide, isPart: false),
+                        NotReadyText = NotReady(MayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
+                        CapturedDay = Day(d.CapturedAtUtc),
                         RightSubtitle = sheetsMode
-                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}  ·  {StatusWord(DetailStatusLabel(d))}"
-                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}  ·  {StatusWord(DetailStatusLabel(d))}"
+                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
+                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
+                        };
                     }).ToList();
+                    foreach (var row in _documentSnapshot) _picks.Refresh(row.DetailNumber, row);
+                    if (showPicked)
+                    {
+                        _documentSnapshot = PickedRows(_documentSnapshot, sheetsMode);
+                        if (_picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
+                        if (_documentSnapshot.Count == 0) ShowNonePickedHere();
+                    }
                 }
                 _versionSnapshot = new List<VersionRow>();
+                ShowPickBar();
                 UpdateHeroMetrics();
                 ApplyDocumentsItemsSource();
                 VersionsGrid.ItemsSource = null;
@@ -264,6 +289,7 @@ public partial class StandardDetailsWindow
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
                 Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
                 _documentSnapshot.Clear();
+                ShowPickBar();
                 UpdateHeroMetrics();ApplyDocumentsItemsSource();UpdateDetailPane(null);
                 return;
             }
@@ -364,8 +390,28 @@ public partial class StandardDetailsWindow
             _ => "None"
         };
 
+    private void ShowEmptySheets(int details, string? discipline, string search, bool ofOneType)
+    {
+        (EmptySheetsText.Text, GoToDetailsText.Text) = EmptySheets(details, discipline, search, ofOneType);
+        GoToDetailsButton.Visibility = details > 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptySheetsPanel.Visibility = Visibility.Visible;
+    }
+
+    internal static (string Text, string Button) EmptySheets(int details, string? discipline, string search, bool ofOneType)
+    {
+        var of = discipline is null ? "" : discipline + " ";
+        var matching = search.Length == 0 ? "" : $" matching \"{search}\"";
+        if (ofOneType) matching += " of the chosen type";
+        var none = $"There are no {of}sheets{matching}.";
+        if (details == 0) return ($"{none} No details match either.", "");
+        return ($"{none} {Plural(details, $"{of}detail")} {(details == 1 ? "is" : "are")} on the Details tab.", $"Show the {Plural(details, "detail")}");
+    }
+
+    // The same filters and search, or the picked items, on the other tab.
+    private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
+
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
+    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e)
     {
@@ -381,7 +427,7 @@ public partial class StandardDetailsWindow
     // the window's, and the first keystroke always comes after the window is built.
     private SearchAsYouType? _searchAsYouType;
     private SearchAsYouType Search => _searchAsYouType ??= new SearchAsYouType(SearchAsYouType.DefaultDelay,
-        () => SearchBox.Text ?? string.Empty, LoadDocumentsUiAsync, Dispatcher);
+        () => SearchBox.Text ?? string.Empty, () => { _showPicked = false; return LoadDocumentsUiAsync(); }, Dispatcher);
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -400,6 +446,7 @@ public partial class StandardDetailsWindow
         if (!_uiReady || sender is not RadioButton rb) return;
         var label = rb.Content as string;
         _selectedDiscipline = string.Equals(label, "All", StringComparison.OrdinalIgnoreCase) ? null : label;
+        _showPicked = false; // the person filters the whole list again
         await LoadDocumentsUiAsync();
     }
 
@@ -411,12 +458,14 @@ public partial class StandardDetailsWindow
         }
 
         _selectedKind = SelectedKindValue(KindFilterCombo);
+        _showPicked = false;
         await LoadDocumentsUiAsync();
     }
 
     private async void CatalogTab_Checked(object sender, RoutedEventArgs e)
     {
-        if (_switchingTab) return;
+        if (!_uiReady || _switchingTab) return;
+        SetWayBack(null); // the person has gone elsewhere on their own
         await SwitchCatalogModeAsync(ReferenceEquals(sender, PartsTab), ReferenceEquals(sender, SheetsTab));
     }
 
@@ -426,6 +475,11 @@ public partial class StandardDetailsWindow
     // Clear filters before opening a sheet-linked detail.
     private async Task JumpToDetailAsync(string detailNumber)
     {
+        SetWayBack(null);
+        var wayBack = DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
+            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
+            : null;
+        _showPicked = false;
         _uiReady = false;
         _selectedDiscipline = null; _selectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
@@ -450,8 +504,56 @@ public partial class StandardDetailsWindow
         }
 
         DocumentsGrid.SelectedItem = row;
-        DocumentsGrid.ScrollIntoView(row);
-        SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
+        ScrollToRow(row);
+        SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
+        _openedMessage = $"Opened {detailNumber}. The filters on the list were changed to show it.";
+        SetActivityMessage(_openedMessage, BannerTone.Info);
+    }
+
+    private string? _openedMessage;
+
+    /// <summary>The sheet a detail was opened from, and how the sheet list stood then.</summary>
+    private sealed record WayBack(string SheetNumber, string SheetName, string? Discipline, string? Kind, string Search, double Scrolled, bool Picked);
+
+    private WayBack? _wayBack;
+
+    private void SetWayBack(WayBack? wayBack)
+    {
+        _wayBack = wayBack;
+        BackToSheetButton.Visibility = wayBack is null ? Visibility.Collapsed : Visibility.Visible;
+        BackToSheetText.Text = wayBack is null ? "" : $"\u2039  Back to sheet {wayBack.SheetName}";
+    }
+
+    // Jim, 16 Dec (2-006): after opening a detail from a sheet there was no way back. The same filters, the same place, that sheet.
+    private async void BackToSheet_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wayBack is not { } back) return;
+        SetWayBack(null);
+        _uiReady = false;
+        _selectedDiscipline = back.Discipline;
+        _selectedKind = back.Kind;
+        ((Panel)ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == (back.Discipline ?? "All")).IsChecked = true;
+        KindFilterCombo.SelectedItem = KindFilterCombo.Items.OfType<ComboBoxItem>().First(x => (string?)x.Tag == (back.Kind ?? ""));
+        SearchBox.Text = back.Search;
+        _showPicked = back.Picked && _picks.Count > 0;
+        _uiReady = true;
+        _switchingTab = true;
+        try { SheetsTab.IsChecked = true; }
+        finally { _switchingTab = false; }
+        await SwitchCatalogModeAsync(false, true);
+        if (_documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        DocumentsGrid.SelectedItem = row;
+        DocumentsGrid.UpdateLayout();
+        ListScroller()?.ScrollToVerticalOffset(back.Scrolled);
+        DocumentsGrid.UpdateLayout();
+        ScrollToRow(row); // moves nothing when that place already shows it
+    }
+
+    private ScrollViewer? ListScroller()
+    {
+        DependencyObject? at = DocumentsGrid;
+        while (at is not null and not ScrollViewer) at = VisualTreeHelper.GetChildrenCount(at) > 0 ? VisualTreeHelper.GetChild(at, 0) : null;
+        return at as ScrollViewer;
     }
 
     private async Task SwitchCatalogModeAsync(bool parts, bool sheets)
@@ -587,6 +689,9 @@ public partial class StandardDetailsWindow
     private async void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var selected = DocumentsGrid.SelectedItem as DocumentRow;
+        ShowSelectedTile(scroll: false);
+        if (_openedMessage is not null && ActivityMessageText.Text == _openedMessage) SetActivityMessage("Ready.", BannerTone.Info); // it was about the one before
+        _openedMessage = null;
         // Only the legacy document-record rows (real DocumentId) have version history; details and parts
         // do not, so don't fire a spurious version query for them.
         if (selected is { IsDetail: false, DocumentId: > 0 } record)
@@ -659,16 +764,18 @@ public partial class StandardDetailsWindow
 
     private void ApplyDocumentsItemsSource()
     {
-        if (_sheetsMode && !_partsMode)
+        if (_sheetsMode && !_partsMode && !_showPicked) // the picked ones stand in the order ticked
         {
             var view = CollectionViewSource.GetDefaultView(_documentSnapshot);
             view.GroupDescriptions.Clear();
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.GroupName)));
             DocumentsGrid.ItemsSource = view;
+            ApplyDocumentsView();
             return;
         }
 
         DocumentsGrid.ItemsSource = _documentSnapshot;
+        ApplyDocumentsView();
     }
 
     private async void AddGroup_Click(object sender, RoutedEventArgs e)
@@ -807,7 +914,7 @@ public partial class StandardDetailsWindow
 
         // The composer writes no Revit file (its "Save to master" was removed 8 Dec 2026): it keeps sheets in the project
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
-        var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true, _selectedDiscipline, _selectedKind,
+        var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
         dlg.ShowDialog();
     }
@@ -836,7 +943,7 @@ public partial class StandardDetailsWindow
         if (dlg.AddedDetailNumbers.Count > 0)
         {
             SetActivityMessage(dlg.AddedDetailNumbers.Count == 1
-                ? $"Added {dlg.AddedDetailNumbers[0]}. It is unverified until its drawing is captured and approved."
+                ? $"Added {dlg.AddedDetailNumbers[0]}. Open its PDF to check the drawing, approve it, then publish to the master."
                 : $"Added {dlg.AddedDetailNumbers.Count} details: {string.Join(", ", dlg.AddedDetailNumbers)}.", BannerTone.Success);
             await LoadDocumentsUiAsync();
         }
@@ -886,6 +993,7 @@ public partial class StandardDetailsWindow
 
     private async void Reconcile_Click(object sender, RoutedEventArgs e)
     {
+        if (!EnsureCanApproveReject("compare the catalogue with the model")) return;
         if (_korStandardsRepo == null) { MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details — Reconcile", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (_masterPublishOptions is not { IsConfigured: true } options)
         {
@@ -893,11 +1001,11 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        SetActivityMessage("Comparing the catalogue against the open model...", BannerTone.Info);
+        SetActivityMessage("Opening the authoring file on the Revit computer and comparing it with the catalogue. This can take a few minutes...", BannerTone.Info);
         try
         {
             var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
-            var report = await DetailReconciler.CompareAsync(intake, _korStandardsRepo, TimeSpan.FromSeconds(120));
+            var report = await DetailReconciler.CompareAsync(intake, _korStandardsRepo, TimeSpan.FromMinutes(5));
 
             SetActivityMessage(report.Headline, report.IsClean ? BannerTone.Success : BannerTone.Warning);
             MessageBox.Show(this, report.ToText(), "Standard Details — Reconcile", MessageBoxButton.OK,
@@ -907,8 +1015,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage("Reconcile could not read the model. Nothing was changed.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: reconcile failed.");
-            MessageBox.Show(this, ex.Message + Environment.NewLine + Environment.NewLine
-                + "AUTHORING has to be open in the Revit session the bridge is watching.",
+            MessageBox.Show(this, ex is AuthoringFileException ? ex.Message : "The catalogue could not be read. Nothing was changed.",
                 "Standard Details — Reconcile", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -988,12 +1095,17 @@ public partial class StandardDetailsWindow
                 return;
             }
 
-            var summary = BuildMasterPublishSummary(result);
-            var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null;
+            // The Bluebeam tool sets follow the publish from the same approved list. Their failure is reported here and never undoes
+            // or fails the publish: the MASTER is already replaced.
+            SetActivityMessage("Published. Writing the Bluebeam tool sets beside the MASTER...", BannerTone.Info);
+            var bluebeam = await WriteBluebeamToolSetsAsync(options);
+            var summary = BuildMasterPublishSummary(result) + "\n\n" + bluebeam.Summary();
+            var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null && bluebeam.Failure is null;
 
             SetActivityMessage($"Published MASTER: verified {result.MasterDetailCount} detail view(s); captured {result.PdfCapture.CapturedCount}/{result.PdfCapture.TargetCount} PDF(s)."
                 + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details.")
-                + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary."),
+                + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary.")
+                + (bluebeam.Failure is null ? "" : " The Bluebeam tool sets were NOT updated; read the summary."),
                 clean ? BannerTone.Success : BannerTone.Warning);
             EndLongRunning();
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,
@@ -1016,6 +1128,119 @@ public partial class StandardDetailsWindow
         finally
         {
             EndLongRunning();
+        }
+    }
+
+    /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
+    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options)
+    {
+        string folder;
+        try { folder = BluebeamToolSets.FolderBesideMaster(options.MasterPath); }
+        catch (ArgumentException ex) { return new BluebeamToolSetsResult(options.MasterPath, null, Array.Empty<BluebeamToolSetWritten>(), ex.Message); }
+
+        var source = BluebeamToolSetSource.From(_korStandardsRepo!);
+        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder));
+        if (result.Failure is null) Log.Information("Standard Details: Bluebeam tool sets written. {Summary}", result.Summary());
+        else Log.Warning("Standard Details: Bluebeam tool sets not written. {Summary}", result.Summary());
+        return result;
+    }
+
+    private async void UpdateBluebeam_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureCanPublishAction()) return;
+        if (_korStandardsRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
+        {
+            MessageBox.Show(this, "Update Bluebeam tool sets needs the KorStandards catalogue and StandardDetails.MasterPath in App.config.",
+                "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        UpdateBluebeamMenuItem.IsEnabled = false;
+        ShowLongRunning("Writing the four Bluebeam tool sets from the approved details: about a minute.");
+        try
+        {
+            var result = await WriteBluebeamToolSetsAsync(options);
+            SetActivityMessage(result.Failure is null ? $"Bluebeam tool sets written: {result.Files.Sum(f => f.Tools)} tool(s)." : "Bluebeam tool sets were NOT updated.",
+                result.Failure is null ? BannerTone.Success : BannerTone.Warning);
+            EndLongRunning();
+            MessageBox.Show(this, result.Summary(), "Standard Details - Bluebeam tool sets", MessageBoxButton.OK,
+                result.Failure is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateBluebeamMenuItem.IsEnabled = true;
+            EndLongRunning();
+        }
+    }
+
+    /// <summary>
+    /// "Add KOR details to my Bluebeam", for everyone: the sets this person lacks are imported with Bluebeam's own switch (Revu.exe /s
+    /// /btximport, Revu 21 Deployment Guide), the ones they have that are older are replaced by the office's, both only once Bluebeam is
+    /// closed: the button asks and waits, and changes nothing while it is open (BluebeamProfile).
+    /// </summary>
+    private void AddToMyBluebeam_Click(object sender, RoutedEventArgs e)
+    {
+        const string Caption = "Standard Details - Add KOR details to my Bluebeam";
+        try
+        {
+            if (_masterPublishOptions is not { MasterPath.Length: > 0 } options)
+            {
+                MessageBox.Show(this, "StandardDetails.MasterPath is not set in App.config, so the office's tool sets cannot be found.", Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var shared = BluebeamToolSets.FolderBesideMaster(options.MasterPath);
+            var missing = BluebeamToolSets.Disciplines.Select(BluebeamToolSets.FileName).Where(f => !File.Exists(Path.Combine(shared, f))).ToList();
+            if (missing.Count > 0)
+            {
+                MessageBox.Show(this, $"The office's tool sets are not in {shared} yet ({string.Join(", ", missing)}). They are written by Publish to Master.",
+                    Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (BluebeamProfile.Find() is not { } install)
+            {
+                MessageBox.Show(this, "Bluebeam Revu is not installed for you on this PC (no Revu.exe with a profile folder).", Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var states = BluebeamProfile.Compare(shared, install.ProfileFolder);
+            if (states.All(s => s.State == BluebeamSetState.Current))
+            {
+                MessageBox.Show(this, "Your Bluebeam already has the office's four KOR Standard Details tool sets, up to date.", Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            while (BluebeamProfile.IsRunning())
+            {
+                var go = MessageBox.Show(this,
+                    "Bluebeam is open. Save your work and close Bluebeam, then click OK.\n\nNothing is changed while Bluebeam is open: it keeps its tool sets in memory and would write over the update when it closes.",
+                    Caption, MessageBoxButton.OKCancel, MessageBoxImage.Information);
+                if (go != MessageBoxResult.OK) return;
+                states = BluebeamProfile.Compare(shared, install.ProfileFolder);
+            }
+
+            var refreshed = BluebeamProfile.Refresh(states, BluebeamProfile.IsRunning);
+            var toAdd = states.Where(s => s.State == BluebeamSetState.NotAdded).ToList();
+            if (toAdd.Count > 0)
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(install.RevuExe, BluebeamProfile.ImportArguments(toAdd.Select(s => s.SharedPath)))
+                {
+                    UseShellExecute = false,
+                });
+            }
+
+            Log.Information("Standard Details: Bluebeam sets for {User}: {Added} added, {Refreshed} refreshed, from {Shared}.", Environment.UserName, toAdd.Count, refreshed, shared);
+            MessageBox.Show(this,
+                (toAdd.Count > 0 ? $"Bluebeam is starting and adds {toAdd.Count} set(s): {string.Join(", ", toAdd.Select(s => BluebeamToolSets.SetTitle(s.Discipline)))}.\n" : "")
+                + (refreshed > 0 ? $"{refreshed} set(s) you had were brought up to date.\n" : "")
+                + "\nIn Bluebeam, open the Tool Chest panel and search a detail by its number.",
+                Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warning(ex, "Standard Details: Add KOR details to my Bluebeam failed.");
+            MessageBox.Show(this, ex.Message, Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1336,7 +1561,7 @@ public partial class StandardDetailsWindow
             if (refreshed is not null)
             {
                 DocumentsGrid.SelectedItem = refreshed;
-                DocumentsGrid.ScrollIntoView(refreshed);
+                ScrollToRow(refreshed);
             }
 
             DetailTypeSavedText.Visibility = Visibility.Visible;
@@ -1379,7 +1604,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage($"Generating PDF for {detail.DetailNumber}...", BannerTone.Info);
             var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(bridgeRoot), options);
-            await composer.OpenDetailPdfAsync(detail.DetailNumber, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            await composer.OpenDetailPdfAsync(PdfItem(detail), detail.IsSheet, _korStandardsRepo, TimeSpan.FromMinutes(5));
             SetActivityMessage($"Opened PDF for {detail.DetailNumber}.", BannerTone.Success);
         }
         catch (Exception ex)
@@ -1405,18 +1630,6 @@ public partial class StandardDetailsWindow
     /// </summary>
     private async void OpenReviewSet_Click(object sender, RoutedEventArgs e)
     {
-        if (_openingReviewSet)
-        {
-            return;
-        }
-
-        if (_korStandardsRepo is null)
-        {
-            SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
-            MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details - Open list as PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
         var rows = _documentSnapshot.Where(x => x.IsDetail).ToList();
         if (rows.Count == 0)
         {
@@ -1425,57 +1638,83 @@ public partial class StandardDetailsWindow
         }
 
         var tab = _sheetsMode ? "Sheets" : "Details";
-        var discipline = _selectedDiscipline ?? "All";
-        var filter = string.Join(" · ", new[]
+        var discipline = _showPicked ? "Picked" : _selectedDiscipline ?? "All";
+        var filter = _showPicked ? "the picked items, in the order ticked" : string.Join(" · ", new[]
         {
             _selectedDiscipline ?? "All disciplines",
             _selectedKind ?? "all types",
             string.IsNullOrWhiteSpace(SearchBox.Text) ? "" : $"search \"{SearchBox.Text.Trim()}\""
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        var title = $"KOR Standard Details — {tab} — {discipline}";
+        await OpenAsOnePdfAsync(OpenReviewSetButton, OpenReviewSetButtonText, rows, $"KOR Standard Details — {tab} — {discipline}", filter, $"ReviewSet-{tab}-{discipline}", cover: true);
+    }
+
+    /// <summary>These rows as one PDF, for Open list as PDF (with its cover) and Make PDF (straight to the drawings). One at a time:
+    /// both buttons are off until it has opened.</summary>
+    private async Task OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
+    {
+        if (_openingReviewSet || rows.Count == 0)
+        {
+            return;
+        }
+
+        var name = label.Text;
+        var what = cover ? "review set" : "PDF";
+        if (_korStandardsRepo is null)
+        {
+            SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
+            MessageBox.Show(this, "KorStandards catalog is not configured.", $"Standard Details - {name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
         _openingReviewSet = true;
-        OpenReviewSetButton.IsEnabled = false;
-        OpenReviewSetButtonText.Text = "Building…";
+        OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = false;
+        button.MinWidth = button.ActualWidth; // its shorter words must not let the row over the list close up and open again
+        label.Text = "Building…";
         try
         {
             var items = new List<ReviewSetItem>(rows.Count);
             foreach (var row in rows)
             {
-                var pdf = await _korStandardsRepo.LoadRenderedPdfAsync("detail", row.DetailNumber);
-                items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, pdf));
+                var (pdf, capturedAtUtc) = await _korStandardsRepo.LoadRenderedPdfAndDateAsync("detail", row.DetailNumber);
+                items.Add(PdfItem(row) with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
-                    SetActivityMessage($"Building review set… {items.Count} of {rows.Count}", BannerTone.Info);
-                    OpenReviewSetButtonText.Text = $"Building… {items.Count}/{rows.Count}";
+                    SetActivityMessage($"Building {what}… {items.Count} of {rows.Count}", BannerTone.Info);
+                    label.Text = $"{items.Count} of {rows.Count}";
                 }
             }
 
-            var spec = new ReviewSetSpec(title, filter, _userIdentity, DateTime.UtcNow, items);
+            var spec = new ReviewSetSpec(title, filter, _userIdentity, DateTime.UtcNow, items, Cover: cover);
             var result = await Task.Run(() => ReviewSetComposer.BuildWithReport(spec));
             var bytes = result.Pdf;
-            var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, $"ReviewSet-{tab}-{discipline}");
+            var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, fileName);
             var missing = result.ArtIssues.Count;
+            var opened = cover ? $"{items.Count} detail(s)" : Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet));
             SetActivityMessage(
                 missing == 0
-                    ? $"Opened {items.Count} detail(s) as one PDF."
-                    : $"Opened {items.Count} detail(s) as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
+                    ? $"Opened {opened} as one PDF."
+                    : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
                 missing == 0 ? BannerTone.Success : BannerTone.Warning);
-            Log.Information("Standard Details: review set opened, {Count} details, {Missing} without art, {Path}", items.Count, missing, path);
+            Log.Information("Standard Details: {What} opened, {Count} details, {Missing} without art, {Path}", what, items.Count, missing, path);
         }
         catch (Exception ex)
         {
-            SetActivityMessage("Review set could not be built.", BannerTone.Error);
-            Log.Warning(ex, "Standard Details: review set failed.");
-            ShowScrollableMessage("Standard Details - Open list as PDF", ex.Message, MessageBoxImage.Error);
+            SetActivityMessage($"{(cover ? "Review set" : "The PDF")} could not be built.", BannerTone.Error);
+            Log.Warning(ex, "Standard Details: {What} failed.", what);
+            ShowScrollableMessage($"Standard Details - {name}", ex.Message, MessageBoxImage.Error);
         }
         finally
         {
             _openingReviewSet = false;
-            OpenReviewSetButtonText.Text = "Open list as PDF";
-            OpenReviewSetButton.IsEnabled = true;
+            label.Text = name;
+            button.ClearValue(MinWidthProperty);
+            OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }
+
+    /// <summary>What a detail's PDF page says of it. The drawing and its date are read when the page is made, not taken from the list.</summary>
+    private static ReviewSetItem PdfItem(DocumentRow row)
+        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.ShowsStatus ? row.StatusLabel : row.NotReadyText, null);
 
     private void ShowScrollableMessage(string title, string message, MessageBoxImage icon)
     {
@@ -1743,7 +1982,7 @@ public partial class StandardDetailsWindow
         await LoadVersionsUiAsync(documentId);
     }
 
-    private static string DetailStatusLabel(PaletteDetailRow d)
+    internal static string DetailStatusLabel(PaletteDetailRow d)
     {
         if (string.Equals(d.Confidence, "rejected", StringComparison.OrdinalIgnoreCase)) return "Rejected";
         if (d.IsPlaceable) return "Approved";
@@ -1829,8 +2068,24 @@ public partial class StandardDetailsWindow
         OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf;
     }
 
-    private sealed class DocumentRow
+    private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged
     {
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        /// <summary>The window whose picks a detail or sheet can join; null for a part or an old document record.</summary>
+        internal StandardDetailsWindow? Host { get; set; }
+        public bool IsPicked
+        {
+            get => Host?._picks.Contains(DetailNumber) == true;
+            set
+            {
+                if (Host is null || value == IsPicked) return;
+                Host.Pick(this, value);
+                PickChanged();
+            }
+        }
+
+        internal void PickChanged() => PropertyChanged?.Invoke(this, new(nameof(IsPicked)));
+
         public long DocumentId { get; set; }
         public string Title { get; set; } = string.Empty;
         public string DetailNumber { get; set; } = string.Empty;
@@ -1845,6 +2100,9 @@ public partial class StandardDetailsWindow
         // is the sheet collection instead. Editing off that would write the wrong value.
         public string Discipline { get; set; } = string.Empty;
         public bool IsSheet { get; set; }
+        public bool ShowsStatus { get; set; }
+        public string NotReadyText { get; set; } = string.Empty;
+        public string CapturedDay { get; set; } = string.Empty;
         // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
         // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
         // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.

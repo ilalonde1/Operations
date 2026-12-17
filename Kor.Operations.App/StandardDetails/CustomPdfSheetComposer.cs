@@ -32,7 +32,12 @@ internal sealed record CustomSheetSpec(
     // false for an OFFICE standard sheet (row 9666): its viewports sit where the published master has them - some overlap,
     // some cross the top edge - and the handoff must print them as they are, not refuse them. Its page is the shell plus
     // the 185 mm panel beside it, so the panel never covers a viewport.
-    bool CheckLayout = true);
+    bool CheckLayout = true,
+    TimeZoneInfo? Zone = null)
+{
+    /// <summary>The generated time as the pages print it (this PC's zone unless a test passes one).</summary>
+    internal DateTime GeneratedLocal => StandardDetailsWindow.LocalTime(GeneratedUtc, Zone);
+}
 
 internal static class CustomPdfSheetComposer
 {
@@ -194,7 +199,7 @@ internal static class CustomPdfSheetComposer
         Write(string.IsNullOrWhiteSpace(spec.ProjectNumber) ? "Project reference not entered" : "PROJECT " + spec.ProjectNumber, 17, true);
         Write(spec.SheetName ?? "Detail sheet", 20, true);
         if (!string.IsNullOrWhiteSpace(spec.SheetNumber)) Write(spec.SheetNumber, 15);
-        Write($"Prepared by {spec.AuthorLabel}\n{spec.GeneratedUtc:yyyy-MM-dd}", 14);
+        Write($"Prepared by {spec.AuthorLabel}\n{spec.GeneratedLocal:yyyy-MM-dd}", 14);
         Write($"{spec.Placements.Count} source detail(s)", 14);
         Write("Detail references, source information and requested project changes follow on the instruction pages.", 14);
         Write("Mark up this PDF for the drafter. Project instructions apply to this project only.", 14);
@@ -226,7 +231,7 @@ internal static class CustomPdfSheetComposer
                 headerY += 14;
             }
             gfx.DrawLine(XPens.LightGray, left, headerY, left + width, headerY);
-            gfx.DrawString($"{spec.GeneratedUtc:yyyy-MM-dd}  |  {spec.AuthorLabel}  |  Instructions {pageNumber}",
+            gfx.DrawString($"{spec.GeneratedLocal:yyyy-MM-dd}  |  {spec.AuthorLabel}  |  Instructions {pageNumber}",
                 bodyFont, XBrushes.Gray, new XPoint(left, 815));
             y = headerY + 22;
         }
@@ -265,7 +270,7 @@ internal static class CustomPdfSheetComposer
         finally { gfx?.Dispose(); }
     }
 
-    private static IReadOnlyList<string> WrapText(XGraphics gfx, string text, XFont font, double width)
+    internal static IReadOnlyList<string> WrapText(XGraphics gfx, string text, XFont font, double width)
     {
         var lines = new List<string>();
         foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
@@ -359,7 +364,7 @@ internal static class CustomPdfSheetComposer
         }
 
         var author = string.IsNullOrWhiteSpace(spec.AuthorLabel) ? Environment.UserName : spec.AuthorLabel.Trim();
-        return $"UNCONTROLLED WORKING COPY — {sheetLabel} — generated {spec.GeneratedUtc:yyyy-MM-dd} by {author}. Fitted artwork; not to drawing scale.";
+        return $"UNCONTROLLED WORKING COPY — {sheetLabel} — generated {spec.GeneratedLocal:yyyy-MM-dd} by {author}. Fitted artwork; not to drawing scale.";
     }
 
     private static double ToPoints(double millimeters) => millimeters * PointsPerMillimeter;

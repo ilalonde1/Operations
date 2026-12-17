@@ -51,6 +51,7 @@ public partial class StandardDetailsWindow : Window
     public StandardDetailsWindow()
     {
         InitializeComponent();
+        ShowRefusal = (message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
         Loaded += StandardDetailsWindow_Loaded;
     }
 
@@ -77,7 +78,9 @@ public partial class StandardDetailsWindow : Window
         _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
+        ShowForRole();
         _filterRecordsBySelectedGroup = FilterByGroupCheckBox.IsChecked == true;
+        RestoreView();
         await EnsureGroupSchemaStateAsync();
         ApplyCatalogModeLayout(null);
         await LoadGroupsUiAsync();
@@ -85,6 +88,24 @@ public partial class StandardDetailsWindow : Window
         UpdateActionStates();
         _uiReady = true;
         SetActivityMessage("Ready.", BannerTone.Info);
+    }
+
+    /// <summary>The buttons this person can use (16 Dec call: engineers met grey Approve and Reject, and asked how to approve). Each is
+    /// shown by the right its own handler asks for, so nobody is offered what they would be refused: approving for most, publishing
+    /// for Publish and Sync Part Images (and Save layout, UpdateActionStates). The rest is for everyone.</summary>
+    private void ShowForRole()
+    {
+        PurposeText.Text = Purpose(MayDecide);
+        var mayPublish = _policy?.CanPublish() == true;
+        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton,
+            EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator);
+        Show(mayPublish, PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem, UpdateBluebeamMenuItem);
+        if (!mayPublish) ToolsButton.ToolTip = MayDecide ? "Edit, retire, reconcile, compose a sheet" : "Compose a sheet, see the registers, refresh the list";
+
+        static void Show(bool shown, params UIElement[] elements)
+        {
+            foreach (var element in elements) element.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     private static Guid CreateStableUserGuid(string input)
@@ -104,11 +125,14 @@ public partial class StandardDetailsWindow : Window
     private bool EnsureCanManageGroupAction(string action) => EnsureAllowed(_policy?.CanManageGroups() == true, $"You do not have permission to {action}.", "Permission");
     private bool EnsureGroupFeatureAvailable() => EnsureAllowed(_groupSchemaAvailable, "Group features are unavailable for this database login.", "Group Features Unavailable", "Group features are unavailable with the current database permissions. Core record and revision workflow is still available.", MessageBoxImage.Information);
 
+    /// <summary>The box that says an action was refused; a test reads the words instead, since the box waits for a person.</summary>
+    internal Action<string, string, MessageBoxImage> ShowRefusal { get; set; }
+
     private bool EnsureAllowed(bool allowed, string message, string caption, string? dialogMessage = null, MessageBoxImage icon = MessageBoxImage.Warning)
     {
         if (allowed) return true;
         SetActivityMessage(message, BannerTone.Warning);
-        MessageBox.Show(this, dialogMessage ?? message, $"Standard Details — {caption}", MessageBoxButton.OK, icon);
+        ShowRefusal(dialogMessage ?? message, $"Standard Details — {caption}", icon);
         return false;
     }
 
@@ -143,6 +167,8 @@ public partial class StandardDetailsWindow : Window
         _longRunning = null;
         LongRunningPanel.Visibility = Visibility.Collapsed;
         StatusStrip.Background = new SolidColorBrush(Color.FromRgb(0xF6, 0xF7, 0xF9));
+        _thumbnailPictures?.Clear(); // a publish captures the drawings again
+        BuildTiles();
         UpdateActionStates();
     }
 
@@ -164,6 +190,49 @@ public partial class StandardDetailsWindow : Window
         return $"{Plural(labels.Count, "part")}  ·  {approved} approved  ·  {pending} pending" + (rejected > 0 ? $"  ·  {rejected} rejected" : "");
     }
 
+    /// <summary>Who sees Approved, Pending and the rest: the people who decide it. An engineer sees when the drawing was captured
+    /// instead (Jim, 16 Dec). Parts keep their status for everyone: nothing records when a part was drawn.</summary>
+    internal static bool SeesStatus(bool mayDecide, bool isPart) => mayDecide || isPart;
+
+    /// <summary>What someone who does not decide reads on a detail that is pending or on hold (Griffin, 16 Dec: "how is it in the library if
+    /// it's pending?"). The rest say nothing: an approved one still waits for a publish, so none is called ready. Nor does a sheet:
+    /// all 57 were pending on 16 Dec, and a mark on every one says nothing.</summary>
+    internal static string NotReady(bool mayDecide, bool isPart, bool isSheet, string statusLabel)
+        => !SeesStatus(mayDecide, isPart) && !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+
+    private bool MayDecide => _policy?.CanApproveOrReject() == true;
+
+    /// <summary>A day as the list, the pane and the PDFs write it, in the reader's own calendar.</summary>
+    internal static string Day(DateTime? utc, TimeZoneInfo? zone = null)
+        => utc is { } at ? LocalTime(at, zone).ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "";
+
+    /// <summary>The line beside the buttons. A drafter can place a detail only once it is approved AND published (16 Dec call:
+    /// "approve it and it goes into the drafters' palette" was not so).</summary>
+    internal static string DetailHint(bool mayDecide) => mayDecide
+        ? "Approving does not give it to drafters yet: they can place it after the next Publish to Master."
+        : "Open PDF to mark this detail up. Its number and title are on the page.";
+
+    /// <summary>The line under the window's name, for what this person is here to do.</summary>
+    internal static string Purpose(bool mayDecide) => mayDecide
+        ? "Approve the details drafters are allowed to place."
+        : "Find a detail or a sheet, open it as a PDF and mark it up.";
+
+    /// <summary>What Approve or Reject says under the pointer: what it does, or why it is grey.</summary>
+    internal static string DecideTip(bool approve, bool enabled, bool mayDecide, bool hasPromoter, string? statusLabel, bool isPart, bool isSheet)
+    {
+        if (enabled)
+        {
+            if (isSheet) return approve ? "Approve this sheet as a standard sheet." : "Reject: it is not a standard sheet.";
+            if (!approve) return "Reject: it is not a standard, and drafters can never place it.";
+            return isPart ? "Approve: the part goes into the Quick Insert palette." : "Approve: drafters can place it after the next Publish to Master.";
+        }
+
+        if (!mayDecide) return "Only a gatekeeper can approve or reject.";
+        if (statusLabel is null) return "Choose something in the list first.";
+        if (!hasPromoter) return "This PC cannot save a decision: its connection to the catalogue only reads.";
+        return approve && statusLabel == "Approved" ? "This is already approved." : "There is nothing here to approve or reject.";
+    }
+
     private void UpdateHeroMetrics()
     {
         var n = _documentSnapshot.Count;
@@ -175,13 +244,13 @@ public partial class StandardDetailsWindow : Window
         {
             var collections = _documentSnapshot.Select(x => x.ViewGroup).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}  ·  {approved} approved";
+            HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}" + (MayDecide ? $"  ·  {approved} approved" : "");
         }
         else
         {
             var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             var pending = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Pending", StringComparison.Ordinal) || string.Equals(x.StatusLabel, "Held", StringComparison.Ordinal));
-            HeroSummaryText.Text = n == 0 ? "No details" : $"{Plural(n, "detail")}  ·  {approved} approved  ·  {pending} pending";
+            HeroSummaryText.Text = n == 0 ? "No details" : Plural(n, "detail") + (MayDecide ? $"  ·  {approved} approved  ·  {pending} pending" : "");
         }
     }
 
@@ -200,12 +269,10 @@ public partial class StandardDetailsWindow : Window
             DetailSubtitleText.Text = _partsMode ? "Pick a part on the left to review it." : _sheetsMode ? "Pick a sheet on the left to review it." : "Pick a detail on the left to review it.";
             DetailStatusPill.Visibility = Visibility.Collapsed;
             ActionHintText.Text = _partsMode
-                ? "Approve a part and it goes into the Quick Insert palette."
+                ? MayDecide ? "Approve a part and it goes into the Quick Insert palette." : "These are the parts of the Quick Insert palette."
                 : _sheetsMode
                     ? "Sheets are reviewed in the larger pane and can be opened as PDFs."
-                    : "This is the actual drawing. Approve it and it goes into the drafters' palette.";
-            ApproveButton.Visibility = Visibility.Visible;
-            RejectButton.Visibility = Visibility.Visible;
+                    : DetailHint(MayDecide);
             DrawingFootnote.Visibility = Visibility.Collapsed;
             SetDetailTypeControl((string?)null, false);
             ShowPreviewEmpty(_partsMode ? "Select a part to see it." : _sheetsMode ? "Select a sheet to see it." : "Select a detail to see its drawing.");
@@ -214,18 +281,17 @@ public partial class StandardDetailsWindow : Window
 
         DetailTitleText.Text = string.IsNullOrWhiteSpace(row.Title) ? row.DetailNumber : row.Title;
         DetailSubtitleText.Text = row.RightSubtitle;
-        ApplyStatusPill(row.StatusLabel);
-        ApproveButton.Visibility = Visibility.Visible;
-        RejectButton.Visibility = Visibility.Visible;
+        if (row.ShowsStatus) ApplyStatusPill(row.StatusLabel);
+        else DetailStatusPill.Visibility = Visibility.Collapsed;
         ActionHintText.Text = row.IsPart
-            ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does."
+            ? MayDecide ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does." : "An approved part is in the Quick Insert palette."
             : row.IsSheet
-                ? "This sheet is a catalog detail. Open its PDF, approve it, or reject it from the catalog."
-                : "This is the actual drawing. Approve it and it goes into the drafters' palette.";
+                ? MayDecide ? "This sheet is a catalog detail. Open its PDF, approve it, or reject it from the catalog." : "Open PDF to print this sheet or mark it up."
+                : DetailHint(MayDecide);
         DrawingFootnote.Visibility = Visibility.Collapsed;
         SetDetailTypeControl(row, row.IsDetail);
-        // a sheet's type is not a detail type: its Change Type picker goes, its Open PDF (same flag above) stays
-        if (row.IsSheet) DetailTypePanel.Visibility = Visibility.Collapsed;
+        // a sheet's type is not a detail type, and only a gatekeeper changes one: the Change Type picker goes, Open PDF (same flag above) stays
+        if (row.IsSheet || !MayDecide) DetailTypePanel.Visibility = Visibility.Collapsed;
         ShowPreviewEmpty(row.IsPart ? "Loading part image…" : "Loading drawing…");
     }
 
@@ -268,13 +334,17 @@ public partial class StandardDetailsWindow : Window
             : "No image rendered for this part yet — the next parts render adds it to the store.");
     }
 
+    /// <summary>A stored or generated UTC time as the reader's own wall time, for the capture caption and the composed
+    /// PDFs, their save names and their source text (15 Dec walk: after 5 pm in Vancouver they carried tomorrow's date). Null zone = this PC's; tests pass theirs.</summary>
+    internal static DateTime LocalTime(DateTime utc, TimeZoneInfo? zone = null)
+        => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
+
     /// <summary>The line under a drawing: "captured 30 Oct 2026", in the reader's own calendar day (8 Dec walk: it read
     /// "R24 sheet D1.05 v15059045 Rvt2026 bw · captured 2026-10-30T21:59:38.76849252").</summary>
     internal static string CaptureCaption(DateTime? capturedAtUtc, TimeZoneInfo? zone = null)
     {
         if (capturedAtUtc is not { } utc) return "No captured drawing.";
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone ?? TimeZoneInfo.Local);
-        return "captured " + local.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return "captured " + Day(utc, zone);
     }
 
     private void ShowPreviewBytes(byte[] png)
@@ -309,6 +379,10 @@ public partial class StandardDetailsWindow : Window
         PreviewEmpty.Text = message;
         PreviewEmpty.Visibility = Visibility.Visible;
     }
+
+    // In a short window the links of a sheet leave more of the pane to its drawing; in the usual one they have their 120.
+    private void DetailPane_SizeChanged(object sender, SizeChangedEventArgs e)
+        => SheetDetailsScroll.MaxHeight = Math.Clamp(e.NewSize.Height * 0.24, 60, 120);
 
     private void ApplyStatusPill(string label)
     {
@@ -355,6 +429,8 @@ public partial class StandardDetailsWindow : Window
         AddGroupButton.IsEnabled = canManageGroups; AddSubgroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RenameGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RemoveGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null;
         CreateRecordButton.IsEnabled = canContribute; UploadVersionButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false }; LinkDetailButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _korStandardsRepo is not null; RegistersButton.IsEnabled = _korStandardsRepo is not null; PublishToMasterButton.IsEnabled = _korStandardsRepo is not null && (_policy?.CanPublish() == true); ComposeSheetButton.IsEnabled = _korStandardsRepo is not null; AssignRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _groupSchemaAvailable && canAssignToSelectedGroup; DeleteRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false };
         OpenFileButton.IsEnabled = selectedVersion is not null; SubmitButton.IsEnabled = canContribute && selectedVersion is not null && selectedVersion.Status == StatusDraft; ApproveButton.IsEnabled = CanApprove(_policy?.CanApproveOrReject() == true, _promoterRepo is not null, selectedDoc is { IsDetail: true } or { IsPart: true }, selectedDoc?.StatusLabel, selectedVersion is not null && selectedVersion.Status == StatusSubmitted); RejectButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); PublishButton.IsEnabled = (_policy?.CanPublish() == true) && selectedVersion is not null && selectedVersion.Status == StatusApproved;
+        ApproveButton.ToolTip = DecideTip(true, ApproveButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
+        RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
         OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
@@ -373,9 +449,11 @@ public partial class StandardDetailsWindow : Window
     {
         var sheetLayout = _sheetsMode || row?.IsSheet == true;
         CatalogListColumn.MinWidth = sheetLayout ? 470 : 360;
-        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : 2.6, GridUnitType.Star);
+        CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : ShowsThumbnails ? 4.5 : 2.6, GridUnitType.Star);
         // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
-        ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
+        ListStatusColumn.Header = _partsMode ? "STATUS" : MayDecide ? "STATUS, CAPTURED" : "DRAWING CAPTURED";
+        ListPickColumn.Visibility = _partsMode || _korStandardsRepo is null ? Visibility.Collapsed : Visibility.Visible;
+        ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : _sheetsMode ? 76 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);
         PreviewEmpty.MaxWidth = sheetLayout ? 520 : 360;

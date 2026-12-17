@@ -12,17 +12,16 @@ namespace Kor.Operations.StandardDetails;
 /// <summary>
 /// The act the catalogue never had: "this drawing is now a KOR standard detail."
 ///
-/// Order matters. The number is minted and the catalogue row written FIRST, then the model is
-/// stamped. A failed stamp leaves a detail somebody can finish; a failed insert after a successful
-/// stamp would leave a number written into a Revit view that the catalogue has never heard of, and
-/// that is the state nobody can reason about.
+/// Order matters. The picked drawing is checked again in the current authoring file FIRST
+/// (<see cref="DetailIntake.AddCheckedAsync"/>); minting the number and writing the catalogue row is one database
+/// transaction and the last step. Nothing is written into Revit.
 /// </summary>
 public partial class AddDetailWindow : Window
 {
-    // Listing ~1,100 views is two bridge round trips; the bridge only answers while Revit is open,
-    // so a generous timeout here is the difference between "not running" and "still thinking".
-    private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(90);
-    private static readonly TimeSpan StampTimeout = TimeSpan.FromSeconds(30);
+    // Per request: the longest is Revit opening the file. A Revit that is not there is noticed sooner, by the first request
+    // (AuthoringFile gives that one a minute).
+    private static readonly TimeSpan RevitTimeout = TimeSpan.FromMinutes(5);
+    private const string NotHere = "Not here? Save the drawing in the authoring file, close the file, then press Reload.";
 
     private readonly KorStandardsPromoterRepository _promoter;
     private readonly KorStandardsReadRepository _catalogue;
@@ -56,37 +55,28 @@ public partial class AddDetailWindow : Window
             return;
         }
 
-        SetBusy(true, "Asking the Revit session which views exist...");
+        SetBusy(true, "Opening the authoring file on the Revit computer. This can take a few minutes...");
         try
         {
             // The catalogue's own view ids first, because that read is milliseconds and it spares
             // the bridge from reporting 46 parameters each for a thousand views it already knows.
-            var known = (await _catalogue.LoadCatalogueBindingAsync())
-                .Where(x => x.ViewElementId.HasValue)
-                .Select(x => x.ViewElementId!.Value)
-                .ToHashSet();
-
-            var snapshot = await _intake.ListDetailViewsAsync(known, ListTimeout);
+            var snapshot = await _intake.ListDetailViewsAsync(await KnownViewIdsAsync(), RevitTimeout);
             _uncatalogued = snapshot.Uncatalogued;
 
             ApplyFilter();
-            SummaryText.Text = $"{snapshot.Views.Count} drawings in {snapshot.DocumentName}; "
-                               + $"{snapshot.Views.Count - _uncatalogued.Count} are already standards.";
+            SummaryText.Text = $"{snapshot.Views.Count} drawings in {snapshot.FileRead}; "
+                               + $"{snapshot.Views.Count - _uncatalogued.Count} are already in the catalogue.";
             SetStatus(_uncatalogued.Count == 0
-                ? "Every drafting view in the model already carries a KOR-D number."
-                : "Pick the drawing you want to make a standard.");
+                ? "Every drawing in the authoring file is already in the catalogue. " + NotHere
+                : "Pick the drawing you want to make a standard. " + NotHere);
         }
         catch (Exception ex)
         {
-            // The overwhelmingly likely cause is that Revit is not open on the bridge machine, so
-            // say that first rather than making the gatekeeper decode a timeout.
             _uncatalogued = Array.Empty<ViewInModel>();
             ApplyFilter();
-            SetStatus("Could not read the model: " + ex.Message);
+            SetStatus("The drawings could not be listed. Press Reload to try again.");
             MessageBox.Show(this,
-                "The Standard Details bridge did not answer." + Environment.NewLine + Environment.NewLine
-                + ex.Message + Environment.NewLine + Environment.NewLine
-                + "AUTHORING has to be open in the Revit session the bridge is watching before a detail can be added.",
+                ex is AuthoringFileException ? ex.Message : "The catalogue could not be read. Check that you are on the office network, then press Reload. No number was used.",
                 "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
@@ -95,6 +85,13 @@ public partial class AddDetailWindow : Window
             UpdateAddButton();
         }
     }
+
+    /// <summary>Every view the catalogue holds, retired details included: their drawings are never offered a second number.</summary>
+    private async System.Threading.Tasks.Task<IReadOnlySet<long>> KnownViewIdsAsync()
+        => (await _catalogue.LoadCatalogueBindingAsync(includeRetired: true))
+            .Where(x => x.ViewElementId.HasValue)
+            .Select(x => x.ViewElementId!.Value)
+            .ToHashSet();
 
     private void ApplyFilter()
     {
@@ -153,19 +150,20 @@ public partial class AddDetailWindow : Window
             return;
         }
 
-        var (kind, isSheet, typeLabel) = SelectedType();
+        var (kind, isSheet) = TypeFields(SelectedTag(TypeCombo));
         var discipline = SelectedTag(DisciplineCombo) ?? "General";
         var basis = string.IsNullOrWhiteSpace(BasisBox.Text)
             ? $"Added in Operations Standard Details from view '{view.Name}'."
             : BasisBox.Text.Trim();
 
-        SetBusy(true, $"Minting a number for {title}...");
+        SetBusy(true, "Checking the drawing on the Revit computer. This can take a few minutes...");
         try
         {
             var request = new NewDetailRequest(title, discipline, kind, isSheet,
-                _intake.DocumentName, view.Id, view.Name, view.Kind);
+                _intake.RecordedDocumentName, view.Id, view.Name, view.Kind);
 
-            var (ok, detailNumber, message) = await _promoter.AddDetailAsync(request, _actor, basis);
+            var (ok, detailNumber, message) = await _intake.AddCheckedAsync(view, KnownViewIdsAsync,
+                () => _promoter.AddDetailAsync(request, _actor, basis), RevitTimeout);
             if (!ok)
             {
                 SetStatus(message);
@@ -175,36 +173,30 @@ public partial class AddDetailWindow : Window
 
             AddedDetailNumbers.Add(detailNumber);
 
-            // The catalogue row exists from here on. A stamp failure is reported, never silently
-            // swallowed and never rolled back — the occurrence binds on the view's element id, so
-            // the detail is correct either way; only the label in the model is missing.
-            var (stamped, stampMessage) = await _intake.StampViewPrefixAsync(view.Id, detailNumber, StampTimeout);
-
-            if (stamped)
-            {
-                SetStatus($"{detailNumber} added as {typeLabel.ToLowerInvariant()}, unverified. {stampMessage}");
-                MessageBox.Show(this,
-                    $"{detailNumber} — {title}" + Environment.NewLine + Environment.NewLine
-                    + "The catalogue has it and the Revit view now carries the number." + Environment.NewLine + Environment.NewLine
-                    + "Next: capture its drawing, approve it, then publish to MASTER.",
-                    "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            else
-            {
-                SetStatus($"{detailNumber} added, but the Revit view was not stamped: {stampMessage}");
-                MessageBox.Show(this,
-                    $"{detailNumber} was added to the catalogue and is bound to the view you picked." + Environment.NewLine + Environment.NewLine
-                    + "The View Prefix parameter on the Revit view was NOT set:" + Environment.NewLine
-                    + stampMessage + Environment.NewLine + Environment.NewLine
-                    + $"Set View Prefix to {detailNumber} on that view by hand, or run Reconcile once the model is reachable.",
-                    "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            SetStatus($"{detailNumber} added. It is not approved yet.");
+            MessageBox.Show(this,
+                $"{detailNumber} — {title}" + Environment.NewLine + Environment.NewLine
+                + "It is in the catalogue, tied to the drawing you picked." + Environment.NewLine + Environment.NewLine
+                + "Next: open its PDF to check the drawing, approve it, then publish to the master.",
+                "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Information);
 
             // It is a standard now, so it leaves the candidate list.
             _uncatalogued = _uncatalogued.Where(x => x.Id != view.Id).ToList();
             ApplyFilter();
             TitleBox.Clear();
             BasisBox.Clear();
+        }
+        catch (AuthoringFileException ex)
+        {
+            SetStatus(ex.Message);
+            MessageBox.Show(this, ex.Message, "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            // Only the mint itself can end here: whether its number was used is not known.
+            Serilog.Log.Warning(ex, "Standard Details: adding a detail ended without an answer.");
+            SetStatus(KorStandardsPromoterRepository.AddNotConfirmed);
+            MessageBox.Show(this, KorStandardsPromoterRepository.AddNotConfirmed, "Add a Standard Detail", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -213,12 +205,14 @@ public partial class AddDetailWindow : Window
         }
     }
 
-    private (string Kind, bool IsSheet, string Label) SelectedType()
-        => SelectedTag(TypeCombo) switch
+    /// <summary>A drawing is never added as a sheet: detail.AddDetail (migration 182) keeps IsSheet = 1 for the master's own sheets,
+    /// and publish leaves every sheet entry out.</summary>
+    internal static (string Kind, bool IsSheet) TypeFields(string? type)
+        => type switch
         {
-            "custom" => ("custom", false, "Custom detail"),
-            "note-schedule" => ("general-note", true, "Note / schedule"),
-            _ => ("typical", false, "Typical detail"),
+            "custom" => ("custom", false),
+            "note-schedule" => ("general-note", false),
+            _ => ("typical", false),
         };
 
     private static string? SelectedTag(Selector combo)
@@ -230,9 +224,17 @@ public partial class AddDetailWindow : Window
         Close();
     }
 
+    /// <summary>Stays open while Revit is being asked: a number added after the window is gone would be reported to nobody.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        e.Cancel = _busy;
+        base.OnClosing(e);
+    }
+
     private void SetBusy(bool busy, string? message)
     {
         _busy = busy;
+        CancelButton.IsEnabled = !busy;
         Cursor = busy ? Cursors.Wait : null;
         AddButton.IsEnabled = !busy && AddButton.IsEnabled;
         if (message is not null)

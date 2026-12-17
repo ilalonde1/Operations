@@ -30,7 +30,11 @@ internal sealed record SheetComposerOccupiedDetail(
 internal sealed class StandardDetailsSheetComposer
 {
     private const int ParameterBatchSize = 300;
+    internal const string NoPdfMade = "No PDF was made.";
     private static readonly TimeSpan TempPdfRetention = TimeSpan.FromDays(1);
+    private const string TempPdfStamp = "yyyyMMdd-HHmmss";
+    /// <summary>The name has whole seconds, and the file is written just after it is named. A slower write only means it stays.</summary>
+    internal static readonly TimeSpan WriteTolerance = TimeSpan.FromSeconds(3);
     // The KOR-D identity lives in a view's "View Prefix" parameter, not necessarily in its name.
     // Occupancy matches on that, via BridgeJson.IsDetailNumber — which MasterPublisher and the
     // detail intake also call. This class used to carry its own copy of the pattern AND its own
@@ -89,18 +93,24 @@ internal sealed class StandardDetailsSheetComposer
         return occupied;
     }
 
-    internal async Task<string> OpenDetailPdfAsync(string detailNumber, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
+    /// <summary>The page Open PDF gives: a detail with its strip, a sheet as it is stored.</summary>
+    internal static byte[] OwnPage(ReviewSetItem detail, bool isSheet, byte[] pdf, DateTime? capturedAtUtc)
+        => isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
+
+    /// <param name="detail">What the page's strip says of it (ReviewSetComposer.BuildSingle); its Pdf is read here. A sheet opens as it
+    /// is stored: its own title block names it, and a strip would change the size it prints at.</param>
+    internal async Task<string> OpenDetailPdfAsync(ReviewSetItem detail, bool isSheet, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
     {
-        detailNumber = (detailNumber ?? "").Trim();
+        var detailNumber = detail.DetailNumber.Trim();
         if (string.IsNullOrWhiteSpace(detailNumber))
         {
             throw new InvalidOperationException("Detail number is required before opening a PDF.");
         }
 
-        var storedPdf = await reader.LoadRenderedPdfAsync("detail", detailNumber);
+        var (storedPdf, capturedAtUtc) = await reader.LoadRenderedPdfAndDateAsync("detail", detailNumber);
         if (storedPdf is { Length: > 0 })
         {
-            return CopyPdfBytesToTempAndOpen(storedPdf, detailNumber);
+            return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, storedPdf, capturedAtUtc), detailNumber);
         }
 
         if (string.IsNullOrWhiteSpace(_options.BridgeRoot))
@@ -109,50 +119,60 @@ internal sealed class StandardDetailsSheetComposer
         }
 
         var viewElementId = await reader.GetCanonicalViewElementIdAsync(detailNumber);
-        if (viewElementId is null)
+        var binding = (await reader.LoadCatalogueBindingAsync(includeRetired: true)).FirstOrDefault(x =>
+            viewElementId is not null && x.ViewElementId == viewElementId
+            && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+        if (viewElementId is null || binding is null)
         {
-            throw new InvalidOperationException($"No drawing view is recorded for {detailNumber}; it cannot be exported as a PDF from the catalog.");
+            throw new InvalidOperationException($"The catalogue does not say which drawing {detailNumber} is. {NoPdfMade}");
         }
 
-        try
-        {
-            await AssertDocumentActiveAsync("export catalog PDF", bridgeTimeout);
-        }
-        catch (Exception ex) when (IsBridgeUnavailable(ex))
-        {
-            throw NoCapturedPdf(detailNumber, ex);
-        }
-
-        var exportFolder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-views");
-
-        BridgeReply reply;
-        try
-        {
-            Directory.CreateDirectory(exportFolder);
-            reply = await _bridge.SendAsync(new
-            {
-                verb = "exportviews",
-                folder = exportFolder,
-                colors = "color",
-                views = new[] { new { id = viewElementId.Value, key = detailNumber } }
-            }, bridgeTimeout);
-        }
-        catch (Exception ex) when (IsBridgeUnavailable(ex))
-        {
-            throw NoCapturedPdf(detailNumber, ex);
-        }
-
-        var exportedPdf = ResolveExportedViewPdf(reply.Result, viewElementId.Value, detailNumber);
-        if (!File.Exists(exportedPdf))
-        {
-            throw new InvalidOperationException($"Drafter exported '{detailNumber}' to '{exportedPdf}', but the app could not read the PDF from that share path.");
-        }
-
-        return CopyPdfToTempAndOpen(exportedPdf, detailNumber);
+        var exported = await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout);
+        return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
     }
 
-    private static InvalidOperationException NoCapturedPdf(string detailNumber, Exception? inner = null)
-        => new($"No PDF captured for {detailNumber} yet. Publish to capture it, or open Drafter/Revit for a one-time live export.", inner);
+    /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and
+    /// only when the view still has the name the catalogue records: a view id alone could be another drawing.</summary>
+    internal Task<string> ExportDetailPdfAsync(string detailNumber, long viewElementId, string viewName, TimeSpan bridgeTimeout)
+        => new AuthoringFile(_bridge, _options).WithCurrentAsync(NoPdfMade, async reads =>
+        {
+            var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
+                ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
+            if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
+            {
+                throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
+            }
+
+            var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-views");
+            try
+            {
+                Directory.CreateDirectory(folder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw reads.Stop("The Revit computer's PDF folder cannot be reached. Check that you are on the office network.", ex);
+            }
+
+            var reply = await reads.SendAsync(new
+            {
+                verb = "exportviews",
+                docPath = reads.DocPath,
+                folder,
+                colors = "color",
+                views = new[] { new { id = viewElementId, key = detailNumber } }
+            }, $"make the PDF of {detailNumber}");
+
+            if (!MasterPublisher.TryResolveExportedViewPdf(reply.Result, viewElementId, detailNumber, singleViewRequest: true, out var pdf, out var why))
+            {
+                _bridge.Log.Warning("Standard Details: the PDF of {DetailNumber} was not exported: {Why}", detailNumber, why);
+                throw reads.Stop($"Revit could not make the PDF of {detailNumber}. The app's log says why.");
+            }
+
+            return File.Exists(pdf) ? pdf : throw reads.Stop($"Revit made the PDF of {detailNumber}, but it cannot be reached from this PC.");
+        }, bridgeTimeout);
+
+    private static InvalidOperationException NoCapturedPdf(string detailNumber)
+        => new($"There is no PDF of {detailNumber} yet. Publishing to the master makes it.");
 
     private async Task AssertAuthoringActiveAsync(string stage, TimeSpan bridgeTimeout)
     {
@@ -167,17 +187,6 @@ internal sealed class StandardDetailsSheetComposer
 
         var activeDoc = string.IsNullOrWhiteSpace(reply.ActiveDoc) ? "(none)" : reply.ActiveDoc;
         throw new InvalidOperationException($"Drafter active document is {activeDoc}; expected AUTHORING '{expected}' before {stage}.");
-    }
-
-    private async Task AssertDocumentActiveAsync(string stage, TimeSpan bridgeTimeout)
-    {
-        var reply = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
-        if (!string.IsNullOrWhiteSpace(reply.ActiveDoc))
-        {
-            return;
-        }
-
-        throw new InvalidOperationException($"Drafter bridge has no active Revit document before {stage}.");
     }
 
     private async Task<IReadOnlyList<BridgeSheet>> QuerySheetsAsync(TimeSpan bridgeTimeout)
@@ -218,74 +227,6 @@ internal sealed class StandardDetailsSheetComposer
         return sheets;
     }
 
-    private static string ResolveExportedViewPdf(JsonElement result, long viewElementId, string detailNumber)
-    {
-        if (TryGetBool(result, "exists", out var topExists) && !topExists)
-        {
-            throw new InvalidOperationException($"Drafter did not export view '{detailNumber}'.");
-        }
-
-        if (TryFindViewExportItem(result, viewElementId, detailNumber, out var item))
-        {
-            if (TryGetBool(item, "exists", out var itemExists) && !itemExists)
-            {
-                throw new InvalidOperationException($"Drafter did not export view '{detailNumber}'.");
-            }
-
-            if (TryGetString(item, "pdf") is { Length: > 0 } itemPdf)
-            {
-                return itemPdf;
-            }
-        }
-
-        if (TryGetString(result, "pdf") is { Length: > 0 } pdf)
-        {
-            return pdf;
-        }
-
-        throw new InvalidOperationException($"Drafter export for view '{detailNumber}' did not return a PDF path.");
-    }
-
-    private static bool TryFindViewExportItem(JsonElement result, long viewElementId, string detailNumber, out JsonElement item)
-    {
-        item = default;
-        var fallback = default(JsonElement);
-        var count = 0;
-        foreach (var candidate in EnumerateResultItems(result, "views", "items", "results"))
-        {
-            count++;
-            fallback = candidate;
-            if ((TryGetInt64(candidate, "id", out var id) && id == viewElementId)
-                || string.Equals(TryGetString(candidate, "key"), detailNumber, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(TryGetString(candidate, "detailNumber"), detailNumber, StringComparison.OrdinalIgnoreCase))
-            {
-                item = candidate;
-                return true;
-            }
-        }
-
-        if (count == 1)
-        {
-            item = fallback;
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string CopyPdfToTempAndOpen(string exportedPdf, string identity)
-    {
-        var tempFolder = Path.Combine(Path.GetTempPath(), "KOR-StandardDetails");
-        Directory.CreateDirectory(tempFolder);
-        CleanOldTempPdfs(tempFolder);
-
-        var tempPath = Path.Combine(tempFolder, $"{SanitizeFileName(identity)}-{DateTime.Now:yyyyMMdd-HHmmss}.pdf");
-        File.Copy(exportedPdf, tempPath, overwrite: true);
-
-        OpenTempPdf(tempPath);
-        return tempPath;
-    }
-
     // Internal: the review set (ReviewSetComposer) opens through the same temp folder and handler.
     internal static string CopyPdfBytesToTempAndOpen(byte[] pdfBytes, string identity)
     {
@@ -293,30 +234,36 @@ internal sealed class StandardDetailsSheetComposer
         Directory.CreateDirectory(tempFolder);
         CleanOldTempPdfs(tempFolder);
 
-        var tempPath = Path.Combine(tempFolder, $"{SanitizeFileName(identity)}-{DateTime.Now:yyyyMMdd-HHmmss}.pdf");
+        var tempPath = FreeTempPath(tempFolder, SanitizeFileName(identity), DateTime.Now);
         File.WriteAllBytes(tempPath, pdfBytes);
         OpenTempPdf(tempPath);
         return tempPath;
     }
 
-    private static void OpenTempPdf(string tempPath)
+    /// <summary>A name no file has: the same second comes twice when the clocks go back, and the first PDF may be marked up.</summary>
+    internal static string FreeTempPath(string tempFolder, string name, DateTime at)
     {
-        Kor.Operations.Shared.ShellOpen.Path(tempPath);
+        while (true)
+        {
+            var path = Path.Combine(tempFolder, $"{name}-{at.ToString(TempPdfStamp, CultureInfo.InvariantCulture)}.pdf");
+            if (!File.Exists(path)) return path;
+            at = at.AddSeconds(1);
+        }
     }
 
-    private static void CleanOldTempPdfs(string tempFolder)
+    /// <summary>What opens a finished PDF; a test reads the file instead.</summary>
+    internal static Action<string> OpenTempPdf { get; set; } = Kor.Operations.Shared.ShellOpen.Path;
+
+    /// <summary>Deletes yesterday's PDFs nobody has changed. A PDF someone marked up and saved here is theirs and stays.</summary>
+    internal static void CleanOldTempPdfs(string tempFolder)
     {
         try
         {
-            var cutoff = DateTime.UtcNow.Subtract(TempPdfRetention);
             foreach (var file in Directory.EnumerateFiles(tempFolder, "*.pdf", SearchOption.TopDirectoryOnly))
             {
                 try
                 {
-                    if (File.GetLastWriteTimeUtc(file) < cutoff)
-                    {
-                        File.Delete(file);
-                    }
+                    if (MayDelete(Path.GetFileName(file), File.GetLastWriteTimeUtc(file), DateTime.UtcNow, TimeZoneInfo.Local)) File.Delete(file);
                 }
                 catch
                 {
@@ -330,6 +277,25 @@ internal sealed class StandardDetailsSheetComposer
         }
     }
 
+    /// <summary>True only for a PDF over a day old that is still as the app wrote it: last written within
+    /// <see cref="WriteTolerance"/> of the time that ends its name. Written later, it has been changed; written earlier, or with
+    /// no such time at the very end of its name (renamed, copied), nobody can tell, and it stays. A time in the hour the clocks
+    /// repeat is read as the first of the two, so a change is seen there too; one made in the second simply stays. Not seen: a change
+    /// saved within those 3 seconds.</summary>
+    internal static bool MayDelete(string fileName, DateTime lastWriteUtc, DateTime nowUtc, TimeZoneInfo zone)
+    {
+        if (nowUtc - lastWriteUtc <= TempPdfRetention) return false;
+        var stamp = Regex.Match(fileName, @"-([0-9]{8}-[0-9]{6})\.pdf\z");
+        if (!stamp.Success || !DateTime.TryParseExact(stamp.Groups[1].Value, TempPdfStamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)
+            || zone.IsInvalidTime(made))
+        {
+            return false;
+        }
+
+        var offset = zone.IsAmbiguousTime(made) ? zone.GetAmbiguousTimeOffsets(made).Max() : zone.GetUtcOffset(made);
+        return (lastWriteUtc - (made - offset)).Duration() <= WriteTolerance;
+    }
+
     private static string SanitizeFileName(string sheetNumber)
     {
         var invalid = Path.GetInvalidFileNameChars().ToHashSet();
@@ -340,14 +306,6 @@ internal sealed class StandardDetailsSheetComposer
         cleaned = Regex.Replace(cleaned, "-{2,}", "-").Trim('-', '.');
         return string.IsNullOrWhiteSpace(cleaned) ? "sheet" : cleaned;
     }
-
-    private static bool IsBridgeUnavailable(Exception ex)
-        => ex is TimeoutException
-           || ex is IOException
-           || ex is UnauthorizedAccessException
-           || ex is InvalidOperationException invalid
-              && (invalid.Message.Contains("Could not queue Drafter bridge command", StringComparison.OrdinalIgnoreCase)
-                  || invalid.Message.Contains("no active Revit document", StringComparison.OrdinalIgnoreCase));
 
     // View Prefix ("KOR-D-#####") read over getparams, the same reader MasterPublisher uses.
     // If one view is omitted from an otherwise valid reply, the view-name fallback and Revit's

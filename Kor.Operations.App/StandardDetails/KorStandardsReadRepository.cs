@@ -1,5 +1,6 @@
 #nullable enable
 #pragma warning disable SA1649
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Threading.Tasks;
@@ -8,7 +9,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount);
+internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null);
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
@@ -47,8 +48,10 @@ SELECT DetailNumber,
        MIN(Confidence) AS Confidence,
        MAX(CAST(IsPlaceable AS int)) AS IsPlaceable,
        MAX(CAST(VariantsDiverge AS int)) AS VariantsDiverge,
-       COUNT(*) AS VariantCount
+       COUNT(*) AS VariantCount,
+       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc
 FROM {source}
+LEFT JOIN detail.RenderedImage drawing ON drawing.EntityKind = N'detail' AND drawing.EntityKey = DetailNumber
 WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like OR ViewGroup LIKE @like)
   AND (@discipline IS NULL OR Discipline = @discipline)
   AND (@kind IS NULL OR Kind = @kind)
@@ -82,7 +85,8 @@ ORDER BY CASE WHEN @orderByViewGroup = 1 THEN MIN(ViewGroup) ELSE N'' END, {with
                 r.GetStringOrEmpty(6),
                 !r.IsDBNull(7) && r.GetInt32(7) == 1,
                 !r.IsDBNull(8) && r.GetInt32(8) == 1,
-                r.IsDBNull(9) ? 0 : r.GetInt32(9)));
+                r.IsDBNull(9) ? 0 : r.GetInt32(9),
+                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime));
         }
 
         return rows;
@@ -262,7 +266,7 @@ ORDER BY DetailNumber;";
         return rows;
     }
 
-    internal async Task<IReadOnlyList<SheetComposerDetailRow>> LoadSheetComposerDetailsAsync(string query, string? discipline = null, string? kind = null)
+    internal async Task<IReadOnlyList<SheetComposerDetailRow>> LoadSheetComposerDetailsAsync(string query)
     {
         const string sql = @"
 SELECT DetailNumber,
@@ -287,8 +291,6 @@ FROM
     WHERE IsPlaceable = 1
       AND IsSheet = 0
       AND (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like)
-      AND (@discipline IS NULL OR Discipline = @discipline)
-      AND (@kind IS NULL OR Kind = @kind)
 ) ranked
 WHERE rn = 1
 ORDER BY DetailNumber;";
@@ -301,8 +303,6 @@ ORDER BY DetailNumber;";
         cmd.CommandTimeout = SqlTimeouts.UiFacing;
         AddNVarChar(cmd, "@q", QueryMax, q);
         AddNVarChar(cmd, "@like", QueryMax + 2, $"%{q}%");
-        AddNullableNVarChar(cmd, "@discipline", 80, discipline);
-        AddNullableNVarChar(cmd, "@kind", 16, kind);
 
         var skipped = 0;
         await using var r = await cmd.ExecuteReaderAsync();
@@ -478,8 +478,13 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
     // The captured vector PDF for the same governed entity. Missing migration/table/column means
     // no static PDF yet; callers can fall back to live export where a bridge is available.
     internal async Task<byte[]?> LoadRenderedPdfAsync(string entityKind, string entityKey)
+        => (await LoadRenderedPdfAndDateAsync(entityKind, entityKey)).Pdf;
+
+    /// <summary>The stored PDF and when it was captured, read together: a publish on any PC may have replaced both since the list
+    /// was loaded, and a page must never carry one drawing with another's date.</summary>
+    internal async Task<(byte[]? Pdf, DateTime? CapturedAtUtc)> LoadRenderedPdfAndDateAsync(string entityKind, string entityKey)
     {
-        const string sql = @"SELECT TOP 1 Pdf FROM detail.RenderedImage WHERE EntityKind = @kind AND EntityKey = @key AND Pdf IS NOT NULL;";
+        const string sql = @"SELECT TOP 1 Pdf, RenderedAtUtc FROM detail.RenderedImage WHERE EntityKind = @kind AND EntityKey = @key AND Pdf IS NOT NULL;";
         try
         {
             await using var cn = new SqlConnection(_connectionString);
@@ -488,12 +493,13 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
             cmd.CommandTimeout = SqlTimeouts.UiFacing;
             AddNVarChar(cmd, "@kind", 16, entityKind);
             AddNVarChar(cmd, "@key", 410, entityKey);
-            var result = await cmd.ExecuteScalarAsync();
-            return result as byte[];
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (null, null);
+            return ((byte[])r.GetValue(0), r.IsDBNull(1) ? null : r.GetDateTimeOffset(1).UtcDateTime);
         }
         catch (SqlException ex) when (ex.Number is 208 or 207)
         {
-            return null;
+            return (null, null);
         }
     }
 

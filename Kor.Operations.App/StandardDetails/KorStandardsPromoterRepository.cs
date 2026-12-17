@@ -6,6 +6,7 @@ using System.Data;
 using System.Threading.Tasks;
 using Kor.Operations.Data;
 using Microsoft.Data.SqlClient;
+using Serilog;
 
 namespace Kor.Operations.StandardDetails;
 
@@ -355,6 +356,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
     // nothing below it: the catalogue could be curated but never added to, and all 612 rows carried
     // CreatedBy = 'mint-018 (matcher collapse)' from the August crawl.
 
+    internal const string AddRefused = "The catalogue did not accept this drawing. Press Reload and try again. No number was used.";
+    internal const string AddNotConfirmed = "The catalogue did not confirm the new number. Press Reload: if the drawing is gone from the list, it was added.";
+
     /// <summary>
     /// Mints the next KOR-D number and binds it to a Revit drafting view, in one act. The detail and
     /// its occurrence are written together because every consumer joins them — a detail with no
@@ -383,15 +387,18 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync())
             {
-                return (false, string.Empty, "The catalogue accepted the detail but did not return its number; nothing was confirmed.");
+                return (false, string.Empty, AddNotConfirmed);
             }
 
             var number = r.GetStringOrEmpty(0);
-            return (true, number, $"{number} added as unverified. Capture its drawing, then approve it.");
+            return (true, number, $"{number} added. It is not approved yet.");
         }
         catch (SqlException ex)
         {
-            return (false, string.Empty, ex.Message);
+            // 50000 is the procedure's own refusal, raised before anything is written; any other error (a timeout, a lost
+            // connection) does not say whether the number was used.
+            Log.Warning(ex, "Standard Details: detail.AddDetail did not add a detail.");
+            return (false, string.Empty, ex.Number == 50000 ? AddRefused : AddNotConfirmed);
         }
     }
 

@@ -232,7 +232,11 @@ internal sealed class MasterPublisher
                 return MasterPublishResult.Nothing(decision.Why, approved.Count);
             }
 
-            await OpenAuthoringAsync(bridgeTimeout);
+            // The file itself, never a copy left open from before (the last publish leaves one): what is hashed above is what is
+            // built. The lock is already held here.
+            var openedAt = await new AuthoringFile(_bridge, _options).OpenCurrentUnderHeldLockAsync("Nothing was published.", bridgeTimeout);
+            if (inputs.AuthoringStamp != openedAt)
+                throw new AuthoringFileException("The authoring file was saved while the publish was starting. Publish again to use the saved file. Nothing was published.");
             steps.Done("open AUTHORING");
 
             // Before anything is prepared or written: has the MASTER been edited in Revit since the last build was recorded?
@@ -379,6 +383,10 @@ internal sealed class MasterPublisher
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (!approved.SetEquals(currentApproved))
                 throw new InvalidOperationException("Catalogue approvals changed during publishing. MASTER was not replaced; publish again to use the current approvals.");
+            if (AuthoringStamp() is not { } authoringNow)
+                throw new AuthoringFileException("The authoring file cannot be reached any more, so it is not known whether it was saved while the publish was running. The master was not replaced. Nothing was published.");
+            if (authoringNow != openedAt)
+                throw new AuthoringFileException("The authoring file was saved while the publish was running, so the master was not replaced. Publish again to use the saved file. Nothing was published.");
 
             await ReleaseTempDocumentAsync(tempDocToken, bridgeTimeout);
             steps.Done("release the temp document");
@@ -587,7 +595,7 @@ internal sealed class MasterPublisher
                 verb = "exportviews",
                 docPath = documentPath,
                 folder = exportFolder,
-                colors = "color",
+                colors = "bw",
                 views = batch.Select(x => new { id = x.ViewElementId, key = x.DetailNumber }).ToArray()
             }, bridgeTimeout);
         }
@@ -737,14 +745,17 @@ internal sealed class MasterPublisher
 
     private async Task OpenAuthoringAsync(TimeSpan bridgeTimeout)
     {
-        await _bridge.SendAsync(new
-        {
-            verb = "opendoc",
-            path = _options.AuthoringPath,
-            detach = false,
-            worksets = "preserve"
-        }, bridgeTimeout);
+        await _bridge.SendAsync(OpenDocumentCommand(_options.AuthoringPath), bridgeTimeout);
     }
+
+    /// <summary>How Standard Details opens a file in Revit: the file itself, not a detached copy. Shared with <see cref="AuthoringFile"/>.</summary>
+    internal static object OpenDocumentCommand(string path) => new
+    {
+        verb = "opendoc",
+        path,
+        detach = false,
+        worksets = "preserve"
+    };
 
     /// <summary>The newest recorded build of the MASTER (detail.vw_LastOfficeBuild for its file name). No build, an empty one, or a
     /// catalogue that binds no views STOPS the publish - before any model is opened - and is never read as "nothing changed".</summary>
@@ -987,15 +998,22 @@ internal sealed class MasterPublisher
     /// 'save-layout' build in one transaction - so the next publish's drift check reads 0 and the rebuild places them where Revit has
     /// them. Changes nothing in Revit. A refusal (an edit that is not a move) writes nothing and names every item.
     /// </summary>
+    /// <remarks>The authoring file is opened current and the publish lock held throughout, because closing the MASTER makes the authoring
+    /// file the active one. What is READ is the MASTER: one already open and clean is read as it stands in Revit, which can be older
+    /// than the file on the share (<see cref="OnMasterAsync"/>).</remarks>
     internal async Task<MasterLayoutSaveResult> SaveLayoutAsync(TimeSpan bridgeTimeout, string changedBy,
         Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null)
     {
         ValidateOptions();
-        if (_promoterRepository is null)
+        if (_promoterRepository is not { } recorder)
             throw new InvalidOperationException("No KorStandards promoter connection is configured, so the layout cannot be saved. Nothing was saved.");
-        var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
-        await OpenAuthoringAsync(bridgeTimeout);
+        return await new AuthoringFile(_bridge, _options).WithCurrentAsync("Nothing was saved.",
+            reads => SaveLayoutAsync(reads.Session, recorder, bridgeTimeout, changedBy, connection, transaction), bridgeTimeout);
+    }
 
+    private async Task<MasterLayoutSaveResult> SaveLayoutAsync(JsonElement session, IMasterPublishRecorder recorder, TimeSpan bridgeTimeout, string changedBy,
+        Microsoft.Data.SqlClient.SqlConnection? connection, Microsoft.Data.SqlClient.SqlTransaction? transaction)
+    {
         var bindings = await _standardsRepository.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true);
         var detailNumbers = bindings.Where(x => x.ViewElementId is not null)
             .GroupBy(x => x.ViewElementId!.Value)
@@ -1004,7 +1022,7 @@ internal sealed class MasterPublisher
             throw new InvalidOperationException("The catalogue binds no detail views, so the MASTER's sheets cannot be read. Nothing was saved.");
 
         _reportProgress?.Invoke("Reading the MASTER's sheets (the first read of a freshly opened file takes about 4 minutes)...");
-        var reply = await OnMasterAsync(session.Result, new
+        var reply = await OnMasterAsync(session, new
         {
             verb = "sheetlayout", mode = "read", docPath = _options.MasterPath,
             catalogueViewIds = detailNumbers.Keys.OrderBy(x => x).ToArray(),
@@ -1023,7 +1041,7 @@ internal sealed class MasterPublisher
 
         _reportProgress?.Invoke($"Saving {plan.Changed} moved placement(s) on {plan.Sheets.Count} office sheet(s)...");
         var document = Path.GetFileName(_options.MasterPath);
-        var recorded = await _promoterRepository.SaveOfficeLayoutAsync(plan.Sheets, document, read,
+        var recorded = await recorder.SaveOfficeLayoutAsync(plan.Sheets, document, read,
             $"Save layout {DateTime.UtcNow:O}: {plan.Changed} placement(s) on {plan.Sheets.Count} sheet(s)", changedBy, connection, transaction);
         if (!recorded.Ok || recorded.BuildId is not { } buildId)
             throw new InvalidOperationException($"The layout was not saved: {recorded.Message} Nothing was saved.");
@@ -1052,7 +1070,7 @@ internal sealed class MasterPublisher
     private JsonElement? FindOpenMaster(JsonElement ping) => FindOpenDocument(ping, _options.MasterPath);
 
     /// <summary>The entry for <paramref name="documentPath"/> in a ping's "openDocs", or null when it is not open.</summary>
-    private static JsonElement? FindOpenDocument(JsonElement ping, string documentPath)
+    internal static JsonElement? FindOpenDocument(JsonElement ping, string documentPath)
     {
         foreach (var doc in EnumerateResultItems(ping, "openDocs"))
         {
@@ -1281,7 +1299,10 @@ internal sealed class MasterPublisher
         stream.Flush(flushToDisk: true);
     }
 
-    private string ResolveControllerFilePath(string revitHostPath)
+    private string ResolveControllerFilePath(string revitHostPath) => ResolveControllerFilePath(_options, revitHostPath);
+
+    /// <summary>The path this PC reaches a Revit-host file by. Shared with <see cref="AuthoringFile"/>.</summary>
+    internal static string ResolveControllerFilePath(StandardDetailsMasterPublishOptions options, string revitHostPath)
     {
         var fullPath = Path.GetFullPath(revitHostPath);
         if (!IsLocalDrivePath(fullPath))
@@ -1289,9 +1310,9 @@ internal sealed class MasterPublisher
             return fullPath;
         }
 
-        if (!TryGetBridgeDriveShare(out var host, out var driveLetter))
+        if (!TryGetBridgeDriveShare(options, out var host, out var driveLetter))
         {
-            var bridgeRoot = Path.GetPathRoot(_options.BridgeRoot);
+            var bridgeRoot = Path.GetPathRoot(options.BridgeRoot);
             if (!string.IsNullOrWhiteSpace(bridgeRoot) && bridgeRoot.StartsWith(@"\\", StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("BridgeRoot must use an admin-share root like \\\\host\\C$ when MASTER uses a Revit-host local drive path.");
@@ -1315,12 +1336,12 @@ internal sealed class MasterPublisher
            && (path[2] == Path.DirectorySeparatorChar || path[2] == Path.AltDirectorySeparatorChar)
            && char.IsLetter(path[0]);
 
-    private bool TryGetBridgeDriveShare(out string host, out char driveLetter)
+    private static bool TryGetBridgeDriveShare(StandardDetailsMasterPublishOptions options, out string host, out char driveLetter)
     {
         host = "";
         driveLetter = '\0';
 
-        var root = Path.GetPathRoot(_options.BridgeRoot);
+        var root = Path.GetPathRoot(options.BridgeRoot);
         if (string.IsNullOrWhiteSpace(root) || !root.StartsWith(@"\\", StringComparison.Ordinal))
         {
             return false;

@@ -184,9 +184,11 @@ Add-Check $S 'composer assigns the number itself (NextSheetNumber)' 'True' { [bo
 Add-Check $S 'composer sheet size constants 914.4|609.6 ; overflow logic' 'True|True|0' { $t = Get-Content (Join-Path $sd 'SheetComposerWindow.xaml.cs') -Raw; "$([bool]($t -match '914\.4'))|$([bool]($t -match '609\.6'))|$([regex]::Matches($t, '(?i)overflow|next sheet').Count)" }
 # Review: ilalonde was the only approver and publisher. Serban (sacosti) added to Approvers 09-07 per Jim's
 # Sep 3 meeting. (Superseded:) publishing stayed with ilalonde until Serban also got Modify on MASTER. Since then:
-# Lindsay, Nelson and administrator added to Approvers (Oct); and from 8 Dec (Ian, #151126) Publishers is the five
-# publishers Ian, Griffin, Jim, Nelson, Lindsay (+ administrator), which replaces the ilalonde-only rule above.
-Add-Check $S 'App.config Approvers|Publishers' 'ilalonde@korstructural.com;sacosti@korstructural.com;rbeirne@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator;nyu@korstructural.com;nyu|ilalonde@korstructural.com;gdow@korstructural.com;jdesroches@korstructural.com;nyu@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'StandardDetailsApprovers\.Members"\s+value="([^"]+)"').Groups[1].Value + '|' + [regex]::Match($c, 'StandardDetailsPublishers\.Members"\s+value="([^"]+)"').Groups[1].Value }
+# Lindsay, Nelson and administrator added to Approvers (Oct); and from 16 Dec (Ian: Nelson and Lindsay gatekeepers,
+# Griffin and Jim engineers) Publishers is Ian, Nelson, Lindsay (+ administrator), which replaces both the ilalonde-only
+# rule above and the five publishers of 8 Dec (#151126). Also 16 Dec (Ian, #156867: "Rory and Serban no longer approve"):
+# sacosti and rbeirne moved from Approvers to Contributors, so Approvers is the same four as Publishers.
+Add-Check $S 'App.config Approvers|Publishers' 'ilalonde@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator;nyu@korstructural.com;nyu|ilalonde@korstructural.com;nyu@korstructural.com;lfinnigan@korstructural.com;administrator@korstructural.com;administrator' { $c = Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw; [regex]::Match($c, 'StandardDetailsApprovers\.Members"\s+value="([^"]+)"').Groups[1].Value + '|' + [regex]::Match($c, 'StandardDetailsPublishers\.Members"\s+value="([^"]+)"').Groups[1].Value }
 Add-Check $S 'App.config StandardDetails.PreviewCachePath key removed' 'False' { [bool]((Get-Content (Join-Path $RepoRoot 'Kor.Operations.App\App.config') -Raw) -match 'StandardDetails\.PreviewCachePath') }
 # Counts test FILES in a *Tests*\StandardDetails\ folder (tests OF the module). A name-only grep also hits
 # Kor.Operations.Architecture.Tests\ScopedViewTests.cs, which names the same classes as scene boxes.

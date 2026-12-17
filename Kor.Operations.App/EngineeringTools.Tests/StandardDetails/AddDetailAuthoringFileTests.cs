@@ -1,0 +1,663 @@
+#nullable enable
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Kor.Operations.StandardDetails;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
+
+/// <summary>
+/// Add detail, Reconcile and Open PDF read the CURRENT authoring file and nothing else (row 9677), through the real DetailIntake,
+/// AuthoringFile, composer and DrafterBridgeClient against a fake Revit that keeps its own in-memory copy of each file it opens,
+/// as Revit does: opening an open file only activates it, closedoc discards, and the active document cannot be closed.
+///
+/// COVERS: every read names the authoring file while another file is active; a copy left open from before is closed and opened
+/// again, and not when nothing changed; unsaved edits (found first, or made while the MASTER opens) and an active file are never
+/// closed; each unsafe case stops with its exact words, the publish lock as it was and no number minted; the number is minted once,
+/// last, under the lock; no verb that writes a model is sent; the name a new detail is recorded under, against the connector's and
+/// the cover sheets' own rules, run from KOR.Drafter's code (skipped when it is not built beside this repository).
+/// DOES NOT COVER: Revit itself (whether it locks a file it holds open, how it words a refusal), the WPF windows, detail.AddDetail
+/// (office rule #115289: no stand-in database).
+/// A same-class fault it would NOT catch: an edit made on the Revit computer between the last "modified" answer and closedoc, or a
+/// connector whose "modified" is wrong - the real closedoc would then discard an edit.
+/// </summary>
+public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    private static readonly IReadOnlySet<long> NoneKnown = new HashSet<long>();
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "kor-add-detail-" + Guid.NewGuid().ToString("N"));
+    private readonly string _authoring;
+    private readonly string _master;
+    private readonly byte[] _lockBefore = "{\"phase\":\"complete\",\"candidate\":null,\"backup\":null}"u8.ToArray();
+    private readonly FakeRevit _revit;
+    private readonly StandardDetailsMasterPublishOptions _options;
+    private int _minted;
+
+    public AddDetailAuthoringFileTests()
+    {
+        _authoring = Path.Combine(_folder, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
+        _master = Path.Combine(_folder, "MASTER", "KOR-Standard-Details-R24.rvt");
+        Directory.CreateDirectory(Path.GetDirectoryName(_authoring)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(_master)!);
+        Save(_authoring, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+        Save(_master, new View(101, "OLD DETAIL"));
+        File.WriteAllBytes(LockPath, _lockBefore);
+        _revit = new FakeRevit(Path.Combine(_folder, "bridge"));
+        _options = new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge"));
+    }
+
+    private string LockPath => _master + ".publish.lock";
+
+    private DetailIntake Intake() => new(new DrafterBridgeClient(_options.BridgeRoot), _options);
+
+    private static ViewInModel Picked(string name = "NEW DETAIL", long id = 500) => new(id, name, "DraftingView", "", false);
+
+    private Task<string> AddAsync(DetailIntake? intake = null, ViewInModel? picked = null, IReadOnlySet<long>? known = null, TimeSpan? timeout = null)
+        => (intake ?? Intake()).AddCheckedAsync(picked ?? Picked(), () => Task.FromResult(known ?? NoneKnown),
+            () => { _minted++; return Task.FromResult("KOR-D-01689"); }, timeout ?? Timeout);
+
+    private async Task StopsAsync(string words, Func<Task>? act = null)
+    {
+        var stop = await Assert.ThrowsAsync<AuthoringFileException>(act ?? (() => AddAsync()));
+        Assert.Equal(words, stop.Message);
+        Assert.Equal(0, _minted);
+    }
+
+    private static int _saves;
+
+    /// <summary>A save on the share: new content and, always, a new write time.</summary>
+    private static void Save(string path, params View[] views)
+    {
+        File.WriteAllText(path, JsonSerializer.Serialize(views));
+        File.SetLastWriteTimeUtc(path, new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc).AddMinutes(Interlocked.Increment(ref _saves)));
+    }
+
+    // ---------------------------------------------------------------- the right file, and the current one
+
+    [Fact]
+    public async Task With_another_file_active_every_read_still_names_the_authoring_file()
+    {
+        var other = Path.Combine(_folder, "Someone-Elses-Job.rvt");
+        Save(other, new View(500, "A VIEW OF ANOTHER JOB"));
+        _revit.Open(other);
+        _revit.OpenWithoutActivating = true;
+
+        var snapshot = await Intake().ListDetailViewsAsync(NoneKnown, Timeout);
+
+        Assert.Equal(new[] { "NEW DETAIL", "OLD DETAIL" }, snapshot.Views.Select(x => x.Name));
+        Assert.Equal("Someone-Elses-Job", _revit.Active);
+        var reads = _revit.Requests().Where(r => Verb(r) == "getparams" || (Verb(r) == "query" && (string?)r["kind"] == "views")).ToList();
+        Assert.Equal(2, reads.Count);
+        Assert.All(reads, r => Assert.Equal(_authoring, (string?)r["docPath"]));
+    }
+
+    [Fact]
+    public async Task A_copy_left_open_from_before_is_closed_and_the_saved_file_opened()
+    {
+        Save(_authoring, new View(101, "OLD DETAIL"));
+        _revit.Open(_authoring); // as a publish leaves it
+        Save(_authoring, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+
+        var snapshot = await Intake().ListDetailViewsAsync(NoneKnown, Timeout);
+
+        Assert.Contains(snapshot.Views, x => x.Id == 500);
+        Assert.Equal(new[] { "opendoc MASTER", "closedoc AUTHORING", "opendoc AUTHORING", "closedoc MASTER" }, _revit.OpensAndCloses(_authoring));
+        Assert.Equal(new[] { _authoring }, _revit.OpenPaths());
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task A_master_somebody_already_had_open_is_left_open()
+    {
+        _revit.Open(_master);
+        _revit.Open(_authoring);
+
+        await Intake().ListDetailViewsAsync(NoneKnown, Timeout);
+
+        Assert.Equal(new[] { "opendoc MASTER", "closedoc AUTHORING", "opendoc AUTHORING" }, _revit.OpensAndCloses(_authoring));
+        Assert.Contains(_master, _revit.OpenPaths());
+    }
+
+    [Fact]
+    public async Task The_file_is_opened_again_only_when_it_was_saved_since()
+    {
+        var intake = Intake();
+        await intake.ListDetailViewsAsync(NoneKnown, Timeout);
+        Assert.Equal("KOR-D-01689", await AddAsync(intake));
+        Assert.Equal(new[] { "opendoc AUTHORING" }, _revit.OpensAndCloses(_authoring));
+
+        Save(_authoring, new View(500, "NEW DETAIL"), new View(501, "NEWER DETAIL"));
+        var again = await intake.ListDetailViewsAsync(NoneKnown, Timeout);
+        Assert.Contains(again.Views, x => x.Id == 501);
+    }
+
+    [Fact]
+    public async Task The_number_is_minted_once_under_the_publish_lock_and_nothing_is_written_in_Revit()
+    {
+        var lockedWhileMinting = false;
+        await Intake().AddCheckedAsync(Picked(), () => Task.FromResult(NoneKnown), () =>
+        {
+            _minted++;
+            lockedWhileMinting = Record.Exception(() => MasterPublisher.AcquirePublishLock(_master, out _).Dispose()) is InvalidOperationException;
+            return Task.FromResult(true);
+        }, Timeout);
+
+        Assert.Equal(1, _minted);
+        Assert.True(lockedWhileMinting);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+        Assert.All(_revit.Requests(), r => Assert.Contains(Verb(r), new[] { "ping", "query", "opendoc", "closedoc", "getparams" }));
+    }
+
+    // ---------------------------------------------------------------- closedoc discards, and cannot close the active document
+
+    [Fact]
+    public async Task Unsaved_edits_on_the_Revit_computer_are_never_closed()
+    {
+        _revit.Open(_authoring);
+        _revit.Edit(_authoring);
+
+        await StopsAsync("The authoring file is open on the Revit computer with unsaved changes. Save it or close it there, then try again. No number was used.");
+
+        Assert.Empty(_revit.OpensAndCloses(_authoring));
+        Assert.True(_revit.IsModified(_authoring));
+    }
+
+    [Fact]
+    public async Task An_edit_made_while_the_master_opens_is_seen_before_closing_and_kept()
+    {
+        _revit.Open(_authoring);
+        _revit.OnOpen = path => { if (path == _master) _revit.Edit(_authoring); };
+
+        await StopsAsync("The authoring file is open on the Revit computer with unsaved changes. Save it or close it there, then try again. No number was used.");
+
+        Assert.True(_revit.IsModified(_authoring));
+        Assert.Equal(new[] { _authoring }, _revit.OpenPaths()); // the MASTER it opened is closed again
+    }
+
+    [Fact]
+    public async Task A_Revit_that_does_not_say_whether_there_are_unsaved_edits_is_not_trusted()
+    {
+        _revit.Open(_authoring);
+        _revit.SaysModified = false;
+
+        await StopsAsync("The Revit computer did not say whether the authoring file has unsaved changes. Close it there, then try again. No number was used.");
+        Assert.Empty(_revit.OpensAndCloses(_authoring));
+    }
+
+    [Fact]
+    public async Task The_active_file_is_never_asked_to_close()
+    {
+        _revit.Open(_authoring);
+        _revit.OpenWithoutActivating = true; // the MASTER opens, but Revit keeps showing the authoring file
+
+        await StopsAsync("Revit is still showing the authoring file, so it could not be closed and opened again. Close it on the Revit computer, then try again. No number was used.");
+
+        Assert.DoesNotContain("closedoc AUTHORING", _revit.OpensAndCloses(_authoring));
+        Assert.Equal(new[] { _authoring }, _revit.OpenPaths());
+    }
+
+    [Fact]
+    public async Task Two_open_files_with_the_same_name_stop_it_because_files_are_closed_by_name()
+    {
+        var copy = Path.Combine(_folder, "COPY", Path.GetFileName(_authoring));
+        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+        Save(copy, new View(1, "X"));
+        _revit.Open(copy);
+        _revit.Open(_authoring);
+
+        await StopsAsync("Two files with the same name as the authoring file are open on the Revit computer. Close the other one there, then try again. No number was used.");
+        Assert.Contains(copy, _revit.OpenPaths());
+    }
+
+    // ---------------------------------------------------------------- every unsafe case stops before a number is minted
+
+    [Fact]
+    public Task The_authoring_file_is_not_reachable()
+    {
+        File.Delete(_authoring);
+        return StopsAsync("The authoring file cannot be reached. Check that you are on the office network. No number was used.");
+    }
+
+    [Fact]
+    public async Task The_authoring_file_is_open_on_another_computer()
+    {
+        using var held = new FileStream(_authoring, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        await StopsAsync("The authoring file is open on another computer. Save it and close it there, then try again. No number was used.");
+        Assert.DoesNotContain("opendoc", _revit.Requests().Select(Verb));
+    }
+
+    [Fact]
+    public async Task The_authoring_file_is_saved_while_it_opens()
+    {
+        _revit.OnOpen = path => { if (path == _authoring) Save(_authoring, new View(500, "NEW DETAIL")); };
+        await StopsAsync("The authoring file was being saved while it was opened. Wait a minute, then try again. No number was used.");
+    }
+
+    [Fact]
+    public async Task Somebody_is_publishing()
+    {
+        using var publishing = new FileStream(LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await StopsAsync("Someone is publishing, or using the authoring file, right now. Wait until they finish, then try again. No number was used.");
+        Assert.Empty(_revit.Requests());
+    }
+
+    [Fact]
+    public async Task A_publish_stopped_part_way()
+    {
+        File.WriteAllText(LockPath, "{\"phase\":\"committing\"}");
+        await StopsAsync("The last publish stopped part way and has to be checked first. Tell Ian. No number was used.");
+        Assert.Contains("committing", File.ReadAllText(LockPath));
+    }
+
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"state\":\"x\"}")]
+    public Task The_publish_record_is_damaged(string record)
+    {
+        File.WriteAllText(LockPath, record);
+        return StopsAsync("The record the last publish left beside the master cannot be read. Tell Ian. No number was used.");
+    }
+
+    [Fact]
+    public Task The_settings_are_wrong()
+    {
+        var wrong = new StandardDetailsMasterPublishOptions(_authoring, @"C:\MASTER\x.rvt", @"\\host\NotAnAdminShare");
+        return StopsAsync("The Standard Details settings on this PC are not right. Tell Ian. No number was used.",
+            () => AddAsync(new DetailIntake(new DrafterBridgeClient(_options.BridgeRoot), wrong)));
+    }
+
+    [Fact]
+    public async Task Revit_is_closed_on_the_Revit_computer()
+    {
+        await _revit.DisposeAsync();
+        await StopsAsync("The Revit computer did not answer. Check that Revit is open there with no message box waiting, then try again. No number was used.",
+            () => AddAsync(timeout: TimeSpan.FromMilliseconds(600)));
+    }
+
+    [Fact]
+    public async Task The_wrong_year_of_Revit_is_open()
+    {
+        _revit.Year = "2026";
+        await StopsAsync("The Revit computer is running Revit 2026, but the authoring file is Revit 2024. Open Revit 2024 there, then try again. No number was used.");
+        Assert.DoesNotContain("opendoc", _revit.Requests().Select(Verb)); // opening it would upgrade it
+    }
+
+    [Fact]
+    public async Task Revit_cannot_open_the_file()
+    {
+        _revit.OnOpen = _ => throw new InvalidOperationException("corrupt");
+        await StopsAsync("Revit could not open the authoring file. The app's log says why. No number was used.");
+    }
+
+    [Fact]
+    public Task The_new_drawing_is_not_saved()
+        => StopsAsync("That drawing is no longer in the authoring file. Press Reload and pick it again. No number was used.", () => AddAsync(picked: Picked(id: 777)));
+
+    [Fact]
+    public Task The_drawing_was_renamed()
+        => StopsAsync("That drawing has been renamed since the list was loaded. Press Reload and pick it again. No number was used.", () => AddAsync(picked: Picked("ANOTHER NAME")));
+
+    [Fact]
+    public Task The_drawings_name_ends_with_a_space()
+    {
+        Save(_authoring, new View(500, "NEW DETAIL "));
+        return StopsAsync("That drawing's name starts or ends with a space. Rename it in the authoring file, save and close the file, then press Reload. No number was used.",
+            () => AddAsync(picked: Picked("NEW DETAIL ")));
+    }
+
+    [Fact]
+    public Task The_drawing_carries_a_number_already()
+    {
+        Save(_authoring, new View(500, "NEW DETAIL", "KOR-D-00042"));
+        return StopsAsync("That drawing already carries a standard detail number in Revit. No number was used.");
+    }
+
+    [Fact]
+    public Task The_drawing_is_in_the_catalogue_already()
+        => StopsAsync("That drawing is already in the catalogue. Press Reload. No number was used.", () => AddAsync(known: new HashSet<long> { 500 }));
+
+    [Fact]
+    public Task The_catalogue_cannot_be_read()
+        => StopsAsync("The catalogue could not be read. Check that you are on the office network, then try again. No number was used.",
+            () => Intake().AddCheckedAsync(Picked(), () => throw new InvalidOperationException("no database"), () => { _minted++; return Task.FromResult(1); }, Timeout));
+
+    [Fact]
+    public Task Revit_leaves_a_drawing_out_of_its_answer()
+    {
+        _revit.LeavesOut = 500;
+        return StopsAsync("Revit did not read every drawing. Press Reload to try again. No number was used.");
+    }
+
+    [Theory]
+    [InlineData("typical", "typical")]
+    [InlineData("custom", "custom")]
+    [InlineData("note-schedule", "general-note")]
+    [InlineData(null, "typical")]
+    public void No_type_is_added_as_a_sheet(string? type, string kind)
+        => Assert.Equal((kind, false), AddDetailWindow.TypeFields(type)); // detail.AddDetail (182) refuses a drawing as a sheet
+
+    // ---------------------------------------------------------------- Open PDF
+
+    private Task<string> PdfAsync(string name = "NEW DETAIL")
+        => new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options).ExportDetailPdfAsync("KOR-D-01689", 500, name, Timeout);
+
+    [Fact]
+    public async Task Open_PDF_draws_from_the_authoring_file_while_another_file_is_active()
+    {
+        var other = Path.Combine(_folder, "Someone-Elses-Job.rvt");
+        Save(other, new View(500, "A VIEW OF ANOTHER JOB"));
+        _revit.Open(other);
+        _revit.OpenWithoutActivating = true;
+
+        Assert.Equal("NEW DETAIL", File.ReadAllText(await PdfAsync()));
+        Assert.Equal(_authoring, (string?)_revit.Requests().Single(r => Verb(r) == "exportviews")["docPath"]);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task Open_PDF_stops_when_the_drawing_is_not_the_one_the_catalogue_names()
+    {
+        await StopsAsync("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. No PDF was made.", () => PdfAsync("ANOTHER"));
+        Save(_authoring, new View(101, "OLD DETAIL"));
+        await StopsAsync("The drawing for KOR-D-01689 is not in the authoring file. No PDF was made.", () => PdfAsync());
+        Assert.DoesNotContain("exportviews", _revit.Requests().Select(Verb));
+    }
+
+    [Fact]
+    public Task Open_PDF_never_takes_another_drawings_export()
+    {
+        _revit.ExportsAsId = 101;
+        return StopsAsync("Revit could not make the PDF of KOR-D-01689. The app's log says why. No PDF was made.", () => PdfAsync());
+    }
+
+    // ---------------------------------------------------------------- the recorded name, apart from the file that is read
+
+    [Fact]
+    public async Task Reconcile_reads_the_authoring_file_and_compares_the_rows_recorded_under_the_masters_name()
+    {
+        var snapshot = await Intake().ListDetailViewsAsync(NoneKnown, Timeout, "Nothing was changed.");
+        var report = DetailReconciler.Compare(snapshot, new[]
+        {
+            new CatalogueBindingRow("KOR-D-00001", "Old", "KOR-Standard-Details-R24.rvt", 101, "OLD DETAIL"),
+            new CatalogueBindingRow("KOR-D-00002", "Renamed", "KOR-Standard-Details-R24.rvt", 500, "ITS OLD NAME"),
+            new CatalogueBindingRow("KOR-D-00003", "Misfiled", "KOR-Standard-Details-Authoring-R24.rvt", 500, "NEW DETAIL"),
+        });
+
+        Assert.Equal("KOR-Standard-Details-Authoring-R24.rvt", report.DocumentName);
+        Assert.Empty(report.ViewMissingFromModel);
+        Assert.Equal("KOR-D-00002: catalogue says \"ITS OLD NAME\", model says \"NEW DETAIL\"", Assert.Single(report.ViewRenamed));
+        Assert.StartsWith("KOR-D-00003", Assert.Single(report.RecordedAgainstAnotherDocument));
+        Assert.Equal(2, report.FindingCount);
+        Assert.DoesNotContain("View Prefix", report.ToText());
+    }
+
+    /// <summary>The refusal of the connector's own OfficeLayout (what publish asks before it builds the sheets) for one office placement
+    /// of a new detail, or null when it accepts. The method is taken from the connector's own source file and compiled as it stands:
+    /// its assembly cannot be loaded without Revit, and the method itself uses nothing of Revit.</summary>
+    private static string? ConnectorRefuses(string recordedName, string masterFile)
+    {
+        var drafter = DrafterContext();
+        var bridge = drafter.LoadFromAssemblyName(new AssemblyName("KOR.Drafter.BridgeClient")); // the connector's JSON, layout and permit files, linked there
+        var method = CSharpSyntaxTree.ParseText(File.ReadAllText(ConnectorSource()!)).GetRoot().DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "OfficeLayout");
+        var runtime = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(x => Path.GetFileName(x).StartsWith("System.", StringComparison.Ordinal));
+        var compiled = CSharpCompilation.Create("OfficeLayoutRule " + Guid.NewGuid(),
+            [CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Collections.Generic; using System.Linq; using KOR.Drafter.Bridge.Json;\n"
+                + "namespace KOR.Drafter.Bridge { public static class Rule {\n" + method.ToFullString() + "\n} }")],
+            runtime.Append(bridge.Location).Select(x => MetadataReference.CreateFromFile(x)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var emitted = compiled.Emit(image);
+        Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+        image.Position = 0;
+        var parse = bridge.GetType("KOR.Drafter.Bridge.Json.JsonValue", true)!.GetMethod("Parse", [typeof(string)])!;
+        var catalogue = parse.Invoke(null, [JsonSerializer.Serialize(new
+        {
+            layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0 } },
+        })]);
+        var officeLayout = drafter.LoadFromStream(image).GetType("KOR.Drafter.Bridge.Rule", true)!.GetMethod("OfficeLayout", BindingFlags.NonPublic | BindingFlags.Static)!;
+        return Refusal(() => officeLayout.Invoke(null, [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }]));
+    }
+
+    /// <summary>The same for a cover sheet: kor-drafter's ProjectSet.Parse on the row detail.vw_ProjectSetDetails gives.</summary>
+    private static string? CoversRefuse(string recordedName, string masterFile)
+    {
+        var rows = JsonSerializer.Serialize(new[]
+        {
+            new
+            {
+                ProjectSetId = 1, SetName = "Covers", Owner = "job", JobNumber = "30000-01", ProjectPlacementId = 1, SheetOrder = 1, SheetNumber = "S0.01",
+                SheetName = "NOTES", SheetWidthMm = 914.4, SheetHeightMm = 609.6, PlacementOrder = 1, DetailNumber = "KOR-D-01689", DetailId = "x", Title = "NEW DETAIL",
+                DetailRetiredAtUtc = (string?)null, OccurrenceViewElementId = 500, OccurrenceViewName = "NEW DETAIL", OccurrenceDocument = recordedName,
+                LeftMm = 10.0, TopMm = 20.0, WidthMm = 100.0, HeightMm = 80.0,
+            },
+        });
+        var parse = DrafterContext().LoadFromAssemblyName(new AssemblyName("kor-drafter")).GetType("KOR.Drafter.Pipeline.Covers.ProjectSet", true)!.GetMethod("Parse")!;
+        return Refusal(() => parse.Invoke(null, [rows, "30000-01", Path.GetFileNameWithoutExtension(masterFile)]));
+    }
+
+    private static string? Refusal(Action rule)
+    {
+        try
+        {
+            rule();
+            return null;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException?.GetType().Name is "InvalidOperationException" or "CoverStop")
+        {
+            return ex.InnerException!.Message;
+        }
+    }
+
+    [DrafterBuiltFact]
+    public async Task A_new_detail_on_an_office_sheet_is_recorded_under_the_name_publish_and_the_cover_sheets_accept()
+    {
+        var intake = Intake();
+        var view = Assert.Single((await intake.ListDetailViewsAsync(new HashSet<long> { 101 }, Timeout)).Uncatalogued);
+        Assert.Equal((500L, ""), (view.Id, view.Prefix)); // a drawing with an empty View Prefix
+
+        var master = Path.GetFileName(_options.MasterPath);
+        Assert.Null(ConnectorRefuses(intake.RecordedDocumentName, master));
+        Assert.Null(CoversRefuse(intake.RecordedDocumentName, master));
+
+        // and the name it was recorded under until 16 Dec, the file it is READ from, stops both
+        Assert.Contains("its view belongs to 'KOR-Standard-Details-Authoring-R24.rvt', not KOR-Standard-Details-R24.rvt", ConnectorRefuses(intake.FileRead, master));
+        Assert.Contains("occurrence is in 'KOR-Standard-Details-Authoring-R24.rvt'", CoversRefuse(intake.FileRead, master));
+
+        // Publish itself recognises it with no number typed on the view: by its id and name.
+        var found = Assert.Single(MasterPublisher.ResolveDetailViews(new Dictionary<long, string> { [view.Id] = view.Name }, new Dictionary<long, string>(),
+            [new CatalogueBindingRow("KOR-D-01689", "New", intake.RecordedDocumentName, view.Id, view.Name)]));
+        Assert.Equal("KOR-D-01689", found.DetailNumber);
+    }
+
+    private sealed class DrafterBuiltFactAttribute : FactAttribute
+    {
+        public DrafterBuiltFactAttribute()
+        {
+            if (ConnectorSource() is null || KorDrafterDll() is null)
+            {
+                Skip = "KOR.Drafter is not built beside this repository, so its own rules cannot be run here.";
+            }
+        }
+    }
+
+    private static string? DrafterSource()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "KOR.Drafter", "src"))) dir = dir.Parent;
+        return dir is null ? null : Path.Combine(dir.FullName, "KOR.Drafter", "src");
+    }
+
+    private static string? ConnectorSource()
+        => DrafterSource() is { } src && Path.Combine(src, "KOR.Drafter.Bridge", "BridgeExec.CataloguePublish.cs") is var file && File.Exists(file) ? file : null;
+
+    /// <summary>The newest build of kor-drafter in its own bin folder.</summary>
+    private static string? KorDrafterDll()
+        => DrafterSource() is { } src && Path.Combine(src, "KOR.Drafter.Pipeline", "bin") is var bin && Directory.Exists(bin)
+            ? Directory.EnumerateFiles(bin, "kor-drafter.dll", SearchOption.AllDirectories).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
+
+    /// <summary>A load context of its own that finds kor-drafter and what is built beside it.</summary>
+    private static AssemblyLoadContext DrafterContext()
+    {
+        var folder = Path.GetDirectoryName(KorDrafterDll()!)!;
+        var context = new AssemblyLoadContext("kor-drafter " + Guid.NewGuid());
+        context.Resolving += (c, name) => Path.Combine(folder, name.Name + ".dll") is var beside && File.Exists(beside) ? c.LoadFromAssemblyPath(beside) : null;
+        return context;
+    }
+    // ---------------------------------------------------------------- the fake Revit
+
+    private static string Verb(JsonObject r) => (string)r["verb"]!;
+
+    private sealed record View(long Id, string Name, string Number = "", string Kind = "DraftingView");
+
+    private sealed class FakeRevit : IAsyncDisposable
+    {
+        private sealed class Document
+        {
+            internal View[] Views = [];
+            internal bool Modified;
+        }
+
+        private readonly string _root;
+        private readonly CancellationTokenSource _stop = new();
+        private readonly List<JsonObject> _requests = new();
+        private readonly Dictionary<string, Document> _open = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Task _loop;
+        private string _active = "";
+
+        internal FakeRevit(string root)
+        {
+            _root = root;
+            Directory.CreateDirectory(Path.Combine(root, "inbox", "done"));
+            Directory.CreateDirectory(Path.Combine(root, "outbox"));
+            _loop = Task.Run(LoopAsync);
+        }
+
+        internal string Year { get; set; } = "2024";
+        internal bool SaysModified { get; set; } = true;
+        internal bool OpenWithoutActivating { get; set; }
+        internal long? LeavesOut { get; set; }
+        internal long? ExportsAsId { get; set; }
+        internal Action<string>? OnOpen { get; set; }
+        internal string Active => Path.GetFileNameWithoutExtension(_active);
+
+        internal void Open(string path)
+        {
+            if (!_open.ContainsKey(path)) _open[path] = new Document { Views = JsonSerializer.Deserialize<View[]>(File.ReadAllText(path))! };
+            if (!OpenWithoutActivating || _active.Length == 0) _active = path;
+        }
+
+        internal void Edit(string path) => _open[path].Modified = true;
+
+        internal bool IsModified(string path) => _open[path].Modified;
+
+        internal string[] OpenPaths() => _open.Keys.ToArray();
+
+        internal JsonObject[] Requests() { lock (_requests) return _requests.ToArray(); }
+
+        internal string[] OpensAndCloses(string authoring) => Requests().Where(r => Verb(r) is "opendoc" or "closedoc")
+            .Select(r => Verb(r) + (Title((string?)r["path"] ?? (string)r["doc"]! + ".rvt") == Title(authoring) ? " AUTHORING" : " MASTER")).ToArray();
+
+        private async Task LoopAsync()
+        {
+            var inbox = Path.Combine(_root, "inbox");
+            while (!_stop.IsCancellationRequested)
+            {
+                foreach (var file in Directory.GetFiles(inbox, "*.json"))
+                {
+                    JsonObject request;
+                    try { request = JsonNode.Parse(File.ReadAllText(file))!.AsObject(); }
+                    catch (IOException) { continue; }
+                    File.Move(file, Path.Combine(inbox, "done", Path.GetFileName(file)), overwrite: true);
+                    lock (_requests) _requests.Add(request);
+                    object? result = null;
+                    string? error = null;
+                    try { result = Answer(request); }
+                    catch (Exception ex) { error = ex.Message; }
+                    var id = (string)request["id"]!;
+                    var reply = new JsonObject
+                    {
+                        ["id"] = id, ["verb"] = Verb(request), ["ok"] = error is null,
+                        ["result"] = JsonSerializer.SerializeToNode(result), ["error"] = error, ["activeDoc"] = Active,
+                    };
+                    var staged = Path.Combine(_root, "outbox", id + ".tmp");
+                    File.WriteAllText(staged, reply.ToJsonString(), new UTF8Encoding(false));
+                    File.Move(staged, Path.Combine(_root, "outbox", id + ".json"));
+                }
+
+                try { await Task.Delay(5, _stop.Token); } catch (TaskCanceledException) { }
+            }
+        }
+
+        private static string Title(string path) => Path.GetFileNameWithoutExtension(path);
+
+        private Document Asked(JsonObject r) => _open[(string?)r["docPath"] ?? _active]; // no docPath: whatever is active, as the bridge does
+
+        private object Answer(JsonObject r)
+        {
+            switch (Verb(r))
+            {
+                case "ping":
+                    return new
+                    {
+                        revit = Year, activeDoc = Active,
+                        openDocs = _open.Select(d => SaysModified
+                            ? (object)new { title = Title(d.Key), path = d.Key, modified = d.Value.Modified }
+                            : new { title = Title(d.Key), path = d.Key }).ToArray(),
+                    };
+                case "query" when (string)r["kind"]! == "fileinfo":
+                    return new { format = "2024" };
+                case "query":
+                    return new { views = Asked(r).Views.Select(v => new { id = v.Id, name = v.Name, type = v.Kind, isTemplate = false }).ToArray() };
+                case "getparams":
+                    return new
+                    {
+                        elements = r["ids"]!.AsArray().Select(x => (long)x!).Where(x => x != LeavesOut).Select(x => new
+                        {
+                            id = x, parameters = new[] { new { name = "View Prefix", storage = "String", value = Asked(r).Views.Single(v => v.Id == x).Number } },
+                        }).ToArray(),
+                    };
+                case "opendoc":
+                    OnOpen?.Invoke((string)r["path"]!);
+                    Open((string)r["path"]!);
+                    return new { title = Title((string)r["path"]!) };
+                case "closedoc":
+                    var path = _open.Keys.First(k => Title(k) == (string)r["doc"]!);
+                    if (path == _active) throw new InvalidOperationException("the ACTIVE document - the Revit API cannot close it");
+                    _open.Remove(path); // discards, as Revit does
+                    return new { closed = Title(path) };
+                case "exportviews":
+                    var asked = (long)r["views"]![0]!["id"]!;
+                    var pdf = Path.Combine((string)r["folder"]!, "export.pdf");
+                    Directory.CreateDirectory((string)r["folder"]!);
+                    File.WriteAllText(pdf, Asked(r).Views.Single(v => v.Id == asked).Name);
+                    return new
+                    {
+                        views = new[] { new { elementId = ExportsAsId ?? asked, key = ExportsAsId is null ? (string)r["views"]![0]!["key"]! : "KOR-D-00001", pdf, exists = true } },
+                    };
+                default:
+                    throw new InvalidOperationException("a verb this test does not expect: " + Verb(r));
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_stop.IsCancellationRequested) return;
+            _stop.Cancel();
+            await _loop;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _revit.DisposeAsync();
+        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
+    }
+}

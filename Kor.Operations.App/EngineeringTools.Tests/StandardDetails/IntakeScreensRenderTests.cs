@@ -72,8 +72,12 @@ public sealed class IntakeScreensRenderTests
                     @"\\example\bridge");
                 var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
 
-                written += Render(new AddDetailWindow(promoter, catalogue, intake, "lfinnigan@korstructural.com"),
-                    Path.Combine(outputDirectory, "add-detail.png"));
+                // With the longest stop it can show (AuthoringFile), which has to wrap rather than be cut.
+                var add = new AddDetailWindow(promoter, catalogue, intake, "lfinnigan@korstructural.com");
+                ((System.Windows.Controls.TextBlock)add.FindName("StatusText")).Text =
+                    "Revit is still showing the authoring file, so it could not be closed and opened again. Close it on the Revit computer, then try again. No number was used. "
+                    + "The published master may still be open on the Revit computer; close it there without saving.";
+                written += Render(add, Path.Combine(outputDirectory, "add-detail.png"));
                 written += Render(new EditDetailWindow("KOR-D-00417", "BASEMENT WALL SECTION - 2 LEVELS, HOOK VERTS", "Concrete"),
                     Path.Combine(outputDirectory, "edit-detail.png"));
                 written += Render(new RetireDetailWindow("KOR-D-00417", "BASEMENT WALL SECTION - 2 LEVELS, HOOK VERTS"),
@@ -180,7 +184,7 @@ public sealed class IntakeScreensRenderTests
                 shellBoxInOffice = window.ShellSheetNumberBox.Visibility;
                 newSetBoxInOffice = window.NewSetNameBox.Visibility;
                 officeJob = window.ProjectNumberBox.Text + "|" + window.ProjectInstructionsBox.Text + "|" + window.SheetNameBox.Text; // put aside
-                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.ActionHintText.Text}";
+                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.GuideText.Text}";
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-office.png"), new Size(window.Width, window.Height));
                 window.OfficeSetsCheckBox.IsChecked = false;
                 backToJob = window.ProjectNumberBox.Text + "|" + window.SheetNameBox.Text + "|" + window.ProjectHandoffRow.Visibility + "|" + window.PlacementsGrid.Items.Count;
@@ -203,7 +207,7 @@ public sealed class IntakeScreensRenderTests
         // The set's sheet 1 is on the canvas: its 3 details are in the grid, the button replaces it, the list says so.
         Assert.Equal("Update in set|True|3|Foundations and slab edges|1.  Foundations and slab edges  (3 details)  - on the canvas", saveLabel);
         Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", combineHint); // the button and its status: one source
-        Assert.Equal("True|True|True|3 detail(s) on this sheet", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
+        Assert.Equal("True|True|True|3 detail(s)", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
         // Item 5 of the 7 Dec review: the details grid does scroll sideways in the app (WPF's default); the render cannot show it.
         Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, detailsScroll);
         Assert.Equal(Visibility.Visible, shellBoxInOffice);

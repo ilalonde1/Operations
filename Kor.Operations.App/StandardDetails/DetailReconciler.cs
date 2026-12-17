@@ -25,12 +25,16 @@ internal static class DetailReconciler
         DetailIntake intake, KorStandardsReadRepository catalogue, TimeSpan bridgeTimeout)
     {
         // An EMPTY known-set on purpose: reconcile exists to check the catalogue, so it reads the
-        // View Prefix on every view rather than trusting the catalogue's own record of which views
+        // number on every view rather than trusting the catalogue's own record of which views
         // it holds. That is the slow path (~25s against the 1,079-view standards model) and it is
         // the right one here — the fast path is for the Add screen, which only needs the views
         // nobody has catalogued yet.
-        var snapshot = await intake.ListDetailViewsAsync(new HashSet<long>(), bridgeTimeout);
-        var rows = await catalogue.LoadCatalogueBindingAsync();
+        var snapshot = await intake.ListDetailViewsAsync(new HashSet<long>(), bridgeTimeout, "Nothing was changed.");
+        return Compare(snapshot, await catalogue.LoadCatalogueBindingAsync());
+    }
+
+    internal static ReconcileReport Compare(ModelViewSnapshot snapshot, IReadOnlyList<CatalogueBindingRow> rows)
+    {
 
         var byViewId = snapshot.Views.ToDictionary(x => x.Id);
         var catalogued = new HashSet<long>(rows.Where(x => x.ViewElementId.HasValue).Select(x => x.ViewElementId!.Value));
@@ -50,10 +54,9 @@ internal static class DetailReconciler
                 continue;
             }
 
-            // The August census recorded a different file name than AUTHORING carries today, so a
-            // row naming another document is expected for the original 612 and is reported as its
-            // own category rather than as a missing view.
-            if (!string.Equals(row.DocumentName, snapshot.DocumentName, StringComparison.OrdinalIgnoreCase))
+            // Every row is recorded under the MASTER's name (DetailIntake.RecordedDocumentName). One that is not
+            // cannot be compared here and stops a publish once it sits on an office sheet: its own finding.
+            if (!string.Equals(row.DocumentName, snapshot.RecordedAs, StringComparison.OrdinalIgnoreCase))
             {
                 otherDocument.Add($"{row.DetailNumber} → {row.DocumentName}");
                 continue;
@@ -79,7 +82,7 @@ internal static class DetailReconciler
             .ToList();
 
         return new ReconcileReport(
-            snapshot.DocumentName,
+            snapshot.FileRead,
             snapshot.Views.Count,
             rows.Count,
             unreachable,
@@ -115,13 +118,9 @@ internal sealed record ReconcileReport(
     IReadOnlyList<string> RecordedAgainstAnotherDocument)
 {
     internal int FindingCount =>
-        ViewMissingFromModel.Count + ViewRenamed.Count + DetailWithNoView.Count + NumberInModelButNotCatalogued.Count;
+        ViewMissingFromModel.Count + ViewRenamed.Count + DetailWithNoView.Count + NumberInModelButNotCatalogued.Count
+        + RecordedAgainstAnotherDocument.Count;
 
-    /// <summary>
-    /// Rows recorded against another document are deliberately NOT counted as findings: the whole
-    /// original census names a file AUTHORING no longer is, so counting them would report ~1,079
-    /// problems on a healthy catalogue and train everyone to ignore the number.
-    /// </summary>
     internal bool IsClean => FindingCount == 0;
 
     internal string Headline => IsClean
@@ -142,13 +141,7 @@ internal sealed record ReconcileReport(
         Section(text, "Detail with no view recorded at all", DetailWithNoView);
         Section(text, "View carrying a number the catalogue never issued", NumberInModelButNotCatalogued);
 
-        if (RecordedAgainstAnotherDocument.Count > 0)
-        {
-            text.AppendLine($"Recorded against another document: {RecordedAgainstAnotherDocument.Count} row(s).");
-            text.AppendLine("  These are the original census rows, which name the template file the August");
-            text.AppendLine("  crawl read rather than AUTHORING. Not a fault — but nothing re-checks them.");
-            text.AppendLine();
-        }
+        Section(text, "Detail recorded under another file's name, which stops a publish once it is on a standard sheet", RecordedAgainstAnotherDocument);
 
         if (IsClean)
         {
@@ -156,8 +149,8 @@ internal sealed record ReconcileReport(
         }
         else
         {
-            text.AppendLine("Nothing has been changed. Fix a binding with Reconcile's record/remove actions,");
-            text.AppendLine("or by setting View Prefix on the view by hand.");
+            text.AppendLine("Nothing has been changed. If a drawing was renamed, rename it back in the authoring file,");
+            text.AppendLine("save and close the file, then run Reconcile again.");
         }
 
         return text.ToString();

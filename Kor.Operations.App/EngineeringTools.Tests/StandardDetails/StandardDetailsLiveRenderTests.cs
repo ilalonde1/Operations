@@ -161,7 +161,7 @@ public sealed class StandardDetailsLiveRenderTests
                     "Engineer-to-drafter workflow verification", "test", DateTime.UtcNow,
                     new[] { new CustomSheetPlacementSpec("KOR-D-01014", projectSource.Drawing.Pdf, 20, 100, 650, 350,
                         projectSource.Drawing.Title, "Example only: coordinate the marked project locations before drafting.",
-                        $"KOR catalogue drawing captured {projectSource.Drawing.CapturedAtUtc:yyyy-MM-dd HH:mm} UTC") },
+                        SheetComposerWindow.CaptureSource(projectSource.Drawing.CapturedAtUtc)) },
                     "WORKFLOW CHECK", "Demonstration only; no engineering changes are specified by this test."));
                 Assert.Empty(handoff.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "project-handoff-verified.pdf"), handoff.Pdf);
@@ -178,7 +178,7 @@ public sealed class StandardDetailsLiveRenderTests
                 Assert.Empty(review.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "review-verified.pdf"), review.Pdf);
 
-                var composer = new SheetComposerWindow(repository, null, false, null, null)
+                var composer = new SheetComposerWindow(repository, null, canPublish: false)
                 { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
                 composer.Show();
                 Pump(() => composer.DetailsGrid.Items.Count > 1 && composer.SearchBox.IsEnabled, TimeSpan.FromSeconds(30));
@@ -221,6 +221,163 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.Matches(@"jump to (KOR-D-\d{5}) landed on \1; details tab True", summary);
     }
 
+    /// <summary>
+    /// The 15 Dec walk's trap, on the real windows and the live catalogue: the main window on Steel, then Compose Sheet. The
+    /// composer must offer every approved detail, find a concrete number, and say so when a search finds nothing. Nothing is
+    /// written. Renders compose-from-steel*.png to look at. On a machine without the installed app's config it passes doing
+    /// nothing, so a green there proves nothing. Does not cover: the type list (the composer takes neither filter:
+    /// StandardDetailsWindowUiTests), or the project-set area, which has no promoter connection here.
+    /// </summary>
+    [Fact]
+    public void Compose_Sheet_opened_from_Steel_offers_every_discipline()
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(outputDirectory);
+        Exception? failure = null;
+        int steelRows = 0, offered = 0, everyApproved = 0;
+        string found = "", nothing = "";
+        string[] disciplines = Array.Empty<string>();
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var config = XDocument.Load(InstalledConfig);
+                AppServices.Initialize(BuildServices(config));
+                var connection = config.Descendants("connectionStrings").Elements("add")
+                    .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
+                var all = Task.Run(() => new KorStandardsReadRepository(connection).LoadSheetComposerDetailsAsync(""));
+                Pump(() => all.IsCompleted, TimeSpan.FromSeconds(30));
+                everyApproved = all.GetAwaiter().GetResult().Count;
+
+                var window = new StandardDetailsWindow
+                {
+                    Left = -20000, Top = -20000, Width = 1600, Height = 1000,
+                    ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+                };
+                window.Show();
+                Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
+                var unfiltered = window.DocumentsGrid.Items.Count;
+                ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == "Steel").IsChecked = true;
+                Pump(() => window.DocumentsGrid.Items.Count > 0 && window.DocumentsGrid.Items.Count != unfiltered, TimeSpan.FromSeconds(30));
+                steelRows = window.DocumentsGrid.Items.Count;
+
+                // Compose Sheet opens a dialog: this runs inside it, and closes it whatever happens so the click returns.
+                Exception? inside = null;
+                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                {
+                    Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
+                    var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
+                    try
+                    {
+                        void Search(string text)
+                        {
+                            composer.SearchBox.Text = text;
+                            var load = composer.LoadDetailsAsync();
+                            Pump(() => load.IsCompleted, TimeSpan.FromSeconds(30));
+                            Assert.True(load.IsCompleted, "The composer's search did not finish.");
+                        }
+
+                        Search("");
+                        offered = composer.DetailsGrid.Items.Count;
+                        disciplines = composer.DetailsGrid.Items.Cast<object>()
+                            .Select(x => (string?)x.GetType().GetProperty("Discipline")?.GetValue(x) ?? "").Distinct().OrderBy(x => x).ToArray();
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel.png"));
+                        Search("01004"); // a concrete detail
+                        found = string.Join(",", composer.DetailsGrid.Items.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel-search-01004.png"));
+                        Search("no such detail");
+                        nothing = composer.SummaryText.Text;
+                        Render(composer, Path.Combine(outputDirectory, "compose-from-steel-nothing.png"));
+                    }
+                    catch (Exception ex) { inside = ex; }
+                    finally { composer.Close(); }
+                }));
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                window.Close();
+                failure = inside;
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "Compose Sheet from Steel did not finish within three minutes.");
+        Assert.True(failure is null, $"Compose Sheet from Steel failed: {failure}");
+        File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
+            $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
+        Assert.Equal(everyApproved, offered);
+        Assert.True(offered > steelRows, $"The composer offers {offered}, the Steel list has {steelRows}.");
+        Assert.Contains("Steel", disciplines);
+        Assert.Contains("Concrete", disciplines);
+        Assert.Contains("KOR-D-01004", found);
+        Assert.Equal("No approved detail matches \"no such detail\".", nothing);
+    }
+
+    /// <summary>
+    /// "Open list as PDF" on the real drawings: the Steel, Concrete and Sheets lists built as the window builds them, every page
+    /// checked by ReviewSetLayout, and the cover plus the pages with the longest titles and the largest and narrowest drawings
+    /// rendered to list-*.png to look at. Read only; no PDF is opened. Like every test here it passes doing nothing on a machine
+    /// without the installed app's config.
+    /// </summary>
+    [Theory]
+    [InlineData("Steel", false)]
+    [InlineData("Concrete", false)]
+    [InlineData(null, true)]
+    public async Task The_list_PDF_is_clean_on_the_real_catalogue(string? discipline, bool sheets)
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var name = sheets ? "Sheets" : discipline!;
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(outputDirectory);
+        var repository = new KorStandardsReadRepository(XDocument.Load(InstalledConfig).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+        var items = new System.Collections.Generic.List<ReviewSetItem>();
+        foreach (var row in await repository.LoadPaletteDetailsAsync("", discipline, null, isSheet: sheets, orderByViewGroup: sheets))
+            items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, StandardDetailsWindow.DetailStatusLabel(row),
+                await repository.LoadRenderedPdfAsync("detail", row.DetailNumber), row.CapturedAtUtc));
+        Assert.NotEmpty(items);
+        if (!sheets)
+        {
+            // each detail's own PDF (Open PDF) is made from the same page: every one must build
+            foreach (var item in items.Where(x => x.Pdf is { Length: > 0 })) _ = ReviewSetComposer.BuildSingle(item);
+            var own = ReviewSetComposer.BuildSingle(items[0]);
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"own-{name}.pdf"), own);
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"own-{name}.png"), (await CapturedDetailPdf.RenderPreviewAsync(own)).Png);
+        }
+
+        var spec = new ReviewSetSpec($"KOR Standard Details — {(sheets ? "Sheets" : "Details")} — {discipline ?? "All"}", $"{discipline ?? "All disciplines"} · all types",
+            "ilalonde@korstructural.com", DateTime.UtcNow, items);
+        var pdf = ReviewSetComposer.BuildWithReport(spec).Pdf;
+        await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"list-{name}.pdf"), pdf);
+
+        var sizes = items.Select(x => ReviewSetLayout.ArtSize(x.Pdf)).ToList();
+        int pageCount;
+        using (var doc = PdfSharp.Pdf.IO.PdfReader.Open(new MemoryStream(pdf), PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import)) pageCount = doc.PageCount;
+        var covers = pageCount - items.Count;
+        var drawn = Enumerable.Range(0, items.Count).Where(i => sizes[i] is not null).ToList();
+        var look = drawn.OrderByDescending(i => items[i].Title.Length).Take(5)
+            .Concat(drawn.OrderByDescending(i => sizes[i]!.Value.Width * sizes[i]!.Value.Height).Take(4))
+            .Concat(drawn.OrderBy(i => sizes[i]!.Value.Width).Take(3)).Distinct().Select(i => i + covers).Prepend(0).ToList();
+        foreach (var old in Directory.GetFiles(outputDirectory, $"list-{name}-page*.png")) File.Delete(old);
+        foreach (var p in look)
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"list-{name}-page{p + 1:000}.png"),
+                (await CapturedDetailPdf.RenderPreviewAsync(ReviewSetLayout.SinglePage(pdf, p))).Png);
+
+        var faults = ReviewSetLayout.Faults(spec);
+        var widths = drawn.Select(i => sizes[i]!.Value.Width).OrderBy(x => x).ToList();
+        await File.WriteAllLinesAsync(Path.Combine(outputDirectory, $"list-{name}.txt"), faults.Prepend(
+            $"{items.Count} items, {pageCount} pages ({covers} cover); drawing widths {widths[0]:0}..{widths[widths.Count / 2]:0}..{widths[^1]:0} pt; "
+            + $"longest title {items.Max(x => x.Title.Length)}; {faults.Count} fault(s)"));
+        Assert.True(faults.Count == 0, $"{faults.Count} fault(s) in the {name} list: {string.Join("; ", faults.Take(20))}");
+    }
+
     /// <summary>The three option sets StandardDetailsWindow reads on Loaded, from the installed app's own
     /// .config (the testhost has no App.config of the app's) - the same keys CompositionHelpers reads.</summary>
     internal static IServiceProvider BuildServices(XDocument config, bool withPromoter = false)
@@ -254,7 +411,7 @@ public sealed class StandardDetailsLiveRenderTests
 
     /// <summary>Runs the dispatcher until the condition holds or the time is up - the window's loads are
     /// async continuations on this thread, so nothing completes unless the dispatcher runs.</summary>
-    private static void Pump(Func<bool> done, TimeSpan limit)
+    internal static void Pump(Func<bool> done, TimeSpan limit)
     {
         var until = DateTime.UtcNow + limit;
         while (!done() && DateTime.UtcNow < until)
@@ -270,7 +427,7 @@ public sealed class StandardDetailsLiveRenderTests
         Dispatcher.PushFrame(last);
     }
 
-    private static void Render(Window window, string path)
+    internal static void Render(Window window, string path)
     {
         var root = (FrameworkElement)window.Content;
         root.UpdateLayout();

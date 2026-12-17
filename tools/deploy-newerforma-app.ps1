@@ -88,8 +88,8 @@ Write-Host "Previous package (graft source + rollback): $($prevZip.Name)" -Foreg
 if ($SkipPublish -and (Test-Path (Join-Path $stageDir 'Kor.Operations.App.exe'))) {
     Write-Host "SkipPublish: reusing $stageDir" -ForegroundColor Yellow
 } else {
+    if (Get-Process Kor.Operations.App -EA SilentlyContinue) { throw "KOR Operations is open on this PC. Close it, then run this again." }
     if (Test-Path $stageDir) { [System.IO.Directory]::Delete($stageDir, $true) }
-    Get-Process Kor.Operations.App -EA SilentlyContinue | Stop-Process -Force -EA SilentlyContinue
     Write-Host "Publishing Release self-contained win-x64 -> $stageDir" -ForegroundColor Cyan
     & dotnet publish $projectCsproj -c Release -r win-x64 --self-contained true `
         -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:PublishTrimmed=false `
