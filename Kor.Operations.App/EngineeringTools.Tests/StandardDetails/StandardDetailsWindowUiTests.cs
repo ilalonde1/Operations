@@ -104,7 +104,14 @@ public sealed class StandardDetailsWindowUiTests
     [InlineData(true,  false, true,  true,  null,       false, "Choose something")]
     [InlineData(false, false, true,  false, "Pending",  false, "only reads")]
     public void Approve_and_Reject_say_what_they_do_or_why_they_are_grey(bool approve, bool enabled, bool mayDecide, bool promoter, string? status, bool part, string says)
-        => Assert.Contains(says, StandardDetailsWindow.DecideTip(approve, enabled, mayDecide, promoter, status, part));
+        => Assert.Contains(says, StandardDetailsWindow.DecideTip(approve, enabled, mayDecide, promoter, status, part, isSheet: false));
+
+    [Fact]
+    public void A_sheet_is_never_promised_to_drafters_as_a_detail_to_place()
+    {
+        foreach (var approve in new[] { true, false })
+            Assert.DoesNotContain("drafters", StandardDetailsWindow.DecideTip(approve, true, true, true, "Pending", isPart: false, isSheet: true));
+    }
 
     [Fact]
     public void The_words_fit_who_reads_them()
@@ -120,7 +127,11 @@ public sealed class StandardDetailsWindowUiTests
     [InlineData(44, null, "steel", "There are no sheets matching \"steel\". 44 details are on the Details tab.", "Show the 44 details")]
     [InlineData(0, null, "zzz", "There are no sheets matching \"zzz\". No details match either.", "")]
     public void An_empty_sheet_list_says_where_the_details_are(int details, string? discipline, string search, string text, string button)
-        => Assert.Equal((text, button), StandardDetailsWindow.EmptySheets(details, discipline, search));
+        => Assert.Equal((text, button), StandardDetailsWindow.EmptySheets(details, discipline, search, ofOneType: false));
+
+    [Fact]
+    public void An_empty_sheet_list_names_the_type_filter()
+        => Assert.StartsWith("There are no Concrete sheets of the chosen type.", StandardDetailsWindow.EmptySheets(3, "Concrete", "", ofOneType: true).Text);
 
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()

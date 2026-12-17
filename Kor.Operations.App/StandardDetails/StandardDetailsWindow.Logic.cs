@@ -234,7 +234,7 @@ public partial class StandardDetailsWindow
                     var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
                     var elsewhere = sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
-                    if (sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q);
+                    if (sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
                     _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
                     {
                         var (d, status) = x;
@@ -374,17 +374,18 @@ public partial class StandardDetailsWindow
             _ => "None"
         };
 
-    private void ShowEmptySheets(int details, string? discipline, string search)
+    private void ShowEmptySheets(int details, string? discipline, string search, bool ofOneType)
     {
-        (EmptySheetsText.Text, GoToDetailsText.Text) = EmptySheets(details, discipline, search);
+        (EmptySheetsText.Text, GoToDetailsText.Text) = EmptySheets(details, discipline, search, ofOneType);
         GoToDetailsButton.Visibility = details > 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptySheetsPanel.Visibility = Visibility.Visible;
     }
 
-    internal static (string Text, string Button) EmptySheets(int details, string? discipline, string search)
+    internal static (string Text, string Button) EmptySheets(int details, string? discipline, string search, bool ofOneType)
     {
         var of = discipline is null ? "" : discipline + " ";
         var matching = search.Length == 0 ? "" : $" matching \"{search}\"";
+        if (ofOneType) matching += " of the chosen type";
         var none = $"There are no {of}sheets{matching}.";
         if (details == 0) return ($"{none} No details match either.", "");
         return ($"{none} {Plural(details, $"{of}detail")} {(details == 1 ? "is" : "are")} on the Details tab.", $"Show the {Plural(details, "detail")}");
@@ -486,7 +487,7 @@ public partial class StandardDetailsWindow
         DocumentsGrid.SelectedItem = row;
         ScrollToRow(row);
         SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
-        _openedMessage = $"Opened {detailNumber}. The list shows every detail again.";
+        _openedMessage = $"Opened {detailNumber}. The filters on the list were changed to show it.";
         SetActivityMessage(_openedMessage, BannerTone.Info);
     }
 

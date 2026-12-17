@@ -44,13 +44,12 @@ public sealed class DetailThumbnailsTests
 
         await Until(() => { lock (asked) return asked.Count == 4; });
         lock (asked) Assert.Equal(new[] { "1", "2", "3", "4" }, asked.OrderBy(int.Parse));
-        for (var done = 0; done < 500; done++)
+        for (var turn = 0; turn < 3000 && ready.Count < 404; turn++)
         {
             TaskCompletionSource<byte[]?>[] open;
             lock (asked) open = gates.Values.Where(x => !x.Task.IsCompleted).ToArray();
-            if (open.Length == 0) break;
             foreach (var gate in open) gate.SetResult(null);
-            await Task.Delay(15);
+            await Task.Delay(10); // none may be open yet: the next four start on other threads
         }
 
         await Until(() => ready.Count == 404);

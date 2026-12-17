@@ -190,10 +190,11 @@ public partial class StandardDetailsWindow : Window
         : "Find a detail or a sheet, open it as a PDF and mark it up.";
 
     /// <summary>What Approve or Reject says under the pointer: what it does, or why it is grey.</summary>
-    internal static string DecideTip(bool approve, bool enabled, bool mayDecide, bool hasPromoter, string? statusLabel, bool isPart)
+    internal static string DecideTip(bool approve, bool enabled, bool mayDecide, bool hasPromoter, string? statusLabel, bool isPart, bool isSheet)
     {
         if (enabled)
         {
+            if (isSheet) return approve ? "Approve this sheet as a standard sheet." : "Reject: it is not a standard sheet.";
             if (!approve) return "Reject: it is not a standard, and drafters can never place it.";
             return isPart ? "Approve: the part goes into the Quick Insert palette." : "Approve: drafters can place it after the next Publish to Master.";
         }
@@ -240,7 +241,7 @@ public partial class StandardDetailsWindow : Window
             DetailSubtitleText.Text = _partsMode ? "Pick a part on the left to review it." : _sheetsMode ? "Pick a sheet on the left to review it." : "Pick a detail on the left to review it.";
             DetailStatusPill.Visibility = Visibility.Collapsed;
             ActionHintText.Text = _partsMode
-                ? "Approve a part and it goes into the Quick Insert palette."
+                ? MayDecide ? "Approve a part and it goes into the Quick Insert palette." : "These are the parts of the Quick Insert palette."
                 : _sheetsMode
                     ? "Sheets are reviewed in the larger pane and can be opened as PDFs."
                     : DetailHint(MayDecide);
@@ -259,7 +260,7 @@ public partial class StandardDetailsWindow : Window
         ApproveButton.Visibility = Visibility.Visible;
         RejectButton.Visibility = Visibility.Visible;
         ActionHintText.Text = row.IsPart
-            ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does."
+            ? MayDecide ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does." : "An approved part is in the Quick Insert palette."
             : row.IsSheet
                 ? MayDecide ? "This sheet is a catalog detail. Open its PDF, approve it, or reject it from the catalog." : "Open PDF to print this sheet or mark it up."
                 : DetailHint(MayDecide);
@@ -400,8 +401,8 @@ public partial class StandardDetailsWindow : Window
         AddGroupButton.IsEnabled = canManageGroups; AddSubgroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RenameGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null; RemoveGroupButton.IsEnabled = canManageGroups && selectedGroup?.GroupId is not null;
         CreateRecordButton.IsEnabled = canContribute; UploadVersionButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false }; LinkDetailButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _korStandardsRepo is not null; RegistersButton.IsEnabled = _korStandardsRepo is not null; PublishToMasterButton.IsEnabled = _korStandardsRepo is not null && (_policy?.CanPublish() == true); ComposeSheetButton.IsEnabled = _korStandardsRepo is not null; AssignRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false } && _groupSchemaAvailable && canAssignToSelectedGroup; DeleteRecordButton.IsEnabled = canContribute && selectedDoc is { IsDetail: false };
         OpenFileButton.IsEnabled = selectedVersion is not null; SubmitButton.IsEnabled = canContribute && selectedVersion is not null && selectedVersion.Status == StatusDraft; ApproveButton.IsEnabled = CanApprove(_policy?.CanApproveOrReject() == true, _promoterRepo is not null, selectedDoc is { IsDetail: true } or { IsPart: true }, selectedDoc?.StatusLabel, selectedVersion is not null && selectedVersion.Status == StatusSubmitted); RejectButton.IsEnabled = (_policy?.CanApproveOrReject() == true) && (((selectedDoc is { IsDetail: true } or { IsPart: true }) && _promoterRepo is not null) || (selectedVersion is not null && selectedVersion.Status == StatusSubmitted)); PublishButton.IsEnabled = (_policy?.CanPublish() == true) && selectedVersion is not null && selectedVersion.Status == StatusApproved;
-        ApproveButton.ToolTip = DecideTip(true, ApproveButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true);
-        RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true);
+        ApproveButton.ToolTip = DecideTip(true, ApproveButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
+        RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
         OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
