@@ -498,6 +498,22 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.DoesNotContain(_master, _bridge.OpenDocs.Keys);
     }
 
+    /// <summary>The stored drawings are captured with Revit's black lines (Jim, 16 Dec: yellow cannot be read on white). "bw" is
+    /// the word the bridge's exportviews takes for it. Does not cover what Revit then draws, or the drawings already stored.</summary>
+    [Fact]
+    public async Task A_publish_captures_the_drawings_in_black_and_white()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        SaveAuthoring("authoring as saved");
+        _bridge.ExportPdfs = true;
+
+        await PublishAsync();
+
+        var exports = _bridge.All("exportviews");
+        Assert.NotEmpty(exports);
+        Assert.All(exports, r => Assert.Equal("bw", r["colors"]!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task Unsaved_authoring_edits_on_the_Revit_computer_stop_the_publish_before_anything_is_built()
     {

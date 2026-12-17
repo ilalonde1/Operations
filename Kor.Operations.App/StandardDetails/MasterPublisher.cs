@@ -595,7 +595,7 @@ internal sealed class MasterPublisher
                 verb = "exportviews",
                 docPath = documentPath,
                 folder = exportFolder,
-                colors = "color",
+                colors = "bw",
                 views = batch.Select(x => new { id = x.ViewElementId, key = x.DetailNumber }).ToArray()
             }, bridgeTimeout);
         }
