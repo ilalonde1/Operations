@@ -8,36 +8,48 @@ using Serilog;
 namespace Kor.Operations.StandardDetails;
 
 /// <summary>
-/// Keeps a person's copies of the KOR Standard Details tool sets up to date by itself (Ian, 16 Dec 2026 about 22:33: "yes make it
-/// automatic"): once when the app starts, every 30 minutes, and at once when Bluebeam closes (BluebeamCloseWatch, a 3 s poll), for
-/// every user of the app on a PC with Bluebeam installed. Each round
-/// runs <see cref="BluebeamProfile.AutoRefresh"/> off the UI thread: only sets the person already added, only when the office's file
-/// is newer, only while Bluebeam (process "Revu") is closed. Silent when there is nothing to do; one log line when it replaces; a
-/// failure is logged, never shown. Same shape as Crm.RfpReviewLauncher (CanRunHere, a DispatcherTimer, a busy guard); started beside
-/// it in App.xaml.cs OnStartup, stopped in OnExit.
-/// </summary>
-/// <summary>
 /// Sees Bluebeam close (Ian, 16 Dec about 22:45: closing and reopening Bluebeam must be enough to get the republished sets): fed
-/// "is Revu running" by a poll every <see cref="BluebeamAutoRefresh.PollEvery"/>, it answers true once, on the first poll after a
-/// running Bluebeam is gone. A poll was chosen over events: WMI process-stop events need admin rights, __InstanceDeletionEvent polls
-/// through WMI anyway, and Process.Exited needs re-attaching to every new Revu. A poll of one process name every 3 s costs almost nothing.
+/// "is Revu running" by a poll every <see cref="BluebeamAutoRefresh.PollEvery"/>. A close makes a refresh due; it stays due on every
+/// later poll until a round has actually started (one already copying does not use it up), and is dropped if Bluebeam is open again
+/// (its next close makes it due again). A poll was chosen over events: WMI process-stop events need admin rights,
+/// __InstanceDeletionEvent polls through WMI anyway, and Process.Exited needs re-attaching to every new Revu. A poll of one process
+/// name every 3 s costs almost nothing.
 /// </summary>
 internal sealed class BluebeamCloseWatch
 {
     private bool _wasRunning;
+    private bool _due;
 
-    internal bool JustClosed(bool runningNow)
+    /// <summary>True when a refresh is due now: Bluebeam was seen running, is closed now, and no round has started since.</summary>
+    internal bool Due(bool runningNow)
     {
-        var closed = _wasRunning && !runningNow;
+        if (_wasRunning && !runningNow) _due = true;
+        if (runningNow) _due = false;
         _wasRunning = runningNow;
-        return closed;
+        return _due;
     }
 
-    /// <summary>One poll: the refresh runs at once when this poll is the first to see Bluebeam closed; otherwise nothing.</summary>
-    internal static int OnPoll(BluebeamCloseWatch watch, bool runningNow, Func<int> refresh)
-        => watch.JustClosed(runningNow) ? refresh() : 0;
+    internal void Started() => _due = false;
+
+    /// <summary>One poll. <paramref name="tryRefresh"/> returns null when a round could not start (one is already running): the close
+    /// stays due for the next poll.</summary>
+    internal static int OnPoll(BluebeamCloseWatch watch, bool runningNow, Func<int?> tryRefresh)
+    {
+        if (!watch.Due(runningNow)) return 0;
+        if (tryRefresh() is not { } replaced) return 0;
+        watch.Started();
+        return replaced;
+    }
 }
 
+/// <summary>
+/// Keeps a person's copies of the KOR Standard Details tool sets up to date by itself (Ian, 16 Dec 2026 about 22:33: "yes make it
+/// automatic"): once when the app starts, every 30 minutes, and at once when Bluebeam closes (BluebeamCloseWatch, a 3 s poll), for
+/// every user of the app on a PC with Bluebeam installed. Each round runs <see cref="BluebeamProfile.AutoRefresh"/> off the UI thread:
+/// only sets the person already added, only when the office's file is newer, only while Bluebeam (process "Revu") is closed. Silent
+/// when there is nothing to do; one log line when it replaces; a failure is logged, never shown. Same shape as Crm.RfpReviewLauncher
+/// (CanRunHere, a DispatcherTimer, a busy guard); started beside it in App.xaml.cs OnStartup, stopped in OnExit.
+/// </summary>
 internal static class BluebeamAutoRefresh
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
@@ -85,9 +97,9 @@ internal static class BluebeamAutoRefresh
         try
         {
             var running = await Task.Run(BluebeamProfile.IsRunning).ConfigureAwait(true);
-            if (Watch.JustClosed(running))
+            if (Watch.Due(running) && await RoundAsync(shared).ConfigureAwait(true))
             {
-                await RoundAsync(shared).ConfigureAwait(true);
+                Watch.Started();   // a round ran after the close; while one was already copying, the close stays due for the next poll
             }
         }
         catch (Exception ex)
@@ -100,9 +112,10 @@ internal static class BluebeamAutoRefresh
         }
     }
 
-    private static async Task RoundAsync(string shared)
+    /// <summary>One refresh round; false when one was already running, so it did not start.</summary>
+    private static async Task<bool> RoundAsync(string shared)
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (Interlocked.Exchange(ref _busy, 1) == 1) return false;
         try
         {
             var replaced = await Task.Run(() => BluebeamProfile.Find() is { } install
@@ -121,5 +134,7 @@ internal static class BluebeamAutoRefresh
         {
             Interlocked.Exchange(ref _busy, 0);
         }
+
+        return true;
     }
 }

@@ -136,6 +136,26 @@ public sealed class BluebeamProfileTests : IDisposable
         => BluebeamCloseWatch.OnPoll(watch, running, () => BluebeamProfile.AutoRefresh(Shared, Profile, () => running));
 
     [Fact]
+    public void A_close_seen_while_a_round_is_busy_stays_due_until_a_round_starts()
+    {
+        ProfiledAll();
+        Have("Concrete", "old", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        var watch = new BluebeamCloseWatch();
+        Assert.Equal(0, BluebeamCloseWatch.OnPoll(watch, true, () => throw new InvalidOperationException("not while open")));
+        Assert.Equal(0, BluebeamCloseWatch.OnPoll(watch, false, () => null));   // closed, but a 30-min round is copying: not started
+        Assert.Equal("old", File.ReadAllText(Local("Concrete")));
+        Assert.Equal(1, Poll(watch, running: false));                           // the next poll runs it
+        Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+
+        Have("Concrete", "old again", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(0, BluebeamCloseWatch.OnPoll(watch, true, () => throw new InvalidOperationException("not while open")));
+        Assert.Equal(0, BluebeamCloseWatch.OnPoll(watch, false, () => null));
+        Assert.Equal(0, BluebeamCloseWatch.OnPoll(watch, true, () => throw new InvalidOperationException("reopened: dropped")));
+        Assert.Equal(0, Poll(watch, running: true));
+        Assert.Equal("old again", File.ReadAllText(Local("Concrete")));
+    }
+
+    [Fact]
     public void Closing_Bluebeam_after_a_newer_office_file_refreshes_at_once()
     {
         ProfiledAll();
