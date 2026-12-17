@@ -253,8 +253,15 @@ internal static class ReviewSetComposer
 
         using (var gfx = XGraphics.FromPdfPage(page))
         {
+            // In a set the strip heads the page; on its own a detail carries it right underneath, where one
+            // Bluebeam snapshot takes both (Griffin, 16 Dec: "printed at the bottom"; measured: within half an inch of the linework on 619 of 631).
+            var artTop = spec is null ? 0 : header.Height;
+            var strip = gfx.Save();
+            if (spec is null) gfx.TranslateTransform(0, artHeight);
             header.Draw(gfx);
-            var box = new XRect((pageWidth - artWidth) / 2, header.Height, artWidth, artHeight);
+            gfx.Restore(strip);
+            if (spec is null) gfx.DrawLine(BandRule, 0, artHeight + 0.5, pageWidth, artHeight + 0.5);
+            var box = new XRect((pageWidth - artWidth) / 2, artTop, artWidth, artHeight);
             if (form is not null)
             {
                 gfx.DrawImage(form, box);
@@ -272,7 +279,7 @@ internal static class ReviewSetComposer
     }
 
     /// <summary>
-    /// The strip above a drawing, measured before the page is made so the page can be tall enough for it. A title that fits on
+    /// The strip above (in a set) or under (on its own) a drawing, measured before the page is made so the page can be tall enough for it. A title that fits on
     /// the number's own line, clear of "n of N", goes there; a longer one goes below them over the page's whole width, on as
     /// many lines as it needs. Height is what the strip takes; Draw draws it.
     /// </summary>
@@ -281,7 +288,7 @@ internal static class ReviewSetComposer
         var numFont = new XFont("Arial", 12, XFontStyleEx.Bold);
         var titleFont = new XFont("Arial", 10, XFontStyleEx.Regular);
         var metaFont = new XFont("Arial", 8, XFontStyleEx.Regular);
-        var drawn = item.CapturedAtUtc is { } captured ? "drawing " + StandardDetailsWindow.CaptureCaption(captured, zone) : "";
+        var drawn = item is { Pdf: not null, CapturedAtUtc: { } captured } ? "drawing " + StandardDetailsWindow.CaptureCaption(captured, zone) : "";
         var meta = string.Join("  ·  ", new[] { Source, drawn, item.Discipline, item.Kind, item.Status }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
         var beside = Math.Max(120, 10 + measure.MeasureString(item.DetailNumber, numFont).Width + 12);

@@ -131,11 +131,11 @@ public sealed class ReviewSetComposerTests
     }
 
     /// <summary>Jim, 16 Dec (5-077, 5-078): a detail's own PDF must say which detail it is and where it came from. The strip is
-    /// above the drawing, never on it, and the page is the drawing's own size plus the strip.</summary>
+    /// under the drawing, never on it, and the page is the drawing's own size plus the strip.</summary>
     [Theory]
     [InlineData(400, "A DETAIL")]
     [InlineData(60, "TYPICAL STEEL BEAM TO STEEL COLUMN CONNECTION DETAIL UNO")]
-    public void A_details_own_pdf_says_its_number_title_source_and_date_above_the_drawing(double width, string title)
+    public void A_details_own_pdf_says_its_number_title_source_and_date_under_the_drawing(double width, string title)
     {
         var item = Item("KOR-D-00001", ReviewSetLayout.BlankPdf(width, 300), title) with { CapturedAtUtc = new DateTime(2026, 12, 10, 1, 0, 0, DateTimeKind.Utc) };
         using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReviewSetComposer.BuildSingle(item, TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time")));
@@ -147,7 +147,19 @@ public sealed class ReviewSetComposerTests
         Assert.Contains("drawing captured 9 Dec 2026", words);
         Assert.DoesNotContain("REVIEW SET", words);
         Assert.DoesNotContain("1 of 1", words);
-        Assert.All(page.Letters, letter => Assert.True(letter.GlyphRectangle.Bottom >= 300, $"'{letter.Value}' is on the drawing"));
+        Assert.All(page.Letters, letter => Assert.True(letter.GlyphRectangle.Top <= page.Height - 300 && letter.GlyphRectangle.Bottom >= 0, $"'{letter.Value}' is on the drawing or off the page"));
+    }
+
+    [Fact]
+    public void A_sheet_opens_as_it_is_stored_and_a_page_without_a_drawing_gives_no_drawing_date()
+    {
+        var art = SyntheticPdf(400, 300);
+        Assert.Same(art, StandardDetailsSheetComposer.OwnPage(Item("KOR-D-01632", null), isSheet: true, art, null));
+        Assert.NotSame(art, StandardDetailsSheetComposer.OwnPage(Item("KOR-D-00001", null), isSheet: false, art, null));
+
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReviewSetComposer.Build(Spec(Item("KOR-D-00001", null), Item("KOR-D-00002", art))));
+        Assert.DoesNotContain("drawing captured", string.Join(" ", pdf.GetPage(2).GetWords()));
+        Assert.Contains("drawing captured", string.Join(" ", pdf.GetPage(3).GetWords()));
     }
 
     [Fact]

@@ -90,23 +90,24 @@ internal sealed class StandardDetailsSheetComposer
         return occupied;
     }
 
+    /// <summary>The page Open PDF gives: a detail with its strip, a sheet as it is stored.</summary>
+    internal static byte[] OwnPage(ReviewSetItem detail, bool isSheet, byte[] pdf, DateTime? capturedAtUtc)
+        => isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
+
     /// <param name="detail">What the page's strip says of it (ReviewSetComposer.BuildSingle); its Pdf is read here. A sheet opens as it
     /// is stored: its own title block names it, and a strip would change the size it prints at.</param>
     internal async Task<string> OpenDetailPdfAsync(ReviewSetItem detail, bool isSheet, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
     {
-        byte[] Named(byte[] pdf, DateTime? capturedAtUtc)
-            => isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
-
         var detailNumber = detail.DetailNumber.Trim();
         if (string.IsNullOrWhiteSpace(detailNumber))
         {
             throw new InvalidOperationException("Detail number is required before opening a PDF.");
         }
 
-        var storedPdf = await reader.LoadRenderedPdfAsync("detail", detailNumber);
+        var (storedPdf, capturedAtUtc) = await reader.LoadRenderedPdfAndDateAsync("detail", detailNumber);
         if (storedPdf is { Length: > 0 })
         {
-            return CopyPdfBytesToTempAndOpen(Named(storedPdf, detail.CapturedAtUtc), detailNumber);
+            return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, storedPdf, capturedAtUtc), detailNumber);
         }
 
         if (string.IsNullOrWhiteSpace(_options.BridgeRoot))
@@ -124,7 +125,7 @@ internal sealed class StandardDetailsSheetComposer
         }
 
         var exported = await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout);
-        return CopyPdfBytesToTempAndOpen(Named(await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
+        return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
     }
 
     /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and

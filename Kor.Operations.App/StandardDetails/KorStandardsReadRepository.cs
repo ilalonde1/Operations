@@ -478,8 +478,13 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
     // The captured vector PDF for the same governed entity. Missing migration/table/column means
     // no static PDF yet; callers can fall back to live export where a bridge is available.
     internal async Task<byte[]?> LoadRenderedPdfAsync(string entityKind, string entityKey)
+        => (await LoadRenderedPdfAndDateAsync(entityKind, entityKey)).Pdf;
+
+    /// <summary>The stored PDF and when it was captured, read together: a publish on any PC may have replaced both since the list
+    /// was loaded, and a page must never carry one drawing with another's date.</summary>
+    internal async Task<(byte[]? Pdf, DateTime? CapturedAtUtc)> LoadRenderedPdfAndDateAsync(string entityKind, string entityKey)
     {
-        const string sql = @"SELECT TOP 1 Pdf FROM detail.RenderedImage WHERE EntityKind = @kind AND EntityKey = @key AND Pdf IS NOT NULL;";
+        const string sql = @"SELECT TOP 1 Pdf, RenderedAtUtc FROM detail.RenderedImage WHERE EntityKind = @kind AND EntityKey = @key AND Pdf IS NOT NULL;";
         try
         {
             await using var cn = new SqlConnection(_connectionString);
@@ -488,12 +493,13 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
             cmd.CommandTimeout = SqlTimeouts.UiFacing;
             AddNVarChar(cmd, "@kind", 16, entityKind);
             AddNVarChar(cmd, "@key", 410, entityKey);
-            var result = await cmd.ExecuteScalarAsync();
-            return result as byte[];
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return (null, null);
+            return ((byte[])r.GetValue(0), r.IsDBNull(1) ? null : r.GetDateTimeOffset(1).UtcDateTime);
         }
         catch (SqlException ex) when (ex.Number is 208 or 207)
         {
-            return null;
+            return (null, null);
         }
     }
 

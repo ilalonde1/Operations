@@ -1379,7 +1379,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage($"Generating PDF for {detail.DetailNumber}...", BannerTone.Info);
             var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(bridgeRoot), options);
-            await composer.OpenDetailPdfAsync(PdfItem(detail, null), detail.IsSheet, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            await composer.OpenDetailPdfAsync(PdfItem(detail), detail.IsSheet, _korStandardsRepo, TimeSpan.FromMinutes(5));
             SetActivityMessage($"Opened PDF for {detail.DetailNumber}.", BannerTone.Success);
         }
         catch (Exception ex)
@@ -1442,8 +1442,8 @@ public partial class StandardDetailsWindow
             var items = new List<ReviewSetItem>(rows.Count);
             foreach (var row in rows)
             {
-                var pdf = await _korStandardsRepo.LoadRenderedPdfAsync("detail", row.DetailNumber);
-                items.Add(PdfItem(row, pdf));
+                var (pdf, capturedAtUtc) = await _korStandardsRepo.LoadRenderedPdfAndDateAsync("detail", row.DetailNumber);
+                items.Add(PdfItem(row) with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
                     SetActivityMessage($"Building review set… {items.Count} of {rows.Count}", BannerTone.Info);
@@ -1477,9 +1477,9 @@ public partial class StandardDetailsWindow
         }
     }
 
-    /// <summary>What a detail's PDF page says of it, in the list PDF, its own PDF and a copy.</summary>
-    private static ReviewSetItem PdfItem(DocumentRow row, byte[]? pdf)
-        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, pdf, row.CapturedAtUtc);
+    /// <summary>What a detail's PDF page says of it. The drawing and its date are read when the page is made, not taken from the list.</summary>
+    private static ReviewSetItem PdfItem(DocumentRow row)
+        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, null);
 
     private void ShowScrollableMessage(string title, string message, MessageBoxImage icon)
     {
