@@ -856,24 +856,7 @@ public sealed class ComposeGuideWindowTests
             var faults = new List<string>();
             var lit = Window.Descendants<Border>().Count(b => Equals(b.Tag, "Current"));
             if (lit != 1) faults.Add($"{lit} highlights");
-            foreach (var control in Window.Descendants<Control>().Where(c => c is ButtonBase or TextBox or ComboBox or ListBox or DataGrid).Where(Shown))
-            {
-                var name = string.IsNullOrEmpty(control.Name) ? (control as ContentControl)?.Content?.ToString() ?? control.GetType().Name : control.Name;
-                var box = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
-                if (box.Width < 20 || box.Height < 12)
-                {
-                    faults.Add($"{name} is {box.Width:0} x {box.Height:0}");
-                    continue;
-                }
-
-                // The centre and a little way in from the four corners: each must hit the control itself.
-                foreach (var (fx, fy) in new[] { (0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0) })
-                {
-                    var point = new Point(box.Left + 5 + ((box.Width - 10) * fx), box.Top + 5 + ((box.Height - 10) * fy));
-                    var hit = VisualTreeHelper.HitTest(root, point)?.VisualHit;
-                    if (hit is null || (hit != control && !control.IsAncestorOf(hit))) faults.Add($"{name} is cut off or covered at {point.X:0},{point.Y:0}");
-                }
-            }
+            faults.AddRange(LogicalTree.CutOrCovered(root, Window.Descendants<Control>().Where(c => c is ButtonBase or TextBox or ComboBox or ListBox or DataGrid).Where(Shown)));
 
             if (Window.DetailsGrid.ActualHeight < 90) faults.Add($"the details list is {Window.DetailsGrid.ActualHeight:0} px tall");
             return faults;
@@ -893,6 +876,32 @@ public sealed class ComposeGuideWindowTests
 
 internal static class LogicalTree
 {
+    /// <summary>Every one of these that is cut off by the window or a panel, or covered by something else.</summary>
+    internal static List<string> CutOrCovered(FrameworkElement root, IEnumerable<Control> controls)
+    {
+        var faults = new List<string>();
+        foreach (var control in controls)
+        {
+            var name = string.IsNullOrEmpty(control.Name) ? (control as ContentControl)?.Content?.ToString() ?? control.GetType().Name : control.Name;
+            var box = control.TransformToAncestor(root).TransformBounds(new Rect(control.RenderSize));
+            if (box.Width < 20 || box.Height < 12)
+            {
+                faults.Add($"{name} is {box.Width:0} x {box.Height:0}");
+                continue;
+            }
+
+            // The centre and a little way in from the four corners: each must hit the control itself.
+            foreach (var (fx, fy) in new[] { (0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0) })
+            {
+                var point = new Point(box.Left + 5 + ((box.Width - 10) * fx), box.Top + 5 + ((box.Height - 10) * fy));
+                var hit = VisualTreeHelper.HitTest(root, point)?.VisualHit;
+                if (hit is null || (hit != control && !control.IsAncestorOf(hit))) faults.Add($"{name} is cut off or covered at {point.X:0},{point.Y:0}");
+            }
+        }
+
+        return faults;
+    }
+
     /// <summary>Everything of one kind written in the window's XAML (not what templates add).</summary>
     internal static IEnumerable<T> Descendants<T>(this DependencyObject root) where T : DependencyObject
     {

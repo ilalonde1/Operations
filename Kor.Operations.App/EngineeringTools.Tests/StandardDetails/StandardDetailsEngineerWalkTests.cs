@@ -28,7 +28,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
 /// an engineer reads "Not ready yet" on the pending details, in the list, under the thumbnail and on the PDF's strip, and on no sheet;
 /// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
-/// CanSeeSaveLayout's own test); each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
+/// CanSeeSaveLayout's own test); in a small window nothing in the row over the list, and no heading, is cut or covered; each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -316,6 +316,82 @@ public sealed class StandardDetailsEngineerWalkTests
         finally { theirs.Close(); }
     });
 
+    /// <summary>The smallest window, two between and the usual one, for both roles: the row over the list is whole on every tab.</summary>
+    [Fact]
+    public void Nothing_over_the_list_is_cut_in_a_small_window() => Walk("small", window =>
+    {
+        SmallWindows(window, "engineer");
+        window.Close();
+        SetRoles(new[] { "*", "nobody", "nobody" });
+        var theirs = Open();
+        try { SmallWindows(theirs, "gatekeeper"); }
+        finally { theirs.Close(); }
+    });
+
+    private void SmallWindows(StandardDetailsWindow window, string who)
+    {
+        var faults = new List<string>();
+        window.ListSwitch.IsChecked = true; // the one before left its choice
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+        Tick(window, window.DocumentsGrid, 0);
+        var usual = (window.Width, window.Height);
+        foreach (var show in new[] { "list", "thumbnails", "sheets", "parts" })
+        {
+            (window.Width, window.Height) = usual;
+            (show switch { "sheets" => window.SheetsTab, "parts" => window.PartsTab, "thumbnails" => window.ThumbnailsSwitch, _ => window.ListSwitch }).IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => show switch
+            {
+                "sheets" => window.DocumentsGrid.Items.Count == 57,
+                "parts" => window.ListPickColumn.Visibility == Visibility.Collapsed && window.DocumentsGrid.Items.Count is > 0 and not 57,
+                _ => window.DocumentsGrid.Items.Count == 631,
+            }, TimeSpan.FromSeconds(30));
+            window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[1];
+            StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null && (show != "sheets" || window.SheetDetailsWrap.Children.Count > 0), TimeSpan.FromSeconds(10));
+            foreach (var width in new[] { window.MinWidth, 1140, 1230, 1320 })
+            {
+                (window.Width, window.Height) = (width, width < 1320 ? window.MinHeight : 800);
+                StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+                if (show == "thumbnails") StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+                if (width != 1140 && width != 1230) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{who}-{width:0}-{show}.png"));
+
+                var root = (FrameworkElement)window.Content;
+                var row = new Control[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.ListSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
+                    .Where(x => x.IsVisible).ToList();
+                Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, row.Count);
+                var found = LogicalTree.CutOrCovered(root, row);
+                var boxes = row.Select(x => (x.Name, Box: x.TransformToAncestor(root).TransformBounds(new Rect(x.RenderSize)))).ToList();
+                for (var i = 0; i < boxes.Count; i++)
+                    for (var j = i + 1; j < boxes.Count; j++)
+                        if (Rect.Intersect(boxes[i].Box, boxes[j].Box) is { IsEmpty: false, Width: > 0.5, Height: > 0.5 }) found.Add($"{boxes[i].Name} and {boxes[j].Name} overlap");
+                if (show != "thumbnails") found.AddRange(CutHeadings(window));
+                var twoRows = boxes.Any(x => x.Box.Top > boxes[0].Box.Bottom);
+                Say($"{who}, {show}, {width:0}: {row.Count} controls on {(twoRows ? 2 : 1)} row(s), {found.Count} fault(s)");
+                if (width >= 1320) Assert.False(twoRows); // the usual window looks as it did
+                faults.AddRange(found.Select(x => $"{who}, {show}, {width:0}: {x}"));
+            }
+        }
+
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
+    }
+
+    // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.
+    private static IEnumerable<string> CutHeadings(StandardDetailsWindow window)
+    {
+        foreach (var heading in Find<DataGridColumnHeader>(window.DocumentsGrid).Where(x => x.IsVisible && x.Content is string { Length: > 0 }))
+        {
+            var text = Find<TextBlock>(heading).Single();
+            var right = heading.TranslatePoint(new Point(heading.ActualWidth, 0), window.DocumentsGrid).X;
+            if (right > window.DocumentsGrid.ActualWidth + 0.5) yield return $"the heading {text.Text} leaves the list";
+            foreach (var word in text.Text.Split(' '))
+            {
+                var alone = new TextBlock { Text = word, FontFamily = text.FontFamily, FontSize = text.FontSize, FontWeight = text.FontWeight };
+                alone.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var room = heading.ActualWidth - heading.Padding.Left - heading.Padding.Right;
+                if (alone.DesiredSize.Width > room + 0.5) yield return $"the heading {text.Text} is cut ({room:0} of {alone.DesiredSize.Width:0})";
+            }
+        }
+    }
+
     private void ReadStatuses(StandardDetailsWindow window, bool gatekeeper)
     {
         foreach (var tab in new[] { window.DetailsTab, window.SheetsTab })
@@ -341,12 +417,10 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.Equal(StandardDetailsWindow.Purpose(gatekeeper), window.PurposeText.Text);
             ReadButtons(window, gatekeeper, sheet: tab == window.SheetsTab);
             var picture = Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}");
+            if (tab == window.SheetsTab) StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0, TimeSpan.FromSeconds(30));
             StandardDetailsLiveRenderTests.Render(window, picture + (tab == window.DetailsTab ? ".png" : "-sheets.png"));
             if (tab == window.SheetsTab) continue;
             Tick(window, window.DocumentsGrid, 0);
-            (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
-            StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
-            StandardDetailsLiveRenderTests.Render(window, picture + "-smallest.png");
             (window.Width, window.Height) = (1320, 800);
             window.ThumbnailsSwitch.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 2 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));

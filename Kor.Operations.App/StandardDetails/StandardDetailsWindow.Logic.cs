@@ -1559,7 +1559,7 @@ public partial class StandardDetailsWindow
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
                     SetActivityMessage($"Building {what}… {items.Count} of {rows.Count}", BannerTone.Info);
-                    label.Text = $"Building… {items.Count}/{rows.Count}";
+                    label.Text = $"{items.Count} of {rows.Count}"; // no wider than the button's own words, so nothing beside it moves
                 }
             }
 

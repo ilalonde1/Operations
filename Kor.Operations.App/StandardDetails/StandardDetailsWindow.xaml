@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Kor.Operations.Controls"
+        xmlns:local="clr-namespace:Kor.Operations.StandardDetails"
         Title="Standard Details"
         Width="1320" Height="800"
         MinWidth="1060" MinHeight="640"
@@ -26,6 +27,8 @@
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="Padding" Value="10,10"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <!-- In a narrow window a heading of two words takes two lines; it is never cut. -->
+            <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value></Setter>
         </Style>
         <Style x:Key="StatusBadgeBorder" TargetType="Border">
             <Setter Property="Padding" Value="8,3"/><Setter Property="CornerRadius" Value="999"/><Setter Property="Background" Value="#FFE7EEF5"/>
@@ -300,20 +303,15 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0" Margin="0,0,0,10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="#FFE7EAEE" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
+                <local:TabRowPanel Grid.Row="0" Margin="0,0,0,10">
+                    <Border Background="#FFE7EAEE" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="SheetsTab" GroupName="Catalog" Content="Sheets" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
                             <RadioButton x:Name="DetailsTab" GroupName="Catalog" Content="Details" IsChecked="True" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
                             <RadioButton x:Name="PartsTab" GroupName="Catalog" Content="Parts" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
                         </StackPanel>
                     </Border>
-                    <StackPanel x:Name="ViewSwitchPanel" Grid.Column="1" Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+                    <StackPanel x:Name="ViewSwitchPanel" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Background="#FFE7EAEE" CornerRadius="9" Padding="3">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="ListSwitch" GroupName="DetailsView" Content="List" IsChecked="True" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="One line for each detail"/>
@@ -330,14 +328,13 @@
                          and never binds the button's own Padding, so a pinned Height clips the text
                          (this shipped at Height="32" against a 38px minimum) and Padding here does nothing. -->
                     <Button x:Name="OpenReviewSetButton"
-                            Grid.Column="2"
                             VerticalAlignment="Center"
                             Style="{StaticResource RejectButtonStyle}"
                             Click="OpenReviewSet_Click"
                             ToolTip="Open every detail in this list as one PDF in your PDF viewer, for markup. Built from the current store when you click.">
                         <TextBlock x:Name="OpenReviewSetButtonText" Text="Open list as PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                     </Button>
-                </Grid>
+                </local:TabRowPanel>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
                     <Grid>
@@ -451,17 +448,17 @@
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="10,4,10,4"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF3B434C"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="130">
+                            <DataGridTextColumn Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="126">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,4,10,4"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#FF252B31"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn x:Name="ListGroupColumn" Header="DISCIPLINE" Binding="{Binding GroupName}" Width="96">
+                            <DataGridTextColumn x:Name="ListGroupColumn" Header="DISCIPLINE" Binding="{Binding GroupName}" Width="96" MinWidth="84">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,10,0"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF68727D"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTemplateColumn x:Name="ListStatusColumn" Header="STATUS" Width="142">
+                            <DataGridTemplateColumn x:Name="ListStatusColumn" Header="STATUS" Width="142" MinWidth="112">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center" Margin="0,4">
