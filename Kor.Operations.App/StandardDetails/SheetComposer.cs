@@ -90,9 +90,14 @@ internal sealed class StandardDetailsSheetComposer
         return occupied;
     }
 
-    internal async Task<string> OpenDetailPdfAsync(string detailNumber, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
+    /// <param name="detail">What the page's strip says of it (ReviewSetComposer.BuildSingle); its Pdf is read here. A sheet opens as it
+    /// is stored: its own title block names it, and a strip would change the size it prints at.</param>
+    internal async Task<string> OpenDetailPdfAsync(ReviewSetItem detail, bool isSheet, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
     {
-        detailNumber = (detailNumber ?? "").Trim();
+        byte[] Named(byte[] pdf, DateTime? capturedAtUtc)
+            => isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
+
+        var detailNumber = detail.DetailNumber.Trim();
         if (string.IsNullOrWhiteSpace(detailNumber))
         {
             throw new InvalidOperationException("Detail number is required before opening a PDF.");
@@ -101,7 +106,7 @@ internal sealed class StandardDetailsSheetComposer
         var storedPdf = await reader.LoadRenderedPdfAsync("detail", detailNumber);
         if (storedPdf is { Length: > 0 })
         {
-            return CopyPdfBytesToTempAndOpen(storedPdf, detailNumber);
+            return CopyPdfBytesToTempAndOpen(Named(storedPdf, detail.CapturedAtUtc), detailNumber);
         }
 
         if (string.IsNullOrWhiteSpace(_options.BridgeRoot))
@@ -118,7 +123,8 @@ internal sealed class StandardDetailsSheetComposer
             throw new InvalidOperationException($"The catalogue does not say which drawing {detailNumber} is. {NoPdfMade}");
         }
 
-        return CopyPdfToTempAndOpen(await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout), detailNumber);
+        var exported = await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout);
+        return CopyPdfBytesToTempAndOpen(Named(await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
     }
 
     /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and
@@ -215,19 +221,6 @@ internal sealed class StandardDetailsSheetComposer
         }
 
         return sheets;
-    }
-
-    private static string CopyPdfToTempAndOpen(string exportedPdf, string identity)
-    {
-        var tempFolder = Path.Combine(Path.GetTempPath(), "KOR-StandardDetails");
-        Directory.CreateDirectory(tempFolder);
-        CleanOldTempPdfs(tempFolder);
-
-        var tempPath = Path.Combine(tempFolder, $"{SanitizeFileName(identity)}-{DateTime.Now:yyyyMMdd-HHmmss}.pdf");
-        File.Copy(exportedPdf, tempPath, overwrite: true);
-
-        OpenTempPdf(tempPath);
-        return tempPath;
     }
 
     // Internal: the review set (ReviewSetComposer) opens through the same temp folder and handler.

@@ -1,5 +1,6 @@
 #nullable enable
 #pragma warning disable SA1649
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Threading.Tasks;
@@ -8,7 +9,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount);
+internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null);
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
@@ -47,8 +48,10 @@ SELECT DetailNumber,
        MIN(Confidence) AS Confidence,
        MAX(CAST(IsPlaceable AS int)) AS IsPlaceable,
        MAX(CAST(VariantsDiverge AS int)) AS VariantsDiverge,
-       COUNT(*) AS VariantCount
+       COUNT(*) AS VariantCount,
+       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc
 FROM {source}
+LEFT JOIN detail.RenderedImage drawing ON drawing.EntityKind = N'detail' AND drawing.EntityKey = DetailNumber
 WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like OR ViewGroup LIKE @like)
   AND (@discipline IS NULL OR Discipline = @discipline)
   AND (@kind IS NULL OR Kind = @kind)
@@ -82,7 +85,8 @@ ORDER BY CASE WHEN @orderByViewGroup = 1 THEN MIN(ViewGroup) ELSE N'' END, {with
                 r.GetStringOrEmpty(6),
                 !r.IsDBNull(7) && r.GetInt32(7) == 1,
                 !r.IsDBNull(8) && r.GetInt32(8) == 1,
-                r.IsDBNull(9) ? 0 : r.GetInt32(9)));
+                r.IsDBNull(9) ? 0 : r.GetInt32(9),
+                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime));
         }
 
         return rows;

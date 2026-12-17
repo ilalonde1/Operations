@@ -341,8 +341,17 @@ public sealed class StandardDetailsLiveRenderTests
         var items = new System.Collections.Generic.List<ReviewSetItem>();
         foreach (var row in await repository.LoadPaletteDetailsAsync("", discipline, null, isSheet: sheets, orderByViewGroup: sheets))
             items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, StandardDetailsWindow.DetailStatusLabel(row),
-                await repository.LoadRenderedPdfAsync("detail", row.DetailNumber)));
+                await repository.LoadRenderedPdfAsync("detail", row.DetailNumber), row.CapturedAtUtc));
         Assert.NotEmpty(items);
+        if (!sheets)
+        {
+            // each detail's own PDF (Open PDF) is made from the same page: every one must build
+            foreach (var item in items.Where(x => x.Pdf is { Length: > 0 })) _ = ReviewSetComposer.BuildSingle(item);
+            var own = ReviewSetComposer.BuildSingle(items[0]);
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"own-{name}.pdf"), own);
+            await File.WriteAllBytesAsync(Path.Combine(outputDirectory, $"own-{name}.png"), (await CapturedDetailPdf.RenderPreviewAsync(own)).Png);
+        }
+
         var spec = new ReviewSetSpec($"KOR Standard Details — {(sheets ? "Sheets" : "Details")} — {discipline ?? "All"}", $"{discipline ?? "All disciplines"} · all types",
             "ilalonde@korstructural.com", DateTime.UtcNow, items);
         var pdf = ReviewSetComposer.BuildWithReport(spec).Pdf;

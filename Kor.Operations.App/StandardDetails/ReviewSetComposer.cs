@@ -15,7 +15,8 @@ internal sealed record ReviewSetItem(
     string Discipline,
     string Kind,
     string Status,
-    byte[]? Pdf);
+    byte[]? Pdf,
+    DateTime? CapturedAtUtc = null);
 
 internal sealed record ReviewSetSpec(
     string Title,
@@ -41,6 +42,7 @@ internal sealed record ReviewSetSpec(
 /// </summary>
 internal static class ReviewSetComposer
 {
+    private const string Source = "KOR Standard Details";
     private const double PointsPerMillimeter = 72.0 / 25.4;
     private const double FooterPt = 15;
     private const double MinPageWidthPt = 216; // 3 in: room for the number beside "n of N", and for the footer line
@@ -83,12 +85,27 @@ internal static class ReviewSetComposer
         foreach (var item in spec.Items)
         {
             ordinal++;
-            DrawDetailPage(document, spec, item, ordinal, issues);
+            DrawDetailPage(document, spec, item, ordinal, issues, spec.Zone);
         }
 
         using var ms = new MemoryStream();
         document.Save(ms, closeStream: false);
         return new PdfCompositionResult(ms.ToArray(), issues);
+    }
+
+    /// <summary>One detail's own PDF: the same page the review set gives it, without the set's count and footer, so a page on its
+    /// own still says which detail it is and where it came from (Jim, 16 Dec). Unreadable art throws: there is no set to keep whole.</summary>
+    internal static byte[] BuildSingle(ReviewSetItem item, TimeZoneInfo? zone = null)
+    {
+        using var document = new PdfDocument();
+        document.Info.Title = $"{item.DetailNumber} {item.Title}";
+        document.Info.Author = Source;
+        var issues = new List<PdfArtIssue>();
+        DrawDetailPage(document, null, item with { Pdf = CapturedDetailPdf.Normalize(item.Pdf ?? throw new InvalidDataException("No stored PDF")) }, 0, issues, zone);
+        if (issues.Count > 0) throw new InvalidDataException(issues[0].Reason);
+        using var ms = new MemoryStream();
+        document.Save(ms, closeStream: false);
+        return ms.ToArray();
     }
 
     // The index runs down two columns that cannot meet: a title wraps inside its own column. Page 1 also carries the review
@@ -192,7 +209,8 @@ internal static class ReviewSetComposer
         }
     }
 
-    private static void DrawDetailPage(PdfDocument document, ReviewSetSpec spec, ReviewSetItem item, int ordinal, List<PdfArtIssue> issues)
+    /// <param name="spec">The set the page belongs to, or null for a detail on its own.</param>
+    private static void DrawDetailPage(PdfDocument document, ReviewSetSpec? spec, ReviewSetItem item, int ordinal, List<PdfArtIssue> issues, TimeZoneInfo? zone)
     {
         XPdfForm? form = null;
         MemoryStream? stream = null;
@@ -220,16 +238,18 @@ internal static class ReviewSetComposer
         var artHeight = form?.PointHeight ?? 400;
         var pageWidth = Math.Max(artWidth, MinPageWidthPt);
 
+        var footer = spec is null ? 0 : FooterPt;
+
         // Three bands that share nothing: the header as tall as its title needs, the drawing at its own size, the footer.
         (double Height, Action<XGraphics> Draw) header;
         using (var measure = XGraphics.CreateMeasureContext(new XSize(pageWidth, LetterHeightPt), XGraphicsUnit.Point, XPageDirection.Downwards))
         {
-            header = Header(measure, item, ordinal, spec.Items.Count, pageWidth);
+            header = Header(measure, item, spec is null ? "" : $"{ordinal} of {spec.Items.Count}", pageWidth, zone);
         }
 
         var page = document.AddPage();
         page.Width = XUnit.FromPoint(pageWidth);
-        page.Height = XUnit.FromPoint(header.Height + artHeight + FooterPt);
+        page.Height = XUnit.FromPoint(header.Height + artHeight + footer);
 
         using (var gfx = XGraphics.FromPdfPage(page))
         {
@@ -244,7 +264,7 @@ internal static class ReviewSetComposer
                 DrawPlaceholder(gfx, item, box);
             }
 
-            DrawFooter(gfx, spec, pageWidth, page.Height.Point);
+            if (spec is not null) DrawFooter(gfx, spec, pageWidth, page.Height.Point);
         }
 
         form?.Dispose();
@@ -256,13 +276,13 @@ internal static class ReviewSetComposer
     /// the number's own line, clear of "n of N", goes there; a longer one goes below them over the page's whole width, on as
     /// many lines as it needs. Height is what the strip takes; Draw draws it.
     /// </summary>
-    private static (double Height, Action<XGraphics> Draw) Header(XGraphics measure, ReviewSetItem item, int ordinal, int total, double widthPt)
+    private static (double Height, Action<XGraphics> Draw) Header(XGraphics measure, ReviewSetItem item, string count, double widthPt, TimeZoneInfo? zone)
     {
         var numFont = new XFont("Arial", 12, XFontStyleEx.Bold);
         var titleFont = new XFont("Arial", 10, XFontStyleEx.Regular);
         var metaFont = new XFont("Arial", 8, XFontStyleEx.Regular);
-        var count = $"{ordinal} of {total}";
-        var meta = string.Join("  ·  ", new[] { item.Discipline, item.Kind, item.Status }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var drawn = item.CapturedAtUtc is { } captured ? "drawing " + StandardDetailsWindow.CaptureCaption(captured, zone) : "";
+        var meta = string.Join("  ·  ", new[] { Source, drawn, item.Discipline, item.Kind, item.Status }.Where(x => !string.IsNullOrWhiteSpace(x)));
 
         var beside = Math.Max(120, 10 + measure.MeasureString(item.DetailNumber, numFont).Width + 12);
         var besideWidth = widthPt - 10 - measure.MeasureString(count, metaFont).Width - 12 - beside;

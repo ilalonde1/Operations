@@ -245,6 +245,7 @@ public partial class StandardDetailsWindow
                         CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
                         LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
                         StatusLabel = DetailStatusLabel(d),
+                        CapturedAtUtc = d.CapturedAtUtc,
                         RightSubtitle = sheetsMode
                             ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}  ·  {StatusWord(DetailStatusLabel(d))}"
                             : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}  ·  {StatusWord(DetailStatusLabel(d))}"
@@ -1378,7 +1379,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage($"Generating PDF for {detail.DetailNumber}...", BannerTone.Info);
             var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(bridgeRoot), options);
-            await composer.OpenDetailPdfAsync(detail.DetailNumber, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            await composer.OpenDetailPdfAsync(PdfItem(detail, null), detail.IsSheet, _korStandardsRepo, TimeSpan.FromMinutes(5));
             SetActivityMessage($"Opened PDF for {detail.DetailNumber}.", BannerTone.Success);
         }
         catch (Exception ex)
@@ -1442,7 +1443,7 @@ public partial class StandardDetailsWindow
             foreach (var row in rows)
             {
                 var pdf = await _korStandardsRepo.LoadRenderedPdfAsync("detail", row.DetailNumber);
-                items.Add(new ReviewSetItem(row.DetailNumber, row.Title, row.ViewGroup, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, pdf));
+                items.Add(PdfItem(row, pdf));
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
                     SetActivityMessage($"Building review set… {items.Count} of {rows.Count}", BannerTone.Info);
@@ -1475,6 +1476,10 @@ public partial class StandardDetailsWindow
             OpenReviewSetButton.IsEnabled = true;
         }
     }
+
+    /// <summary>What a detail's PDF page says of it, in the list PDF, its own PDF and a copy.</summary>
+    private static ReviewSetItem PdfItem(DocumentRow row, byte[]? pdf)
+        => new(row.DetailNumber, row.Title, row.IsSheet ? row.ViewGroup : row.Discipline, row.IsSheet ? "sheet" : row.Kind, row.StatusLabel, pdf, row.CapturedAtUtc);
 
     private void ShowScrollableMessage(string title, string message, MessageBoxImage icon)
     {
@@ -1844,6 +1849,7 @@ public partial class StandardDetailsWindow
         // is the sheet collection instead. Editing off that would write the wrong value.
         public string Discipline { get; set; } = string.Empty;
         public bool IsSheet { get; set; }
+        public DateTime? CapturedAtUtc { get; set; }
         // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
         // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
         // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.

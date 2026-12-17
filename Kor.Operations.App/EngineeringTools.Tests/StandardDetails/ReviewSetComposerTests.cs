@@ -41,7 +41,7 @@ public sealed class ReviewSetComposerTests
     }
 
     private static ReviewSetItem Item(string number, byte[]? pdf, string title = "A DETAIL")
-        => new(number, title, "Concrete", "typical", "Approved", pdf);
+        => new(number, title, "Concrete", "typical", "Approved", pdf, new DateTime(2026, 12, 9, 18, 0, 0, DateTimeKind.Utc));
 
     private static ReviewSetSpec Spec(params ReviewSetItem[] items)
         => new("Standard Details — Concrete", "Concrete · typical · all", "tester", new DateTime(2026, 9, 8, 0, 0, 0, DateTimeKind.Utc), items);
@@ -56,7 +56,7 @@ public sealed class ReviewSetComposerTests
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
         Assert.Equal(3, doc.PageCount);
         Assert.Equal(400, doc.Pages[1].Width.Point, 1);
-        Assert.Equal(34 + 300 + 15, doc.Pages[1].Height.Point, 1);
+        Assert.Equal(50 + 300 + 15, doc.Pages[1].Height.Point, 1);
         Assert.Equal(600, doc.Pages[2].Width.Point, 1);
         Assert.Equal(34 + 200 + 15, doc.Pages[2].Height.Point, 1);
 
@@ -129,6 +129,30 @@ public sealed class ReviewSetComposerTests
         var faults = ReviewSetLayout.Faults(Spec(items.ToArray()));
         Assert.True(faults.Count == 0, $"{faults.Count} fault(s): {string.Join("; ", System.Linq.Enumerable.Take(faults, 20))}");
     }
+
+    /// <summary>Jim, 16 Dec (5-077, 5-078): a detail's own PDF must say which detail it is and where it came from. The strip is
+    /// above the drawing, never on it, and the page is the drawing's own size plus the strip.</summary>
+    [Theory]
+    [InlineData(400, "A DETAIL")]
+    [InlineData(60, "TYPICAL STEEL BEAM TO STEEL COLUMN CONNECTION DETAIL UNO")]
+    public void A_details_own_pdf_says_its_number_title_source_and_date_above_the_drawing(double width, string title)
+    {
+        var item = Item("KOR-D-00001", ReviewSetLayout.BlankPdf(width, 300), title) with { CapturedAtUtc = new DateTime(2026, 12, 10, 1, 0, 0, DateTimeKind.Utc) };
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(ReviewSetComposer.BuildSingle(item, TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time")));
+        var page = Assert.Single(pdf.GetPages());
+        var words = string.Join(" ", page.GetWords());
+        Assert.Contains("KOR-D-00001", words);
+        Assert.Contains(title, words);
+        Assert.Contains("KOR Standard Details", words);
+        Assert.Contains("drawing captured 9 Dec 2026", words);
+        Assert.DoesNotContain("REVIEW SET", words);
+        Assert.DoesNotContain("1 of 1", words);
+        Assert.All(page.Letters, letter => Assert.True(letter.GlyphRectangle.Bottom >= 300, $"'{letter.Value}' is on the drawing"));
+    }
+
+    [Fact]
+    public void A_details_own_pdf_needs_readable_art()
+        => Assert.ThrowsAny<Exception>(() => ReviewSetComposer.BuildSingle(Item("KOR-D-00001", new byte[] { 1, 2, 3 })));
 
     [Fact]
     public void An_empty_set_is_refused()
