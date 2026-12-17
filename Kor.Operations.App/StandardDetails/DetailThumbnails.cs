@@ -101,7 +101,7 @@ internal sealed class ThumbnailTile : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    internal object Row { get; }
+    public object Row { get; }
 
     public string Number { get; }
 

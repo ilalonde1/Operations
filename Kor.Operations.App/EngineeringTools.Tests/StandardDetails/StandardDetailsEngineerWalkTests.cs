@@ -7,6 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Xml.Linq;
@@ -24,6 +25,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// Each walk runs alone in its process (--filter one). Covers: the thumbnails appear, only those in view are built, the end of the list shows its own, and a click selects; Back
 /// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked; an
 /// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both;
+/// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
 /// each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
@@ -118,6 +120,141 @@ public sealed class StandardDetailsEngineerWalkTests
         window.PartsTab.IsChecked = true;
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });
+
+    /// <summary>Real presses, through WPF's input: what a person ticks, then one click for the PDF. The PDF is read, not opened.</summary>
+    [Fact]
+    public void Tick_and_go() => Walk("picks", window =>
+    {
+        string? made = null;
+        var usual = StandardDetailsSheetComposer.OpenTempPdf;
+        StandardDetailsSheetComposer.OpenTempPdf = path => made = path;
+        try
+        {
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 631, TimeSpan.FromSeconds(30));
+            Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
+
+            // The harness does press: a title selects its row. A tick does not.
+            Press(Find<TextBlock>(window.DocumentsGrid).First(x => x.Text == (string)Value(window.DocumentsGrid.Items[4], "ListTitle")!));
+            Assert.Same(window.DocumentsGrid.Items[4], window.DocumentsGrid.SelectedItem);
+            Tick(window, window.DocumentsGrid, 2);
+            Assert.Same(window.DocumentsGrid.Items[4], window.DocumentsGrid.SelectedItem);
+            var first = Number(window, 2);
+            Assert.Equal("1 detail picked", window.PickCountText.Text);
+            Tick(window, window.DocumentsGrid, 0);
+            var second = Number(window, 0);
+            StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-list.png"));
+
+            // Search, then a thumbnail: the tick beside it does not select, and pressing the drawing does not tick.
+            window.SearchBox.Text = "beam";
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count is > 0 and < 631, TimeSpan.FromSeconds(30));
+            window.ThumbnailsSwitch.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 2 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+            var listed = window.DocumentsGrid.Items.Count;
+            var at = Enumerable.Range(0, Shown(window).Count).First(x => Number(window, x) != first && Number(window, x) != second);
+            Tick(window, window.ThumbnailList, at);
+            var third = Number(window, at);
+            Assert.Null(window.DocumentsGrid.SelectedItem);
+            Assert.Equal("3 details picked", window.PickCountText.Text);
+            Find<Button>(window.ThumbnailList).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal("3 details picked", window.PickCountText.Text);
+            Assert.NotNull(window.DocumentsGrid.SelectedItem);
+            StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+            StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-thumbnails.png"));
+
+            window.SheetsTab.IsChecked = true;
+            window.SearchBox.Text = "";
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+            Tick(window, window.DocumentsGrid, 1);
+            var sheet = Number(window, 1);
+            Assert.Equal("3 details, 1 sheet picked", window.PickCountText.Text);
+
+            // Show picked, on both tabs; the search is left out, and is there again after it.
+            window.DetailsTab.IsChecked = true;
+            window.SearchBox.Text = "beam";
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
+            Click(window.ShowPickedButton);
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 3 && Shown(window).Count == 3 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
+            Assert.Equal(new[] { first, second, third }, Enumerable.Range(0, window.DocumentsGrid.Items.Count).Select(x => Number(window, x)));
+            Assert.Equal("1 sheet is on the Sheets tab.", window.PickNoteText.Text);
+            StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-shown.png"));
+            window.SheetsTab.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 1, TimeSpan.FromSeconds(30));
+            Assert.Equal(sheet, Number(window, 0));
+            Tick(window, window.DocumentsGrid, 0); // off again: the tab is empty and says where the rest are
+            Assert.Empty(window.DocumentsGrid.Items);
+            Assert.Equal("No sheets are picked. 3 details are on the Details tab.", window.EmptySheetsText.Text);
+            StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-none-here.png"));
+            (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+            StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+            StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-picks-smallest.png"));
+            (window.Width, window.Height) = (1600, 1000);
+            Click(window.GoToDetailsButton);
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 3, TimeSpan.FromSeconds(30));
+            Click(window.ShowPickedButton);
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
+            Assert.Equal(listed, window.DocumentsGrid.Items.Count);
+            Assert.Equal("beam", window.SearchBox.Text);
+
+            // Parts cannot be ticked, and the ticks are there after it.
+            window.PartsTab.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count != listed, TimeSpan.FromSeconds(30));
+            Assert.Equal(Visibility.Collapsed, window.ListPickColumn.Visibility);
+            Assert.Equal("3 details picked", window.PickCountText.Text);
+            window.SearchBox.Text = "";
+            window.SheetsTab.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 57, TimeSpan.FromSeconds(30));
+            Tick(window, window.DocumentsGrid, 1);
+
+            var clock = Stopwatch.StartNew();
+            Click(window.MakePdfButton);
+            Assert.False(window.OpenReviewSetButton.IsEnabled || window.MakePdfButton.IsEnabled);
+            StandardDetailsLiveRenderTests.Pump(() => made is not null && window.MakePdfButton.IsEnabled, TimeSpan.FromSeconds(60));
+            Say($"Make PDF: {window.PickCountText.Text}, {clock.ElapsedMilliseconds} ms, {made}");
+            Assert.NotNull(made);
+            Assert.True(window.OpenReviewSetButton.IsEnabled);
+            Assert.Equal("Make PDF", window.MakePdfButtonText.Text);
+            using (var pdf = UglyToad.PdfPig.PdfDocument.Open(made!))
+            {
+                var pages = pdf.GetPages().ToList();
+                Say(string.Join("; ", pages.Select(x => $"{x.Width:0} x {x.Height:0}")));
+                Assert.Equal(4, pages.Count);
+                foreach (var (number, page) in new[] { first, second, third }.Zip(pages)) Assert.Contains(number, string.Join(" ", page.GetWords()));
+            }
+
+            File.Copy(made!, Path.Combine(_pictures, "walk-picks.pdf"), overwrite: true);
+            File.Delete(made!);
+
+            Click(window.ClearPicksButton);
+            Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
+            Assert.DoesNotContain(Find<CheckBox>(window.DocumentsGrid), x => x.IsChecked == true);
+        }
+        finally { StandardDetailsSheetComposer.OpenTempPdf = usual; }
+    });
+
+    private static string Number(StandardDetailsWindow window, int row) => (string)Value(window.DocumentsGrid.Items[row], "DetailNumber")!;
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    private static void Tick(StandardDetailsWindow window, DependencyObject list, int row)
+    {
+        var name = "Pick " + Number(window, row);
+        Press(Find<CheckBox>(list).Single(x => x.IsVisible && System.Windows.Automation.AutomationProperties.GetName(x) == name));
+        StandardDetailsLiveRenderTests.Pump(() => true, TimeSpan.Zero);
+    }
+
+    // WPF's own input queue decides whether a press that was taken goes on to the second event, which a grid cell acts on even
+    // when it is marked handled. The pointer is not over this window, so that second event is sent to the element here.
+    private static void Press(UIElement on)
+    {
+        static MouseButtonEventArgs Down(RoutedEvent kind, object on) => new(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = kind, Source = on };
+        var goesOn = false;
+        void Watch(object sender, PreProcessInputEventArgs e) => goesOn |= e.StagingItem.Input.RoutedEvent == Mouse.MouseDownEvent;
+        InputManager.Current.PreProcessInput += Watch;
+        try { InputManager.Current.ProcessInput(Down(Mouse.PreviewMouseDownEvent, on)); }
+        finally { InputManager.Current.PreProcessInput -= Watch; }
+        if (goesOn) on.RaiseEvent(Down(Mouse.MouseDownEvent, on));
+    }
 
     [Fact]
     public void Plain_words() => Walk("words", window =>

@@ -237,10 +237,8 @@ internal sealed class StandardDetailsSheetComposer
         return tempPath;
     }
 
-    private static void OpenTempPdf(string tempPath)
-    {
-        Kor.Operations.Shared.ShellOpen.Path(tempPath);
-    }
+    /// <summary>What opens a finished PDF; a test reads the file instead.</summary>
+    internal static Action<string> OpenTempPdf { get; set; } = Kor.Operations.Shared.ShellOpen.Path;
 
     private static void CleanOldTempPdfs(string tempFolder)
     {

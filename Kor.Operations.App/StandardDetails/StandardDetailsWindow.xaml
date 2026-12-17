@@ -63,6 +63,13 @@
             </Setter>
         </Style>
 
+        <!-- the tick on a row or a thumbnail: a little larger than the usual box -->
+        <Style x:Key="TickBox" TargetType="CheckBox">
+            <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="LayoutTransform"><Setter.Value><ScaleTransform ScaleX="1.2" ScaleY="1.2"/></Setter.Value></Setter>
+        </Style>
+
         <!-- discipline filter chip (single-select via GroupName) -->
         <Style x:Key="ChipRadio" TargetType="RadioButton">
             <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="Cursor" Value="Hand"/>
@@ -291,6 +298,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <Grid Grid.Row="0" Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
@@ -352,6 +360,7 @@
                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
+                                            <Grid>
                                             <Button Click="Thumbnail_Click" Width="{Binding Tag.Width, ElementName=ThumbnailList}" Margin="0,0,10,10" Cursor="Hand"
                                                     ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Number}">
                                                 <Button.Template>
@@ -374,6 +383,13 @@
                                                     </ControlTemplate>
                                                 </Button.Template>
                                             </Button>
+                                            <!-- Over the button, not in it: ticking does not select, and clicking the drawing does not tick. On the
+                                                 number's line (above the gap, the edge and the title's 32), so it covers none of the drawing. -->
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,43" Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
+                                                    PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="Tick to add it to your PDF">
+                                                <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding Row.IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding Number, StringFormat=Pick {0}}"/>
+                                            </Border>
+                                            </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -412,6 +428,15 @@
                             </GroupStyle>
                         </DataGrid.GroupStyle>
                         <DataGrid.Columns>
+                            <DataGridTemplateColumn x:Name="ListPickColumn" Width="34" CanUserResize="False">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="Transparent" Padding="10,14,4,14" Cursor="Hand" PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="Tick to add it to your PDF">
+                                            <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding DetailNumber, StringFormat=Pick {0}}"/>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <!-- Titles read whole (8 Dec walk: "TYPICAL STEEL BEA..." at the default size, and a part's
                                  name ran straight into its title): the number and the title WRAP inside their own columns,
                                  each with a gap to the next, and the fixed columns are only as wide as their contents. The
@@ -501,6 +526,33 @@
                             <TextBlock x:Name="GoToDetailsText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                         </Button>
                     </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Under the list, so the first tick does not move the rows being ticked (StandardDetailsWindow.Picks.cs). -->
+                <Border x:Name="PickBar" Grid.Row="2" Margin="0,8,0,0" Padding="14,8" Background="#FFFFF6EE" BorderBrush="#FFF0CDBB" BorderThickness="1" CornerRadius="10" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                            <TextBlock x:Name="PickCountText" FontSize="13.5" FontWeight="SemiBold" Foreground="#FF20262D" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="PickNoteText" FontSize="12" Foreground="#FF5D6670" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="MakePdfButton" Style="{StaticResource ToolsButtonStyle}" Click="MakePdf_Click"
+                                    ToolTip="Open what you ticked as one PDF, in the order you ticked it">
+                                <TextBlock x:Name="MakePdfButtonText" Text="Make PDF" Foreground="White" FontSize="13" FontWeight="SemiBold"/>
+                            </Button>
+                            <Button x:Name="ShowPickedButton" Margin="8,0,0,0" Style="{StaticResource RejectButtonStyle}" Click="ShowPicked_Click"
+                                    ToolTip="Show only what you ticked on this tab, or go back to the list as it was">
+                                <TextBlock x:Name="ShowPickedButtonText" Text="Show picked" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                            <Button x:Name="ClearPicksButton" Margin="8,0,0,0" Style="{StaticResource RejectButtonStyle}" Click="ClearPicks_Click" ToolTip="Untick everything, on both tabs">
+                                <TextBlock Text="Clear" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>

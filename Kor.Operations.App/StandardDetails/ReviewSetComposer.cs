@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace Kor.Operations.StandardDetails;
 
@@ -16,15 +17,20 @@ internal sealed record ReviewSetItem(
     string Kind,
     string Status,
     byte[]? Pdf,
-    DateTime? CapturedAtUtc = null);
+    DateTime? CapturedAtUtc = null)
+{
+    internal bool IsSheet => Kind == "sheet";
+}
 
+/// <param name="Cover">False for what a person ticked: no cover or index and no footer, each page as Open PDF gives it.</param>
 internal sealed record ReviewSetSpec(
     string Title,
     string FilterLabel,
     string AuthorLabel,
     DateTime GeneratedUtc,
     IReadOnlyList<ReviewSetItem> Items,
-    TimeZoneInfo? Zone = null)
+    TimeZoneInfo? Zone = null,
+    bool Cover = true)
 {
     /// <summary>The generated time as the pages print it (this PC's zone unless a test passes one).</summary>
     internal DateTime GeneratedLocal => StandardDetailsWindow.LocalTime(GeneratedUtc, Zone);
@@ -59,6 +65,8 @@ internal static class ReviewSetComposer
             throw new InvalidOperationException("A review set needs at least one detail.");
         }
 
+        if (!spec.Cover) return BuildWithoutCover(spec);
+
         var issues = new List<PdfArtIssue>();
         var checkedItems = new List<ReviewSetItem>();
         foreach (var item in spec.Items)
@@ -86,6 +94,43 @@ internal static class ReviewSetComposer
         {
             ordinal++;
             DrawDetailPage(document, spec, item, ordinal, issues, spec.Zone);
+        }
+
+        using var ms = new MemoryStream();
+        document.Save(ms, closeStream: false);
+        return new PdfCompositionResult(ms.ToArray(), issues);
+    }
+
+    /// <summary>The page Open PDF gives, for one item after another. Art that is missing or cannot be read gets a placeholder page.</summary>
+    private static PdfCompositionResult BuildWithoutCover(ReviewSetSpec spec)
+    {
+        var issues = new List<PdfArtIssue>();
+        using var document = new PdfDocument();
+        document.Info.Title = spec.Title;
+        document.Info.Author = Source;
+        foreach (var item in spec.Items)
+        {
+            var before = document.PageCount;
+            try
+            {
+                if (item.Pdf is not { Length: > 0 }) throw new InvalidDataException("No stored PDF");
+                if (item.IsSheet)
+                {
+                    // Its own page, not drawn onto another: it keeps its size, and everything in it.
+                    using var stored = PdfReader.Open(new MemoryStream(item.Pdf), PdfDocumentOpenMode.Import);
+                    if (stored.PageCount == 0) throw new InvalidDataException("The stored PDF has no page");
+                    foreach (var page in stored.Pages) document.AddPage(page);
+                    continue;
+                }
+
+                DrawDetailPage(document, null, item with { Pdf = CapturedDetailPdf.Normalize(item.Pdf) }, 0, issues, spec.Zone);
+            }
+            catch (Exception ex)
+            {
+                while (document.PageCount > before) document.Pages.RemoveAt(document.PageCount - 1);
+                issues.Add(new PdfArtIssue(item.DetailNumber, ex.Message));
+                DrawDetailPage(document, null, item with { Pdf = null }, 0, issues, spec.Zone);
+            }
         }
 
         using var ms = new MemoryStream();

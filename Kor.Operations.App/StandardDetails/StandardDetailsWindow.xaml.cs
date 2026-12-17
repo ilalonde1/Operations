@@ -424,6 +424,7 @@ public partial class StandardDetailsWindow : Window
         CatalogListColumn.Width = new GridLength(sheetLayout ? 1.65 : ShowsThumbnails ? 4.5 : 2.6, GridUnitType.Star);
         // A part's name ("1 Ply Parallam 3 1/2") is longer than a KOR-D number; it wraps either way.
         ListStatusColumn.Header = _partsMode ? "STATUS" : MayDecide ? "STATUS, CAPTURED" : "DRAWING CAPTURED";
+        ListPickColumn.Visibility = _partsMode || _korStandardsRepo is null ? Visibility.Collapsed : Visibility.Visible;
         ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : 104);
         DetailPaneColumn.Width = new GridLength(sheetLayout ? 4 : 3, GridUnitType.Star);
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);

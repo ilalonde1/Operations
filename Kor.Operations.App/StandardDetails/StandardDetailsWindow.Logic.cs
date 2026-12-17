@@ -198,6 +198,8 @@ public partial class StandardDetailsWindow
         var discipline = _selectedDiscipline;
         var kind = _selectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
+        if (partsMode) _showPicked = false;
+        var showPicked = _showPicked; // it leaves the filters and the search out, and they are as they were after it
         EmptySheetsPanel.Visibility = Visibility.Collapsed;
         Search.Loaded(q); // a pause in typing with this same text then searches nothing more
 
@@ -231,10 +233,12 @@ public partial class StandardDetailsWindow
                 }
                 else
                 {
-                    var details = await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
-                    var elsewhere = sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
+                    var details = showPicked
+                        ? await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: sheetsMode)
+                        : await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: sheetsMode, orderByViewGroup: sheetsMode);
+                    var elsewhere = !showPicked && sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
-                    if (sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
+                    if (!showPicked && sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
                     _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
                     {
                         var (d, status) = x;
@@ -242,6 +246,7 @@ public partial class StandardDetailsWindow
                         {
                         DocumentId = 0,
                         IsDetail = true,
+                        Host = this,
                         IsSheet = d.IsSheet,
                         Title = d.Title,
                         DetailNumber = d.DetailNumber,
@@ -259,8 +264,16 @@ public partial class StandardDetailsWindow
                             : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
                         };
                     }).ToList();
+                    foreach (var row in _documentSnapshot) _picks.Refresh(row.DetailNumber, row);
+                    if (showPicked)
+                    {
+                        _documentSnapshot = PickedRows(_documentSnapshot, sheetsMode);
+                        if (_picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
+                        if (_documentSnapshot.Count == 0) ShowNonePickedHere();
+                    }
                 }
                 _versionSnapshot = new List<VersionRow>();
+                ShowPickBar();
                 UpdateHeroMetrics();
                 ApplyDocumentsItemsSource();
                 VersionsGrid.ItemsSource = null;
@@ -391,8 +404,8 @@ public partial class StandardDetailsWindow
         return ($"{none} {Plural(details, $"{of}detail")} {(details == 1 ? "is" : "are")} on the Details tab.", $"Show the {Plural(details, "detail")}");
     }
 
-    // The same filters and search, on the other tab.
-    private void GoToDetails_Click(object sender, RoutedEventArgs e) => DetailsTab.IsChecked = true;
+    // The same filters and search, or the picked items, on the other tab.
+    private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
     private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
@@ -411,7 +424,7 @@ public partial class StandardDetailsWindow
     // the window's, and the first keystroke always comes after the window is built.
     private SearchAsYouType? _searchAsYouType;
     private SearchAsYouType Search => _searchAsYouType ??= new SearchAsYouType(SearchAsYouType.DefaultDelay,
-        () => SearchBox.Text ?? string.Empty, LoadDocumentsUiAsync, Dispatcher);
+        () => SearchBox.Text ?? string.Empty, () => { _showPicked = false; return LoadDocumentsUiAsync(); }, Dispatcher);
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -430,6 +443,7 @@ public partial class StandardDetailsWindow
         if (!_uiReady || sender is not RadioButton rb) return;
         var label = rb.Content as string;
         _selectedDiscipline = string.Equals(label, "All", StringComparison.OrdinalIgnoreCase) ? null : label;
+        _showPicked = false; // the person filters the whole list again
         await LoadDocumentsUiAsync();
     }
 
@@ -441,6 +455,7 @@ public partial class StandardDetailsWindow
         }
 
         _selectedKind = SelectedKindValue(KindFilterCombo);
+        _showPicked = false;
         await LoadDocumentsUiAsync();
     }
 
@@ -459,8 +474,9 @@ public partial class StandardDetailsWindow
     {
         SetWayBack(null);
         var wayBack = DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
-            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0)
+            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
             : null;
+        _showPicked = false;
         _uiReady = false;
         _selectedDiscipline = null; _selectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
@@ -494,7 +510,7 @@ public partial class StandardDetailsWindow
     private string? _openedMessage;
 
     /// <summary>The sheet a detail was opened from, and how the sheet list stood then.</summary>
-    private sealed record WayBack(string SheetNumber, string SheetName, string? Discipline, string? Kind, string Search, double Scrolled);
+    private sealed record WayBack(string SheetNumber, string SheetName, string? Discipline, string? Kind, string Search, double Scrolled, bool Picked);
 
     private WayBack? _wayBack;
 
@@ -516,6 +532,7 @@ public partial class StandardDetailsWindow
         ((Panel)ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == (back.Discipline ?? "All")).IsChecked = true;
         KindFilterCombo.SelectedItem = KindFilterCombo.Items.OfType<ComboBoxItem>().First(x => (string?)x.Tag == (back.Kind ?? ""));
         SearchBox.Text = back.Search;
+        _showPicked = back.Picked && _picks.Count > 0;
         _uiReady = true;
         _switchingTab = true;
         try { SheetsTab.IsChecked = true; }
@@ -744,7 +761,7 @@ public partial class StandardDetailsWindow
 
     private void ApplyDocumentsItemsSource()
     {
-        if (_sheetsMode && !_partsMode)
+        if (_sheetsMode && !_partsMode && !_showPicked) // the picked ones stand in the order ticked
         {
             var view = CollectionViewSource.GetDefaultView(_documentSnapshot);
             view.GroupDescriptions.Clear();
@@ -1491,18 +1508,6 @@ public partial class StandardDetailsWindow
     /// </summary>
     private async void OpenReviewSet_Click(object sender, RoutedEventArgs e)
     {
-        if (_openingReviewSet)
-        {
-            return;
-        }
-
-        if (_korStandardsRepo is null)
-        {
-            SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
-            MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details - Open list as PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
         var rows = _documentSnapshot.Where(x => x.IsDetail).ToList();
         if (rows.Count == 0)
         {
@@ -1511,18 +1516,37 @@ public partial class StandardDetailsWindow
         }
 
         var tab = _sheetsMode ? "Sheets" : "Details";
-        var discipline = _selectedDiscipline ?? "All";
-        var filter = string.Join(" · ", new[]
+        var discipline = _showPicked ? "Picked" : _selectedDiscipline ?? "All";
+        var filter = _showPicked ? "the picked items, in the order ticked" : string.Join(" · ", new[]
         {
             _selectedDiscipline ?? "All disciplines",
             _selectedKind ?? "all types",
             string.IsNullOrWhiteSpace(SearchBox.Text) ? "" : $"search \"{SearchBox.Text.Trim()}\""
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        var title = $"KOR Standard Details — {tab} — {discipline}";
+        await OpenAsOnePdfAsync(OpenReviewSetButton, OpenReviewSetButtonText, rows, $"KOR Standard Details — {tab} — {discipline}", filter, $"ReviewSet-{tab}-{discipline}", cover: true);
+    }
+
+    /// <summary>These rows as one PDF, for Open list as PDF (with its cover) and Make PDF (straight to the drawings). One at a time:
+    /// both buttons are off until it has opened.</summary>
+    private async Task OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
+    {
+        if (_openingReviewSet || rows.Count == 0)
+        {
+            return;
+        }
+
+        var name = label.Text;
+        var what = cover ? "review set" : "PDF";
+        if (_korStandardsRepo is null)
+        {
+            SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
+            MessageBox.Show(this, "KorStandards catalog is not configured.", $"Standard Details - {name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
         _openingReviewSet = true;
-        OpenReviewSetButton.IsEnabled = false;
-        OpenReviewSetButtonText.Text = "Building…";
+        OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = false;
+        label.Text = "Building…";
         try
         {
             var items = new List<ReviewSetItem>(rows.Count);
@@ -1532,34 +1556,34 @@ public partial class StandardDetailsWindow
                 items.Add(PdfItem(row) with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
-                    SetActivityMessage($"Building review set… {items.Count} of {rows.Count}", BannerTone.Info);
-                    OpenReviewSetButtonText.Text = $"Building… {items.Count}/{rows.Count}";
+                    SetActivityMessage($"Building {what}… {items.Count} of {rows.Count}", BannerTone.Info);
+                    label.Text = $"Building… {items.Count}/{rows.Count}";
                 }
             }
 
-            var spec = new ReviewSetSpec(title, filter, _userIdentity, DateTime.UtcNow, items);
+            var spec = new ReviewSetSpec(title, filter, _userIdentity, DateTime.UtcNow, items, Cover: cover);
             var result = await Task.Run(() => ReviewSetComposer.BuildWithReport(spec));
             var bytes = result.Pdf;
-            var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, $"ReviewSet-{tab}-{discipline}");
+            var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, fileName);
             var missing = result.ArtIssues.Count;
             SetActivityMessage(
                 missing == 0
                     ? $"Opened {items.Count} detail(s) as one PDF."
                     : $"Opened {items.Count} detail(s) as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
                 missing == 0 ? BannerTone.Success : BannerTone.Warning);
-            Log.Information("Standard Details: review set opened, {Count} details, {Missing} without art, {Path}", items.Count, missing, path);
+            Log.Information("Standard Details: {What} opened, {Count} details, {Missing} without art, {Path}", what, items.Count, missing, path);
         }
         catch (Exception ex)
         {
-            SetActivityMessage("Review set could not be built.", BannerTone.Error);
-            Log.Warning(ex, "Standard Details: review set failed.");
-            ShowScrollableMessage("Standard Details - Open list as PDF", ex.Message, MessageBoxImage.Error);
+            SetActivityMessage($"{(cover ? "Review set" : "The PDF")} could not be built.", BannerTone.Error);
+            Log.Warning(ex, "Standard Details: {What} failed.", what);
+            ShowScrollableMessage($"Standard Details - {name}", ex.Message, MessageBoxImage.Error);
         }
         finally
         {
             _openingReviewSet = false;
-            OpenReviewSetButtonText.Text = "Open list as PDF";
-            OpenReviewSetButton.IsEnabled = true;
+            label.Text = name;
+            OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }
 
@@ -1919,8 +1943,24 @@ public partial class StandardDetailsWindow
         OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf;
     }
 
-    private sealed class DocumentRow
+    private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged
     {
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        /// <summary>The window whose picks a detail or sheet can join; null for a part or an old document record.</summary>
+        internal StandardDetailsWindow? Host { get; set; }
+        public bool IsPicked
+        {
+            get => Host?._picks.Contains(DetailNumber) == true;
+            set
+            {
+                if (Host is null || value == IsPicked) return;
+                Host.Pick(this, value);
+                PickChanged();
+            }
+        }
+
+        internal void PickChanged() => PropertyChanged?.Invoke(this, new(nameof(IsPicked)));
+
         public long DocumentId { get; set; }
         public string Title { get; set; } = string.Empty;
         public string DetailNumber { get; set; } = string.Empty;
