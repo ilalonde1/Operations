@@ -8,5 +8,6 @@ if (@(Get-CimInstance Win32_Process -Filter "Name='Revu.exe'").Count -gt 0) { "R
 if (-not (Test-Path -LiteralPath $backup)) { "REFUSED: $backup is missing"; exit 1 }
 Copy-Item -LiteralPath $backup -Destination "$p\Revu.bpx" -Force
 Get-ChildItem $p -Filter 'KOR Standard Details*.btx' | % { Remove-Item -LiteralPath $_.FullName; "removed $($_.Name)" }
+Get-ChildItem $p -Filter 'Revu.bpx.kor-backup-*' | % { Remove-Item -LiteralPath $_.FullName; "removed $($_.Name)" }
 "Revu.bpx " + (Get-FileHash "$p\Revu.bpx").Hash + " backup " + (Get-FileHash $backup).Hash
 ([xml](Get-Content -Raw "$p\Revu.bpx")).RevuProfile.Record | ? Key -eq 'ToolSetManager' | % { $_.ToolSet } | % { "set $($_.Index) | $($_.Path) | $($_.Title)" }
