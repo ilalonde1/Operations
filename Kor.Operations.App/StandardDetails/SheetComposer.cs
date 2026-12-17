@@ -32,6 +32,9 @@ internal sealed class StandardDetailsSheetComposer
     private const int ParameterBatchSize = 300;
     internal const string NoPdfMade = "No PDF was made.";
     private static readonly TimeSpan TempPdfRetention = TimeSpan.FromDays(1);
+    private const string TempPdfStamp = "yyyyMMdd-HHmmss";
+    /// <summary>The name has whole seconds, and the file is written just after it is named. A slower write only means it stays.</summary>
+    internal static readonly TimeSpan WriteTolerance = TimeSpan.FromSeconds(3);
     // The KOR-D identity lives in a view's "View Prefix" parameter, not necessarily in its name.
     // Occupancy matches on that, via BridgeJson.IsDetailNumber — which MasterPublisher and the
     // detail intake also call. This class used to carry its own copy of the pattern AND its own
@@ -231,28 +234,36 @@ internal sealed class StandardDetailsSheetComposer
         Directory.CreateDirectory(tempFolder);
         CleanOldTempPdfs(tempFolder);
 
-        var tempPath = Path.Combine(tempFolder, $"{SanitizeFileName(identity)}-{DateTime.Now:yyyyMMdd-HHmmss}.pdf");
+        var tempPath = FreeTempPath(tempFolder, SanitizeFileName(identity), DateTime.Now);
         File.WriteAllBytes(tempPath, pdfBytes);
         OpenTempPdf(tempPath);
         return tempPath;
     }
 
+    /// <summary>A name no file has: the same second comes twice when the clocks go back, and the first PDF may be marked up.</summary>
+    internal static string FreeTempPath(string tempFolder, string name, DateTime at)
+    {
+        while (true)
+        {
+            var path = Path.Combine(tempFolder, $"{name}-{at.ToString(TempPdfStamp, CultureInfo.InvariantCulture)}.pdf");
+            if (!File.Exists(path)) return path;
+            at = at.AddSeconds(1);
+        }
+    }
+
     /// <summary>What opens a finished PDF; a test reads the file instead.</summary>
     internal static Action<string> OpenTempPdf { get; set; } = Kor.Operations.Shared.ShellOpen.Path;
 
-    private static void CleanOldTempPdfs(string tempFolder)
+    /// <summary>Deletes yesterday's PDFs nobody has changed. A PDF someone marked up and saved here is theirs and stays.</summary>
+    internal static void CleanOldTempPdfs(string tempFolder)
     {
         try
         {
-            var cutoff = DateTime.UtcNow.Subtract(TempPdfRetention);
             foreach (var file in Directory.EnumerateFiles(tempFolder, "*.pdf", SearchOption.TopDirectoryOnly))
             {
                 try
                 {
-                    if (File.GetLastWriteTimeUtc(file) < cutoff)
-                    {
-                        File.Delete(file);
-                    }
+                    if (MayDelete(Path.GetFileName(file), File.GetLastWriteTimeUtc(file), DateTime.UtcNow, TimeZoneInfo.Local)) File.Delete(file);
                 }
                 catch
                 {
@@ -264,6 +275,24 @@ internal sealed class StandardDetailsSheetComposer
         {
             // Best-effort temp cleanup only.
         }
+    }
+
+    /// <summary>True only for a PDF over a day old that is still as the app wrote it: last written within
+    /// <see cref="WriteTolerance"/> of the time that ends its name. Written later, it has been changed; written earlier, or with
+    /// no such time at the very end of its name (renamed, copied), nobody can tell, and it stays. A time in the hour the clocks
+    /// repeat is read as the first of the two, so a change is always seen; one made in the second simply stays.</summary>
+    internal static bool MayDelete(string fileName, DateTime lastWriteUtc, DateTime nowUtc, TimeZoneInfo zone)
+    {
+        if (nowUtc - lastWriteUtc <= TempPdfRetention) return false;
+        var stamp = Regex.Match(fileName, @"-([0-9]{8}-[0-9]{6})\.pdf\z");
+        if (!stamp.Success || !DateTime.TryParseExact(stamp.Groups[1].Value, TempPdfStamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)
+            || zone.IsInvalidTime(made))
+        {
+            return false;
+        }
+
+        var offset = zone.IsAmbiguousTime(made) ? zone.GetAmbiguousTimeOffsets(made).Max() : zone.GetUtcOffset(made);
+        return (lastWriteUtc - (made - offset)).Duration() <= WriteTolerance;
     }
 
     private static string SanitizeFileName(string sheetNumber)
