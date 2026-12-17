@@ -280,7 +280,8 @@ internal sealed class StandardDetailsSheetComposer
     /// <summary>True only for a PDF over a day old that is still as the app wrote it: last written within
     /// <see cref="WriteTolerance"/> of the time that ends its name. Written later, it has been changed; written earlier, or with
     /// no such time at the very end of its name (renamed, copied), nobody can tell, and it stays. A time in the hour the clocks
-    /// repeat is read as the first of the two, so a change is always seen; one made in the second simply stays.</summary>
+    /// repeat is read as the first of the two, so a change is seen there too; one made in the second simply stays. Not seen: a change
+    /// saved within those 3 seconds.</summary>
     internal static bool MayDelete(string fileName, DateTime lastWriteUtc, DateTime nowUtc, TimeZoneInfo zone)
     {
         if (nowUtc - lastWriteUtc <= TempPdfRetention) return false;

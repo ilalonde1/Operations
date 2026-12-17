@@ -1548,6 +1548,7 @@ public partial class StandardDetailsWindow
 
         _openingReviewSet = true;
         OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = false;
+        button.MinWidth = button.ActualWidth; // its shorter words must not let the row over the list close up and open again
         label.Text = "Building…";
         try
         {
@@ -1559,7 +1560,7 @@ public partial class StandardDetailsWindow
                 if (items.Count % 25 == 0 || items.Count == rows.Count)
                 {
                     SetActivityMessage($"Building {what}… {items.Count} of {rows.Count}", BannerTone.Info);
-                    label.Text = $"{items.Count} of {rows.Count}"; // no wider than the button's own words, so nothing beside it moves
+                    label.Text = $"{items.Count} of {rows.Count}";
                 }
             }
 
@@ -1586,6 +1587,7 @@ public partial class StandardDetailsWindow
         {
             _openingReviewSet = false;
             label.Text = name;
+            button.ClearValue(MinWidthProperty);
             OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }

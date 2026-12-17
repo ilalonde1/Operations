@@ -237,12 +237,30 @@ public sealed class StandardDetailsEngineerWalkTests
             File.Copy(made!, Path.Combine(_pictures, "walk-picks.pdf"), overwrite: true);
             File.Delete(made!);
 
+            // Where the row over the list only just needs two lines, it stays as it is while the button counts.
+            made = null;
+            window.DetailsTab.IsChecked = true;
+            window.SearchBox.Text = "beam";
+            window.ListSwitch.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
+            window.Width = Enumerable.Range(0, 60).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
+            var top = SwitchTop(window);
+            Click(window.OpenReviewSetButton);
+            var tops = new HashSet<double>();
+            StandardDetailsLiveRenderTests.Pump(() => { window.UpdateLayout(); tops.Add(SwitchTop(window)); return made is not null && window.OpenReviewSetButton.IsEnabled; }, TimeSpan.FromSeconds(60));
+            Assert.Equal(new[] { top }, tops);
+            Say($"Open list as PDF at {window.Width:0}: the switch stayed at {top:0}");
+            using (var list = UglyToad.PdfPig.PdfDocument.Open(made!)) Assert.Contains("CURRENT-CONTENT REVIEW", string.Join(" ", list.GetPage(1).GetWords()));
+            File.Delete(made!);
+
             Click(window.ClearPicksButton);
             Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
             Assert.DoesNotContain(Find<CheckBox>(window.DocumentsGrid), x => x.IsChecked == true);
         }
         finally { StandardDetailsSheetComposer.OpenTempPdf = usual; }
     });
+
+    private static double SwitchTop(StandardDetailsWindow window) => Math.Round(window.ViewSwitchPanel.TranslatePoint(new Point(), (UIElement)window.ViewSwitchPanel.Parent).Y);
 
     private static string Number(StandardDetailsWindow window, int row) => (string)Value(window.DocumentsGrid.Items[row], "DetailNumber")!;
 
