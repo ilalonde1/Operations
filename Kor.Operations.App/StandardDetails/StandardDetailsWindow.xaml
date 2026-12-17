@@ -229,6 +229,11 @@
                                           ToolTip="Brings viewports and titles you moved on the MASTER in Revit back into the office sets (publishers only)."/>
                                 <Separator x:Name="SyncPartsSeparator"/>
                                 <MenuItem x:Name="SyncPartImagesMenuItem" Header="Sync Part Images" Click="SyncPartImages_Click"/>
+                                <MenuItem x:Name="UpdateBluebeamMenuItem" Header="Update Bluebeam tool sets" Click="UpdateBluebeam_Click"
+                                          ToolTip="Writes the four KOR Standard Details tool sets beside the MASTER from the approved details, as a publish does (publishers only)."/>
+                                <Separator/>
+                                <MenuItem Header="Add KOR details to my Bluebeam" Click="AddToMyBluebeam_Click"
+                                          ToolTip="Puts the four KOR Standard Details tool sets into your own Bluebeam, or brings yours up to date. Bluebeam must be closed."/>
                                 <Separator/>
                                 <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <MenuItem Header="Refresh" Click="Refresh_Click"/>

@@ -99,7 +99,7 @@ public partial class StandardDetailsWindow : Window
         var mayPublish = _policy?.CanPublish() == true;
         Show(MayDecide, AddDetailButton, RejectButton, ApproveButton,
             EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator);
-        Show(mayPublish, PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem);
+        Show(mayPublish, PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem, UpdateBluebeamMenuItem);
         if (!mayPublish) ToolsButton.ToolTip = MayDecide ? "Edit, retire, reconcile, compose a sheet" : "Compose a sheet, see the registers, refresh the list";
 
         static void Show(bool shown, params UIElement[] elements)

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -1094,8 +1095,12 @@ public partial class StandardDetailsWindow
                 return;
             }
 
-            var summary = BuildMasterPublishSummary(result);
-            var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null;
+            // The Bluebeam tool sets follow the publish from the same approved list. Their failure is reported here and never undoes
+            // or fails the publish: the MASTER is already replaced.
+            SetActivityMessage("Published. Writing the Bluebeam tool sets beside the MASTER...", BannerTone.Info);
+            var bluebeam = await WriteBluebeamToolSetsAsync(options);
+            var summary = BuildMasterPublishSummary(result) + "\n\n" + bluebeam.Summary();
+            var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null && bluebeam.Failure is null;
 
             SetActivityMessage($"Published MASTER: verified {result.MasterDetailCount} detail view(s); captured {result.PdfCapture.CapturedCount}/{result.PdfCapture.TargetCount} PDF(s)."
                 + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details.")
@@ -1122,6 +1127,119 @@ public partial class StandardDetailsWindow
         finally
         {
             EndLongRunning();
+        }
+    }
+
+    /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
+    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options)
+    {
+        string folder;
+        try { folder = BluebeamToolSets.FolderBesideMaster(options.MasterPath); }
+        catch (ArgumentException ex) { return new BluebeamToolSetsResult(options.MasterPath, null, Array.Empty<BluebeamToolSetWritten>(), ex.Message); }
+
+        var source = BluebeamToolSetSource.From(_korStandardsRepo!);
+        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder));
+        if (result.Failure is null) Log.Information("Standard Details: Bluebeam tool sets written. {Summary}", result.Summary());
+        else Log.Warning("Standard Details: Bluebeam tool sets not written. {Summary}", result.Summary());
+        return result;
+    }
+
+    private async void UpdateBluebeam_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureCanPublishAction()) return;
+        if (_korStandardsRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
+        {
+            MessageBox.Show(this, "Update Bluebeam tool sets needs the KorStandards catalogue and StandardDetails.MasterPath in App.config.",
+                "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        UpdateBluebeamMenuItem.IsEnabled = false;
+        ShowLongRunning("Writing the four Bluebeam tool sets from the approved details: about a minute.");
+        try
+        {
+            var result = await WriteBluebeamToolSetsAsync(options);
+            SetActivityMessage(result.Failure is null ? $"Bluebeam tool sets written: {result.Files.Sum(f => f.Tools)} tool(s)." : "Bluebeam tool sets were NOT updated.",
+                result.Failure is null ? BannerTone.Success : BannerTone.Warning);
+            EndLongRunning();
+            MessageBox.Show(this, result.Summary(), "Standard Details - Bluebeam tool sets", MessageBoxButton.OK,
+                result.Failure is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            UpdateBluebeamMenuItem.IsEnabled = true;
+            EndLongRunning();
+        }
+    }
+
+    /// <summary>
+    /// "Add KOR details to my Bluebeam", for everyone: the sets this person lacks are imported with Bluebeam's own switch (Revu.exe /s
+    /// /btximport, Revu 21 Deployment Guide), the ones they have that are older are replaced by the office's, both only once Bluebeam is
+    /// closed: the button asks and waits, and changes nothing while it is open (BluebeamProfile).
+    /// </summary>
+    private void AddToMyBluebeam_Click(object sender, RoutedEventArgs e)
+    {
+        const string Caption = "Standard Details - Add KOR details to my Bluebeam";
+        try
+        {
+            if (_masterPublishOptions is not { MasterPath.Length: > 0 } options)
+            {
+                MessageBox.Show(this, "StandardDetails.MasterPath is not set in App.config, so the office's tool sets cannot be found.", Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var shared = BluebeamToolSets.FolderBesideMaster(options.MasterPath);
+            var missing = BluebeamToolSets.Disciplines.Select(BluebeamToolSets.FileName).Where(f => !File.Exists(Path.Combine(shared, f))).ToList();
+            if (missing.Count > 0)
+            {
+                MessageBox.Show(this, $"The office's tool sets are not in {shared} yet ({string.Join(", ", missing)}). They are written by Publish to Master.",
+                    Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (BluebeamProfile.Find() is not { } install)
+            {
+                MessageBox.Show(this, "Bluebeam Revu is not installed for you on this PC (no Revu.exe with a profile folder).", Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var states = BluebeamProfile.Compare(shared, install.ProfileFolder);
+            if (states.All(s => s.State == BluebeamSetState.Current))
+            {
+                MessageBox.Show(this, "Your Bluebeam already has the office's four KOR Standard Details tool sets, up to date.", Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            while (BluebeamProfile.IsRunning())
+            {
+                var go = MessageBox.Show(this,
+                    "Bluebeam is open. Save your work and close Bluebeam, then click OK.\n\nNothing is changed while Bluebeam is open: it keeps its tool sets in memory and would write over the update when it closes.",
+                    Caption, MessageBoxButton.OKCancel, MessageBoxImage.Information);
+                if (go != MessageBoxResult.OK) return;
+                states = BluebeamProfile.Compare(shared, install.ProfileFolder);
+            }
+
+            var refreshed = BluebeamProfile.Refresh(states, BluebeamProfile.IsRunning);
+            var toAdd = states.Where(s => s.State == BluebeamSetState.NotAdded).ToList();
+            if (toAdd.Count > 0)
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(install.RevuExe, BluebeamProfile.ImportArguments(toAdd.Select(s => s.SharedPath)))
+                {
+                    UseShellExecute = false,
+                });
+            }
+
+            Log.Information("Standard Details: Bluebeam sets for {User}: {Added} added, {Refreshed} refreshed, from {Shared}.", Environment.UserName, toAdd.Count, refreshed, shared);
+            MessageBox.Show(this,
+                (toAdd.Count > 0 ? $"Bluebeam is starting and adds {toAdd.Count} set(s): {string.Join(", ", toAdd.Select(s => BluebeamToolSets.SetTitle(s.Discipline)))}.\n" : "")
+                + (refreshed > 0 ? $"{refreshed} set(s) you had were brought up to date.\n" : "")
+                + "\nIn Bluebeam, open the Tool Chest panel and search a detail by its number.",
+                Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warning(ex, "Standard Details: Add KOR details to my Bluebeam failed.");
+            MessageBox.Show(this, ex.Message, Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
