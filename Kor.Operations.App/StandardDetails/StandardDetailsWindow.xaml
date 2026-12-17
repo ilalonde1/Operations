@@ -337,7 +337,7 @@
                     <ListBox x:Name="ThumbnailList" Visibility="Collapsed" Margin="10,10,0,6" Background="Transparent" BorderThickness="0"
                              SizeChanged="ThumbnailList_SizeChanged" Focusable="False"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
-                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Focusable" Value="False"/>
@@ -510,7 +510,7 @@
                     <Grid Grid.Row="0" Margin="0,0,0,12">
                         <StackPanel>
                             <Button x:Name="BackToSheetButton" HorizontalAlignment="Left" Margin="0,0,0,10" Style="{StaticResource RejectButtonStyle}"
-                                    Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to the sheet this detail was opened from">
+                                    Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to that sheet, where you were in the list">
                                 <TextBlock x:Name="BackToSheetText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
                             <TextBlock x:Name="DetailTitleText" Text="Select a detail" FontSize="19" FontWeight="SemiBold" Foreground="#FF20262D" TextTrimming="CharacterEllipsis"/>

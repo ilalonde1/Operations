@@ -84,7 +84,6 @@ public partial class StandardDetailsWindow
         _thumbnailPictures ??= new DetailThumbnails(number => repository.LoadRenderedImageAsync("detail", number));
         _tiles = _documentSnapshot.Select(x => new ThumbnailTile(x, x.DetailNumber, x.Title, _thumbnailPictures, () => ThumbnailPixels)).ToList();
         LayTiles(always: true);
-        ShowSelectedTile(scroll: true);
     }
 
     private void LayTiles(bool always)
@@ -98,6 +97,7 @@ public partial class StandardDetailsWindow
         if (!always && across == _tilesAcross) return;
         _tilesAcross = across;
         ThumbnailList.ItemsSource = _tiles.Chunk(across).ToList();
+        ShowSelectedTile(scroll: true);
     }
 
     internal static int TilesAcross(double listWidth, double tileWidth)

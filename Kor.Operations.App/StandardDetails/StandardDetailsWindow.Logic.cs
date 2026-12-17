@@ -434,9 +434,10 @@ public partial class StandardDetailsWindow
     // Clear filters before opening a sheet-linked detail.
     private async Task JumpToDetailAsync(string detailNumber)
     {
-        SetWayBack(DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
+        SetWayBack(null);
+        var wayBack = DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
             ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0)
-            : null);
+            : null;
         _uiReady = false;
         _selectedDiscipline = null; _selectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
@@ -462,6 +463,7 @@ public partial class StandardDetailsWindow
 
         DocumentsGrid.SelectedItem = row;
         ScrollToRow(row);
+        SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
         SetActivityMessage($"Opened {detailNumber}; incompatible filters were cleared.", BannerTone.Info);
     }
 

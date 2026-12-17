@@ -144,6 +144,8 @@ public partial class StandardDetailsWindow : Window
         _longRunning = null;
         LongRunningPanel.Visibility = Visibility.Collapsed;
         StatusStrip.Background = new SolidColorBrush(Color.FromRgb(0xF6, 0xF7, 0xF9));
+        _thumbnailPictures?.Clear(); // a publish captures the drawings again
+        BuildTiles();
         UpdateActionStates();
     }
 

@@ -77,7 +77,11 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == 27, TimeSpan.FromSeconds(30));
         window.SearchBox.Text = "typ";
         StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count is > 0 and < 27, TimeSpan.FromSeconds(10));
+        window.Height = 640; // a short list still scrolls
+        window.KindFilterCombo.SelectedIndex = 3; // Note / schedule
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromSeconds(2));
         var listed = window.DocumentsGrid.Items.Count;
+        Say($"{listed} sheets match Concrete, Note / schedule and \"typ\"");
         var sheet = window.DocumentsGrid.Items[^1]; // the end of the list, so there is a place to come back to
         var name = (string)Value(sheet, "ListId")!;
         window.DocumentsGrid.SelectedItem = sheet;
@@ -99,6 +103,7 @@ public sealed class StandardDetailsEngineerWalkTests
         Say($"back on {number}, {window.DocumentsGrid.Items.Count} of {listed} sheets listed, scrolled {Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset:0} of {place:0}");
         Assert.Equal(number, Value(window.DocumentsGrid.SelectedItem, "DetailNumber"));
         Assert.Equal(listed, window.DocumentsGrid.Items.Count);
+        Assert.Equal(3, window.KindFilterCombo.SelectedIndex);
         Assert.Equal("typ", window.SearchBox.Text);
         Assert.Equal("Concrete", chips.Single(x => x.IsChecked == true).Content);
         Assert.True(window.SheetsTab.IsChecked);
@@ -107,7 +112,8 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-back-on-sheet.png"));
 
         ((Button)window.SheetDetailsWrap.Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-        StandardDetailsLiveRenderTests.Pump(() => window.DetailsTab.IsChecked == true && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => window.BackToSheetButton.Visibility == Visibility.Visible, TimeSpan.FromSeconds(30));
+        Assert.Equal(Visibility.Visible, window.BackToSheetButton.Visibility);
         window.PartsTab.IsChecked = true;
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });

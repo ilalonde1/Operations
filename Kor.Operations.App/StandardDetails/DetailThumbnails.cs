@@ -18,11 +18,12 @@ internal sealed class DetailThumbnails
 {
     internal const int Kept = 200;      // at most about half a megabyte each
     private const int AtOnce = 4;
-    private const int Waiting = 60;     // more than any screen shows; older requests were scrolled past and are asked for again
+    private const int Waiting = 400;    // several screens of the smallest size on the largest monitor; older requests were scrolled past
+    internal const string NoDrawing = "No drawing", Unread = "Could not be read";
 
     private readonly Func<string, Task<byte[]?>> _loadArt;
-    private readonly Dictionary<(string Number, int Width), LinkedListNode<((string Number, int Width) Key, BitmapSource? Picture)>> _ready = new();
-    private readonly LinkedList<((string Number, int Width) Key, BitmapSource? Picture)> _byUse = new();
+    private readonly Dictionary<(string Number, int Width), LinkedListNode<((string Number, int Width) Key, BitmapSource? Picture, string Note)>> _ready = new();
+    private readonly LinkedList<((string Number, int Width) Key, BitmapSource? Picture, string Note)> _byUse = new();
     private readonly List<((string Number, int Width) Key, Action Ready)> _waiting = new();
     private int _loading;
     private int _generation;
@@ -38,24 +39,24 @@ internal sealed class DetailThumbnails
         _waiting.Clear();
     }
 
-    /// <summary>True with the picture (null when the detail has none) if it is here; otherwise it is asked for, and ready is
-    /// called when it has come.</summary>
-    internal bool TryGet(string number, int width, Action ready, out BitmapSource? picture)
+    /// <summary>The picture if it is here, or null with a note that says why not: still loading, no drawing, or it could not be
+    /// read (kept until Refresh, so a lost connection is not asked again by every tile). Ready is called when it has come.</summary>
+    internal BitmapSource? Get(string number, int width, Action ready, out string note)
     {
         if (_ready.TryGetValue((number, width), out var node))
         {
             _byUse.Remove(node);
             _byUse.AddFirst(node);
-            picture = node.Value.Picture;
-            return true;
+            note = node.Value.Note;
+            return node.Value.Picture;
         }
 
-        picture = null;
+        note = "Loading…";
         _waiting.RemoveAll(x => x.Key == (number, width));
         _waiting.Add(((number, width), ready));
         if (_waiting.Count > Waiting) _waiting.RemoveAt(0);
         while (_loading < AtOnce && _waiting.Count > 0) _ = LoadNewestAsync();
-        return false;
+        return null;
     }
 
     private async Task LoadNewestAsync()
@@ -69,10 +70,12 @@ internal sealed class DetailThumbnails
                 _waiting.RemoveAt(_waiting.Count - 1);
                 var generation = _generation;
                 BitmapSource? picture = null;
+                var note = NoDrawing;
                 try { picture = await Task.Run(async () => SheetComposerWindow.DecodeArt(await _loadArt(key.Number), key.Width)); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Standard Details: the thumbnail of {Number} could not be read.", key.Number); }
+                catch (Exception ex) { note = Unread; Serilog.Log.Warning(ex, "Standard Details: the thumbnail of {Number} could not be read.", key.Number); }
+                if (picture is not null) note = "";
                 if (generation != _generation) continue;
-                if (!_ready.ContainsKey(key)) _ready[key] = _byUse.AddFirst((key, picture));
+                if (!_ready.ContainsKey(key)) _ready[key] = _byUse.AddFirst((key, picture, note));
                 if (_byUse.Count > Kept)
                 {
                     _ready.Remove(_byUse.Last!.Value.Key);
@@ -116,8 +119,7 @@ internal sealed class ThumbnailTile : INotifyPropertyChanged
     {
         get
         {
-            var here = _pictures.TryGet(Number, _width(), () => Changed(nameof(Picture)), out var picture);
-            var note = picture is not null ? "" : here ? "No drawing" : "Loading…";
+            var picture = _pictures.Get(Number, _width(), () => Changed(nameof(Picture)), out var note);
             if (note != Note) { Note = note; Changed(nameof(Note)); }
             return picture;
         }

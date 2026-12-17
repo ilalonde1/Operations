@@ -15,7 +15,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// <summary>
 /// The Details tab's thumbnails (Griffin, 16 Dec: 5-070 to 5-072). Covers: nothing is read before it is shown; four reads at a
 /// time, the newest request first; requests scrolled past are dropped; a picture is kept, and the oldest is let go at the
-/// limit; decoding at the size shown; a failed read shows as no drawing; the remembered choice; how many fit across.
+/// limit; decoding at the size shown; a failed read is not called "no drawing"; the remembered choice; how many fit across.
 /// Does not cover: the window (StandardDetailsLiveRenderTests opens it on the real catalogue). A same-class fault it would
 /// NOT catch: a list that builds every tile at once, which the live test counts.
 /// </summary>
@@ -35,15 +35,16 @@ public sealed class DetailThumbnailsTests
             }
         });
         var ready = new List<string>();
-        for (var i = 1; i <= 100; i++)
+        for (var i = 1; i <= 500; i++)
         {
             var number = i.ToString();
-            Assert.False(pictures.TryGet(number, 320, () => ready.Add(number), out _));
+            Assert.Null(pictures.Get(number, 320, () => ready.Add(number), out var loading));
+            Assert.Equal("Loading…", loading);
         }
 
         await Until(() => { lock (asked) return asked.Count == 4; });
         lock (asked) Assert.Equal(new[] { "1", "2", "3", "4" }, asked.OrderBy(int.Parse));
-        for (var done = 0; done < 100; done++)
+        for (var done = 0; done < 500; done++)
         {
             TaskCompletionSource<byte[]?>[] open;
             lock (asked) open = gates.Values.Where(x => !x.Task.IsCompleted).ToArray();
@@ -52,28 +53,29 @@ public sealed class DetailThumbnailsTests
             await Task.Delay(15);
         }
 
-        await Until(() => ready.Count == 64);
+        await Until(() => ready.Count == 404);
         lock (asked)
         {
-            Assert.Equal(64, asked.Count); // the 4 under way and the newest 60: 5 to 40 were scrolled past
-            Assert.DoesNotContain("40", asked);
-            Assert.Contains("100", asked.Skip(4).Take(4));
+            Assert.Equal(404, asked.Count); // the 4 under way and the newest 400: 5 to 100 were scrolled past
+            Assert.DoesNotContain("100", asked);
+            Assert.Contains("101", asked);
+            Assert.Contains("500", asked.Skip(4).Take(4));
         }
 
-        Assert.True(pictures.TryGet("100", 320, () => { }, out var none));
-        Assert.Null(none);
+        Assert.Null(pictures.Get("101", 320, () => { }, out var none)); // read last, so still kept
+        Assert.Equal(DetailThumbnails.NoDrawing, none);
     });
 
     [Fact]
     public void A_picture_is_kept_at_the_size_shown_until_the_list_is_refreshed() => OnDispatcher(async () =>
     {
         var reads = 0;
+        var note = "";
         var pictures = new DetailThumbnails(number => { Interlocked.Increment(ref reads); return number == "bad" ? throw new IOException("gone") : Task.FromResult<byte[]?>(Png(2400, 1200)); });
         async Task<BitmapSource?> Get(string number)
         {
-            pictures.TryGet(number, 320, () => { }, out _);
             BitmapSource? picture = null;
-            await Until(() => pictures.TryGet(number, 320, () => { }, out picture));
+            await Until(() => { picture = pictures.Get(number, 320, () => { }, out note); return note != "Loading…"; });
             return picture;
         }
 
@@ -82,6 +84,7 @@ public sealed class DetailThumbnailsTests
         await Get("a");
         Assert.Equal(before, reads);
         Assert.Null(await Get("bad"));
+        Assert.Equal(DetailThumbnails.Unread, note);
         pictures.Clear();
         await Get("a");
         Assert.True(reads > before + 1);
