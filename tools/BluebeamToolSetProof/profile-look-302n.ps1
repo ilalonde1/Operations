@@ -11,3 +11,7 @@ $copy = Join-Path $task ("Revu.bpx." + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 Copy-Item $bpx.FullName $copy; "copied to $copy"
 Get-ChildItem $p -Filter *.btx | Sort-Object LastWriteTime | % { "btx $($_.Name) $($_.Length) $($_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))" }
 ([xml](Get-Content -Raw $bpx.FullName)).RevuProfile.Record | ? Key -eq 'ToolSetManager' | % { $_.ToolSet } | % { "set $($_.Index) | $($_.Path) | $($_.Title) | hidden $($_.Hidden)" }
+# Where Bluebeam keeps KOR sets it imported: every "KOR Standard Details*" file under the user's Bluebeam folders.
+foreach ($root in 'C:\Users\administrator.kor\AppData\Roaming\Bluebeam Software', 'C:\Users\administrator.kor\AppData\Local\Bluebeam', 'C:\ProgramData\Bluebeam Software') {
+  if (Test-Path $root) { Get-ChildItem $root -Recurse -File -Filter 'KOR Standard Details*' -ErrorAction SilentlyContinue | % { "found $($_.FullName) $($_.Length) $($_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))" } } }
+Get-ChildItem 'C:\Users\administrator.kor\AppData\Roaming\Bluebeam Software\Revu\21' -Recurse -File -ErrorAction SilentlyContinue | ? { $_.LastWriteTime -gt (Get-Date).AddHours(-3) } | % { "recent $($_.FullName.Substring(60)) $($_.Length) $($_.LastWriteTime.ToString('HH:mm:ss'))" }
