@@ -51,6 +51,7 @@ public partial class StandardDetailsWindow : Window
     public StandardDetailsWindow()
     {
         InitializeComponent();
+        ShowRefusal = (message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
         Loaded += StandardDetailsWindow_Loaded;
     }
 
@@ -121,11 +122,14 @@ public partial class StandardDetailsWindow : Window
     private bool EnsureCanManageGroupAction(string action) => EnsureAllowed(_policy?.CanManageGroups() == true, $"You do not have permission to {action}.", "Permission");
     private bool EnsureGroupFeatureAvailable() => EnsureAllowed(_groupSchemaAvailable, "Group features are unavailable for this database login.", "Group Features Unavailable", "Group features are unavailable with the current database permissions. Core record and revision workflow is still available.", MessageBoxImage.Information);
 
+    /// <summary>The box that says an action was refused; a test reads the words instead, since the box waits for a person.</summary>
+    internal Action<string, string, MessageBoxImage> ShowRefusal { get; set; }
+
     private bool EnsureAllowed(bool allowed, string message, string caption, string? dialogMessage = null, MessageBoxImage icon = MessageBoxImage.Warning)
     {
         if (allowed) return true;
         SetActivityMessage(message, BannerTone.Warning);
-        MessageBox.Show(this, dialogMessage ?? message, $"Standard Details — {caption}", MessageBoxButton.OK, icon);
+        ShowRefusal(dialogMessage ?? message, $"Standard Details — {caption}", icon);
         return false;
     }
 

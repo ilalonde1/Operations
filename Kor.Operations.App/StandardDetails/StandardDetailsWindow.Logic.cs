@@ -992,6 +992,7 @@ public partial class StandardDetailsWindow
 
     private async void Reconcile_Click(object sender, RoutedEventArgs e)
     {
+        if (!EnsureCanApproveReject("compare the catalogue with the model")) return;
         if (_korStandardsRepo == null) { MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details — Reconcile", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (_masterPublishOptions is not { IsConfigured: true } options)
         {

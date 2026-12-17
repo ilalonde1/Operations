@@ -38,6 +38,7 @@ public sealed class StandardDetailsEngineerWalkTests
 {
     private readonly string _pictures = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
     private readonly List<string> _said = new();
+    private readonly string _bridge = Path.Combine(Path.GetTempPath(), $"kor-sd-bridge-{Guid.NewGuid():N}"); // no walk can reach the Revit computer
 
     [Fact]
     public void Thumbnails() => Walk("thumbnails", window =>
@@ -505,6 +506,43 @@ public sealed class StandardDetailsEngineerWalkTests
         }
     }
 
+    private static readonly (string Who, string[] Roles)[] People =
+    {
+        // Approvers, Publishers, Admins, Contributors: "*" is everybody, so this user
+        ("engineer", new[] { "nobody", "nobody", "nobody", "nobody" }),
+        ("contributor", new[] { "nobody", "nobody", "nobody", "*" }),
+        ("publisher", new[] { "nobody", "*", "nobody", "nobody" }),
+        ("approver", new[] { "*", "nobody", "nobody", "nobody" }), // last: the request it makes is never answered
+    };
+
+    /// <summary>Reconcile opens a file on the Revit computer. Without the right to approve it is refused, in the window's own words, and
+    /// nothing is asked of the bridge; the approver's press, after it, proves that a request would have been seen.</summary>
+    [Fact]
+    public void Each_role_may_do_what_its_menu_offers() => Walk("roles", first =>
+    {
+        first.Close();
+        foreach (var (who, roles) in People)
+        {
+            SetRoles(roles);
+            var window = Open();
+            try
+            {
+                var refused = new List<string>();
+                window.ShowRefusal = (message, _, _) => refused.Add(message);
+                if (who == "publisher") continue; // asks as the approver does
+                window.ReconcileMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                var may = who == "approver";
+                StandardDetailsLiveRenderTests.Pump(() => may && Requests().Any(), TimeSpan.FromSeconds(may ? 20 : 2));
+                Say($"{who}, Reconcile: {Requests().Count()} request(s) to the bridge; refused: \"{string.Join("|", refused)}\"");
+                Assert.Equal(may ? Array.Empty<string>() : new[] { "You do not have permission to compare the catalogue with the model." }, refused);
+                Assert.Equal(may, Requests().Any());
+            }
+            finally { window.Close(); }
+        }
+
+        IEnumerable<string> Requests() => Directory.Exists(_bridge) ? Directory.EnumerateFiles(_bridge, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+    });
+
     /// <summary>With something selected: what each sees, off the window itself.</summary>
     private void ReadButtons(StandardDetailsWindow window, bool gatekeeper, bool sheet)
     {
@@ -567,7 +605,9 @@ public sealed class StandardDetailsEngineerWalkTests
                 {
                     Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
                 });
-                AppServices.Initialize(StandardDetailsLiveRenderTests.BuildServices(XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig)));
+                var config = XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig);
+                config.Descendants("appSettings").Elements("add").Single(x => (string?)x.Attribute("key") == AppConfigKeys.StandardDetailsBridgeRoot).SetAttributeValue("value", _bridge);
+                AppServices.Initialize(StandardDetailsLiveRenderTests.BuildServices(config));
                 var window = Open();
                 try { steps(window); }
                 catch { StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{name}-failed.png")); throw; }
@@ -581,6 +621,7 @@ public sealed class StandardDetailsEngineerWalkTests
         SetRoles(usualRoles);
         File.Delete(StandardDetailsView.StatePath);
         StandardDetailsView.StatePath = usual;
+        try { if (Directory.Exists(_bridge)) Directory.Delete(_bridge, recursive: true); } catch (IOException) { } // the unanswered request is still watched for
         File.WriteAllLines(Path.Combine(_pictures, $"walk-{name}.txt"), _said);
         Assert.True(ended, "The walk did not finish.");
         Assert.True(failure is null, $"The walk failed: {failure}");
@@ -589,13 +630,13 @@ public sealed class StandardDetailsEngineerWalkTests
     // As StandardDetailsUiHostTests does it: the roles are read from the process's own settings, which are read-only.
     private static string?[] SetRoles(string?[] members)
     {
-        var keys = new[] { "Approvers", "Publishers", "Admins" }.Select(x => $"SecurityGroup.StandardDetails{x}.Members").ToArray();
+        var keys = new[] { "Approvers", "Publishers", "Admins", "Contributors" }.Select(x => $"SecurityGroup.StandardDetails{x}.Members").ToArray();
         var settings = System.Configuration.ConfigurationManager.AppSettings;
         typeof(System.Collections.Specialized.NameObjectCollectionBase)
             .GetProperty("IsReadOnly", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(settings, false);
         var before = keys.Select(x => settings[x]).ToArray();
-        for (var i = 0; i < keys.Length; i++) settings.Set(keys[i], members[i] ?? ""); // an empty list lets nobody in, as a missing one does
+        for (var i = 0; i < keys.Length; i++) settings.Set(keys[i], (i < members.Length ? members[i] : null) ?? ""); // an empty list lets nobody in, as a missing one does
         return before;
     }
 }
