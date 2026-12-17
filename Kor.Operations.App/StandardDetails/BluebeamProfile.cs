@@ -36,12 +36,12 @@ internal sealed record BluebeamAddResult(IReadOnlyList<string> Added, string? Fa
 internal sealed record BluebeamSetStatus(string Discipline, string SharedPath, string? LocalPath, BluebeamSetState State);
 
 /// <summary>
-/// Puts the office's four tool sets into a person's own Bluebeam. The route is Bluebeam's own, from the Revu 21 Deployment Guide
-/// (support.bluebeam.com/revu/installation/deployment-guide-21.html, "Revu.exe ... /btximport:[File] imports a Tool Set into the current
-/// profile directory", "/s turns off any on-screen prompts"): a set not yet in the person's Tool Chest is imported, which copies it into
-/// their profile folder, so nobody holds a lock on the office's file. A set already there is refreshed by copying the office's newer file
-/// over that copy. Both only while Bluebeam is closed: Bluebeam keeps its tool sets in memory and writes its profile when it closes.
-/// Bluebeam writes its own profile (.bpx). This code reads it, and AddMissing lists the KOR sets in it while Bluebeam is closed, after a backup.
+/// Puts the office's four tool sets into a person's own Bluebeam, as copies in their profile folder, so nobody holds a lock on the office's
+/// file. Automatically (BluebeamAutoRefresh): AddMissing lists any set they lack in their profile, and AutoRefresh copies a newer office file
+/// over the copies they have. A set a person takes out of their Tool Chest therefore comes back at the next round (Ian, 17 Dec: "I want
+/// you to automatically push them to bluebeam"). The Add button uses Bluebeam's own import instead (Revu 21 Deployment Guide,
+/// support.bluebeam.com/revu/installation/deployment-guide-21.html, "Revu.exe ... /btximport:[File]"), which opens Bluebeam. All of it
+/// only while Bluebeam is closed: Bluebeam keeps its tool sets in memory and writes its profile when it closes.
 /// </summary>
 internal static class BluebeamProfile
 {
@@ -73,7 +73,7 @@ internal static class BluebeamProfile
 
     /// <summary>
     /// The automatic refresh: each set this person has already added and whose office file is newer is replaced, only while Bluebeam
-    /// is closed. A set not added is never added (that is the button's, once per person); nothing starts Bluebeam or writes its profile.
+    /// is closed. It adds nothing (AddMissing does, just before it in each round); nothing starts Bluebeam or writes its profile.
     /// Returns how many were replaced; 0 when Bluebeam is open, the office folder is missing or nothing is newer.
     /// </summary>
     internal static int AutoRefresh(string sharedFolder, string profileFolder, Func<bool> isRunning)
@@ -180,18 +180,48 @@ internal static class BluebeamProfile
             return BluebeamAddResult.None;   // opened meanwhile: nothing was changed, the next round tries again
         }
 
-        foreach (var (fresh, final) in files) File.Move(fresh, final, overwrite: true);
-        File.WriteAllText(profile, text.Substring(0, lineStart) + entries + text.Substring(lineStart), new UTF8Encoding(true));
-        afterWrite?.Invoke(profile);
+        string why;
+        try
+        {
+            foreach (var (fresh, final) in files) File.Move(fresh, final, overwrite: true);
+            File.WriteAllText(profile, text.Substring(0, lineStart) + entries + text.Substring(lineStart), new UTF8Encoding(true));
+            afterWrite?.Invoke(profile);
 
-        var after = Compare(sharedFolder, profileFolder);
-        var stillMissing = missing.Where(m => after.Single(a => a.Discipline == m.Discipline).State == BluebeamSetState.NotAdded).ToList();
-        if (stillMissing.Count == 0) return new BluebeamAddResult(missing.Select(m => m.Discipline).ToList(), null);
+            var after = Compare(sharedFolder, profileFolder);
+            var stillMissing = missing.Where(m => after.Single(a => a.Discipline == m.Discipline).State == BluebeamSetState.NotAdded).ToList();
+            if (stillMissing.Count == 0)
+            {
+                PruneBackups(profile);
+                return new BluebeamAddResult(missing.Select(m => m.Discipline).ToList(), null);
+            }
+
+            why = $"{string.Join(", ", stillMissing.Select(s => BluebeamToolSets.SetTitle(s.Discipline)))} did not read back from {profile}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            why = $"writing {profile} failed ({ex.Message})";   // a move or the write stopped part-way: put it all back the same way
+        }
 
         File.WriteAllBytes(profile, before);
-        foreach (var (_, final) in files) File.Delete(final);
-        return new BluebeamAddResult(Array.Empty<string>(),
-            $"{string.Join(", ", stillMissing.Select(s => BluebeamToolSets.SetTitle(s.Discipline)))} did not read back from {profile}; it was put back as it was.");
+        foreach (var (fresh, final) in files)
+        {
+            if (File.Exists(final)) File.Delete(final);
+            if (File.Exists(fresh)) File.Delete(fresh);
+        }
+
+        return new BluebeamAddResult(Array.Empty<string>(), $"{why}; it was put back as it was.");
+    }
+
+    /// <summary>The backups AddMissing keeps beside a profile: the newest three; older ones are removed.</summary>
+    internal const int BackupsKept = 3;
+
+    private static void PruneBackups(string profile)
+    {
+        foreach (var old in Directory.GetFiles(Path.GetDirectoryName(profile)!, Path.GetFileName(profile) + ".kor-backup-*")
+                     .OrderByDescending(f => f, StringComparer.Ordinal).Skip(BackupsKept))
+        {
+            File.Delete(old);
+        }
     }
 
     /// <summary>The arguments for Revu.exe that import these sets without prompts (Deployment Guide, Revu 21).</summary>

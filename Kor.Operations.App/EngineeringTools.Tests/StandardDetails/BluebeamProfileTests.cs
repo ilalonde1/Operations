@@ -11,10 +11,13 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// "Add KOR details to my Bluebeam": which of the four sets a person lacks, has older, or has current, read from their profile's
 /// ToolSetManager the way Revu.bpx lists sets; the import arguments; the refresh copies only while Bluebeam is closed.
 /// COVERS: a set not listed or listed with no file is NotAdded; a listed copy older than the office's is Older and is replaced, with the
-/// office file's time, so it then reads Current; a refresh while Bluebeam runs throws and copies nothing; the Revu.exe arguments.
-/// DOES NOT COVER: what Revu.exe does with /btximport (proved on KOR-302N, step 4), the window's buttons and waits.
-/// A same-class fault it would NOT catch: Bluebeam writing its copy under a different title than the file's own, so the listing never
-/// matches and every click imports again.
+/// office file's time, so it then reads Current; a refresh while Bluebeam runs throws and copies nothing; the Revu.exe arguments; the close
+/// watch; AddMissing: only while closed (also just before the swap), the entries in the shipped form with every other character kept, the
+/// backup and its pruning to three, the undo byte for byte on a bad read-back or a write that throws, the profile Bluebeam saved last.
+/// DOES NOT COVER: what Bluebeam does with the result (proved by hand on KOR-302N, 17 Dec 00:36, on this code's own output); the
+/// timers and busy guard in BluebeamAutoRefresh; the window's buttons. The live test passes doing nothing without its %TEMP% inputs.
+/// A same-class fault it would NOT catch: a set listed only in an older, inactive profile reads as added, so AddMissing never lists it in
+/// the active one.
 /// </summary>
 public sealed class BluebeamProfileTests : IDisposable
 {
@@ -264,6 +267,28 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.Empty(added.Added);
         Assert.Equal(before, File.ReadAllBytes(Bpx));
         Assert.DoesNotContain(Directory.GetFiles(Profile), f => Path.GetFileName(f).StartsWith("KOR Standard Details", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_write_that_fails_part_way_is_put_back_too()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        var before = File.ReadAllBytes(Bpx);
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now, afterWrite: _ => throw new IOException("disk full"));
+        Assert.Contains("disk full", added.Failure);
+        Assert.Equal(before, File.ReadAllBytes(Bpx));
+        Assert.DoesNotContain(Directory.GetFiles(Profile), f => Path.GetFileName(f).StartsWith("KOR Standard Details", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Only_the_newest_three_backups_are_kept()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        foreach (var stamp in new[] { "20261201-000000", "20261202-000000", "20261203-000000", "20261204-000000" })
+            File.WriteAllText(Bpx + ".kor-backup-" + stamp, stamp);
+        Assert.Equal(4, BluebeamProfile.AddMissing(Shared, Profile, () => false, Now).Added.Count);
+        Assert.Equal(new[] { "20261203-000000", "20261204-000000", "20261217-003000" },
+            Directory.GetFiles(Profile, "Revu.bpx.kor-backup-*").Select(f => f[^15..]).OrderBy(x => x, StringComparer.Ordinal).ToArray());
     }
 
     [Fact]

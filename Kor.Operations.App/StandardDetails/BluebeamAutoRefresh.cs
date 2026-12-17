@@ -121,17 +121,24 @@ internal static class BluebeamAutoRefresh
         {
             // First the sets this person lacks, listed in their profile with no window, only while Bluebeam is closed (Ian, 17 Dec: "I want you to
             // automatically push them to bluebeam"); then the newer office files over the ones they have.
-            var added = await Task.Run(() => BluebeamProfile.Find() is { } install
-                ? BluebeamProfile.AddMissing(shared, install.ProfileFolder, BluebeamProfile.IsRunning, DateTime.UtcNow)
-                : BluebeamAddResult.None).ConfigureAwait(true);
-            if (added.Added.Count > 0)
+            try
             {
-                Log.Information("Bluebeam: added {Sets} to this person's Tool Chest from {Shared}.", string.Join(", ", added.Added.Select(BluebeamToolSets.SetTitle)), shared);
-            }
+                var added = await Task.Run(() => BluebeamProfile.Find() is { } install
+                    ? BluebeamProfile.AddMissing(shared, install.ProfileFolder, BluebeamProfile.IsRunning, DateTime.UtcNow)
+                    : BluebeamAddResult.None).ConfigureAwait(true);
+                if (added.Added.Count > 0)
+                {
+                    Log.Information("Bluebeam: added {Sets} to this person's Tool Chest from {Shared}.", string.Join(", ", added.Added.Select(BluebeamToolSets.SetTitle)), shared);
+                }
 
-            if (added.Failure is not null)
+                if (added.Failure is not null)
+                {
+                    Log.Warning("Bluebeam: adding the KOR Standard Details tool sets failed: {Failure}", added.Failure);
+                }
+            }
+            catch (Exception ex)
             {
-                Log.Warning("Bluebeam: adding the KOR Standard Details tool sets failed: {Failure}", added.Failure);
+                Log.Warning(ex, "Bluebeam: adding the KOR Standard Details tool sets from {Shared} failed.", shared);   // the refresh below still runs
             }
 
             var replaced = await Task.Run(() => BluebeamProfile.Find() is { } install
