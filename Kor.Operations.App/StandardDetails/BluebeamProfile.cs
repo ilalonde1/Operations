@@ -46,12 +46,40 @@ internal static class BluebeamProfile
         return Directory.GetDirectories(root)
             .Select(d => (Dir: d, Version: Path.GetFileName(d)))
             .Where(x => int.TryParse(x.Version, NumberStyles.None, CultureInfo.InvariantCulture, out _))
-            .OrderByDescending(x => int.Parse(x.Version, CultureInfo.InvariantCulture))
+            .OrderByDescending(x => Year(int.Parse(x.Version, CultureInfo.InvariantCulture)))
             .Select(x => new BluebeamInstall(x.Version, Path.Combine(x.Dir, "Revu", "Revu.exe"), Path.Combine(appData, "Bluebeam Software", "Revu", x.Version)))
             .FirstOrDefault(x => File.Exists(x.RevuExe) && Directory.Exists(x.ProfileFolder));
     }
 
-    internal static bool IsRunning() => Process.GetProcessesByName("Revu").Length > 0;
+    /// <summary>Revu's folders are named by year up to 2019, then 20 and 21: 21 is newer than 2019 (both are on KOR-302N).</summary>
+    private static int Year(int folder) => folder < 100 ? 2000 + folder : folder;
+
+    /// <summary>Bluebeam Revu runs as Revu.exe: its windows on KOR-302N belonged to the process "Revu" (trial and proof, 16 Dec).</summary>
+    internal const string RevuProcessName = "Revu";
+
+    internal static bool IsRunning() => IsRunning(name => Process.GetProcessesByName(name).Length);
+
+    internal static bool IsRunning(Func<string, int> countByName) => countByName(RevuProcessName) > 0;
+
+    /// <summary>
+    /// The automatic refresh: each set this person has already added and whose office file is newer is replaced, only while Bluebeam
+    /// is closed. A set not added is never added (that is the button's, once per person); nothing starts Bluebeam or writes its profile.
+    /// Returns how many were replaced; 0 when Bluebeam is open, the office folder is missing or nothing is newer.
+    /// </summary>
+    internal static int AutoRefresh(string sharedFolder, string profileFolder, Func<bool> isRunning)
+    {
+        if (isRunning() || !Directory.Exists(sharedFolder)) return 0;
+        var older = Compare(sharedFolder, profileFolder).Where(s => s.State == BluebeamSetState.Older && File.Exists(s.SharedPath)).ToList();
+        if (older.Count == 0) return 0;
+        try
+        {
+            return Refresh(older, isRunning);
+        }
+        catch (BluebeamOpenException)
+        {
+            return 0;   // opened while copying: the copy was dropped, the next round tries again
+        }
+    }
 
     /// <summary>
     /// Where this person's Tool Chest keeps a set of this title: read from the ToolSetManager of every profile (.bpx) in their folder, as
@@ -89,18 +117,38 @@ internal static class BluebeamProfile
     internal static string ImportArguments(IEnumerable<string> sharedFiles)
         => "/s " + string.Join(" ", sharedFiles.Select(f => $"/btximport:\"{f}\""));
 
-    /// <summary>Copies the office's file over the person's copy of each older set. Refused while Bluebeam is open.</summary>
+    /// <summary>
+    /// Copies the office's file over the person's copy of each older set: first to "&lt;copy&gt;.kor-new" beside it (the slow part, over
+    /// the network), then, after checking again that Bluebeam is closed, swapped in. Bluebeam opening meanwhile drops the new copy and
+    /// throws <see cref="BluebeamOpenException"/>, leaving the person's copy as it was.
+    /// </summary>
     internal static int Refresh(IEnumerable<BluebeamSetStatus> older, Func<bool> isRunning)
     {
         var count = 0;
         foreach (var set in older.Where(s => s.State == BluebeamSetState.Older && s.LocalPath is not null))
         {
-            if (isRunning()) throw new InvalidOperationException("Bluebeam is open: close it, then try again. Nothing was changed while it was open.");
-            File.Copy(set.SharedPath, set.LocalPath!, overwrite: true);
-            File.SetLastWriteTimeUtc(set.LocalPath!, File.GetLastWriteTimeUtc(set.SharedPath));
+            var local = set.LocalPath!;
+            var fresh = local + ".kor-new";
+            File.Copy(set.SharedPath, fresh, overwrite: true);
+            File.SetLastWriteTimeUtc(fresh, File.GetLastWriteTimeUtc(set.SharedPath));
+            if (isRunning())
+            {
+                File.Delete(fresh);
+                throw new BluebeamOpenException();
+            }
+
+            File.Move(fresh, local, overwrite: true);
             count++;
         }
 
         return count;
+    }
+}
+
+internal sealed class BluebeamOpenException : InvalidOperationException
+{
+    internal BluebeamOpenException()
+        : base("Bluebeam is open: close it, then try again. Nothing was changed while it was open.")
+    {
     }
 }

@@ -212,37 +212,38 @@ internal static class BluebeamToolSets
 
     private static void Swap(string folder, string staging)
     {
+        // Every move is recorded and undone in reverse on any failure, so the folder holds the new four or the old four (and _archive
+        // the set it held), never a mix. The old archive is set aside in the staging folder and dropped only once the new set is in.
         var archive = Path.Combine(folder, ArchiveFolderName);
         Directory.CreateDirectory(archive);
-        var current = Disciplines.Select(d => Path.Combine(folder, FileName(d))).Where(File.Exists).ToList();
-        if (current.Count > 0)
+        var oldArchive = Path.Combine(staging, ArchiveFolderName);
+        Directory.CreateDirectory(oldArchive);
+        var done = new Stack<(string From, string To)>();
+        void Move(string from, string to)
         {
-            foreach (var old in Directory.GetFiles(archive, "*.btx"))
-            {
-                File.Delete(old);
-            }
-
-            foreach (var path in current)
-            {
-                File.Move(path, Path.Combine(archive, Path.GetFileName(path)));
-            }
+            File.Move(from, to);
+            done.Push((from, to));
         }
 
-        var moved = new List<string>();
         try
         {
-            foreach (var discipline in Disciplines)
+            var current = Disciplines.Select(d => Path.Combine(folder, FileName(d))).Where(File.Exists).ToList();
+            if (current.Count > 0)
             {
-                var target = Path.Combine(folder, FileName(discipline));
-                File.Move(Path.Combine(staging, FileName(discipline)), target);
-                moved.Add(target);
+                foreach (var old in Directory.GetFiles(archive, "*.btx")) Move(old, Path.Combine(oldArchive, Path.GetFileName(old)));
+                foreach (var path in current) Move(path, Path.Combine(archive, Path.GetFileName(path)));
             }
+
+            foreach (var discipline in Disciplines) Move(Path.Combine(staging, FileName(discipline)), Path.Combine(folder, FileName(discipline)));
         }
         catch
         {
-            // Put the last set back: the folder holds either the new four or the old four, never a mix.
-            foreach (var path in moved) File.Delete(path);
-            foreach (var path in current) File.Move(Path.Combine(archive, Path.GetFileName(path)), path);
+            while (done.Count > 0)
+            {
+                var (from, to) = done.Pop();
+                File.Move(to, from);
+            }
+
             throw;
         }
     }

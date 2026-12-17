@@ -163,6 +163,11 @@ namespace Kor.Operations
                 _services.GetRequiredService<Kor.Opportunities.Data.Crm.IBdDoctrineStore>(),
                 () => SignedInUserUpn is { Length: > 0 } upn ? upn.Trim() : Environment.UserName);
 
+            // The KOR Standard Details tool sets a person added to Bluebeam are kept up to date by themselves, for every user of the app
+            // on a PC with Bluebeam: at start and every 30 minutes, only while Bluebeam is closed. Never waited for here.
+            Kor.Operations.StandardDetails.BluebeamAutoRefresh.StartWatching(
+                System.Configuration.ConfigurationManager.AppSettings[Kor.Operations.Services.AppConfigKeys.StandardDetailsMasterPath]);
+
             // kor:// deep link on cold launch (a report PDF/email link opened the
             // app) — open the target once the main window is up.
             var coldLink = KorUriScheme.FindLink(args);
@@ -177,6 +182,7 @@ namespace Kor.Operations
         protected override void OnExit(ExitEventArgs e)
         {
             UnregisterGlobalExceptionHandlers();
+            Kor.Operations.StandardDetails.BluebeamAutoRefresh.Stop();
 
             try { _pipeServer?.StopAsync().GetAwaiter().GetResult(); } catch (Exception ex) { Log.ForContext<OperationsApp>().Warning(ex, "Pipe server stop failed. {ErrorType}: {ErrorMessage}", ex.GetType().Name, ex.Message); } // sync-over-async OK: app shutdown; UI message pump tearing down
             try { _guard?.Dispose(); } catch (Exception ex) { Log.ForContext<OperationsApp>().Warning(ex, "Single-instance guard dispose failed. {ErrorType}: {ErrorMessage}", ex.GetType().Name, ex.Message); }

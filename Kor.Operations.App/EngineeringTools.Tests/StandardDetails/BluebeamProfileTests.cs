@@ -68,12 +68,76 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.Equal(BluebeamSetState.Older, states.Single(s => s.Discipline == "Concrete").State);
         Assert.Equal(BluebeamSetState.Current, states.Single(s => s.Discipline == "Steel").State);
 
-        Assert.Throws<InvalidOperationException>(() => BluebeamProfile.Refresh(states, () => true));
+        Assert.Throws<BluebeamOpenException>(() => BluebeamProfile.Refresh(states, () => true));
+        Assert.Empty(Directory.GetFiles(Profile, "*.kor-new"));
         Assert.Equal("old", File.ReadAllText(local));
 
         Assert.Equal(1, BluebeamProfile.Refresh(states, () => false));
         Assert.Equal("office Concrete", File.ReadAllText(local));
         Assert.Equal(BluebeamSetState.Current, BluebeamProfile.Compare(Shared, Profile).Single(s => s.Discipline == "Concrete").State);
+    }
+
+    // ---- the automatic refresh (Ian, 16 Dec about 22:33: "yes make it automatic") ----
+
+    private string Local(string discipline) => Path.Combine(Profile, BluebeamToolSets.FileName(discipline));
+
+    private void Have(string discipline, string text, DateTime written)
+    {
+        File.WriteAllText(Local(discipline), text);
+        File.SetLastWriteTimeUtc(Local(discipline), written);
+    }
+
+    private void ProfiledAll() => Profiled(BluebeamToolSets.Disciplines.Select(d => (BluebeamToolSets.SetTitle(d), BluebeamToolSets.FileName(d))).ToArray());
+
+    [Fact]
+    public void Auto_refresh_replaces_an_older_copy_while_Bluebeam_is_closed()
+    {
+        ProfiledAll();
+        foreach (var d in BluebeamToolSets.Disciplines) Have(d, "old " + d, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(4, BluebeamProfile.AutoRefresh(Shared, Profile, () => false));
+        Assert.All(BluebeamToolSets.Disciplines, d => Assert.Equal("office " + d, File.ReadAllText(Local(d))));
+        Assert.Empty(Directory.GetFiles(Profile, "*.kor-new"));
+        Assert.Equal(0, BluebeamProfile.AutoRefresh(Shared, Profile, () => false));   // then current: nothing to do
+    }
+
+    [Fact]
+    public void Auto_refresh_skips_while_Bluebeam_is_open_and_if_it_opens_before_the_swap()
+    {
+        ProfiledAll();
+        Have("Concrete", "old", new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(0, BluebeamProfile.AutoRefresh(Shared, Profile, () => true));
+        Assert.Equal("old", File.ReadAllText(Local("Concrete")));
+
+        var calls = 0;   // closed at the start, open by the time the copy is ready to swap in
+        Assert.Equal(0, BluebeamProfile.AutoRefresh(Shared, Profile, () => ++calls > 1));
+        Assert.Equal("old", File.ReadAllText(Local("Concrete")));
+        Assert.Empty(Directory.GetFiles(Profile, "*.kor-new"));
+    }
+
+    [Fact]
+    public void Auto_refresh_never_adds_a_set_the_person_has_not_added()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        Assert.Equal(0, BluebeamProfile.AutoRefresh(Shared, Profile, () => false));
+        Assert.DoesNotContain(Directory.GetFiles(Profile), f => f.EndsWith(".btx", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Auto_refresh_leaves_a_copy_with_the_same_date()
+    {
+        ProfiledAll();
+        Have("Steel", "mine", new DateTime(2026, 12, 16, 22, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(0, BluebeamProfile.AutoRefresh(Shared, Profile, () => false));
+        Assert.Equal("mine", File.ReadAllText(Local("Steel")));
+    }
+
+    [Fact]
+    public void Running_is_a_process_named_Revu_and_installed_is_RevuExe_with_a_profile()
+    {
+        Assert.Equal("Revu", BluebeamProfile.RevuProcessName);   // Revu.exe, the process the trial's windows belonged to on KOR-302N
+        Assert.True(BluebeamProfile.IsRunning(name => name == "Revu" ? 1 : 0));
+        Assert.False(BluebeamProfile.IsRunning(_ => 0));
+        Assert.Null(BluebeamProfile.Find(Path.Combine(_root, "no-pf"), Path.Combine(_root, "no-ad")));
     }
 
     [Fact]
@@ -92,6 +156,7 @@ public sealed class BluebeamProfileTests : IDisposable
         }
 
         Directory.CreateDirectory(Path.Combine(ad, "Bluebeam Software", "Revu", "21"));
+        Directory.CreateDirectory(Path.Combine(ad, "Bluebeam Software", "Revu", "2019"));   // both, as on KOR-302N: 21 is the newer
         var found = BluebeamProfile.Find(pf, ad);
         Assert.NotNull(found);
         Assert.Equal("21", found!.Version);

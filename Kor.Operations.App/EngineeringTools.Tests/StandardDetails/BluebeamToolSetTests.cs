@@ -211,6 +211,43 @@ public sealed class BluebeamToolSetTests
     }
 
     [Fact]
+    public async Task A_swap_that_fails_partway_leaves_the_folder_and_archive_as_they_were()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kor-bb-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var f = new FakeSource();
+            f.Approved.Add("KOR-D-00001");
+            f.ViewRows.Add(("KOR-D-00001", "SLAB", "Concrete"));
+            f.Pdfs["KOR-D-00001"] = SyntheticPdf(200, 150, "1");
+            Assert.Null((await BluebeamToolSets.WriteFolderAsync(f.Source, folder)).Failure);
+            Assert.Null((await BluebeamToolSets.WriteFolderAsync(f.Source, folder)).Failure);   // now _archive holds a set too
+            string Hashes() => string.Join("|", Directory.GetFiles(folder, "*.btx", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal)
+                .Select(p => p.Substring(folder.Length) + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p)))));
+            var before = Hashes();
+
+            f.Approved.Add("KOR-D-00002");
+            f.ViewRows.Add(("KOR-D-00002", "BEAM", "Wood Frame"));
+            f.Pdfs["KOR-D-00002"] = SyntheticPdf(200, 150, "2");
+            BluebeamToolSetsResult failed;
+            // Wood Frame is the last live file moved to _archive: the archive was set aside and three were moved before it fails.
+            using (new FileStream(Path.Combine(folder, BluebeamToolSets.FileName("Wood Frame")), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                failed = await BluebeamToolSets.WriteFolderAsync(f.Source, folder);
+            }
+
+            Assert.NotNull(failed.Failure);
+            Assert.Contains("NOT updated", failed.Summary());
+            Assert.Equal(before, Hashes());
+            Assert.Single(Directory.GetDirectories(folder));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void The_folder_is_a_sibling_of_the_masters_folder_named_Bluebeam()
         => Assert.Equal(@"\\Kor-fs01\Drafting\KOR-Standards\template\Bluebeam",
             BluebeamToolSets.FolderBesideMaster(@"\\Kor-fs01\Drafting\KOR-Standards\template\MASTER\KOR-Standard-Details-R24.rvt"));

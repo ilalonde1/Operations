@@ -1104,7 +1104,8 @@ public partial class StandardDetailsWindow
 
             SetActivityMessage($"Published MASTER: verified {result.MasterDetailCount} detail view(s); captured {result.PdfCapture.CapturedCount}/{result.PdfCapture.TargetCount} PDF(s)."
                 + (result.PdfCaptureComplete ? "" : " PDF capture is incomplete; review failed details.")
-                + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary."),
+                + (result.BuildRecordFailure is null ? "" : " The build was NOT recorded; read the summary.")
+                + (bluebeam.Failure is null ? "" : " The Bluebeam tool sets were NOT updated; read the summary."),
                 clean ? BannerTone.Success : BannerTone.Warning);
             EndLongRunning();
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,

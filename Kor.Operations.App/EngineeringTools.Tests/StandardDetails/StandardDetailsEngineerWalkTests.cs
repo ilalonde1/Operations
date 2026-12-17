@@ -514,9 +514,9 @@ public sealed class StandardDetailsEngineerWalkTests
         Say($"{who} Tools: {string.Join(" | ", menu)}");
         Assert.Equal(who switch
         {
-            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "Save layout from Master", "-", "Sync Part Images", "-", "Registers and catalogue history", "Refresh" },
-            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "-", "Registers and catalogue history", "Refresh" },
-            _ => new[] { "Compose Sheet", "-", "Registers and catalogue history", "Refresh" },
+            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "Save layout from Master", "-", "Sync Part Images", "Update Bluebeam tool sets", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
+            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
+            _ => new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
         }, menu);
         Assert.Equal(who == "publisher", ((string)window.ToolsButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
     }
