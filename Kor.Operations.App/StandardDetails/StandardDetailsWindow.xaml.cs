@@ -77,7 +77,7 @@ public partial class StandardDetailsWindow : Window
         _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
-        PurposeText.Text = Purpose(MayDecide);
+        ShowForRole();
         _filterRecordsBySelectedGroup = FilterByGroupCheckBox.IsChecked == true;
         RestoreView();
         await EnsureGroupSchemaStateAsync();
@@ -87,6 +87,21 @@ public partial class StandardDetailsWindow : Window
         UpdateActionStates();
         _uiReady = true;
         SetActivityMessage("Ready.", BannerTone.Info);
+    }
+
+    /// <summary>The buttons this person can use (16 Dec call: engineers met grey Approve and Reject, and asked how to approve). Someone
+    /// who cannot approve does not see what only a gatekeeper does; Compose Sheet, the registers and Refresh are for everyone.</summary>
+    private void ShowForRole()
+    {
+        PurposeText.Text = Purpose(MayDecide);
+        var gatekeeper = MayDecide ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var element in new UIElement[]
+        {
+            AddDetailButton, RejectButton, ApproveButton,
+            EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator,
+            PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem,
+        }) element.Visibility = gatekeeper;
+        if (!MayDecide) ToolsButton.ToolTip = "Compose a sheet, see the registers, refresh the list";
     }
 
     private static Guid CreateStableUserGuid(string input)
@@ -245,8 +260,6 @@ public partial class StandardDetailsWindow : Window
                 : _sheetsMode
                     ? "Sheets are reviewed in the larger pane and can be opened as PDFs."
                     : DetailHint(MayDecide);
-            ApproveButton.Visibility = Visibility.Visible;
-            RejectButton.Visibility = Visibility.Visible;
             DrawingFootnote.Visibility = Visibility.Collapsed;
             SetDetailTypeControl((string?)null, false);
             ShowPreviewEmpty(_partsMode ? "Select a part to see it." : _sheetsMode ? "Select a sheet to see it." : "Select a detail to see its drawing.");
@@ -257,8 +270,6 @@ public partial class StandardDetailsWindow : Window
         DetailSubtitleText.Text = row.RightSubtitle;
         if (row.ShowsStatus) ApplyStatusPill(row.StatusLabel);
         else DetailStatusPill.Visibility = Visibility.Collapsed;
-        ApproveButton.Visibility = Visibility.Visible;
-        RejectButton.Visibility = Visibility.Visible;
         ActionHintText.Text = row.IsPart
             ? MayDecide ? "Approve → the part goes into the Quick Insert palette.  Reject → it never does." : "An approved part is in the Quick Insert palette."
             : row.IsSheet
@@ -266,8 +277,8 @@ public partial class StandardDetailsWindow : Window
                 : DetailHint(MayDecide);
         DrawingFootnote.Visibility = Visibility.Collapsed;
         SetDetailTypeControl(row, row.IsDetail);
-        // a sheet's type is not a detail type: its Change Type picker goes, its Open PDF (same flag above) stays
-        if (row.IsSheet) DetailTypePanel.Visibility = Visibility.Collapsed;
+        // a sheet's type is not a detail type, and only a gatekeeper changes one: the Change Type picker goes, Open PDF (same flag above) stays
+        if (row.IsSheet || !MayDecide) DetailTypePanel.Visibility = Visibility.Collapsed;
         ShowPreviewEmpty(row.IsPart ? "Loading part image…" : "Loading drawing…");
     }
 

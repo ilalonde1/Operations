@@ -26,7 +26,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// returns from a detail to its sheet with the same chip, search, sheet and place in the list, and goes away when a tab is clicked; an
 /// engineer reads no status in the list, the count or the pane, and a date on every detail and sheet; a gatekeeper reads both;
 /// ticks outlast search, tabs and the thumbnails, are shown alone and go into one PDF in the order ticked; a tick does not select;
-/// each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
+/// only a gatekeeper sees Approve, Reject, Add detail, Change Type and the gatekeeper's Tools (Save layout, for publishers, is
+/// CanSeeSaveLayout's own test); each reads the words meant for them; empty General and Steel sheets lead to the details; "Opened ..." goes when another is opened.
 /// Does not cover: how it looks (look at the pictures).
 /// A same-class fault it would NOT catch: a thumbnail showing another detail's drawing.
 /// </summary>
@@ -261,6 +262,7 @@ public sealed class StandardDetailsEngineerWalkTests
     {
         Assert.Equal(StandardDetailsWindow.Purpose(mayDecide: false), window.PurposeText.Text);
         Assert.False(window.ApproveButton.IsEnabled);
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed), (window.ApproveButton.Visibility, window.RejectButton.Visibility));
         Assert.Equal("Only a gatekeeper can approve or reject.", window.ApproveButton.ToolTip);
         Assert.True(ToolTipService.GetShowOnDisabled(window.ApproveButton) && ToolTipService.GetShowOnDisabled(window.RejectButton));
 
@@ -321,8 +323,23 @@ public sealed class StandardDetailsEngineerWalkTests
                 if (!gatekeeper) Assert.DoesNotContain(status, words);
             if (gatekeeper) Assert.Contains("Pending", words);
             Assert.Equal(StandardDetailsWindow.Purpose(gatekeeper), window.PurposeText.Text);
+            ReadButtons(window, gatekeeper, sheet: tab == window.SheetsTab);
             if (tab == window.DetailsTab) StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-{(gatekeeper ? "gatekeeper" : "engineer")}.png"));
         }
+    }
+
+    /// <summary>With something selected: what each sees, off the window itself.</summary>
+    private void ReadButtons(StandardDetailsWindow window, bool gatekeeper, bool sheet)
+    {
+        foreach (var button in new[] { window.ApproveButton, window.RejectButton, window.AddDetailButton }) Assert.Equal(gatekeeper, button.IsVisible);
+        Assert.True(window.OpenSheetPdfButton.IsVisible && window.OpenSheetPdfButton.IsEnabled);
+        Assert.Equal(gatekeeper && !sheet, window.DetailTypePanel.IsVisible);
+        var menu = window.ToolsButton.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
+            .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();
+        Say($"{(gatekeeper ? "gatekeeper" : "engineer")} Tools: {string.Join(" | ", menu)}");
+        Assert.Equal(gatekeeper
+            ? new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "-", "Sync Part Images", "-", "Registers and catalogue history", "Refresh" }
+            : new[] { "Compose Sheet", "-", "Registers and catalogue history", "Refresh" }, menu);
     }
 
     private void Say(string line) => _said.Add(line);

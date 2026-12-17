@@ -204,7 +204,7 @@
                          menu item buried under Tools. Until migration 102 there was no way to do
                          it at all and the app could only curate the 612 rows the August crawl
                          inserted. -->
-                    <Button x:Name="AddDetailButton" Margin="0,0,10,0"
+                    <Button x:Name="AddDetailButton" Margin="0,0,10,0" Visibility="Collapsed"
                             Style="{StaticResource ToolsButtonStyle}" Click="AddDetail_Click"
                             ToolTip="Take a drawing from the AUTHORING model and make it a numbered standard detail">
                         <TextBlock Text="&#43;  Add detail" Foreground="#FFE8ECEF" FontSize="13"/>
@@ -217,15 +217,15 @@
                             <ContextMenu>
                                 <MenuItem x:Name="EditDetailMenuItem" Header="Edit title / discipline..." Click="EditDetail_Click"/>
                                 <MenuItem x:Name="RetireDetailMenuItem" Header="Retire detail..." Click="RetireDetail_Click"/>
-                                <Separator/>
+                                <Separator x:Name="ReconcileSeparator"/>
                                 <MenuItem x:Name="ReconcileMenuItem" Header="Reconcile with the model..." Click="Reconcile_Click"/>
-                                <Separator/>
+                                <Separator x:Name="ComposeSeparator"/>
                                 <MenuItem Header="Compose Sheet..." Click="ComposeSheet_Click"/>
-                                <MenuItem Header="Publish to Master..." Click="PublishToMaster_Click"/>
+                                <MenuItem x:Name="PublishMenuItem" Header="Publish to Master..." Click="PublishToMaster_Click"/>
                                 <MenuItem x:Name="SaveLayoutMenuItem" Header="Save layout from Master..." Click="SaveLayout_Click" Visibility="Collapsed"
                                           ToolTip="Brings viewports and titles you moved on the MASTER in Revit back into the office sets (publishers only)."/>
-                                <Separator/>
-                                <MenuItem Header="Sync Part Images" Click="SyncPartImages_Click"/>
+                                <Separator x:Name="SyncPartsSeparator"/>
+                                <MenuItem x:Name="SyncPartImagesMenuItem" Header="Sync Part Images" Click="SyncPartImages_Click"/>
                                 <Separator/>
                                 <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <MenuItem Header="Refresh" Click="Refresh_Click"/>
@@ -660,11 +660,12 @@
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
                                    Text=""/>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="RejectButton" Style="{StaticResource RejectButtonStyle}" Margin="0,0,10,0" Click="Reject_Click"
+                            <!-- Shown to gatekeepers once the role is known (ShowForRole). -->
+                            <Button x:Name="RejectButton" Style="{StaticResource RejectButtonStyle}" Margin="0,0,10,0" Click="Reject_Click" Visibility="Collapsed"
                                     ToolTipService.ShowOnDisabled="True">
                                 <TextBlock Text="&#10005;  Reject" Foreground="#FF48515B" FontSize="13.5" FontWeight="SemiBold"/>
                             </Button>
-                            <Button x:Name="ApproveButton" Style="{StaticResource ApproveButtonStyle}" Click="Approve_Click"
+                            <Button x:Name="ApproveButton" Style="{StaticResource ApproveButtonStyle}" Click="Approve_Click" Visibility="Collapsed"
                                     ToolTipService.ShowOnDisabled="True">
                                 <TextBlock Text="&#10003;  Approve" FontSize="13.5" FontWeight="SemiBold"/>
                             </Button>
