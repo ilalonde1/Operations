@@ -105,6 +105,8 @@ internal static class BluebeamProfile
     /// </summary>
     internal static string? LocalPathOf(string profileFolder, string setTitle)
     {
+        // An active profile that cannot be read (locked, bad XML) lists nothing: every set reads NotAdded, and AddMissing then fails on
+        // the same file and leaves it as it was (review 5645). Older profiles are never read instead.
         if (ActiveProfile(profileFolder) is not { } bpx) return null;
         XDocument doc;
         try { doc = XDocument.Load(bpx); }

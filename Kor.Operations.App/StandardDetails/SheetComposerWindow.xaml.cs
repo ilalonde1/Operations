@@ -1980,7 +1980,7 @@ public partial class SheetComposerWindow : Window
         public double? LabelLineMm { get; init; }
         public string? ViewportType { get; init; }
         /// <summary>F21: the box as saved (stored left, top, width, height, mm), for a placement opened from a set and after each save of this
-        /// sheet (review 5606); null when placed here and not saved yet.</summary>
+        /// sheet, job or office (review 5606; only an office sheet's edge check reads it); null when placed here and not saved yet.</summary>
         public (double Left, double Top, double Width, double Height)? StoredBox { get; set; }
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
