@@ -564,12 +564,14 @@ ORDER BY s.Name;";
         return rows;
     }
 
-    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails.</summary>
+    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails. Each sheet carries its
+    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails).</summary>
     internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
     {
         const string sheetsSql = @"
 SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightMm,
-       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements
+       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements,
+       sh.RowVer
 FROM detail.ProjectSheet sh
 WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
 ORDER BY sh.SortOrder, sh.Id;";
@@ -592,7 +594,7 @@ ORDER BY SheetOrder, PlacementOrder;";
             while (await r.ReadAsync())
             {
                 sheets.Add(new ProjectSheetRow(r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2), r.IsDBNull(3) ? null : r.GetString(3),
-                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6)));
+                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6), RowVersion: (byte[])r.GetValue(7)));
             }
         }
 
@@ -627,7 +629,8 @@ ORDER BY SheetOrder, PlacementOrder;";
     {
         const string sql = @"
 SELECT ProjectSetId, ProjectSheetId, SheetName, SheetNumber, SheetWidthMm, SheetHeightMm, PlacementOrder, OccurrenceViewElementId,
-       DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType
+       DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType,
+       SheetRowVersion
 FROM detail.vw_ProjectSetDetails
 WHERE Owner = N'office'
 ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
@@ -649,7 +652,8 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
                 (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6), r.GetInt64(7),
                 new ProjectPlacementPayload(detail, r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12),
                     r.IsDBNull(13) ? null : r.GetString(13), r.IsDBNull(14) ? null : r.GetGuid(14), r.IsDBNull(15) ? null : r.GetInt32(15),
-                    D(16), D(17), D(18), r.IsDBNull(19) ? null : r.GetString(19))));
+                    D(16), D(17), D(18), r.IsDBNull(19) ? null : r.GetString(19)),
+                (byte[])r.GetValue(20)));
         }
 
         return rows;

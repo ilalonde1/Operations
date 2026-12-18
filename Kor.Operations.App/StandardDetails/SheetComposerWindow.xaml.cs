@@ -854,6 +854,8 @@ public partial class SheetComposerWindow : Window
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
     private int? _openSheetId;
     private int? _openSheetSetId;
+    // F23 (db 208): the version each sheet was opened (or last saved) at, by sheet id - what its next save names as @ExpectedRowVersion.
+    private readonly System.Collections.Generic.Dictionary<int, byte[]?> _openedAtVersion = new();
     private string _jobNumberBeforeOffice = string.Empty;
     private string _jobInstructionsBeforeOffice = string.Empty;
     private bool _jobInstructionsFromSetBeforeOffice;
@@ -1120,11 +1122,12 @@ public partial class SheetComposerWindow : Window
 
         if (!result.Ok)
         {
-            // The database's own words (e.g. 51974: the details that are not approved), unchanged.
-            MessageBox.Show(this, result.Message, ProjectSetCaption + " - not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
+            // The database's own words (e.g. 51974: the details that are not approved), unchanged; F23's stale save in words to act on.
+            _tell(result.Message, ProjectSetCaption + " - not saved", MessageBoxImage.Warning);
             return;
         }
 
+        if (result.ProjectSheetId is { } savedId) _openedAtVersion[savedId] = result.RowVersion; // F23: the next save names this version
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         NewSetNameBox.Text = string.Empty;
@@ -1192,7 +1195,8 @@ public partial class SheetComposerWindow : Window
             keptAsStored: i => KeptAsStored(rows[i].StoredBox, payload[i]));
 
         var sheetId = chosen is not null && chosen.Id == _openSheetSetId ? _openSheetId : null;
-        return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload));
+        var expected = sheetId is { } open && _openedAtVersion.TryGetValue(open, out var version) ? version : null;
+        return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload, expected));
     }
 
     /// <summary>F22 (audit 18 Dec): Edit sheet asks before it replaces the canvas whenever work would be lost - another sheet over details
@@ -1304,6 +1308,7 @@ public partial class SheetComposerWindow : Window
             ShellSheetNumberBox.Text = sheet.SheetNumber ?? string.Empty;
             _openSheetId = sheet.Id;
             _openSheetSetId = set.Id;
+            _openedAtVersion[sheet.Id] = sheet.RowVersion;
             MarkSheetOnCanvas();
             (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, SheetSnapshot());
             SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";

@@ -21,8 +21,10 @@ internal sealed record ProjectSetRow(int Id, string Owner, string JobNumber, str
     public override string ToString() => $"{Name}  ({SheetCount} sheet{(SheetCount == 1 ? "" : "s")})";
 }
 
+/// <param name="RowVersion">F23 (db 208): the sheet's version as loaded (ProjectSheet.RowVer); a save of it sends this back as
+/// @ExpectedRowVersion and is refused (52046) when someone saved the sheet since.</param>
 internal sealed record ProjectSheetRow(int Id, int SortOrder, string SheetName, string? SheetNumber, double WidthMm, double HeightMm, int PlacementCount,
-    bool OnCanvas = false)
+    bool OnCanvas = false, byte[]? RowVersion = null)
 {
     // Selecting a row does not load it (Edit sheet does), so the row that IS on the canvas says so.
     public override string ToString()

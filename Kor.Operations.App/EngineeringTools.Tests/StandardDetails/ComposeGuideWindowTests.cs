@@ -550,6 +550,42 @@ public sealed class ComposeGuideWindowTests
             "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
     }
 
+    /// <summary>F23 (audit 18 Dec, db 208): Update in set names the version the sheet was opened at, then the version its own save
+    /// returned; a sheet someone else saved since is refused in words, nothing written, and the canvas kept.</summary>
+    [Fact]
+    public void Update_in_set_names_the_version_it_opened_and_a_sheet_saved_by_someone_else_is_refused()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("120");
+            world.Click(w.SaveToProjectButton);
+            var log = new List<string> { $"first save named version {BitConverter.ToInt64(world.Saves[^1].ExpectedRowVersion!)} told {world.Told.Count}" };
+            world.MoveFirstTo("125");
+            world.Click(w.SaveToProjectButton);
+            log.Add($"second save named version {BitConverter.ToInt64(world.Saves[^1].ExpectedRowVersion!)} told {world.Told.Count}");
+            world.SomeoneElseSaves(0);
+            world.MoveFirstTo("130");
+            var canvas = world.Layout();
+            world.Click(w.SaveToProjectButton);
+            log.Add($"stale told {world.Told.Count}: {world.Told.LastOrDefault()}");
+            log.Add($"canvas kept {world.Layout() == canvas}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "first save named version 1 told 0",
+            "second save named version 2 told 0",
+            "stale told 1: This sheet was saved by someone else after you opened it, so nothing was saved. Pick it in the list and click Edit sheet to load it as it is now, then make your change again.",
+            "canvas kept True",
+        }, seen);
+    }
+
     /// <summary>F21 (audit 18 Dec): an office sheet refuses a detail MOVED off the sheet, keeps a detail saved past the edge (the live
     /// 13 mm above the top), and still refuses no overlap.</summary>
     [Fact]
@@ -835,19 +871,42 @@ public sealed class ComposeGuideWindowTests
             => Save(new ProjectSetSave(null, "31180-01", "Typical details", "", "job"), null, new ProjectSheetSave(null, "Foundations", null, 914.4, 609.6,
                 new[] { Placed("KOR-D-01001", 20, 20, 200, 150), Placed("KOR-D-01002", 300, 20, 200, 150) }));
 
+        /// <summary>Each sheet's version, as db 208's ProjectSheet.RowVer: bumped by every save.</summary>
+        private readonly Dictionary<int, long> _versions = new();
+
+        internal List<ProjectSheetSave> Saves { get; } = new();
+
+        private static byte[] Version(long v) => BitConverter.GetBytes(v);
+
+        /// <summary>Another gatekeeper saves the office set's sheet at this index (its version moves on; its rows stay).</summary>
+        internal void SomeoneElseSaves(int sheetIndex)
+        {
+            var office = _sets.First(s => s.Value.Set.Owner == "office").Value.Sheets;
+            var (sheet, rows) = office[sheetIndex];
+            _versions[sheet.Id]++;
+            office[sheetIndex] = (sheet with { RowVersion = Version(_versions[sheet.Id]) }, rows);
+        }
+
         private ProjectSheetSaveResult Save(ProjectSetSave? set, int? existing, ProjectSheetSave sheet)
         {
+            Saves.Add(sheet);
+            // F23 (db 208): an existing sheet is saved only over the version it was loaded at.
+            if (sheet.ProjectSheetId is { } existingSheet
+                && (sheet.ExpectedRowVersion is null || !sheet.ExpectedRowVersion.SequenceEqual(Version(_versions[existingSheet]))))
+                return new ProjectSheetSaveResult(false, KorStandardsPromoterRepository.SaveRefusal(KorStandardsPromoterRepository.StaleSheet, "52046"), null, null);
             var id = set?.ProjectSetId ?? existing ?? _nextId++;
             if (!_sets.ContainsKey(id)) _sets[id] = (new ProjectSetRow(id, set!.Owner, set.JobNumber, set.Name, set.Instructions ?? "", 0), new());
             var sheets = _sets[id].Sheets;
             var sheetId = sheet.ProjectSheetId ?? _nextId++;
+            _versions[sheetId] = _versions.GetValueOrDefault(sheetId) + 1;
             var at = sheets.FindIndex(s => s.Sheet.Id == sheetId);
             var rows = sheet.Placements.Select((p, i) => new ProjectPlacementRow(sheetId, i + 1, p.DetailNumber, p.DetailNumber, p.Instructions ?? "",
                 (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, null, p.Scale, null, null, null, null, null)).ToList();
-            var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count), rows);
+            var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count,
+                RowVersion: Version(_versions[sheetId])), rows);
             if (at < 0) sheets.Add(row);
             else sheets[at] = row;
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId, Version(_versions[sheetId]));
         }
 
         private void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);

@@ -540,9 +540,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 setId = await ExecSaveProjectSetAsync(cn, tx, set, changedBy);
             }
 
-            var sheetId = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
+            var (sheetId, rowVersion) = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
             if (transaction is null) await tx.CommitAsync();
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId, rowVersion);
         }
         catch (SqlException ex)
         {
@@ -551,7 +551,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
             }
 
-            return new ProjectSheetSaveResult(false, ex.Message, null, null);
+            return new ProjectSheetSaveResult(false, SaveRefusal(ex.Number, ex.Message), null, null);
         }
         finally
         {
@@ -699,7 +699,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
             }
 
-            return new OfficeBuildRecordResult(false, ex.Message, null);
+            return new OfficeBuildRecordResult(false, ex is SqlException sql ? SaveRefusal(sql.Number, sql.Message) : ex.Message, null);
         }
         finally
         {
@@ -725,9 +725,27 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         return r.GetInt32(0);
     }
 
-    private static async Task<int> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
+    /// <summary>F23 (db 208): the procedure's stale-save refusal (52046), in the words a person acts on; every other refusal unchanged.</summary>
+    internal const int StaleSheet = 52046;
+
+    internal const string StaleSheetWords = "This sheet was saved by someone else after you opened it, so nothing was saved. "
+        + "Pick it in the list and click Edit sheet to load it as it is now, then make your change again.";
+
+    internal static string SaveRefusal(int number, string message) => number == StaleSheet ? StaleSheetWords : message;
+
+    /// <summary>The @ExpectedRowVersion parameter (F23): binary(8), sent only for an existing sheet - the version it was loaded at, or NULL
+    /// when none was read (the procedure then refuses, 52046: never a save over an unknown version).</summary>
+    internal static void AddExpectedRowVersion(SqlCommand cmd, ProjectSheetSave sheet)
+    {
+        if (sheet.ProjectSheetId is null) return;
+        var p = cmd.Parameters.Add("@ExpectedRowVersion", SqlDbType.Binary, 8);
+        p.Value = sheet.ExpectedRowVersion is { Length: 8 } v ? v : DBNull.Value;
+    }
+
+    private static async Task<(int Id, byte[]? RowVersion)> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
     {
         await using var cmd = ProjectCommand("detail.SaveProjectSheet", cn, tx);
+        AddExpectedRowVersion(cmd, sheet); // F23, NEEDS db 208 (before it the procedure has no such parameter)
         cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = setId;
         cmd.Parameters.Add("@ProjectSheetId", SqlDbType.Int).Value = sheet.ProjectSheetId is { } id ? id : DBNull.Value;
         AddNVarChar(cmd, "@SheetName", 200, sheet.SheetName);
@@ -738,7 +756,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
         await using var r = await cmd.ExecuteReaderAsync();
         if (!await r.ReadAsync()) throw new InvalidOperationException("SaveProjectSheet returned no row; nothing was confirmed.");
-        return r.GetInt32(0);
+        var version = Enumerable.Range(0, r.FieldCount).Any(i => r.GetName(i) == "RowVersion") && !r.IsDBNull(r.GetOrdinal("RowVersion"))
+            ? (byte[])r.GetValue(r.GetOrdinal("RowVersion")) : null;
+        return (r.GetInt32(0), version);
     }
 
     private static void AddMm(SqlCommand cmd, string name, double value)
@@ -772,10 +792,13 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 internal sealed record ProjectSetSave(int? ProjectSetId, string JobNumber, string Name, string? Instructions, string Owner);
 
 /// <summary>One sheet to add (ProjectSheetId null) or replace whole. Sizes in mm; placements in the stored frame.</summary>
+/// <param name="ExpectedRowVersion">F23 (db 208): for an existing sheet, the version it was loaded at; the procedure refuses the save
+/// (52046) when the sheet was saved by someone else since. Not sent for a new sheet.</param>
 internal sealed record ProjectSheetSave(int? ProjectSheetId, string SheetName, string? SheetNumber, double WidthMm, double HeightMm,
-    IReadOnlyList<ProjectPlacementPayload> Placements);
+    IReadOnlyList<ProjectPlacementPayload> Placements, byte[]? ExpectedRowVersion = null);
 
-internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId);
+/// <param name="RowVersion">F23: the saved sheet's new version, the one the next save of it must name.</param>
+internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId, byte[]? RowVersion = null);
 
 /// <summary>
 /// One drawing being made a standard: what the gatekeeper picked in the model, plus what they typed

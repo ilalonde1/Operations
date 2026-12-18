@@ -332,7 +332,8 @@ internal sealed record OfficeLayoutRow(
     double SheetHeightMm,
     int Order,
     long ViewId,
-    ProjectPlacementPayload Payload);
+    ProjectPlacementPayload Payload,
+    byte[]? SheetRowVersion = null);
 
 /// <summary>One office sheet Save layout writes back (every placement of the sheet, in its order, the moved ones updated).</summary>
 internal sealed record OfficeLayoutSheetSave(int SetId, ProjectSheetSave Sheet, int Changed);
@@ -434,7 +435,8 @@ internal static class OfficeLayoutSave
                 {
                     var first = sheet.First();
                     sheets.Add(new OfficeLayoutSheetSave(first.SetId,
-                        new ProjectSheetSave(first.SheetId, first.SheetName, first.SheetNumber, first.SheetWidthMm, first.SheetHeightMm, payloads), changed));
+                        new ProjectSheetSave(first.SheetId, first.SheetName, first.SheetNumber, first.SheetWidthMm, first.SheetHeightMm, payloads,
+                            ExpectedRowVersion: first.SheetRowVersion), changed)); // F23: saved only over the version read
                 }
             }
         }
