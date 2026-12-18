@@ -47,6 +47,9 @@ public sealed class SheetRowVersionTests
     {
         Assert.StartsWith("This sheet was saved by someone else after you opened it, so nothing was saved.", KorStandardsPromoterRepository.SaveRefusal(52046, "raw"));
         Assert.Equal("SaveProjectSheet: only approved details ...", KorStandardsPromoterRepository.SaveRefusal(51974, "SaveProjectSheet: only approved details ..."));
+        // review 5635: 208's other 52046 - no version sent at all - says so, not "saved by someone else"
+        Assert.StartsWith("This sheet's version was not read when it was opened, so nothing was saved.", KorStandardsPromoterRepository.SaveRefusal(52046,
+            "SaveProjectSheet: saving an existing sheet needs the version you loaded (@ExpectedRowVersion, the sheet's SheetRowVersion); reload the sheet and save again."));
     }
 
     [Fact]

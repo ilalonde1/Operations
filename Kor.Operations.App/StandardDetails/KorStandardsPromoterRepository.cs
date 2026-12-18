@@ -731,7 +731,13 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
     internal const string StaleSheetWords = "This sheet was saved by someone else after you opened it, so nothing was saved. "
         + "Pick it in the list and click Edit sheet to load it as it is now, then make your change again.";
 
-    internal static string SaveRefusal(int number, string message) => number == StaleSheet ? StaleSheetWords : message;
+    /// <summary>Review 5635: 208 raises 52046 for two causes - a stale version, and no version at all ("needs the version you loaded").</summary>
+    internal const string NoSheetVersionWords = "This sheet's version was not read when it was opened, so nothing was saved. "
+        + "Pick it in the list and click Edit sheet to load it again, then make your change again.";
+
+    internal static string SaveRefusal(int number, string message)
+        => number != StaleSheet ? message
+            : message.Contains("needs the version you loaded", StringComparison.OrdinalIgnoreCase) ? NoSheetVersionWords : StaleSheetWords;
 
     /// <summary>The @ExpectedRowVersion parameter (F23): binary(8), sent only for an existing sheet - the version it was loaded at, or NULL
     /// when none was read (the procedure then refuses, 52046: never a save over an unknown version).</summary>

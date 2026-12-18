@@ -433,7 +433,9 @@ internal sealed class StandardDetailsSheetComposer
     /// when the window opens, off the UI thread and within <paramref name="timeout"/>: the folder the export writes into
     /// (<c>&lt;BridgeRoot&gt;\exports\standard-details-cad</c>) is made if it is not there and one empty probe file is written into it and
     /// deleted. Writable is true only when that finished in time; no share, a refusal, an error or no answer in time ("unknown") is
-    /// false, and the button stays hidden.</summary>
+    /// false, and the button stays hidden. Side effects (review 5633): the export folder is created on the share when it is missing (the
+    /// first export would create it anyway), and a probe that has not answered in time keeps its pool thread until the share answers or
+    /// fails - its answer is then ignored.</summary>
     internal static async Task<bool> CanWriteCadFolderAsync(string? bridgeRoot, TimeSpan timeout)
         => !string.IsNullOrWhiteSpace(bridgeRoot) && await WithinAsync(() => ProbeCadFolder(bridgeRoot), timeout);
 
