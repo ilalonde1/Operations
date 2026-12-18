@@ -96,7 +96,9 @@ public sealed class StandardDetailsWindowUiTests
     [InlineData(false, false, false, "Pending", "Not ready yet")]
     [InlineData(false, false, false, "Held", "Not ready yet")]
     [InlineData(false, false, false, "Approved", "")] // it may still wait for a publish, so nothing is promised
-    [InlineData(false, false, false, "Rejected", "")]
+    [InlineData(false, false, false, "Rejected", "Rejected: not a standard")] // F07: an engineer is warned
+    [InlineData(false, false, true, "Rejected", "Rejected: not a standard")]  // F07: a rejected sheet too
+    [InlineData(true, false, true, "Rejected", "")]                           // the decider sees the status itself
     [InlineData(false, false, true, "Pending", "")]
     [InlineData(false, true, false, "Pending", "")]
     [InlineData(true, false, false, "Pending", "")]

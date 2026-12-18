@@ -2002,6 +2002,10 @@ public partial class StandardDetailsWindow
 
     internal static string DetailStatusLabel(PaletteDetailRow d)
     {
+        // F07 (audit 18 Dec): a sheet's review is its ReviewStatus (db 209), never IsPlaceable - 0 for every sheet by design, which made an
+        // approved sheet read "Held" and kept Approve offered.
+        if (d.IsSheet)
+            return d.ReviewStatus switch { "Approved" => "Approved", "Held" => "Held", "Rejected" => "Rejected", _ => "Pending" };
         if (string.Equals(d.Confidence, "rejected", StringComparison.OrdinalIgnoreCase)) return "Rejected";
         if (d.IsPlaceable) return "Approved";
         if (string.Equals(d.Confidence, "content-verified", StringComparison.OrdinalIgnoreCase)

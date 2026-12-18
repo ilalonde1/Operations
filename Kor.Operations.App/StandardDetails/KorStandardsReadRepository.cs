@@ -9,7 +9,10 @@ using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null);
+/// <param name="ReviewStatus">A SHEET's review (db 209 vw_SheetCatalog.ReviewStatus: Approved, Held, Rejected, Pending); null for a detail.
+/// F07 (audit 18 Dec): a sheet's IsPlaceable is 0 by design, so it never says whether the sheet is approved.</param>
+internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null,
+    string? ReviewStatus = null);
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
@@ -38,6 +41,8 @@ internal sealed class KorStandardsReadRepository : IMasterPublishCatalogue
         // with its own number (S1.01 …), so within a collection sheets list in sheet order.
         var source = isSheet == true ? "detail.vw_SheetCatalog" : "detail.vw_PaletteCatalog";
         var within = isSheet == true ? "MIN(Title)" : "DetailNumber";
+        // F07 (db 209, NEEDS 209: before it vw_SheetCatalog has no ReviewStatus and the Sheets tab cannot load): a sheet's own review.
+        var reviewStatus = isSheet == true ? "MIN(ReviewStatus)" : "CAST(NULL AS nvarchar(16))";
         var sql = $@"
 SELECT DetailNumber,
        MIN(Title) AS Title,
@@ -49,7 +54,8 @@ SELECT DetailNumber,
        MAX(CAST(IsPlaceable AS int)) AS IsPlaceable,
        MAX(CAST(VariantsDiverge AS int)) AS VariantsDiverge,
        COUNT(*) AS VariantCount,
-       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc
+       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc,
+       {reviewStatus} AS ReviewStatus
 FROM {source}
 LEFT JOIN detail.RenderedImage drawing ON drawing.EntityKind = N'detail' AND drawing.EntityKey = DetailNumber
 WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like OR ViewGroup LIKE @like)
@@ -86,7 +92,8 @@ ORDER BY CASE WHEN @orderByViewGroup = 1 THEN MIN(ViewGroup) ELSE N'' END, {with
                 !r.IsDBNull(7) && r.GetInt32(7) == 1,
                 !r.IsDBNull(8) && r.GetInt32(8) == 1,
                 r.IsDBNull(9) ? 0 : r.GetInt32(9),
-                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime));
+                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime,
+                r.IsDBNull(11) ? null : r.GetString(11)));
         }
 
         return rows;

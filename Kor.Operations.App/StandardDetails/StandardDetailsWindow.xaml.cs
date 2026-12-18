@@ -199,8 +199,14 @@ public partial class StandardDetailsWindow : Window
     /// <summary>What someone who does not decide reads on a detail that is pending or on hold (Griffin, 16 Dec: "how is it in the library if
     /// it's pending?"). The rest say nothing: an approved one still waits for a publish, so none is called ready. Nor does a sheet:
     /// all 57 were pending on 16 Dec, and a mark on every one says nothing.</summary>
+    /// F07 (audit 18 Dec): a REJECTED detail or sheet is never left unmarked for an engineer: it says so in the list and on its PDF page.
     internal static string NotReady(bool mayDecide, bool isPart, bool isSheet, string statusLabel)
-        => !SeesStatus(mayDecide, isPart) && !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+        => SeesStatus(mayDecide, isPart) ? ""
+            : statusLabel == "Rejected" ? RejectedWarning
+            : !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+
+    /// <summary>What an engineer reads on a rejected detail or sheet, in the list and on its PDF page.</summary>
+    internal const string RejectedWarning = "Rejected: not a standard";
 
     private bool MayDecide => _policy?.CanApproveOrReject() == true;
 

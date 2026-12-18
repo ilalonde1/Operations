@@ -94,8 +94,17 @@ internal sealed class StandardDetailsSheetComposer
     }
 
     /// <summary>The page Open PDF gives: a detail with its strip, a sheet as it is stored.</summary>
+    /// F07 (audit 18 Dec): a REJECTED detail or sheet (its status "Rejected", or the engineer's "Rejected: not a standard") is marked
+    /// REJECTED across the page, so a printed or forwarded copy says so too.
     internal static byte[] OwnPage(ReviewSetItem detail, bool isSheet, byte[] pdf, DateTime? capturedAtUtc)
-        => isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
+    {
+        var page = isSheet ? pdf : ReviewSetComposer.BuildSingle(detail with { Pdf = pdf, CapturedAtUtc = capturedAtUtc });
+        return IsRejected(detail.Status) ? StatusWatermarkRenderer.Watermark(page, RejectedMark) : page;
+    }
+
+    internal const string RejectedMark = "REJECTED";
+
+    internal static bool IsRejected(string? status) => status is { } s && s.StartsWith("Rejected", StringComparison.Ordinal);
 
     /// <param name="detail">What the page's strip says of it (ReviewSetComposer.BuildSingle); its Pdf is read here. A sheet opens as it
     /// is stored: its own title block names it, and a strip would change the size it prints at.</param>
