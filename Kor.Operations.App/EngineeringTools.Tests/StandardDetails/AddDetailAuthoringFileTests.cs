@@ -387,8 +387,19 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
 
     private string SaveTo => Path.Combine(_folder, "mine", "KOR-D-01689 NEW.dwg");
 
+    private bool _masterHoldsTheDrawing;
+
+    /// <summary>F08: Export to CAD reads the published MASTER, so the MASTER holds the drawing (as it does once a publish built it).</summary>
     private Task<string> CadAsync(string name = "NEW DETAIL")
-        => new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options).ExportDetailCadAsync("KOR-D-01689", 500, name, SaveTo, Timeout);
+    {
+        if (!_masterHoldsTheDrawing)
+        {
+            Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+            _masterHoldsTheDrawing = true;
+        }
+
+        return new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options).ExportDetailCadAsync("KOR-D-01689", 500, name, SaveTo, Timeout);
+    }
 
     private string CadExports => Path.Combine(_options.BridgeRoot, "exports", "standard-details-cad");
 
@@ -412,14 +423,15 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
 
         Assert.Equal("DWG NEW DETAIL KOR_STANDARD CAD EXPORT", File.ReadAllText(SaveTo));
         var cad = _revit.Requests().Single(r => Verb(r) == "exportcad");
-        Assert.Equal(_authoring, (string?)cad["docPath"]);
+        Assert.Equal(_master, (string?)cad["docPath"]); // F08: from the published MASTER
         Assert.Equal("NEW DETAIL", (string?)Assert.Single(cad["views"]!.AsArray()));
         Assert.Equal("KOR_STANDARD CAD EXPORT", (string?)cad["setup"]);
         Assert.True((bool)cad["kor"]!);
         Assert.StartsWith(CadExports + Path.DirectorySeparatorChar, (string)cad["folder"]!);
         var verbs = _revit.Requests().Select(r => Verb(r) == "query" ? "query " + (string)r["kind"]! : Verb(r)).ToList();
         Assert.True(verbs.IndexOf("query exportsetups") is var asked and >= 0 && asked < verbs.IndexOf("exportcad"));
-        Assert.Equal(_authoring, (string?)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups")["docPath"]);
+        Assert.Equal(_master, (string?)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups")["docPath"]);
+        Assert.DoesNotContain(_master, _revit.OpenPaths()); // opened for the export, closed again (it was not open before)
         Assert.Empty(Directory.GetFileSystemEntries(CadExports)); // nothing left on the share
         Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
         Assert.DoesNotContain(verbs, v => v is "savedoc" or "exportviews");
@@ -429,17 +441,51 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     public async Task Export_to_CAD_stops_when_the_authoring_file_has_no_office_setup()
     {
         _revit.Setups = ["KOR_DXF_SAFE_EXPORT"];
-        await CadStopsAsync("The authoring file has no CAD export setup named \"KOR_STANDARD CAD EXPORT\", so the office layer names cannot be written. Tell Ian. No CAD file was made.");
+        await CadStopsAsync("The published master has no CAD export setup named \"KOR_STANDARD CAD EXPORT\", so the office layer names cannot be written. Tell Ian. No CAD file was made.");
         Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
     }
 
     [Fact]
     public async Task Export_to_CAD_stops_when_the_drawing_is_not_the_one_the_catalogue_names()
     {
-        await CadStopsAsync("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. No CAD file was made.", () => CadAsync("ANOTHER"));
-        Save(_authoring, new View(101, "OLD DETAIL"));
-        await CadStopsAsync("The drawing for KOR-D-01689 is not in the authoring file. No CAD file was made.");
+        await CadStopsAsync("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the published master, but the catalogue has \"ANOTHER\". Tell Ian: the master needs publishing again. No CAD file was made.", () => CadAsync("ANOTHER"));
+        Save(_master, new View(101, "OLD DETAIL")); // approved since the last publish: not in the MASTER yet
+        await CadStopsAsync("The drawing for KOR-D-01689 is not in the published master. It is there after the next Publish to Master. No CAD file was made.");
         Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+        Assert.DoesNotContain(_master, _revit.OpenPaths());
+    }
+
+    /// <summary>F08 (audit 18 Dec): the DWG is the PUBLISHED drawing. An edit made in AUTHORING since the last publish is not exported;
+    /// a MASTER already open and clean is used where it stands and left open; one open with unsaved changes stops it.</summary>
+    [Fact]
+    public async Task Export_to_CAD_exports_the_published_master_not_an_unpublished_authoring_edit()
+    {
+        Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+        _masterHoldsTheDrawing = true;
+        Save(_authoring, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"), new View(600, "EDITED SINCE THE PUBLISH"));
+        _revit.ExportsAsName = null;
+
+        Assert.Equal(SaveTo, await CadAsync());
+        Assert.Equal(_master, (string?)_revit.Requests().Single(r => Verb(r) == "exportcad")["docPath"]);
+        Assert.Equal(_master, (string?)_revit.Requests().Last(r => Verb(r) == "query" && (string)r["kind"]! == "views")["docPath"]);
+        Assert.DoesNotContain(_revit.Requests(), r => Verb(r) == "savedoc");
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_uses_a_clean_open_master_where_it_stands_and_stops_on_unsaved_changes()
+    {
+        Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+        _masterHoldsTheDrawing = true;
+        _revit.Open(_master);
+
+        Assert.Equal(SaveTo, await CadAsync());
+        Assert.Contains(_master, _revit.OpenPaths()); // left open, as found
+        Assert.DoesNotContain("closedoc MASTER", _revit.OpensAndCloses(_authoring));
+
+        File.Delete(SaveTo);
+        _revit.Edit(_master);
+        await CadStopsAsync("The published master is open on the Revit computer with unsaved changes. Save it or close it there, then try again. No CAD file was made.");
+        Assert.True(_revit.IsModified(_master)); // nothing discarded
     }
 
     [Theory]

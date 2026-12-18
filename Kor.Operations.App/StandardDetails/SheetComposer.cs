@@ -154,7 +154,7 @@ internal sealed class StandardDetailsSheetComposer
     internal const string KorCadSetup = "KOR_STANDARD CAD EXPORT";
     internal const string NoCadMade = "No CAD file was made.";
 
-    /// <summary>One catalogue detail out of the authoring file as a finished DWG at <paramref name="saveTo"/>: the drawing the
+    /// <summary>One catalogue detail out of the published MASTER (F08) as a finished DWG at <paramref name="saveTo"/>: the drawing the
     /// catalogue binds it to, read as Open PDF reads it.</summary>
     internal async Task<string> ExportCadAsync(string detailNumber, KorStandardsReadRepository reader, string saveTo, TimeSpan bridgeTimeout)
     {
@@ -170,8 +170,8 @@ internal sealed class StandardDetailsSheetComposer
     }
 
     /// <summary>F08 (audit 18 Dec), first half: a job DWG is made only of a detail the catalogue approves NOW (read at the click, not the
-    /// row on screen): a rejected, pending, held or retired detail is refused. NOT covered here: an approved detail whose drawing was
-    /// edited in AUTHORING since the last publish still exports the edited drawing (the export reads AUTHORING) - see the report.</summary>
+    /// row on screen): a rejected, pending, held or retired detail is refused. The second half (F08):
+    /// the export reads the published MASTER, not AUTHORING, so an edit made in AUTHORING since the last publish is not exported.</summary>
     internal static async Task RequireApprovedForCadAsync(IMasterPublishCatalogue catalogue, string detailNumber)
     {
         var approved = await catalogue.LoadApprovedDetailNumbersAsync();
@@ -180,7 +180,7 @@ internal sealed class StandardDetailsSheetComposer
     }
 
     /// <summary>
-    /// Exports one detail's drawing to CAD the way Open PDF exports its PDF: from the AUTHORING file, opened by its path and current,
+    /// Exports one detail's drawing to CAD the way Open PDF exports its PDF: from the published MASTER (F08), read only under the publish lock (AuthoringFile.WithMasterAsync),
     /// and only when the view still has the name the catalogue records. ONE exportcad (bridge 1.0.82+) with the office setup
     /// <see cref="KorCadSetup"/> and the KOR finish ("kor": every line recoloured to its KOR.ctb pen, AutoCAD on the Revit computer),
     /// into a folder of its own under the bridge share's exports; the finished DWG (and any picture it links) is copied to
@@ -217,20 +217,22 @@ internal sealed class StandardDetailsSheetComposer
 
         try
         {
-            var dwg = await new AuthoringFile(_bridge, _options).WithCurrentAsync(NoCadMade, async reads =>
+            // F08 (audit 18 Dec, lead ruling): from the published MASTER - what drafters place and what the PDFs were captured from - read
+            // only under the publish lock, never AUTHORING, where an approved detail may already hold edits nobody has approved.
+            var dwg = await new AuthoringFile(_bridge, _options).WithMasterAsync(NoCadMade, async reads =>
             {
                 var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
-                    ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
+                    ?? throw reads.Stop($"The drawing for {detailNumber} is not in the published master. It is there after the next Publish to Master.");
                 if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
                 {
-                    throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
+                    throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the published master, but the catalogue has \"{viewName}\". Tell Ian: the master needs publishing again.");
                 }
 
                 var setups = await reads.SendAsync(new { verb = "query", kind = "exportsetups", docPath = reads.DocPath }, "list the CAD export setups");
                 if (!HasSetup(setups.Result, KorCadSetup))
                 {
-                    _bridge.Log.Warning("Standard Details: the authoring file has no export setup {Setup}: {Reply}", KorCadSetup, setups.Result.ToString());
-                    throw reads.Stop($"The authoring file has no CAD export setup named \"{KorCadSetup}\", so the office layer names cannot be written. Tell Ian.");
+                    _bridge.Log.Warning("Standard Details: the published master has no export setup {Setup}: {Reply}", KorCadSetup, setups.Result.ToString());
+                    throw reads.Stop($"The published master has no CAD export setup named \"{KorCadSetup}\", so the office layer names cannot be written. Tell Ian.");
                 }
 
                 var reply = await reads.SendAsync(new
