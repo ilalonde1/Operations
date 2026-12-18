@@ -504,14 +504,149 @@ public sealed class ComposeGuideWindowTests
             var stored = world.Layout();
             world.Add(2);
             log.Add($"opened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
-            world.Click(world.FitButton); // even after Fit layout was asked for
-            var fitted = world.Layout();
+            log.Add($"Fit layout greyed {!world.FitButton.IsEnabled}"); // O-A leftover: an office sheet is never fitted
+            var kept = world.Layout();
             w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             world.Add(3);
-            log.Add($"after Fit layout stays {world.Layout().StartsWith(string.Join(";", fitted.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
+            log.Add($"after a remove stays {world.Layout().StartsWith(string.Join(";", kept.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
             return log;
         });
-        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "after Fit layout stays True" }, seen);
+        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "Fit layout greyed True", "after a remove stays True" }, seen);
+    }
+
+    /// <summary>O-A leftover (18 Dec): an office sheet's viewports keep the MASTER's sizes - Fit layout greyed (and refused if clicked
+    /// anyway), no resize corner, a resize drag changes nothing, Size not typed; a job sheet keeps all of them.</summary>
+    [Fact]
+    public void An_office_sheet_cannot_be_fitted_or_resized()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var opened = world.Layout();
+            world.ByHand("resize");
+            var log = new List<string> { $"office: resized {world.Layout() != opened} fit {world.FitButton.IsEnabled} corner {w.PlacementItems.Tag} size typed {!w.SizeColumn.IsReadOnly}" };
+            world.FitButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            log.Add($"office Fit clicked anyway: moved {world.Layout() != opened}: {w.SummaryText.Text}");
+
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(0);
+            var job = world.Layout();
+            world.ByHand("resize");
+            log.Add($"job: resized {world.Layout() != job} fit {world.FitButton.IsEnabled} corner {w.PlacementItems.Tag} size typed {!w.SizeColumn.IsReadOnly}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "office: resized False fit False corner Collapsed size typed False",
+            "office Fit clicked anyway: moved False: An office sheet keeps each detail at the size the MASTER has it: Fit layout and resizing are off. Drag a detail to move it.",
+            "job: resized True fit True corner Visible size typed True",
+        }, seen);
+    }
+
+    /// <summary>F22 (O-A leftover, 18 Dec): switching the office sheets off asks when the office sheet on the canvas has unsaved changes,
+    /// and on "no" stays on the office sheet with the change kept; unchanged, it switches without asking.</summary>
+    [Fact]
+    public void Switching_the_office_sheets_off_asks_before_it_drops_an_unsaved_office_sheet()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false; // nothing changed: no question
+            var log = new List<string> { $"unchanged: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked}" };
+
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirst();
+            var moved = world.Layout();
+            world.AskAnswer = false;
+            w.OfficeSetsCheckBox.IsChecked = false;
+            log.Add($"moved, no: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked} kept {world.Layout() == moved}");
+            world.AskAnswer = true;
+            w.OfficeSetsCheckBox.IsChecked = false;
+            log.Add($"moved, yes: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked} canvas {w.PlacementsGrid.Items.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "unchanged: asked 0 office False",
+            "moved, no: asked 1 office True kept True",
+            "moved, yes: asked 2 office False canvas 0",
+            "Leave the office standard sheets? The office sheet on the canvas has changes that are not saved, and they are lost.",
+        }, seen);
+    }
+
+    /// <summary>Review 5606: a reopened sheet with every detail removed is a change - Edit sheet asks before it puts them back.</summary>
+    [Fact]
+    public void Edit_sheet_asks_after_the_last_detail_is_removed_from_a_reopened_sheet()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var remove = w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail");
+            while (w.PlacementsGrid.Items.Count > 0)
+            {
+                w.PlacementsGrid.SelectedIndex = 0;
+                remove.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+
+            world.AskAnswer = false;
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string> { $"no: asked {world.Asked.Count} canvas {w.PlacementsGrid.Items.Count}" };
+            world.AskAnswer = true;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"yes: asked {world.Asked.Count} canvas {w.PlacementsGrid.Items.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[] { "no: asked 1 canvas 0", "yes: asked 2 canvas 2",
+            "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
+    }
+
+    /// <summary>Review 5606: after Update in set, a detail's saved box is the one just saved - moving it back to where it was first opened
+    /// (past the edge) is a move off the sheet now, and is refused.</summary>
+    [Fact]
+    public void After_update_in_set_a_move_is_checked_against_the_box_just_saved()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 1; // EDGE CASES: KOR-D-01422 saved 13 mm above the top (centre 58.855)
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("80");           // onto the sheet: top 8.1 mm
+            world.Click(w.SaveToProjectButton);
+            var log = new List<string> { $"saved, told {world.Told.Count}" };
+            world.MoveFirstTo("58.855");       // back to where it was opened: 13 mm above the top
+            log.Add($"moved back off: {world.SaveRefusal() ?? "sends"}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "saved, told 0",
+            "moved back off: KOR-D-01422 was moved or resized off the sheet (past its top edge by 13 mm). Move it back onto the sheet, then save. A detail left where it was saved is not checked.",
+        }, seen);
     }
 
     /// <summary>F22 (audit 18 Dec): Edit sheet on the sheet already open asks when the canvas changed, and keeps the change on "no";

@@ -445,7 +445,7 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                        <ItemsControl x:Name="PlacementItems" ItemContainerStyle="{StaticResource PlacementAtItsBox}">
+                                        <ItemsControl x:Name="PlacementItems" ItemContainerStyle="{StaticResource PlacementAtItsBox}" Tag="{x:Static Visibility.Visible}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
                                                     <Canvas/>
@@ -462,7 +462,9 @@
                                                                 </ControlTemplate>
                                                             </Thumb.Template>
                                                         </Thumb>
-                                                        <Thumb Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" DragStarted="PlacementThumb_DragStarted" DragDelta="ResizeThumb_DragDelta" DragCompleted="PlacementThumb_DragCompleted">
+                                                        <!-- Hidden on an office sheet (SetFrame sets the Tag): its viewports keep the MASTER's size. -->
+                                                        <Thumb Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE"
+                                                               Visibility="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" DragStarted="PlacementThumb_DragStarted" DragDelta="ResizeThumb_DragDelta" DragCompleted="PlacementThumb_DragCompleted">
                                                             <Thumb.Template>
                                                                 <ControlTemplate TargetType="Thumb">
                                                                     <Border Background="#FFDD5A2A" BorderBrush="White" BorderThickness="1" CornerRadius="2"/>
@@ -507,8 +509,9 @@
                                           Checked="More_Changed" Unchecked="More_Changed" ToolTip="Show Snap and each detail's X mm, Y mm and Size."/>
                                 <Button DockPanel.Dock="Right" Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click"
                                         ToolTip="Take the detail picked below off this sheet."/>
-                                <Button DockPanel.Dock="Right" Content="Fit layout" Style="{StaticResource ComposeButton}"
-                                        Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."/>
+                                <Button x:Name="FitLayoutButton" DockPanel.Dock="Right" Content="Fit layout" Style="{StaticResource ComposeButton}"
+                                        Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."
+                                        ToolTipService.ShowOnDisabled="True"/>
                                 <TextBlock Text="Details on this sheet" Style="{StaticResource GroupHeading}"/>
                                 <TextBlock x:Name="PlacementSummaryText" VerticalAlignment="Center" Margin="10,1,8,0" TextTrimming="CharacterEllipsis"
                                            FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
@@ -552,7 +555,7 @@
                                 </DataGridTextColumn>
                                 <DataGridTextColumn Header="X mm" Binding="{Binding XmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
                                 <DataGridTextColumn Header="Y mm" Binding="{Binding YmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
-                                <DataGridTextColumn Header="Size" Binding="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Width="48" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="SizeColumn" Header="Size" Binding="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Width="48" Visibility="Collapsed"/>
                             </DataGrid.Columns>
                         </DataGrid>
                             </Border>

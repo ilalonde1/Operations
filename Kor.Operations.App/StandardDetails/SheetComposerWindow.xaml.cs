@@ -360,6 +360,12 @@ public partial class SheetComposerWindow : Window
     private void FitLayout_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _placements.Count == 0) return;
+        if (_frame.Office)
+        {
+            SummaryText.Text = OfficeKeepsItsLayout;
+            return;
+        }
+
         if (!TryFitLayout(_placements))
         {
             _tell("Too many drawings to fit legibly on this sheet. Prepare another sheet for the remaining details.",
@@ -608,6 +614,7 @@ public partial class SheetComposerWindow : Window
         }
 
         e.Handled = true;
+        if (_frame.Office) return; // the corner is hidden there; a drag already under way changes nothing
         PlacementsGrid.SelectedItem = row;
 
         var size = ComputePlacementSizeMm(row);
@@ -931,6 +938,9 @@ public partial class SheetComposerWindow : Window
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
     private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted, bool PlacedByHand) _jobGuideBeforeOffice;
     private bool _applyingSets;
+    private bool _keepingOfficeOpen; // the office switch is being put back on after the person said no to leaving
+
+    internal const string LeaveOfficeQuestion = "Leave the office standard sheets? The office sheet on the canvas has changes that are not saved, and they are lost.";
 
     private bool OfficeMode => OfficeSetsCheckBox.IsChecked == true && _canPublish;
     private string CurrentOwner => OfficeMode ? ProjectSetAccess.OfficeOwner : ProjectSetAccess.JobOwner;
@@ -976,6 +986,26 @@ public partial class SheetComposerWindow : Window
 
     private async void OfficeSets_Changed(object sender, RoutedEventArgs e)
     {
+        if (_keepingOfficeOpen) return;
+        // F22 (O-A leftover, 18 Dec): switching the office sheets off drops the office sheet on the canvas, so it asks first when that
+        // sheet has changes not saved (as Edit sheet does); on "no" the switch goes back on and nothing is touched.
+        if (!OfficeMode && _canPublish && _frame.Office
+            && AsksBeforeOpening(_placements.Count, sameSheet: true, _savedSheet, SheetSnapshot(office: true))
+            && !_ask(LeaveOfficeQuestion))
+        {
+            _keepingOfficeOpen = true;
+            try
+            {
+                OfficeSetsCheckBox.IsChecked = true;
+            }
+            finally
+            {
+                _keepingOfficeOpen = false;
+            }
+
+            return;
+        }
+
         // The job's whole sheet - number, instructions, name, the details on the canvas, its frame and which saved sheet it
         // is - is put aside while the office sets are open, and comes back after. Nothing of a job's sheet can be added to
         // an office set by switching.
@@ -1163,6 +1193,7 @@ public partial class SheetComposerWindow : Window
         ProjectSetSave? setSave;
         ProjectSheetSave sheetSave;
         var chosen = ChosenSet;
+        var sent = _placements.ToList(); // in the order BuildProjectSave writes them
         try
         {
             (setSave, sheetSave) = BuildProjectSave(chosen);
@@ -1196,6 +1227,10 @@ public partial class SheetComposerWindow : Window
         }
 
         if (result.ProjectSheetId is { } savedId) _openedAtVersion[savedId] = result.RowVersion; // F23: the next save names this version
+        // Review 5606: what was just saved is now each detail's saved box, so F21's edge check compares a later move with it, not with
+        // the box the sheet was opened with.
+        foreach (var (row, saved) in sent.Zip(sheetSave.Placements))
+            row.StoredBox = ((double)saved.LeftMm, (double)saved.TopMm, (double)saved.WidthMm, (double)saved.HeightMm);
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         NewSetNameBox.Text = string.Empty;
@@ -1636,8 +1671,15 @@ public partial class SheetComposerWindow : Window
     private void SetFrame(ProjectSheetFrame frame)
     {
         _frame = frame;
+        // An office sheet's viewports keep the MASTER's places and sizes (O-A leftover, 18 Dec): no Fit layout, no resize corner, no Size typed.
+        FitLayoutButton.IsEnabled = !frame.Office;
+        FitLayoutButton.ToolTip = frame.Office ? OfficeKeepsItsLayout : "Arrange the sheet's details evenly in the drawing area.";
+        PlacementItems.Tag = frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        SizeColumn.IsReadOnly = frame.Office;
         UpdateSheetCanvas();
     }
+
+    internal const string OfficeKeepsItsLayout = "An office sheet keeps each detail at the size the MASTER has it: Fit layout and resizing are off. Drag a detail to move it.";
 
     private ProjectSetUiState CurrentProjectSetState()
         => new(_busy, OfficeMode, !string.IsNullOrWhiteSpace(CurrentJobNumber), ChosenSet is not null,
@@ -1692,8 +1734,11 @@ public partial class SheetComposerWindow : Window
     /// <summary>What a person can change on the sheet, as text (names, notes, instructions, which details, where and how big), so
     /// "changed since the save" is one comparison. The scale, labels and ids a placement carries follow from those. Compared,
     /// not flagged from TextChanged: opening a sheet raises the same events as typing.</summary>
-    private string SheetSnapshot()
-        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), OfficeMode ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
+    private string SheetSnapshot() => SheetSnapshot(OfficeMode);
+
+    /// <param name="office">Whether the sheet on the canvas is an office sheet: the office switch has already moved when it asks.</param>
+    private string SheetSnapshot(bool office)
+        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), office ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
             .Concat(_placements.SelectMany(row =>
             {
                 var size = ComputePlacementSizeMm(row);
@@ -1934,8 +1979,9 @@ public partial class SheetComposerWindow : Window
         public double? LabelOffsetYmm { get; init; }
         public double? LabelLineMm { get; init; }
         public string? ViewportType { get; init; }
-        /// <summary>F21: the box as saved (stored left, top, width, height, mm), for a placement opened from a set; null when placed here.</summary>
-        public (double Left, double Top, double Width, double Height)? StoredBox { get; init; }
+        /// <summary>F21: the box as saved (stored left, top, width, height, mm), for a placement opened from a set and after each save of this
+        /// sheet (review 5606); null when placed here and not saved yet.</summary>
+        public (double Left, double Top, double Width, double Height)? StoredBox { get; set; }
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 
