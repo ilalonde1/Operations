@@ -171,8 +171,6 @@ internal static class BluebeamProfile
         // F12 (audit 18 Dec): a KOR-named set file already in the folder that no profile lists (the person's own copy, perhaps
         // customised) is copied beside itself first - "<name>.kor-backup-<time>", kept - and on a rollback it is put back as it was.
         var hadFile = files.ToDictionary(f => f.Final, f => File.Exists(f.Final) ? $"{f.Final}.kor-backup-{stamp}" : null, StringComparer.OrdinalIgnoreCase);
-        foreach (var (final, backupOfIt) in hadFile)
-            if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
         var moved = new List<string>();
         var shared = missing.Select(s => s.SharedPath).ToList();
         for (var i = 0; i < files.Count; i++)
@@ -186,6 +184,10 @@ internal static class BluebeamProfile
             foreach (var (fresh, _) in files) File.Delete(fresh);
             return BluebeamAddResult.None;   // opened meanwhile: nothing was changed, the next round tries again
         }
+
+        // After the last check that Bluebeam is closed, so a round it interrupts leaves no backup behind (review 5600).
+        foreach (var (final, backupOfIt) in hadFile)
+            if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
 
         string why;
         try
@@ -204,6 +206,8 @@ internal static class BluebeamProfile
             if (stillMissing.Count == 0)
             {
                 PruneBackups(profile);
+                foreach (var (final, backupOfIt) in hadFile)
+                    if (backupOfIt is not null) PruneBackups(final);
                 return new BluebeamAddResult(missing.Select(m => m.Discipline).ToList(), null);
             }
 
@@ -214,21 +218,31 @@ internal static class BluebeamProfile
             why = $"writing {profile} failed ({ex.Message})";   // a move or the write stopped part-way: put it all back the same way
         }
 
-        File.WriteAllBytes(profile, before);
         // F12: only what this call put in is taken out: a file it moved in is deleted, or - where the person's own file was there
-        // before - put back from its backup. A file it never reached is left alone.
+        // before - put back from its backup. A file it never reached is left alone. A step of the undo that fails is named with
+        // where the backup is, and the rest is still undone (review 5600).
+        var undoFailed = new List<string>();
+        void Undo(string what, Action step)
+        {
+            try { step(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { undoFailed.Add($"{what} ({ex.Message})"); }
+        }
+
+        Undo($"{profile} could not be put back from {profile}.kor-backup-{stamp}", () => File.WriteAllBytes(profile, before));
         foreach (var (fresh, final) in files)
         {
             if (moved.Contains(final, StringComparer.OrdinalIgnoreCase))
             {
-                if (hadFile[final] is { } backupOfIt) File.Copy(backupOfIt, final, overwrite: true);
-                else if (File.Exists(final)) File.Delete(final);
+                if (hadFile[final] is { } backupOfIt) Undo($"{final} could not be put back from {backupOfIt}", () => File.Copy(backupOfIt, final, overwrite: true));
+                else Undo($"{final} could not be taken out", () => { if (File.Exists(final)) File.Delete(final); });
             }
 
-            if (File.Exists(fresh)) File.Delete(fresh);
+            Undo($"{fresh} could not be removed", () => { if (File.Exists(fresh)) File.Delete(fresh); });
         }
 
-        return new BluebeamAddResult(Array.Empty<string>(), $"{why}; it was put back as it was.");
+        return new BluebeamAddResult(Array.Empty<string>(), undoFailed.Count == 0
+            ? $"{why}; it was put back as it was."
+            : $"{why}; putting it back failed in part: {string.Join("; ", undoFailed)}.");
     }
 
     /// <summary>The backups AddMissing keeps beside a profile: the newest three; older ones are removed.</summary>

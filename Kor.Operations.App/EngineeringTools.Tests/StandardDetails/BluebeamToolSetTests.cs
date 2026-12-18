@@ -314,6 +314,7 @@ public sealed class BluebeamToolSetTests
             Assert.Contains("the archive's Concrete could not be put back", failed.Failure);
             var staging = Assert.Single(Directory.GetDirectories(folder, ".writing-*"));               // kept
             Assert.Contains(staging, failed.Failure);
+            Assert.DoesNotContain("are as they were", failed.Summary());                            // they are not (review 5600)
             Assert.Equal(archivedConcrete, File.ReadAllBytes(Path.Combine(staging, "_archive", BluebeamToolSets.FileName("Concrete"))));
             foreach (var d in BluebeamToolSets.Disciplines)                                            // every other move was undone
                 Assert.Equal(liveBefore[d], File.ReadAllBytes(Path.Combine(folder, BluebeamToolSets.FileName(d))));

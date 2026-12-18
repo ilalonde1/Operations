@@ -41,14 +41,15 @@ internal sealed record BluebeamToolSetsResult(
     string Folder,
     BluebeamToolSetPlan? Plan,
     IReadOnlyList<BluebeamToolSetWritten> Files,
-    string? Failure)
+    string? Failure,
+    bool LeftOutOfPlace = false)
 {
     /// <summary>What the person reads after a publish or the Tools item: written or not, the counts, and every detail left out or moved.</summary>
     internal string Summary()
     {
         if (Failure is not null)
         {
-            return $"Bluebeam tool sets were NOT updated: {Failure}\nThe sets in {Folder} are as they were.";
+            return $"Bluebeam tool sets were NOT updated: {Failure}" + (LeftOutOfPlace ? "" : $"\nThe sets in {Folder} are as they were.");
         }
 
         var lines = new List<string>
@@ -215,7 +216,7 @@ internal static class BluebeamToolSets
         catch (BluebeamSwapNotUndoneException ex)
         {
             keepStaging = true; // F14: it holds files the folder and _archive no longer have
-            return new BluebeamToolSetsResult(folder, plan, Array.Empty<BluebeamToolSetWritten>(), ex.Message);
+            return new BluebeamToolSetsResult(folder, plan, Array.Empty<BluebeamToolSetWritten>(), ex.Message, LeftOutOfPlace: true);
         }
         catch (Exception ex)
         {
@@ -286,7 +287,7 @@ internal sealed class BluebeamSwapNotUndoneException : IOException
 {
     internal BluebeamSwapNotUndoneException(Exception failure, string staging, IReadOnlyList<string> notUndone)
         : base($"the swap failed ({failure.Message}) and {notUndone.Count} move(s) could not be undone: {string.Join("; ", notUndone)}. "
-            + $"Nothing was deleted: the previous sets are kept in {staging}. Tell Ian.", failure)
+            + $"Nothing was deleted: the set _archive held is kept in {staging}. Tell Ian.", failure)
     {
     }
 }

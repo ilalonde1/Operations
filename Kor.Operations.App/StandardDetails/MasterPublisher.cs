@@ -608,7 +608,7 @@ internal sealed class MasterPublisher
                 0,
                 0,
                 targets.Count,
-                new[] { "PDF capture skipped because KorStandards promoter is not configured." }), drawings);
+                new[] { "PDF capture skipped because KorStandards promoter is not configured." }, targets.Select(t => t.DetailNumber).ToList()), drawings);
         }
 
         var exportFolder = Path.Combine(
