@@ -189,7 +189,7 @@ internal sealed class StandardDetailsSheetComposer
             throw new InvalidOperationException($"No place to save the CAD file was chosen. {NoCadMade}");
         }
 
-        var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-cad",
+        var folder = Path.Combine(CadExportFolder(_options.BridgeRoot),
             $"{SanitizeFileName(detailNumber)}-{DateTime.Now.ToString(TempPdfStamp, CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}");
         try
         {
@@ -416,6 +416,41 @@ internal sealed class StandardDetailsSheetComposer
         var name = $"{detailNumber.Trim()} {title.Trim()}".Trim();
         var cleaned = Regex.Replace(new string(name.Select(ch => invalid.Contains(ch) ? '-' : ch).ToArray()), @"\s+", " ").Trim(' ', '.');
         return (string.IsNullOrWhiteSpace(cleaned) ? "detail" : cleaned) + ".dwg";
+    }
+
+    /// <summary>#156977 (Ian 18 Dec): Export to CAD is shown only on a PC that can write the Revit computer's export folder. Checked ONCE
+    /// when the window opens, off the UI thread and within <paramref name="timeout"/>: the folder the export writes into
+    /// (<c>&lt;BridgeRoot&gt;\exports\standard-details-cad</c>) is made if it is not there and one empty probe file is written into it and
+    /// deleted. Writable is true only when that finished in time; no share, a refusal, an error or no answer in time ("unknown") is
+    /// false, and the button stays hidden.</summary>
+    internal static async Task<bool> CanWriteCadFolderAsync(string? bridgeRoot, TimeSpan timeout)
+        => !string.IsNullOrWhiteSpace(bridgeRoot) && await WithinAsync(() => ProbeCadFolder(bridgeRoot), timeout);
+
+    /// <summary>True only when <paramref name="probe"/> returned true within <paramref name="timeout"/>.</summary>
+    internal static async Task<bool> WithinAsync(Func<bool> probe, TimeSpan timeout)
+    {
+        var work = Task.Run(probe);
+        var first = await Task.WhenAny(work, Task.Delay(timeout));
+        return first == work && work.Status == TaskStatus.RanToCompletion && work.Result;
+    }
+
+    internal static string CadExportFolder(string bridgeRoot) => Path.Combine(bridgeRoot, "exports", "standard-details-cad");
+
+    private static bool ProbeCadFolder(string bridgeRoot)
+    {
+        try
+        {
+            var folder = CadExportFolder(bridgeRoot);
+            Directory.CreateDirectory(folder);
+            var probe = Path.Combine(folder, $".write-check-{Guid.NewGuid():N}.tmp");
+            File.WriteAllBytes(probe, Array.Empty<byte>());
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            return false;
+        }
     }
 
     /// <summary>What Open PDF asks exportviews for when no PDF is stored: black and white, the word the publish's capture sends.</summary>

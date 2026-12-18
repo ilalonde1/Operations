@@ -468,7 +468,10 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     [InlineData(true, true, "", false)]                                // no Revit computer configured on this PC
     [InlineData(false, true, @"\\KOR-302N\KorStandardDetails", false)] // a part or nothing selected
     public void Export_to_CAD_is_shown_beside_Open_PDF_for_a_detail_where_the_Revit_computer_is_set_up(bool openPdfShown, bool detailNotSheet, string bridgeRoot, bool shown)
-        => Assert.Equal(shown, StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot));
+    {
+        Assert.Equal(shown, StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot, cadFolderWritable: true));
+        Assert.False(StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot, cadFolderWritable: false)); // #156977
+    }
 
     [Fact]
     public void The_DWG_is_offered_under_its_number_and_title()

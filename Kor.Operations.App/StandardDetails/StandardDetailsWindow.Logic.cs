@@ -2093,13 +2093,28 @@ public partial class StandardDetailsWindow
     private void UpdateExportCadButton()
     {
         var show = ShowsExportCad(OpenSheetPdfButton.Visibility == Visibility.Visible, DocumentsGrid.SelectedItem is DocumentRow { IsDetail: true, IsSheet: false },
-            _masterPublishOptions?.BridgeRoot);
+            _masterPublishOptions?.BridgeRoot, _cadFolderWritable);
         ExportCadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ExportCadButton.IsEnabled = show && _korStandardsRepo != null && !_exportingCad && !_openingCatalogPdf;
     }
 
-    internal static bool ShowsExportCad(bool openPdfShown, bool isDetailNotSheet, string? bridgeRoot)
-        => openPdfShown && isDetailNotSheet && !string.IsNullOrWhiteSpace(bridgeRoot);
+    /// <summary>#156977 (Ian 18 Dec): also only where this PC can write the Revit computer's export folder, checked once when the window
+    /// opens (<see cref="StandardDetailsSheetComposer.CanWriteCadFolderAsync"/>); until that answers, or when it cannot tell, it is hidden.</summary>
+    internal static bool ShowsExportCad(bool openPdfShown, bool isDetailNotSheet, string? bridgeRoot, bool cadFolderWritable)
+        => openPdfShown && isDetailNotSheet && !string.IsNullOrWhiteSpace(bridgeRoot) && cadFolderWritable;
+
+    /// <summary>How long the one write check of the export folder may take before Export to CAD stays hidden.</summary>
+    internal static readonly TimeSpan CadFolderCheckTimeout = TimeSpan.FromSeconds(3);
+
+    private bool _cadFolderWritable;
+
+    private async Task CheckCadFolderOnceAsync(string? bridgeRoot)
+    {
+        _cadFolderWritable = await StandardDetailsSheetComposer.CanWriteCadFolderAsync(bridgeRoot, CadFolderCheckTimeout);
+        Log.Information("Standard Details: the Revit computer's CAD export folder is {Writable} from this PC; Export to CAD is {Shown}.",
+            _cadFolderWritable ? "writable" : "not writable (or did not answer)", _cadFolderWritable ? "offered" : "hidden");
+        UpdateExportCadButton();
+    }
 
     private async void ExportCad_Click(object sender, RoutedEventArgs e)
     {

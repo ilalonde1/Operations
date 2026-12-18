@@ -76,6 +76,7 @@ public partial class StandardDetailsWindow : Window
             storageOptions.StandardDetailsAuthoringPath,
             storageOptions.StandardDetailsMasterPath,
             storageOptions.StandardDetailsBridgeRoot);
+        _ = CheckCadFolderOnceAsync(storageOptions.StandardDetailsBridgeRoot); // #156977: off the UI thread; the window does not wait for it
         _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
