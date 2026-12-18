@@ -16,8 +16,9 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// backup and its pruning to three, the undo byte for byte on a bad read-back or a write that throws, the profile Bluebeam saved last.
 /// DOES NOT COVER: what Bluebeam does with the result (proved by hand on KOR-302N, 17 Dec 00:36, on this code's own output); the
 /// timers and busy guard in BluebeamAutoRefresh; the window's buttons. The live test passes doing nothing without its %TEMP% inputs.
-/// A same-class fault it would NOT catch: a set listed only in an older, inactive profile reads as added, so AddMissing never lists it in
-/// the active one.
+/// F12: compare and write read the one active profile (the newest .bpx), so a set listed only in an older, inactive profile is added.
+/// A same-class fault it would NOT catch: Bluebeam's active profile is not the newest .bpx (a profile touched by another program after
+/// Bluebeam closed) - both compare and write then use that file.
 /// </summary>
 public sealed class BluebeamProfileTests : IDisposable
 {
@@ -366,6 +367,29 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.Equal(new[] { "Concrete" }, added.Added);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Bpx), "<Title>KOR Standard Details - Concrete</Title>"));
         Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+    }
+
+    /// <summary>F12 (O-A leftover, 18 Dec): compare and write read the same profile. Sets listed only in an older, inactive profile are not
+    /// added in the one Bluebeam uses, so they are added there; the inactive profile is left byte for byte.</summary>
+    [Fact]
+    public void A_set_listed_only_in_an_older_inactive_profile_is_added_to_the_active_one()
+    {
+        ProfiledAll();
+        var inactive = Path.Combine(Profile, "Revu Old.bpx");
+        File.Move(Bpx, inactive);
+        File.SetLastWriteTimeUtc(inactive, new DateTime(2025, 6, 12, 0, 0, 0, DateTimeKind.Utc));
+        foreach (var d in BluebeamToolSets.Disciplines) Have(d, "office " + d, new DateTime(2026, 12, 16, 22, 0, 0, DateTimeKind.Utc));
+        Profiled(("My Tools", "My Tools.btx"));
+        File.SetLastWriteTimeUtc(Bpx, new DateTime(2026, 12, 16, 23, 2, 0, DateTimeKind.Utc));
+        var inactiveBefore = File.ReadAllBytes(inactive);
+
+        Assert.All(BluebeamProfile.Compare(Shared, Profile), s => Assert.Equal(BluebeamSetState.NotAdded, s.State));
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now);
+
+        Assert.Null(added.Failure);
+        Assert.Equal(4, added.Added.Count);
+        Assert.All(BluebeamToolSets.Disciplines, d => Assert.Contains($"<Title>{BluebeamToolSets.SetTitle(d)}</Title>", File.ReadAllText(Bpx)));
+        Assert.Equal(inactiveBefore, File.ReadAllBytes(inactive));
     }
 
     [Fact]

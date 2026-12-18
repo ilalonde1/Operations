@@ -91,26 +91,30 @@ internal static class BluebeamProfile
         }
     }
 
+    /// <summary>The profile Bluebeam saved last (the active one: Bluebeam rewrites it when it closes); null when the folder has none.
+    /// F12 (O-A leftover, 18 Dec): the ONE profile both read (Compare) and written (AddMissing), so a set listed only in an older,
+    /// inactive profile is not taken as added.</summary>
+    internal static string? ActiveProfile(string profileFolder)
+        => Directory.Exists(profileFolder)
+            ? Directory.GetFiles(profileFolder, "*.bpx").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
+
     /// <summary>
-    /// Where this person's Tool Chest keeps a set of this title: read from the ToolSetManager of every profile (.bpx) in their folder, as
-    /// Revu.bpx lists his 8 sets ("&lt;ToolSet&gt;&lt;Path&gt;My Tools.btx&lt;/Path&gt;&lt;Title&gt;My Tools&lt;/Title&gt;"); a bare name is in the profile folder.
+    /// Where this person's Tool Chest keeps a set of this title: read from the ToolSetManager of the active profile (.bpx), as Revu.bpx
+    /// lists his 8 sets ("&lt;ToolSet&gt;&lt;Path&gt;My Tools.btx&lt;/Path&gt;&lt;Title&gt;My Tools&lt;/Title&gt;"); a bare name is in the profile folder.
     /// </summary>
     internal static string? LocalPathOf(string profileFolder, string setTitle)
     {
-        foreach (var bpx in Directory.GetFiles(profileFolder, "*.bpx"))
-        {
-            XDocument doc;
-            try { doc = XDocument.Load(bpx); }
-            catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { continue; }
+        if (ActiveProfile(profileFolder) is not { } bpx) return null;
+        XDocument doc;
+        try { doc = XDocument.Load(bpx); }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { return null; }
 
-            var set = doc.Descendants("Record").Where(r => (string?)r.Attribute("Key") == "ToolSetManager").Elements("ToolSet")
-                .FirstOrDefault(s => string.Equals(((string?)s.Element("Title"))?.Trim(), setTitle, StringComparison.OrdinalIgnoreCase));
-            var path = ((string?)set?.Element("Path"))?.Trim();
-            if (string.IsNullOrEmpty(path)) continue;
-            return Path.IsPathRooted(path) ? path : Path.Combine(profileFolder, path);
-        }
-
-        return null;
+        var set = doc.Descendants("Record").Where(r => (string?)r.Attribute("Key") == "ToolSetManager").Elements("ToolSet")
+            .FirstOrDefault(s => string.Equals(((string?)s.Element("Title"))?.Trim(), setTitle, StringComparison.OrdinalIgnoreCase));
+        var path = ((string?)set?.Element("Path"))?.Trim();
+        if (string.IsNullOrEmpty(path)) return null;
+        return Path.IsPathRooted(path) ? path : Path.Combine(profileFolder, path);
     }
 
     internal static IReadOnlyList<BluebeamSetStatus> Compare(string sharedFolder, string profileFolder)
@@ -142,7 +146,7 @@ internal static class BluebeamProfile
         var missing = Compare(sharedFolder, profileFolder).Where(s => s.State == BluebeamSetState.NotAdded && File.Exists(s.SharedPath)).ToList();
         if (missing.Count == 0) return BluebeamAddResult.None;
 
-        var profile = Directory.GetFiles(profileFolder, "*.bpx").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        var profile = ActiveProfile(profileFolder); // the same one Compare read (F12)
         if (profile is null) return new BluebeamAddResult(Array.Empty<string>(), $"No Bluebeam profile (.bpx) in {profileFolder}.");
         var before = File.ReadAllBytes(profile);
         var text = new UTF8Encoding(false).GetString(before).TrimStart('\uFEFF');
