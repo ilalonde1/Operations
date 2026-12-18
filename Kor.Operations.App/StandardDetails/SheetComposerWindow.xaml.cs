@@ -1179,18 +1179,37 @@ public partial class SheetComposerWindow : Window
             payload.Add(ToProjectPayload(row));
         }
 
-        if (_frame.Clamps)
-        {
-            // A job sheet must be printable: the combined PDF refuses overlapping or out-of-area details, so refuse them now.
-            CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(_frame.PaperWidthMm, _frame.PaperHeightMm, null, sheetName,
+        // A job sheet must be printable: the combined PDF refuses overlapping or out-of-area details, so refuse them now. An office
+        // sheet (F21, audit 18 Dec) is checked against its shell's edges only, and only for a detail moved or resized since it was
+        // saved; its overlaps and its saved edge cases are kept (ProjectSheetFrame).
+        var rows = _placements.ToList();
+        CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(
+                _frame.Office ? _frame.ShellWidthMm : _frame.PaperWidthMm, _frame.Office ? _frame.ShellHeightMm : _frame.PaperHeightMm, null, sheetName,
                 _actorIdentity, DateTime.UtcNow,
                 payload.Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm)).ToList(),
-                job));
-        }
+                job),
+            office: _frame.Office,
+            keptAsStored: i => KeptAsStored(rows[i].StoredBox, payload[i]));
 
         var sheetId = chosen is not null && chosen.Id == _openSheetSetId ? _openSheetId : null;
         return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload));
     }
+
+    /// <summary>F22 (audit 18 Dec): Edit sheet asks before it replaces the canvas whenever work would be lost - another sheet over details
+    /// on the canvas (as before), and now also the SAME sheet when the canvas changed since it was opened or saved (a move, a resize, a
+    /// detail removed, even the last one). Nothing on the canvas and nothing changed: it does not ask.</summary>
+    internal static bool AsksBeforeOpening(int placements, bool sameSheet, string? savedSnapshot, string snapshotNow)
+        => (placements > 0 && !sameSheet)
+           || (savedSnapshot is null ? placements > 0 : !string.Equals(savedSnapshot, snapshotNow, StringComparison.Ordinal));
+
+    /// <summary>F21: a placement is "as saved" when its box is within the bridge's 0.5 mm of the box it was opened with (the stored values
+    /// go through the canvas's centre arithmetic and back, so exact equality is not expected).</summary>
+    internal static bool KeptAsStored((double Left, double Top, double Width, double Height)? stored, ProjectPlacementPayload now)
+        => stored is { } s
+           && Math.Abs(s.Left - (double)now.LeftMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Top - (double)now.TopMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Width - (double)now.WidthMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Height - (double)now.HeightMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm;
 
     private ProjectPlacementPayload ToProjectPayload(ComposerPlacementDisplayRow row)
     {
@@ -1213,8 +1232,11 @@ public partial class SheetComposerWindow : Window
     {
         if (RefuseProjectSetAction()) return;
         if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
-        if (_placements.Count > 0 && _openSheetId != sheet.Id
-            && !_ask($"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
+        var sameSheet = _openSheetId == sheet.Id;
+        if (AsksBeforeOpening(_placements.Count, sameSheet, _savedSheet, SheetSnapshot())
+            && !_ask(sameSheet
+                ? $"Open \"{sheet.SheetName}\" again as it was saved? The changes made on the canvas since are lost."
+                : $"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
         {
             return;
         }
@@ -1267,6 +1289,7 @@ public partial class SheetComposerWindow : Window
                     LabelOffsetYmm = p.LabelOffsetYmm,
                     LabelLineMm = p.LabelLineMm,
                     ViewportType = p.ViewportType,
+                    StoredBox = (p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm),
                     Instructions = p.Instructions,
                     XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
                     YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
@@ -1833,6 +1856,8 @@ public partial class SheetComposerWindow : Window
         public double? LabelOffsetYmm { get; init; }
         public double? LabelLineMm { get; init; }
         public string? ViewportType { get; init; }
+        /// <summary>F21: the box as saved (stored left, top, width, height, mm), for a placement opened from a set; null when placed here.</summary>
+        public (double Left, double Top, double Width, double Height)? StoredBox { get; init; }
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 

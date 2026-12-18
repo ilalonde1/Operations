@@ -514,6 +514,75 @@ public sealed class ComposeGuideWindowTests
         Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "after Fit layout stays True" }, seen);
     }
 
+    /// <summary>F22 (audit 18 Dec): Edit sheet on the sheet already open asks when the canvas changed, and keeps the change on "no";
+    /// with nothing changed it opens again without asking.</summary>
+    [Fact]
+    public void Edit_sheet_on_the_same_sheet_asks_before_it_drops_unsaved_moves()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var opened = world.Layout();
+            world.MoveFirst();
+            var moved = world.Layout();
+            var log = new List<string> { $"moved {moved != opened}" };
+
+            world.AskAnswer = false;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"asked {world.Asked.Count} kept {world.Layout() == moved}");
+
+            world.AskAnswer = true;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"asked {world.Asked.Count} reopened {world.Layout() == opened}");
+
+            world.Click(w.OpenSetSheetButton); // nothing changed since: no question
+            log.Add($"asked {world.Asked.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[] { "moved True", "asked 1 kept True", "asked 2 reopened True", "asked 2",
+            "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
+    }
+
+    /// <summary>F21 (audit 18 Dec): an office sheet refuses a detail MOVED off the sheet, keeps a detail saved past the edge (the live
+    /// 13 mm above the top), and still refuses no overlap.</summary>
+    [Fact]
+    public void An_office_sheet_refuses_a_detail_moved_off_it_and_keeps_one_saved_past_the_edge()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+
+            w.SetSheetsList.SelectedIndex = 1; // EDGE CASES: KOR-D-01422 saved with its top 13 mm above the sheet
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string> { $"saved edge case kept: {world.SaveRefusal() ?? "sends"}" };
+
+            w.SetSheetsList.SelectedIndex = 0; // D1.05: KOR-D-01315 top 8.41, 218.99 high, centre 117.9 mm
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("100");        // top now 100 - 109.5 = -9.5 mm
+            log.Add($"moved off: {world.SaveRefusal()}");
+            world.MoveFirstTo("110");        // top 0.5 mm: on the sheet
+            log.Add($"moved back: {world.SaveRefusal() ?? "sends"}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "saved edge case kept: sends",
+            "moved off: KOR-D-01315 was moved or resized off the sheet (past its top edge by 9.5 mm). Move it back onto the sheet, then save. A detail left where it was saved is not checked.",
+            "moved back: sends",
+        }, seen);
+    }
+
     [Fact]
     public void Remove_detail_moves_nothing()
     {
@@ -666,7 +735,7 @@ public sealed class ComposeGuideWindowTests
                 Replace("_loadArt", (Func<string, Task<byte[]?>>)(_ => Task.FromResult<byte[]?>(null)));
             }
 
-            Replace("_ask", (Func<string, bool>)(_ => true));
+            Replace("_ask", (Func<string, bool>)(question => { Asked.Add(question); return AskAnswer; }));
             Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
             Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
                 _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
@@ -684,6 +753,41 @@ public sealed class ComposeGuideWindowTests
         internal SheetComposerWindow Window { get; }
 
         internal List<string> Told { get; } = new();
+
+        /// <summary>Every question the window asked, and what this world answers (yes unless a test says no).</summary>
+        internal List<string> Asked { get; } = new();
+
+        internal bool AskAnswer { get; set; } = true;
+
+        /// <summary>A second sheet in the office set, as the live D sheets have them: one detail saved 13 mm above the top edge (7 Dec).</summary>
+        internal void SeedOfficeEdgeSheet()
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "EDGE CASES", "D1.06", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01422", 70.76, -13, 177.78, 143.71), Placed("KOR-D-01405", 400, 300, 204.79, 151.33),
+            }));
+
+        /// <summary>What Add to set / Update in set would refuse before the database (BuildProjectSave), or null when it would send.</summary>
+        internal string? SaveRefusal()
+        {
+            try
+            {
+                var chosen = typeof(SheetComposerWindow).GetProperty("ChosenSet", Private)!.GetValue(Window);
+                typeof(SheetComposerWindow).GetMethod("BuildProjectSave", Private)!.Invoke(Window, new[] { chosen });
+                return null;
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is InvalidOperationException refused)
+            {
+                return refused.Message;
+            }
+        }
+
+        /// <summary>The first detail's centre moved to this Y (mm from the top), as typing in its cell does.</summary>
+        internal void MoveFirstTo(string ymm)
+        {
+            var item = Window.PlacementsGrid.Items[0]!;
+            item.GetType().GetProperty("YmmText")!.SetValue(item, ymm);
+            Call("PlacementThumb_DragCompleted", Window, new DragCompletedEventArgs(0, 0, false));
+        }
 
         internal Button FitButton => Window.Descendants<Button>().Single(b => (b.Content as string) == "Fit layout");
 
