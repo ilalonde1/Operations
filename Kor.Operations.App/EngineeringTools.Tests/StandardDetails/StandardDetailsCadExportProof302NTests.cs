@@ -36,9 +36,9 @@ public sealed class StandardDetailsCadExportProof302NTests
         if (File.Exists(saveTo)) File.Delete(saveTo);
 
         var config = AppConfig();
-        // Row 10356: the MASTER path is the 302N proof copy (StandardDetailsPublishProof302NTests.ProofMaster), never the office MASTER:
+        // Row 10356: the MASTER path is the 302N proof copy (StandardDetailsPublishProof302NTests.ProofMaster, the one constant), never the office MASTER:
         // the export takes the publish lock beside the MASTER path (AuthoringFile), and the office's live lock must not be written.
-        var options = new StandardDetailsMasterPublishOptions(Setting(config, "StandardDetails.AuthoringPath"), ProofMaster,
+        var options = new StandardDetailsMasterPublishOptions(Setting(config, "StandardDetails.AuthoringPath"), StandardDetailsPublishProof302NTests.ProofMaster,
             Setting(config, "StandardDetails.BridgeRoot"));
         Assert.True(options.IsConfigured);
         var sent = new List<(string Id, string Verb)>();
@@ -76,8 +76,6 @@ public sealed class StandardDetailsCadExportProof302NTests
         Assert.Equal("AC10", Encoding.ASCII.GetString(bytes, 0, 4));
         Assert.Contains(sent, x => x.Verb == "exportcad");
     }
-
-    private const string ProofMaster = @"\\KOR-302N\C$\KOR.Drafter\tasks\sd-layout\proof\MASTER\KOR-Standard-Details-R24.rvt";
 
     private static XDocument AppConfig()
     {

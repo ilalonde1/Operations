@@ -47,7 +47,8 @@ public sealed class StandardDetailsPublishProof302NTests
     private static readonly string PolicyBackup = Policy + ".real-before-proof";
     private static readonly string ProofDir = Path.Combine(Root, "tasks", "sd-layout", "proof");
     private static readonly string ProofAuthoring = Path.Combine(ProofDir, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
-    private static readonly string ProofMaster = Path.Combine(ProofDir, "MASTER", "KOR-Standard-Details-R24.rvt");
+    /// <summary>The 302N proof MASTER; the CAD export proof uses this same path (review 5608: one constant, not two that can drift).</summary>
+    internal static readonly string ProofMaster = Path.Combine(ProofDir, "MASTER", "KOR-Standard-Details-R24.rvt");
     private const double ShiftMm = 20;
 
     private readonly List<string> _report = new();

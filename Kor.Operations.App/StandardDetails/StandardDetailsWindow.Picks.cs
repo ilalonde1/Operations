@@ -172,40 +172,43 @@ public partial class StandardDetailsWindow
         }
 
         if (_openingReviewSet) return;
-        // Off at once, as Open list as PDF does: the picks are read again first (OpenAsOnePdfAsync turns both back on when it ends).
+        // Off at once, as Open list as PDF does: the picks are read again first. Review 5608: every way out of this handler turns
+        // both back on in the one finally below, unless a PDF build is still running - that build's own finally turns them on.
         OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = false;
-        IReadOnlyList<string> gone;
         try
         {
-            // Both tabs read again now: the picks are kept across tabs, and the rows they hold were read when they were shown.
-            var details = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: false);
-            var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
-            (_, gone) = StillListed(_picks.InOrder.Select(x => (x.DetailNumber, x.IsSheet)), details.Select(d => d.DetailNumber), sheets.Select(d => d.DetailNumber));
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Standard Details: the picks could not be read again before Make PDF.");
-            SetActivityMessage("The catalogue could not be read, so the picks could not be checked. No PDF was made.", BannerTone.Error);
-            OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
-            return;
-        }
-
-        foreach (var number in gone)
-            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { _picks.Set(number, row, false); row.PickChanged(); }
-        ShowPickBar();
-        if (gone.Count > 0)
-        {
-            var text = $"No longer in the catalogue's lists (retired, or moved to the other tab), so taken off your picks and left out of the PDF: {string.Join(", ", gone)}.";
-            SetActivityMessage(text, BannerTone.Warning);
-            MessageBox.Show(this, text, "Standard Details - Make PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
-            if (_showPicked) await LoadDocumentsUiAsync();
-            if (_picks.Count == 0)
+            IReadOnlyList<string> gone;
+            try
             {
-                OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
+                // Both tabs read again now: the picks are kept across tabs, and the rows they hold were read when they were shown.
+                var details = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: false);
+                var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
+                (_, gone) = StillListed(_picks.InOrder.Select(x => (x.DetailNumber, x.IsSheet)), details.Select(d => d.DetailNumber), sheets.Select(d => d.DetailNumber));
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Standard Details: the picks could not be read again before Make PDF.");
+                SetActivityMessage("The catalogue could not be read, so the picks could not be checked. No PDF was made.", BannerTone.Error);
                 return;
             }
-        }
 
-        await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+            foreach (var number in gone)
+                if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { _picks.Set(number, row, false); row.PickChanged(); }
+            ShowPickBar();
+            if (gone.Count > 0)
+            {
+                var text = $"No longer in the catalogue's lists (retired, or moved to the other tab), so taken off your picks and left out of the PDF: {string.Join(", ", gone)}.";
+                SetActivityMessage(text, BannerTone.Warning);
+                MessageBox.Show(this, text, "Standard Details - Make PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (_showPicked) await LoadDocumentsUiAsync();
+                if (_picks.Count == 0) return;
+            }
+
+            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+        }
+        finally
+        {
+            if (!_openingReviewSet) OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
+        }
     }
 }
