@@ -1098,6 +1098,7 @@ public partial class StandardDetailsWindow
                 }
                 catch (MasterPublishPdfCaptureException ex) when (!allowPdfCaptureFailures)
                 {
+                    EndLongRunning(); // review 5641: no busy band under the question
                     var publishAnyway = MessageBox.Show(
                         this,
                         ex.Message + "\n\nRetry and publish anyway, allowing incomplete PDF capture? Some stored PDFs may remain stale.",
@@ -1112,6 +1113,7 @@ public partial class StandardDetailsWindow
                     }
 
                     allowPdfCaptureFailures = true;
+                    ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
                 }
             }
 

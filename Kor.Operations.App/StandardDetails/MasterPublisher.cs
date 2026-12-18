@@ -57,7 +57,9 @@ internal sealed record MasterPublishLayoutRefusal(int Count, IReadOnlyList<strin
         return named.Count == 0 ? null : new MasterPublishLayoutRefusal(count, named);
     }
 
-    /// <summary>The connector, told to leave the refused rows out, leaves out exactly these: the same count, and the same rows named first.</summary>
+    /// <summary>The connector, told to leave the refused rows out, leaves out these: the same count, and the same rows named first. Past the 20 its
+    /// refusal names, rows are matched by count only (review 5641) - the question said so ("... and N more"), and the summary then names every
+    /// row actually left out (the prepare reply lists them all).</summary>
     internal bool Matches(int count, IReadOnlyList<string> leftOut)
         => count == Count && leftOut.Count >= Named.Count && leftOut.Take(Named.Count).SequenceEqual(Named, StringComparer.Ordinal);
 }
