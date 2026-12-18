@@ -1118,6 +1118,33 @@ public partial class StandardDetailsWindow
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,
                 clean ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
+        catch (MasterPublishBindingRefusedException ex)
+        {
+            // F05 (audit 18 Dec): a renamed or deleted drawing stops the publish, named; a renamed one is offered its re-bind.
+            SetActivityMessage($"Publish stopped: {ex.Refusals.Count} drawing(s) were renamed or deleted in the authoring file. Nothing was published.", BannerTone.Warning);
+            Log.Warning("Standard Details: publish stopped by renamed or deleted bindings. {Refusals}", ex.Message);
+            EndLongRunning();
+            var reBindable = ex.Refusals.Where(r => r.CanReBind).ToList();
+            if (reBindable.Count == 0 || _promoterRepo is null)
+            {
+                MessageBox.Show(this, ex.Message + "\n\n" + BindingRefusalAdvice, "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (MessageBox.Show(this, ex.Message + "\n\n" + ReBindQuestion(reBindable, reBindable.Count < ex.Refusals.Count), "Standard Details - Publish to Master Stopped",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+
+            var lines = new List<string>();
+            foreach (var r in reBindable)
+            {
+                var (ok, message) = await _promoterRepo.RecordOccurrenceAsync(r.DocumentName, r.ViewId, r.NameInFile!, r.KindInFile!, r.DetailNumber, _userIdentity, ReBindBasis);
+                lines.Add($"{r.DetailNumber}: {(ok ? $"re-bound to \"{r.NameInFile}\"" : "NOT re-bound - " + message)}");
+            }
+
+            MessageBox.Show(this, string.Join("\n", lines) + "\n\nNothing was published. Publish to Master again to publish with the drawings as they are now named.",
+                "Standard Details - Re-bind", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
         catch (MasterPublishDriftException ex)
         {
             SetActivityMessage($"Publish stopped: the MASTER differs from the last build in {ex.Findings.Count} place(s). Nothing was published.", BannerTone.Warning);
@@ -1137,6 +1164,17 @@ public partial class StandardDetailsWindow
             EndLongRunning();
         }
     }
+
+    /// <summary>F05: what the person is asked before the renamed drawings are re-bound (detail.RecordOccurrence, under the name each has now).</summary>
+    internal static string ReBindQuestion(IReadOnlyList<MasterPublishBindingRefusal> reBindable, bool anyNotReBindable = false)
+        => $"Re-bind {Plural(reBindable.Count, "detail")} to the view as it is now named in the authoring file?\n"
+           + string.Join("\n", reBindable.Select(r => $"- {r.DetailNumber}: \"{r.BoundName}\" becomes \"{r.NameInFile}\""))
+           + "\n\nAnswer No if a view was renamed by mistake: name it back in the authoring file, save it, then publish again."
+           + (anyNotReBindable ? "\n" + BindingRefusalAdvice : "");
+
+    internal const string BindingRefusalAdvice = "For a deleted drawing, use Add detail (or Reconcile) to bind the detail to the view that shows it now, then publish again.";
+
+    internal const string ReBindBasis = "Re-bound at Publish to Master: the view was renamed in the authoring file (F05)";
 
     /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
     private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options, IReadOnlySet<string>? stale = null)

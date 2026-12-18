@@ -27,6 +27,33 @@ internal sealed record StandardDetailsMasterPublishOptions(
 
 internal sealed record MasterPublishRemovedView(long ViewId, string DetailNumber, string ViewName);
 
+/// <summary>F05 (audit 18 Dec): one catalogue binding the publish refuses, as the connector's preflight does (CataloguePublishPermit.
+/// BindingRefusal, bridge 1.0.86): its view is in the authoring file under another name (renamed), or an approved detail's view is not in
+/// it at all (deleted). <paramref name="NameInFile"/> and <paramref name="KindInFile"/> are null for a deleted view.</summary>
+internal sealed record MasterPublishBindingRefusal(string DetailNumber, long ViewId, string BoundName, string DocumentName, string? NameInFile, string? KindInFile)
+{
+    internal bool Renamed => NameInFile is not null;
+
+    /// <summary>A renamed drafting view or legend can be re-bound to its view under the name it has now (detail.RecordOccurrence); a
+    /// deleted one cannot - which view shows it now is a person's answer (Add detail / Reconcile).</summary>
+    internal bool CanReBind => Renamed && KindInFile is "DraftingView" or "Legend";
+
+    internal string Describe() => Renamed
+        ? $"{DetailNumber}: view {ViewId} is bound as \"{BoundName}\" but is named \"{NameInFile}\" in the authoring file (renamed)"
+        : $"{DetailNumber}: view {ViewId} (\"{BoundName}\") is not in the authoring file (deleted)";
+}
+
+/// <summary>F05: the publish stops before anything is prepared or written when a binding is renamed or an approved detail's view is deleted.</summary>
+internal sealed class MasterPublishBindingRefusedException : InvalidOperationException
+{
+    internal MasterPublishBindingRefusedException(IReadOnlyList<MasterPublishBindingRefusal> refusals)
+        : base($"Publish stopped: {refusals.Count} catalogue drawing(s) no longer match the authoring file, and a renamed or deleted drawing is never skipped. "
+            + "Nothing was published." + Environment.NewLine + string.Join(Environment.NewLine, refusals.Select(r => "- " + r.Describe())))
+        => Refusals = refusals;
+
+    internal IReadOnlyList<MasterPublishBindingRefusal> Refusals { get; }
+}
+
 internal sealed record MasterPublishPdfCaptureResult(
     int TargetCount,
     int CapturedCount,
@@ -266,6 +293,11 @@ internal sealed class MasterPublisher
             steps.Done(drift.SkippedByHash ? "drift check (skipped: MASTER hash equals the last build's)" : "drift check in Revit");
 
             var initialViews = await QueryViewsAsync(_options.AuthoringPath, bridgeTimeout);
+            // F05 (audit 18 Dec): a renamed view, or an approved detail's deleted one, stops the publish here - before prepare, which
+            // refuses it too (bridge 1.0.86) - named, so the person can re-bind it; ResolveDetailViews used to skip it silently.
+            var bindingRefusals = BindingRefusals(initialViews, bindings, approved);
+            if (bindingRefusals.Count > 0)
+                throw new MasterPublishBindingRefusedException(bindingRefusals);
             var initialPrefixes = await GetViewPrefixesAsync(initialViews.Select(x => x.Id), _options.AuthoringPath, bridgeTimeout);
             var authoringDetails = ResolveDetailViews(initialViews.ToDictionary(x => x.Id, x => x.Name), initialPrefixes, bindings);
             steps.Done("AUTHORING views and prefixes");
@@ -1527,7 +1559,7 @@ internal sealed class MasterPublisher
             }
 
             var name = TryGetString(item, "name") ?? "";
-            views.Add(new BridgeView(id, name));
+            views.Add(new BridgeView(id, name, TryGetString(item, "type") ?? ""));
         }
 
         if (views.Count == 0)
@@ -1753,7 +1785,32 @@ internal sealed class MasterPublisher
         return null;
     }
 
-    private sealed record BridgeView(long Id, string Name);
+    internal sealed record BridgeView(long Id, string Name, string Kind = "");
+
+    /// <summary>F05: the bindings the connector's preflight refuses (CataloguePublishPermit.BindingRefusal, bridge 1.0.86), with the same
+    /// rule: a view in the file whose name is not EXACTLY the bound one (any binding, approved or not); an approved detail whose view is not in
+    /// the file. A pending or rejected detail whose view is gone, or a binding with no view, is not refused (nothing to remove).</summary>
+    internal static IReadOnlyList<MasterPublishBindingRefusal> BindingRefusals(IReadOnlyList<BridgeView> views, IReadOnlyList<CatalogueBindingRow> bindings,
+        IReadOnlySet<string> approved)
+    {
+        var byId = views.GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First());
+        var refusals = new List<MasterPublishBindingRefusal>();
+        foreach (var binding in bindings)
+        {
+            if (binding.ViewElementId is not { } id) continue;
+            if (byId.TryGetValue(id, out var view))
+            {
+                if (!string.Equals(view.Name, binding.ViewName, StringComparison.Ordinal))
+                    refusals.Add(new MasterPublishBindingRefusal(binding.DetailNumber, id, binding.ViewName, binding.DocumentName, view.Name, view.Kind));
+            }
+            else if (approved.Contains(binding.DetailNumber))
+            {
+                refusals.Add(new MasterPublishBindingRefusal(binding.DetailNumber, id, binding.ViewName, binding.DocumentName, null, null));
+            }
+        }
+
+        return refusals.OrderBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 }
 
 /// <summary>

@@ -116,6 +116,57 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Empty(_recorder.Events);
     }
 
+    /// <summary>F05 (audit 18 Dec): a view renamed in AUTHORING - approved (101) or pending (103) - and an approved detail's deleted view stop
+    /// the publish before prepare, each named; the publish used to skip a renamed binding, so a pending view renamed was published.</summary>
+    [Theory]
+    [InlineData("approved renamed")]
+    [InlineData("pending renamed")]
+    [InlineData("approved deleted")]
+    public async Task A_renamed_or_deleted_drawing_stops_the_publish_before_prepare_named(string how)
+    {
+        switch (how)
+        {
+            case "approved renamed": _bridge.Renamed[101] = "A (new name)"; break;
+            case "pending renamed": _bridge.Renamed[103] = "c"; break; // a case-only rename is a rename
+            default: _bridge.DeleteFromAuthoring(102); break;
+        }
+
+        var stop = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains(how switch
+        {
+            "approved renamed" => "KOR-D-00001: view 101 is bound as \"A\" but is named \"A (new name)\" in the authoring file (renamed)",
+            "pending renamed" => "KOR-D-00003: view 103 is bound as \"C\" but is named \"c\" in the authoring file (renamed)",
+            _ => "KOR-D-00002: view 102 (\"B\") is not in the authoring file (deleted)",
+        }, stop.Message);
+        Assert.Contains("Nothing was published.", stop.Message);
+        Assert.DoesNotContain("preparestandarddetailspublish", _bridge.Verbs());
+        Assert.DoesNotContain("savedoc", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
+    public void Only_a_renamed_drafting_view_or_legend_is_offered_its_re_bind()
+    {
+        var views = new[] { new MasterPublisher.BridgeView(101, "A2", "DraftingView"), new MasterPublisher.BridgeView(103, "C2", "Legend"), new MasterPublisher.BridgeView(104, "D2", "FloorPlan") };
+        var bindings = new[]
+        {
+            new CatalogueBindingRow("KOR-D-00001", "One", "KOR-Standard-Details-R24.rvt", 101, "A"),
+            new CatalogueBindingRow("KOR-D-00002", "Two", "KOR-Standard-Details-R24.rvt", 102, "B"),
+            new CatalogueBindingRow("KOR-D-00003", "Three", "KOR-Standard-Details-R24.rvt", 103, "C"),
+            new CatalogueBindingRow("KOR-D-00004", "Four", "KOR-Standard-Details-R24.rvt", 104, "D"),
+            new CatalogueBindingRow("KOR-D-00005", "Five (pending, view gone)", "KOR-Standard-Details-R24.rvt", 105, "E"),
+        };
+
+        var refusals = MasterPublisher.BindingRefusals(views, bindings, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "KOR-D-00001", "KOR-D-00002" });
+
+        Assert.Equal(new[] { "KOR-D-00001 True", "KOR-D-00002 False", "KOR-D-00003 True", "KOR-D-00004 False" }, refusals.Select(r => $"{r.DetailNumber} {r.CanReBind}"));
+        var question = StandardDetailsWindow.ReBindQuestion(refusals.Where(r => r.CanReBind).ToList(), anyNotReBindable: true);
+        Assert.StartsWith("Re-bind 2 details to the view as it is now named in the authoring file?\n- KOR-D-00001: \"A\" becomes \"A2\"\n- KOR-D-00003: \"C\" becomes \"C2\"", question);
+        Assert.EndsWith(StandardDetailsWindow.BindingRefusalAdvice, question);
+    }
+
     [Fact]
     public async Task No_recorded_build_stops_the_publish_and_the_check_is_never_skipped()
     {
@@ -1185,6 +1236,12 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         /// <summary>The views a publish deleted come back, as in a fresh copy of the authoring file: for a second publish in one test.</summary>
         internal void ForgetDeletes() => _deleted.Clear();
 
+        /// <summary>F05: a view renamed in the authoring file (the query views answers this name).</summary>
+        internal Dictionary<long, string> Renamed { get; } = new();
+
+        /// <summary>F05: a view deleted from the authoring file before the publish.</summary>
+        internal void DeleteFromAuthoring(long id) => _deleted.Add(id);
+
         /// <summary>What a sheetlayout read answers instead of the two default viewports.</summary>
         internal object[]? ReadViewports { get; set; }
 
@@ -1294,7 +1351,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     return new
                     {
                         views = new[] { new { id = 101L, name = "A" }, new { id = 102L, name = "B" }, new { id = 103L, name = "C" }, new { id = 200L, name = "Schedule" } }
-                            .Where(v => !_deleted.Contains(v.id)).ToArray(),
+                            .Where(v => !_deleted.Contains(v.id))
+                            .Select(v => new { v.id, name = Renamed.GetValueOrDefault(v.id, v.name), type = v.id == 200L ? "Schedule" : "DraftingView" }).ToArray(),
                     };
                 case "getparams": return new { elements = r["ids"]!.AsArray().Select(x => new { id = x!.GetValue<long>() }).ToArray() };
                 case "opendoc":
