@@ -1036,12 +1036,18 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        if (_promoterRepo == null)
+        {
+            // F24: the publisher refuses this too; said here before anything starts.
+            SetActivityMessage("Publish to Master needs the KorStandards promoter connection. Nothing was published.", BannerTone.Warning);
+            MessageBox.Show(this, MasterPublisher.NoPromoter, "Standard Details - Publish to Master", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var confirm = MessageBox.Show(
             this,
             $"Rebuild MASTER from approved AUTHORING details?\n\nAUTHORING:\n{options.AuthoringPath}\n\nMASTER:\n{options.MasterPath}\n\n"
-            + "The MASTER is first checked against what the last publish built; any edit made to it in Revit stops the publish. "
-            + "The standard sheets are then built from the office layout in the database.\n\n"
-            + "The live MASTER file is replaced only after verification succeeds.",
+            + PublishConfirmChecks,
             "Standard Details - Publish to Master",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning);
@@ -1248,6 +1254,16 @@ public partial class StandardDetailsWindow
     // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
     internal const string SaveLayoutDuration = "about 5-6 minutes";
     internal const string PublishDuration = "about 20 minutes";
+
+    /// <summary>F03 (audit 18 Dec): what the publish checks on the MASTER, exactly. It used to say "any edit made to it in Revit stops the
+    /// publish", while only the standard sheets' viewports and titles are compared; every other edit saved into the MASTER is replaced.</summary>
+    internal const string PublishConfirmChecks =
+        "The MASTER is rebuilt from AUTHORING. Before that, the positions of the details and their titles on the standard sheets in the "
+        + "MASTER are compared with what the last publish built: a difference there stops the publish (Save layout keeps a move). "
+        + "ANY OTHER EDIT saved into the MASTER - a drawing, a note, a view off the sheets - is NOT checked and is replaced.\n\n"
+        + "The MASTER file is read again just before it is replaced: if it was saved while the publish ran, it is not replaced.\n\n"
+        + "The standard sheets are built from the office layout in the database, and the live MASTER file is replaced only after "
+        + "verification succeeds.";
 
     private async void SaveLayout_Click(object sender, RoutedEventArgs e)
     {

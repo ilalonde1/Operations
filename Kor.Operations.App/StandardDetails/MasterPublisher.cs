@@ -58,6 +58,17 @@ internal sealed class MasterPublishPdfCaptureException : InvalidOperationExcepti
     }
 }
 
+/// <summary>F03: the MASTER on the share is not the file the publish hashed at its start (someone saved it meanwhile, or it could not
+/// be read to tell). The MASTER is not replaced and the drawings write is rolled back.</summary>
+internal sealed class MasterChangedDuringPublishException : InvalidOperationException
+{
+    internal MasterChangedDuringPublishException(Exception? inner = null)
+        : base("The MASTER file changed while the publish was running (or could not be read again to tell), so it was not replaced: "
+            + "whatever was saved into it is still there. Check the MASTER, then publish again. Nothing was published.", inner)
+    {
+    }
+}
+
 internal sealed record MasterPublishResult(
     int ApprovedCount,
     int AuthoringDetailCount,
@@ -167,6 +178,10 @@ internal sealed class MasterPublisher
     internal async Task<MasterPublishResult> PublishAsync(TimeSpan bridgeTimeout, string changedBy, bool allowPdfCaptureFailures = false)
     {
         ValidateOptions();
+        // F24 (audit 18 Dec): without the promoter connection a publish can neither store the drawings it captures nor record what it
+        // built, and it used to replace the MASTER anyway (as a capture "failure" the person could publish past). It does not start.
+        if (_promoterRepository is null)
+            throw new InvalidOperationException(NoPromoter);
 
         var masterRevitDirectory = Path.GetDirectoryName(Path.GetFullPath(_options.MasterPath))
             ?? throw new InvalidOperationException("MASTER path must include a directory.");
@@ -190,7 +205,7 @@ internal sealed class MasterPublisher
         var steps = new PublishSteps(Log, "Publish to Master");
         try
         {
-            var session = await _bridge.SendAsync(new { verb = "ping" }, bridgeTimeout);
+            var session = await FirstPingAsync(bridgeTimeout);
             var sourceFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.AuthoringPath }, bridgeTimeout);
             var masterFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.MasterPath }, bridgeTimeout);
             RequireCompatibleRevitVersion(TryGetString(session.Result, "revit"),
@@ -210,6 +225,7 @@ internal sealed class MasterPublisher
                 .GroupBy(x => x.ViewElementId!.Value)
                 .ToDictionary(g => g.Key, g => g.First().DetailNumber);
             var lastBuild = await LoadLastBuildAsync(detailNumbers);
+            RequireRecordedSinceLastPublish(previousLock, lastBuild);
             IReadOnlyList<OfficeLayoutRow>? office = null;
             try { office = await _standardsRepository.LoadOfficeLayoutAsync(); }
             catch (Exception ex) when (ex is InvalidOperationException or Microsoft.Data.SqlClient.SqlException)
@@ -220,7 +236,7 @@ internal sealed class MasterPublisher
 
             steps.Done("catalogue reads");
 
-            var inputs = await ReadPublishInputsAsync(session.Result, lastBuild, approved, bindings, office);
+            var inputs = await ReadPublishInputsAsync(session.Result, approved, bindings, office);
             steps.Done("MASTER and AUTHORING hashes");
             var decision = PublishSkip.Decide(lastBuild, inputs.Hashes, inputs.AuthoringHasUnsavedEdits,
                 office is null ? null : OfficeLayoutSave.Plan(office, lastBuild.Placements, detailNumbers));
@@ -388,6 +404,12 @@ internal sealed class MasterPublisher
             if (authoringNow != openedAt)
                 throw new AuthoringFileException("The authoring file was saved while the publish was running, so the master was not replaced. Publish again to use the saved file. Nothing was published.");
 
+            // F03 (audit 18 Dec): the drift check compares only the standard sheets' viewports and titles, and only at the start. The
+            // MASTER is read again here, in full, and must be byte-for-byte the file hashed at the start; its size and write time are
+            // compared once more at the very moment of the replace (the full read takes a minute or more over the VPN).
+            var masterChecked = await RequireMasterAsAtStartAsync(controllerMasterPath, inputs.Hashes.MasterSha256);
+            steps.Done("MASTER read again: unchanged since the start");
+
             await ReleaseTempDocumentAsync(tempDocToken, bridgeTimeout);
             steps.Done("release the temp document");
             long? replaceMs = null;
@@ -396,6 +418,8 @@ internal sealed class MasterPublisher
             {
                 string? Replace()
                 {
+                    if (!Equals(StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath), masterChecked))
+                        throw new MasterChangedDuringPublishException();
                     commitStarted = true;
                     var replaceClock = System.Diagnostics.Stopwatch.StartNew();
                     WritePublishLock(publishLock, "committing", controllerTempMasterPath, null);
@@ -414,9 +438,8 @@ internal sealed class MasterPublisher
                     }
                     return backup;
                 }
-                backupPath = _promoterRepository is null
-                    ? Replace()
-                    : await _promoterRepository.CommitPublishedDrawingsAsync(drawings,
+                // Never without the promoter (F24, refused at the start): the replace runs only inside the drawings commit.
+                backupPath = await _promoterRepository!.CommitPublishedDrawingsAsync(drawings,
                         $"Publish {Path.GetFileName(_options.MasterPath)}", changedBy, $"Publish to Master {DateTime.UtcNow:O}",
                         Replace,
                         backup => RestoreMaster(controllerMasterPath, backup));
@@ -424,6 +447,12 @@ internal sealed class MasterPublisher
                 // G4 (row 9674): the drawings write and the replace run inside one commit; the replace is timed on its own, so
                 // the database's share is the rest (it is one stored-procedure pair per drawing, in one transaction).
                 steps.Done($"commit: {drawings.Count} drawing(s) written and the MASTER replaced (the replace itself {replaceMs} ms)");
+            }
+            catch (MasterChangedDuringPublishException)
+            {
+                // Refused before the replace began: the drawings write was rolled back, the MASTER is as someone saved it, and the
+                // lock goes back to the last publish's record (the finally).
+                throw;
             }
             catch (Exception ex)
             {
@@ -445,9 +474,12 @@ internal sealed class MasterPublisher
 
             // Outside the try above: by here the MASTER is replaced and the catalogue committed, so a lock that cannot be
             // marked complete is not a failed replacement (review 4873/4874) and must not be reported as one.
+            // F25 (audit 18 Dec): a build that was NOT recorded leaves the lock "unrecorded", naming the build the MASTER no longer
+            // matches; the next publish holds until a later build is recorded (Save layout) - see RequireRecordedSinceLastPublish.
             try
             {
-                WritePublishLock(publishLock, "complete", controllerTempMasterPath, backupPath);
+                if (recordFailure is null) WritePublishLock(publishLock, "complete", controllerTempMasterPath, backupPath);
+                else WritePublishLock(publishLock, Unrecorded, controllerTempMasterPath, backupPath, unrecordedAfterBuild: lastBuild.Id);
             }
             catch (Exception lockEx)
             {
@@ -456,6 +488,11 @@ internal sealed class MasterPublisher
                     + "Do not publish again; check the lock file beside the MASTER and mark or remove it once the MASTER is confirmed. "
                     + (recordFailure ?? $"The build was recorded as build {recordedBuildId}."), lockEx);
             }
+
+            // F26 (audit 18 Dec): old MASTER backups are pruned only now - the commit returned and the build is recorded - and never
+            // the one this publish made. A publish whose build was not recorded prunes nothing.
+            if (recordFailure is null && backupPath is not null)
+                PruneMasterBackups(Path.GetDirectoryName(backupPath)!, Path.GetFileNameWithoutExtension(controllerMasterPath), keep: backupPath);
 
             // The temp file was moved over the MASTER; Revit's backups of it (from its second save) stay behind - remove them.
             var tempBackups = DeleteTempBackups(controllerTempMasterPath);
@@ -716,6 +753,47 @@ internal sealed class MasterPublisher
         File.Replace(restore, masterPath, failed, ignoreMetadataErrors: true);
     }
 
+    /// <summary>F24: why a publish with no promoter connection does not start.</summary>
+    internal const string NoPromoter = "No KorStandards promoter connection is configured on this PC, so a publish could not store the drawings it "
+        + "captures or record what it built. Nothing was published. Tell Ian.";
+
+    /// <summary>
+    /// ROW 10361: the publish's first question to the Revit computer waits <see cref="AuthoringFile.FirstAnswerTimeout"/> (or the
+    /// caller's timeout when that is shorter), not the publish's 15 minutes: on 16 Dec 23:26-23:41 a publish waited 15 minutes on
+    /// this ping because no Revit was open on KOR-302N. Nothing is opened, hashed or written before it answers; the publish lock is
+    /// put back as it was (the finally of <see cref="PublishAsync"/>).
+    /// </summary>
+    private async Task<BridgeReply> FirstPingAsync(TimeSpan bridgeTimeout)
+    {
+        var wait = AuthoringFile.FirstAnswerTimeout < bridgeTimeout ? AuthoringFile.FirstAnswerTimeout : bridgeTimeout;
+        try
+        {
+            return await _bridge.SendAsync(new { verb = "ping" }, wait);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new InvalidOperationException(NoRevitAnswering(_options, wait), ex);
+        }
+    }
+
+    /// <summary>The words of a first ping that got no answer: the computer named from the bridge share, the seconds waited.</summary>
+    internal static string NoRevitAnswering(StandardDetailsMasterPublishOptions options, TimeSpan waited)
+        => $"No Revit answering on {RevitComputer(options)}: it did not answer within {waited.TotalSeconds:0} seconds. "
+           + "Open Revit there (with no message box waiting), then publish again. Nothing was published.";
+
+    /// <summary>The Revit computer's name, read from the bridge share (\\KOR-302N\...); "the Revit computer" when it is not a share.</summary>
+    internal static string RevitComputer(StandardDetailsMasterPublishOptions options)
+    {
+        var root = options.BridgeRoot ?? "";
+        if (root.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            var host = root.TrimStart('\\').Split('\\', '/')[0];
+            if (host.Length > 0) return host.ToUpperInvariant();
+        }
+
+        return "the Revit computer";
+    }
+
     private void ValidateOptions()
     {
         if (!_options.IsConfigured)
@@ -777,22 +855,30 @@ internal sealed class MasterPublisher
     /// now (read in parallel; a file that cannot be read gives null, which matches nothing), the catalogue as read, and whether Revit
     /// holds unsaved AUTHORING edits (the ping's "modified"; a reply that does not say counts as unsaved). Also AUTHORING's size and
     /// write time, so the record can tell whether it changed while the publish ran.
-    /// Db 205: a file whose size and write time equal the ones <paramref name="lastBuild"/> recorded beside its hash is NOT read -
-    /// its recorded hash is reused (<see cref="StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync"/>, which names the fault
-    /// that misses); any other file is hashed in full, as before 205.</summary>
-    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, OfficeBuild lastBuild, IReadOnlySet<string> approved,
+    /// F04 (audit 18 Dec): BOTH FILES ARE READ IN FULL, every time. Db 205 let a file whose size and write time equalled the recorded
+    /// ones skip the read and reuse the recorded hash - and these hashes decide whether the publish is skipped and whether the drift
+    /// check is skipped, so a file rewritten with other bytes and its old size and write time was "unchanged". A skip is now decided
+    /// only on bytes read here. The price: each ~111 MB file takes 46-93 s over the VPN (8 Dec), read in parallel. A file whose size
+    /// or write time moved WHILE it was read gives no hash (null: counts as changed).</summary>
+    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, IReadOnlySet<string> approved,
         IReadOnlyList<CatalogueBindingRow> bindings, IReadOnlyList<OfficeLayoutRow>? office)
     {
-        async Task<string?> HashOrNull(string label, Func<string> path, string? recordedSha256, FileStamp? recordedStamp)
+        async Task<string?> HashOrNull(string label, Func<string> path)
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 var file = path();
-                var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, recordedSha256, recordedStamp);
-                Log.Information("Publish to Master: {Label} sha256 {Hash} {How} in {Ms} ms ({Path})", label, Short(read.Sha256),
-                    read.Reused ? $"reused from build {lastBuild.Id} (size and write time unchanged; content not read)" : "read", clock.ElapsedMilliseconds, file);
-                // read.Stamp is dropped here on purpose: the build records the MASTER's stamp from its read-back after the replace,
+                // No recorded hash or stamp is passed: the bytes are always read (F04).
+                var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, null, null);
+                if (read.Stamp is null)
+                {
+                    Log.Warning("Publish to Master: the {Label} changed while it was read ({Path}); it counts as changed", label, file);
+                    return null;
+                }
+
+                Log.Information("Publish to Master: {Label} sha256 {Hash} read in {Ms} ms ({Path})", label, Short(read.Sha256), clock.ElapsedMilliseconds, file);
+                // read.Stamp is not recorded from here: the build records the MASTER's stamp from its read-back after the replace,
                 // and AUTHORING's from AuthoringStamp() taken around this read (review 4988).
                 return read.Sha256;
             }
@@ -803,10 +889,9 @@ internal sealed class MasterPublisher
             }
         }
 
-        var was = lastBuild.Hashes;
-        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath), was?.MasterSha256, was?.MasterStamp);
+        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath));
         var authoringStampBefore = AuthoringStamp();
-        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath), was?.AuthoringSha256, was?.AuthoringStamp);
+        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath));
         await Task.WhenAll(master, authoring);
         var authoringHash = Equals(authoringStampBefore, AuthoringStamp()) ? authoring.Result : null; // written while it was read
         var catalogue = office is null ? null : PublishSkip.CatalogueSha256(approved, bindings, office);
@@ -871,6 +956,31 @@ internal sealed class MasterPublisher
     }
 
     private sealed record PublishInputs(OfficeBuildHashes Hashes, bool AuthoringHasUnsavedEdits, FileStamp? AuthoringStamp);
+
+    /// <summary>F03: the MASTER read again in full just before the commit; it must be the bytes hashed at the start (none there at the
+    /// start: none there now). Returns its size and write time as read, which the replace compares once more. Throws
+    /// <see cref="MasterChangedDuringPublishException"/> otherwise, including when the start hash is not known or the file moved
+    /// while it was read: a change cannot then be ruled out.</summary>
+    private async Task<FileStamp?> RequireMasterAsAtStartAsync(string controllerMasterPath, string? masterSha256AtStart)
+    {
+        if (StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath) is null)
+            return masterSha256AtStart is null ? null : throw new MasterChangedDuringPublishException();
+
+        FileHashRead read;
+        try { read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(controllerMasterPath, null, null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new MasterChangedDuringPublishException(ex);
+        }
+
+        if (read.Stamp is null || !PublishSkip.Same(read.Sha256, masterSha256AtStart))
+        {
+            Log.Warning("Publish to Master: the MASTER is not the file hashed at the start (start {Start}, now {Now}); not replaced", Short(masterSha256AtStart), Short(read.Sha256));
+            throw new MasterChangedDuringPublishException();
+        }
+
+        return read.Stamp;
+    }
 
     /// <summary>The first 12 hex characters of a hash, for the log; "none" when it is not known.</summary>
     private static string Short(string? hash) => hash is { Length: >= 12 } ? hash[..12] : "none";
@@ -1062,7 +1172,7 @@ internal sealed class MasterPublisher
             throw new InvalidOperationException($"The MASTER is open in Revit and the connector did not say whether it has unsaved changes, so it cannot be {failedTo}. Close the MASTER in Revit, {then}. {nothing}");
         if (modified)
             throw new InvalidOperationException(use == MasterUse.Check
-                ? $"The MASTER is open in Revit with unsaved changes. Save layout or close it without saving, {then}. {nothing}"
+                ? $"The MASTER is open in Revit with unsaved changes. Save it in Revit and use Save layout (which reads only the saved file), or close it without saving, {then}. {nothing}"
                 : $"The MASTER is open in Revit with unsaved changes. Save it in Revit (Save layout reads the saved file), {then}. {nothing}");
     }
 
@@ -1089,7 +1199,7 @@ internal sealed class MasterPublisher
     {
         string Failed(string why) =>
             $"The MASTER was replaced, but what it holds was NOT recorded in KorStandards: {why} "
-            + $"The next publish will compare the MASTER with build {lastBuild.Id} and stop; record the MASTER's layout before publishing again.";
+            + $"The next publish is held (the MASTER no longer matches build {lastBuild.Id}); use Save layout to record the MASTER's sheets before publishing again.";
 
         if (_promoterRepository is null)
             return (null, Failed("no KorStandards promoter connection is configured."));
@@ -1185,8 +1295,9 @@ internal sealed class MasterPublisher
                 throw new IOException("A MASTER backup already exists for this second. Retry the publish to preserve it.");
             }
 
+            // No pruning here (F26): the backup just made is what a failed commit restores, so old ones are pruned by the publish
+            // only after the commit and the build record (PruneMasterBackups).
             File.Replace(tempMasterPath, masterPath, destinationBackupFileName: backupPath, ignoreMetadataErrors: true);
-            PruneMasterBackups(archiveDirectory, masterName);
             return backupPath;
         }
 
@@ -1194,15 +1305,19 @@ internal sealed class MasterPublisher
         return null;
     }
 
-    private static void PruneMasterBackups(string archiveDirectory, string masterName)
+    /// <summary>Keeps the five newest backups of this MASTER by name, and ALWAYS <paramref name="keep"/> (the one the publish just made,
+    /// even when five later-named ones are there, e.g. after a clock correction). Best-effort: a file that cannot be deleted stays.</summary>
+    internal static void PruneMasterBackups(string archiveDirectory, string masterName, string keep)
     {
         try
         {
             var pattern = $"^{Regex.Escape(masterName)}\\.\\d{{8}}-\\d{{6}}\\.rvt$";
+            var kept = Path.GetFullPath(keep);
             var obsolete = Directory.EnumerateFiles(archiveDirectory)
                 .Where(path => Regex.IsMatch(Path.GetFileName(path), pattern, RegexOptions.IgnoreCase))
+                .Where(path => !string.Equals(Path.GetFullPath(path), kept, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
-                .Skip(5)
+                .Skip(4)
                 .ToList();
             foreach (var path in obsolete)
             {
@@ -1269,6 +1384,25 @@ internal sealed class MasterPublisher
         }
     }
 
+    /// <summary>
+    /// F25 (audit 18 Dec): a publish that replaced the MASTER and could not record its build leaves the lock <see cref="Unrecorded"/>
+    /// with the build it no longer matches. The next publish HOLDS until a later build is recorded (Save layout records one): the
+    /// drift check would otherwise compare the MASTER with that older build, and identical placements would pass it. Only Publish to
+    /// Master holds; Add detail, Open PDF and the other users of the lock do not change the MASTER and are not stopped.
+    /// </summary>
+    internal static void RequireRecordedSinceLastPublish(byte[] previousLock, OfficeBuild lastBuild)
+    {
+        var text = System.Text.Encoding.UTF8.GetString(previousLock).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+        if (!text.StartsWith('{')) return;
+        using var state = JsonDocument.Parse(text);
+        if (!state.RootElement.TryGetProperty("phase", out var phase) || phase.GetString() != Unrecorded) return;
+        var after = state.RootElement.TryGetProperty("unrecordedAfterBuild", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetInt32() : int.MaxValue;
+        if (lastBuild.Id > after) return;
+        throw new InvalidOperationException(
+            $"The last publish replaced the MASTER but could not record what it built, so the MASTER cannot be checked against build {lastBuild.Id}. "
+            + "Use Save layout to record the MASTER's sheets, then publish again. Nothing was published.");
+    }
+
     /// <summary>Puts back the bytes the lock held before this publish (see <see cref="AcquirePublishLock"/>). Called from the
     /// publish's finally on a stop before the commit began; a failure here is not allowed to replace the stop's own error, and a
     /// lock left at "preparing" refuses nothing (only "committing" does).</summary>
@@ -1287,11 +1421,16 @@ internal sealed class MasterPublisher
         }
     }
 
-    internal static void WritePublishLock(FileStream stream, string phase, string? candidate, string? backup)
+    /// <summary>F25: the lock's phase after a publish that replaced the MASTER but could not record what it built.</summary>
+    internal const string Unrecorded = "unrecorded";
+
+    /// <param name="unrecordedAfterBuild">With <see cref="Unrecorded"/>: the last build recorded before that publish; the next publish holds
+    /// until a later one is recorded.</param>
+    internal static void WritePublishLock(FileStream stream, string phase, string? candidate, string? backup, int? unrecordedAfterBuild = null)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
         {
-            phase, candidate, backup, machine = Environment.MachineName, user = Environment.UserName, utc = DateTime.UtcNow,
+            phase, candidate, backup, machine = Environment.MachineName, user = Environment.UserName, utc = DateTime.UtcNow, unrecordedAfterBuild,
         }));
         stream.Position = 0;
         stream.Write(bytes);

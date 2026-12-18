@@ -40,7 +40,9 @@ internal sealed record AuthoringView(long Id, string Name, string Kind);
 /// </summary>
 internal sealed class AuthoringFile
 {
-    private static readonly TimeSpan FirstAnswerTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>How long the first question to the Revit computer waits: a Revit that is open answers a ping in seconds; none open
+    /// never answers. Publish to Master's first ping waits this long too (row 10361), not the publish's 15 minutes.</summary>
+    internal static readonly TimeSpan FirstAnswerTimeout = TimeSpan.FromSeconds(60);
 
     private readonly DrafterBridgeClient _bridge;
     private readonly StandardDetailsMasterPublishOptions _options;
