@@ -114,7 +114,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         }
     }
 
-    internal async Task<(bool ok, string message)> PromoteAsync(string detailNumber, string toConfidence, string basis, string changedBy)
+    /// <param name="signature">F33 (db 210, NEEDS 210 when given): the content signature of the drawing being approved; sent as @Signature only
+    /// when given (an approval without one is adopted at the next publish's capture).</param>
+    internal async Task<(bool ok, string message)> PromoteAsync(string detailNumber, string toConfidence, string basis, string changedBy, string? signature = null)
     {
         try
         {
@@ -123,10 +125,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             await using var cmd = new SqlCommand("detail.PromoteDetail", cn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.CommandTimeout = SqlTimeouts.UiFacing;
-            AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
-            AddNVarChar(cmd, "@ToConfidence", 32, toConfidence);
-            AddNVarChar(cmd, "@Basis", 1000, basis);
-            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            AddPromoteParameters(cmd, detailNumber, toConfidence, basis, changedBy, signature);
 
             await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync())
@@ -146,6 +145,29 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         {
             return (false, ex.Message);
         }
+    }
+
+    internal static void AddPromoteParameters(SqlCommand cmd, string detailNumber, string toConfidence, string basis, string changedBy, string? signature)
+    {
+        AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
+        AddNVarChar(cmd, "@ToConfidence", 32, toConfidence);
+        AddNVarChar(cmd, "@Basis", 1000, basis);
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        if (signature is not null) cmd.Parameters.Add("@Signature", SqlDbType.Char, 64).Value = signature;
+    }
+
+    /// <summary>F33 (db 210, NEEDS 210): detail.CheckCapturedSignature. Its answer row: DetailNumber, Outcome, ... read by name.</summary>
+    public async Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand("detail.CheckCapturedSignature", cn) { CommandType = CommandType.StoredProcedure, CommandTimeout = SqlTimeouts.UiFacing };
+        AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
+        cmd.Parameters.Add("@Signature", SqlDbType.Char, 64).Value = signature;
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) throw new InvalidOperationException($"CheckCapturedSignature returned no row for {detailNumber}; nothing was confirmed.");
+        return new CapturedSignatureCheck(r.GetString(r.GetOrdinal("DetailNumber")), r.GetString(r.GetOrdinal("Outcome")));
     }
 
     // Parts share the details' confidence ladder: detail.PromoteComponent, keyed on (FamilyName, TypeName).

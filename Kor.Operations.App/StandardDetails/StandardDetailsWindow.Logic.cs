@@ -1174,6 +1174,10 @@ public partial class StandardDetailsWindow
 
     internal const string BindingRefusalAdvice = "For a deleted drawing, use Add detail (or Reconcile) to bind the detail to the view that shows it now, then publish again.";
 
+    /// <summary>F33: why Approve does nothing on a PC that cannot reach the Revit computer.</summary>
+    internal const string ApprovalNeedsRevit = "Approving a detail reads its drawing on the Revit computer, so the approval names the drawing approved. "
+        + "This PC is not set up to reach it (StandardDetails.BridgeRoot). Nothing was approved. Tell Ian.";
+
     internal const string ReBindBasis = "Re-bound at Publish to Master: the view was renamed in the authoring file (F05)";
 
     /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
@@ -1829,8 +1833,23 @@ public partial class StandardDetailsWindow
         if (MessageBox.Show(this, $"{verb} {detail.DetailNumber} — {detail.Title}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to DetailHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
+            // F33 (audit 18 Dec, db 210): approving a detail names the drawing approved - read on the Revit computer first; without it, no approval.
+            string? signature = null;
+            if (toConfidence == "human-confirmed" && !detail.IsSheet)
+            {
+                if (_masterPublishOptions is not { IsConfigured: true } options || _korStandardsRepo is null)
+                {
+                    MessageBox.Show(this, ApprovalNeedsRevit, $"Standard Details — {verb}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                SetActivityMessage($"Reading the drawing of {detail.DetailNumber} on the Revit computer...", BannerTone.Info);
+                signature = await new StandardDetailsSheetComposer(new DrafterBridgeClient(options.BridgeRoot), options)
+                    .ApprovalSignatureAsync(detail.DetailNumber, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            }
+
             var basis = $"Set to {toConfidence} in Standard Details by {_userIdentity}";
-            var (ok, message) = await _promoterRepo.PromoteAsync(detail.DetailNumber, toConfidence, basis, _userIdentity);
+            var (ok, message) = await _promoterRepo.PromoteAsync(detail.DetailNumber, toConfidence, basis, _userIdentity, signature);
             if (!ok)
             {
                 SetActivityMessage(message, BannerTone.Error);

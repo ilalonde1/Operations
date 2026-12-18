@@ -94,6 +94,10 @@ internal sealed class WritesNothingRecorder : IMasterPublishRecorder
         IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy,
         Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null)
         => throw new InvalidOperationException("The live publish check never saves a layout.");
+
+    /// <summary>F33: writes nothing, so it never asks KorStandards; every drawing is taken as the one approved.</summary>
+    public Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+        => Task.FromResult(new CapturedSignatureCheck(detailNumber, "same"));
 }
 
 internal sealed class LivePublishCheckAttribute : FactAttribute

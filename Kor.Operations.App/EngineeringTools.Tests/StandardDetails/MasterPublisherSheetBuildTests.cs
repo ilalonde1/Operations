@@ -146,6 +146,49 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Empty(_recorder.Events);
     }
 
+    /// <summary>F33 (audit 18 Dec, DECIDE 6, db 210): every approved drawing is signed in the built temp and checked against its approval
+    /// before any PDF is captured; one that changed since it was approved stops the publish, named, before the capture and the replace.</summary>
+    [Fact]
+    public async Task Each_approved_drawing_is_checked_against_its_approval_before_capture()
+    {
+        await PublishAsync();
+
+        Assert.Equal(new[] { "KOR-D-00001 ffffffff", "KOR-D-00002 aaaaaaaa" }, _recorder.SignaturesChecked.OrderBy(x => x));
+        var verbs = _bridge.Requests().Select(r => r["verb"]!.GetValue<string>() == "query" ? "query " + r["kind"]!.GetValue<string>() : r["verb"]!.GetValue<string>()).ToList();
+        Assert.True(verbs.LastIndexOf("query viewsignature") < verbs.IndexOf("exportviews"));
+        Assert.All(_bridge.All("query").Where(r => r["kind"]!.GetValue<string>() == "viewsignature"),
+            r => Assert.Contains(".publishing.", r["docPath"]!.GetValue<string>())); // the built temp, the file that is captured
+    }
+
+    [Theory]
+    [InlineData("back-to-pending", "- KOR-D-00002: its drawing differs from the one approved")]
+    [InlineData("not-approved", "- KOR-D-00002: it is no longer approved")]
+    public async Task A_drawing_changed_since_its_approval_stops_the_publish_before_capture_named(string outcome, string line)
+    {
+        _recorder.SignatureOutcomes["KOR-D-00002"] = outcome;
+
+        var stop = await Assert.ThrowsAsync<MasterPublishSignatureChangedException>(PublishAsync);
+
+        Assert.Contains("1 detail(s) changed in the authoring file after they were approved", stop.Message);
+        Assert.Contains(line, stop.Message);
+        Assert.DoesNotContain("exportviews", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+    }
+
+    [Fact]
+    public async Task A_connector_that_gives_no_signature_stops_the_publish()
+    {
+        _bridge.NoSignature = true;
+
+        var stop = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.StartsWith("The Revit connector gave no drawing signature for KOR-D-0000", stop.Message);
+        Assert.DoesNotContain("exportviews", _bridge.Verbs());
+        Assert.Empty(_recorder.SignaturesChecked);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+    }
+
     [Fact]
     public void Only_a_renamed_drafting_view_or_legend_is_offered_its_re_bind()
     {
@@ -1194,6 +1237,16 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             return Task.FromResult(Reply);
         }
 
+        /// <summary>F33: what detail.CheckCapturedSignature answers per detail ('same' unless set), and every (detail, signature) asked.</summary>
+        internal Dictionary<string, string> SignatureOutcomes { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal List<string> SignaturesChecked { get; } = new();
+
+        public Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+        {
+            lock (SignaturesChecked) SignaturesChecked.Add($"{detailNumber} {signature[..8]}");
+            return Task.FromResult(new CapturedSignatureCheck(detailNumber, SignatureOutcomes.GetValueOrDefault(detailNumber, "same")));
+        }
+
         internal IReadOnlyList<OfficeLayoutSheetSave>? SavedSheets { get; private set; }
 
         public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
@@ -1235,6 +1288,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         /// <summary>The views a publish deleted come back, as in a fresh copy of the authoring file: for a second publish in one test.</summary>
         internal void ForgetDeletes() => _deleted.Clear();
+
+        /// <summary>F33: the connector answers viewsignature with no signature (as before bridge 1.0.86).</summary>
+        internal bool NoSignature { get; set; }
 
         /// <summary>F05: a view renamed in the authoring file (the query views answers this name).</summary>
         internal Dictionary<long, string> Renamed { get; } = new();
@@ -1347,6 +1403,10 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                             : new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false }).ToArray(),
                     };
                 case "query" when S("kind") == "fileinfo": return new { format = "2024" };
+                case "query" when S("kind") == "viewsignature":
+                    // Bridge 1.0.86: the view's content signature, 64 lower-case hex; null answers as a connector before 1.0.86 (no signature).
+                    var signed = r["viewId"]!.GetValue<long>();
+                    return NoSignature ? (object)new { view = "x", id = signed } : new { view = "x", id = signed, signature = new string((char)('a' + signed % 6), 64) };
                 case "query" when S("kind") == "views":
                     return new
                     {

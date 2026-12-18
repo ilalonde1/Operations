@@ -455,6 +455,29 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         Assert.DoesNotContain(_master, _revit.OpenPaths());
     }
 
+    /// <summary>F33 (audit 18 Dec, db 210): Approve reads the signature of the drawing being approved in the CURRENT authoring file, lower case;
+    /// a renamed view or a connector that gives no signature stops it ("It was not approved.").</summary>
+    [Fact]
+    public async Task Approve_reads_the_signature_of_the_drawing_it_approves()
+    {
+        var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options);
+
+        var signature = await composer.ApprovalSignatureAsync("KOR-D-01689", 500, "NEW DETAIL", Timeout);
+
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("NEW DETAIL"))).ToLowerInvariant(), signature);
+        var asked = _revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "viewsignature");
+        Assert.Equal(_authoring, (string?)asked["docPath"]);
+        Assert.Equal(500L, (long)asked["viewId"]!);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+
+        var renamed = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", 500, "ANOTHER", Timeout));
+        Assert.Equal("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. It was not approved.", renamed.Message);
+
+        _revit.Signs = false;
+        var old = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", 500, "NEW DETAIL", Timeout));
+        Assert.Equal("The Revit computer gave no signature for the drawing of KOR-D-01689 (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian. It was not approved.", old.Message);
+    }
+
     /// <summary>F08 (audit 18 Dec): the DWG is the PUBLISHED drawing. An edit made in AUTHORING since the last publish is not exported;
     /// a MASTER already open and clean is used where it stands and left open; one open with unsaved changes stops it.</summary>
     [Fact]
@@ -800,6 +823,8 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         /// <summary>Pictures the finished DWG links, written beside it and listed in the row.</summary>
         internal string[] Pictures { get; set; } = [];
         internal Action<string>? OnOpen { get; set; }
+        /// <summary>F33: viewsignature answers a signature (bridge 1.0.86); false answers as an older connector.</summary>
+        internal bool Signs { get; set; } = true;
         internal string Active => Path.GetFileNameWithoutExtension(_active);
 
         internal void Open(string path)
@@ -897,6 +922,12 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
                         format = "dwg", setup = ReportsSetup ?? (setup.Length > 0 ? setup : "(Revit defaults)"), colors = "true",
                         exported = new JsonArray(row),
                     };
+                case "query" when (string)r["kind"]! == "viewsignature":
+                    // Bridge 1.0.86 (F33): the view's content signature; here a stand-in made from its name, 64 hex characters (upper case: the
+                    // app lower-cases it, db 210's form). Signs is null: a connector before 1.0.86, no signature.
+                    var signedView = Asked(r).Views.Single(v => v.Id == (long)r["viewId"]!);
+                    return Signs ? new { view = signedView.Name, id = signedView.Id, signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(signedView.Name))) }
+                        : (object)new { view = signedView.Name, id = signedView.Id };
                 case "query":
                     return new { views = Asked(r).Views.Select(v => new { id = v.Id, name = v.Name, type = v.Kind, isTemplate = false }).ToArray() };
                 case "getparams":

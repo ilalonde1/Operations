@@ -544,6 +544,10 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
         public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
             IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
             => throw new System.InvalidOperationException("The publish proof never saves a layout.");
+
+        /// <summary>F33: the proof writes nothing to KorStandards, so the drawings are taken as the ones approved.</summary>
+        public Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+            => Task.FromResult(new CapturedSignatureCheck(detailNumber, "same"));
     }
 
     private static string Conn(string name)

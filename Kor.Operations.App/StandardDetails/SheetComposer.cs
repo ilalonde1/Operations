@@ -466,6 +466,29 @@ internal sealed class StandardDetailsSheetComposer
         }
     }
 
+    internal const string NotApproved = "It was not approved.";
+
+    /// <summary>F33 (audit 18 Dec, db 210): the content signature of the drawing a gatekeeper is approving, read in the CURRENT authoring file
+    /// (bridge 1.0.86 query viewsignature), so the approval names the drawing it approved and a later change sends the detail back to
+    /// pending at the next publish. The view must still have the name the catalogue records.</summary>
+    internal async Task<string> ApprovalSignatureAsync(string detailNumber, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
+    {
+        var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber.Trim(), NotApproved);
+        return await ApprovalSignatureAsync(detailNumber.Trim(), viewElementId, viewName, bridgeTimeout);
+    }
+
+    internal Task<string> ApprovalSignatureAsync(string detailNumber, long viewElementId, string viewName, TimeSpan bridgeTimeout)
+        => new AuthoringFile(_bridge, _options).WithCurrentAsync(NotApproved, async reads =>
+        {
+            var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
+                ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
+            if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
+                throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
+            var reply = await reads.SendAsync(new { verb = "query", kind = "viewsignature", docPath = reads.DocPath, viewId = viewElementId }, $"read the drawing of {detailNumber}");
+            return MasterPublisher.SignatureOf(reply.Result)
+                ?? throw reads.Stop($"The Revit computer gave no signature for the drawing of {detailNumber} (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian.");
+        }, bridgeTimeout);
+
     /// <summary>What Open PDF asks exportviews for when no PDF is stored: black and white, the word the publish's capture sends.</summary>
     internal const string PdfColours = "bw";
 

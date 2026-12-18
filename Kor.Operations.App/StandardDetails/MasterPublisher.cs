@@ -151,6 +151,30 @@ internal interface IMasterPublishRecorder
     Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
         IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy,
         Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null);
+
+    /// <summary>F33 (db 210, NEEDS 210): detail.CheckCapturedSignature - the drawing about to be captured against the one approved.</summary>
+    Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy);
+}
+
+/// <summary>F33: detail.CheckCapturedSignature's answer: 'same', 'adopted' (none was recorded at approval), 'back-to-pending' (the drawing
+/// changed after it was approved; the detail is pending again) or 'not-approved'.</summary>
+internal sealed record CapturedSignatureCheck(string DetailNumber, string Outcome)
+{
+    internal bool StaysApproved => Outcome is "same" or "adopted";
+}
+
+/// <summary>F33 (DECIDE 6, Ian #156968: "a changed drawing must be re-approved before publish"): details whose drawing changed after it was
+/// approved are pending again; the publish stops before the capture, naming them, and the next publish leaves them out.</summary>
+internal sealed class MasterPublishSignatureChangedException : InvalidOperationException
+{
+    internal MasterPublishSignatureChangedException(IReadOnlyList<CapturedSignatureCheck> changed)
+        : base($"Publish stopped: {changed.Count} detail(s) changed in the authoring file after they were approved, so they are pending again and "
+            + "need approving again. Nothing was published; the MASTER was not replaced. Publish again to publish without them, or approve them again first."
+            + Environment.NewLine + string.Join(Environment.NewLine, changed.Select(c => $"- {c.DetailNumber}: "
+                + (c.Outcome == "back-to-pending" ? "its drawing differs from the one approved" : "it is no longer approved"))))
+        => Changed = changed;
+
+    internal IReadOnlyList<CapturedSignatureCheck> Changed { get; }
 }
 
 internal sealed class MasterPublisher
@@ -430,9 +454,17 @@ internal sealed class MasterPublisher
 
             var captureTargets = verifiedDetails.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
                 .Select(g => new PublishedDetailViewRow(g.Key, g.OrderBy(x => x.ViewId).First().ViewId)).ToList();
+            // F33 (audit 18 Dec, DECIDE 6): each approved drawing about to be captured is signed (bridge 1.0.86 query viewsignature) and checked
+            // against the drawing that was approved (db 210 CheckCapturedSignature); one that changed is pending again and stops the publish here.
+            var changedSinceApproval = await CheckSignaturesAsync(captureTargets, tempMasterPath, changedBy, bridgeTimeout);
+            steps.Done($"drawings checked against their approvals ({captureTargets.Count})");
+            if (changedSinceApproval.Count > 0)
+                throw new MasterPublishSignatureChangedException(changedSinceApproval);
+
             var (pdfCapture, drawings) = await CapturePublishedPdfsAsync(captureTargets, tempMasterPath, bridgeTimeout);
             steps.Done($"PDF capture ({pdfCapture.CapturedCount} of {pdfCapture.TargetCount})");
             pdfCapture.EnsurePublishAllowed(allowPdfCaptureFailures);
+
 
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (!approved.SetEquals(currentApproved))
@@ -756,6 +788,36 @@ internal sealed class MasterPublisher
         var notCaptured = targets.Select(t => t.DetailNumber).Where(n => !capturedNumbers.Contains(n)).ToList();
         return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures, notCaptured), drawings);
     }
+
+    /// <summary>F33: each target's view signed in <paramref name="documentPath"/> and checked against its approval, one at a time; the details
+    /// that are no longer approved (changed since approval, or approval withdrawn). A connector that gives no signature stops the publish.</summary>
+    private async Task<IReadOnlyList<CapturedSignatureCheck>> CheckSignaturesAsync(IReadOnlyList<PublishedDetailViewRow> targets, string documentPath,
+        string changedBy, TimeSpan bridgeTimeout)
+    {
+        var changed = new List<CapturedSignatureCheck>();
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            _reportProgress?.Invoke($"Checking each drawing against the one approved… {i + 1} of {targets.Count}");
+            var reply = await _bridge.SendAsync(new { verb = "query", kind = "viewsignature", docPath = documentPath, viewId = target.ViewElementId }, bridgeTimeout);
+            var signature = SignatureOf(reply.Result)
+                ?? throw new InvalidOperationException($"The Revit connector gave no drawing signature for {target.DetailNumber} (it needs KOR.Drafter bridge 1.0.86 or later), "
+                    + "so it cannot be told whether the drawing is the one approved. Nothing was published.");
+            var check = await _promoterRepository!.CheckCapturedSignatureAsync(target.DetailNumber, signature, changedBy);
+            if (!check.StaysApproved)
+            {
+                if (check.Outcome is not ("back-to-pending" or "not-approved"))
+                    throw new InvalidOperationException($"KorStandards answered '{check.Outcome}' for {target.DetailNumber}'s drawing, which this app does not know. Nothing was published.");
+                changed.Add(check);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>A viewsignature reply's "signature": 64 hex characters, lower case (db 210's form); null when there is none.</summary>
+    internal static string? SignatureOf(JsonElement result)
+        => TryGetString(result, "signature")?.Trim().ToLowerInvariant() is { Length: 64 } s && s.All(Uri.IsHexDigit) ? s : null;
 
     /// <summary>How many exported PDFs are read and rendered at once. Each holds one PDF (about 0.1-1 MB) and one 2400 px PNG.</summary>
     internal const int CaptureParallelism = 4;
