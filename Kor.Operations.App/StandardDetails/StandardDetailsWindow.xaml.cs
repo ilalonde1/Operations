@@ -40,6 +40,7 @@ public partial class StandardDetailsWindow : Window
     private bool _partsMode;               // true = Parts tab
     private bool _sheetsMode;              // true = Sheets tab
     private bool _openingCatalogPdf;       // guards against re-entering the catalog PDF export
+    private bool _exportingCad;            // guards against re-entering Export to CAD (one bridge: Open PDF waits too)
     private bool _openingReviewSet;        // guards against re-entering the review-set build
     private int _previewToken;             // guards against a slow image load landing after the selection moved on
     private bool _uiReady;                 // true after Loaded — chip/tab Checked events fire during XAML init and must no-op until then
@@ -433,7 +434,8 @@ public partial class StandardDetailsWindow : Window
         RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
-        OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
+        OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf && !_exportingCad;
+        UpdateExportCadButton();
         // While Publish or Save layout runs, no second Tools action and no Add detail can start (both go to the one bridge).
         ToolsButton.IsEnabled = !IsLongRunning;
         AddDetailButton.IsEnabled = !IsLongRunning;

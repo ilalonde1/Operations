@@ -1577,7 +1577,7 @@ public partial class StandardDetailsWindow
 
     private async void OpenSheetPdf_Click(object sender, RoutedEventArgs e)
     {
-        if (_openingCatalogPdf)
+        if (_openingCatalogPdf || _exportingCad)
         {
             return;
         }
@@ -1599,6 +1599,7 @@ public partial class StandardDetailsWindow
         var bridgeRoot = string.IsNullOrWhiteSpace(options.BridgeRoot) ? "." : options.BridgeRoot;
         _openingCatalogPdf = true;
         OpenSheetPdfButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = false;
         OpenSheetPdfButtonText.Text = "Generating…";
         try
         {
@@ -2065,7 +2066,85 @@ public partial class StandardDetailsWindow
         }
 
         DetailTypeCombo.IsEnabled = visible && _promoterRepo != null && _policy?.CanApproveOrReject() == true;
-        OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf;
+        OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf && !_exportingCad;
+        UpdateExportCadButton();
+    }
+
+    /// <summary>Export to CAD is shown beside Open PDF for a detail (not a sheet: the office sheets are in the MASTER, not the authoring
+    /// file it exports from) where the app is set up to reach the Revit computer - the same StandardDetails.BridgeRoot Open PDF needs to
+    /// make a PDF. No permission of its own: someone without access to the Revit computer's folder is refused in plain words.</summary>
+    private void UpdateExportCadButton()
+    {
+        var show = ShowsExportCad(OpenSheetPdfButton.Visibility == Visibility.Visible, DocumentsGrid.SelectedItem is DocumentRow { IsDetail: true, IsSheet: false },
+            _masterPublishOptions?.BridgeRoot);
+        ExportCadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ExportCadButton.IsEnabled = show && _korStandardsRepo != null && !_exportingCad && !_openingCatalogPdf;
+    }
+
+    internal static bool ShowsExportCad(bool openPdfShown, bool isDetailNotSheet, string? bridgeRoot)
+        => openPdfShown && isDetailNotSheet && !string.IsNullOrWhiteSpace(bridgeRoot);
+
+    private async void ExportCad_Click(object sender, RoutedEventArgs e)
+    {
+        if (_exportingCad || _openingCatalogPdf)
+        {
+            return;
+        }
+
+        if (DocumentsGrid.SelectedItem is not DocumentRow { IsDetail: true, IsSheet: false } detail)
+        {
+            MessageBox.Show(this, "Select a detail first. A sheet cannot be exported to CAD from here.", "Standard Details - Export to CAD", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_korStandardsRepo is null || _masterPublishOptions is not { IsConfigured: true } options)
+        {
+            SetActivityMessage("Export to CAD is not set up on this PC.", BannerTone.Warning);
+            MessageBox.Show(this, "Export to CAD needs the KorStandards catalogue and StandardDetails.AuthoringPath, MasterPath and BridgeRoot in App.config. Tell Ian.",
+                "Standard Details - Export to CAD", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = $"Export {detail.DetailNumber} to CAD",
+            Filter = "AutoCAD drawing (*.dwg)|*.dwg",
+            DefaultExt = ".dwg",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = StandardDetailsSheetComposer.CadFileName(detail.DetailNumber, detail.Title),
+            InitialDirectory = Directory.Exists(documents) ? documents : string.Empty
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        _exportingCad = true;
+        ExportCadButton.IsEnabled = false;
+        OpenSheetPdfButton.IsEnabled = false;
+        ExportCadButtonText.Text = "Exporting…";
+        try
+        {
+            SetActivityMessage($"Exporting {detail.DetailNumber} to CAD on the Revit computer...", BannerTone.Info);
+            var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(options.BridgeRoot), options);
+            var saved = await composer.ExportCadAsync(detail.DetailNumber, _korStandardsRepo, dialog.FileName, TimeSpan.FromMinutes(5));
+            SetActivityMessage($"Saved {detail.DetailNumber} as {saved}.", BannerTone.Success);
+            Log.Information("Standard Details: {DetailNumber} exported to CAD as {Saved}.", detail.DetailNumber, saved);
+        }
+        catch (Exception ex)
+        {
+            SetActivityMessage("The CAD file could not be made.", BannerTone.Error);
+            Log.Warning(ex, "Standard Details: Export to CAD failed for {DetailNumber}.", detail.DetailNumber);
+            ShowScrollableMessage("Standard Details - Export to CAD Failed", ex.Message, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _exportingCad = false;
+            ExportCadButtonText.Text = "Export to CAD";
+            UpdateActionStates();
+        }
     }
 
     private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged

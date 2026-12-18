@@ -661,14 +661,27 @@
                     <!-- action bar -->
                     <!-- Open PDF, Reject and Approve keep their size; the hint goes under them when there is no room beside. -->
                     <local:SplitRowPanel Grid.Row="2" Margin="0,14,0,0" MiddleWraps="True">
-                        <Button x:Name="OpenSheetPdfButton"
-                                Width="108"
-                                Style="{StaticResource RejectButtonStyle}"
-                                Click="OpenSheetPdf_Click"
-                                Visibility="Collapsed"
-                                ToolTip="Open selected catalog item as a PDF">
-                            <TextBlock x:Name="OpenSheetPdfButtonText" Text="Open PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
-                        </Button>
+                        <!-- Open PDF, and beside it Export to CAD (#156958): a detail's drawing as a DWG with the office layers, made on
+                             the Revit computer. Shown only where the app is set up to reach that computer (StandardDetails.BridgeRoot). -->
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="OpenSheetPdfButton"
+                                    Width="108"
+                                    Style="{StaticResource RejectButtonStyle}"
+                                    Click="OpenSheetPdf_Click"
+                                    Visibility="Collapsed"
+                                    ToolTip="Open selected catalog item as a PDF">
+                                <TextBlock x:Name="OpenSheetPdfButtonText" Text="Open PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                            <Button x:Name="ExportCadButton"
+                                    MinWidth="120"
+                                    Margin="10,0,0,0"
+                                    Style="{StaticResource RejectButtonStyle}"
+                                    Click="ExportCad_Click"
+                                    Visibility="Collapsed"
+                                    ToolTip="Save the selected detail as an AutoCAD drawing (DWG) with the office layers and pens, made on the Revit computer">
+                                <TextBlock x:Name="ExportCadButtonText" Text="Export to CAD" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                        </StackPanel>
                         <TextBlock x:Name="ActionHintText"
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
                                    Text=""/>

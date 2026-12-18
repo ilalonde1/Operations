@@ -118,17 +118,236 @@ internal sealed class StandardDetailsSheetComposer
             throw NoCapturedPdf(detailNumber);
         }
 
+        var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber, NoPdfMade);
+        var exported = await ExportDetailPdfAsync(detailNumber, viewElementId, viewName, bridgeTimeout);
+        return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
+    }
+
+    /// <summary>The drawing the catalogue binds a detail to: its canonical view's id and the name recorded with it.</summary>
+    private static async Task<(long ViewElementId, string ViewName)> DrawingOfAsync(KorStandardsReadRepository reader, string detailNumber, string nothing)
+    {
         var viewElementId = await reader.GetCanonicalViewElementIdAsync(detailNumber);
         var binding = (await reader.LoadCatalogueBindingAsync(includeRetired: true)).FirstOrDefault(x =>
             viewElementId is not null && x.ViewElementId == viewElementId
             && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         if (viewElementId is null || binding is null)
         {
-            throw new InvalidOperationException($"The catalogue does not say which drawing {detailNumber} is. {NoPdfMade}");
+            throw new InvalidOperationException($"The catalogue does not say which drawing {detailNumber} is. {nothing}");
         }
 
-        var exported = await ExportDetailPdfAsync(detailNumber, viewElementId.Value, binding.ViewName, bridgeTimeout);
-        return CopyPdfBytesToTempAndOpen(OwnPage(detail, isSheet, await File.ReadAllBytesAsync(exported), DateTime.UtcNow), detailNumber);
+        return (viewElementId.Value, binding.ViewName);
+    }
+
+    // ---------------------------------------------------------------- Export to CAD (#156958, plan PLAN-SD-REVIT-TO-CAD route A)
+
+    /// <summary>The saved Revit export setup that writes the office's JBP_ layer names (2,340 layer rules, 17 Dec read). Never left
+    /// out: without it Revit writes its own AIA names (A-DETL, G-ANNO-TEXT), which is what drafting does not want.</summary>
+    internal const string KorCadSetup = "KOR_STANDARD CAD EXPORT";
+    internal const string NoCadMade = "No CAD file was made.";
+
+    /// <summary>One catalogue detail out of the authoring file as a finished DWG at <paramref name="saveTo"/>: the drawing the
+    /// catalogue binds it to, read as Open PDF reads it.</summary>
+    internal async Task<string> ExportCadAsync(string detailNumber, KorStandardsReadRepository reader, string saveTo, TimeSpan bridgeTimeout)
+    {
+        detailNumber = detailNumber.Trim();
+        if (string.IsNullOrWhiteSpace(detailNumber))
+        {
+            throw new InvalidOperationException("Detail number is required before exporting to CAD.");
+        }
+
+        var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber, NoCadMade);
+        return await ExportDetailCadAsync(detailNumber, viewElementId, viewName, saveTo, bridgeTimeout);
+    }
+
+    /// <summary>
+    /// Exports one detail's drawing to CAD the way Open PDF exports its PDF: from the AUTHORING file, opened by its path and current,
+    /// and only when the view still has the name the catalogue records. ONE exportcad (bridge 1.0.82+) with the office setup
+    /// <see cref="KorCadSetup"/> and the KOR finish ("kor": every line recoloured to its KOR.ctb pen, AutoCAD on the Revit computer),
+    /// into a folder of its own under the bridge share's exports; the finished DWG (and any picture it links) is copied to
+    /// <paramref name="saveTo"/> and the folder removed.
+    /// Before anything is opened, a folder is made on the share: someone without access to it is refused in plain words. Before the
+    /// export, the file is asked for its saved setups (query exportsetups): a file without the office setup is refused, never exported
+    /// with Revit's own layer names.
+    /// DOES NOT: export a sheet (the office sheets are built into the MASTER at publish, not the authoring file), write a model, or
+    /// check the DWG's layers (the bridge's reply names the setup it used, and that is checked).
+    /// </summary>
+    internal async Task<string> ExportDetailCadAsync(string detailNumber, long viewElementId, string viewName, string saveTo, TimeSpan bridgeTimeout)
+    {
+        if (string.IsNullOrWhiteSpace(saveTo))
+        {
+            throw new InvalidOperationException($"No place to save the CAD file was chosen. {NoCadMade}");
+        }
+
+        var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-cad",
+            $"{SanitizeFileName(detailNumber)}-{DateTime.Now.ToString(TempPdfStamp, CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}");
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _bridge.Log.Warning(ex, "Standard Details: Export to CAD refused, no access to {Folder}", folder);
+            throw new AuthoringFileException($"Export to CAD runs on the Revit computer, and you do not have access to its folder. Ask Ian for access. {NoCadMade}", ex);
+        }
+        catch (IOException ex)
+        {
+            _bridge.Log.Warning(ex, "Standard Details: Export to CAD could not make {Folder}", folder);
+            throw new AuthoringFileException($"The Revit computer's export folder cannot be reached. Check that you are on the office network. {NoCadMade}", ex);
+        }
+
+        try
+        {
+            var dwg = await new AuthoringFile(_bridge, _options).WithCurrentAsync(NoCadMade, async reads =>
+            {
+                var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
+                    ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
+                if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
+                {
+                    throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
+                }
+
+                var setups = await reads.SendAsync(new { verb = "query", kind = "exportsetups", docPath = reads.DocPath }, "list the CAD export setups");
+                if (!HasSetup(setups.Result, KorCadSetup))
+                {
+                    _bridge.Log.Warning("Standard Details: the authoring file has no export setup {Setup}: {Reply}", KorCadSetup, setups.Result.ToString());
+                    throw reads.Stop($"The authoring file has no CAD export setup named \"{KorCadSetup}\", so the office layer names cannot be written. Tell Ian.");
+                }
+
+                var reply = await reads.SendAsync(new
+                {
+                    verb = "exportcad",
+                    docPath = reads.DocPath,
+                    views = new[] { viewName },
+                    folder,
+                    setup = KorCadSetup,
+                    kor = true
+                }, $"make the CAD file of {detailNumber}");
+
+                if (!TryResolveExportedCad(reply.Result, viewName, folder, out var file, out var pictures, out var why))
+                {
+                    _bridge.Log.Warning("Standard Details: the CAD file of {DetailNumber} was not exported: {Why}", detailNumber, why);
+                    throw reads.Stop($"Revit could not make the CAD file of {detailNumber}. The app's log says why.");
+                }
+
+                return (file, pictures);
+            }, bridgeTimeout);
+
+            return CopyCadBack(dwg.file, dwg.pictures, saveTo, detailNumber);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _bridge.Log.Warning(ex, "Standard Details: the CAD export folder {Folder} was left on the share", folder);
+            }
+        }
+    }
+
+    private string CopyCadBack(string file, IReadOnlyList<string> pictures, string saveTo, string detailNumber)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(Path.GetFullPath(saveTo)) is { Length: > 0 } target)
+            {
+                Directory.CreateDirectory(target);
+                foreach (var picture in pictures)
+                {
+                    File.Copy(picture, Path.Combine(target, Path.GetFileName(picture)), overwrite: true);
+                }
+            }
+
+            File.Copy(file, saveTo, overwrite: true);
+            return saveTo;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _bridge.Log.Warning(ex, "Standard Details: the CAD file of {DetailNumber} was made but not copied to {SaveTo}", detailNumber, saveTo);
+            throw new AuthoringFileException($"Revit made the CAD file of {detailNumber}, but it could not be saved to {saveTo}. Choose another place, then try again.", ex);
+        }
+    }
+
+    /// <summary>Whether a query exportsetups reply lists <paramref name="setup"/> (Revit matches setup names without regard to case).</summary>
+    internal static bool HasSetup(JsonElement result, string setup)
+        => EnumerateResultItems(result, "setups").Any(x => string.Equals(TryGetString(x, "name")?.Trim(), setup, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The finished DWG for the ONE view asked for out of an exportcad reply: exactly one row, for that view, made with the
+    /// office setup, and a file that is in <paramref name="folder"/> and there. Anything else is refused with the reason.</summary>
+    internal static bool TryResolveExportedCad(JsonElement result, string viewName, string folder, out string file, out IReadOnlyList<string> pictures, out string why)
+    {
+        file = "";
+        pictures = Array.Empty<string>();
+        if (!string.Equals(TryGetString(result, "setup"), KorCadSetup, StringComparison.OrdinalIgnoreCase))
+        {
+            why = $"the export used setup \"{TryGetString(result, "setup") ?? "(none)"}\", not \"{KorCadSetup}\"";
+            return false;
+        }
+
+        var rows = EnumerateResultItems(result, "exported").ToList();
+        if (rows.Count != 1)
+        {
+            why = $"the reply has {rows.Count} exported rows for one view";
+            return false;
+        }
+
+        var row = rows[0];
+        if (!string.Equals(TryGetString(row, "view"), viewName, StringComparison.Ordinal))
+        {
+            why = $"the reply exported \"{TryGetString(row, "view")}\", not \"{viewName}\"";
+            return false;
+        }
+
+        var made = TryGetString(row, "file") ?? "";
+        if (!InFolder(made, folder) || !string.Equals(Path.GetExtension(made), ".dwg", StringComparison.OrdinalIgnoreCase) || !File.Exists(made))
+        {
+            why = $"the finished DWG \"{made}\" is not a file in {folder}";
+            return false;
+        }
+
+        var linked = new List<string>();
+        if (TryGetProperty(row, "pictures", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var picture in list.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : ""))
+            {
+                if (!InFolder(picture, folder) || !File.Exists(picture))
+                {
+                    why = $"a picture the DWG links, \"{picture}\", is not a file in {folder}";
+                    return false;
+                }
+
+                linked.Add(picture);
+            }
+        }
+
+        file = made;
+        pictures = linked;
+        why = "";
+        return true;
+    }
+
+    private static bool InFolder(string path, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            return string.Equals(Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The name a detail's DWG is offered under: its number and title, as a file name.</summary>
+    internal static string CadFileName(string detailNumber, string title)
+    {
+        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
+        var name = $"{detailNumber.Trim()} {title.Trim()}".Trim();
+        var cleaned = Regex.Replace(new string(name.Select(ch => invalid.Contains(ch) ? '-' : ch).ToArray()), @"\s+", " ").Trim(' ', '.');
+        return (string.IsNullOrWhiteSpace(cleaned) ? "detail" : cleaned) + ".dwg";
     }
 
     /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and

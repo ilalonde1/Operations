@@ -376,6 +376,104 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         return StopsAsync("Revit could not make the PDF of KOR-D-01689. The app's log says why. No PDF was made.", () => PdfAsync());
     }
 
+    // ---------------------------------------------------------------- Export to CAD (#156958)
+    // COVERS: the one exportcad goes to the authoring file with the office setup and the KOR finish, after the file was asked for its
+    // setups; the finished DWG is what is saved; the folder on the share is removed; a file without the setup, a drawing renamed or
+    // missing, and a reply for another setup, view or folder each stop with their words and save nothing. DOES NOT COVER: Revit or
+    // AutoCAD (the 302N proof does), the WPF save dialog, the DWG's layers, and the plain refusal for someone with no access to the
+    // share (a deny ACE on a temp folder did not stop this PC's user making a folder in it, 18 Dec, so it is not tested here).
+    // Same-class fault it would NOT catch: a bridge that names the office setup in its reply but exported with another - only the
+    // DWG's layer table shows that.
+
+    private string SaveTo => Path.Combine(_folder, "mine", "KOR-D-01689 NEW.dwg");
+
+    private Task<string> CadAsync(string name = "NEW DETAIL")
+        => new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options).ExportDetailCadAsync("KOR-D-01689", 500, name, SaveTo, Timeout);
+
+    private string CadExports => Path.Combine(_options.BridgeRoot, "exports", "standard-details-cad");
+
+    private async Task CadStopsAsync(string words, Func<Task>? act = null)
+    {
+        await StopsAsync(words, act ?? (() => CadAsync()));
+        Assert.False(File.Exists(SaveTo));
+        Assert.Empty(Directory.Exists(CadExports) ? Directory.GetFileSystemEntries(CadExports) : []);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_asks_the_authoring_file_for_the_office_setup_and_saves_the_finished_DWG()
+    {
+        var other = Path.Combine(_folder, "Someone-Elses-Job.rvt");
+        Save(other, new View(500, "A VIEW OF ANOTHER JOB"));
+        _revit.Open(other);
+        _revit.OpenWithoutActivating = true;
+
+        Assert.Equal(SaveTo, await CadAsync());
+
+        Assert.Equal("DWG NEW DETAIL KOR_STANDARD CAD EXPORT", File.ReadAllText(SaveTo));
+        var cad = _revit.Requests().Single(r => Verb(r) == "exportcad");
+        Assert.Equal(_authoring, (string?)cad["docPath"]);
+        Assert.Equal("NEW DETAIL", (string?)Assert.Single(cad["views"]!.AsArray()));
+        Assert.Equal("KOR_STANDARD CAD EXPORT", (string?)cad["setup"]);
+        Assert.True((bool)cad["kor"]!);
+        Assert.StartsWith(CadExports + Path.DirectorySeparatorChar, (string)cad["folder"]!);
+        var verbs = _revit.Requests().Select(r => Verb(r) == "query" ? "query " + (string)r["kind"]! : Verb(r)).ToList();
+        Assert.True(verbs.IndexOf("query exportsetups") is var asked and >= 0 && asked < verbs.IndexOf("exportcad"));
+        Assert.Equal(_authoring, (string?)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups")["docPath"]);
+        Assert.Empty(Directory.GetFileSystemEntries(CadExports)); // nothing left on the share
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+        Assert.DoesNotContain(verbs, v => v is "savedoc" or "exportviews");
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_stops_when_the_authoring_file_has_no_office_setup()
+    {
+        _revit.Setups = ["KOR_DXF_SAFE_EXPORT"];
+        await CadStopsAsync("The authoring file has no CAD export setup named \"KOR_STANDARD CAD EXPORT\", so the office layer names cannot be written. Tell Ian. No CAD file was made.");
+        Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_stops_when_the_drawing_is_not_the_one_the_catalogue_names()
+    {
+        await CadStopsAsync("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. No CAD file was made.", () => CadAsync("ANOTHER"));
+        Save(_authoring, new View(101, "OLD DETAIL"));
+        await CadStopsAsync("The drawing for KOR-D-01689 is not in the authoring file. No CAD file was made.");
+        Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+    }
+
+    [Theory]
+    [InlineData("setup")]
+    [InlineData("view")]
+    [InlineData("folder")]
+    public async Task Export_to_CAD_never_saves_a_DWG_the_reply_does_not_vouch_for(string wrong)
+    {
+        switch (wrong)
+        {
+            case "setup": _revit.ReportsSetup = "(Revit defaults)"; break;
+            case "view": _revit.ExportsAsName = "OLD DETAIL"; break;
+            default:
+                var elsewhere = Path.Combine(_folder, "elsewhere.dwg");
+                File.WriteAllText(elsewhere, "not this export");
+                _revit.ExportsElsewhere = elsewhere;
+                break;
+        }
+
+        await CadStopsAsync("Revit could not make the CAD file of KOR-D-01689. The app's log says why. No CAD file was made.");
+    }
+
+    [Theory]
+    [InlineData(true, true, @"\\KOR-302N\KorStandardDetails", true)]
+    [InlineData(true, false, @"\\KOR-302N\KorStandardDetails", false)] // a sheet: the office sheets are in the MASTER
+    [InlineData(true, true, "", false)]                                // no Revit computer configured on this PC
+    [InlineData(false, true, @"\\KOR-302N\KorStandardDetails", false)] // a part or nothing selected
+    public void Export_to_CAD_is_shown_beside_Open_PDF_for_a_detail_where_the_Revit_computer_is_set_up(bool openPdfShown, bool detailNotSheet, string bridgeRoot, bool shown)
+        => Assert.Equal(shown, StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot));
+
+    [Fact]
+    public void The_DWG_is_offered_under_its_number_and_title()
+        => Assert.Equal("KOR-D-01287 TYPICAL BASE PLATE - DETAIL UNO.dwg", StandardDetailsSheetComposer.CadFileName(" KOR-D-01287 ", "TYPICAL BASE PLATE / DETAIL  UNO"));
+
     // ---------------------------------------------------------------- the recorded name, apart from the file that is read
 
     [Fact]
@@ -545,6 +643,10 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         internal bool OpenWithoutActivating { get; set; }
         internal long? LeavesOut { get; set; }
         internal long? ExportsAsId { get; set; }
+        internal string[] Setups { get; set; } = ["KOR_STANDARD CAD EXPORT", "KOR_DXF_SAFE_EXPORT"];
+        internal string? ReportsSetup { get; set; }
+        internal string? ExportsAsName { get; set; }
+        internal string? ExportsElsewhere { get; set; }
         internal Action<string>? OnOpen { get; set; }
         internal string Active => Path.GetFileNameWithoutExtension(_active);
 
@@ -614,6 +716,26 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
                     };
                 case "query" when (string)r["kind"]! == "fileinfo":
                     return new { format = "2024" };
+                case "query" when (string)r["kind"]! == "exportsetups":
+                    Asked(r); // the bridge reads the setups of the file named, as it does the views
+                    return new { count = Setups.Length, setups = Setups.Select(s => new { name = s, layerMapping = @"I:\009_REVIT CUSTOMED\MLI - Revit Export To CAD.txt", layerRules = 2340 }).ToArray() };
+                case "exportcad":
+                    // As bridge 1.0.84 does it (BridgeExec.ExportCad): a view by name, a setup that is not saved is an error, the finished
+                    // DWG and Revit's own export beside it in the folder asked for.
+                    var setup = (string?)r["setup"] ?? "";
+                    if (setup.Length > 0 && !Setups.Contains(setup, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"No export setup named '{setup}' in this model.");
+                    var named = (string)r["views"]![0]!;
+                    var drawn = Asked(r).Views.Single(v => v.Name == named);
+                    var into = (string)r["folder"]!;
+                    var finished = Path.Combine(into, named + ".dwg");
+                    File.WriteAllText(finished, "DWG " + drawn.Name + " " + setup);
+                    File.WriteAllText(Path.Combine(into, named + " (Revit export).dwg"), "raw");
+                    return new
+                    {
+                        format = "dwg", setup = ReportsSetup ?? (setup.Length > 0 ? setup : "(Revit defaults)"), colors = "true",
+                        exported = new[] { new { view = ExportsAsName ?? drawn.Name, dwg = finished, file = ExportsElsewhere ?? finished, recoloured = 153 } },
+                    };
                 case "query":
                     return new { views = Asked(r).Views.Select(v => new { id = v.Id, name = v.Name, type = v.Kind, isTemplate = false }).ToArray() };
                 case "getparams":
