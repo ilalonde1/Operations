@@ -234,6 +234,65 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Empty(_recorder.Events);
     }
 
+    private static readonly string[] TwoRefused =
+    {
+        "D1.01 KOR-D-00009: has no view (no occurrence was saved for it)",
+        "D1.01 KOR-D-00008: its view belongs to 'Other.rvt', not KOR-Standard-Details-R24.rvt",
+    };
+
+    private Task<MasterPublishResult> PublishLeavingOutAsync(MasterPublishLayoutRefusal agreed)
+        => new MasterPublisher(new DrafterBridgeClient(Path.Combine(_folder, "bridge"), log: _log), _catalogue,
+                new StandardDetailsMasterPublishOptions(_authoring, _master, Path.Combine(_folder, "bridge")), _recorder, null)
+            .PublishAsync(TimeSpan.FromSeconds(15), "row-9670-test", allowPdfCaptureFailures: true, skipRefusedLayoutRows: agreed);
+
+    /// <summary>F01 (audit 18 Dec, bridge 1.0.86): office rows the connector cannot build stop the publish at prepare, each named, with nothing
+    /// written; "layoutSkipRefused" is sent only when the person agreed, and the summary names every row left out.</summary>
+    [Fact]
+    public async Task Office_rows_that_cannot_be_built_are_named_and_left_out_only_on_the_persons_yes()
+    {
+        _bridge.LayoutRefused = TwoRefused;
+
+        var stop = await Assert.ThrowsAsync<MasterPublishLayoutRefusedException>(PublishAsync);
+
+        Assert.Equal(2, stop.Refusal.Count);
+        Assert.Equal(TwoRefused, stop.Refusal.Named);
+        Assert.StartsWith("2 office sheet placement(s) cannot be built, so nothing was published:", stop.Message);
+        Assert.Null(_bridge.Single("preparestandarddetailspublish")["layoutSkipRefused"]); // never sent without a yes
+        Assert.DoesNotContain("savedoc", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+
+        var result = await PublishLeavingOutAsync(stop.Refusal);
+
+        Assert.True(_bridge.All("preparestandarddetailspublish").Last()["layoutSkipRefused"]!.GetValue<bool>());
+        Assert.Equal(TwoRefused, result.LayoutLeftOut);
+        var summary = StandardDetailsWindow.BuildMasterPublishSummary(result);
+        Assert.Contains("OFFICE PLACEMENTS LEFT OFF THE SHEETS (you agreed): 2", summary);
+        Assert.Contains("- " + TwoRefused[1], summary);
+        Assert.Equal("built master", File.ReadAllText(_master));
+    }
+
+    [Fact]
+    public async Task Rows_left_out_that_are_not_the_ones_agreed_stop_the_publish()
+    {
+        _bridge.LayoutRefused = TwoRefused;
+        _bridge.LeftOutWhenSkipping = new[] { TwoRefused[0], TwoRefused[1], "D1.01 KOR-D-00007: no longer approved" };
+
+        var stop = await Assert.ThrowsAsync<InvalidOperationException>(() => PublishLeavingOutAsync(new MasterPublishLayoutRefusal(2, TwoRefused)));
+
+        Assert.StartsWith("The office placements the connector leaves out are not the ones you agreed to leave out (3 now:", stop.Message);
+        Assert.DoesNotContain("savedoc", _bridge.Verbs());
+        Assert.Equal("last good master", File.ReadAllText(_master));
+    }
+
+    [Fact]
+    public void The_connectors_refusal_is_read_with_its_count_and_first_twenty_names()
+    {
+        var read = MasterPublishLayoutRefusal.TryRead("The office layout cannot be built (25 placement(s) refused): D1.01 A: x; D1.02 B: y; ...")!;
+        Assert.Equal(25, read.Count);
+        Assert.Equal(new[] { "D1.01 A: x", "D1.02 B: y" }, read.Named);
+        Assert.Null(MasterPublishLayoutRefusal.TryRead("The office layout cannot be built: every placement on D1.01 is refused, so apply would take every detail off it: x"));
+    }
+
     [Fact]
     public void Only_a_renamed_drafting_view_or_legend_is_offered_its_re_bind()
     {
@@ -1343,6 +1402,10 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         /// <summary>The views a publish deleted come back, as in a fresh copy of the authoring file: for a second publish in one test.</summary>
         internal void ForgetDeletes() => _deleted.Clear();
 
+        /// <summary>F01: the office rows prepare refuses (named as the connector names them), and what it leaves out when told to skip.</summary>
+        internal string[] LayoutRefused { get; set; } = Array.Empty<string>();
+        internal string[]? LeftOutWhenSkipping { get; set; }
+
         /// <summary>F06: each exportsheets request, as "&lt;sheet&gt; &lt;colors&gt; &lt;file&gt;"; what the reply names instead of the sheet asked for; a
         /// failing export.</summary>
         internal List<string> SheetsExported { get; } = new();
@@ -1492,7 +1555,13 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     OpenDocs.Remove(closing);
                     return new { closed = S("doc") };
                 case "preparestandarddetailspublish":
-                    return new { permit = "permit-1", approved = new[] { "KOR-D-00001", "KOR-D-00002" }, remove = new[] { 103L }, layoutSheets = 1, layoutPlacements = 2 };
+                    // Bridge 1.0.86 (F01): refused office rows refuse the layout, named, unless the request says "layoutSkipRefused": true.
+                    var skip = r["layoutSkipRefused"]?.GetValue<bool>() == true;
+                    if (LayoutRefused.Length > 0 && !skip)
+                        throw new InvalidOperationException($"The office layout cannot be built ({LayoutRefused.Length} placement(s) refused): " + string.Join("; ", LayoutRefused));
+                    var leftOut = skip ? LeftOutWhenSkipping ?? LayoutRefused : Array.Empty<string>();
+                    return new { permit = "permit-1", approved = new[] { "KOR-D-00001", "KOR-D-00002" }, remove = new[] { 103L }, layoutSheets = 1, layoutPlacements = 2,
+                        layoutRefused = leftOut, layoutRefusedCount = leftOut.Length };
                 case "savedoc":
                     if (!string.Equals(S("path"), S("docPath"), StringComparison.OrdinalIgnoreCase))
                     {

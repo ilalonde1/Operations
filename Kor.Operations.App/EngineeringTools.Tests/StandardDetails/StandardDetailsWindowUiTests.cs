@@ -566,7 +566,7 @@ public sealed class StandardDetailsWindowUiTests
         var window = typeof(SheetComposerWindow).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single();
         var read = typeof(KorStandardsReadRepository).GetMethod(nameof(KorStandardsReadRepository.LoadSheetComposerDetailsAsync),
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity",
+        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument", // F01: the MASTER file name, not a filter
             string.Join(",", window.GetParameters().Select(p => p.Name)));
         Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
     }

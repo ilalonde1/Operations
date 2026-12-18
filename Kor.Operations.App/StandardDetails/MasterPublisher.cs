@@ -43,6 +43,38 @@ internal sealed record MasterPublishBindingRefusal(string DetailNumber, long Vie
         : $"{DetailNumber}: view {ViewId} (\"{BoundName}\") is not in the authoring file (deleted)";
 }
 
+/// <summary>F01 (bridge 1.0.86): the office placements the connector refuses to build, as its preflight names them: "The office layout cannot
+/// be built (N placement(s) refused): &lt;sheet&gt; &lt;number&gt;: &lt;why&gt;; ..." - the first 20 named, then "...".</summary>
+internal sealed record MasterPublishLayoutRefusal(int Count, IReadOnlyList<string> Named)
+{
+    private static readonly Regex Refused = new(@"The office layout cannot be built \((\d+) placement\(s\) refused\): (.+)$", RegexOptions.Singleline);
+
+    internal static MasterPublishLayoutRefusal? TryRead(string message)
+    {
+        var m = Refused.Match(message ?? "");
+        if (!m.Success || !int.TryParse(m.Groups[1].Value, out var count) || count <= 0) return null;
+        var named = m.Groups[2].Value.Trim().Split("; ").Where(x => x.Length > 0 && x != "...").ToList();
+        return named.Count == 0 ? null : new MasterPublishLayoutRefusal(count, named);
+    }
+
+    /// <summary>The connector, told to leave the refused rows out, leaves out exactly these: the same count, and the same rows named first.</summary>
+    internal bool Matches(int count, IReadOnlyList<string> leftOut)
+        => count == Count && leftOut.Count >= Named.Count && leftOut.Take(Named.Count).SequenceEqual(Named, StringComparer.Ordinal);
+}
+
+/// <summary>F01: the publish stopped at prepare because office placements cannot be built; nothing was written. The window shows the list and
+/// asks whether to publish without them.</summary>
+internal sealed class MasterPublishLayoutRefusedException : InvalidOperationException
+{
+    internal MasterPublishLayoutRefusedException(MasterPublishLayoutRefusal refusal, Exception inner)
+        : base($"{refusal.Count} office sheet placement(s) cannot be built, so nothing was published:" + Environment.NewLine
+            + string.Join(Environment.NewLine, refusal.Named.Select(x => "- " + x))
+            + (refusal.Count > refusal.Named.Count ? Environment.NewLine + $"- ... and {refusal.Count - refusal.Named.Count} more" : ""), inner)
+        => Refusal = refusal;
+
+    internal MasterPublishLayoutRefusal Refusal { get; }
+}
+
 /// <summary>F05: the publish stops before anything is prepared or written when a binding is renamed or an approved detail's view is deleted.</summary>
 internal sealed class MasterPublishBindingRefusedException : InvalidOperationException
 {
@@ -109,7 +141,8 @@ internal sealed record MasterPublishResult(
     MasterPublishSheetBuild? SheetBuild = null,
     MasterPublishTempBackups? TempBackups = null,
     string? NothingToPublish = null,
-    MasterPublishSheetCapture? SheetCapture = null)
+    MasterPublishSheetCapture? SheetCapture = null,
+    IReadOnlyList<string>? LayoutLeftOut = null)
 {
     internal bool PdfCaptureComplete => PdfCapture.IsComplete;
 
@@ -238,7 +271,10 @@ internal sealed class MasterPublisher
         _reportProgress = reportProgress;
     }
 
-    internal async Task<MasterPublishResult> PublishAsync(TimeSpan bridgeTimeout, string changedBy, bool allowPdfCaptureFailures = false)
+    /// <param name="skipRefusedLayoutRows">F01: the office placements the person agreed to leave out of this build, as the connector named them
+    /// (<see cref="MasterPublishLayoutRefusedException"/>); null sends no "layoutSkipRefused".</param>
+    internal async Task<MasterPublishResult> PublishAsync(TimeSpan bridgeTimeout, string changedBy, bool allowPdfCaptureFailures = false,
+        MasterPublishLayoutRefusal? skipRefusedLayoutRows = null)
     {
         ValidateOptions();
         // F24 (audit 18 Dec): without the promoter connection a publish can neither store the drawings it captures nor record what it
@@ -366,11 +402,35 @@ internal sealed class MasterPublisher
 
             // Check the complete source against the catalogue before the first model write. layout:true - the connector also
             // reads the office sheet layout from the database itself and binds it to the permit (bridge 1.0.74, row 9670).
-            var prepared = await _bridge.SendAsync(new
+            // F01 (audit 18 Dec, bridge 1.0.86): an office placement the connector cannot build (no view, another file, no longer approved)
+            // refuses the whole layout, named. The person is shown the list (MasterPublishLayoutRefusedException) and only on their yes is the
+            // publish run again with "layoutSkipRefused": true - and then only when the connector leaves out exactly the rows they agreed to.
+            BridgeReply prepared;
+            try
             {
-                verb = "preparestandarddetailspublish", authoringPath = _options.AuthoringPath,
-                masterPath = _options.MasterPath, candidatePath = tempMasterPath, confirmed = true, changedBy, layout = true,
-            }, bridgeTimeout);
+                prepared = await _bridge.SendAsync(skipRefusedLayoutRows is null
+                    ? (object)new
+                    {
+                        verb = "preparestandarddetailspublish", authoringPath = _options.AuthoringPath,
+                        masterPath = _options.MasterPath, candidatePath = tempMasterPath, confirmed = true, changedBy, layout = true,
+                    }
+                    : new
+                    {
+                        verb = "preparestandarddetailspublish", authoringPath = _options.AuthoringPath,
+                        masterPath = _options.MasterPath, candidatePath = tempMasterPath, confirmed = true, changedBy, layout = true,
+                        layoutSkipRefused = true,
+                    }, bridgeTimeout);
+            }
+            catch (InvalidOperationException ex) when (skipRefusedLayoutRows is null && MasterPublishLayoutRefusal.TryRead(ex.Message) is { } refusal)
+            {
+                throw new MasterPublishLayoutRefusedException(refusal, ex);
+            }
+
+            var leftOut = EnumerateResultItems(prepared.Result, "layoutRefused").Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+            var leftOutCount = TryGetInt32(prepared.Result, "layoutRefusedCount", out var n0) ? n0 : leftOut.Count;
+            if (skipRefusedLayoutRows is null ? leftOutCount > 0 : !skipRefusedLayoutRows.Matches(leftOutCount, leftOut))
+                throw new InvalidOperationException("The office placements the connector leaves out are not the ones you agreed to leave out "
+                    + $"({leftOutCount} now: {string.Join("; ", leftOut.Take(20))}). No model was changed; publish again to see the list as it is now.");
             var permit = TryGetString(prepared.Result, "permit")
                 ?? throw new InvalidOperationException("Revit did not authorize the checked publishing operation.");
             var checkedApproved = prepared.Result.GetProperty("approved").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -484,7 +544,6 @@ internal sealed class MasterPublisher
                 .OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(), sheetKeys, tempMasterPath, bridgeTimeout);
             drawings = drawings.Concat(sheetCapture.Drawings).ToList();
             steps.Done($"sheet capture ({sheetCapture.Captured.Count} of {sheetCapture.Captured.Count + sheetCapture.NotInCatalogue.Count} built sheets)");
-
 
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (!approved.SetEquals(currentApproved))
@@ -600,7 +659,8 @@ internal sealed class MasterPublisher
                 SheetBuild: new MasterPublishSheetBuild(drift.Build.Id, drift.Build.Kind, drift.Compared, drift.Findings, layoutSheets, layoutPlacements,
                     buildMoves, buildFindings, builtPlacements.Count, recordedBuildId, recordFailure, drift.SkippedByHash),
                 TempBackups: tempBackups,
-                SheetCapture: sheetCapture);
+                SheetCapture: sheetCapture,
+                LayoutLeftOut: leftOut);
         }
         catch (Exception ex)
         {
@@ -873,15 +933,24 @@ internal sealed class MasterPublisher
     private async Task<IReadOnlyList<CapturedSignatureCheck>> CheckSignaturesAsync(IReadOnlyList<PublishedDetailViewRow> targets, string documentPath,
         string changedBy, TimeSpan bridgeTimeout)
     {
-        var changed = new List<CapturedSignatureCheck>();
+        // Every signature is read BEFORE KorStandards is asked about any (review 5639): a connector that cannot sign one stops the publish
+        // with no detail's state changed. The checks themselves write ('adopted', 'back-to-pending') and stand even if the publish stops later.
+        var signatures = new List<(PublishedDetailViewRow Target, string Signature)>();
         for (var i = 0; i < targets.Count; i++)
         {
             var target = targets[i];
-            _reportProgress?.Invoke($"Checking each drawing against the one approved… {i + 1} of {targets.Count}");
+            _reportProgress?.Invoke($"Reading each drawing's signature… {i + 1} of {targets.Count}");
             var reply = await _bridge.SendAsync(new { verb = "query", kind = "viewsignature", docPath = documentPath, viewId = target.ViewElementId }, bridgeTimeout);
-            var signature = SignatureOf(reply.Result)
+            signatures.Add((target, SignatureOf(reply.Result)
                 ?? throw new InvalidOperationException($"The Revit connector gave no drawing signature for {target.DetailNumber} (it needs KOR.Drafter bridge 1.0.86 or later), "
-                    + "so it cannot be told whether the drawing is the one approved. Nothing was published.");
+                    + "so it cannot be told whether the drawing is the one approved. Nothing was published.")));
+        }
+
+        var changed = new List<CapturedSignatureCheck>();
+        for (var i = 0; i < signatures.Count; i++)
+        {
+            var (target, signature) = signatures[i];
+            _reportProgress?.Invoke($"Checking each drawing against the one approved… {i + 1} of {signatures.Count}");
             var check = await _promoterRepository!.CheckCapturedSignatureAsync(target.DetailNumber, signature, changedBy);
             if (!check.StaysApproved)
             {

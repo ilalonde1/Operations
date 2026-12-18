@@ -47,6 +47,11 @@ public partial class SheetComposerWindow : Window
     private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
     private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
     private readonly Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>> _saveSetAndSheet;
+    // F01 (audit 18 Dec): an office placement names the MASTER view it shows (its occurrence). The MASTER's file name (every occurrence is
+    // recorded under it), the read of a detail's views there, and the question when there is more than one: fields so a test stands in.
+    private readonly string? _officeDocument;
+    private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<DetailOccurrenceChoice>>> _loadOccurrences;
+    private readonly Func<string, System.Collections.Generic.IReadOnlyList<string>, int?> _choose;
     private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
     private readonly ObservableCollection<ComposerPlacementDisplayRow> _placements = new();
     private double _sheetPxPerMm = 1;
@@ -58,8 +63,12 @@ public partial class SheetComposerWindow : Window
         bool canPublish,
         KorStandardsPromoterRepository? projectSetWriter = null,
         bool canContribute = false,
-        string? actorIdentity = null)
+        string? actorIdentity = null,
+        string? officeDocument = null)
     {
+        _officeDocument = string.IsNullOrWhiteSpace(officeDocument) ? null : officeDocument.Trim();
+        _loadOccurrences = number => _catalogRepository!.LoadOccurrencesAsync(number, _officeDocument!);
+        _choose = (question, choices) => ChooseOne(question, choices);
         _projectSetWriter = projectSetWriter;
         _retireProjectSet = (id, reason, by) => _projectSetWriter!.RetireProjectSetAsync(id, reason, by);
         _canContribute = canContribute;
@@ -250,12 +259,42 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
+            // F01 (audit 18 Dec): on an office sheet the placement names the MASTER view it shows; with more than one, the person is asked.
+            DetailOccurrenceChoice? view = null;
+            if (OfficeMode)
+            {
+                if (_officeDocument is null)
+                {
+                    _tell(NoMasterForOfficeSheet, "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    return;
+                }
+
+                var views = await _loadOccurrences(detail.DetailNumber);
+                if (views.Count == 0)
+                {
+                    _tell($"{detail.DetailNumber} has no view recorded in the MASTER ({_officeDocument}), so it cannot go on an office sheet. Nothing was added.",
+                        "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (views.Count == 1) view = views[0];
+                else if (_choose($"{detail.DetailNumber} is drawn in {views.Count} views of the MASTER. Which one does this office sheet show?",
+                             views.Select(v => v.ToString()).ToList()) is { } picked && picked >= 0 && picked < views.Count)
+                    view = views[picked];
+                else
+                {
+                    SummaryText.Text = $"{detail.DetailNumber} was not added: no view was chosen.";
+                    return;
+                }
+            }
+
             var thumbnail = await LoadDetailThumbnailAsync(detail.DetailNumber);
             var row = new ComposerPlacementDisplayRow
             {
                 DetailNumber = detail.DetailNumber,
                 Title = detail.Title,
-                CanonicalViewName = detail.CanonicalViewName,
+                OccurrenceId = view?.OccurrenceId,
+                CanonicalViewName = view?.ViewName ?? detail.CanonicalViewName,
                 Thumbnail = thumbnail,
                 ImageAspect = thumbnail is null || thumbnail.PixelHeight == 0
                     ? 4.0 / 3.0
@@ -287,6 +326,35 @@ public partial class SheetComposerWindow : Window
         {
             ToggleBusy(false);
         }
+    }
+
+    internal const string NoMasterForOfficeSheet = "This PC does not know the MASTER file (StandardDetails.MasterPath), so an office sheet cannot name the view "
+        + "each detail shows. Nothing was added. Tell Ian.";
+
+    /// <summary>F01: one choice out of several, or null when the person cancels. A plain list in a small box over this window.</summary>
+    private int? ChooseOne(string question, System.Collections.Generic.IReadOnlyList<string> choices)
+    {
+        var list = new ListBox { ItemsSource = choices, SelectedIndex = -1, Margin = new Thickness(0, 8, 0, 8), MinHeight = 120 };
+        var ok = new Button { Content = "Use this view", IsDefault = true, MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
+        list.SelectionChanged += (_, _) => ok.IsEnabled = list.SelectedIndex >= 0;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new DockPanel { Margin = new Thickness(16) };
+        var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(text, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        panel.Children.Add(text);
+        panel.Children.Add(buttons);
+        panel.Children.Add(list);
+        var box = new Window
+        {
+            Owner = this, Title = "Standard Details - Which view?", Content = panel, Width = 520, Height = 340,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.CanResize,
+        };
+        ok.Click += (_, _) => box.DialogResult = true;
+        return box.ShowDialog() == true && list.SelectedIndex >= 0 ? list.SelectedIndex : null;
     }
 
     private void FitLayout_Click(object sender, RoutedEventArgs e)
@@ -1171,6 +1239,11 @@ public partial class SheetComposerWindow : Window
         {
             set = new ProjectSetSave(chosen.Id, chosen.JobNumber, chosen.Name, instructions, chosen.Owner);
         }
+
+        // F01 (audit 18 Dec, db 208 52045): every placement on an office sheet names its MASTER view, or the publish cannot build it.
+        if (OfficeMode && _placements.Where(p => p.OccurrenceId is null).Select(p => p.DetailNumber).ToList() is { Count: > 0 } noView)
+            throw new InvalidOperationException($"An office sheet names the MASTER view of every detail on it, and {string.Join(", ", noView)} "
+                + $"{(noView.Count == 1 ? "has" : "have")} none. Remove {(noView.Count == 1 ? "it" : "them")} and add {(noView.Count == 1 ? "it" : "them")} again, then save.");
 
         var payload = new System.Collections.Generic.List<ProjectPlacementPayload>();
         foreach (var row in _placements)

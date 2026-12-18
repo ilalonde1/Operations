@@ -915,7 +915,8 @@ public partial class StandardDetailsWindow
         // The composer writes no Revit file (its "Save to master" was removed 8 Dec 2026): it keeps sheets in the project
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
-            projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
+            projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
+            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath)) { Owner = this }; // F01
         dlg.ShowDialog();
     }
 
@@ -1071,26 +1072,47 @@ public partial class StandardDetailsWindow
                 _promoterRepo,
                 message => Dispatcher.Invoke(() => SetActivityMessage(message, BannerTone.Info)));
             MasterPublishResult result;
-            try
+            MasterPublishLayoutRefusal? leaveOut = null;
+            var allowPdfCaptureFailures = false;
+            while (true)
             {
-                result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity);
-            }
-            catch (MasterPublishPdfCaptureException ex)
-            {
-                var publishAnyway = MessageBox.Show(
-                    this,
-                    ex.Message + "\n\nRetry and publish anyway, allowing incomplete PDF capture? Some stored PDFs may remain stale.",
-                    "Standard Details - PDF Capture Incomplete",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning,
-                    MessageBoxResult.No);
-                if (publishAnyway != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                try
                 {
-                    SetActivityMessage("Publish refused because PDF capture is incomplete. MASTER was not replaced.", BannerTone.Warning);
-                    return;
+                    result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures, leaveOut);
+                    break;
                 }
+                catch (MasterPublishLayoutRefusedException ex) when (leaveOut is null)
+                {
+                    // F01 (audit 18 Dec): the office placements the connector cannot build are shown; "layoutSkipRefused" is sent only on a yes.
+                    EndLongRunning();
+                    var without = MessageBox.Show(this, ex.Message + "\n\n" + LayoutLeaveOutQuestion, "Standard Details - Office Sheets Cannot Be Built",
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (without != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                    {
+                        SetActivityMessage("Publish stopped: some office sheet placements cannot be built. Nothing was published.", BannerTone.Warning);
+                        return;
+                    }
 
-                result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures: true);
+                    leaveOut = ex.Refusal;
+                    ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
+                }
+                catch (MasterPublishPdfCaptureException ex) when (!allowPdfCaptureFailures)
+                {
+                    var publishAnyway = MessageBox.Show(
+                        this,
+                        ex.Message + "\n\nRetry and publish anyway, allowing incomplete PDF capture? Some stored PDFs may remain stale.",
+                        "Standard Details - PDF Capture Incomplete",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (publishAnyway != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                    {
+                        SetActivityMessage("Publish refused because PDF capture is incomplete. MASTER was not replaced.", BannerTone.Warning);
+                        return;
+                    }
+
+                    allowPdfCaptureFailures = true;
+                }
             }
 
             if (result.NothingToPublish is { } nothing)
@@ -1138,8 +1160,16 @@ public partial class StandardDetailsWindow
             var lines = new List<string>();
             foreach (var r in reBindable)
             {
-                var (ok, message) = await _promoterRepo.RecordOccurrenceAsync(r.DocumentName, r.ViewId, r.NameInFile!, r.KindInFile!, r.DetailNumber, _userIdentity, ReBindBasis);
-                lines.Add($"{r.DetailNumber}: {(ok ? $"re-bound to \"{r.NameInFile}\"" : "NOT re-bound - " + message)}");
+                try
+                {
+                    var (ok, message) = await _promoterRepo.RecordOccurrenceAsync(r.DocumentName, r.ViewId, r.NameInFile!, r.KindInFile!, r.DetailNumber, _userIdentity, ReBindBasis);
+                    lines.Add($"{r.DetailNumber}: {(ok ? $"re-bound to \"{r.NameInFile}\"" : "NOT re-bound - " + message)}");
+                }
+                catch (Exception rebindFailure)
+                {
+                    Log.Warning(rebindFailure, "Standard Details: re-bind of {DetailNumber} failed", r.DetailNumber);
+                    lines.Add($"{r.DetailNumber}: NOT re-bound - {rebindFailure.Message}");
+                }
             }
 
             MessageBox.Show(this, string.Join("\n", lines) + "\n\nNothing was published. Publish to Master again to publish with the drawings as they are now named.",
@@ -1172,7 +1202,11 @@ public partial class StandardDetailsWindow
            + "\n\nAnswer No if a view was renamed by mistake: name it back in the authoring file, save it, then publish again."
            + (anyNotReBindable ? "\n" + BindingRefusalAdvice : "");
 
-    internal const string BindingRefusalAdvice = "For a deleted drawing, use Add detail (or Reconcile) to bind the detail to the view that shows it now, then publish again.";
+    internal const string BindingRefusalAdvice = "For a deleted drawing, or a renamed view that is not a drafting view or legend, use Add detail (or Reconcile) to bind the detail to the view that shows it now, then publish again.";
+
+    /// <summary>F01: the question before a publish leaves the office placements it cannot build out of the MASTER's sheets.</summary>
+    internal const string LayoutLeaveOutQuestion = "Publish without these placements? They are left off the MASTER's sheets, and each is named in the summary. "
+        + "Answer No to fix them first (open the office sheet in Compose sheet, remove the detail and add it again).";
 
     /// <summary>F33: why Approve does nothing on a PC that cannot reach the Revit computer.</summary>
     internal const string ApprovalNeedsRevit = "Approving a detail reads its drawing on the Revit computer, so the approval names the drawing approved. "
@@ -1428,6 +1462,14 @@ public partial class StandardDetailsWindow
         {
             text.AppendLine("WARNING - THE BUILD WAS NOT RECORDED:");
             text.AppendLine(recordFailure);
+            text.AppendLine();
+        }
+
+        if (result.LayoutLeftOut is { Count: > 0 } leftOut)
+        {
+            // F01: what the person agreed to leave out, every one named.
+            text.AppendLine($"OFFICE PLACEMENTS LEFT OFF THE SHEETS (you agreed): {leftOut.Count}");
+            foreach (var row in leftOut) text.AppendLine($"- {row}");
             text.AppendLine();
         }
 

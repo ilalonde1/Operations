@@ -550,6 +550,57 @@ public sealed class ComposeGuideWindowTests
             "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
     }
 
+    /// <summary>F01 (audit 18 Dec, db 208 52045): a detail added to an office sheet names its MASTER view - the one view, or the one the person
+    /// picks when there are several (never a guess); no view, or no pick, adds nothing; a save refuses an office placement with no view.</summary>
+    [Fact]
+    public void An_office_placement_names_its_master_view_and_the_person_picks_when_there_are_several()
+    {
+        var two = new[]
+        {
+            new DetailOccurrenceChoice(Guid.Parse("11111111-1111-1111-1111-111111111111"), 501, "BASE PLATE", "DraftingView"),
+            new DetailOccurrenceChoice(Guid.Parse("22222222-2222-2222-2222-222222222222"), 502, "BASE PLATE (ALT)", "DraftingView"),
+        };
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            world.Views["KOR-D-01001"] = two;
+            world.Views["KOR-D-01002"] = Array.Empty<DetailOccurrenceChoice>();
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string>();
+
+            world.ChooseAnswer = null;            // the person cancels: nothing added
+            world.TryAdd(0);
+            log.Add($"cancelled: {w.PlacementsGrid.Items.Count} on the sheet, asked: {world.Chosen.Single()}");
+            world.ChooseAnswer = 1;
+            world.Add(0);                          // picks the second view
+            world.TryAdd(1);                       // no view in the MASTER
+            log.Add($"no view: {world.Told.Last()}");
+            world.Click(w.SaveToProjectButton);
+            var saved = world.Saves[^1].Placements.Single(p => p.DetailNumber == "KOR-D-01001");
+            log.Add($"saved with {saved.OccurrenceId}");
+            log.Add($"every office placement named a view: {world.Saves[^1].Placements.All(p => p.OccurrenceId is not null)}");
+
+            world.SeedOfficeSheetWithNoView();
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 1;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"no-view sheet: {world.SaveRefusal()}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "cancelled: 3 on the sheet, asked: KOR-D-01001 is drawn in 2 views of the MASTER. Which one does this office sheet show? | BASE PLATE  (view 501, DraftingView) | BASE PLATE (ALT)  (view 502, DraftingView)",
+            "no view: KOR-D-01002 has no view recorded in the MASTER (KOR-Standard-Details-R24.rvt), so it cannot go on an office sheet. Nothing was added.",
+            "saved with 22222222-2222-2222-2222-222222222222",
+            "every office placement named a view: True",
+            "no-view sheet: An office sheet names the MASTER view of every detail on it, and KOR-D-01315 has none. Remove it and add it again, then save.",
+        }, seen);
+    }
+
     /// <summary>F23 (audit 18 Dec, db 208): Update in set names the version the sheet was opened at, then the version its own save
     /// returned; a sheet someone else saved since is refused in words, nothing written, and the canvas kept.</summary>
     [Fact]
@@ -772,6 +823,11 @@ public sealed class ComposeGuideWindowTests
             }
 
             Replace("_ask", (Func<string, bool>)(question => { Asked.Add(question); return AskAnswer; }));
+            // F01: the MASTER's views of each detail - one each unless a test says otherwise - and the which-view question.
+            Replace("_officeDocument", "KOR-Standard-Details-R24.rvt");
+            Replace("_loadOccurrences", (Func<string, Task<IReadOnlyList<DetailOccurrenceChoice>>>)(number => Task.FromResult<IReadOnlyList<DetailOccurrenceChoice>>(
+                Views.TryGetValue(number, out var views) ? views : new[] { new DetailOccurrenceChoice(OccurrenceOf(number), 7000, number + " VIEW", "DraftingView") })));
+            Replace("_choose", (Func<string, IReadOnlyList<string>, int?>)((question, choices) => { Chosen.Add(question + " | " + string.Join(" | ", choices)); return ChooseAnswer; }));
             Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
             Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
                 _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
@@ -794,6 +850,14 @@ public sealed class ComposeGuideWindowTests
         internal List<string> Asked { get; } = new();
 
         internal bool AskAnswer { get; set; } = true;
+
+        /// <summary>F01: a detail's views in the MASTER, where a test gives more (or none); every which-view question and its choices; the answer.</summary>
+        internal Dictionary<string, DetailOccurrenceChoice[]> Views { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal List<string> Chosen { get; } = new();
+        internal int? ChooseAnswer { get; set; } = 1;
+
+        /// <summary>The one occurrence a detail has when a test gives none: stable, so a saved sheet keeps it.</summary>
+        internal static Guid OccurrenceOf(string number) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(number)));
 
         /// <summary>A second sheet in the office set, as the live D sheets have them: one detail saved 13 mm above the top edge (7 Dec).</summary>
         internal void SeedOfficeEdgeSheet()
@@ -864,8 +928,15 @@ public sealed class ComposeGuideWindowTests
             Click(Window.AddButton);
         }
 
-        private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height)
-            => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, null, 96, null, null, null, null);
+        private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height, bool withView = true)
+            => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, withView ? OccurrenceOf(number) : null, 96, null, null, null, null);
+
+        /// <summary>F01: an office sheet saved before 208, with one placement that names no MASTER view.</summary>
+        internal void SeedOfficeSheetWithNoView()
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "NO VIEW", "D1.07", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01315", 436.08, 8.41, 189.80, 218.99, withView: false),
+            }));
 
         internal void SeedJobSet()
             => Save(new ProjectSetSave(null, "31180-01", "Typical details", "", "job"), null, new ProjectSheetSave(null, "Foundations", null, 914.4, 609.6,
@@ -901,7 +972,7 @@ public sealed class ComposeGuideWindowTests
             _versions[sheetId] = _versions.GetValueOrDefault(sheetId) + 1;
             var at = sheets.FindIndex(s => s.Sheet.Id == sheetId);
             var rows = sheet.Placements.Select((p, i) => new ProjectPlacementRow(sheetId, i + 1, p.DetailNumber, p.DetailNumber, p.Instructions ?? "",
-                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, null, p.Scale, null, null, null, null, null)).ToList();
+                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, p.OccurrenceId, p.Scale, null, null, null, null, null)).ToList();
             var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count,
                 RowVersion: Version(_versions[sheetId])), rows);
             if (at < 0) sheets.Add(row);

@@ -15,6 +15,11 @@ internal sealed record PaletteDetailRow(string DetailNumber, string Title, strin
     string? ReviewStatus = null);
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
+/// <summary>F01: one view a detail is drawn in, in the MASTER (detail.DetailOccurrence).</summary>
+internal sealed record DetailOccurrenceChoice(Guid OccurrenceId, long ViewElementId, string ViewName, string ViewKind)
+{
+    public override string ToString() => $"{ViewName}  (view {ViewElementId}{(ViewKind.Length > 0 ? ", " + ViewKind : "")})";
+}
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
 internal sealed record ProjectDrawing(string Title, byte[]? Pdf, DateTime? CapturedAtUtc);
 internal sealed record ComponentRegisterRow(string Palette, string Label, string FamilyName, string TypeName, string Origin, bool IsRetired, int InstanceCount, int UsedInDetails);
@@ -136,6 +141,29 @@ ORDER BY DetailNumber;";
             }
         }
 
+        return rows;
+    }
+
+    /// <summary>F01 (audit 18 Dec): a detail's views in one document (detail.DetailOccurrence, by DocumentName - the MASTER's file name, the
+    /// name every occurrence is recorded under): what an office placement names as its occurrenceId.</summary>
+    internal async Task<IReadOnlyList<DetailOccurrenceChoice>> LoadOccurrencesAsync(string detailNumber, string documentName)
+    {
+        const string sql = @"
+SELECT o.Id, o.ViewElementId, ISNULL(o.ViewName, N''), ISNULL(o.ViewKind, N'')
+FROM detail.DetailOccurrence o
+JOIN detail.Detail d ON d.Id = o.DetailId
+WHERE d.DetailNumber = @dn AND d.RetiredAtUtc IS NULL AND o.DocumentName = @doc AND o.ViewElementId IS NOT NULL
+ORDER BY o.ViewName, o.ViewElementId;";
+        var rows = new List<DetailOccurrenceChoice>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@dn", 64, detailNumber.Trim());
+        AddNVarChar(cmd, "@doc", 260, documentName.Trim());
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            rows.Add(new DetailOccurrenceChoice(r.GetGuid(0), r.GetInt64(1), r.GetString(2), r.GetString(3)));
         return rows;
     }
 
