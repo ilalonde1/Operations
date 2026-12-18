@@ -15,6 +15,9 @@ public partial class RegistersWindow : Window
     private readonly bool _canApproveReject;
     private readonly string _actorIdentity;
 
+    /// <summary>Build 3: the reason a Reject asks for (null = cancelled, nothing rejected). Settable so a UI test can answer it.</summary>
+    internal Func<string, string?> AskRejectReason { get; set; }
+
     internal RegistersWindow(
         KorStandardsReadRepository korRepo,
         StandardDetailsRepository txRepo,
@@ -27,6 +30,7 @@ public partial class RegistersWindow : Window
         _promoter = promoter;
         _canApproveReject = canApproveReject;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? "operations" : actorIdentity;
+        AskRejectReason = what => RejectReason.Ask(this, what);
         InitializeComponent();
 
         var canAct = _canApproveReject && _promoter != null;
@@ -235,14 +239,19 @@ public partial class RegistersWindow : Window
             return;
         }
 
-        var confirm = MessageBox.Show(
-            this,
-            $"{verb} {row.DetailNumber} — {row.Title}?" + Environment.NewLine + Environment.NewLine
-                + $"This sets its confidence to '{toConfidence}' in KorStandards and journals a DetailHistory row.",
-            $"Standards Registers — {verb}",
-            MessageBoxButton.OKCancel,
-            MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.OK)
+        // Build 3 (#156970): a Reject asks why (required) and the reason goes into DetailHistory.Basis, shown under Reviews.
+        string? reason = null;
+        if (toConfidence == "rejected")
+        {
+            if ((reason = AskRejectReason($"{row.DetailNumber} — {row.Title}")) is null) return;
+        }
+        else if (MessageBox.Show(
+                this,
+                $"{verb} {row.DetailNumber} — {row.Title}?" + Environment.NewLine + Environment.NewLine
+                    + $"This sets its confidence to '{toConfidence}' in KorStandards and journals a DetailHistory row.",
+                $"Standards Registers — {verb}",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question) != MessageBoxResult.OK)
         {
             return;
         }
@@ -251,7 +260,9 @@ public partial class RegistersWindow : Window
         RejectButton.IsEnabled = false;
         try
         {
-            var basis = $"Set to {toConfidence} in Standard Details Registers by {_actorIdentity}";
+            var basis = reason is null
+                ? $"Set to {toConfidence} in Standard Details Registers by {_actorIdentity}"
+                : RejectReason.Basis("Standard Details Registers", _actorIdentity, reason);
             var (ok, message) = await _promoter.PromoteAsync(row.DetailNumber, toConfidence, basis, _actorIdentity);
             if (!ok)
             {

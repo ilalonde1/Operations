@@ -590,7 +590,9 @@ VALUES (SYSUTCDATETIME(), @uid, 'DocumentVersion', @id, 'StatusChanged', @json, 
         return new StandardDetailsStateChangeResult(rows, null, false);
     }
 
-    internal async Task<StandardDetailsStateChangeResult> DecideAsync(long documentVersionId, long documentId, byte[] rowVersion, Guid actorUserId, string actorUserName, byte targetStatus, int decision)
+    /// <param name="comment">Build 3: the rejection's reason, as RejectReason.VersionComment words it; null keeps the fixed words.</param>
+    internal async Task<StandardDetailsStateChangeResult> DecideAsync(long documentVersionId, long documentId, byte[] rowVersion, Guid actorUserId, string actorUserName, byte targetStatus, int decision,
+        string? comment = null)
     {
         var oldStatusText = ToStatusText(1);
         var newStatusText = ToStatusText(targetStatus);
@@ -625,7 +627,7 @@ VALUES (@id, @decision, @comment, @uid, SYSUTCDATETIME());", cn, (SqlTransaction
         approvalCmd.CommandTimeout = SqlTimeouts.UiFacing;
         AddParam(approvalCmd, "@id", SqlDbType.BigInt, documentVersionId);
         AddParam(approvalCmd, "@decision", SqlDbType.TinyInt, decision);
-        AddNVarChar(approvalCmd, "@comment", DocumentDescriptionMax, decision == 1 ? "Approved from Operations module" : "Rejected from Operations module");
+        AddNVarChar(approvalCmd, "@comment", DocumentDescriptionMax, comment ?? (decision == 1 ? "Approved from Operations module" : "Rejected from Operations module"));
         AddParam(approvalCmd, "@uid", SqlDbType.UniqueIdentifier, actorUserId);
         await approvalCmd.ExecuteNonQueryAsync();
 

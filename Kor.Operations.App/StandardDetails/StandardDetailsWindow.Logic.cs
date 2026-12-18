@@ -1881,7 +1881,13 @@ public partial class StandardDetailsWindow
     {
         if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (string.IsNullOrWhiteSpace(detail.DetailNumber)) return;
-        if (MessageBox.Show(this, $"{verb} {detail.DetailNumber} — {detail.Title}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to DetailHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        // Build 3 (#156970): a Reject asks why (required); the reason goes into DetailHistory.Basis. The reason box is the confirmation.
+        string? reason = null;
+        if (toConfidence == "rejected")
+        {
+            if ((reason = _askRejectReason($"{detail.DetailNumber} — {detail.Title}")) is null) return;
+        }
+        else if (MessageBox.Show(this, $"{verb} {detail.DetailNumber} — {detail.Title}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to DetailHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
             // F33 (audit 18 Dec, db 210): approving a detail names the drawing approved - read on the Revit computer first; without it, no approval.
@@ -1899,7 +1905,7 @@ public partial class StandardDetailsWindow
                     .ApprovalSignatureAsync(detail.DetailNumber, _korStandardsRepo, TimeSpan.FromMinutes(5));
             }
 
-            var basis = $"Set to {toConfidence} in Standard Details by {_userIdentity}";
+            var basis = reason is null ? $"Set to {toConfidence} in Standard Details by {_userIdentity}" : RejectReason.Basis("Standard Details", _userIdentity, reason);
             var (ok, message) = await _promoterRepo.PromoteAsync(detail.DetailNumber, toConfidence, basis, _userIdentity, signature);
             if (!ok)
             {
@@ -1925,10 +1931,15 @@ public partial class StandardDetailsWindow
         if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (string.IsNullOrWhiteSpace(part.FamilyName)) return;
         var label = string.IsNullOrWhiteSpace(part.TypeName) ? part.FamilyName : $"{part.FamilyName} / {part.TypeName}";
-        if (MessageBox.Show(this, $"{verb} {label}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to ComponentHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        string? reason = null; // build 3: a Reject asks why; the reason goes into ComponentHistory's Basis
+        if (toConfidence == "rejected")
+        {
+            if ((reason = _askRejectReason(label)) is null) return;
+        }
+        else if (MessageBox.Show(this, $"{verb} {label}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to ComponentHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
-            var basis = $"Set to {toConfidence} in Standard Details by {_userIdentity}";
+            var basis = reason is null ? $"Set to {toConfidence} in Standard Details by {_userIdentity}" : RejectReason.Basis("Standard Details", _userIdentity, reason);
             var (ok, message) = await _promoterRepo.PromoteComponentAsync(part.FamilyName, part.TypeName, toConfidence, basis, _userIdentity);
             if (!ok)
             {
@@ -1975,10 +1986,13 @@ public partial class StandardDetailsWindow
     {
         if (VersionsGrid.SelectedItem is not VersionRow v) { SetActivityMessage("Select a revision first.", BannerTone.Info); MessageBox.Show(this, "Select a version first.", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (_repo == null) return;
+        string? reason = null; // build 3: a Reject asks why; the reason goes into ApprovalRecords.Comment
+        if (decision != 1 && (reason = _askRejectReason("this revision")) is null) return;
         StandardDetailsStateChangeResult result;
         try
         {
-            result = await _repo.DecideAsync(v.DocumentVersionId, v.DocumentId, v.RowVersion, _actorUserId, Environment.UserName, targetStatus, decision);
+            result = await _repo.DecideAsync(v.DocumentVersionId, v.DocumentId, v.RowVersion, _actorUserId, Environment.UserName, targetStatus, decision,
+                reason is null ? null : RejectReason.VersionComment(reason));
             if (result.RowsAffected == 0) { await HandleStateChangeFailureAsync(v.DocumentId, result, StatusSubmitted, "Approval", "Approve/Reject requires Submitted status.", "Approve/Reject is only available when status is Submitted."); return; }
         }
         catch (SqlException ex)

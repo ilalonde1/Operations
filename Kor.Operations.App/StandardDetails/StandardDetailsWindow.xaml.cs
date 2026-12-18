@@ -32,6 +32,8 @@ public partial class StandardDetailsWindow : Window
     private StandardDetailsRepository? _repo;
     private KorStandardsReadRepository? _korStandardsRepo;
     private KorStandardsPromoterRepository? _promoterRepo;
+    // Build 3 (#156970): the reason a Reject asks for (null = cancelled, nothing rejected); a field so a UI test can answer it.
+    private Func<string, string?> _askRejectReason;
     private StandardDetailsAccessPolicy? _policy;
     private string _userIdentity = "operations";
     private string? _selectedDiscipline;   // null = All disciplines
@@ -53,6 +55,7 @@ public partial class StandardDetailsWindow : Window
     {
         InitializeComponent();
         ShowRefusal = (message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
+        _askRejectReason = what => RejectReason.Ask(this, what);
         Loaded += StandardDetailsWindow_Loaded;
     }
 
