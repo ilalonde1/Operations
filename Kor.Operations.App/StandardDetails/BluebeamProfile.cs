@@ -167,9 +167,9 @@ internal static class BluebeamProfile
         }
 
         var stamp = nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        File.Copy(profile, $"{profile}.kor-backup-{stamp}", overwrite: true);
         // F12 (audit 18 Dec): a KOR-named set file already in the folder that no profile lists (the person's own copy, perhaps
-        // customised) is copied beside itself first - "<name>.kor-backup-<time>", kept - and on a rollback it is put back as it was.
+        // customised) is copied beside itself first - "<name>.kor-backup-<time>", the newest three kept like the profile's - and on a
+        // rollback it is put back as it was.
         var hadFile = files.ToDictionary(f => f.Final, f => File.Exists(f.Final) ? $"{f.Final}.kor-backup-{stamp}" : null, StringComparer.OrdinalIgnoreCase);
         var moved = new List<string>();
         var shared = missing.Select(s => s.SharedPath).ToList();
@@ -185,13 +185,15 @@ internal static class BluebeamProfile
             return BluebeamAddResult.None;   // opened meanwhile: nothing was changed, the next round tries again
         }
 
-        // After the last check that Bluebeam is closed, so a round it interrupts leaves no backup behind (review 5600).
-        foreach (var (final, backupOfIt) in hadFile)
-            if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
-
         string why;
         try
         {
+            // The backups come after the last check that Bluebeam is closed, so a round it interrupts leaves none behind (reviews
+            // 5600, 5606), and inside this try, so a backup that fails is undone like any other step.
+            File.Copy(profile, $"{profile}.kor-backup-{stamp}", overwrite: true);
+            foreach (var (final, backupOfIt) in hadFile)
+                if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
+
             foreach (var (fresh, final) in files)
             {
                 File.Move(fresh, final, overwrite: true);

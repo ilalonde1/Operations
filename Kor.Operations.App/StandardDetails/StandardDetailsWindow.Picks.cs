@@ -171,6 +171,9 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        if (_openingReviewSet) return;
+        // Off at once, as Open list as PDF does: the picks are read again first (OpenAsOnePdfAsync turns both back on when it ends).
+        OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = false;
         IReadOnlyList<string> gone;
         try
         {
@@ -183,6 +186,7 @@ public partial class StandardDetailsWindow
         {
             Log.Warning(ex, "Standard Details: the picks could not be read again before Make PDF.");
             SetActivityMessage("The catalogue could not be read, so the picks could not be checked. No PDF was made.", BannerTone.Error);
+            OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
             return;
         }
 
@@ -195,7 +199,11 @@ public partial class StandardDetailsWindow
             SetActivityMessage(text, BannerTone.Warning);
             MessageBox.Show(this, text, "Standard Details - Make PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
             if (_showPicked) await LoadDocumentsUiAsync();
-            if (_picks.Count == 0) return;
+            if (_picks.Count == 0)
+            {
+                OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
+                return;
+            }
         }
 
         await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);

@@ -401,12 +401,43 @@ public sealed class StandardDetailsLiveRenderTests
                 ProjectsRoot = Setting(AppConfigKeys.ProjectsRoot),
                 StandardDetailsFileStorageRootPath = Setting(AppConfigKeys.StandardDetailsFileStorageRootPath),
                 StandardDetailsAuthoringPath = Setting(AppConfigKeys.StandardDetailsAuthoringPath),
-                StandardDetailsMasterPath = Setting(AppConfigKeys.StandardDetailsMasterPath),
+                // Row 10356: NEVER the office MASTER. Every window these tests open (this class, StandardDetailsEngineerWalkTests,
+                // StandardDetailsUiHostTests) gets a MASTER path under this PC's temp folder: the publish lock that Reconcile, Add
+                // detail, Open PDF and Export to CAD take (AuthoringFile) is written beside the MASTER path, and the roles walk's
+                // Reconcile rewrote the live lock (\\Kor-fs01\...\MASTER\*.publish.lock, 18 Dec 13:19:48 = walk-roles.txt's second).
+                StandardDetailsMasterPath = TestMasterPath(Setting(AppConfigKeys.StandardDetailsMasterPath)),
                 StandardDetailsBridgeRoot = Setting(AppConfigKeys.StandardDetailsBridgeRoot),
                 StandardDetailsPartImageRoot = Setting(AppConfigKeys.StandardDetailsPartImageRoot),
             })
             .AddSingleton(new UserOptions())
             .BuildServiceProvider();
+    }
+
+    /// <summary>Row 10356: whatever MASTER the installed config names, a live-config test window is given one under this PC's temp
+    /// folder, with the same file name - so no test window can write the office MASTER's publish lock again.</summary>
+    [Fact]
+    public void A_live_config_test_window_never_gets_the_office_master()
+    {
+        const string office = @"\\Kor-fs01\Drafting\KOR-Standards\template\MASTER\KOR-Standard-Details-R24.rvt";
+        var config = XDocument.Parse($"<configuration><appSettings><add key=\"{AppConfigKeys.StandardDetailsMasterPath}\" value=\"{office}\" /></appSettings><connectionStrings /></configuration>");
+
+        var given = BuildServices(config).GetRequiredService<StorageOptions>().StandardDetailsMasterPath;
+
+        Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), Path.GetFullPath(given), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("KOR-Standard-Details-R24.rvt", Path.GetFileName(given));
+        Assert.True(Directory.Exists(Path.GetDirectoryName(given)));
+        Assert.DoesNotContain("Kor-fs01", given, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Row 10356: the MASTER path a live-config test window is given - the office MASTER's file name in a folder of this test
+    /// process under this PC's temp folder (made here; no file is put in it). Nothing a test window does can then write beside the
+    /// office MASTER.</summary>
+    internal static string TestMasterPath(string liveMasterPath)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"kor-sd-test-master-{Environment.ProcessId}");
+        Directory.CreateDirectory(folder);
+        var name = Path.GetFileName(liveMasterPath);
+        return Path.Combine(folder, string.IsNullOrWhiteSpace(name) ? "KOR-Standard-Details-R24.rvt" : name);
     }
 
     /// <summary>Runs the dispatcher until the condition holds or the time is up - the window's loads are
