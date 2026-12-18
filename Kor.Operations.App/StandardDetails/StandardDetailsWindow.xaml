@@ -332,6 +332,7 @@
                     <!-- No Height and no Padding: RejectButtonStyle's template hard-codes Padding="20,9"
                          and never binds the button's own Padding, so a pinned Height clips the text
                          (this shipped at Height="32" against a 38px minimum) and Padding here does nothing. -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="OpenReviewSetButton"
                             VerticalAlignment="Center"
                             Style="{StaticResource RejectButtonStyle}"
@@ -339,6 +340,15 @@
                             ToolTip="Open every detail in this list as one PDF in your PDF viewer, for markup. Built from the current store when you click.">
                         <TextBlock x:Name="OpenReviewSetButtonText" Text="Open list as PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                     </Button>
+                    <!-- Build 1 (#156970): this person's named sheet groups; Sheets tab only. -->
+                    <Button x:Name="SheetGroupsButton"
+                            VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"
+                            Style="{StaticResource RejectButtonStyle}"
+                            Click="SheetGroups_Click"
+                            ToolTip="Save the sheets you picked as a named group, or pick a saved group's sheets again.">
+                        <TextBlock Text="Sheet groups" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                    </Button>
+                    </StackPanel>
                 </local:SplitRowPanel>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">

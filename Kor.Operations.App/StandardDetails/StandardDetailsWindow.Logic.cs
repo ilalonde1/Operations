@@ -566,6 +566,7 @@ public partial class StandardDetailsWindow
         // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title
         ListGroupColumn.Visibility = _sheetsMode ? Visibility.Collapsed : Visibility.Visible;
         KindFilterCombo.IsEnabled = !_partsMode;
+        SheetGroupsButton.Visibility = _sheetsMode && _korStandardsRepo is not null ? Visibility.Visible : Visibility.Collapsed; // build 1
         ApplyCatalogModeLayout(null);
         await LoadDocumentsUiAsync();
     }
@@ -1987,7 +1988,7 @@ public partial class StandardDetailsWindow
         if (VersionsGrid.SelectedItem is not VersionRow v) { SetActivityMessage("Select a revision first.", BannerTone.Info); MessageBox.Show(this, "Select a version first.", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (_repo == null) return;
         string? reason = null; // build 3: a Reject asks why; the reason goes into ApprovalRecords.Comment
-        if (decision != 1 && (reason = _askRejectReason("this revision")) is null) return;
+        if (decision != 1 && (reason = _askRejectReason(DocumentsGrid.SelectedItem is DocumentRow { Title.Length: > 0 } doc ? $"revision {v.VersionLabel} of {doc.Title}" : $"revision {v.VersionLabel}")) is null) return;
         StandardDetailsStateChangeResult result;
         try
         {

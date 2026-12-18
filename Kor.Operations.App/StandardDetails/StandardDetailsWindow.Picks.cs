@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using Serilog;
@@ -38,6 +39,58 @@ internal sealed class PickList<T> where T : class
     {
         _order.Clear();
         _items.Clear();
+    }
+}
+
+/// <summary>Build 1 (#156970): one sheet of a named group as it was when the group was saved.</summary>
+internal sealed record SheetGroupEntry(string Number, string Title, DateTime? CapturedAtUtc, string? ReviewStatus);
+
+/// <summary>Named sheet groups: a pick list of sheets saved under a name and picked again later. What is saved is each sheet's number
+/// with its title, drawing date and review status, so a load can say which sheets left the list and which changed since.</summary>
+internal static class SheetGroups
+{
+    internal const int MaxName = 80;
+
+    /// <summary>The picked sheets as the catalogue lists them now, in pick order; a pick no longer listed is not saved.</summary>
+    internal static List<SheetGroupEntry> Snapshot(IEnumerable<string> pickedSheets, IReadOnlyList<PaletteDetailRow> sheetsNow)
+    {
+        var now = sheetsNow.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        return pickedSheets.Where(now.ContainsKey).Select(n => now[n]).Select(s => new SheetGroupEntry(s.DetailNumber, s.Title, s.CapturedAtUtc, s.ReviewStatus)).ToList();
+    }
+
+    /// <summary>A saved group against the Sheets list now: the sheets still listed (in the saved order), the ones gone, and one line for each
+    /// listed sheet whose title, drawing or review status changed since the group was saved.</summary>
+    internal static (IReadOnlyList<string> Keep, IReadOnlyList<string> Gone, IReadOnlyList<string> Changed) Compare(
+        IReadOnlyList<SheetGroupEntry> saved, IReadOnlyList<PaletteDetailRow> sheetsNow)
+    {
+        var now = sheetsNow.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var keep = new List<string>();
+        var gone = new List<string>();
+        var changed = new List<string>();
+        foreach (var entry in saved)
+        {
+            if (!now.TryGetValue(entry.Number, out var sheet)) { gone.Add($"{entry.Number} — {entry.Title}"); continue; }
+            keep.Add(sheet.DetailNumber);
+            var what = new List<string>();
+            if (!string.Equals(sheet.Title, entry.Title, StringComparison.Ordinal)) what.Add($"its title is now \"{sheet.Title}\" (was \"{entry.Title}\")");
+            if (sheet.CapturedAtUtc != entry.CapturedAtUtc)
+                what.Add(sheet.CapturedAtUtc is { } at ? $"its drawing was captured again on {at:yyyy-MM-dd}" : "it has no stored drawing now");
+            if (!string.Equals(sheet.ReviewStatus ?? "", entry.ReviewStatus ?? "", StringComparison.OrdinalIgnoreCase))
+                what.Add($"it is now {(string.IsNullOrEmpty(sheet.ReviewStatus) ? "not reviewed" : sheet.ReviewStatus)} (was {(string.IsNullOrEmpty(entry.ReviewStatus) ? "not reviewed" : entry.ReviewStatus)})");
+            if (what.Count > 0) changed.Add($"{sheet.DetailNumber}: {string.Join("; ", what)}");
+        }
+
+        return (keep, gone, changed);
+    }
+
+    /// <summary>What a load tells the person; null when every sheet is there as saved.</summary>
+    internal static string? LoadNote(string name, IReadOnlyList<string> gone, IReadOnlyList<string> changed)
+    {
+        if (gone.Count == 0 && changed.Count == 0) return null;
+        var lines = new List<string> { $"Sheet group \"{name}\":" };
+        if (gone.Count > 0) lines.Add($"No longer in the Sheets list, so not picked ({gone.Count}):\n" + string.Join("\n", gone.Select(g => "- " + g)));
+        if (changed.Count > 0) lines.Add($"Changed since the group was saved ({changed.Count}), picked as they are now:\n" + string.Join("\n", changed.Select(c => "- " + c)));
+        return string.Join("\n\n", lines);
     }
 }
 
@@ -161,6 +214,102 @@ public partial class StandardDetailsWindow
         foreach (var (number, isSheet) in picked)
             ((isSheet ? listedSheets : listedDetails).Contains(number) ? keep : gone).Add(number);
         return (keep, gone);
+    }
+
+    // ---- build 1 (#156970): named sheet groups, kept in this person's view file (StandardDetailsView.SheetGroups) ----
+
+    private const string SheetGroupsCaption = "Standard Details - Sheet groups";
+
+    private void SheetGroups_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = SheetGroupsButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var picked = _picks.InOrder.Count(x => x.IsSheet);
+        var save = new System.Windows.Controls.MenuItem { Header = picked == 0 ? "Save picked sheets as a group (tick sheets first)" : $"Save the {Plural(picked, "picked sheet")} as a group…", IsEnabled = picked > 0 };
+        save.Click += async (_, _) => await SaveSheetGroupAsync();
+        menu.Items.Add(save);
+        if (_view.SheetGroups.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());
+        foreach (var (name, entries) in _view.SheetGroups.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var pick = new System.Windows.Controls.MenuItem { Header = $"Pick \"{name}\" ({Plural(entries.Count, "sheet")})" };
+            pick.Click += async (_, _) => await PickSheetGroupAsync(name);
+            menu.Items.Add(pick);
+        }
+
+        if (_view.SheetGroups.Count > 0)
+        {
+            var remove = new System.Windows.Controls.MenuItem { Header = "Delete a group" };
+            foreach (var name in _view.SheetGroups.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+            {
+                var item = new System.Windows.Controls.MenuItem { Header = name };
+                item.Click += (_, _) =>
+                {
+                    if (MessageBox.Show(this, $"Delete the sheet group \"{name}\"? The sheets are not changed.", SheetGroupsCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    _view.SheetGroups.Remove(name);
+                    _view.Save();
+                    SetActivityMessage($"Sheet group \"{name}\" deleted.", BannerTone.Info);
+                };
+                remove.Items.Add(item);
+            }
+
+            menu.Items.Add(remove);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private async Task SaveSheetGroupAsync()
+    {
+        if (_korStandardsRepo is null) return;
+        var name = TextPrompt.Ask(this, SheetGroupsCaption, "Name this group of sheets. Picking the group later ticks these sheets again, in this order.", "Save", SheetGroups.MaxName);
+        if (name is null) return;
+        var existing = _view.SheetGroups.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null && MessageBox.Show(this, $"A group named \"{existing}\" is already saved. Replace it?", SheetGroupsCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        try
+        {
+            var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
+            var entries = SheetGroups.Snapshot(_picks.InOrder.Where(x => x.IsSheet).Select(x => x.DetailNumber), sheets);
+            if (existing is not null) _view.SheetGroups.Remove(existing);
+            _view.SheetGroups[name] = entries;
+            _view.Save();
+            SetActivityMessage($"Sheet group \"{name}\" saved: {Plural(entries.Count, "sheet")}.", BannerTone.Success);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Standard Details: a sheet group could not be saved.");
+            SetActivityMessage("The Sheets list could not be read, so the group was not saved.", BannerTone.Error);
+        }
+    }
+
+    private async Task PickSheetGroupAsync(string name)
+    {
+        if (_korStandardsRepo is null || !_view.SheetGroups.TryGetValue(name, out var saved)) return;
+        IReadOnlyList<PaletteDetailRow> sheets;
+        try { sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true); }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Standard Details: a sheet group could not be checked.");
+            SetActivityMessage("The Sheets list could not be read, so the group was not picked.", BannerTone.Error);
+            return;
+        }
+
+        var (keep, gone, changed) = SheetGroups.Compare(saved, sheets);
+        var byNumber = sheets.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        foreach (var number in keep)
+        {
+            // A plain row: the list read just below gives the pick its full row (PickList.Refresh).
+            var sheet = byNumber[number];
+            _picks.Set(number, new DocumentRow { Host = this, IsDetail = true, IsSheet = true, DetailNumber = sheet.DetailNumber, Title = sheet.Title }, on: true);
+        }
+
+        if (SheetGroups.LoadNote(name, gone, changed) is { } note)
+        {
+            SetActivityMessage($"Sheet group \"{name}\": {keep.Count} picked; {gone.Count} gone, {changed.Count} changed since it was saved.", BannerTone.Warning);
+            ShowScrollableMessage(SheetGroupsCaption, note, MessageBoxImage.Warning);
+        }
+        else SetActivityMessage($"Sheet group \"{name}\": {Plural(keep.Count, "sheet")} picked.", BannerTone.Success);
+
+        _showPicked = keep.Count > 0;
+        await LoadDocumentsUiAsync();
     }
 
     private async void MakePdf_Click(object sender, RoutedEventArgs e)

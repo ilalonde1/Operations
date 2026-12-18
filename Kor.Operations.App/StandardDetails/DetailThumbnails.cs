@@ -138,6 +138,10 @@ internal sealed class StandardDetailsView
 
     public double TileWidth { get; set; } = 220;
 
+    /// <summary>Build 1 (#156970): this person's named sheet groups, each the sheets as they were when it was saved, in pick order.
+    /// Kept here, in this user's own view file (no new table): a group is not shared with anyone else.</summary>
+    public Dictionary<string, List<SheetGroupEntry>> SheetGroups { get; set; } = new();
+
     /// <summary>Where it is kept; a test points it elsewhere.</summary>
     internal static string StatePath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KorOperations", "standard-details-view.json");

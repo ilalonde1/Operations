@@ -38,20 +38,29 @@ internal static class RejectReason
 
     /// <summary>Asks for the reason over <paramref name="owner"/>; null when the person cancels or leaves it blank.</summary>
     internal static string? Ask(Window owner, string what)
+        => TextPrompt.Ask(owner, Caption, Question(what), "Reject", MaxLength, multiline: true) is { } typed ? Clean(typed) : null;
+}
+
+/// <summary>One line (or a few) of text asked over a window: the OK button is grey until something other than spaces is typed. Used by
+/// Reject (its reason) and by sheet groups (a name).</summary>
+internal static class TextPrompt
+{
+    /// <returns>What was typed, trimmed; null when the person cancels.</returns>
+    internal static string? Ask(Window owner, string caption, string question, string okText, int maxLength, bool multiline = false, string initial = "")
     {
         var box = new TextBox
         {
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, MaxLength = MaxLength,
+            Text = initial, AcceptsReturn = multiline, TextWrapping = TextWrapping.Wrap, MinHeight = multiline ? 90 : 0, MaxLength = maxLength,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 8, 0, 8),
         };
-        var reject = new Button { Content = "Reject", IsDefault = false, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        var ok = new Button { Content = okText, IsDefault = !multiline, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0), IsEnabled = initial.Trim().Length > 0 };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
-        box.TextChanged += (_, _) => reject.IsEnabled = Clean(box.Text) is not null;
+        box.TextChanged += (_, _) => ok.IsEnabled = box.Text.Trim().Length > 0;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(reject);
+        buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         var panel = new DockPanel { Margin = new Thickness(16) };
-        var text = new TextBlock { Text = Question(what), TextWrapping = TextWrapping.Wrap };
+        var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(text, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
         panel.Children.Add(text);
@@ -59,11 +68,11 @@ internal static class RejectReason
         panel.Children.Add(box);
         var dialog = new Window
         {
-            Owner = owner, Title = Caption, Content = panel, Width = 480, Height = 260,
+            Owner = owner, Title = caption, Content = panel, Width = 480, Height = multiline ? 260 : 200,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.CanResize,
         };
-        reject.Click += (_, _) => dialog.DialogResult = true;
-        dialog.Loaded += (_, _) => box.Focus();
-        return dialog.ShowDialog() == true ? Clean(box.Text) : null;
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        dialog.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return dialog.ShowDialog() == true ? box.Text.Trim() : null;
     }
 }

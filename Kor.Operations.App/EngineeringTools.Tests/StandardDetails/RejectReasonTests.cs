@@ -42,7 +42,10 @@ public sealed class RejectReasonTests
     {
         var reason = RejectReason.Clean(new string('x', RejectReason.MaxLength + 50))!;
         Assert.Equal(RejectReason.MaxLength, reason.Length);
-        var basis = RejectReason.Basis("Standard Details Registers", new string('n', 150), reason);
+        using var sizes = new SqlCommand();
+        KorStandardsPromoterRepository.AddPromoteParameters(sizes, "x", "rejected", "x", "x", null);
+        var longestName = new string('n', sizes.Parameters["@ChangedBy"].Size); // the longest actor the procedure takes (150)
+        var basis = RejectReason.Basis("Standard Details Registers", longestName, reason);
         using var command = new SqlCommand();
         KorStandardsPromoterRepository.AddPromoteParameters(command, "KOR-D-01287", "rejected", basis, "n", null);
         Assert.True(basis.Length <= command.Parameters["@Basis"].Size, $"{basis.Length} characters for a {command.Parameters["@Basis"].Size}-character @Basis");
