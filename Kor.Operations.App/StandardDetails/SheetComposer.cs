@@ -268,10 +268,20 @@ internal sealed class StandardDetailsSheetComposer
     internal static string CopyCadBack(string file, IReadOnlyList<string> pictures, string saveTo, string detailNumber, Serilog.ILogger log)
     {
         var target = Path.GetDirectoryName(Path.GetFullPath(saveTo)) ?? "";
-        var clashes = pictures.Select(p => Path.Combine(target, Path.GetFileName(p)))
-            .Zip(pictures, (there, made) => (there, made))
-            .Where(x => File.Exists(x.there) && !SameBytes(x.there, x.made))
-            .Select(x => Path.GetFileName(x.there)).ToList();
+        List<string> clashes;
+        try
+        {
+            clashes = pictures.Select(p => Path.Combine(target, Path.GetFileName(p)))
+                .Zip(pictures, (there, made) => (there, made))
+                .Where(x => File.Exists(x.there) && !SameBytes(x.there, x.made))
+                .Select(x => Path.GetFileName(x.there)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Warning(ex, "Standard Details: the pictures already in {Target} could not be compared", target);
+            throw new AuthoringFileException($"The folder you chose could not be checked for pictures of the same name, so nothing was saved there. Choose another place, then try again.", ex);
+        }
+
         if (clashes.Count > 0)
             throw new AuthoringFileException($"The folder you chose already has {string.Join(", ", clashes)}, which is not the picture the CAD file of "
                 + $"{detailNumber} links. Nothing was saved there: choose another folder, then try again.");

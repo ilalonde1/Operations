@@ -1104,7 +1104,8 @@ public partial class StandardDetailsWindow
             // The Bluebeam tool sets follow the publish from the same approved list. Their failure is reported here and never undoes
             // or fails the publish: the MASTER is already replaced.
             SetActivityMessage("Published. Writing the Bluebeam tool sets beside the MASTER...", BannerTone.Info);
-            var bluebeam = await WriteBluebeamToolSetsAsync(options);
+            // F13: a detail this publish could not capture (published anyway) keeps its old stored drawing: no tool for it, named.
+            var bluebeam = await WriteBluebeamToolSetsAsync(options, (result.PdfCapture.NotCaptured ?? Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase));
             var summary = BuildMasterPublishSummary(result) + "\n\n" + bluebeam.Summary();
             var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null && bluebeam.Failure is null;
 
@@ -1138,14 +1139,14 @@ public partial class StandardDetailsWindow
     }
 
     /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
-    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options)
+    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options, IReadOnlySet<string>? stale = null)
     {
         string folder;
         try { folder = BluebeamToolSets.FolderBesideMaster(options.MasterPath); }
         catch (ArgumentException ex) { return new BluebeamToolSetsResult(options.MasterPath, null, Array.Empty<BluebeamToolSetWritten>(), ex.Message); }
 
         var source = BluebeamToolSetSource.From(_korStandardsRepo!);
-        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder));
+        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder, stale));
         if (result.Failure is null) Log.Information("Standard Details: Bluebeam tool sets written. {Summary}", result.Summary());
         else Log.Warning("Standard Details: Bluebeam tool sets not written. {Summary}", result.Summary());
         return result;

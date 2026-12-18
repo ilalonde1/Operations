@@ -32,7 +32,8 @@ internal sealed record MasterPublishPdfCaptureResult(
     int CapturedCount,
     int SkippedCount,
     int FailedCount,
-    IReadOnlyList<string> Failures)
+    IReadOnlyList<string> Failures,
+    IReadOnlyList<string>? NotCaptured = null)
 {
     internal static MasterPublishPdfCaptureResult Empty { get; } = new(0, 0, 0, 0, Array.Empty<string>());
 
@@ -247,6 +248,11 @@ internal sealed class MasterPublisher
                 steps.Done("nothing to publish");
                 return MasterPublishResult.Nothing(decision.Why, approved.Count);
             }
+
+            // F03: the MASTER's bytes at the start are what the replace is checked against; a MASTER there but not hashed (being written
+            // while it was read, or unreadable) would only be refused after the whole build, so it stops now (review 5595).
+            if (inputs.Hashes.MasterSha256 is null && StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath) is not null)
+                throw new InvalidOperationException("The MASTER file could not be read whole at the start of the publish (it was being written, or it cannot be read). Wait a minute, then publish again. Nothing was published.");
 
             // The file itself, never a copy left open from before (the last publish leaves one): what is hashed above is what is
             // built. The lock is already held here.
@@ -713,7 +719,10 @@ internal sealed class MasterPublisher
         }
 
         // Every target is either captured or a failure; this path skips none, so SkippedCount is 0 by construction.
-        return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures), drawings);
+        // F13: the detail numbers with no drawing captured, so the Bluebeam sets written after a publish-anyway leave them out.
+        var capturedNumbers = drawings.Select(d => d.DetailNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var notCaptured = targets.Select(t => t.DetailNumber).Where(n => !capturedNumbers.Contains(n)).ToList();
+        return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures, notCaptured), drawings);
     }
 
     /// <summary>How many exported PDFs are read and rendered at once. Each holds one PDF (about 0.1-1 MB) and one 2400 px PNG.</summary>
@@ -1400,7 +1409,8 @@ internal sealed class MasterPublisher
         if (lastBuild.Id > after) return;
         throw new InvalidOperationException(
             $"The last publish replaced the MASTER but could not record what it built, so the MASTER cannot be checked against build {lastBuild.Id}. "
-            + "Use Save layout to record the MASTER's sheets, then publish again. Nothing was published.");
+            + "Use Save layout to record the MASTER's sheets, then publish again. Nothing was published."
+            + (after == int.MaxValue ? " (The lock file beside the MASTER does not name the build it was left after, so it holds until it is cleared by hand: tell Ian.)" : ""));
     }
 
     /// <summary>Puts back the bytes the lock held before this publish (see <see cref="AcquirePublishLock"/>). Called from the

@@ -187,7 +187,7 @@ public partial class StandardDetailsWindow
         }
 
         foreach (var number in gone)
-            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) _picks.Set(number, row, false);
+            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { _picks.Set(number, row, false); row.PickChanged(); }
         ShowPickBar();
         if (gone.Count > 0)
         {

@@ -166,7 +166,14 @@ internal static class BluebeamProfile
                 + "      <ViewSymbol>True</ViewSymbol>\r\n    </ToolSet>\r\n");
         }
 
-        File.Copy(profile, $"{profile}.kor-backup-{nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}", overwrite: true);
+        var stamp = nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        File.Copy(profile, $"{profile}.kor-backup-{stamp}", overwrite: true);
+        // F12 (audit 18 Dec): a KOR-named set file already in the folder that no profile lists (the person's own copy, perhaps
+        // customised) is copied beside itself first - "<name>.kor-backup-<time>", kept - and on a rollback it is put back as it was.
+        var hadFile = files.ToDictionary(f => f.Final, f => File.Exists(f.Final) ? $"{f.Final}.kor-backup-{stamp}" : null, StringComparer.OrdinalIgnoreCase);
+        foreach (var (final, backupOfIt) in hadFile)
+            if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
+        var moved = new List<string>();
         var shared = missing.Select(s => s.SharedPath).ToList();
         for (var i = 0; i < files.Count; i++)
         {
@@ -183,7 +190,12 @@ internal static class BluebeamProfile
         string why;
         try
         {
-            foreach (var (fresh, final) in files) File.Move(fresh, final, overwrite: true);
+            foreach (var (fresh, final) in files)
+            {
+                File.Move(fresh, final, overwrite: true);
+                moved.Add(final);
+            }
+
             File.WriteAllText(profile, text.Substring(0, lineStart) + entries + text.Substring(lineStart), new UTF8Encoding(true));
             afterWrite?.Invoke(profile);
 
@@ -203,9 +215,16 @@ internal static class BluebeamProfile
         }
 
         File.WriteAllBytes(profile, before);
+        // F12: only what this call put in is taken out: a file it moved in is deleted, or - where the person's own file was there
+        // before - put back from its backup. A file it never reached is left alone.
         foreach (var (fresh, final) in files)
         {
-            if (File.Exists(final)) File.Delete(final);
+            if (moved.Contains(final, StringComparer.OrdinalIgnoreCase))
+            {
+                if (hadFile[final] is { } backupOfIt) File.Copy(backupOfIt, final, overwrite: true);
+                else if (File.Exists(final)) File.Delete(final);
+            }
+
             if (File.Exists(fresh)) File.Delete(fresh);
         }
 

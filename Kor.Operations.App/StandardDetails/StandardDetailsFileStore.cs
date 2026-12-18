@@ -116,6 +116,9 @@ internal sealed class StandardDetailsFileStore
         });
 
     /// <summary>
+    /// SINCE 18 DEC (audit F04) THE PUBLISH PASSES NO RECORDED HASH OR STAMP to this, so it always reads the bytes: a hash that decides a
+    /// skip is never reused on size and write time. The reuse below, and the judgement about its fault, now apply only to a caller
+    /// that passes them for an estimate.
     /// A file's sha256 and its <see cref="FileStamp"/> (board row 9674, KorStandards db 205), reading the content only when it has to.
     /// The file's size and LastWriteTimeUtc are read first (one SMB stat, no content; a full read stats again after it, two in all). When a hash was recorded for this file with a
     /// stamp, and the size AND the write time now equal that stamp's, the recorded hash is returned and no byte is read (the 8 Dec

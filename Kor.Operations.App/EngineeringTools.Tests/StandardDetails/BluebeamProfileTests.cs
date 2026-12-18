@@ -269,6 +269,61 @@ public sealed class BluebeamProfileTests : IDisposable
         Assert.DoesNotContain(Directory.GetFiles(Profile), f => Path.GetFileName(f).StartsWith("KOR Standard Details", StringComparison.Ordinal));
     }
 
+    // ---------------------------------------------------------------- audit 18 Dec F12: the person's own KOR-named file
+
+    /// <summary>F12: a KOR-named set file no profile lists (the person's own, perhaps customised) is backed up before the office's
+    /// goes in, and the backup kept.</summary>
+    [Fact]
+    public void An_unlisted_kor_named_file_already_there_is_backed_up_before_it_is_replaced()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        File.WriteAllText(Local("Concrete"), "my customised Concrete");
+
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now);
+
+        Assert.Null(added.Failure);
+        Assert.Equal("office Concrete", File.ReadAllText(Local("Concrete")));
+        Assert.Equal("my customised Concrete", File.ReadAllText(Local("Concrete") + ".kor-backup-20261217-003000"));
+    }
+
+    /// <summary>F12: a rollback puts the person's own file back as it was; it is not deleted with the files this call added.</summary>
+    [Fact]
+    public void A_rollback_puts_the_persons_own_file_back_and_removes_only_what_it_added()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        File.WriteAllText(Local("Concrete"), "my customised Concrete");
+
+        var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now, afterWrite: _ => throw new IOException("disk full"));
+
+        Assert.Contains("disk full", added.Failure);
+        Assert.Equal("my customised Concrete", File.ReadAllText(Local("Concrete")));
+        Assert.False(File.Exists(Local("Steel")));
+    }
+
+    /// <summary>F12: a move that fails part way: what was moved in is taken out, and the file the loop never reached - the person's,
+    /// read-only here so the move over it fails - is left exactly as it was.</summary>
+    [Fact]
+    public void A_move_that_fails_part_way_leaves_the_file_it_never_reached()
+    {
+        Profiled(("My Tools", "My Tools.btx"));
+        var order = BluebeamProfile.Compare(Shared, Profile).Select(s => s.Discipline).ToList();
+        var second = order[1];
+        File.WriteAllText(Local(second), "my own " + second);
+        File.SetAttributes(Local(second), FileAttributes.ReadOnly);
+        try
+        {
+            var added = BluebeamProfile.AddMissing(Shared, Profile, () => false, Now);
+
+            Assert.NotNull(added.Failure);
+            Assert.Equal("my own " + second, File.ReadAllText(Local(second)));
+            Assert.False(File.Exists(Local(order[0])));
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Profile)) File.SetAttributes(file, FileAttributes.Normal); // its backup copies the flag
+        }
+    }
+
     [Fact]
     public void A_write_that_fails_part_way_is_put_back_too()
     {

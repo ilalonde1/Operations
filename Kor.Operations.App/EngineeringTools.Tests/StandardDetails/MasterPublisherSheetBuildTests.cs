@@ -484,6 +484,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     /// <summary>Row 10361: a bridge nobody answers fails the publish on its first ping within AuthoringFile.FirstAnswerTimeout (60 s),
     /// not the 15 minutes the publish gives the rest; nothing else is asked, the lock is put back. Takes about a minute.</summary>
     [Fact]
+    [Trait("Speed", "Slow")] // waits the 60 s first-answer timeout
     public async Task A_publish_with_no_revit_answering_fails_on_its_first_ping_within_the_first_answer_timeout()
     {
         var silent = Path.Combine(_folder, "silent-bridge");
