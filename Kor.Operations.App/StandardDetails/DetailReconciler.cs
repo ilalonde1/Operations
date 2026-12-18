@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using static Kor.Operations.StandardDetails.BridgeJson;
 
 namespace Kor.Operations.StandardDetails;
 
@@ -43,6 +44,8 @@ internal static class DetailReconciler
         var renamed = new List<string>();
         var unbound = new List<string>();
         var otherDocument = new List<string>();
+        var wrongNumber = new List<string>();
+        var legends = new List<string>();
 
         foreach (var row in rows)
         {
@@ -68,9 +71,23 @@ internal static class DetailReconciler
                 continue;
             }
 
-            if (!string.Equals(view.Name.Trim(), row.ViewName.Trim(), StringComparison.OrdinalIgnoreCase))
+            // F16 (audit 18 Dec): the publish's own rule (MasterPublisher.ResolveDetailViews, the connector's BindingRefusal) - the name
+            // must be EXACTLY the recorded one. A case-only change or a trailing space read "agree" here while the publish refused it.
+            if (!string.Equals(view.Name, row.ViewName, StringComparison.Ordinal))
             {
                 renamed.Add($"{row.DetailNumber}: catalogue says \"{row.ViewName}\", model says \"{view.Name}\"");
+            }
+
+            // F16: the number typed on the view (View Prefix) is another detail's: the publish reads the view as two details and refuses.
+            if (IsDetailNumber(view.Prefix) && !string.Equals(view.Prefix.Trim(), row.DetailNumber.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                wrongNumber.Add($"{row.DetailNumber}: its view \"{view.Name}\" ({viewId}) carries {view.Prefix.Trim().ToUpperInvariant()}");
+            }
+
+            // F16: a legend is found, not missing - but KOR Details places drafting views only, so it is reported apart, never as a difference.
+            if (string.Equals(view.Kind, "Legend", StringComparison.OrdinalIgnoreCase))
+            {
+                legends.Add($"{row.DetailNumber} — {row.Title} (legend \"{view.Name}\")");
             }
         }
 
@@ -89,14 +106,18 @@ internal static class DetailReconciler
             renamed,
             unbound,
             uncatalogued,
-            otherDocument);
+            otherDocument,
+            wrongNumber,
+            legends);
     }
 }
 
 /// <summary>
 /// WHAT THIS COVERS: details whose view is missing from the open model, views renamed since the
 /// catalogue last looked, details with no occurrence at all, views carrying a KOR-D the catalogue
-/// never issued, and rows recorded against a different document.
+/// never issued, and rows recorded against a different document. F16 (audit 18 Dec): a view whose name differs in any way from
+/// the recorded one (case and spaces included, the publish's rule), a bound view carrying another detail's number, and - reported
+/// apart, never counted as a difference - the details drawn as legends.
 ///
 /// WHAT IT DOES NOT COVER: whether the drawing inside a view still shows what the title claims —
 /// nothing here opens the geometry. It does not check the rendered art or the PDF against the view,
@@ -115,11 +136,14 @@ internal sealed record ReconcileReport(
     IReadOnlyList<string> ViewRenamed,
     IReadOnlyList<string> DetailWithNoView,
     IReadOnlyList<string> NumberInModelButNotCatalogued,
-    IReadOnlyList<string> RecordedAgainstAnotherDocument)
+    IReadOnlyList<string> RecordedAgainstAnotherDocument,
+    IReadOnlyList<string>? ViewCarriesAnotherNumber = null,
+    IReadOnlyList<string>? Legends = null)
 {
+    // F16: Legends are reported, never counted as a difference.
     internal int FindingCount =>
         ViewMissingFromModel.Count + ViewRenamed.Count + DetailWithNoView.Count + NumberInModelButNotCatalogued.Count
-        + RecordedAgainstAnotherDocument.Count;
+        + RecordedAgainstAnotherDocument.Count + (ViewCarriesAnotherNumber?.Count ?? 0);
 
     internal bool IsClean => FindingCount == 0;
 
@@ -142,6 +166,9 @@ internal sealed record ReconcileReport(
         Section(text, "View carrying a number the catalogue never issued", NumberInModelButNotCatalogued);
 
         Section(text, "Detail recorded under another file's name, which stops a publish once it is on a standard sheet", RecordedAgainstAnotherDocument);
+        Section(text, "View carrying another detail's number, which stops a publish", ViewCarriesAnotherNumber ?? Array.Empty<string>());
+        Section(text, "Legend: found in the model and not a difference, but drafters cannot place a legend from KOR Details (it is used on sheets)",
+            Legends ?? Array.Empty<string>());
 
         if (IsClean)
         {
