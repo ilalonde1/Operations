@@ -739,6 +739,8 @@ internal sealed class MasterPublisher
             if (!File.Exists(path))
                 return (null, $"{target.DetailNumber}: export returned '{exportedPdf}', but the PDF was not readable.");
             var bytes = File.ReadAllBytes(path);
+            if (bytes.Length == 0)
+                return (null, $"{target.DetailNumber}: Revit exported an empty PDF; it is not stored."); // F35
             var preview = await CapturedDetailPdf.RenderPreviewAsync(bytes);
             return (new PublishedDrawingCapture(target.DetailNumber, bytes, preview.Png, preview.Width, preview.Height), null);
         }

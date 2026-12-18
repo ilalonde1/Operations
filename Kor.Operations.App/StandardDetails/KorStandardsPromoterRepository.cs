@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading.Tasks;
 using Kor.Operations.Data;
 using Microsoft.Data.SqlClient;
@@ -10,7 +11,17 @@ using Serilog;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PublishedDrawingCapture(string DetailNumber, byte[] Pdf, byte[] Png, int Width, int Height);
+internal sealed record PublishedDrawingCapture(string DetailNumber, byte[] Pdf, byte[] Png, int Width, int Height)
+{
+    /// <summary>F35 (audit 18 Dec): an empty PDF is never sent to be stored - it would overwrite the drawing already there (db 206 refuses it
+    /// too, once applied). Refused before any connection is opened, naming every detail whose PDF is empty.</summary>
+    internal static void RequireNoEmptyPdf(IReadOnlyList<PublishedDrawingCapture> drawings)
+    {
+        var empty = drawings.Where(d => d.Pdf is not { Length: > 0 }).Select(d => d.DetailNumber).ToList();
+        if (empty.Count > 0)
+            throw new InvalidOperationException($"The captured PDF of {string.Join(", ", empty)} is empty, so nothing was stored and the MASTER was not replaced. Nothing was published.");
+    }
+}
 internal sealed class PublishRecoveryRequiredException : Exception
 {
     internal PublishRecoveryRequiredException(string message, Exception inner) : base(message, inner) { }
@@ -34,6 +45,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster,
         SqlConnection? connection = null, SqlTransaction? transaction = null)
     {
+        PublishedDrawingCapture.RequireNoEmptyPdf(drawings);
         var ownsTransaction = transaction is null;
         await using var ownConnection = connection is null ? new SqlConnection(_connectionString) : null;
         var cn = connection ?? ownConnection!;
@@ -201,6 +213,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 
     internal async Task<(bool ok, bool stored, string message)> SetRenderedPdfAsync(string entityKind, string entityKey, byte[] pdf, string changedBy, string basis)
     {
+        // F35: an empty PDF would overwrite the stored one; refused here, before the database is asked.
+        if (pdf is not { Length: > 0 })
+            return (false, false, $"{entityKey}: the PDF is empty, so it was not stored.");
         try
         {
             await using var cn = new SqlConnection(_connectionString);
