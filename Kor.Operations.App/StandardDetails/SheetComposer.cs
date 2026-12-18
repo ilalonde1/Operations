@@ -115,7 +115,7 @@ internal sealed class StandardDetailsSheetComposer
 
         if (string.IsNullOrWhiteSpace(_options.BridgeRoot))
         {
-            throw NoCapturedPdf(detailNumber);
+            throw NoCapturedPdf(detailNumber, isSheet);
         }
 
         var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber, NoPdfMade);
@@ -155,8 +155,19 @@ internal sealed class StandardDetailsSheetComposer
             throw new InvalidOperationException("Detail number is required before exporting to CAD.");
         }
 
+        await RequireApprovedForCadAsync(reader, detailNumber);
         var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber, NoCadMade);
         return await ExportDetailCadAsync(detailNumber, viewElementId, viewName, saveTo, bridgeTimeout);
+    }
+
+    /// <summary>F08 (audit 18 Dec), first half: a job DWG is made only of a detail the catalogue approves NOW (read at the click, not the
+    /// row on screen): a rejected, pending, held or retired detail is refused. NOT covered here: an approved detail whose drawing was
+    /// edited in AUTHORING since the last publish still exports the edited drawing (the export reads AUTHORING) - see the report.</summary>
+    internal static async Task RequireApprovedForCadAsync(IMasterPublishCatalogue catalogue, string detailNumber)
+    {
+        var approved = await catalogue.LoadApprovedDetailNumbersAsync();
+        if (!approved.Contains(detailNumber.Trim()))
+            throw new AuthoringFileException($"{detailNumber.Trim()} is not an approved detail, so it is not exported for a job. Only approved details are. {NoCadMade}");
     }
 
     /// <summary>
@@ -232,7 +243,7 @@ internal sealed class StandardDetailsSheetComposer
                 return (file, pictures);
             }, bridgeTimeout);
 
-            return CopyCadBack(dwg.file, dwg.pictures, saveTo, detailNumber);
+            return CopyCadBack(dwg.file, dwg.pictures, saveTo, detailNumber, _bridge.Log);
         }
         finally
         {
@@ -247,27 +258,59 @@ internal sealed class StandardDetailsSheetComposer
         }
     }
 
-    private string CopyCadBack(string file, IReadOnlyList<string> pictures, string saveTo, string detailNumber)
+    /// <summary>
+    /// The finished DWG and the pictures it links, into the folder the person chose. F09 (audit 18 Dec): a picture is never written over
+    /// another file of the same name there (it may belong to another drawing): every name is checked BEFORE anything is copied, and a
+    /// same-named file with other bytes refuses the whole save (one with the same bytes is simply kept). The DWG is copied first (the
+    /// person agreed to replace it in the save dialog), then the pictures, never over anything; a failure part way removes what this
+    /// save copied (a DWG that was there before is left as the copy left it).
+    /// </summary>
+    internal static string CopyCadBack(string file, IReadOnlyList<string> pictures, string saveTo, string detailNumber, Serilog.ILogger log)
     {
+        var target = Path.GetDirectoryName(Path.GetFullPath(saveTo)) ?? "";
+        var clashes = pictures.Select(p => Path.Combine(target, Path.GetFileName(p)))
+            .Zip(pictures, (there, made) => (there, made))
+            .Where(x => File.Exists(x.there) && !SameBytes(x.there, x.made))
+            .Select(x => Path.GetFileName(x.there)).ToList();
+        if (clashes.Count > 0)
+            throw new AuthoringFileException($"The folder you chose already has {string.Join(", ", clashes)}, which is not the picture the CAD file of "
+                + $"{detailNumber} links. Nothing was saved there: choose another folder, then try again.");
+
+        var copied = new List<string>();
+        var dwgWasThere = File.Exists(saveTo);
         try
         {
-            if (Path.GetDirectoryName(Path.GetFullPath(saveTo)) is { Length: > 0 } target)
+            if (target.Length > 0) Directory.CreateDirectory(target);
+            File.Copy(file, saveTo, overwrite: true);
+            if (!dwgWasThere) copied.Add(saveTo);
+            foreach (var picture in pictures)
             {
-                Directory.CreateDirectory(target);
-                foreach (var picture in pictures)
-                {
-                    File.Copy(picture, Path.Combine(target, Path.GetFileName(picture)), overwrite: true);
-                }
+                var there = Path.Combine(target, Path.GetFileName(picture));
+                if (File.Exists(there)) continue; // the same bytes (checked above)
+                File.Copy(picture, there, overwrite: false);
+                copied.Add(there);
             }
 
-            File.Copy(file, saveTo, overwrite: true);
             return saveTo;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _bridge.Log.Warning(ex, "Standard Details: the CAD file of {DetailNumber} was made but not copied to {SaveTo}", detailNumber, saveTo);
+            foreach (var path in copied)
+            {
+                try { File.Delete(path); }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { log.Warning(cleanup, "Standard Details: {Path} was left after a failed CAD save", path); }
+            }
+
+            log.Warning(ex, "Standard Details: the CAD file of {DetailNumber} was made but not copied to {SaveTo}", detailNumber, saveTo);
             throw new AuthoringFileException($"Revit made the CAD file of {detailNumber}, but it could not be saved to {saveTo}. Choose another place, then try again.", ex);
         }
+    }
+
+    private static bool SameBytes(string a, string b)
+    {
+        var x = new FileInfo(a);
+        var y = new FileInfo(b);
+        return x.Length == y.Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     }
 
     /// <summary>Whether a query exportsetups reply lists <paramref name="setup"/> (Revit matches setup names without regard to case).</summary>
@@ -304,6 +347,21 @@ internal sealed class StandardDetailsSheetComposer
         if (!InFolder(made, folder) || !string.Equals(Path.GetExtension(made), ".dwg", StringComparison.OrdinalIgnoreCase) || !File.Exists(made))
         {
             why = $"the finished DWG \"{made}\" is not a file in {folder}";
+            return false;
+        }
+
+        // F10 (audit 18 Dec): the KOR finish counts the pictures the drawing links that had no file (KorCadFinish "picturesLost",
+        // copied into this row by the connector, 1.0.82+). Any lost picture, or a row that does not say, refuses the DWG: it would
+        // open with a hole where the picture was.
+        if (!TryGetInt32(row, "picturesLost", out var lost))
+        {
+            why = "the reply does not say whether every picture the drawing links was kept (no picturesLost)";
+            return false;
+        }
+
+        if (lost != 0)
+        {
+            why = $"{lost} picture(s) the drawing links had no file when it was finished (picturesLost {lost})";
             return false;
         }
 
@@ -350,6 +408,9 @@ internal sealed class StandardDetailsSheetComposer
         return (string.IsNullOrWhiteSpace(cleaned) ? "detail" : cleaned) + ".dwg";
     }
 
+    /// <summary>What Open PDF asks exportviews for when no PDF is stored: black and white, the word the publish's capture sends.</summary>
+    internal const string PdfColours = "bw";
+
     /// <summary>Exports one detail's drawing from the AUTHORING file - opened by its path and current, never whatever is active - and
     /// only when the view still has the name the catalogue records: a view id alone could be another drawing.</summary>
     internal Task<string> ExportDetailPdfAsync(string detailNumber, long viewElementId, string viewName, TimeSpan bridgeTimeout)
@@ -377,7 +438,9 @@ internal sealed class StandardDetailsSheetComposer
                 verb = "exportviews",
                 docPath = reads.DocPath,
                 folder,
-                colors = "color",
+                // F11 (audit 18 Dec): black lines, as every stored drawing is captured (MasterPublisher's "bw", Jim 16 Dec: yellow
+                // cannot be read on white). It asked for "color", which the connector honours.
+                colors = PdfColours,
                 views = new[] { new { id = viewElementId, key = detailNumber } }
             }, $"make the PDF of {detailNumber}");
 
@@ -390,8 +453,12 @@ internal sealed class StandardDetailsSheetComposer
             return File.Exists(pdf) ? pdf : throw reads.Stop($"Revit made the PDF of {detailNumber}, but it cannot be reached from this PC.");
         }, bridgeTimeout);
 
-    private static InvalidOperationException NoCapturedPdf(string detailNumber)
-        => new($"There is no PDF of {detailNumber} yet. Publishing to the master makes it.");
+    /// <summary>F11 (audit 18 Dec): it said "Publishing to the master makes it" for every row - untrue for a sheet (a publish captures
+    /// the approved details only, never a sheet) and for a detail not yet approved.</summary>
+    internal static InvalidOperationException NoCapturedPdf(string detailNumber, bool isSheet)
+        => new(isSheet
+            ? $"There is no stored PDF of the sheet {detailNumber}. Publishing to the master does not make a sheet's PDF. Tell Ian."
+            : $"There is no PDF of {detailNumber} yet. Publishing to the master makes it once the detail is approved.");
 
     private async Task AssertAuthoringActiveAsync(string stage, TimeSpan bridgeTimeout)
     {

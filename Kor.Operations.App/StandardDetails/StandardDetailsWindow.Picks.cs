@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using Serilog;
 
 namespace Kor.Operations.StandardDetails;
 
@@ -147,6 +148,56 @@ public partial class StandardDetailsWindow
         if (wasShown) await LoadDocumentsUiAsync();
     }
 
+    /// <summary>F11 (audit 18 Dec): the picks the catalogue still lists, in the order ticked, and the ones it no longer lists on their
+    /// tab (retired, or a detail made a sheet), read again at the moment Make PDF is clicked - a pick retired in another window since
+    /// it was ticked was otherwise still put in the PDF.</summary>
+    internal static (IReadOnlyList<string> Keep, IReadOnlyList<string> Gone) StillListed(
+        IEnumerable<(string Number, bool IsSheet)> picked, IEnumerable<string> details, IEnumerable<string> sheets)
+    {
+        var listedDetails = details.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listedSheets = sheets.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keep = new List<string>();
+        var gone = new List<string>();
+        foreach (var (number, isSheet) in picked)
+            ((isSheet ? listedSheets : listedDetails).Contains(number) ? keep : gone).Add(number);
+        return (keep, gone);
+    }
+
     private async void MakePdf_Click(object sender, RoutedEventArgs e)
-        => await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+    {
+        if (_korStandardsRepo is null || _picks.Count == 0)
+        {
+            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+            return;
+        }
+
+        IReadOnlyList<string> gone;
+        try
+        {
+            // Both tabs read again now: the picks are kept across tabs, and the rows they hold were read when they were shown.
+            var details = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: false);
+            var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
+            (_, gone) = StillListed(_picks.InOrder.Select(x => (x.DetailNumber, x.IsSheet)), details.Select(d => d.DetailNumber), sheets.Select(d => d.DetailNumber));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Standard Details: the picks could not be read again before Make PDF.");
+            SetActivityMessage("The catalogue could not be read, so the picks could not be checked. No PDF was made.", BannerTone.Error);
+            return;
+        }
+
+        foreach (var number in gone)
+            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) _picks.Set(number, row, false);
+        ShowPickBar();
+        if (gone.Count > 0)
+        {
+            var text = $"No longer in the catalogue's lists (retired, or moved to the other tab), so taken off your picks and left out of the PDF: {string.Join(", ", gone)}.";
+            SetActivityMessage(text, BannerTone.Warning);
+            MessageBox.Show(this, text, "Standard Details - Make PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (_showPicked) await LoadDocumentsUiAsync();
+            if (_picks.Count == 0) return;
+        }
+
+        await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+    }
 }

@@ -474,6 +474,105 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     public void The_DWG_is_offered_under_its_number_and_title()
         => Assert.Equal("KOR-D-01287 TYPICAL BASE PLATE - DETAIL UNO.dwg", StandardDetailsSheetComposer.CadFileName(" KOR-D-01287 ", "TYPICAL BASE PLATE / DETAIL  UNO"));
 
+    // ---------------------------------------------------------------- audit 18 Dec (BRIEF-SD-FIX-O-A): F08, F09, F10, F11
+
+    /// <summary>F10: a DWG whose finish lost a linked picture, or whose row does not say, is never saved.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task Export_to_CAD_refuses_a_DWG_that_lost_a_linked_picture_or_does_not_say(int? lost)
+    {
+        _revit.Pictures = ["logo.png"];
+        _revit.PicturesLost = lost;
+        await CadStopsAsync("Revit could not make the CAD file of KOR-D-01689. The app's log says why. No CAD file was made.");
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(SaveTo)!, "logo.png")));
+    }
+
+    /// <summary>F09: a same-named picture with other bytes in the chosen folder refuses the save, and is left as it was.</summary>
+    [Fact]
+    public async Task Export_to_CAD_never_writes_over_another_picture_of_the_same_name()
+    {
+        _revit.Pictures = ["logo.png"];
+        var mine = Path.GetDirectoryName(SaveTo)!;
+        Directory.CreateDirectory(mine);
+        var theirs = Path.Combine(mine, "logo.png");
+        File.WriteAllText(theirs, "another drawing's logo");
+
+        var stop = await Assert.ThrowsAsync<AuthoringFileException>(() => CadAsync());
+
+        Assert.Equal("The folder you chose already has logo.png, which is not the picture the CAD file of KOR-D-01689 links. Nothing was saved there: choose another folder, then try again.", stop.Message);
+        Assert.Equal("another drawing's logo", File.ReadAllText(theirs));
+        Assert.False(File.Exists(SaveTo));
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    /// <summary>F09: the same picture already there (same bytes) is kept, and the DWG and any new picture are saved.</summary>
+    [Fact]
+    public async Task Export_to_CAD_keeps_an_identical_picture_and_saves_the_rest()
+    {
+        _revit.Pictures = ["logo.png", "seal.png"];
+        var mine = Path.GetDirectoryName(SaveTo)!;
+        Directory.CreateDirectory(mine);
+        File.WriteAllText(Path.Combine(mine, "logo.png"), "picture logo.png of NEW DETAIL");
+
+        Assert.Equal(SaveTo, await CadAsync());
+
+        Assert.Equal("DWG NEW DETAIL KOR_STANDARD CAD EXPORT", File.ReadAllText(SaveTo));
+        Assert.Equal("picture seal.png of NEW DETAIL", File.ReadAllText(Path.Combine(mine, "seal.png")));
+    }
+
+    /// <summary>F09: a picture copy that fails part way takes back what this save copied (the DWG it made) and names the place.</summary>
+    [Fact]
+    public void A_cad_save_that_fails_part_way_removes_what_it_copied()
+    {
+        var made = Path.Combine(_folder, "made");
+        Directory.CreateDirectory(made);
+        var dwg = Path.Combine(made, "d.dwg");
+        File.WriteAllText(dwg, "DWG");
+        var missing = Path.Combine(made, "gone.png"); // listed but not there: its copy fails after the DWG's
+        var into = Path.Combine(_folder, "chosen", "d.dwg");
+
+        var stop = Assert.Throws<AuthoringFileException>(() => StandardDetailsSheetComposer.CopyCadBack(dwg, [missing], into, "KOR-D-01689", Serilog.Core.Logger.None));
+
+        Assert.StartsWith("Revit made the CAD file of KOR-D-01689, but it could not be saved", stop.Message);
+        Assert.False(File.Exists(into));
+    }
+
+    private sealed class Approvals(params string[] approved) : IMasterPublishCatalogue
+    {
+        public Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync() => Task.FromResult<IReadOnlySet<string>>(approved.ToHashSet(StringComparer.OrdinalIgnoreCase));
+        public Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false) => throw new NotSupportedException();
+        public Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync() => throw new NotSupportedException();
+    }
+
+    /// <summary>F08 (first half): only a detail the catalogue approves at the click is exported for a job.</summary>
+    [Fact]
+    public async Task Export_to_CAD_refuses_a_detail_the_catalogue_does_not_approve_now()
+    {
+        var stop = await Assert.ThrowsAsync<AuthoringFileException>(() => StandardDetailsSheetComposer.RequireApprovedForCadAsync(new Approvals("KOR-D-00001"), "KOR-D-01689"));
+        Assert.Equal("KOR-D-01689 is not an approved detail, so it is not exported for a job. Only approved details are. No CAD file was made.", stop.Message);
+        await StandardDetailsSheetComposer.RequireApprovedForCadAsync(new Approvals("kor-d-01689"), " KOR-D-01689 ");
+    }
+
+    /// <summary>F11: Open PDF's fallback asks for black and white, as the publish's capture does.</summary>
+    [Fact]
+    public async Task Open_PDF_asks_for_black_and_white_when_it_makes_the_PDF()
+    {
+        await PdfAsync();
+        Assert.Equal("bw", (string?)_revit.Requests().Single(r => Verb(r) == "exportviews")["colors"]);
+    }
+
+    /// <summary>F11: no stored PDF and no Revit computer: a sheet is not promised a PDF by publishing; a detail is, once approved.</summary>
+    [Fact]
+    public void A_missing_PDF_says_what_publishing_does_for_a_sheet_and_for_a_detail()
+    {
+        Assert.Equal("There is no stored PDF of the sheet KOR-D-02000. Publishing to the master does not make a sheet's PDF. Tell Ian.",
+            StandardDetailsSheetComposer.NoCapturedPdf("KOR-D-02000", isSheet: true).Message);
+        Assert.Equal("There is no PDF of KOR-D-01689 yet. Publishing to the master makes it once the detail is approved.",
+            StandardDetailsSheetComposer.NoCapturedPdf("KOR-D-01689", isSheet: false).Message);
+    }
+
     // ---------------------------------------------------------------- the recorded name, apart from the file that is read
 
     [Fact]
@@ -647,6 +746,10 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         internal string? ReportsSetup { get; set; }
         internal string? ExportsAsName { get; set; }
         internal string? ExportsElsewhere { get; set; }
+        /// <summary>The finish's picturesLost; null leaves it out of the row (a connector that does not say).</summary>
+        internal int? PicturesLost { get; set; } = 0;
+        /// <summary>Pictures the finished DWG links, written beside it and listed in the row.</summary>
+        internal string[] Pictures { get; set; } = [];
         internal Action<string>? OnOpen { get; set; }
         internal string Active => Path.GetFileNameWithoutExtension(_active);
 
@@ -731,10 +834,19 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
                     var finished = Path.Combine(into, named + ".dwg");
                     File.WriteAllText(finished, "DWG " + drawn.Name + " " + setup);
                     File.WriteAllText(Path.Combine(into, named + " (Revit export).dwg"), "raw");
+                    var pictures = Pictures.Select(p => { var at = Path.Combine(into, p); File.WriteAllText(at, "picture " + p + " of " + drawn.Name); return at; }).ToArray();
+                    // The KOR finish's own counts are copied into the row (bridge 1.0.82+, KorCadFinish): picturesLost among them.
+                    var row = new JsonObject
+                    {
+                        ["view"] = ExportsAsName ?? drawn.Name, ["dwg"] = finished, ["file"] = ExportsElsewhere ?? finished, ["recoloured"] = 153,
+                        ["picturesLinked"] = pictures.Length,
+                    };
+                    if (PicturesLost is { } lost) row["picturesLost"] = lost;
+                    if (pictures.Length > 0) row["pictures"] = new JsonArray(pictures.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
                     return new
                     {
                         format = "dwg", setup = ReportsSetup ?? (setup.Length > 0 ? setup : "(Revit defaults)"), colors = "true",
-                        exported = new[] { new { view = ExportsAsName ?? drawn.Name, dwg = finished, file = ExportsElsewhere ?? finished, recoloured = 153 } },
+                        exported = new JsonArray(row),
                     };
                 case "query":
                     return new { views = Asked(r).Views.Select(v => new { id = v.Id, name = v.Name, type = v.Kind, isTemplate = false }).ToArray() };

@@ -17,6 +17,21 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// </summary>
 public sealed class StandardDetailsPicksTests
 {
+    /// <summary>F11 (audit 18 Dec): Make PDF reads both tabs again; a pick retired since it was ticked (or moved to the other tab) is
+    /// left out, the rest keep their order.</summary>
+    [Fact]
+    public void Make_PDF_keeps_only_the_picks_the_catalogue_still_lists_on_their_tab()
+    {
+        var picked = new[] { ("KOR-D-3", false), ("KOR-D-9", false), ("KOR-D-S1", true), ("KOR-D-1", false), ("KOR-D-S2", true) };
+
+        var (keep, gone) = StandardDetailsWindow.StillListed(picked,
+            details: new[] { "kor-d-1", "KOR-D-3", "KOR-D-S2" }, // KOR-D-9 retired; KOR-D-S2 is a detail now, not a sheet
+            sheets: new[] { "KOR-D-S1" });
+
+        Assert.Equal(new[] { "KOR-D-3", "KOR-D-S1", "KOR-D-1" }, keep);
+        Assert.Equal(new[] { "KOR-D-9", "KOR-D-S2" }, gone);
+    }
+
     [Fact]
     public void Ticks_keep_their_order_and_take_what_is_read_again()
     {
