@@ -1470,6 +1470,13 @@ public partial class StandardDetailsWindow
         text.AppendLine($"PDFs captured: {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}");
         text.AppendLine($"PDFs skipped: {result.PdfCapture.SkippedCount}");
         text.AppendLine($"PDF capture failures: {result.PdfCapture.FailedCount}");
+        if (result.SheetCapture is { } sheetCapture)
+        {
+            // F06: the built sheets' own PDFs, stored with the details.
+            text.AppendLine($"Sheet PDFs captured: {sheetCapture.Captured.Count}");
+            if (sheetCapture.NotInCatalogue.Count > 0)
+                text.AppendLine($"Built sheets that are not catalogue sheets, so their PDF was not stored: {string.Join(", ", sheetCapture.NotInCatalogue)}");
+        }
 
         if (result.RemovedViews.Count > 0)
         {

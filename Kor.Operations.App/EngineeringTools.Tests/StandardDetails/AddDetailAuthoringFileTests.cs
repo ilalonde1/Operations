@@ -616,6 +616,7 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         public Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false) => throw new NotSupportedException();
         public Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document) => throw new NotSupportedException();
         public Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync() => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync() => throw new NotSupportedException();
     }
 
     /// <summary>F08 (first half): only a detail the catalogue approves at the click is exported for a job.</summary>

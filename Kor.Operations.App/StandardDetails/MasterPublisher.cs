@@ -108,7 +108,8 @@ internal sealed record MasterPublishResult(
     string? BackupPath = null,
     MasterPublishSheetBuild? SheetBuild = null,
     MasterPublishTempBackups? TempBackups = null,
-    string? NothingToPublish = null)
+    string? NothingToPublish = null,
+    MasterPublishSheetCapture? SheetCapture = null)
 {
     internal bool PdfCaptureComplete => PdfCapture.IsComplete;
 
@@ -133,6 +134,16 @@ internal interface IMasterPublishCatalogue
     Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document);
 
     Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync();
+
+    /// <summary>F06: each catalogue SHEET's KOR-D number by its sheet number (detail.vw_SheetCatalog): the key a built sheet's capture is stored under.</summary>
+    Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync();
+}
+
+/// <summary>F06: the built sheets captured at publish (stored with the details in the one commit), and the built sheets that have no catalogue
+/// sheet to be stored under (named, not stored).</summary>
+internal sealed record MasterPublishSheetCapture(IReadOnlyList<string> Captured, IReadOnlyList<string> NotInCatalogue, IReadOnlyList<PublishedDrawingCapture> Drawings)
+{
+    internal static MasterPublishSheetCapture None { get; } = new(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<PublishedDrawingCapture>());
 }
 
 /// <summary>The writes a publish makes (KorStandardsPromoterRepository; a test supplies its own).</summary>
@@ -465,6 +476,15 @@ internal sealed class MasterPublisher
             steps.Done($"PDF capture ({pdfCapture.CapturedCount} of {pdfCapture.TargetCount})");
             pdfCapture.EnsurePublishAllowed(allowPdfCaptureFailures);
 
+            // F06 (audit 18 Dec): every built sheet is captured too, from the same built file, and stored with the details in the one commit.
+            // A sheet that cannot be captured stops the publish (never skipped, never "allowed"); a built sheet with no catalogue entry has no
+            // key to be stored under and is named in the summary.
+            var sheetKeys = await _standardsRepository.LoadSheetDetailNumbersAsync();
+            var sheetCapture = await CaptureBuiltSheetsAsync(builtPlacements.Select(p => p.Sheet).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(), sheetKeys, tempMasterPath, bridgeTimeout);
+            drawings = drawings.Concat(sheetCapture.Drawings).ToList();
+            steps.Done($"sheet capture ({sheetCapture.Captured.Count} of {sheetCapture.Captured.Count + sheetCapture.NotInCatalogue.Count} built sheets)");
+
 
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (!approved.SetEquals(currentApproved))
@@ -579,7 +599,8 @@ internal sealed class MasterPublisher
                 BackupPath: backupPath,
                 SheetBuild: new MasterPublishSheetBuild(drift.Build.Id, drift.Build.Kind, drift.Compared, drift.Findings, layoutSheets, layoutPlacements,
                     buildMoves, buildFindings, builtPlacements.Count, recordedBuildId, recordFailure, drift.SkippedByHash),
-                TempBackups: tempBackups);
+                TempBackups: tempBackups,
+                SheetCapture: sheetCapture);
         }
         catch (Exception ex)
         {
@@ -787,6 +808,64 @@ internal sealed class MasterPublisher
         var capturedNumbers = drawings.Select(d => d.DetailNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var notCaptured = targets.Select(t => t.DetailNumber).Where(n => !capturedNumbers.Contains(n)).ToList();
         return (new MasterPublishPdfCaptureResult(targets.Count, captured, 0, failures.Count, failures, notCaptured), drawings);
+    }
+
+    /// <summary>
+    /// F06 (audit 18 Dec, D contract): each built sheet that is a catalogue sheet, exported ONE at a time from the built file
+    /// ({"verb":"exportsheets","docPath","sheets":["&lt;exact number&gt;"],"folder","filename","colors":"bw"}), read, previewed and returned
+    /// to be stored with the details in the one commit. The reply must say the PDF exists and name EXACTLY one sheet, "&lt;number&gt; - &lt;name&gt;"
+    /// (the verb falls back to a unique CONTAINS match, which would be another sheet): anything else, an empty PDF or no answer stops the
+    /// publish - a sheet capture is never skipped.
+    /// </summary>
+    private async Task<MasterPublishSheetCapture> CaptureBuiltSheetsAsync(IReadOnlyList<string> builtSheets, IReadOnlyDictionary<string, string> sheetKeys,
+        string documentPath, TimeSpan bridgeTimeout)
+    {
+        var notInCatalogue = builtSheets.Where(s => !sheetKeys.ContainsKey(s)).ToList();
+        var wanted = builtSheets.Where(sheetKeys.ContainsKey).ToList();
+        if (wanted.Count == 0) return MasterPublishSheetCapture.None with { NotInCatalogue = notInCatalogue };
+
+        var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-publish-sheets", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
+        var drawings = new List<PublishedDrawingCapture>();
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var sheet = wanted[i];
+            _reportProgress?.Invoke($"Capturing the sheets… {i + 1} of {wanted.Count}");
+            BridgeReply reply;
+            try
+            {
+                Directory.CreateDirectory(folder);
+                reply = await _bridge.SendAsync(new { verb = "exportsheets", docPath = documentPath, sheets = new[] { sheet }, folder, filename = $"sheet-{i + 1:000}", colors = "bw" }, bridgeTimeout);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Sheet {sheet} could not be captured ({ex.Message}). Nothing was published; the MASTER was not replaced.", ex);
+            }
+
+            if (!TryResolveExportedSheetPdf(reply.Result, sheet, out var pdf, out var why))
+                throw new InvalidOperationException($"Sheet {sheet} could not be captured: {why}. Nothing was published; the MASTER was not replaced.");
+            var path = ResolveControllerFilePath(pdf);
+            var bytes = File.Exists(path) ? await File.ReadAllBytesAsync(path) : Array.Empty<byte>();
+            if (bytes.Length == 0)
+                throw new InvalidOperationException($"Sheet {sheet} could not be captured: the exported PDF is missing or empty. Nothing was published; the MASTER was not replaced.");
+            var preview = await CapturedDetailPdf.RenderPreviewAsync(bytes);
+            drawings.Add(new PublishedDrawingCapture(sheetKeys[sheet], bytes, preview.Png, preview.Width, preview.Height));
+        }
+
+        return new MasterPublishSheetCapture(wanted, notInCatalogue, drawings);
+    }
+
+    /// <summary>F06: an exportsheets reply for ONE sheet: "exists" true, a "pdf", and "sheets" holding exactly one entry that starts
+    /// "&lt;number&gt; - " (the exact sheet, not a contains match).</summary>
+    internal static bool TryResolveExportedSheetPdf(JsonElement result, string sheetNumber, out string pdf, out string why)
+    {
+        pdf = TryGetString(result, "pdf") ?? "";
+        var named = EnumerateResultItems(result, "sheets").Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").ToList();
+        why = !TryGetBool(result, "exists", out var exists) || !exists ? "Revit did not say the PDF exists"
+            : pdf.Length == 0 ? "the reply names no PDF"
+            : named.Count != 1 ? $"the reply names {named.Count} sheets for one"
+            : !named[0].StartsWith(sheetNumber + " - ", StringComparison.Ordinal) ? $"Revit exported \"{named[0]}\", not sheet {sheetNumber}"
+            : "";
+        return why.Length == 0;
     }
 
     /// <summary>F33: each target's view signed in <paramref name="documentPath"/> and checked against its approval, one at a time; the details

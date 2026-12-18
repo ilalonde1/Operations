@@ -189,6 +189,51 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Equal("last good master", File.ReadAllText(_master));
     }
 
+    /// <summary>F06 (audit 18 Dec): each built catalogue sheet is exported on its own from the built temp, black and white, and stored with
+    /// the details in the one commit; a built sheet with no catalogue sheet is named, not stored.</summary>
+    [Fact]
+    public async Task Each_built_sheet_is_captured_from_the_built_file_and_stored_with_the_details()
+    {
+        _bridge.ExportPdfs = true;
+
+        var result = await PublishAsync();
+
+        var exported = Assert.Single(_bridge.SheetsExported);
+        Assert.Matches(@"^D1\.01 bw KOR-Standard-Details-R24\.publishing\.\d{14}\.[0-9a-f]{32}\.rvt$", exported);
+        Assert.Equal(new[] { "KOR-D-00001", "KOR-D-00002", "KOR-D-02001" }, _recorder.DrawingKeys!.OrderBy(x => x));
+        Assert.Equal(new[] { Sheet }, result.SheetCapture!.Captured);
+        Assert.Contains("Sheet PDFs captured: 1", StandardDetailsWindow.BuildMasterPublishSummary(result));
+
+        _catalogue.SheetKeys.Clear();
+        _bridge.ForgetDeletes();
+        await Task.Delay(1100); // MASTER backups are named to the second
+        var second = await PublishAsync();
+        Assert.Single(_bridge.SheetsExported); // no catalogue sheet: not exported again
+        Assert.Contains("Built sheets that are not catalogue sheets, so their PDF was not stored: D1.01", StandardDetailsWindow.BuildMasterPublishSummary(second));
+    }
+
+    [Theory]
+    [InlineData("fails")]
+    [InlineData("another sheet")]
+    [InlineData("two sheets")]
+    public async Task A_sheet_that_cannot_be_captured_exactly_stops_the_publish(string how)
+    {
+        _bridge.ExportPdfs = true;
+        switch (how)
+        {
+            case "fails": _bridge.SheetExportFails = true; break;
+            case "another sheet": _bridge.SheetExportNames = new[] { "D1.011 - ANOTHER" }; break;
+            default: _bridge.SheetExportNames = new[] { "D1.01 - TYPICAL DETAILS", "D1.02 - MORE" }; break;
+        }
+
+        var stop = await Assert.ThrowsAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.StartsWith("Sheet D1.01 could not be captured", stop.Message);
+        Assert.EndsWith("Nothing was published; the MASTER was not replaced.", stop.Message);
+        Assert.Equal("last good master", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+    }
+
     [Fact]
     public void Only_a_renamed_drafting_view_or_legend_is_offered_its_re_bind()
     {
@@ -1186,6 +1231,11 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         };
 
         public Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync() => Task.FromResult<IReadOnlyList<OfficeLayoutRow>>(OfficeLayout);
+
+        /// <summary>F06: the catalogue sheets by sheet number (D1.01 is KOR-D-02001).</summary>
+        internal Dictionary<string, string> SheetKeys { get; } = new(StringComparer.OrdinalIgnoreCase) { [Sheet] = "KOR-D-02001" };
+
+        public Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync() => Task.FromResult<IReadOnlyDictionary<string, string>>(SheetKeys);
     }
 
     private sealed class FakeRecorder : IMasterPublishRecorder
@@ -1215,6 +1265,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             Func<string?> replaceMaster, Action<string?> restoreMaster, SqlConnection? connection = null, SqlTransaction? transaction = null)
         {
             if (FailBeforeReplace) throw new InvalidOperationException("detail.SetRenderedPdf refused the drawing."); // before Replace() runs
+            DrawingKeys = drawings.Select(d => d.DetailNumber).ToList();
             BeforeReplace?.Invoke();
             Events.Add("replace");
             var backup = replaceMaster();
@@ -1236,6 +1287,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
             (Kind, Document, Placements, Hashes) = (kind, document, placements, hashes);
             return Task.FromResult(Reply);
         }
+
+        /// <summary>F06: the keys of the drawings the commit stored (details and sheets).</summary>
+        internal List<string>? DrawingKeys { get; private set; }
 
         /// <summary>F33: what detail.CheckCapturedSignature answers per detail ('same' unless set), and every (detail, signature) asked.</summary>
         internal Dictionary<string, string> SignatureOutcomes { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -1288,6 +1342,12 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         /// <summary>The views a publish deleted come back, as in a fresh copy of the authoring file: for a second publish in one test.</summary>
         internal void ForgetDeletes() => _deleted.Clear();
+
+        /// <summary>F06: each exportsheets request, as "&lt;sheet&gt; &lt;colors&gt; &lt;file&gt;"; what the reply names instead of the sheet asked for; a
+        /// failing export.</summary>
+        internal List<string> SheetsExported { get; } = new();
+        internal string[]? SheetExportNames { get; set; }
+        internal bool SheetExportFails { get; set; }
 
         /// <summary>F33: the connector answers viewsignature with no signature (as before bridge 1.0.86).</summary>
         internal bool NoSignature { get; set; }
@@ -1483,6 +1543,25 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                             new { sheet = Sheet, viewportId = 9003, viewId = 102, left_mm = 120.0, top_mm = 20.0, width_mm = 90.0, height_mm = 60.0, label_offset_mm = (double[]?)null, label_line_mm = (double?)null },
                         },
                     };
+                case "exportsheets":
+                {
+                    // As BridgeExec.ExportSheets answers: one combined PDF, "exists", and each sheet as "<number> - <name>".
+                    if (SheetExportFails) throw new InvalidOperationException("Sheet PDF export failed in this test.");
+                    var folder = r["folder"]!.GetValue<string>();
+                    Directory.CreateDirectory(folder);
+                    var pdf = Path.Combine(folder, r["filename"]!.GetValue<string>() + ".pdf");
+                    using (var doc = new PdfSharp.Pdf.PdfDocument())
+                    {
+                        var page = doc.AddPage();
+                        using (var gfx = PdfSharp.Drawing.XGraphics.FromPdfPage(page))
+                            gfx.DrawRectangle(PdfSharp.Drawing.XBrushes.Black, 10, 10, 50, 20);
+                        doc.Save(pdf);
+                    }
+
+                    var asked = r["sheets"]!.AsArray().Select(s => s!.GetValue<string>()).ToArray();
+                    lock (SheetsExported) SheetsExported.Add($"{asked.Single()} {r["colors"]!.GetValue<string>()} {Path.GetFileName(r["docPath"]!.GetValue<string>())}");
+                    return new { pdf, exists = true, colors = r["colors"]!.GetValue<string>(), sheets = SheetExportNames ?? asked.Select(n => $"{n} - TYPICAL DETAILS").ToArray() };
+                }
                 case "exportviews" when ExportPdfs:
                     return ExportRealPdfs(r);
                 case "exportviews":

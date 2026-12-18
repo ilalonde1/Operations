@@ -139,6 +139,29 @@ ORDER BY DetailNumber;";
         return rows;
     }
 
+    /// <summary>F06: every live catalogue sheet's KOR-D number by its sheet number (detail.vw_SheetCatalog.SheetNumber). A sheet number held
+    /// by two catalogue sheets is refused: its capture could not be stored under one of them.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync()
+    {
+        const string sql = @"SELECT DISTINCT SheetNumber, DetailNumber FROM detail.vw_SheetCatalog WHERE NULLIF(LTRIM(SheetNumber), N'') IS NOT NULL;";
+        var rows = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            var sheet = r.GetString(0).Trim();
+            var number = r.GetStringOrEmpty(1).Trim();
+            if (rows.TryGetValue(sheet, out var other) && !string.Equals(other, number, System.StringComparison.OrdinalIgnoreCase))
+                throw new System.InvalidOperationException($"Sheet {sheet} is two catalogue sheets ({other} and {number}), so its PDF could not be stored. Nothing was published. Tell Ian.");
+            rows[sheet] = number;
+        }
+
+        return rows;
+    }
+
     /// <summary>The live details printed on a catalogue SHEET (board row 103): every detail whose occurrence
     /// records that sheet's number (DetailOccurrence.OnSheet), keyed by the sheet entry's own KOR-D number.</summary>
     internal async Task<IReadOnlyList<(string DetailNumber, string Title)>> LoadDetailsOnSheetAsync(string sheetDetailNumber)
