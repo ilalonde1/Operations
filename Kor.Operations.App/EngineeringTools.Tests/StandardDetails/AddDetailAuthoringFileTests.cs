@@ -441,8 +441,47 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     public async Task Export_to_CAD_stops_when_the_authoring_file_has_no_office_setup()
     {
         _revit.Setups = ["KOR_DXF_SAFE_EXPORT"];
-        await CadStopsAsync("The published master has no CAD export setup named \"KOR_STANDARD CAD EXPORT\", so the office layer names cannot be written. Tell Ian. No CAD file was made.");
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master could not be read ('KOR-Standard-Details-R24' has no DWG "
+            + "export setup named 'KOR_STANDARD CAD EXPORT' (query kind=exportsetups lists them).), so its layer names cannot be checked. Tell Ian. No CAD file was made.");
         Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+    }
+
+    /// <summary>F36 (audit 18 Dec, lead ruling): the export reads the office setup's DWG layer rows of the three governed categories and
+    /// needs the six rules Ian approved (#156965) exactly; a DWG table that cannot be read, or a governed row missing or on another layer,
+    /// stops it, every row named. Rows outside the six (an empty Lines row, Walls) are not checked.</summary>
+    [Fact]
+    public async Task Export_to_CAD_needs_the_six_governed_layer_rules_and_a_readable_dwg_table()
+    {
+        Assert.Equal(SaveTo, await CadAsync()); // the six as played: exported
+        var asked = _revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups");
+        Assert.Equal("KOR_STANDARD CAD EXPORT", (string?)asked["setup"]);
+        Assert.Equal(new[] { "Lines", "Title Blocks", "Detail Items" }, asked["categories"]!.AsArray().Select(c => (string)c!));
+        File.Delete(SaveTo);
+
+        _revit.LayerRows.Remove("Detail Items");
+        _revit.LayerRows["Lines"] = "Lines";
+        _revit.LayerRows["Lines > <Thin Lines>"] = "jbp_g_notes";
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master does not have the office's layer rules, so the DWG would not be on the JBP_ layers:\n"
+            + "- Lines > <Thin Lines>: on \"jbp_g_notes\", not JBP_G_NOTES\n- Detail Items: no layer row (it should be on JBP_C_HATCH)\n- Lines: on \"Lines\", not JBP_G_GRAPH2\nTell Ian. No CAD file was made.");
+        Assert.Single(_revit.Requests(), r => Verb(r) == "exportcad"); // the first export only
+
+        _revit.DwgError = "InvalidOperationException: The export layer table is damaged.";
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master could not be read (InvalidOperationException: The export layer "
+            + "table is damaged.), so its layer names cannot be checked. Tell Ian. No CAD file was made.");
+        Assert.Single(_revit.Requests(), r => Verb(r) == "exportcad");
+    }
+
+    /// <summary>F36: a reply that lists the setup as unreadable, or carries no rows (an older connector), is refused with the bridge's words.</summary>
+    [Fact]
+    public void A_setup_reply_that_is_unreadable_or_has_no_rows_is_refused()
+    {
+        static System.Text.Json.JsonElement Reply(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
+        Assert.Equal(new[] { "its DWG layer table could not be read: ArgumentException: bad table" }, StandardDetailsSheetComposer.CadLayerRuleFaults(Reply(
+            "{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":false,\"dwgError\":\"ArgumentException: bad table\"}]}")));
+        Assert.Equal(new[] { "its DWG layer table could not be read: the Revit computer did not say whether it could (it needs KOR.Drafter bridge 1.0.86 or later)" },
+            StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"layerRules\":2340}]}")));
+        Assert.Equal(new[] { "the Revit computer gave no layer rows for it (it needs KOR.Drafter bridge 1.0.85 or later)" },
+            StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":true}]}")));
     }
 
     [Fact]
@@ -816,6 +855,15 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         internal long? LeavesOut { get; set; }
         internal long? ExportsAsId { get; set; }
         internal string[] Setups { get; set; } = ["KOR_STANDARD CAD EXPORT", "KOR_DXF_SAFE_EXPORT"];
+        /// <summary>F36: the office setup's DWG layer rows by label - the six governed rules as played 18 Dec, and rows of other categories.</summary>
+        internal Dictionary<string, string> LayerRows { get; } = new(StringComparer.Ordinal)
+        {
+            ["Lines > <Thin Lines>"] = "JBP_G_NOTES", ["Title Blocks > <Medium Lines>"] = "JBP_G_TB", ["Detail Items"] = "JBP_C_HATCH",
+            ["Lines > 3- STEEL - THIN - HIDDEN 3"] = "JBP_S_HIDDEN", ["Lines > 3- STEEL - PLATE - SOLID"] = "JBP_S_STEEL", ["Lines"] = "JBP_G_GRAPH2",
+            ["Lines > Lines-2"] = "", ["Walls"] = "A-WALL",
+        };
+        /// <summary>F36: the setup's DWG table cannot be read (bridge 1.0.86 dwgError); null = it can.</summary>
+        internal string? DwgError { get; set; }
         internal string? ReportsSetup { get; set; }
         internal string? ExportsAsName { get; set; }
         internal string? ExportsElsewhere { get; set; }
@@ -895,8 +943,25 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
                 case "query" when (string)r["kind"]! == "fileinfo":
                     return new { format = "2024" };
                 case "query" when (string)r["kind"]! == "exportsetups":
+                {
                     Asked(r); // the bridge reads the setups of the file named, as it does the views
-                    return new { count = Setups.Length, setups = Setups.Select(s => new { name = s, layerMapping = @"I:\009_REVIT CUSTOMED\MLI - Revit Export To CAD.txt", layerRules = 2340 }).ToArray() };
+                    var list = Setups.Select(s => new
+                    {
+                        name = s, layerMapping = @"I:\009_REVIT CUSTOMED\MLI - Revit Export To CAD.txt", layerRules = 2340,
+                        dwgLayerRules = DwgError is null ? 2340 : (int?)null, dwgReadable = DwgError is null, dwgError = DwgError,
+                    }).ToArray();
+                    var askedSetup = (string?)r["setup"] ?? "";
+                    if (askedSetup.Length == 0) return new { count = Setups.Length, setups = list };
+                    // As bridge 1.0.86 does it (BridgeExec.SetupRules): an unknown setup or an unreadable DWG table throws; else the rows of
+                    // the categories asked for, labelled "Category" or "Category > Sub".
+                    if (!Setups.Contains(askedSetup, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"'{Active}' has no DWG export setup named '{askedSetup}' (query kind=exportsetups lists them).");
+                    if (DwgError is not null) throw new InvalidOperationException(DwgError);
+                    var categories = r["categories"]?.AsArray().Select(c => (string)c!).ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+                    var rows = LayerRows.Where(x => categories.Count == 0 || categories.Contains(x.Key.Split(" > ")[0]))
+                        .Select(x => new { label = x.Key, layer = x.Value, color = -1, cutLayer = "", cutColor = -1, modifiers = 0 }).ToArray();
+                    return new { count = Setups.Length, setups = list, rules = new { setup = askedSetup, layerRules = 2340, rowsShown = rows.Length, rows } };
+                }
                 case "exportcad":
                     // As bridge 1.0.84 does it (BridgeExec.ExportCad): a view by name, a setup that is not saved is an error, the finished
                     // DWG and Revit's own export beside it in the folder asked for.

@@ -186,8 +186,8 @@ internal sealed class StandardDetailsSheetComposer
     /// into a folder of its own under the bridge share's exports; the finished DWG (and any picture it links) is copied to
     /// <paramref name="saveTo"/> and the folder removed.
     /// Before anything is opened, a folder is made on the share: someone without access to it is refused in plain words. Before the
-    /// export, the file is asked for its saved setups (query exportsetups): a file without the office setup is refused, never exported
-    /// with Revit's own layer names.
+    /// export, the office setup's DWG layer rows are read (query exportsetups "setup", F36): a file without the setup, with its DWG
+    /// table unreadable, or without the six governed rules (<see cref="CadLayerRules"/>) is refused, never exported with other layer names.
     /// DOES NOT: export a sheet (the office sheets are built into the MASTER at publish, not the authoring file), write a model, or
     /// check the DWG's layers (the bridge's reply names the setup it used, and that is checked).
     /// </summary>
@@ -228,11 +228,25 @@ internal sealed class StandardDetailsSheetComposer
                     throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the published master, but the catalogue has \"{viewName}\". Tell Ian: the master needs publishing again.");
                 }
 
-                var setups = await reads.SendAsync(new { verb = "query", kind = "exportsetups", docPath = reads.DocPath }, "list the CAD export setups");
-                if (!HasSetup(setups.Result, KorCadSetup))
+                // F36 (audit 18 Dec, lead ruling 16:5x): the setup's DWG layer rows of the governed categories are read and the six rules
+                // Ian approved (#156965) must be there, exactly. Replaces the name-only check: a missing setup is refused by this read too.
+                BridgeReply setups;
+                try
                 {
-                    _bridge.Log.Warning("Standard Details: the published master has no export setup {Setup}: {Reply}", KorCadSetup, setups.Result.ToString());
-                    throw reads.Stop($"The published master has no CAD export setup named \"{KorCadSetup}\", so the office layer names cannot be written. Tell Ian.");
+                    setups = await reads.SendAsync(new { verb = "query", kind = "exportsetups", docPath = reads.DocPath, setup = KorCadSetup, categories = CadLayerRuleCategories },
+                        "read the CAD export setup's layer rules");
+                }
+                catch (AuthoringFileException ex) when (ex.InnerException is InvalidOperationException { InnerException: null } said)
+                {
+                    throw reads.Stop($"The CAD export setup \"{KorCadSetup}\" of the published master could not be read ({said.Message}), so its layer names "
+                        + "cannot be checked. Tell Ian.");
+                }
+
+                if (CadLayerRuleFaults(setups.Result) is { Count: > 0 } faults)
+                {
+                    _bridge.Log.Warning("Standard Details: the published master's export setup {Setup} is not the governed one: {Faults}", KorCadSetup, string.Join("; ", faults));
+                    throw reads.Stop($"The CAD export setup \"{KorCadSetup}\" of the published master does not have the office's layer rules, so the "
+                        + "DWG would not be on the JBP_ layers:\n" + string.Join("\n", faults.Select(f => "- " + f)) + "\nTell Ian.");
                 }
 
                 var reply = await reads.SendAsync(new
@@ -334,9 +348,64 @@ internal sealed class StandardDetailsSheetComposer
         return x.Length == y.Length && File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
     }
 
-    /// <summary>Whether a query exportsetups reply lists <paramref name="setup"/> (Revit matches setup names without regard to case).</summary>
-    internal static bool HasSetup(JsonElement result, string setup)
-        => EnumerateResultItems(result, "setups").Any(x => string.Equals(TryGetString(x, "name")?.Trim(), setup, StringComparison.OrdinalIgnoreCase));
+    /// <summary>F36: the governed layer rules of <see cref="KorCadSetup"/> - the six Ian approved (#156965, 18 Dec), as the layers worker
+    /// played them (lanes/2026-12-18/sd-layers/play/06-set/001-exportlayers.json, landed 6 of 6). Row labels are the bridge's
+    /// ("Category" or "Category &gt; Sub", ExportLayerRules.Label) and are compared Ordinal, as the bridge keys its rows; a layer name is
+    /// compared Ordinal and whole (the bridge's JBP_ prefix rule is OrdinalIgnoreCase, but these are exact governed names). Only these
+    /// six rows are checked: 950 of 1,073 Lines rows are empty by Revit's design. A fixed list until the governed layer table exists.</summary>
+    internal static readonly IReadOnlyList<(string Label, string Layer)> CadLayerRules = new[]
+    {
+        ("Lines > <Thin Lines>", "JBP_G_NOTES"),
+        ("Title Blocks > <Medium Lines>", "JBP_G_TB"),
+        ("Detail Items", "JBP_C_HATCH"),
+        ("Lines > 3- STEEL - THIN - HIDDEN 3", "JBP_S_HIDDEN"),
+        ("Lines > 3- STEEL - PLATE - SOLID", "JBP_S_STEEL"),
+        ("Lines", "JBP_G_GRAPH2"),
+    };
+
+    /// <summary>The categories the six rules live in: the only ones asked for, so the empty Lines rows of other categories never come back.</summary>
+    internal static readonly string[] CadLayerRuleCategories = { "Lines", "Title Blocks", "Detail Items" };
+
+    /// <summary>F36: what is wrong with a query exportsetups "setup" reply for <see cref="KorCadSetup"/>, one line each; empty when the
+    /// setup's DWG side was read and every governed row is there on its governed layer. Refuses: the setup not listed, its DWG side
+    /// unreadable (with the bridge's dwgError words), no rows in the reply, a governed row missing, or on another layer.</summary>
+    internal static IReadOnlyList<string> CadLayerRuleFaults(JsonElement result)
+    {
+        var faults = new List<string>();
+        var listed = EnumerateResultItems(result, "setups").FirstOrDefault(x => string.Equals(TryGetString(x, "name")?.Trim(), KorCadSetup, StringComparison.OrdinalIgnoreCase));
+        if (listed.ValueKind != JsonValueKind.Object)
+        {
+            faults.Add($"the master has no setup named \"{KorCadSetup}\"");
+            return faults;
+        }
+
+        if (!(listed.TryGetProperty("dwgReadable", out var readable) && readable.ValueKind == JsonValueKind.True))
+        {
+            faults.Add($"its DWG layer table could not be read: {TryGetString(listed, "dwgError") ?? "the Revit computer did not say whether it could (it needs KOR.Drafter bridge 1.0.86 or later)"}");
+            return faults;
+        }
+
+        var rows = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Object
+                   && rules.TryGetProperty("rows", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.Object).ToList()
+            : null;
+        if (rows is null)
+        {
+            faults.Add("the Revit computer gave no layer rows for it (it needs KOR.Drafter bridge 1.0.85 or later)");
+            return faults;
+        }
+
+        foreach (var (label, layer) in CadLayerRules)
+        {
+            var row = rows.Where(r => string.Equals(TryGetString(r, "label"), label, StringComparison.Ordinal)).ToList();
+            if (row.Count == 0) faults.Add($"{label}: no layer row (it should be on {layer})");
+            else if (row.Count > 1) faults.Add($"{label}: {row.Count} layer rows, so which one Revit uses cannot be told (it should be one, on {layer})");
+            else if (TryGetString(row[0], "layer") is var now && !string.Equals(now, layer, StringComparison.Ordinal))
+                faults.Add($"{label}: on \"{now ?? ""}\", not {layer}");
+        }
+
+        return faults;
+    }
 
     /// <summary>The finished DWG for the ONE view asked for out of an exportcad reply: exactly one row, for that view, made with the
     /// office setup, and a file that is in <paramref name="folder"/> and there. Anything else is refused with the reason.</summary>
