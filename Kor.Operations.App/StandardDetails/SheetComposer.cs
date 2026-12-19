@@ -561,18 +561,29 @@ internal sealed class StandardDetailsSheetComposer
     /// (bridge 1.0.86 query viewsignature), so the approval names the drawing it approved and a later change sends the detail back to
     /// pending at the next publish. The view must still have the name the catalogue records.</summary>
     internal async Task<string> ApprovalSignatureAsync(string detailNumber, KorStandardsReadRepository reader, TimeSpan bridgeTimeout)
-    {
-        var (viewElementId, viewName) = await DrawingOfAsync(reader, detailNumber.Trim(), NotApproved);
-        return await ApprovalSignatureAsync(detailNumber.Trim(), viewElementId, viewName, bridgeTimeout);
-    }
+        // N02: the same bindings the publish resolves with (MasterPublisher reads them with these two arguments).
+        => await ApprovalSignatureAsync(detailNumber.Trim(), await reader.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true), bridgeTimeout);
 
-    internal Task<string> ApprovalSignatureAsync(string detailNumber, long viewElementId, string viewName, TimeSpan bridgeTimeout)
+    /// <summary>N02 (audit 18 Dec): the view signed is picked as the publish's capture picks it - the authoring file's views (MasterPublisher.ViewsOf),
+    /// their View Prefixes (MasterPublisher.ReadPrefixes) and the catalogue's bindings, resolved by MasterPublisher.ResolveDetailViews, then
+    /// MasterPublisher.SignedViews (a drafting view first, then the lowest id). A bound view of this number renamed in the file stops it, as before.</summary>
+    internal Task<string> ApprovalSignatureAsync(string detailNumber, IReadOnlyList<CatalogueBindingRow> bindings, TimeSpan bridgeTimeout)
         => new AuthoringFile(_bridge, _options).WithCurrentAsync(NotApproved, async reads =>
         {
-            var view = (await reads.ViewsAsync()).FirstOrDefault(x => x.Id == viewElementId)
+            var views = MasterPublisher.ViewsOf((await reads.SendAsync(new { verb = "query", kind = "views", docPath = reads.DocPath }, "list the drawings")).Result);
+            var renamed = MasterPublisher.BindingRefusals(views,
+                    bindings.Where(b => string.Equals(b.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase)).ToList(),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                .FirstOrDefault(r => r.NameInFile is not null);
+            if (renamed is not null)
+                throw reads.Stop($"The drawing for {detailNumber} is named \"{renamed.NameInFile}\" in the authoring file, but the catalogue has \"{renamed.BoundName}\". Rename it back, save and close the file, then try again.");
+            var prefixes = new Dictionary<long, string>();
+            foreach (var ids in views.Select(v => v.Id).Chunk(MasterPublisher.PrefixBatchSize))
+                MasterPublisher.ReadPrefixes((await reads.SendAsync(new { verb = "getparams", docPath = reads.DocPath, ids }, "read the drawings' detail numbers")).Result, ids, prefixes);
+            var resolved = MasterPublisher.ResolveDetailViews(views.GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First().Name), prefixes, bindings);
+            var viewElementId = MasterPublisher.SignedViews(resolved, views)
+                .FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase))?.ViewElementId
                 ?? throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
-            if (!string.Equals(view.Name, viewName, StringComparison.Ordinal))
-                throw reads.Stop($"The drawing for {detailNumber} is named \"{view.Name}\" in the authoring file, but the catalogue has \"{viewName}\". Rename it back, save and close the file, then try again.");
             var reply = await reads.SendAsync(new { verb = "query", kind = "viewsignature", docPath = reads.DocPath, viewId = viewElementId }, $"read the drawing of {detailNumber}");
             return MasterPublisher.SignatureOf(reply.Result)
                 ?? throw reads.Stop($"The Revit computer gave no signature for the drawing of {detailNumber} (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian.");

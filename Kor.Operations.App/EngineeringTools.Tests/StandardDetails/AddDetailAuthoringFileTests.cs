@@ -505,7 +505,7 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     {
         var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options);
 
-        var signature = await composer.ApprovalSignatureAsync("KOR-D-01689", 500, "NEW DETAIL", Timeout);
+        var signature = await composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout);
 
         Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("NEW DETAIL"))).ToLowerInvariant(), signature);
         var asked = _revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "viewsignature");
@@ -513,12 +513,40 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         Assert.Equal(500L, (long)asked["viewId"]!);
         Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
 
-        var renamed = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", 500, "ANOTHER", Timeout));
+        var renamed = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "ANOTHER"), Timeout));
         Assert.Equal("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. It was not approved.", renamed.Message);
 
         _revit.Signs = false;
-        var old = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", 500, "NEW DETAIL", Timeout));
+        var old = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout));
         Assert.Equal("The Revit computer gave no signature for the drawing of KOR-D-01689 (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian. It was not approved.", old.Message);
+    }
+
+    private static IReadOnlyList<CatalogueBindingRow> Bound(long id, string name) => [new("KOR-D-01689", "", "AUTHORING", id, name)];
+
+    /// <summary>N02 (audit 18 Dec): Approve and the publish's capture sign the SAME view of a number. Here they differed before: a legend with
+    /// a lower id carries the number by its View Prefix only, the drafting view is the catalogue's. Approve signed the drafting view (catalogue
+    /// rule) and the publish the lowest id of every resolved view (the legend), so every publish sent the detail back to pending. Now both go
+    /// through MasterPublisher.SignedViews over ResolveDetailViews of the file's views: the drafting view, in both. Does not cover: the full
+    /// publish run (MasterPublisherSheetBuildTests drives it; its capture targets are SignedViews' answer); views bound in another
+    /// document (bindings carry no document filter in either place - the same set, not a narrower one). A same-class fault it would miss: two
+    /// drafting views of one number where the catalogue means the higher id (both sides pick the lower; they agree, but on its choice).</summary>
+    [Fact]
+    public async Task Approve_and_publish_sign_the_same_view_of_a_number()
+    {
+        Save(_authoring, new View(10, "NELSON LEGEND", "KOR-D-01689", "Legend"), new View(500, "NEW DETAIL"));
+        var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options);
+
+        await composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout);
+        var approvedId = (long)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "viewsignature")["viewId"]!;
+
+        var views = new[] { new MasterPublisher.BridgeView(10, "NELSON LEGEND", "Legend"), new MasterPublisher.BridgeView(500, "NEW DETAIL", "DraftingView") };
+        var resolved = MasterPublisher.ResolveDetailViews(views.ToDictionary(v => v.Id, v => v.Name), new Dictionary<long, string> { [10] = "KOR-D-01689" },
+            Bound(500, "NEW DETAIL"));
+        var published = MasterPublisher.SignedViews(resolved, views).Single();
+
+        Assert.Equal(10L, resolved.Min(x => x.ViewId)); // the old capture rule would have signed the legend
+        Assert.Equal(500L, approvedId);
+        Assert.Equal(new PublishedDetailViewRow("KOR-D-01689", 500), published);
     }
 
     /// <summary>N01 (audit 18 Dec): every approval of a detail - Standard Details' Approve, the Registers' Approve, the promotion outbox -

@@ -532,8 +532,8 @@ internal sealed class MasterPublisher
                 throw new InvalidOperationException($"MASTER verification failed. The built sheets hold {builtPlacements.Count} catalogue viewports; the office layout states {layoutPlacements}. MASTER was not replaced.");
             steps.Done("check the built sheets");
 
-            var captureTargets = verifiedDetails.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
-                .Select(g => new PublishedDetailViewRow(g.Key, g.OrderBy(x => x.ViewId).First().ViewId)).ToList();
+            // N02 (audit 18 Dec): the view signed here is the one Approve signed - the same rule (SignedViews), not the lowest id alone.
+            var captureTargets = SignedViews(verifiedDetails, verifiedViews).ToList();
             // F33 (audit 18 Dec, DECIDE 6): each approved drawing about to be captured is signed (bridge 1.0.86 query viewsignature) and checked
             // against the drawing that was approved (db 210 CheckCapturedSignature); one that changed is pending again and stops the publish here.
             var changedSinceApproval = await CheckSignaturesAsync(captureTargets, tempMasterPath, changedBy, bridgeTimeout);
@@ -1773,8 +1773,21 @@ internal sealed class MasterPublisher
             kind = "views"
         }, bridgeTimeout);
 
+        var views = ViewsOf(reply.Result);
+        if (views.Count == 0)
+        {
+            throw new InvalidOperationException("Drafter bridge query returned zero views; refusing to publish an unverifiable MASTER.");
+        }
+
+        return views;
+    }
+
+    /// <summary>The views of a query kind=views reply (templates included, as the publish has always read them). N02: Approve reads
+    /// the authoring file's views through this too, so both pick the signed view from the same set.</summary>
+    internal static IReadOnlyList<BridgeView> ViewsOf(JsonElement result)
+    {
         var views = new List<BridgeView>();
-        foreach (var item in EnumerateResultItems(reply.Result, "views", "items", "elements", "results"))
+        foreach (var item in EnumerateResultItems(result, "views", "items", "elements", "results"))
         {
             if (!TryGetInt64(item, "id", out var id))
             {
@@ -1785,13 +1798,24 @@ internal sealed class MasterPublisher
             views.Add(new BridgeView(id, name, TryGetString(item, "type") ?? ""));
         }
 
-        if (views.Count == 0)
-        {
-            throw new InvalidOperationException("Drafter bridge query returned zero views; refusing to publish an unverifiable MASTER.");
-        }
-
         return views;
     }
+
+    /// <summary>N02 (audit 18 Dec): which view of each detail number is signed - at Approve (in AUTHORING) and at the publish's capture (in
+    /// the built file) alike: of the views that resolve to the number (ResolveDetailViews), a drafting view first, then the lowest id. The
+    /// one rule; both callers pass the same kind of set (a file's views, their View Prefixes and the catalogue's bindings).</summary>
+    internal static IReadOnlyList<PublishedDetailViewRow> SignedViews(IReadOnlyList<MasterPublishRemovedView> resolved, IReadOnlyList<BridgeView> views)
+    {
+        var kinds = views.GroupBy(v => v.Id).ToDictionary(g => g.Key, g => g.First().Kind);
+        return resolved.GroupBy(x => x.DetailNumber, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new PublishedDetailViewRow(g.Key, g
+                .OrderBy(x => string.Equals(kinds.GetValueOrDefault(x.ViewId), "DraftingView", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(x => x.ViewId)
+                .First().ViewId))
+            .ToList();
+    }
+
+    internal const int PrefixBatchSize = ParameterBatchSize;
 
     private async Task<IReadOnlyDictionary<long, string>> GetViewPrefixesAsync(IEnumerable<long> viewIds, string documentPath, TimeSpan bridgeTimeout)
     {
@@ -1825,9 +1849,15 @@ internal sealed class MasterPublisher
             ids = ids.ToArray()
         }, bridgeTimeout);
 
+        ReadPrefixes(reply.Result, ids, prefixes);
+    }
+
+    /// <summary>The View Prefixes in one getparams reply for <paramref name="ids"/>. N02: Approve reads them through this too.</summary>
+    internal static void ReadPrefixes(JsonElement result, IReadOnlyList<long> ids, IDictionary<long, string> prefixes)
+    {
         var expected = ids.ToHashSet();
         var seen = new HashSet<long>();
-        foreach (var item in EnumerateResultItems(reply.Result, "elements", "items", "results"))
+        foreach (var item in EnumerateResultItems(result, "elements", "items", "results"))
         {
             if (!TryGetInt64(item, "id", out var id))
             {
