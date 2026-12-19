@@ -78,6 +78,45 @@ public static class GradeReasoning
         return sb.ToString();
     }
 
+    /// <summary>A part this far from typical (100), in either direction, is named as more or less; closer is "about".</summary>
+    public const double SynopsisMargin = 3;
+    /// <summary>A "Typical" score at least this far from 75 is called above or below "on the estimate"; the same 5 points at
+    /// which <see cref="Write"/> already says "the range crosses typical".</summary>
+    public const double LeanPoints = 5;
+
+    /// <summary>
+    /// One plain line for the top of the explanation (Ian, 19 Dec: "add a succinct synopsis - even one line in bold that
+    /// states that at the top of the explanation"). Band and score, then where the person stands on each of the two
+    /// measures in words. It says nothing the explanation below it does not show with figures.
+    /// </summary>
+    public static string Synopsis(EmployeeSummaryRow r)
+    {
+        if (!r.HasGrade) return $"No grade: {r.NoGradeReason}.";
+        var role = r.GradeRole.Equals("Engineering", StringComparison.OrdinalIgnoreCase) ? "engineer"
+                 : r.GradeRole.Equals("Drafting", StringComparison.OrdinalIgnoreCase) ? "drafter" : r.GradeRole.ToLowerInvariant();
+        var b = Side(r.BillableRateScore - 100);
+        var v = Side(r.EfficiencyScore - 100);
+        var time = b > 0 ? $"more time on projects than the typical {role}"
+                 : b < 0 ? $"less time on projects than the typical {role}"
+                 : $"about as much project time as the typical {role}";
+        var value = v > 0 ? "jobs that earn more per hour than typical"
+                  : v < 0 ? "jobs that earn less per hour than typical"
+                  : "jobs that earn about the typical rate per hour";
+        // The band says Above or Below only when the whole range is on that side; a score well off 75 whose range still
+        // reaches 75 says so, rather than a bare "Typical (87)" that reads as a contradiction.
+        var score = r.ProductivityScore.ToString("N0", Ic);
+        var head = r.Band == "Typical" && r.ProductivityScore >= PerformanceScoring.TypicalScore + LeanPoints
+                ? $"Above typical on the estimate ({score}), but the range still reaches typical"
+            : r.Band == "Typical" && r.ProductivityScore <= PerformanceScoring.TypicalScore - LeanPoints
+                ? $"Below typical on the estimate ({score}), but the range still reaches typical"
+            : $"{r.Band} ({score})";
+        var line = $"{head}: {time}, {(b == v ? "and" : "but")} {value}.";
+        if (r.ValueExposure < 10) line += " Thin evidence.";
+        return line;
+    }
+
+    private static int Side(double vsTypical) => vsTypical >= SynopsisMargin ? 1 : vsTypical <= -SynopsisMargin ? -1 : 0;
+
     private static string FirstName(string n) => string.IsNullOrWhiteSpace(n) ? "This person" : n.Trim().Split(' ')[0];
     private static string Pct(double x) => x.ToString("0%", Ic);
     private static string Signed(double pct) => (pct >= 0 ? "+" : "−") + Math.Abs(pct).ToString("0", Ic) + "%";

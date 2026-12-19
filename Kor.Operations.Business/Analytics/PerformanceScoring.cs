@@ -123,6 +123,7 @@ public static class PerformanceScoring
                     row.BillableRateScore = 0; row.EfficiencyScore = 0; row.ProductivityScore = 0;
                     row.Band = "";
                     row.Reasoning = GradeReasoning.Write(row, typicalBillable, typicalValue);
+                    row.Synopsis = GradeReasoning.Synopsis(row);
                     continue;
                 }
                 row.BillableRateScore = typicalBillable > 0 ? row.BillablePct / typicalBillable * 100 : 100;
@@ -133,6 +134,7 @@ public static class PerformanceScoring
                 row.ScoreHigh = typicalValue > 0 ? ScoreFromParts(row.BillableRateScore, row.ValueHigh / typicalValue * 100) : row.ProductivityScore;
                 row.Band = row.ScoreLow > TypicalScore ? "Above typical" : row.ScoreHigh < TypicalScore ? "Below typical" : "Typical";
                 row.Reasoning = GradeReasoning.Write(row, typicalBillable, typicalValue);
+                row.Synopsis = GradeReasoning.Synopsis(row);
             }
         }
     }

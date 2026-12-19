@@ -94,6 +94,7 @@ public sealed class EmployeePerformanceTool
                         scoreLow = r.ScoreLow,
                         scoreHigh = r.ScoreHigh,
                         valueIndex = r.ValueIndex,
+                        synopsis = r.Synopsis,
                         reasoning = r.Reasoning,
                         gradeRole = r.GradeRole,
                         roleGroupSize = r.RoleGroupSize,

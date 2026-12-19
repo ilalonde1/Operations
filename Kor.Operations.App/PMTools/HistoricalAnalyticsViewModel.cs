@@ -406,7 +406,8 @@ namespace Kor.Operations.PMTools
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
                     "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the first and last names match exactly and just one of the IDs is active."));
             // The reasoning first: what lifted the grade and what pulled it down, in points (Ian 19 Dec, row 10365).
-            if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3"));
+            // The synopsis leads it in bold (Ian 19 Dec: "even one line in bold that states that at the top of the explanation").
+            if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3", row.Synopsis));
             metrics.AddRange(trendMetrics);
             // The working behind the value figure (row 10365: answer any challenge line by line).
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));

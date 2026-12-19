@@ -92,6 +92,12 @@ namespace Kor.Operations.PMTools
         /// (GradeReasoning; Ian 19 Dec: "This person did xyz well but abc wasn't so strong and brought down the overall").</summary>
         public string Reasoning { get; set; } = "";
 
+        /// <summary>One plain line shown in bold above <see cref="Reasoning"/> (GradeReasoning.Synopsis; Ian 19 Dec).</summary>
+        public string Synopsis { get; set; } = "";
+
+        /// <summary>The grade's hover text: the synopsis, then the reasoning; empty when there is no reasoning.</summary>
+        public string GradeTooltip => string.IsNullOrEmpty(Reasoning) ? "" : string.IsNullOrEmpty(Synopsis) ? Reasoning : Synopsis + "\n\n" + Reasoning;
+
         public double CareerProductionHrs { get; init; }
         public double CareerFeePerHr { get; init; }
         public double CareerBillablePct { get; init; }

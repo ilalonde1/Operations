@@ -23,7 +23,10 @@ namespace Kor.Operations.PMTools
         public static DetailMetric Header(string label, string accentColor = "#3F5364")
             => new(label, "", "") { IsHeader = true, AccentColor = accentColor };
 
-        public static DetailMetric Explanation(string text, string bgColor = "#F8FAFC")
-            => new(text, "", "") { IsExplanation = true, AccentColor = bgColor };
+        /// <summary>An explanation card's bold first line, if it has one (empty: none shown).</summary>
+        public string Lead { get; init; } = "";
+
+        public static DetailMetric Explanation(string text, string bgColor = "#F8FAFC", string lead = "")
+            => new(text, "", "") { IsExplanation = true, AccentColor = bgColor, Lead = lead ?? "" };
     }
 }
