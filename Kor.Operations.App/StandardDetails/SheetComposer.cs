@@ -571,12 +571,15 @@ internal sealed class StandardDetailsSheetComposer
         => new AuthoringFile(_bridge, _options).WithCurrentAsync(NotApproved, async reads =>
         {
             var views = MasterPublisher.ViewsOf((await reads.SendAsync(new { verb = "query", kind = "views", docPath = reads.DocPath }, "list the drawings")).Result);
-            var renamed = MasterPublisher.BindingRefusals(views,
+            // As the publish refuses an approved detail's binding: renamed in the file, or its view gone (then no other view is signed instead).
+            var refused = MasterPublisher.BindingRefusals(views,
                     bindings.Where(b => string.Equals(b.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase)).ToList(),
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase))
-                .FirstOrDefault(r => r.NameInFile is not null);
-            if (renamed is not null)
-                throw reads.Stop($"The drawing for {detailNumber} is named \"{renamed.NameInFile}\" in the authoring file, but the catalogue has \"{renamed.BoundName}\". Rename it back, save and close the file, then try again.");
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { detailNumber })
+                .FirstOrDefault();
+            if (refused is { NameInFile: { } nameInFile })
+                throw reads.Stop($"The drawing for {detailNumber} is named \"{nameInFile}\" in the authoring file, but the catalogue has \"{refused.BoundName}\". Rename it back, save and close the file, then try again.");
+            if (refused is not null)
+                throw reads.Stop($"The drawing for {detailNumber} is not in the authoring file.");
             var prefixes = new Dictionary<long, string>();
             foreach (var ids in views.Select(v => v.Id).Chunk(MasterPublisher.PrefixBatchSize))
                 MasterPublisher.ReadPrefixes((await reads.SendAsync(new { verb = "getparams", docPath = reads.DocPath, ids }, "read the drawings' detail numbers")).Result, ids, prefixes);

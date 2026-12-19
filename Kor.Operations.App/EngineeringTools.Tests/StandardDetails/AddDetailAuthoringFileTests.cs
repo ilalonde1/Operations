@@ -547,6 +547,10 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         Assert.Equal(10L, resolved.Min(x => x.ViewId)); // the old capture rule would have signed the legend
         Assert.Equal(500L, approvedId);
         Assert.Equal(new PublishedDetailViewRow("KOR-D-01689", 500), published);
+
+        // The bound drawing deleted: Approve stops, as the publish would; it never signs the legend in its place (review 5656 minor).
+        var gone = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(600, "DELETED DETAIL"), Timeout));
+        Assert.Equal("The drawing for KOR-D-01689 is not in the authoring file. It was not approved.", gone.Message);
     }
 
     /// <summary>N01 (audit 18 Dec): every approval of a detail - Standard Details' Approve, the Registers' Approve, the promotion outbox -

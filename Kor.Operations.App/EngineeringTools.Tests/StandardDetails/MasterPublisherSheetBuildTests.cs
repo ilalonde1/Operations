@@ -323,7 +323,8 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.DoesNotContain("Add detail", text, StringComparison.Ordinal);
 
         var root = AppContext.BaseDirectory;
-        while (!Directory.Exists(Path.Combine(root, "Kor.Operations.App", "StandardDetails"))) root = Path.GetDirectoryName(root)!;
+        while (!Directory.Exists(Path.Combine(root, "Kor.Operations.App", "StandardDetails")))
+            root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("The Operations repository root was not found above " + AppContext.BaseDirectory);
         var app = Directory.EnumerateFiles(Path.Combine(root, "Kor.Operations.App", "StandardDetails"), "*.cs")
             .Where(p => !p.EndsWith("KorStandardsPromoterRepository.cs", StringComparison.Ordinal))
             .Select(File.ReadAllText).ToList();
