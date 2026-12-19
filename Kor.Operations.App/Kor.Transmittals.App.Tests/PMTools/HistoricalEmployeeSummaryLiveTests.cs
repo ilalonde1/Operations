@@ -310,6 +310,82 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         }
     }
 
+    /// <summary>
+    /// Row 10365, the strongest test: does a person's value estimated from 2020-2024 PREDICT their value on projects
+    /// they worked in 2025-2026 that were NOT in the 2020-2024 data? Training outcomes: closed projects or 80%+
+    /// billed ("mature"), or all. Predictors: the adjusted effect (ridge) and the simple hours-weighted index, each
+    /// rank-correlated with the person's 2025-26 simple index on new projects. Billable % is tested the same way.
+    /// Read-only; asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LivePredictiveValidity()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (rows, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None);
+        var quarterly = svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
+        var personOf = hours.Where(h => !string.IsNullOrWhiteSpace(h.SourceEmployeeId)).GroupBy(h => h.SourceEmployeeId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var staff = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.GradeRole is "Engineering" or "Drafting").Select(r => r.EmployeeId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var medians = EmployeePerformanceService.BandMedians(proj.Values);
+        static bool Active(HistoricalProjectRow p) => (p.Status ?? "").Trim().Equals("A", StringComparison.OrdinalIgnoreCase);
+        bool Mature(HistoricalProjectRow p) => !Active(p) || p.PercentBilledWithUnposted >= 0.80;
+
+        var q = quarterly.Select(h => (Person: personOf.TryGetValue(h.EmployeeId, out var p) ? p : h.EmployeeId, H: h)).ToList();
+        var train = q.Where(x => x.H.Year <= 2024).ToList();
+        var test = q.Where(x => x.H.Year >= 2025).ToList();
+        var trainProjects = train.Where(x => x.H.EngHrs + x.H.DraftHrs > 0).Select(x => x.H.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        List<(string Wbs1, HistoricalProjectRow P, Dictionary<string, double> Team)> Teams(IEnumerable<(string Person, QuarterlyEmployeeHours H)> src, Func<HistoricalProjectRow, bool> keep)
+            => src.Where(x => x.H.EngHrs + x.H.DraftHrs > 0 && proj.ContainsKey(x.H.Wbs1))
+                .GroupBy(x => x.H.Wbs1, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Wbs1: g.Key, P: proj[g.Key], Team: g.GroupBy(x => x.Person, StringComparer.OrdinalIgnoreCase).ToDictionary(y => y.Key, y => y.Sum(z => z.H.EngHrs + z.H.DraftHrs), StringComparer.OrdinalIgnoreCase)))
+                .Where(t => t.Team.Values.Sum() >= 50 && t.P.FeeBilledWithUnposted > 0 && EmployeePerformanceService.ProjectIndex(t.P, medians).HasValue && keep(t.P))
+                .ToList();
+        double? SimpleOf(List<(string Wbs1, HistoricalProjectRow P, Dictionary<string, double> Team)> ts, string id, double minHrs)
+        {
+            var mine = ts.Where(t => t.Team.ContainsKey(id)).ToList();
+            var hsum = mine.Sum(t => t.Team[id]);
+            return hsum >= minHrs ? mine.Sum(t => t.Team[id] * EmployeePerformanceService.ProjectIndex(t.P, medians)!.Value) / hsum : null;
+        }
+
+        // Outcome: 2025-26 simple index on NEW projects only (none of their 2020-24 hours), 200+ hours.
+        var testNew = Teams(test.Where(x => !trainProjects.Contains(x.H.Wbs1)), _ => true);
+        _out.WriteLine($"PREDICTIVE: train 2020-2024, test 2025-2026 on {testNew.Count} new projects; staff {staff.Count}");
+        foreach (var (label, keep) in new (string, Func<HistoricalProjectRow, bool>)[] { ("all train projects", _ => true), ("mature train projects (closed or 80%+ billed)", Mature) })
+        {
+            var tr = Teams(train, keep);
+            var people = tr.SelectMany(t => t.Team.Keys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var lambda in new[] { 4.0, 8.0, 16.0 })
+            {
+                var fit = Fit(tr, people, medians, lambda);
+                var pairsAdj = staff.Select(id => (A: fit.Beta.TryGetValue(id, out var b) && fit.Exposure[id] >= 2 ? b : (double?)null, B: SimpleOf(testNew, id, 200)))
+                    .Where(p => p.A.HasValue && p.B.HasValue).ToList();
+                var pairsSimple = staff.Select(id => (A: SimpleOf(tr, id, 200), B: SimpleOf(testNew, id, 200))).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+                _out.WriteLine($"  {label}, lambda {lambda,4:N0} ({tr.Count} projects): adjusted predicts rho {Spearman(pairsAdj.Select(p => p.A!.Value), pairsAdj.Select(p => p.B!.Value)),5:N2} (n {pairsAdj.Count}); " +
+                               $"simple predicts rho {Spearman(pairsSimple.Select(p => p.A!.Value), pairsSimple.Select(p => p.B!.Value)),5:N2} (n {pairsSimple.Count})");
+            }
+        }
+        // Billable % (own time, leave out): 2020-24 vs 2025-26.
+        double? Bill(IEnumerable<(string Person, QuarterlyEmployeeHours H)> src, string id)
+        {
+            var mine = src.Where(x => x.Person.Equals(id, StringComparison.OrdinalIgnoreCase)).Select(x => x.H).ToList();
+            var leave = mine.Where(h => EmployeePerformanceService.LeaveWbs1.Contains(h.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(h => h.TotalHrs);
+            var avail = mine.Sum(h => h.TotalHrs) - leave;
+            return avail >= 500 ? mine.Sum(h => h.BillableHrs) / avail : null;
+        }
+        var pb = staff.Select(id => (A: Bill(train, id), B: Bill(test, id))).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+        _out.WriteLine($"  billable % (leave out): 2020-24 predicts 2025-26 rho {Spearman(pb.Select(p => p.A!.Value), pb.Select(p => p.B!.Value)),5:N2} (n {pb.Count})");
+    }
+
     /// <summary>Weighted ridge regression: y = ln(project index) for each project; x = each person's share of the
     /// project's hours; weight = min(team hours, 1000) / 1000; penalty lambda on every coefficient (shrinks to typical).
     /// Exposure = sum of a person's shares (how many whole projects' worth of evidence they have).</summary>
