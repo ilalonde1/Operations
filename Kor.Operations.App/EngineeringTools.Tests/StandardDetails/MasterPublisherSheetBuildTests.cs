@@ -1,8 +1,10 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -1031,6 +1033,62 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
     private static FileStamp StampOf(string path) => StandardDetailsShareFiles.Instance.Stamp(path) ?? throw new FileNotFoundException(path); // one stat, as the app's
 
+    // ------------------------------------------------------------------ F04 (audit 18 Dec): the models are hashed on the Revit computer
+
+    /// <summary>F04: AUTHORING and the MASTER are hashed by the bridge (fileinfo "hash": true, 1.0.87) at the start, the MASTER again just
+    /// before the replace (F03) and once more after it - four hashes, and the hashes the build records are the bridge's (a hash only the
+    /// bridge gives is the one recorded), so this PC did not hash the files itself.</summary>
+    [Fact]
+    public async Task Both_models_are_hashed_on_the_revit_computer_and_the_build_records_the_bridges_hashes()
+    {
+        AuthoringOnDiskAndLayoutAsBuilt();
+        _bridge.ExportPdfs = true;
+        var bridgeOnly = new string('c', 64);
+        _bridge.SaysHash = path => string.Equals(path, _authoring, StringComparison.OrdinalIgnoreCase) ? bridgeOnly : null;
+
+        await PublishAsync();
+
+        Assert.Equal(new[] { _authoring, _master, _master, _master }, _bridge.Hashed);
+        Assert.Equal(4, _bridge.All("query").Count(r => r["kind"]!.GetValue<string>() == "fileinfo" && r["hash"]?.GetValue<bool>() == true)); // the format reads send no hash
+        var hashes = Assert.IsType<OfficeBuildHashes>(_recorder.Hashes);
+        Assert.Equal(bridgeOnly.ToUpperInvariant(), hashes.AuthoringSha256);
+        Assert.Equal(Sha(_master), hashes.MasterSha256);
+    }
+
+    /// <summary>F04: a bridge that gives no hash (before 1.0.87) stops the publish before any model is opened; nothing is read here instead.</summary>
+    [Fact]
+    public async Task A_bridge_that_gives_no_hash_stops_the_publish_before_any_model_opens()
+    {
+        _bridge.HashesFiles = false;
+        var before = File.ReadAllBytes(_master);
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Contains("The Revit computer gave no hash of the authoring file (it needs KOR.Drafter bridge 1.0.87 or later), and this PC never reads the models itself. Nothing was published. Tell Ian.",
+            error.Message + " " + error.InnerException?.Message);
+        Assert.Empty(_bridge.All("opendoc"));
+        Assert.Equal(before, File.ReadAllBytes(_master));
+        Assert.Empty(_recorder.Events);
+    }
+
+    /// <summary>F04 + F03: the MASTER saved while the bridge hashes it again before the replace ("stable": false) is not replaced.</summary>
+    [Fact]
+    public async Task A_master_saved_while_the_bridge_hashes_it_again_is_not_replaced()
+    {
+        var masterHashes = 0;
+        _bridge.WhileHashing = path =>
+        {
+            if (string.Equals(path, _master, StringComparison.OrdinalIgnoreCase) && ++masterHashes == 2) File.WriteAllText(_master, "saved while it was hashed again");
+        };
+
+        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(PublishAsync);
+
+        Assert.Equal("MasterChangedDuringPublishException", error.GetType().Name);
+        Assert.Equal("saved while it was hashed again", File.ReadAllText(_master));
+        Assert.Empty(_recorder.Events);
+        Assert.False(Directory.Exists(ArchiveDir));
+    }
+
     [Fact]
     public async Task The_build_records_each_files_size_and_write_time_beside_its_hash()
     {
@@ -1399,6 +1457,16 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         internal string[] NoTitleBlock { get; set; } = Array.Empty<string>();
 
+        /// <summary>F04: fileinfo "hash": true is answered with a hash (bridge 1.0.87); false answers as an older bridge (no sha256).</summary>
+        internal bool HashesFiles { get; set; } = true;
+
+        /// <summary>F04: every path the bridge hashed, in order; and a step run between the hash and the after-read (a save meanwhile).</summary>
+        internal List<string> Hashed { get; } = new();
+        internal Action<string>? WhileHashing { get; set; }
+
+        /// <summary>F04: a hash this bridge gives instead of the file's own (null = the file's): one only the bridge could give.</summary>
+        internal Func<string, string?>? SaysHash { get; set; }
+
         /// <summary>The views a publish deleted come back, as in a fresh copy of the authoring file: for a second publish in one test.</summary>
         internal void ForgetDeletes() => _deleted.Clear();
 
@@ -1525,7 +1593,26 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                             ? (object)new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false, modified }
                             : new { title = Path.GetFileNameWithoutExtension(d.Key), path = d.Key, workshared = false }).ToArray(),
                     };
-                case "query" when S("kind") == "fileinfo": return new { format = "2024" };
+                case "query" when S("kind") == "fileinfo":
+                {
+                    // Bridge 1.0.87 (F04): "hash": true hashes the file HERE, on the bridge machine (FileStamp.Read): sha256 lower-case hex,
+                    // length and last write read before the hash, stable when neither moved. HashesFiles false answers as a bridge before 1.0.87.
+                    var path = S("path");
+                    if (r["hash"]?.GetValue<bool>() != true || !HashesFiles) return new { path, exists = File.Exists(path), format = "2024" };
+                    if (!File.Exists(path)) return new { path, exists = false };
+                    lock (_requests) Hashed.Add(path);
+                    var info = new FileInfo(path);
+                    var (length, written) = (info.Length, info.LastWriteTimeUtc);
+                    var sha = SaysHash?.Invoke(path) ?? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+                    WhileHashing?.Invoke(path);
+                    var after = new FileInfo(path);
+                    return new
+                    {
+                        path, exists = true, format = "2024", sha256 = sha, length,
+                        lastWriteUtc = written.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture),
+                        stable = after.Exists && after.Length == length && after.LastWriteTimeUtc == written, hashMs = 1,
+                    };
+                }
                 case "query" when S("kind") == "viewsignature":
                     // Bridge 1.0.86: the view's content signature, 64 lower-case hex; null answers as a connector before 1.0.86 (no signature).
                     var signed = r["viewId"]!.GetValue<long>();

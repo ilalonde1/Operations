@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -307,8 +308,14 @@ internal sealed class MasterPublisher
         try
         {
             var session = await FirstPingAsync(bridgeTimeout);
-            var sourceFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.AuthoringPath }, bridgeTimeout);
-            var masterFile = await _bridge.SendAsync(new { verb = "query", kind = "fileinfo", path = _options.MasterPath }, bridgeTimeout);
+            // F04 (audit 18 Dec, bridge 1.0.87): both models are hashed ON THE REVIT COMPUTER ("hash": true); this PC never reads them.
+            var authoringStampBefore = AuthoringStamp();
+            var sourceFile = await _bridge.SendAsync(FileHashCommand(_options.AuthoringPath), bridgeTimeout);
+            var masterFile = await _bridge.SendAsync(FileHashCommand(_options.MasterPath), bridgeTimeout);
+            var authoringHashed = ReadBridgeHash(sourceFile.Result, "authoring file");
+            var masterHashed = ReadBridgeHash(masterFile.Result, "MASTER");
+            Log.Information("Publish to Master: hashed on the Revit computer - MASTER {Master} in {MasterMs} ms, AUTHORING {Authoring} in {AuthoringMs} ms",
+                Short(masterHashed.Sha256), masterHashed.HashMs, Short(authoringHashed.Sha256), authoringHashed.HashMs);
             RequireCompatibleRevitVersion(TryGetString(session.Result, "revit"),
                 TryGetString(sourceFile.Result, "format"), TryGetString(masterFile.Result, "format"));
             steps.Done("ping and file formats");
@@ -337,7 +344,7 @@ internal sealed class MasterPublisher
 
             steps.Done("catalogue reads");
 
-            var inputs = await ReadPublishInputsAsync(session.Result, approved, bindings, office);
+            var inputs = PublishInputsOf(session.Result, approved, bindings, office, masterHashed, authoringHashed, authoringStampBefore);
             steps.Done("MASTER and AUTHORING hashes");
             var decision = PublishSkip.Decide(lastBuild, inputs.Hashes, inputs.AuthoringHasUnsavedEdits,
                 office is null ? null : OfficeLayoutSave.Plan(office, lastBuild.Placements, detailNumbers));
@@ -556,10 +563,11 @@ internal sealed class MasterPublisher
                 throw new AuthoringFileException("The authoring file was saved while the publish was running, so the master was not replaced. Publish again to use the saved file. Nothing was published.");
 
             // F03 (audit 18 Dec): the drift check compares only the standard sheets' viewports and titles, and only at the start. The
-            // MASTER is read again here, in full, and must be byte-for-byte the file hashed at the start; its size and write time are
-            // compared once more at the very moment of the replace (the full read takes a minute or more over the VPN).
-            var masterChecked = await RequireMasterAsAtStartAsync(controllerMasterPath, inputs.Hashes.MasterSha256);
-            steps.Done("MASTER read again: unchanged since the start");
+            // MASTER is hashed again here, in full ON THE REVIT COMPUTER (F04, bridge 1.0.87), and must be byte-for-byte the file hashed at
+            // the start; its size and write time are
+            // compared once more at the very moment of the replace.
+            var masterChecked = await RequireMasterAsAtStartAsync(controllerMasterPath, inputs.Hashes.MasterSha256, bridgeTimeout);
+            steps.Done("MASTER hashed again on the Revit computer: unchanged since the start");
 
             await ReleaseTempDocumentAsync(tempDocToken, bridgeTimeout);
             steps.Done("release the temp document");
@@ -618,7 +626,7 @@ internal sealed class MasterPublisher
 
             // Only now, with the MASTER replaced: record what it holds, so the next publish's drift check compares with it - with
             // the hash of the MASTER READ BACK from the share (never the temp's: what the next publish compares is the file there).
-            var built = await HashesOfWhatWasBuiltAsync(controllerMasterPath, inputs, pdfCapture.IsComplete);
+            var built = await HashesOfWhatWasBuiltAsync(controllerMasterPath, inputs, pdfCapture.IsComplete, bridgeTimeout);
             steps.Done("hash the MASTER read back");
             var (recordedBuildId, recordFailure) = await RecordBuildAsync(builtPlacements, changedBy, backupPath, lastBuild, built);
             steps.Done("record the build");
@@ -1110,49 +1118,47 @@ internal sealed class MasterPublisher
     /// now (read in parallel; a file that cannot be read gives null, which matches nothing), the catalogue as read, and whether Revit
     /// holds unsaved AUTHORING edits (the ping's "modified"; a reply that does not say counts as unsaved). Also AUTHORING's size and
     /// write time, so the record can tell whether it changed while the publish ran.
-    /// F04 (audit 18 Dec): BOTH FILES ARE READ IN FULL, every time. Db 205 let a file whose size and write time equalled the recorded
-    /// ones skip the read and reuse the recorded hash - and these hashes decide whether the publish is skipped and whether the drift
-    /// check is skipped, so a file rewritten with other bytes and its old size and write time was "unchanged". A skip is now decided
-    /// only on bytes read here. The price: each ~111 MB file takes 46-93 s over the VPN (8 Dec), read in parallel. A file whose size
-    /// or write time moved WHILE it was read gives no hash (null: counts as changed).</summary>
-    private async Task<PublishInputs> ReadPublishInputsAsync(JsonElement session, IReadOnlySet<string> approved,
-        IReadOnlyList<CatalogueBindingRow> bindings, IReadOnlyList<OfficeLayoutRow>? office)
+    /// F04 (audit 18 Dec): BOTH FILES ARE HASHED IN FULL, every time - on the Revit computer (bridge 1.0.87 query fileinfo "hash": true,
+    /// streamed there over the office LAN), never on this PC (Ian 8 Dec: "NOTHING should be over vpn"; O-A's local read took 46-93 s per
+    /// ~111 MB file over the VPN). Db 205 let a file whose size and write time equalled the recorded ones reuse the recorded hash; a
+    /// skip is still decided only on bytes hashed now. A file the bridge says moved while it hashed it ("stable": false) gives no hash
+    /// (null: counts as changed); so does AUTHORING when its size or write time here moved across the request (metadata only).</summary>
+    private PublishInputs PublishInputsOf(JsonElement session, IReadOnlySet<string> approved, IReadOnlyList<CatalogueBindingRow> bindings,
+        IReadOnlyList<OfficeLayoutRow>? office, BridgeFileHash master, BridgeFileHash authoring, FileStamp? authoringStampBefore)
     {
-        async Task<string?> HashOrNull(string label, Func<string> path)
-        {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            try
-            {
-                var file = path();
-                // No recorded hash or stamp is passed: the bytes are always read (F04).
-                var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(file, null, null);
-                if (read.Stamp is null)
-                {
-                    Log.Warning("Publish to Master: the {Label} changed while it was read ({Path}); it counts as changed", label, file);
-                    return null;
-                }
-
-                Log.Information("Publish to Master: {Label} sha256 {Hash} read in {Ms} ms ({Path})", label, Short(read.Sha256), clock.ElapsedMilliseconds, file);
-                // read.Stamp is not recorded from here: the build records the MASTER's stamp from its read-back after the replace,
-                // and AUTHORING's from AuthoringStamp() taken around this read (review 4988).
-                return read.Sha256;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
-            {
-                Log.Warning("Publish to Master: the {Label} could not be hashed ({Error}); it counts as changed", label, ex.Message);
-                return null;
-            }
-        }
-
-        var master = HashOrNull("MASTER", () => ResolveControllerFilePath(_options.MasterPath));
-        var authoringStampBefore = AuthoringStamp();
-        var authoring = HashOrNull("AUTHORING", () => ResolveControllerFilePath(_options.AuthoringPath));
-        await Task.WhenAll(master, authoring);
-        var authoringHash = Equals(authoringStampBefore, AuthoringStamp()) ? authoring.Result : null; // written while it was read
+        var authoringHash = Equals(authoringStampBefore, AuthoringStamp()) ? authoring.Sha256 : null; // written while it was hashed
         var catalogue = office is null ? null : PublishSkip.CatalogueSha256(approved, bindings, office);
         var open = FindOpenDocument(session, _options.AuthoringPath);
         var unsaved = open is { } doc && (!TryGetBool(doc, "modified", out var modified) || modified);
-        return new PublishInputs(new OfficeBuildHashes(master.Result, authoringHash, catalogue), unsaved, authoringStampBefore);
+        return new PublishInputs(new OfficeBuildHashes(master.Sha256, authoringHash, catalogue), unsaved, authoringStampBefore);
+    }
+
+    /// <summary>F04: what a fileinfo "hash": true reply says of one model. <see cref="Sha256"/> is upper-case hex, as the build records it;
+    /// null when the file is not there (<see cref="Exists"/> false) or moved while the bridge hashed it.</summary>
+    internal sealed record BridgeFileHash(bool Exists, string? Sha256, FileStamp? Stamp, long? HashMs);
+
+    /// <summary>F04: the request that hashes a model on the Revit computer (bridge 1.0.87). Keys: verb, kind, path, hash - none the
+    /// client overwrites (DrafterBridgeClient sets only "id").</summary>
+    internal static object FileHashCommand(string revitHostPath) => new { verb = "query", kind = "fileinfo", path = revitHostPath, hash = true };
+
+    internal static string NoBridgeHash(string label) => $"The Revit computer gave no hash of the {label} (it needs KOR.Drafter bridge 1.0.87 or later), "
+        + "and this PC never reads the models itself. Nothing was published. Tell Ian.";
+
+    /// <summary>F04: reads a fileinfo "hash": true reply. A file that exists with no well-formed sha256 is refused (an older bridge); never
+    /// read locally instead.</summary>
+    internal static BridgeFileHash ReadBridgeHash(JsonElement result, string label)
+    {
+        if (TryGetBool(result, "exists", out var exists) && !exists) return new BridgeFileHash(false, null, null, null);
+        var sha = TryGetString(result, "sha256");
+        if (sha is not { Length: 64 } || !sha.All(Uri.IsHexDigit)) throw new InvalidOperationException(NoBridgeHash(label));
+        long? ms = result.TryGetProperty("hashMs", out var t) && t.TryGetInt64(out var v) ? v : null;
+        if (!TryGetBool(result, "stable", out var stable) || !stable) return new BridgeFileHash(true, null, null, ms); // moved while hashed
+        FileStamp? stamp = result.TryGetProperty("length", out var l) && l.TryGetInt64(out var length)
+                           && DateTime.TryParse(TryGetString(result, "lastWriteUtc"), CultureInfo.InvariantCulture,
+                               DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var written)
+            ? new FileStamp(length, DateTime.SpecifyKind(written, DateTimeKind.Utc))
+            : null;
+        return new BridgeFileHash(true, sha.ToUpperInvariant(), stamp, ms);
     }
 
     /// <summary>AUTHORING's size and last write time on the share, or null when they cannot be read.</summary>
@@ -1178,23 +1184,23 @@ internal sealed class MasterPublisher
     /// complete (published anyway after the "PDFs may remain stale" prompt) records neither AUTHORING's nor the catalogue's hash
     /// (review 4942): Publish to Master is the only path that captures the MASTER's drawings, so the next publish must not answer
     /// "nothing to publish" while drawings are missing. The MASTER's hash is still recorded - the drift check's skip stays sound.</summary>
-    private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs, bool pdfCaptureComplete)
+    private async Task<OfficeBuildHashes> HashesOfWhatWasBuiltAsync(string controllerMasterPath, PublishInputs inputs, bool pdfCaptureComplete, TimeSpan bridgeTimeout)
     {
-        // ALWAYS a full read (row 9674, db 205): no recorded hash or stamp is passed, so nothing is reused. The bytes there were
-        // written by Revit's save of the temp and moved in by File.Replace, not by this process, so only reading them proves them.
-        // The stamp returned beside the hash (null when the file changed while it was read) is what the next publish compares.
+        // ALWAYS a full hash (row 9674, db 205): no recorded hash or stamp is reused. The bytes there were written by Revit's save of
+        // the temp and moved in by File.Replace, so only hashing them proves them. F04: hashed on the Revit computer (bridge 1.0.87),
+        // never read on this PC; the stamp recorded is the bridge's, read around its hash (null when the file moved while hashed).
         string? master = null;
         FileStamp? masterStamp = null;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(controllerMasterPath, null, null);
+            var read = ReadBridgeHash((await _bridge.SendAsync(FileHashCommand(_options.MasterPath), bridgeTimeout)).Result, "replaced MASTER");
             (master, masterStamp) = (read.Sha256, read.Stamp);
-            Log.Information("Publish to Master: the replaced MASTER read back, sha256 {Hash}, in {Ms} ms", Short(master), clock.ElapsedMilliseconds);
+            Log.Information("Publish to Master: the replaced MASTER hashed on the Revit computer, sha256 {Hash}, in {Ms} ms", Short(master), read.HashMs);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or TimeoutException)
         {
-            Log.Warning("Publish to Master: the replaced MASTER could not be read back for its hash ({Error}); the next publish checks it in Revit", ex.Message);
+            // The MASTER is already replaced: nothing can be refused now. No hash is recorded, so the next publish checks it in Revit.
+            Log.Warning("Publish to Master: the replaced MASTER could not be hashed on the Revit computer ({Error}); the next publish checks it in Revit", ex.Message);
         }
 
         if (!pdfCaptureComplete)
@@ -1212,29 +1218,34 @@ internal sealed class MasterPublisher
 
     private sealed record PublishInputs(OfficeBuildHashes Hashes, bool AuthoringHasUnsavedEdits, FileStamp? AuthoringStamp);
 
-    /// <summary>F03: the MASTER read again in full just before the commit; it must be the bytes hashed at the start (none there at the
-    /// start: none there now). Returns its size and write time as read, which the replace compares once more. Throws
-    /// <see cref="MasterChangedDuringPublishException"/> otherwise, including when the start hash is not known or the file moved
-    /// while it was read: a change cannot then be ruled out.</summary>
-    private async Task<FileStamp?> RequireMasterAsAtStartAsync(string controllerMasterPath, string? masterSha256AtStart)
+    /// <summary>F03: the MASTER hashed again in full just before the commit; it must be the bytes hashed at the start (none there at the
+    /// start: none there now). F04: the hash is the Revit computer's (bridge 1.0.87), never a read on this PC. Returns the MASTER's size and
+    /// write time as this PC sees them (metadata only), taken before and after the bridge's hash and equal to the size and write time the
+    /// bridge hashed - which the replace compares once more. Throws <see cref="MasterChangedDuringPublishException"/> otherwise,
+    /// including when the start hash is not known or the file moved while it was hashed: a change cannot then be ruled out. A bridge that
+    /// gives no hash is refused (no local read instead).</summary>
+    private async Task<FileStamp?> RequireMasterAsAtStartAsync(string controllerMasterPath, string? masterSha256AtStart, TimeSpan bridgeTimeout)
     {
-        if (StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath) is null)
+        var before = StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath);
+        if (before is null)
             return masterSha256AtStart is null ? null : throw new MasterChangedDuringPublishException();
 
-        FileHashRead read;
-        try { read = await StandardDetailsFileStore.Sha256OfFileUnlessUnchangedAsync(controllerMasterPath, null, null); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        BridgeFileHash read;
+        try { read = ReadBridgeHash((await _bridge.SendAsync(FileHashCommand(_options.MasterPath), bridgeTimeout)).Result, "MASTER"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
         {
             throw new MasterChangedDuringPublishException(ex);
         }
 
-        if (read.Stamp is null || !PublishSkip.Same(read.Sha256, masterSha256AtStart))
+        var after = StandardDetailsShareFiles.Instance.Stamp(controllerMasterPath);
+        if (read.Stamp is null || !PublishSkip.Same(read.Sha256, masterSha256AtStart) || before != after || read.Stamp != after)
         {
-            Log.Warning("Publish to Master: the MASTER is not the file hashed at the start (start {Start}, now {Now}); not replaced", Short(masterSha256AtStart), Short(read.Sha256));
+            Log.Warning("Publish to Master: the MASTER is not the file hashed at the start (start {Start}, now {Now}; here {Before} / {After}, bridge {Bridge}); not replaced",
+                Short(masterSha256AtStart), Short(read.Sha256), before, after, read.Stamp);
             throw new MasterChangedDuringPublishException();
         }
 
-        return read.Stamp;
+        return after;
     }
 
     /// <summary>The first 12 hex characters of a hash, for the log; "none" when it is not known.</summary>
