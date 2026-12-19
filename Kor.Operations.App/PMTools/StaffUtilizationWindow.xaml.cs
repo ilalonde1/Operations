@@ -99,7 +99,7 @@ namespace Kor.Operations.PMTools
             PeriodAvgHeader.Text = $"{p} Avg";
             PeriodLaborCostHeader.Text = $"{p} Labor Cost";
             PeriodOtCostHeader.Text = $"{p} OT Cost";
-            SubtitlePeriodRun.Text = _period.Label;
+            SubtitlePeriodRun.Text = _period.Span;
             RefreshBtn.ToolTip = $"Reload hours from Deltek for the period shown ({_period.Label}).";
         }
 
@@ -237,7 +237,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
                         PeriodHrs             = periodHrs,
                         PeriodAvg             = periodAvg,
                         PeriodStart           = periodStart,
-                        PeriodLabel           = period.Label,
+                        PeriodSpan            = period.Span,
                         PeriodShortLabel      = period.ShortLabel,
                         PeriodOvtHrs            = periodOvtHrs,
                         BillablePct           = billablePct,
@@ -297,7 +297,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
         /// <summary>The period these figures cover (the picker's choice when loaded); the detail window reads
         /// the same window, so a project's share of PeriodHrs adds up.</summary>
         public DateTime PeriodStart { get; set; }
-        public string PeriodLabel { get; set; } = "12 weeks";
+        public string PeriodSpan { get; set; } = "the last 12 weeks";
         public string PeriodShortLabel { get; set; } = "12-Wk";
         public double PeriodOvtHrs    { get; set; }
         public double BillablePct   { get; set; }

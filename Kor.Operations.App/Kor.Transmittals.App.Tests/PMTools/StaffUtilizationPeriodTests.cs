@@ -38,6 +38,19 @@ public sealed class StaffUtilizationPeriodTests
             Assert.All(StaffUtilizationPeriod.Options(day), o => Assert.True(o.Days >= StaffUtilizationPeriod.MinDays, $"{o.Label} on {day:d}"));
     }
 
+    /// <summary>Looked at in the running app 19 Dec: with Year to date picked the subtitle read "over the last
+    /// Year to date", and the Ask AI context said "(last Year to date)" and "trailing Year to date". Every
+    /// option's sentence text must read as plain English.</summary>
+    [Fact]
+    public void EveryOptionReadsAsASentence_NeverTheLastYearToDate()
+    {
+        var options = StaffUtilizationPeriod.Options(new DateTime(2026, 12, 18));
+        Assert.Equal(
+            new[] { "the last 4 weeks", "the last 8 weeks", "the last 12 weeks", "the last 26 weeks", "the last 52 weeks", "the year to date" },
+            options.Select(o => o.Span));
+        Assert.Equal("the last 12 weeks", StaffUtilizationPeriod.Weeks12.Span);
+    }
+
     [Fact]
     public void YearToDateAppearsOnceTheYearIsFourWeeksOld()
     {

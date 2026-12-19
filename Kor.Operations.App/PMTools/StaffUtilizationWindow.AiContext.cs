@@ -25,7 +25,7 @@ namespace Kor.Operations.PMTools
     /// </summary>
     public partial class StaffUtilizationWindow : IAiContextProvider
     {
-        string IAiContextProvider.ProviderName => $"Staff Utilization (last {_period.Label})";
+        string IAiContextProvider.ProviderName => $"Staff Utilization ({_period.Span})";
 
         bool IAiContextProvider.HasData => _rows.Count > 0;
 
@@ -51,7 +51,7 @@ namespace Kor.Operations.PMTools
             var highCount = rows.Count(r => r.Status == "High");
 
             sb.AppendFormat(ic,
-                "Window: trailing " + rows[0].PeriodLabel + " (tkDetail). Headcount in view: {0}. " +
+                "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0}. " +
                 "Avg utilization {1:P0}, avg billable {2:P0}. Status mix: {3} High / {4} Normal / {5} Low. " +
                 "Total OT hours across the team: {6:N1}.",
                 headcount, avgUtil, avgBillable,

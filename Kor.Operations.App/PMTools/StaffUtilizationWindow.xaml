@@ -100,7 +100,7 @@
                        FontSize="22" FontWeight="Bold"
                        Foreground="{StaticResource Text.Primary}"/>
             <TextBlock FontSize="13" Foreground="{StaticResource Text.Secondary}" Margin="0,3,0,0" TextWrapping="Wrap">
-                Hours per staff member over the last <Run x:Name="SubtitlePeriodRun" Text="12 weeks"/> (pick the period above the grid) vs. 37.5 hr/week target.
+                Hours per staff member over <Run x:Name="SubtitlePeriodRun" Text="the last 12 weeks"/> (pick the period above the grid) vs. 37.5 hr/week target.
                 Source: Deltek tkDetail.  <Run FontWeight="SemiBold">Double-click any row</Run> to see project and week breakdown.
             </TextBlock>
         </StackPanel>

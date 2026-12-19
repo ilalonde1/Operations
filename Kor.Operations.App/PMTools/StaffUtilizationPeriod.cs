@@ -24,6 +24,10 @@ namespace Kor.Operations.PMTools
         /// <summary>Column-header prefix, e.g. "12-Wk" or "YTD".</summary>
         public string ShortLabel { get; }
 
+        /// <summary>The period as it reads inside a sentence: "the last 12 weeks", or "the year to date" (never
+        /// "the last Year to date", which the subtitle and the Ask AI context said on 19 Dec when built from Label).</summary>
+        public string Span => ShortLabel == "YTD" ? "the year to date" : "the last " + Label;
+
         /// <summary>Calendar days back from today; the query reads TransDate &gt;= today - Days.</summary>
         public int Days { get; }
 
