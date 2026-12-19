@@ -1,6 +1,11 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 15:25 (session 458ed34b: row 10364 closed, partners now graded; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 19 Dec 15:39 (session 458ed34b: row 10364 closed, partners now graded, Jeremy out, how-it-works PDF; the rest as session 0370f7ac left it at 13:59). Read first.
+
+**15:39 adds:** Jeremy Atkinson left out of grading (Ian: "Remove Jeremy - he's a consultant now"; App.config C0062,P0015,
+7cc2e3d3; 20 of 20 on screen, Jeremy absent). One-page plain-English PDF docs/KOR-Staff-Grading-HowItWorks-2026-12-19-web.pdf
+(8eda4da2, opened for Ian; it names the five left out). Pushed origin/develop 8eda4da2. Review 5733 notes: App.config holds the
+McpServer.Password in plain text (pre-existing, not this work's).
 
 **Un-parked for financials only** (Framework lanes/2026-12-18/HANDOVER-OPS-FINANCIALS-JIM-CALL-3.md). BD stays off (#156700).
 Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until Ian says so** (#157032). App zip is his call.
@@ -27,7 +32,7 @@ Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until
   (n/a -> baseline 75). Row stays open for Ian's look at the new grades.
 
 **Waiting on Ian:** (1) release; (2) KOR-APP01 MCP setting McpOptions.EmployeeSummaryExcludedIds is still
-IANLALONDE,DALERSINGH (matches nobody) -> E0036,E0050,E0044,E0003 (live server, his change); (3) optional migration: a
+IANLALONDE,DALERSINGH (matches nobody) -> E0036,E0050,E0044,E0003,C0062,P0015 (live server, his change; until then Ask AI still grades all six); (3) optional migration: a
 rule-version column on dbo.EmployeeScoreSnapshots (today "current rule" = |score - ScoreFromParts(parts)| <= 0.5);
 (4) main branch is far behind develop (#156649 era; the SD session raised it); (5) Outlook ribbon rename a6ffca5e ships
 with the next release. Jim-call items still open on people: X26 who sees grading; X34/X35 Deltek categories; X18 meeting.
