@@ -70,9 +70,25 @@ namespace Kor.Operations.PMTools
         {
             if (!_periodReady || PeriodBox.SelectedItem is not StaffUtilizationPeriod picked || ReferenceEquals(picked, _period))
                 return;
+            var previous = _period;
             _period = picked;
             ApplyPeriodLabels();
-            await LoadAsync();
+            try
+            {
+                await LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                // A failed load leaves the old figures on screen, so the labels and the picker go back to them
+                // (review 5701), and the window says why instead of the exception going unhandled.
+                Serilog.Log.Warning(ex, "Staff Utilization reload for period {Period} failed.", picked.Label);
+                _periodReady = false;
+                _period = previous;
+                PeriodBox.SelectedItem = previous;
+                _periodReady = true;
+                ApplyPeriodLabels();
+                StatusText.Text = $"Could not load {picked.Label} from Deltek: {ex.Message}. Still showing {previous.Label}.";
+            }
         }
 
         /// <summary>Every on-screen "12-Wk" text follows the period picked.</summary>

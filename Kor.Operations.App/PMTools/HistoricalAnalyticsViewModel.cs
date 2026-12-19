@@ -573,7 +573,8 @@ namespace Kor.Operations.PMTools
             {
                 if (string.IsNullOrWhiteSpace(h.Wbs1)) continue;
                 // Rate by the ID the hours were booked under, not the person: hours folded in from an earlier,
-                // inactive ID (row 10364) have no loaded rate and cost 0, exactly as before the fold.
+                // inactive ID (row 10364) have no loaded rate and cost 0, exactly as before the fold -
+                // EmployeeAnalyticsService.LoadEmployeeRatesSync reads only EMCompany.Status 'A' IDs.
                 var rate = rateByEmp.GetValueOrDefault(string.IsNullOrWhiteSpace(h.SourceEmployeeId) ? h.EmployeeId : h.SourceEmployeeId);
                 // Uses BillableHrs (all billable categories: eng + draft + inspection + doc-prep + general)
                 // to reflect total labor cost to serve the project, not just production-hour cost.

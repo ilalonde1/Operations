@@ -100,7 +100,8 @@ public static class EmployeePerformanceService
                 };
             })
             .Where(r => r.TotalAllHrs > 0 && r.ProjectCount > 0
-                && !excludedEmployeeIds.Contains(r.EmployeeId))
+                // Excluded when ANY of the person's Deltek IDs is on the list, folded or not (review 5701).
+                && !r.DeltekIds.Append(r.EmployeeId).Any(excludedEmployeeIds.Contains))
             .OrderByDescending(r => r.AttributedFee)
             .ToList();
 

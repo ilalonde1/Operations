@@ -136,6 +136,21 @@ public sealed class EmployeeIdentityTests
     }
 
     [Fact]
+    public void APersonIsExcludedWhenAnyOfTheirIdsIsOnTheExcludedList()
+    {
+        // Review 5701: the list names Deltek IDs; a folded-in old ID on it still excludes the person.
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 1_000, engHrs: 20)],
+            [
+                Hours("E1", "E1", "P1", engHrs: 10, hire: new DateTime(2026, 8, 3)),
+                Hours("E1", "OLD1", "P1", engHrs: 10, hire: new DateTime(1999, 5, 1)),
+            ],
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OLD1" });
+
+        Assert.Empty(rows);
+    }
+
+    [Fact]
     public void RowsWithNoSourceIdStillCarryTheirOwnId()
     {
         // Callers that build hours without SourceEmployeeId (older tests, the MCP smoke) keep working.
