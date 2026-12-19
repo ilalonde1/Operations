@@ -11,7 +11,7 @@ using ModelContextProtocol.Server;
 namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
-/// Structured KOR-canonical employee productivity ranking. Wraps Business
+/// Structured KOR-canonical employee grade (each person against the typical of their role, no ranking). Wraps Business
 /// Historical Analytics services + EmployeePerformanceService, so rows and
 /// scores match the WPF Historical Analytics Employee Summary tab.
 /// </summary>
@@ -40,11 +40,11 @@ public sealed class EmployeePerformanceTool
 
     [McpServerTool(Name = "get_employee_performance")]
     [Description(
-        "Get KOR-canonical per-employee productivity ranking from Historical Analytics. Wraps " +
+        "Get KOR-canonical per-employee grade from Historical Analytics (each person against the typical of their own role; no ranking). Wraps " +
         "ProjectAnalyticsService + EmployeeAnalyticsService + EmployeePerformanceService (same row construction and scoring " +
         "as the WPF Employee Summary tab). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
-        "BillableRateScore = billable % of available hours (leave out, last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant, ridge over every project since 2020) vs the role's typical x100; Band and an 80% score range; Reasoning = plain-language why. Partners and under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, productivity ranking, fee-per-hour, peer comparison, " +
-        "consistency, project health, and who is the most productive employee.")]
+        "BillableRateScore = billable % of available hours (leave out, last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant, ridge over every project since 2020) vs the role's typical x100; Band and an 80% score range; Reasoning = plain-language why. Partners and under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, grades and their reasoning, fee-per-hour, peer comparison, " +
+        "consistency and project health. Compare people only within a role; partners are judged in PM Summary.")]
     public async Task<string> GetEmployeePerformanceAsync(
         [Description("How many employee rows to return. Default 10, max 50.")] int? topN,
         CancellationToken cancellationToken)
@@ -65,7 +65,7 @@ public sealed class EmployeePerformanceTool
             {
                 employeeCount = rows.Count,
                 rows = rows
-                    .OrderByDescending(r => r.ProductivityScore)
+                    .OrderBy(r => r.HasGrade ? 0 : 1).ThenBy(r => r.GradeRole).ThenByDescending(r => r.ProductivityScore)
                     .Take(n)
                     .Select(r => new
                     {

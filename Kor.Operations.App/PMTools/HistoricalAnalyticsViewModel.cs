@@ -75,6 +75,8 @@ namespace Kor.Operations.PMTools
         public BulkObservableCollection<ConstructionTypeSummaryRow> ConstructionTypeRows { get; } = new();
         public BulkObservableCollection<EmployeeSummaryRow> EmployeeSummaryRows { get; } = new();
         private List<EmployeeProjectHours> _employeeProjectHours = new();
+        /// <summary>Employee Summary grades, built once per data load (they do not depend on the filters).</summary>
+        private List<EmployeeSummaryRow>? _gradeCache;
         private List<EmployeeWeeklyHours> _employeeWeeklyHours = new();
         private List<EmployeeRate> _employeeRates = new();
         private App.Options.DeltekOdbcOptions? _opts;
@@ -503,6 +505,7 @@ namespace Kor.Operations.PMTools
         public void SetEmployeeHours(List<EmployeeProjectHours> hours)
         {
             _employeeProjectHours = hours ?? new List<EmployeeProjectHours>();
+            _gradeCache = null; // new data: the grade is rebuilt once (row 10365)
             if (_allRows.Count > 0)
             {
                 RecomputeProjectProfitability();
@@ -993,7 +996,12 @@ namespace Kor.Operations.PMTools
             }
 
             // Graded on EVERY project, never the filtered view: a grade must not move with the screen's filters (row 10365).
-            var groups = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
+            // So it is built once per data load (the ContributionModel fit is the costly part) and reused on filter changes.
+            if (_gradeCache is null)
+            {
+                _gradeCache = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
+            }
+            var groups = _gradeCache;
 
             // Employee fee/hr distribution for KPI bar (matches $/Hr column in grid)
             var empFeePerHrs = groups.Where(r => r.FeePerHr > 0).Select(r => r.FeePerHr).OrderBy(v => v).ToList();
@@ -1010,7 +1018,7 @@ namespace Kor.Operations.PMTools
             EmployeeSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
 
-            // Auto-save quarterly snapshot + one-time backfill if table is empty
+            // Save this quarter's grades (the real grade; no backfill since d667904b, row 10365)
             if (groups.Count > 0)
             {
                 _ = Task.Run(async () =>
@@ -1022,7 +1030,6 @@ namespace Kor.Operations.PMTools
                         var store = new EmployeeScoreSnapshotStore(cs);
                         var quarterStart = new DateTime(DateTime.Now.Year, ((DateTime.Now.Month - 1) / 3) * 3 + 1, 1);
                         await store.SaveSnapshotsAsync(quarterStart, groups).ConfigureAwait(false);
-
 
                         // No backfill (row 10365, Ian 19 Dec "no parallel building"): the grade's value part is the
                         // ContributionModel estimate, which has no per-quarter form, so a quarterly re-scoring would be

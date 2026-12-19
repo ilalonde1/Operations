@@ -27,9 +27,19 @@ namespace Kor.Operations.PMTools
 
             foreach (var row in rows)
             {
-                // A row without a grade (too few hours, row 10365) is not stored: Compensation reads the latest
-                // stored score as the person's grade, and a 0 for "n/a" would read as an F.
-                if (string.IsNullOrWhiteSpace(row.EmployeeId) || !row.HasGrade) continue;
+                if (string.IsNullOrWhiteSpace(row.EmployeeId)) continue;
+                // A row without a grade (partner, or too few hours, row 10365) is not stored, and any row saved for
+                // them earlier on this date is removed (review 5717): Compensation reads this date's current-rule
+                // scores as pay multipliers, so neither a 0 for "n/a" nor a stale earlier score may stay.
+                if (!row.HasGrade)
+                {
+                    await using var del = new SqlCommand(
+                        "DELETE FROM dbo.EmployeeScoreSnapshots WHERE SnapshotDate = @Date AND EmployeeId = @EmpId;", cn) { CommandTimeout = 30 };
+                    del.Parameters.Add("@Date", SqlDbType.Date).Value = snapshotDate.Date;
+                    del.Parameters.Add("@EmpId", SqlDbType.NVarChar, 50).Value = row.EmployeeId;
+                    await del.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    continue;
+                }
 
                 const string sql = @"
 MERGE dbo.EmployeeScoreSnapshots AS t
