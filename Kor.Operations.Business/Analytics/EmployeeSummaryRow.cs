@@ -112,6 +112,9 @@ namespace Kor.Operations.PMTools
         /// typical for the role = 75 (B); each 1% better or worse than typical moves it about 1 point.</summary>
         public double ProductivityScore { get; set; }
 
+        /// <summary>The score as shown: blank when there is no grade (never a 0 that reads as a score).</summary>
+        public string ScoreDisplay => HasGrade ? ProductivityScore.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "";
+
         public string ProductivityGrade => !HasGrade ? "n/a" : ProductivityScore switch
         {
             >= 93 => "A+",

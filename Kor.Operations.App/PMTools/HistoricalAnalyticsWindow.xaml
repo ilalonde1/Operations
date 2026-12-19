@@ -621,9 +621,9 @@
                             <Setter Property="ToolTip" Value="Employee name from Deltek"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Role" Binding="{Binding PrimaryRole}" Width="80">
+                    <DataGridTextColumn Header="Role" Binding="{Binding GradeRole}" Width="80">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Engineering or Drafting — based on which type of hours this person logs more of"/></Style>
+                            <Setter Property="ToolTip" Value="The group this person is graded against: Engineering or Drafting (whichever hours they log more of in the last 24 months), or Partner (judged in PM Summary, not graded here)"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="#Proj" Binding="{Binding ProjectCount}" Width="48">
@@ -680,7 +680,7 @@
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Score" Binding="{Binding ProductivityScore, StringFormat='\{0:N0\}'}" Width="48">
+                    <DataGridTextColumn Header="Score" Binding="{Binding ScoreDisplay}" SortMemberPath="ProductivityScore" Width="48">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="Grade score (0-100). 75 = the typical person in the same role. 75 + 0.4 × (billable % vs typical − 100) + 0.6 × (own value effect vs typical − 100). Value = the person's effect on how their jobs bill against the typical for the job size, teammates held constant, since 2020. Partners and under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
                         </DataGridTextColumn.HeaderStyle>
