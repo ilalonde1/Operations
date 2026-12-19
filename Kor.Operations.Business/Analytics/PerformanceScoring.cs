@@ -103,7 +103,7 @@ public static class PerformanceScoring
         => Math.Round(Math.Clamp(TypicalScore + BillableWeight * (billablePart - 100) + EfficiencyWeight * (valuePart - 100), 0, 100), 0);
 
     /// <summary>
-    /// The one grading rule (row 10365), used by the live summary and the quarterly history alike. Within each
+    /// The one grading rule (row 10365), used by the live summary (the quarterly backfill was removed in d667904b). Within each
     /// GradeRole, the TYPICAL person is the median of the graded people: billable part = BillablePct ÷ typical
     /// BillablePct × 100; value part = ValueIndex ÷ typical ValueIndex × 100; score = ScoreFromParts. No ranking.
     /// A row without a grade (HasGrade false) scores 0, shown as "n/a" with its reason.

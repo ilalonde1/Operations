@@ -658,7 +658,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Bill%" Binding="{Binding BillablePct, StringFormat='\{0:P0\}'}" Width="50">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers (not admin, non-billable or 99XXX overhead) ÷ all hours, including leave and admin. 40% of the grade."/></Style>
+                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers (not admin, non-billable or 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role: 40% of the grade."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -670,7 +670,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding FeePerHr, StringFormat='$\{0:N0\}'}" Width="55">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Billed fee credited ÷ production hours (last 24 months). Fixed-fee work is billed by project, so this is the value of the projects' work this person did. Ranked within the same role: 60% of the grade."/></Style>
+                            <Setter Property="ToolTip" Value="Billed fee credited ÷ production hours (last 24 months). For reference only: the grade uses the person's own effect with teammates held constant (Value, in the detail panel), not this figure."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -682,7 +682,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Score" Binding="{Binding ProductivityScore, StringFormat='\{0:N0\}'}" Width="48">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Grade score (0-100), last 24 months: Billable % (40%) + billed fee per hour ranked within the same role (60%). Project health is shown, not graded. Under 500 production hours: n/a. Click a row for the working."/></Style>
+                            <Setter Property="ToolTip" Value="Grade score (0-100). 75 = the typical person in the same role. 75 + 0.4 × (billable % vs typical − 100) + 0.6 × (own value effect vs typical − 100). Value = the person's effect on how their jobs bill against the typical for the job size, teammates held constant, since 2020. Partners and under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -700,6 +700,11 @@
                                 <Setter Property="FontWeight" Value="Bold"/>
                                 <Setter Property="ToolTip" Value="{Binding Reasoning}"/>
                                 <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Reasoning}" Value="">
+                                        <Setter Property="ToolTip" Value="{x:Null}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

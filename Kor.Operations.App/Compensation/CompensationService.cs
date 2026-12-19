@@ -459,18 +459,13 @@ GROUP BY t.Employee, t.WBS1, t.WBS2, t.WBS3";
 
         using var cn = new SqlConnection(_dbOpts.KorTransmittalsDb);
         cn.Open();
+        // Only the newest saved quarter, and only rows scored by the CURRENT grading rule (row 10365, review 5710):
+        // a person whose stored row is older (now "n/a": partner, or under 500 production hours) or was scored by an
+        // earlier rule gets no row here and keeps EmployeeCompensationRow's baseline (75 = typical), never a stale score.
         using var cmd = new SqlCommand(@"
-WITH ranked AS (
-    SELECT
-        EmployeeId,
-        SnapshotDate,
-        ProductivityScore,
-        ROW_NUMBER() OVER (PARTITION BY EmployeeId ORDER BY SnapshotDate DESC) AS rn
-    FROM dbo.EmployeeScoreSnapshots
-)
-SELECT EmployeeId, SnapshotDate, ProductivityScore
-FROM ranked
-WHERE rn = 1;", cn)
+SELECT EmployeeId, SnapshotDate, ProductivityScore, BillableRateScore, EfficiencyScore
+FROM dbo.EmployeeScoreSnapshots
+WHERE SnapshotDate = (SELECT MAX(SnapshotDate) FROM dbo.EmployeeScoreSnapshots);", cn)
         {
             CommandTimeout = 15
         };
@@ -484,11 +479,15 @@ WHERE rn = 1;", cn)
             if (string.IsNullOrWhiteSpace(employeeId))
                 continue;
 
+            var score = GetDouble(r, 2);
+            if (Math.Abs(score - Kor.Operations.PMTools.PerformanceScoring.ScoreFromParts(GetDouble(r, 3), GetDouble(r, 4))) > 0.5)
+                continue; // scored by an earlier rule
+
             var snapshotDate = GetDate(r, 1);
             latestDate = latestDate.HasValue && snapshotDate.HasValue
                 ? (latestDate > snapshotDate ? latestDate : snapshotDate)
                 : latestDate ?? snapshotDate;
-            result[employeeId] = GetDouble(r, 2);
+            result[employeeId] = score;
         }
 
         return (result, latestDate);

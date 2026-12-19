@@ -42,8 +42,8 @@ public sealed class EmployeePerformanceTool
     [Description(
         "Get KOR-canonical per-employee productivity ranking from Historical Analytics. Wraps " +
         "ProjectAnalyticsService + EmployeeAnalyticsService + EmployeePerformanceService (same row construction and scoring " +
-        "as the WPF Employee Summary tab). Graded on the last 24 months: ProductivityScore = BillableRateScore*0.40 + EfficiencyScore*0.60, " +
-        "EfficiencyScore = percentile of billed fee per production hour within the same role (Partner/Engineering/Drafting); project health shown, not graded; under 500 production hours no grade. Use this for employee performance, productivity ranking, fee-per-hour, peer comparison, " +
+        "as the WPF Employee Summary tab). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
+        "BillableRateScore = billable % of available hours (leave out, last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant, ridge over every project since 2020) vs the role's typical x100; Band and an 80% score range; Reasoning = plain-language why. Partners and under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, productivity ranking, fee-per-hour, peer comparison, " +
         "consistency, project health, and who is the most productive employee.")]
     public async Task<string> GetEmployeePerformanceAsync(
         [Description("How many employee rows to return. Default 10, max 50.")] int? topN,
@@ -89,6 +89,12 @@ public sealed class EmployeePerformanceTool
                         productivityScore = r.ProductivityScore,
                         productivityGrade = r.ProductivityGrade,
                         hasGrade = r.HasGrade,
+                        noGradeReason = r.NoGradeReason,
+                        band = r.Band,
+                        scoreLow = r.ScoreLow,
+                        scoreHigh = r.ScoreHigh,
+                        valueIndex = r.ValueIndex,
+                        reasoning = r.Reasoning,
                         gradeRole = r.GradeRole,
                         roleGroupSize = r.RoleGroupSize,
                         careerProductionHrs = r.CareerProductionHrs,
@@ -100,8 +106,8 @@ public sealed class EmployeePerformanceTool
                     }),
                 methodology =
                     "Canonical KOR employee performance per EmployeePerformanceService. Builds employee rows from project-level historical analytics " +
-                    "and employee tkDetail hours, then scores the last 24 months: ProductivityScore = BillableRateScore*0.40 + EfficiencyScore*0.60 (project health shown, not graded; HasGrade false under 500 production hours). " +
-                    "BillableRateScore = own billable hrs/all hrs*100; EfficiencyScore = percentile rank of FeePerHr (fee BILLED per production hour) within GradeRole; " +
+                    "and employee tkDetail hours, then scores ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100) against the typical graded person of the same role (Partners and under 500 production hours: HasGrade false). " +
+                    "BillableRateScore = billable % of available hours (leave out, last 24 months) / role typical x100; EfficiencyScore = ValueIndex (ContributionModel: own effect, teammates held constant, since 2020) / role typical x100; " +
                     "ProjectHealthScore = % of hours on projects not over budget. ConsistencyScore = coefficient of variation of hours per project. " +
                     "Peer comparison uses the same PrimaryConstructionType peer group and VsPeerPct = FeePerHr / peer median * 100 when at least 2 peers exist.",
                 durationMs = (int)sw.ElapsedMilliseconds,
