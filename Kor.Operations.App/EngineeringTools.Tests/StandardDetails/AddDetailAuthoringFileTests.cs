@@ -810,10 +810,20 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         var parse = bridge.GetType("KOR.Drafter.Bridge.Json.JsonValue", true)!.GetMethod("Parse", [typeof(string)])!;
         var catalogue = parse.Invoke(null, [JsonSerializer.Serialize(new
         {
-            layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0 } },
+            // N25 (audit 18 Dec): "set" and "sheetId", which the connector's rows carry since bridge 1.0.86 (a row without them is refused whole).
+            layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0, set = 1, sheetId = 1 } },
         })]);
         var officeLayout = drafter.LoadFromStream(image).GetType("KOR.Drafter.Bridge.Rule", true)!.GetMethod("OfficeLayout", BindingFlags.NonPublic | BindingFlags.Static)!;
-        return Refusal(() => officeLayout.Invoke(null, [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }]));
+        object?[] approved = [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }];
+        // N25: since bridge 1.0.86 OfficeLayout takes six (skipRefused, out refused): called as the publish calls it, refusing any bad row. The
+        // connector beside this repository is compiled as it stands, so an older checkout (four) is still called by its own contract.
+        object?[] arguments = officeLayout.GetParameters().Length switch
+        {
+            6 => [.. approved, false, null],
+            4 => approved,
+            var n => throw new InvalidOperationException($"The connector's OfficeLayout takes {n} arguments; this test knows 4 (before 1.0.86) and 6."),
+        };
+        return Refusal(() => officeLayout.Invoke(null, arguments));
     }
 
     /// <summary>The same for a cover sheet: kor-drafter's ProjectSet.Parse on the row detail.vw_ProjectSetDetails gives.</summary>
