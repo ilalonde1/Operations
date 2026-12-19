@@ -11,10 +11,11 @@ namespace Kor.Operations.PMTools
     /// </summary>
     public sealed class StaffUtilizationPeriod
     {
-        private StaffUtilizationPeriod(string label, string shortLabel, int days)
+        private StaffUtilizationPeriod(string label, string shortLabel, int days, string? span = null)
         {
             Label = label;
             ShortLabel = shortLabel;
+            Span = span ?? "the last " + label;
             Days = days;
         }
 
@@ -26,7 +27,7 @@ namespace Kor.Operations.PMTools
 
         /// <summary>The period as it reads inside a sentence: "the last 12 weeks", or "the year to date" (never
         /// "the last Year to date", which the subtitle and the Ask AI context said on 19 Dec when built from Label).</summary>
-        public string Span => ShortLabel == "YTD" ? "the year to date" : "the last " + Label;
+        public string Span { get; }
 
         /// <summary>Calendar days back from today; the query reads TransDate &gt;= today - Days.</summary>
         public int Days { get; }
@@ -59,7 +60,7 @@ namespace Kor.Operations.PMTools
             };
             var ytdDays = (today.Date - new DateTime(today.Year, 1, 1)).Days;
             if (ytdDays >= MinDays)
-                list.Add(new("Year to date", "YTD", ytdDays));
+                list.Add(new("Year to date", "YTD", ytdDays, "the year to date"));
             return list;
         }
     }
