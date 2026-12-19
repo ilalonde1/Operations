@@ -244,6 +244,113 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             _out.WriteLine($"  {h.Wbs1,-10} total {h.RecentTotalHrs,7:N1} prod {h.RecentEngHrs + h.RecentDraftHrs,7:N1} billable {h.RecentBillableHrs,7:N1}  {(proj.TryGetValue(h.Wbs1, out var q) ? q.Name : "(not a project row)")}");
     }
 
+    /// <summary>
+    /// Row 10365, Ian 19 Dec: "There must be a way for you to derive that." Each person's OWN effect on project
+    /// results, teammates held constant: ridge regression ("adjusted plus-minus") of each project's
+    /// ln(billed $/hr ÷ the typical for its fee band) on the team's hour shares. Fitted on each half of the projects
+    /// (stable hash of WBS1) and rank-correlated for the people with enough hours in both halves: if the halves agree,
+    /// the effect is the person's, not their projects' luck. Fitted on the review period's hours and on all hours.
+    /// Read-only; asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveAdjustedContribution()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var names = hours.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().EmployeeName, StringComparer.OrdinalIgnoreCase);
+        var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var medians = EmployeePerformanceService.BandMedians(proj.Values);
+        static int Half(string wbs1) { unchecked { var h = 17; foreach (var c in wbs1.Trim().ToUpperInvariant()) h = h * 31 + c; return h & 1; } }
+
+        foreach (var (label, hrsOf) in new (string, Func<EmployeeProjectHours, double>)[]
+                 { ("REVIEW PERIOD hours", h => h.RecentEngHrs + h.RecentDraftHrs), ("ALL hours since 2020", h => h.EngHrs + h.DraftHrs) })
+        {
+            // Projects: 50+ team hours in the chosen hours, a typical for their band, something billed.
+            var teams = hours.Where(h => hrsOf(h) > 0 && proj.ContainsKey(h.Wbs1))
+                .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Wbs1: g.Key, P: proj[g.Key], Team: g.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.Sum(hrsOf), StringComparer.OrdinalIgnoreCase)))
+                .Where(t => t.Team.Values.Sum() >= 50 && t.P.FeeBilledWithUnposted > 0 && EmployeePerformanceService.ProjectIndex(t.P, medians).HasValue)
+                .ToList();
+            var people = teams.SelectMany(t => t.Team.Keys).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            _out.WriteLine($"ADJUSTED ({label}): {teams.Count} projects, {people.Count} people");
+
+            foreach (var lambda in new[] { 2.0, 8.0 })
+            {
+                var a = Fit(teams.Where(t => Half(t.Wbs1) == 0).ToList(), people, medians, lambda);
+                var b = Fit(teams.Where(t => Half(t.Wbs1) == 1).ToList(), people, medians, lambda);
+                var both = summary.Where(r => r.HasGrade && a.Exposure.GetValueOrDefault(r.EmployeeId) >= 2 && b.Exposure.GetValueOrDefault(r.EmployeeId) >= 2).ToList();
+                var rhoAdj = Spearman(both.Select(r => a.Beta[r.EmployeeId]), both.Select(r => b.Beta[r.EmployeeId]));
+                // The same halves for today's hours-weighted value index, for comparison.
+                double Simple(List<(string Wbs1, HistoricalProjectRow P, Dictionary<string, double> Team)> ts, string id)
+                {
+                    var mine = ts.Where(t => t.Team.ContainsKey(id)).ToList();
+                    var hsum = mine.Sum(t => t.Team[id]);
+                    return hsum > 0 ? mine.Sum(t => t.Team[id] * EmployeePerformanceService.ProjectIndex(t.P, medians)!.Value) / hsum : 1;
+                }
+                var ha = teams.Where(t => Half(t.Wbs1) == 0).ToList();
+                var hb = teams.Where(t => Half(t.Wbs1) == 1).ToList();
+                var rhoSimple = Spearman(both.Select(r => Simple(ha, r.EmployeeId)), both.Select(r => Simple(hb, r.EmployeeId)));
+                _out.WriteLine($"  lambda {lambda,4:N1}: split-half rho adjusted {rhoAdj,5:N2} vs simple hours-weighted {rhoSimple,5:N2} (n {both.Count} graded people)");
+            }
+
+            var full = Fit(teams, people, medians, 8.0);
+            _out.WriteLine("  effect per person (lambda 8; x typical when they do the whole job; exposure = projects-equivalent):");
+            foreach (var id in full.Beta.Keys.Where(k => full.Exposure[k] >= 2).OrderByDescending(k => full.Beta[k]))
+            {
+                var row = summary.FirstOrDefault(r => r.EmployeeId.Equals(id, StringComparison.OrdinalIgnoreCase));
+                _out.WriteLine($"    {names.GetValueOrDefault(id, id),-24} {row?.GradeRole ?? "(not in summary)",-11} x{Math.Exp(full.Beta[id]),5:0.00}  exposure {full.Exposure[id],6:N1}  simple value {row?.ValueIndex ?? 0,4:0.00}");
+            }
+        }
+    }
+
+    /// <summary>Weighted ridge regression: y = ln(project index) for each project; x = each person's share of the
+    /// project's hours; weight = min(team hours, 1000) / 1000; penalty lambda on every coefficient (shrinks to typical).
+    /// Exposure = sum of a person's shares (how many whole projects' worth of evidence they have).</summary>
+    private static (Dictionary<string, double> Beta, Dictionary<string, double> Exposure) Fit(
+        List<(string Wbs1, HistoricalProjectRow P, Dictionary<string, double> Team)> teams, List<string> people,
+        IReadOnlyDictionary<string, double> medians, double lambda)
+    {
+        var idx = people.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i, StringComparer.OrdinalIgnoreCase);
+        var n = people.Count;
+        var m = new double[n, n + 1];
+        var exposure = people.ToDictionary(p => p, _ => 0.0, StringComparer.OrdinalIgnoreCase);
+        foreach (var t in teams)
+        {
+            var total = t.Team.Values.Sum();
+            var w = Math.Min(total, 1000) / 1000.0;
+            var y = Math.Log(Math.Clamp(EmployeePerformanceService.ProjectIndex(t.P, medians)!.Value, 1.0 / 3, 3));
+            var x = t.Team.Select(kv => (I: idx[kv.Key], S: kv.Value / total)).ToList();
+            foreach (var (i, si) in x)
+            {
+                exposure[people[i]] += si;
+                m[i, n] += w * si * y;
+                foreach (var (j, sj) in x) m[i, j] += w * si * sj;
+            }
+        }
+        for (var i = 0; i < n; i++) m[i, i] += lambda;
+        // Gaussian elimination (the matrix is symmetric positive definite after the ridge term).
+        for (var c = 0; c < n; c++)
+        {
+            var piv = m[c, c];
+            for (var k = c; k <= n; k++) m[c, k] /= piv;
+            for (var r = 0; r < n; r++)
+            {
+                if (r == c || m[r, c] == 0) continue;
+                var f = m[r, c];
+                for (var k = c; k <= n; k++) m[r, k] -= f * m[c, k];
+            }
+        }
+        var beta = people.Select((p, i) => (p, b: m[i, n])).ToDictionary(x => x.p, x => x.b, StringComparer.OrdinalIgnoreCase);
+        return (beta, exposure);
+    }
+
     private static double Spearman(IEnumerable<double> a, IEnumerable<double> b)
     {
         static double[] Ranks(double[] v)
