@@ -3,105 +3,192 @@ using Kor.Operations.Financials;
 
 namespace Kor.Operations.PMTools;
 
+/// <summary>
+/// Employee Summary: one row per person, graded on the REVIEW PERIOD (row 10365). Ian, 19 Dec: "as accurate as
+/// possible so we can actually use it as a tool for reviews"; "We need to be VERY clear on HOW we do that".
+///
+/// HOW A GRADE IS CALCULATED (the evidence for each step is in HistoricalEmployeeSummaryLiveTests, live 19 Dec):
+///  1. Period: the last <see cref="ReviewWindowMonths"/> months of Deltek time. Career figures are shown beside it,
+///     never mixed in.
+///  2. Billable % = hours on real project numbers ÷ AVAILABLE hours (all hours minus leave: <see cref="LeaveWbs1"/>).
+///     Leave is not performance (Jason Stuart had 241 h of holiday, vacation and time off counted against him).
+///  3. Value per hour, like with like: for each project, billed fee (posted + unposted) ÷ the project's production
+///     hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>; construction
+///     type is blank on 9,025 of 10,116 projects, fee size is never blank). Capped at <see cref="ProjectIndexCap"/>
+///     so one tiny job cannot dominate. The person's figure is the average over their projects, weighted by their
+///     hours, then pulled toward 1.00 by <see cref="ShrinkHours"/> hours of "typical" (a little work cannot swing it).
+///     1.00 = typical for that size of job. Fixed-fee work is billed by project (record #157020), so this is the
+///     value of the work the person did, not of them alone.
+///  4. Each part is compared with the TYPICAL (median) graded person in the same role (Engineering or Drafting, by
+///     their production hours): 100 = typical. No ranking, no curve: 2% below typical is 2% below.
+///  5. Score = 75 + 0.40 × (billable part − 100) + 0.60 × (value part − 100), held within 0..100. Typical = 75 (B).
+///  6. No grade ("n/a", with the reason) for partners (they are judged as project leads in PM Summary: Jason Stuart
+///     led 82 jobs and booked 920 h of firm overhead in the period, which a billable % reads as idle) and for
+///     anyone under <see cref="MinGradeProductionHours"/> production hours in the period.
+///  Project health is shown, not graded: it is the PM's estimate and the project's outcome.
+/// </summary>
 public static class EmployeePerformanceService
 {
+    public const int ReviewWindowMonths = 24;
+    public const double MinGradeProductionHours = 500;
+    /// <summary>Hours of "typical" (index 1.00) blended into each person's value figure.</summary>
+    public const double ShrinkHours = 500;
+    /// <summary>A single project's value index never counts for more than this.</summary>
+    public const double ProjectIndexCap = 3.0;
+    /// <summary>Projects need this many production hours to set a fee band's typical $/hr.</summary>
+    public const double BandMedianMinHours = 50;
+
+    /// <summary>Deltek overhead codes that are leave (read 19 Dec 2026): Time Off, Sick Leave, Vacation, Statutory
+    /// Holiday, Banked OT (time off taken from banked overtime).</summary>
+    public static readonly IReadOnlyList<string> LeaveWbs1 = new[] { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
+
+    /// <summary>Fee sizes for "like with like" (the same bands as Historical's Fee Band view).</summary>
+    public static readonly (string Label, double Min, double Max)[] FeeBands =
+    {
+        ("$0 – $25K", 0.0, 25_000.0),
+        ("$25K – $50K", 25_000.0, 50_000.0),
+        ("$50K – $100K", 50_000.0, 100_000.0),
+        ("$100K – $250K", 100_000.0, 250_000.0),
+        ("$250K – $500K", 250_000.0, 500_000.0),
+        ("$500K – $1M", 500_000.0, 1_000_000.0),
+        ("$1M+", 1_000_000.0, double.MaxValue),
+    };
+
+    public static string FeeBandOf(HistoricalProjectRow p)
+        => FeeBands.First(b => p.TotalFee < b.Max || b.Max == double.MaxValue).Label;
+
+    /// <summary>Billed fee (posted + unposted) per production hour of a project.</summary>
+    public static double BilledPerHour(HistoricalProjectRow p) => p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0;
+
+    /// <summary>Median billed $/hr per fee band, over projects with BandMedianMinHours+ production hours and a bill.</summary>
+    public static Dictionary<string, double> BandMedians(IEnumerable<HistoricalProjectRow> projects)
+        => projects.Where(p => p.TotalEngDraft >= BandMedianMinHours && p.FeeBilledWithUnposted > 0)
+            .GroupBy(FeeBandOf)
+            .ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Select(BilledPerHour).ToList()));
+
+    /// <summary>A project's value index: its billed $/hr ÷ its fee band's median, capped; null when no median.</summary>
+    public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
+        => medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
+
+    /// <summary>Hours-weighted project index pulled toward 1.00 by ShrinkHours: (Σ h·i + k) ÷ (Σ h + k).</summary>
+    public static double Shrink(double weightedIndexSum, double hours) => (weightedIndexSum + ShrinkHours) / (hours + ShrinkHours);
+
+    public static bool IsPartnerId(string employeeId) => employeeId.StartsWith("P", StringComparison.OrdinalIgnoreCase);
+
+    /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
+    /// move with the screen's filters.</param>
     public static List<EmployeeSummaryRow> Build(
-        IReadOnlyList<HistoricalProjectRow> visible,
+        IReadOnlyList<HistoricalProjectRow> allProjects,
         IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
         IReadOnlyCollection<string> excludedEmployeeIds)
     {
         var projectLookup = new Dictionary<string, HistoricalProjectRow>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in visible)
+        foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
+        var medians = BandMedians(projectLookup.Values);
 
-        // Group ALL employee hours (including overhead/admin projects) for total hours,
-        // but only count hours from visible (billable) projects for billable metrics.
         var groups = employeeProjectHours
             .GroupBy(ep => ep.EmployeeId, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var allEntries = g.ToList();
-                var billableEntries = allEntries.Where(e => projectLookup.ContainsKey(e.Wbs1)).ToList();
+                var onProjects = allEntries.Where(e => projectLookup.ContainsKey(e.Wbs1)).ToList();
 
-                // Primary construction type — the type where this employee spent the most hours
-                var primaryType = billableEntries
-                    .Where(e => projectLookup.TryGetValue(e.Wbs1, out _))
+                // ── Review period ──
+                var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
+                var engHrs = recent.Sum(e => e.RecentEngHrs);
+                var draftHrs = recent.Sum(e => e.RecentDraftHrs);
+                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs);
+                var leave = allEntries.Sum(e => e.RecentLeaveHrs);
+                var available = allEntries.Sum(e => e.RecentTotalHrs) - leave;
+
+                // One line per project (a person with two Deltek IDs can have a row under each, row 10364).
+                var working = recent
+                    .GroupBy(e => e.Wbs1, StringComparer.OrdinalIgnoreCase)
+                    .Select(pg =>
+                    {
+                        var p = projectLookup[pg.Key];
+                        var hrs = pg.Sum(e => e.RecentEngHrs + e.RecentDraftHrs);
+                        var perHour = BilledPerHour(p);
+                        var band = FeeBandOf(p);
+                        return new GradeWorkingLine(p.Wbs1, p.Name, p.Status, hrs, perHour, perHour * hrs,
+                            band, medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0);
+                    })
+                    .OrderByDescending(w => w.Hours)
+                    .ToList();
+                var indexed = working.Where(w => w.BandMedianPerHour > 0).ToList();
+                var indexedHrs = indexed.Sum(w => w.Hours);
+                var weightedSum = indexed.Sum(w => w.Hours * w.ProjectIndex);
+
+                var primaryType = recent
                     .GroupBy(e => (projectLookup[e.Wbs1].ConstructionType ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
                     .Where(tg => !string.IsNullOrWhiteSpace(tg.Key))
-                    .OrderByDescending(tg => tg.Sum(x => x.EngHrs + x.DraftHrs))
+                    .OrderByDescending(tg => tg.Sum(x => x.RecentEngHrs + x.RecentDraftHrs))
                     .Select(tg => tg.Key)
                     .FirstOrDefault() ?? "";
 
-                // Production hours from billable projects only
-                var engHrs = billableEntries.Sum(e => e.EngHrs);
-                var draftHrs = billableEntries.Sum(e => e.DraftHrs);
-                var billableHrs = billableEntries.Sum(e => e.TotalHrs);
-
-                // Total hours from ALL projects (including overhead, vacation, etc.)
-                var totalAllHrs = allEntries.Sum(e => e.TotalHrs);
-
-                var attributedFee = 0.0;
-                // Keyed by project: a person with two Deltek IDs (row 10364) can have a row under each for one
-                // project, and the average fee counts the project once.
-                var projectFees = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                foreach (var entry in billableEntries)
-                {
-                    if (projectLookup.TryGetValue(entry.Wbs1, out var proj) && proj.TotalEngDraft > 0)
-                    {
-                        var entryProd = entry.EngHrs + entry.DraftHrs;
-                        var share = entryProd / proj.TotalEngDraft;
-                        attributedFee += proj.TotalFee * share;
-                        projectFees[entry.Wbs1] = proj.TotalFee;
-                    }
-                }
-
-                // Project Health: % of hours on projects that are NOT over-budget
+                // Project health (shown, not graded): % of the period's hours on projects not over budget.
                 var healthyHrs = 0.0;
                 var totalProjHrs = 0.0;
-                foreach (var entry in billableEntries)
+                foreach (var entry in recent)
                 {
-                    if (projectLookup.TryGetValue(entry.Wbs1, out var proj))
-                    {
-                        var entryHrs = entry.EngHrs + entry.DraftHrs;
-                        totalProjHrs += entryHrs;
-                        // Project is "healthy" if actual eng hours haven't exceeded estimated budget
-                        // (or if there's no estimate to compare against)
-                        var isHealthy = proj.EstEngBudget <= 0 || proj.EngHrs <= proj.EstEngBudget * AnalyticsThresholds.OverBudgetFactor;
-                        if (isHealthy) healthyHrs += entryHrs;
-                    }
+                    var proj = projectLookup[entry.Wbs1];
+                    var entryHrs = entry.RecentEngHrs + entry.RecentDraftHrs;
+                    totalProjHrs += entryHrs;
+                    if (proj.EstEngBudget <= 0 || proj.EngHrs <= proj.EstEngBudget * AnalyticsThresholds.OverBudgetFactor)
+                        healthyHrs += entryHrs;
                 }
 
+                // ── Career (whole history), beside the period ──
+                var careerProd = onProjects.Sum(e => e.EngHrs + e.DraftHrs);
+                var careerBilled = onProjects.Sum(e => BilledPerHour(projectLookup[e.Wbs1]) * (e.EngHrs + e.DraftHrs));
+                var careerAll = allEntries.Sum(e => e.TotalHrs);
+                var careerOwnBillable = allEntries.Sum(e => e.BillableHrs);
+
+                var id = g.Key;
+                var prod = engHrs + draftHrs;
+                var role = prod == 0 ? "Inspector" : engHrs >= draftHrs ? "Engineering" : "Drafting";
+                var reason = IsPartnerId(id) ? "Partner: judged as a project lead in PM Summary, not on staff measures"
+                    : prod == 0 ? "No engineering or drafting hours in the period"
+                    : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
+                    : "";
                 return new EmployeeSummaryRow
                 {
-                    EmployeeId = g.Key,
+                    EmployeeId = id,
                     EmployeeName = allEntries.First().EmployeeName,
-                    ProjectCount = billableEntries.Select(e => e.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                    ProjectCount = working.Count,
                     TotalEngHrs = engHrs,
                     TotalDraftHrs = draftHrs,
-                    TotalBillableHrs = billableHrs,
-                    TotalAllHrs = totalAllHrs,
-                    AttributedFee = attributedFee,
-                    AvgProjectFee = projectFees.Count > 0 ? projectFees.Values.Average() : 0,
-                    PrimaryRole = (engHrs == 0 && draftHrs == 0) ? "Inspector"
-                        : engHrs >= draftHrs ? "Engineering" : "Drafting",
+                    TotalBillableHrs = ownBillable,
+                    TotalAllHrs = Math.Max(0, available),
+                    LeaveHrs = leave,
+                    AttributedFee = working.Sum(w => w.BilledShare),
+                    AvgProjectFee = working.Count > 0 ? working.Average(w => projectLookup[w.Wbs1].TotalFee) : 0,
+                    PrimaryRole = role,
+                    GradeRole = IsPartnerId(id) ? "Partner" : role,
+                    HasGrade = reason.Length == 0,
+                    NoGradeReason = reason,
+                    RawValueIndex = indexedHrs > 0 ? weightedSum / indexedHrs : 1.0,
+                    ValueIndex = Shrink(weightedSum, indexedHrs),
                     PrimaryConstructionType = primaryType,
-                    // The earliest hire date over every ID of the person, so a partner re-hired as an employee
-                    // keeps the years before (Jim, 18 Dec; row 10364). One ID has one date, as before.
                     HireDate = allEntries.Where(e => e.HireDate.HasValue).Select(e => e.HireDate).Min(),
                     DeltekIds = allEntries
                         .Select(e => string.IsNullOrWhiteSpace(e.SourceEmployeeId) ? e.EmployeeId : e.SourceEmployeeId)
                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .OrderBy(id => id.Equals(g.Key, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-                        .ThenBy(id => id, StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(x => x.Equals(id, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                        .ThenBy(x => x, StringComparer.OrdinalIgnoreCase)
                         .ToList(),
-                    // Raw scores — efficiency normalized in second pass
-                    BillableRateScore = Math.Min(100, (totalAllHrs > 0 ? billableHrs / totalAllHrs : 0) * 100),
+                    Working = working,
+                    CareerProductionHrs = careerProd,
+                    CareerFeePerHr = careerProd > 0 ? careerBilled / careerProd : 0,
+                    CareerBillablePct = careerAll > 0 ? careerOwnBillable / careerAll : 0,
+                    CareerProjectCount = onProjects.Where(e => e.EngHrs + e.DraftHrs > 0).Select(e => e.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                     ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,
                 };
             })
-            .Where(r => r.TotalAllHrs > 0 && r.ProjectCount > 0
-                // Excluded when ANY of the person's Deltek IDs is on the list, folded or not (review 5701).
-                && !r.DeltekIds.Append(r.EmployeeId).Any(excludedEmployeeIds.Contains))
+            .Where(r => (r.TotalAllHrs > 0 && r.ProjectCount > 0) || r.CareerProductionHrs > 0)
+            // Excluded when ANY of the person's Deltek IDs is on the list, folded or not (review 5701).
+            .Where(r => !r.DeltekIds.Append(r.EmployeeId).Any(excludedEmployeeIds.Contains))
             .OrderByDescending(r => r.AttributedFee)
             .ToList();
 

@@ -30,14 +30,16 @@ public sealed class PerformanceScoringTests
     }
 
     [Fact]
-    public void ScoreEmployeesSecondPass_ComputesEfficiencyProductivityAndConsistency()
+    public void ScoreWithinRole_ComparesEachPartWithTheTypicalPersonInTheRole()
     {
+        // Row 10365: no ranking. Typical = the median graded person of the same role; 100 = typical;
+        // score = 75 + 0.4 x (billable - 100) + 0.6 x (value - 100).
         var rows = new List<EmployeeSummaryRow>
         {
-            Employee("E1", feePerHour: 100, constructionType: "Tower"),
-            Employee("E2", feePerHour: 200, constructionType: "Tower"),
-            Employee("E3", feePerHour: 300, constructionType: "Tower"),
-            Employee("E4", feePerHour: 400, constructionType: "Retail"),
+            Employee("E1", feePerHour: 100, constructionType: "Tower", value: 0.9),
+            Employee("E2", feePerHour: 200, constructionType: "Tower", value: 1.0),
+            Employee("E3", feePerHour: 300, constructionType: "Tower", value: 1.1, billable: 0.88),
+            Employee("D1", feePerHour: 400, constructionType: "Retail", value: 1.3, role: "Drafting"),
         };
         var hours = new List<EmployeeProjectHours>
         {
@@ -48,26 +50,45 @@ public sealed class PerformanceScoringTests
 
         PerformanceScoring.ScoreEmployeesSecondPass(rows, hours, wbs1 => wbs1 is "P1" or "P2" or "P3");
 
-        Assert.Equal(0.0, rows[0].EfficiencyScore, 6);
-        Assert.Equal(100.0 / 3.0, rows[1].EfficiencyScore, 6);
-        Assert.Equal(200.0 / 3.0, rows[2].EfficiencyScore, 6);
-        Assert.Equal(100.0, rows[3].EfficiencyScore, 6);
-        Assert.Equal(39.0, rows[0].ProductivityScore, 6);
-        Assert.Equal(52.0, rows[1].ProductivityScore, 6);
-        Assert.Equal(66.0, rows[2].ProductivityScore, 6);
-        Assert.Equal(79.0, rows[3].ProductivityScore, 6);
+        Assert.Equal(90.0, rows[0].EfficiencyScore, 6);
+        Assert.Equal(100.0, rows[1].EfficiencyScore, 6);
+        Assert.Equal(110.0, rows[2].EfficiencyScore, 6);
+        Assert.Equal(110.0, rows[2].BillableRateScore, 6);   // 88% against a typical 80%
+        Assert.Equal(69.0, rows[0].ProductivityScore, 6);     // 75 + 0.6 x -10
+        Assert.Equal(75.0, rows[1].ProductivityScore, 6);     // exactly typical = B
+        Assert.Equal(85.0, rows[2].ProductivityScore, 6);     // 75 + 0.4 x 10 + 0.6 x 10
+        Assert.Equal(3, rows[0].RoleGroupSize);
+        // Alone in a role: they are its typical person.
+        Assert.Equal(75.0, rows[3].ProductivityScore, 6);
+        Assert.Equal(1, rows[3].RoleGroupSize);
         Assert.Equal(0.408248290463863, rows[0].ConsistencyScore, 12);
     }
 
     [Fact]
-    public void ScoreEmployeesSecondPass_SingleRowKeepsMedianEfficiencyDefault()
+    public void ScoreWithinRole_UngradedRowsScoreZeroAndDoNotMoveTheTypical()
     {
-        var rows = new List<EmployeeSummaryRow> { Employee("E1", feePerHour: 250, constructionType: "") };
+        var rows = new List<EmployeeSummaryRow>
+        {
+            Employee("E1", feePerHour: 100, constructionType: "", value: 1.0),
+            Employee("E2", feePerHour: 100, constructionType: "", value: 1.2),
+            Employee("E3", feePerHour: 100, constructionType: "", value: 9.0, graded: false),
+        };
 
         PerformanceScoring.ScoreEmployeesSecondPass(rows, [], _ => true);
 
-        Assert.Equal(50.0, rows[0].EfficiencyScore, 6);
-        Assert.Equal(59.0, rows[0].ProductivityScore, 6);
+        Assert.Equal(0.0, rows[2].ProductivityScore, 6);
+        Assert.Equal("n/a", rows[2].ProductivityGrade);
+        Assert.Equal(2, rows[0].RoleGroupSize);
+        // Typical value = median of 1.0 and 1.2 = 1.1, unmoved by the ungraded 9.0.
+        Assert.Equal(1.0 / 1.1 * 100, rows[0].EfficiencyScore, 6);
+    }
+
+    [Fact]
+    public void ScoreFromParts_IsHeldWithinZeroAndOneHundred()
+    {
+        Assert.Equal(75.0, PerformanceScoring.ScoreFromParts(100, 100), 6);
+        Assert.Equal(100.0, PerformanceScoring.ScoreFromParts(150, 200), 6);
+        Assert.Equal(0.0, PerformanceScoring.ScoreFromParts(0, 0), 6);
     }
 
     [Fact]
@@ -142,13 +163,18 @@ public sealed class PerformanceScoringTests
             ArManagementScore = 100.0,
         };
 
-    private static EmployeeSummaryRow Employee(string id, double feePerHour, string constructionType)
+    private static EmployeeSummaryRow Employee(string id, double feePerHour, string constructionType,
+        double value = 1.0, double billable = 0.80, string role = "Engineering", bool graded = true)
         => new()
         {
             EmployeeId = id,
             TotalEngHrs = 10.0,
             AttributedFee = feePerHour * 10.0,
-            BillableRateScore = 50.0,
+            TotalBillableHrs = billable * 100.0,
+            TotalAllHrs = 100.0,
+            ValueIndex = value,
+            GradeRole = role,
+            HasGrade = graded,
             ProjectHealthScore = 80.0,
             PrimaryConstructionType = constructionType,
         };
@@ -160,5 +186,6 @@ public sealed class PerformanceScoringTests
             Wbs1 = wbs1,
             EngHrs = hours,
             DraftHrs = 0.0,
+            RecentEngHrs = hours,
         };
 }

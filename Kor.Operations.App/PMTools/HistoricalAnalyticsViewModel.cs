@@ -358,37 +358,41 @@ namespace Kor.Operations.PMTools
                 }
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to load employee trend data."); }
+            var months = EmployeePerformanceService.ReviewWindowMonths;
             var metrics = new List<DetailMetric>
             {
                 DetailMetric.Header("PROFILE", "#6366F1"),
                 new DetailMetric("Tenure", row.TenureDisplay,
                     (row.HireDate.HasValue ? $"Hired {row.HireDate.Value:MMM yyyy}" : "No hire date in Deltek")
                     + (row.DeltekIds.Count > 1 ? $" (earliest of {row.DeltekIds.Count} Deltek IDs)" : "")),
-                new DetailMetric("Workload Pattern", row.ConsistencyLabel, $"CV of hours across projects: {row.ConsistencyScore:N2}. Steady < 0.3, Variable < 0.6, Erratic ≥ 0.6"),
+                new DetailMetric("Compared with", row.HasGrade ? $"Typical {row.GradeRole} ({row.RoleGroupSize} graded)" : row.NoGradeReason, "The grade compares this person with the typical (median) graded person in the same role, Engineering or Drafting. No ranking."),
+                new DetailMetric("Workload Pattern", row.ConsistencyLabel, $"CV of hours across projects in the period: {row.ConsistencyScore:N2}. Steady < 0.3, Variable < 0.6, Erratic ≥ 0.6"),
 
-                DetailMetric.Header("WORKLOAD", "#2563EB"),
-                new DetailMetric("Projects Worked On", row.ProjectCount.ToString(), "Number of different projects this person logged hours on"),
-                new DetailMetric("Engineering Hours", row.TotalEngHrs.ToString("N0"), "Total engineering + checking hours logged"),
-                new DetailMetric("Drafting Hours", row.TotalDraftHrs.ToString("N0"), "Total drafting hours logged"),
+                DetailMetric.Header($"LAST {months} MONTHS (THE REVIEW PERIOD)", "#2563EB"),
+                new DetailMetric("Projects Worked On", row.ProjectCount.ToString(), "Projects with this person's engineering or drafting hours in the period"),
+                new DetailMetric("Production Hours", (row.TotalEngHrs + row.TotalDraftHrs).ToString("N0"), $"Engineering + checking + drafting hours in the period; under {EmployeePerformanceService.MinGradeProductionHours:N0} there is no grade"),
                 new DetailMetric("Eng / Draft Split", $"{row.EngPct:P0} / {row.DraftPct:P0}", "Production time split between engineering and drafting"),
-                new DetailMetric("Total All Hours", row.TotalAllHrs.ToString("N0"), "ALL hours including overhead, vacation, sick, admin"),
-                new DetailMetric("Billable %", row.BillablePct.ToString("P0"), "Hours on real projects ÷ total hours. Overhead/vacation (99XXX) is non-billable."),
+                new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
+                new DetailMetric("Billable %", row.BillablePct.ToString("P0"), "Hours on real project numbers ÷ available hours. The person's own time; overhead and admin count as not billable, leave does not count at all."),
+                new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
+                new DetailMetric("Billed Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Billed fee credited ÷ production hours, in dollars. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
+                new DetailMetric("Value Index", row.ValueIndex.ToString("0.00"), $"1.00 = typical for the size of job. Average over their projects of (billed $/hr ÷ typical $/hr for that fee band), weighted by their hours (raw {row.RawValueIndex:0.00}), pulled toward 1.00 by {EmployeePerformanceService.ShrinkHours:N0} h so a little work cannot swing it."),
 
-                DetailMetric.Header("REVENUE", "#16A34A"),
-                new DetailMetric("Fee Attributed", row.AttributedFee.ToString("$#,##0"), "Fee credited proportionally — 30% of a project's hours = 30% of the fee"),
-                new DetailMetric("Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Attributed fee ÷ production hours. Proportional, not full project fee."),
-                new DetailMetric("Avg Project Fee", row.AvgProjectFee.ToString("$#,##0"), "Average fee of projects they worked on"),
+                DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
+                new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start in 2020)"),
+                new DetailMetric("Billed Fee Per Hour", row.CareerFeePerHr.ToString("$#,##0"), "The same measure over the whole history"),
+                new DetailMetric("Billable %", row.CareerBillablePct.ToString("P0"), "The same measure over the whole history"),
+                new DetailMetric("Projects", row.CareerProjectCount.ToString(), "Projects with production hours, whole history"),
 
-                DetailMetric.Header($"CUMULATIVE GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})", row.ProductivityColor),
-                new DetailMetric("Billable Rate", $"{row.BillableRateScore:N0}/100", "% of total hours on real billable projects. Weight: 30%."),
-                new DetailMetric("Efficiency", $"{row.EfficiencyScore:N0}/100", "Fee/Hr percentile rank vs portfolio. 50 = median. Weight: 40%."),
-                new DetailMetric("Project Health", $"{row.ProjectHealthScore:N0}/100", "% of hours on projects NOT over budget. Weight: 30%."),
+                DetailMetric.Header(row.HasGrade ? $"GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
+                new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.BillableWeight:P0}."),
+                new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.EfficiencyWeight:P0}."),
+                new DetailMetric("How the Score Is Made", row.HasGrade ? $"75 + 0.4×({row.BillableRateScore:N0}−100) + 0.6×({row.EfficiencyScore:N0}−100)" : "—", "Typical for the role on both = 75 (B). Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
-                new DetailMetric("Primary Type", string.IsNullOrWhiteSpace(row.PrimaryConstructionType) ? "—" : row.PrimaryConstructionType, "Construction type where this person spends the most hours"),
-                new DetailMetric("Fee/Hr", row.FeePerHr.ToString("$#,##0"), "This employee's fee per production hour"),
-                new DetailMetric("Peer Median Fee/Hr", row.PeerCount >= 2 ? row.PeerGroupMedianFeePerHr.ToString("$#,##0") : "—", $"Median fee/hr of {row.PeerCount} employees on same type"),
-                new DetailMetric("vs Peers", row.PeerCount >= 2 ? $"{row.VsPeerPct:N0}%" : "—", "This employee's fee/hr as % of peer median. >100% = above peers"),
+                new DetailMetric("Primary Type", string.IsNullOrWhiteSpace(row.PrimaryConstructionType) ? "—" : row.PrimaryConstructionType, "Construction type where this person spent the most hours in the period"),
+                new DetailMetric("Peer Median Fee/Hr", row.PeerCount >= 2 ? row.PeerGroupMedianFeePerHr.ToString("$#,##0") : "—", $"Median billed fee/hr of {row.PeerCount} graded people on the same type"),
+                new DetailMetric("vs Peers", row.PeerCount >= 2 ? $"{row.VsPeerPct:N0}%" : "—", "This person's billed fee/hr as % of the peer median. >100% = above peers"),
 
                 DetailMetric.Header("QUARTERLY TREND", "#0891B2"),
             };
@@ -396,14 +400,22 @@ namespace Kor.Operations.PMTools
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
                     "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the first and last names match exactly and just one of the IDs is active."));
             metrics.AddRange(trendMetrics);
+            // The working behind the value figure (row 10365: answer any challenge line by line).
+            metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
+            foreach (var w in row.Working.Take(25))
+                metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
+                    $"{w.Wbs1} ({(string.Equals(w.Status?.Trim(), "A", StringComparison.OrdinalIgnoreCase) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}. This person's hours here in the period: {w.Hours:N0}."));
+            if (row.Working.Count > 25)
+                metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
             metrics.Add(DetailMetric.Explanation(
-                "How scoring works:\n\n" +
-                "The CUMULATIVE GRADE above uses ALL historical data — the employee's entire track record.\n\n" +
-                "The QUARTERLY TREND shows performance in each individual quarter. " +
-                "A strong recent quarter doesn't erase a weak track record, and vice versa.\n\n" +
-                "Billable Rate (30%) — Time on billable projects vs overhead/admin.\n" +
-                "Efficiency (40%) — Fee-per-hour vs peers. 50 = average.\n" +
-                "Project Health (30%) — % of hours on projects within budget.",
+                "How the grade works (row 10365):\n\n" +
+                $"1. Period: the last {months} months. Whole history is shown for context only.\n" +
+                "2. Billable % = hours on real project numbers ÷ available hours (leave taken out).\n" +
+                "3. Value index = each project's billed $/hr ÷ the typical $/hr for jobs of the same fee size, averaged over the person's projects by their hours, pulled toward 1.00 when they have few hours.\n" +
+                "4. Both are compared with the typical person in the same role (100 = typical). No ranking.\n" +
+                $"5. Score = 75 + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = 75 (B).\n" +
+                "Partners are judged as project leads in PM Summary. Project health is shown, not graded: it belongs to the PM.\n\n" +
+                "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
                 "#F0FDF4"));
             DetailMetrics.ReplaceAll(metrics);
         }
@@ -974,7 +986,8 @@ namespace Kor.Operations.PMTools
                 return;
             }
 
-            var groups = EmployeePerformanceService.Build(visible, _employeeProjectHours, _excludedEmployeeIds);
+            // Graded on EVERY project, never the filtered view: a grade must not move with the screen's filters (row 10365).
+            var groups = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
 
             // Employee fee/hr distribution for KPI bar (matches $/Hr column in grid)
             var empFeePerHrs = groups.Where(r => r.FeePerHr > 0).Select(r => r.FeePerHr).OrderBy(v => v).ToList();
@@ -1004,11 +1017,17 @@ namespace Kor.Operations.PMTools
                         var quarterStart = new DateTime(DateTime.Now.Year, ((DateTime.Now.Month - 1) / 3) * 3 + 1, 1);
                         await store.SaveSnapshotsAsync(quarterStart, groups).ConfigureAwait(false);
 
-                        // One-time backfill from time-sliced tkDetail data
-                        var sample = await store.LoadTrendAsync(groups[0].EmployeeId).ConfigureAwait(false);
-                        if (sample.Count <= 1)
+                        // Backfill the quarterly history from tkDetail when there is none, or when what is stored was
+                        // scored by an earlier rule (row 10365): every stored row holds its own parts, so a row whose
+                        // score is not PerformanceScoring.ScoreFromParts of its parts was written by an older rule. The
+                        // backfill MERGEs over the same dates, once; after it the check passes and nothing reruns.
+                        var graded = groups.FirstOrDefault(r => r.HasGrade) ?? groups[0];
+                        var sample = await store.LoadTrendAsync(graded.EmployeeId).ConfigureAwait(false);
+                        var oldRule = sample.Any(s => s.ProductivityScore > 0 && Math.Abs(s.ProductivityScore -
+                            PerformanceScoring.ScoreFromParts(s.BillableRateScore, s.EfficiencyScore)) > 0.5);
+                        if (sample.Count <= 1 || oldRule)
                         {
-                            Serilog.Log.Information("Running one-time historical employee score backfill from tkDetail quarterly data.");
+                            Serilog.Log.Information("Running historical employee score backfill from tkDetail quarterly data (empty: {Empty}, old rule: {Old}).", sample.Count <= 1, oldRule);
                             await BackfillFromQuarterlyHoursAsync(store).ConfigureAwait(false);
                         }
                     }
@@ -1034,6 +1053,15 @@ namespace Kor.Operations.PMTools
                 .OrderBy(q => q.Year).ThenBy(q => q.Quarter)
                 .ToList();
 
+            // The same people as the live summary: each booked ID folded into the person (row 10364), the excluded
+            // left out, and a quarter graded only on a quarter's share of the period minimum (row 10365).
+            var personOf = _employeeProjectHours
+                .Where(h => !string.IsNullOrWhiteSpace(h.SourceEmployeeId))
+                .GroupBy(h => h.SourceEmployeeId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
+            var quarterMinHours = EmployeePerformanceService.MinGradeProductionHours * 3.0 / EmployeePerformanceService.ReviewWindowMonths;
+            var bandMedians = EmployeePerformanceService.BandMedians(projectLookup.Values);
+
             var saved = 0;
             foreach (var (yr, qtr) in quarters)
             {
@@ -1041,7 +1069,8 @@ namespace Kor.Operations.PMTools
                 var qHours = quarterlyHours.Where(h => h.Year == yr && h.Quarter == qtr).ToList();
 
                 var groups = qHours
-                    .GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase)
+                    .GroupBy(h => personOf.TryGetValue(h.EmployeeId, out var person) ? person : h.EmployeeId, StringComparer.OrdinalIgnoreCase)
+                    .Where(g => !_excludedEmployeeIds.Contains(g.Key) && !g.Any(h => _excludedEmployeeIds.Contains(h.EmployeeId)))
                     .Select(g =>
                     {
                         var entries = g.ToList();
@@ -1050,14 +1079,23 @@ namespace Kor.Operations.PMTools
 
                         var engHrs = billable.Sum(e => e.EngHrs);
                         var draftHrs = billable.Sum(e => e.DraftHrs);
-                        var billableHrs = billable.Sum(e => e.BillableHrs);
-                        var totalAllHrs = entries.Sum(e => e.TotalHrs);
+                        var billableHrs = entries.Sum(e => e.BillableHrs);
+                        // Available hours: leave taken out, as the live grade (row 10365).
+                        var leaveHrs = entries.Where(e => EmployeePerformanceService.LeaveWbs1.Contains(e.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(e => e.TotalHrs);
+                        var totalAllHrs = entries.Sum(e => e.TotalHrs) - leaveHrs;
                         if (totalAllHrs <= 0) return null;
 
+                        // Value per hour vs typical for the size of job, as the live grade (row 10365).
                         var attributedFee = 0.0;
+                        var weightedSum = 0.0;
+                        var indexedHrs = 0.0;
                         foreach (var e in billable)
                             if (projectLookup.TryGetValue(e.Wbs1, out var proj) && proj.TotalEngDraft > 0)
-                                attributedFee += proj.TotalFee * ((e.EngHrs + e.DraftHrs) / proj.TotalEngDraft);
+                            {
+                                var h = e.EngHrs + e.DraftHrs;
+                                attributedFee += EmployeePerformanceService.BilledPerHour(proj) * h;
+                                if (EmployeePerformanceService.ProjectIndex(proj, bandMedians) is double idx) { weightedSum += idx * h; indexedHrs += h; }
+                            }
 
                         var healthyHrs = 0.0;
                         var totalProjHrs = 0.0;
@@ -1086,8 +1124,10 @@ namespace Kor.Operations.PMTools
                             TotalBillableHrs = billableHrs, TotalAllHrs = totalAllHrs,
                             AttributedFee = attributedFee,
                             PrimaryRole = engHrs >= draftHrs ? "Engineering" : "Drafting",
+                            GradeRole = EmployeePerformanceService.IsPartnerId(g.Key) ? "Partner" : engHrs >= draftHrs ? "Engineering" : "Drafting",
+                            HasGrade = !EmployeePerformanceService.IsPartnerId(g.Key) && engHrs + draftHrs >= quarterMinHours,
+                            ValueIndex = EmployeePerformanceService.Shrink(weightedSum, indexedHrs),
                             PrimaryConstructionType = primaryType,
-                            BillableRateScore = Math.Min(100, (totalAllHrs > 0 ? billableHrs / totalAllHrs : 0) * 100),
                             ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,
                         };
                     })

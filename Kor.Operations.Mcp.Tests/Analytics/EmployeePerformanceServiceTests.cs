@@ -4,6 +4,11 @@ using Xunit;
 
 namespace Kor.Operations.Mcp.Tests.Analytics;
 
+/// <summary>
+/// The grade as Ian approved it on 19 Dec (row 10365): review period only, billable % on AVAILABLE hours (leave out),
+/// value index = billed $/hr vs the typical for the same fee size, pulled toward typical, compared with the typical
+/// person of the same role; partners and thin data not graded.
+/// </summary>
 public sealed class EmployeePerformanceServiceTests
 {
     [Fact]
@@ -18,7 +23,7 @@ public sealed class EmployeePerformanceServiceTests
     public void Build_FiltersExcludedEmployeeId()
     {
         var rows = EmployeePerformanceService.Build(
-            [Project("P1", fee: 1000, engHrs: 10, constructionType: "Tower")],
+            [Project("P1", fee: 1000, billed: 1000, prodHrs: 10, constructionType: "Tower")],
             [Hours("EX", "P1", engHrs: 10, totalHrs: 10)],
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EX" });
 
@@ -26,10 +31,10 @@ public sealed class EmployeePerformanceServiceTests
     }
 
     [Fact]
-    public void Build_AttributesFeeProportionallyByProjectProductionHours()
+    public void Build_CreditsBilledFeeByShareOfProductionHours_NotContractFee()
     {
         var rows = EmployeePerformanceService.Build(
-            [Project("P1", fee: 1000, engHrs: 20, constructionType: "Tower")],
+            [Project("P1", fee: 5000, billed: 1000, prodHrs: 20, constructionType: "Tower")],
             [
                 Hours("E1", "P1", engHrs: 10, totalHrs: 10),
                 Hours("E2", "P1", draftHrs: 10, totalHrs: 10),
@@ -42,12 +47,12 @@ public sealed class EmployeePerformanceServiceTests
     }
 
     [Fact]
-    public void Build_PrimaryConstructionTypeUsesMostProductionHours()
+    public void Build_PrimaryConstructionTypeUsesMostProductionHoursInThePeriod()
     {
         var rows = EmployeePerformanceService.Build(
             [
-                Project("P1", fee: 1000, engHrs: 10, constructionType: "Tower"),
-                Project("P2", fee: 1000, engHrs: 20, constructionType: "Retail"),
+                Project("P1", fee: 1000, billed: 1000, prodHrs: 10, constructionType: "Tower"),
+                Project("P2", fee: 1000, billed: 1000, prodHrs: 20, constructionType: "Retail"),
             ],
             [
                 Hours("E1", "P1", engHrs: 5, totalHrs: 5),
@@ -60,39 +65,100 @@ public sealed class EmployeePerformanceServiceTests
     }
 
     [Fact]
-    public void Build_ComputesProductivityCompositeThroughScoring()
+    public void Build_ValueIndexComparesWithTheSameFeeSize_PulledTowardTypical_ThenWithTheRole()
     {
+        // Both jobs are $200K (one fee band). P1 bills $100/h, P2 $200/h: the band's typical is $150/h.
+        // E1: 600 h on P1 -> raw 0.667, pulled by 500 h of 1.00 -> (400 + 500) / 1100 = 0.818.
+        // E2: 600 h on P2 -> raw 1.333 -> (800 + 500) / 1100 = 1.182. Typical engineer = 1.00 (median of the two).
         var rows = EmployeePerformanceService.Build(
             [
-                Project("P1", fee: 1000, engHrs: 10, constructionType: "Tower"),
-                Project("P2", fee: 2000, engHrs: 10, constructionType: "Tower"),
+                Project("P1", fee: 200_000, billed: 60_000, prodHrs: 600, constructionType: ""),
+                Project("P2", fee: 200_000, billed: 120_000, prodHrs: 600, constructionType: ""),
             ],
             [
-                Hours("E1", "P1", engHrs: 10, totalHrs: 10),
-                Hours("E2", "P2", engHrs: 10, totalHrs: 10),
+                Hours("E1", "P1", engHrs: 600, totalHrs: 600),
+                Hours("E2", "P2", engHrs: 600, totalHrs: 600),
             ],
             []);
 
         var e1 = rows.Single(r => r.EmployeeId == "E1");
         var e2 = rows.Single(r => r.EmployeeId == "E2");
-
+        Assert.Equal(100.0 / 150.0, e1.RawValueIndex, 6);
+        Assert.Equal(900.0 / 1100.0, e1.ValueIndex, 6);
+        Assert.Equal(1300.0 / 1100.0, e2.ValueIndex, 6);
         Assert.Equal(100.0, e1.BillableRateScore, 6);
-        Assert.Equal(100.0, e1.ProjectHealthScore, 6);
-        Assert.Equal(0.0, e1.EfficiencyScore, 6);
-        Assert.Equal(60.0, e1.ProductivityScore, 6);
-
-        Assert.Equal(100.0, e2.BillableRateScore, 6);
-        Assert.Equal(100.0, e2.ProjectHealthScore, 6);
-        Assert.Equal(100.0, e2.EfficiencyScore, 6);
-        Assert.Equal(100.0, e2.ProductivityScore, 6);
+        Assert.Equal(900.0 / 1100.0 * 100.0, e1.EfficiencyScore, 6);
+        Assert.Equal(64.0, e1.ProductivityScore, 6);   // 75 + 0.6 x (81.8 - 100)
+        Assert.Equal(86.0, e2.ProductivityScore, 6);   // 75 + 0.6 x (118.2 - 100)
+        Assert.Equal("$100K – $250K", e1.Working.Single().FeeBand);
+        Assert.Equal(150.0, e1.Working.Single().BandMedianPerHour, 6);
     }
 
-    private static HistoricalProjectRow Project(string wbs1, double fee, double engHrs, string constructionType)
+    [Fact]
+    public void Build_LeaveIsNotAvailableTime()
+    {
+        // 600 h on the project, 200 h of vacation, 200 h of general overhead: billable % = 600 / (1000 - 200) = 75%.
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
+            [
+                Hours("E1", "P1", engHrs: 600, totalHrs: 600),
+                Overhead("E1", "99999-05", 200, leave: true),
+                Overhead("E1", "99999-00", 200, leave: false),
+            ],
+            []);
+
+        var row = Assert.Single(rows);
+        Assert.Equal(200.0, row.LeaveHrs, 6);
+        Assert.Equal(800.0, row.TotalAllHrs, 6);
+        Assert.Equal(0.75, row.BillablePct, 6);
+    }
+
+    [Fact]
+    public void Build_PartnersAndThinDataAreNotGraded_AndSayWhy()
+    {
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 200_000, billed: 150_000, prodHrs: 1500, constructionType: "")],
+            [
+                Hours("P0006", "P1", engHrs: 700, totalHrs: 700),
+                Hours("E1", "P1", engHrs: 600, totalHrs: 600),
+                Hours("E2", "P1", engHrs: 200, totalHrs: 200),
+            ],
+            []);
+
+        var partner = rows.Single(r => r.EmployeeId == "P0006");
+        Assert.False(partner.HasGrade);
+        Assert.Equal("n/a", partner.ProductivityGrade);
+        Assert.StartsWith("Partner", partner.NoGradeReason);
+        var thin = rows.Single(r => r.EmployeeId == "E2");
+        Assert.False(thin.HasGrade);
+        Assert.Contains("500", thin.NoGradeReason);
+        var e1 = rows.Single(r => r.EmployeeId == "E1");
+        Assert.True(e1.HasGrade);
+        Assert.Equal(1, e1.RoleGroupSize);
+        Assert.Equal(75.0, e1.ProductivityScore, 6);   // alone in the role: the typical engineer
+    }
+
+    [Fact]
+    public void Build_OnlyThePeriodIsGraded_CareerIsShownBeside()
+    {
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 200_000, billed: 100_000, prodHrs: 1000, constructionType: "")],
+            [new EmployeeProjectHours { EmployeeId = "E1", EmployeeName = "E1", Wbs1 = "P1", EngHrs = 1000, TotalHrs = 1000, RecentEngHrs = 0, RecentTotalHrs = 0 }],
+            []);
+
+        var row = Assert.Single(rows);
+        Assert.False(row.HasGrade);                    // no hours in the review period
+        Assert.Equal(1000.0, row.CareerProductionHrs, 6);
+        Assert.Equal(100.0, row.CareerFeePerHr, 6);
+    }
+
+    private static HistoricalProjectRow Project(string wbs1, double fee, double billed, double prodHrs, string constructionType)
         => new()
         {
             Wbs1 = wbs1,
             Fee = fee,
-            EngHrs = engHrs,
+            FeeBilled = billed,
+            EngHrs = prodHrs,
             EstEngBudget = 0,
             ConstructionType = constructionType,
         };
@@ -111,5 +177,21 @@ public sealed class EmployeePerformanceServiceTests
             EngHrs = engHrs,
             DraftHrs = draftHrs,
             TotalHrs = totalHrs,
+            BillableHrs = totalHrs,
+            RecentEngHrs = engHrs,
+            RecentDraftHrs = draftHrs,
+            RecentTotalHrs = totalHrs,
+            RecentBillableHrs = totalHrs,
+        };
+
+    private static EmployeeProjectHours Overhead(string employeeId, string wbs1, double hours, bool leave)
+        => new()
+        {
+            EmployeeId = employeeId,
+            EmployeeName = employeeId,
+            Wbs1 = wbs1,
+            TotalHrs = hours,
+            RecentTotalHrs = hours,
+            RecentLeaveHrs = leave ? hours : 0,
         };
 }

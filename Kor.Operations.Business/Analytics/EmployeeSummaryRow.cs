@@ -53,17 +53,50 @@ namespace Kor.Operations.PMTools
         /// <summary>Number of peer employees compared against.</summary>
         public int PeerCount { get; set; }
 
-        // ── Productivity Score (0-100) ──
-        /// <summary>Billable rate: % of total hours on real billable projects, normalized 0-100.</summary>
-        public double BillableRateScore { get; set; }
-        /// <summary>Fee/Hr relative to portfolio — normalized 0-100 using percentile rank. Default 50 (median) when can't rank.</summary>
-        public double EfficiencyScore { get; set; } = 50;
-        /// <summary>% of this person's hours on projects that are on-track (not over budget). 0-100.</summary>
+        // ── Grade (row 10365, Ian 19 Dec: "as accurate as possible so we can actually use it as a tool for reviews") ──
+        // Every figure above (hours, fee, fee/hr, billable %) is the REVIEW PERIOD (last ReviewWindowMonths months);
+        // TotalAllHrs is AVAILABLE hours (leave taken out, LeaveHrs). The Career* figures are the whole history.
+        /// <summary>The group this person is compared within: Engineering or Drafting (by their production hours);
+        /// Partner and Inspector rows carry no grade here.</summary>
+        public string GradeRole { get; set; } = "";
+        /// <summary>How many graded people share <see cref="GradeRole"/>, this person included.</summary>
+        public int RoleGroupSize { get; set; }
+        /// <summary>False when the person is not graded here (<see cref="NoGradeReason"/> says why): the grade shows "n/a".</summary>
+        public bool HasGrade { get; set; } = true;
+        public string NoGradeReason { get; set; } = "";
+
+        /// <summary>Leave in the review period (vacation, statutory holiday, sick, time off, banked OT), taken out of
+        /// available hours.</summary>
+        public double LeaveHrs { get; init; }
+
+        /// <summary>Value per hour vs typical for the size of job: the hours-weighted average over the person's projects of
+        /// (project billed fee incl. unposted ÷ its production hours) ÷ (median of that for projects in the same fee band),
+        /// each project capped at 3, then pulled toward 1.00 by EmployeePerformanceService.ShrinkHours. 1.00 = typical.</summary>
+        public double ValueIndex { get; set; } = 1.0;
+        /// <summary>ValueIndex before the pull toward typical (the raw average over their projects).</summary>
+        public double RawValueIndex { get; init; } = 1.0;
+
+        public double CareerProductionHrs { get; init; }
+        public double CareerFeePerHr { get; init; }
+        public double CareerBillablePct { get; init; }
+        public int CareerProjectCount { get; init; }
+
+        /// <summary>The working behind the value figure, one line per project in the review period, most hours first.</summary>
+        public IReadOnlyList<GradeWorkingLine> Working { get; init; } = Array.Empty<GradeWorkingLine>();
+
+        // ── Grade parts, each against the typical (median) graded person in the same role: 100 = typical ──
+        /// <summary>Billable % ÷ the role's typical billable % × 100 (100 = typical; 110 = 10% more billable time).</summary>
+        public double BillableRateScore { get; set; } = 100;
+        /// <summary>ValueIndex ÷ the role's typical ValueIndex × 100 (100 = typical).</summary>
+        public double EfficiencyScore { get; set; } = 100;
+        /// <summary>% of this person's hours on projects that are on-track (not over budget). 0-100. Shown, NOT in the
+        /// grade: it is the PM's estimate and the project's outcome (row 10365; it was 30% of the grade before).</summary>
         public double ProjectHealthScore { get; set; }
-        /// <summary>Weighted composite: (BillableRate × 0.30) + (Efficiency × 0.40) + (Health × 0.30).</summary>
+        /// <summary>75 + 0.40 × (BillableRateScore − 100) + 0.60 × (EfficiencyScore − 100), within 0..100:
+        /// typical for the role = 75 (B); each 1% better or worse than typical moves it about 1 point.</summary>
         public double ProductivityScore { get; set; }
 
-        public string ProductivityGrade => ProductivityScore switch
+        public string ProductivityGrade => !HasGrade ? "n/a" : ProductivityScore switch
         {
             >= 93 => "A+",
             >= 87 => "A",
@@ -81,7 +114,7 @@ namespace Kor.Operations.PMTools
         };
 
         /// <summary>Numeric sort key for Grade column — higher = better. Maps A+=13 down to F=1.</summary>
-        public int GradeSortKey => ProductivityScore switch
+        public int GradeSortKey => !HasGrade ? 0 : ProductivityScore switch
         {
             >= 93 => 13,
             >= 87 => 12,
@@ -102,7 +135,7 @@ namespace Kor.Operations.PMTools
         public string Trend { get; set; } = "";
         public string TrendTooltip { get; set; } = "";
 
-        public string ProductivityColor => ProductivityScore switch
+        public string ProductivityColor => !HasGrade ? "#9CA3AF" : ProductivityScore switch
         {
             >= 83 => "#16A34A",  // green (A range)
             >= 70 => "#2563EB",  // blue (B range)
@@ -111,4 +144,11 @@ namespace Kor.Operations.PMTools
             _ => "#DC2626"       // red (F)
         };
     }
+}
+
+namespace Kor.Operations.PMTools
+{
+    /// <summary>One project's part of a person's billed-fee figure in the review period (row 10365: show the working).</summary>
+    public sealed record GradeWorkingLine(string Wbs1, string ProjectName, string Status, double Hours, double ProjectBilledPerHour, double BilledShare,
+        string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0);
 }

@@ -163,7 +163,7 @@ public sealed class EmployeeIdentityTests
     }
 
     private static HistoricalProjectRow Project(string wbs1, double fee, double engHrs)
-        => new() { Wbs1 = wbs1, Fee = fee, EngHrs = engHrs, EstEngBudget = 0, ConstructionType = "Tower" };
+        => new() { Wbs1 = wbs1, Fee = fee, FeeBilled = fee, EngHrs = engHrs, EstEngBudget = 0, ConstructionType = "Tower" };
 
     private static EmployeeProjectHours Hours(string person, string source, string wbs1, double engHrs, DateTime hire, double? totalHrs = null)
         => new()
@@ -174,6 +174,8 @@ public sealed class EmployeeIdentityTests
             Wbs1 = wbs1,
             EngHrs = engHrs,
             TotalHrs = totalHrs ?? engHrs,
+            RecentEngHrs = engHrs,
+            RecentTotalHrs = totalHrs ?? engHrs,
             HireDate = hire,
         };
 }

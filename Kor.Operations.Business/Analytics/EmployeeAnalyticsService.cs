@@ -39,6 +39,9 @@ public sealed class EmployeeAnalyticsService
         cmd.CommandTimeout = SqlTimeouts.Batch;
         foreach (var id in folded)
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = id });
+        // The review period the grade is computed on (row 10365); a whole number of months, written into the SQL.
+        var recent = $"t.TransDate >= DATEADD(month, -{EmployeePerformanceService.ReviewWindowMonths}, CAST(GETDATE() AS date))";
+        var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
         cmd.CommandText = $@"
 SELECT
     t.Employee,
@@ -53,7 +56,16 @@ SELECT
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
     SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs,
-    MIN(ec.HireDate) AS HireDate
+    MIN(ec.HireDate) AS HireDate,
+    SUM(CASE WHEN {recent} AND t.LaborCode IN ({Engineering}, {Checking}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentEngHrs,
+    SUM(CASE WHEN {recent} AND t.LaborCode = {Drafting} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentDraftHrs,
+    SUM(CASE WHEN {recent} AND t.LaborCode NOT IN ({Admin}, {NonBillable})
+              AND t.WBS1 NOT LIKE '[A-Z]%'
+              AND t.WBS1 NOT LIKE '9[A-Z]%'
+              AND t.WBS1 NOT LIKE '99%'
+             THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentBillableHrs,
+    SUM(CASE WHEN {recent} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentTotalHrs,
+    SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
@@ -80,6 +92,11 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
                 BillableHrs = GetDouble(r, 6),
                 TotalHrs = GetDouble(r, 7),
                 HireDate = r.IsDBNull(8) ? null : Convert.ToDateTime(r.GetValue(8), CultureInfo.InvariantCulture),
+                RecentEngHrs = GetDouble(r, 9),
+                RecentDraftHrs = GetDouble(r, 10),
+                RecentBillableHrs = GetDouble(r, 11),
+                RecentTotalHrs = GetDouble(r, 12),
+                RecentLeaveHrs = GetDouble(r, 13),
             });
         }
 

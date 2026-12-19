@@ -51,9 +51,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         foreach (var f in folded) _out.WriteLine("  " + f);
 
         var rank = 0;
-        foreach (var r in summary.OrderByDescending(r => r.ProductivityScore).ThenByDescending(r => r.AttributedFee))
-            _out.WriteLine($"#{++rank,2} {r.EmployeeName,-24} {string.Join("+", r.DeltekIds),-12} score {r.ProductivityScore,3:N0} {r.ProductivityGrade,-2} " +
-                           $"tenure {r.TenureDisplay,-9} hrs {r.TotalAllHrs,9:N1} prod {r.TotalEngHrs + r.TotalDraftHrs,9:N1} fee {r.AttributedFee,12:N0} projects {r.ProjectCount}");
+        foreach (var r in summary.OrderBy(r => r.GradeRole).ThenByDescending(r => r.ProductivityScore).ThenByDescending(r => r.AttributedFee))
+            _out.WriteLine($"#{++rank,2} {r.EmployeeName,-24} {r.GradeRole,-11} ({r.RoleGroupSize,2}) score {r.ProductivityScore,3:N0} {r.ProductivityGrade,-3} " +
+                           $"bill% {r.BillablePct,4:P0} (vs typ {r.BillableRateScore,3:N0}) value {r.ValueIndex,4:0.00} raw {r.RawValueIndex,4:0.00} (vs typ {r.EfficiencyScore,3:N0}) leave {r.LeaveHrs,4:N0} {r.NoGradeReason} " +
+                           $"prod24 {r.TotalEngHrs + r.TotalDraftHrs,7:N0} career {r.CareerProductionHrs,7:N0} @ ${r.CareerFeePerHr,4:N0} projects {r.ProjectCount}");
 
         Assert.Equal(summary.Count, summary.Select(r => r.EmployeeName.Trim().ToUpperInvariant()).Distinct().Count());
         var foldedInto = hours.Where(h => !h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase))
@@ -208,6 +209,39 @@ public sealed class HistoricalEmployeeSummaryLiveTests
                 .Where(p => p.A.HasValue && p.B.HasValue).ToList();
             _out.WriteLine($"  {name,-38} rho {Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)),5:N2}  (n {pairs.Count})");
         }
+    }
+
+    /// <summary>
+    /// Row 10365: one person's grade, line by line (KOR_GRADE_PERSON = part of the name). Every project with their
+    /// production hours in the review period: their hours, the project's production hours, contract fee, posted
+    /// billed, unposted billed, % billed and status; and where their non-production time went. Read-only.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LivePersonBreakdown()
+    {
+        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON");
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1" || string.IsNullOrWhiteSpace(who)) return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var mine = hours.Where(h => h.EmployeeName.Contains(who, StringComparison.OrdinalIgnoreCase)).ToList();
+        _out.WriteLine($"PERSON {who}: {mine.Select(h => h.EmployeeName).Distinct().FirstOrDefault()} ids {string.Join("+", mine.Select(h => h.SourceEmployeeId).Distinct())}; " +
+                       $"period hours all {mine.Sum(h => h.RecentTotalHrs):N1}, billable {mine.Sum(h => h.RecentBillableHrs):N1}, production {mine.Sum(h => h.RecentEngHrs + h.RecentDraftHrs):N1}");
+        _out.WriteLine("wbs1       st  myHrs  projProd   contract     posted   unposted  %billed  posted$/hr  incl.unposted$/hr  name");
+        foreach (var h in mine.Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0 && proj.ContainsKey(h.Wbs1)).OrderByDescending(h => h.RecentEngHrs + h.RecentDraftHrs))
+        {
+            var p = proj[h.Wbs1];
+            var my = h.RecentEngHrs + h.RecentDraftHrs;
+            _out.WriteLine($"{p.Wbs1,-10} {p.Status,-2} {my,6:N0} {p.TotalEngDraft,9:N0} {p.TotalFee,10:N0} {p.FeeBilled,10:N0} {p.UnpostedFeeBilled,10:N0} {p.PercentBilledWithUnposted,7:P0} " +
+                           $"{(p.TotalEngDraft > 0 ? p.FeeBilled / p.TotalEngDraft : 0),10:N0} {(p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0),17:N0}  {p.Name}");
+        }
+        _out.WriteLine("NON-PRODUCTION hours in the period by project number (top 15):");
+        foreach (var h in mine.Where(h => h.RecentTotalHrs - (h.RecentEngHrs + h.RecentDraftHrs) > 0)
+                     .OrderByDescending(h => h.RecentTotalHrs - h.RecentEngHrs - h.RecentDraftHrs).Take(15))
+            _out.WriteLine($"  {h.Wbs1,-10} total {h.RecentTotalHrs,7:N1} prod {h.RecentEngHrs + h.RecentDraftHrs,7:N1} billable {h.RecentBillableHrs,7:N1}  {(proj.TryGetValue(h.Wbs1, out var q) ? q.Name : "(not a project row)")}");
     }
 
     private static double Spearman(IEnumerable<double> a, IEnumerable<double> b)

@@ -38,6 +38,16 @@ public sealed class EmployeeProjectHours
     public double BillableHrs { get; init; }
     public double TotalHrs { get; init; }
     public DateTime? HireDate { get; init; }
+
+    // The review period (EmployeePerformanceService.ReviewWindowMonths back from today): the grade is computed on
+    // these; the fields above are the whole history (row 10365, Ian 19 Dec).
+    public double RecentEngHrs { get; init; }
+    public double RecentDraftHrs { get; init; }
+    public double RecentBillableHrs { get; init; }
+    public double RecentTotalHrs { get; init; }
+    /// <summary>Leave in the review period (EmployeePerformanceService.LeaveWbs1): not available time, so it is taken
+    /// out of billable % (row 10365: Jason's 241 h of holiday and vacation counted against him).</summary>
+    public double RecentLeaveHrs { get; init; }
 }
 
 public sealed class QuarterlyEmployeeHours

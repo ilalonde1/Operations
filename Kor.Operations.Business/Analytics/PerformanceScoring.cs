@@ -49,37 +49,16 @@ public static class PerformanceScoring
     {
         if (groups.Count > 0)
         {
-            var feePerHrs = groups.Where(r => r.FeePerHr > 0).Select(r => r.FeePerHr).OrderBy(v => v).ToList();
-            var n = feePerHrs.Count;
+            ScoreWithinRole(groups);
             foreach (var row in groups)
             {
-                if (n > 1 && row.FeePerHr > 0)
-                {
-                    // Percentile rank: (values below this) / (n - 1) gives 0-100 range
-                    // Lowest = 0, highest = 100, properly distributed
-                    var below = feePerHrs.Count(v => v < row.FeePerHr);
-                    row.EfficiencyScore = Math.Min(100, ((double)below / (n - 1)) * 100);
-                }
-                else if (n == 1 && row.FeePerHr > 0)
-                {
-                    // Only one employee with hours — default to median
-                    row.EfficiencyScore = 50;
-                }
-                // else: no FeePerHr data — EfficiencyScore stays at 50 (default)
-
-                // Composite: Billable Rate 30% + Efficiency 40% + Project Health 30%
-                row.ProductivityScore = Math.Round(
-                    row.BillableRateScore * 0.30 +
-                    row.EfficiencyScore * 0.40 +
-                    row.ProjectHealthScore * 0.30, 0);
-
-                // Consistency: coefficient of variation of hours across projects (lower = steadier workload)
+                // Consistency: coefficient of variation of the period's hours across projects (lower = steadier)
                 var hrsPerProject = employeeProjectHours
                     .Where(e => e.EmployeeId.Equals(row.EmployeeId, StringComparison.OrdinalIgnoreCase)
-                        && projectIsKnown(e.Wbs1) && (e.EngHrs + e.DraftHrs) > 0)
+                        && projectIsKnown(e.Wbs1) && (e.RecentEngHrs + e.RecentDraftHrs) > 0)
                     // One value per project: a person with two Deltek IDs (row 10364) can have a row under each.
                     .GroupBy(e => e.Wbs1, StringComparer.OrdinalIgnoreCase)
-                    .Select(g => g.Sum(e => e.EngHrs + e.DraftHrs))
+                    .Select(g => g.Sum(e => e.RecentEngHrs + e.RecentDraftHrs))
                     .ToList();
                 if (hrsPerProject.Count >= 3)
                 {
@@ -93,7 +72,7 @@ public static class PerformanceScoring
                 {
                     var peerGroup = groups
                         .Where(p => p != row
-                            && p.FeePerHr > 0
+                            && p.FeePerHr > 0 && p.HasGrade
                             && p.PrimaryConstructionType.Equals(row.PrimaryConstructionType, StringComparison.OrdinalIgnoreCase))
                         .Select(p => p.FeePerHr)
                         .ToList();
@@ -110,19 +89,41 @@ public static class PerformanceScoring
         }
     }
 
-    public static void ScoreEmployeesBackfillPass(List<EmployeeSummaryRow> groups)
+    public static void ScoreEmployeesBackfillPass(List<EmployeeSummaryRow> groups) => ScoreWithinRole(groups);
+
+    /// <summary>Weight of the billable part (the person's own time) in the grade (row 10365; tune with Jim).</summary>
+    public const double BillableWeight = 0.40;
+    /// <summary>Weight of the value-per-hour part.</summary>
+    public const double EfficiencyWeight = 0.60;
+    /// <summary>The score of a person exactly typical for their role on both parts (a B).</summary>
+    public const double TypicalScore = 75;
+
+    /// <summary>The score from its two parts (each 100 = typical for the role): TypicalScore + 0.40 × (billable − 100)
+    /// + 0.60 × (value − 100), within 0..100. Also the check that a stored snapshot was scored by this rule.</summary>
+    public static double ScoreFromParts(double billablePart, double valuePart)
+        => Math.Round(Math.Clamp(TypicalScore + BillableWeight * (billablePart - 100) + EfficiencyWeight * (valuePart - 100), 0, 100), 0);
+
+    /// <summary>
+    /// The one grading rule (row 10365), used by the live summary and the quarterly history alike. Within each
+    /// GradeRole, the TYPICAL person is the median of the graded people: billable part = BillablePct ÷ typical
+    /// BillablePct × 100; value part = ValueIndex ÷ typical ValueIndex × 100; score = ScoreFromParts. No ranking.
+    /// A row without a grade (HasGrade false) scores 0, shown as "n/a" with its reason.
+    /// </summary>
+    public static void ScoreWithinRole(List<EmployeeSummaryRow> groups)
     {
-        var feePerHrs = groups.Where(r => r!.FeePerHr > 0).Select(r => r!.FeePerHr).OrderBy(v => v).ToList();
-        var n = feePerHrs.Count;
-        foreach (var row in groups)
+        foreach (var role in groups.GroupBy(r => r.GradeRole ?? "", StringComparer.OrdinalIgnoreCase))
         {
-            if (n > 1 && row!.FeePerHr > 0)
+            var graded = role.Where(r => r.HasGrade).ToList();
+            var typicalBillable = Median(graded.Select(r => r.BillablePct).ToList());
+            var typicalValue = Median(graded.Select(r => r.ValueIndex).ToList());
+            foreach (var row in role)
             {
-                var below = feePerHrs.Count(v => v < row.FeePerHr);
-                row.EfficiencyScore = Math.Min(100, ((double)below / (n - 1)) * 100);
+                row.RoleGroupSize = graded.Count;
+                if (!row.HasGrade) { row.BillableRateScore = 0; row.EfficiencyScore = 0; row.ProductivityScore = 0; continue; }
+                row.BillableRateScore = typicalBillable > 0 ? row.BillablePct / typicalBillable * 100 : 100;
+                row.EfficiencyScore = typicalValue > 0 ? row.ValueIndex / typicalValue * 100 : 100;
+                row.ProductivityScore = ScoreFromParts(row.BillableRateScore, row.EfficiencyScore);
             }
-            row!.ProductivityScore = Math.Round(
-                row.BillableRateScore * 0.30 + row.EfficiencyScore * 0.40 + row.ProjectHealthScore * 0.30, 0);
         }
     }
 

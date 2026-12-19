@@ -27,7 +27,9 @@ namespace Kor.Operations.PMTools
 
             foreach (var row in rows)
             {
-                if (string.IsNullOrWhiteSpace(row.EmployeeId)) continue;
+                // A row without a grade (too few hours, row 10365) is not stored: Compensation reads the latest
+                // stored score as the person's grade, and a 0 for "n/a" would read as an F.
+                if (string.IsNullOrWhiteSpace(row.EmployeeId) || !row.HasGrade) continue;
 
                 const string sql = @"
 MERGE dbo.EmployeeScoreSnapshots AS t
