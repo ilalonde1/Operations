@@ -118,6 +118,98 @@ public sealed class HistoricalEmployeeSummaryLiveTests
                        $"fee/hr~closed fee/hr {Spearman(stats.Select(s => s.FeePerHr), stats.Select(s => s.ClosedFph)):N2}");
     }
 
+    /// <summary>
+    /// Row 10365: split-half reliability of each grade component. Each person's quarterly hours (tkDetail by year and
+    /// quarter, folded per person) are split into odd and even quarters; each component is computed on each half and
+    /// the two halves are rank-correlated across the people graded. A component that ranks people differently on two
+    /// halves of their own work measures the work's luck, not the person. Read-only; asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveSplitHalfReliability()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (rows, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None);
+        var quarterly = svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The same people the summary grades, with their folded IDs.
+        var people = EmployeePerformanceService.Build(rows, hours, excluded)
+            .Where(r => r.TotalEngHrs + r.TotalDraftHrs >= 500).ToList();
+        var idToPerson = people.SelectMany(p => p.DeltekIds.Select(id => (id, p.EmployeeId)))
+            .ToDictionary(x => x.id, x => x.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var medianBilledByType = rows.Where(p => p.TotalEngDraft >= 50 && p.FeeBilled > 0)
+            .GroupBy(p => string.IsNullOrWhiteSpace(p.ConstructionType) ? "(none)" : p.ConstructionType.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Select(p => p.FeeBilled / p.TotalEngDraft).ToList()), StringComparer.OrdinalIgnoreCase);
+
+        var comps = new Dictionary<string, Func<List<QuarterlyEmployeeHours>, double?>>
+        {
+            ["billable % (own time)"] = q => q.Sum(h => h.TotalHrs) > 100 ? q.Sum(h => h.BillableHrs) / q.Sum(h => h.TotalHrs) : null,
+            ["contract fee/hr (today's 40%)"] = q => Share(q, p => p.TotalFee),
+            ["billed fee/hr"] = q => Share(q, p => p.FeeBilled),
+            ["billed fee/hr vs same-type median"] = q => Share(q, p =>
+                medianBilledByType.TryGetValue(string.IsNullOrWhiteSpace(p.ConstructionType) ? "(none)" : p.ConstructionType.Trim(), out var m) && m > 0
+                    ? p.FeeBilled / m : 0, perHourIndex: true),
+            ["project health (today's 30%)"] = q =>
+            {
+                var on = q.Where(h => proj.ContainsKey(h.Wbs1) && h.EngHrs + h.DraftHrs > 0).ToList();
+                var tot = on.Sum(h => h.EngHrs + h.DraftHrs);
+                if (tot < 100) return null;
+                return on.Where(h => proj[h.Wbs1].EstEngBudget <= 0 || proj[h.Wbs1].EngHrs <= proj[h.Wbs1].EstEngBudget * Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor)
+                         .Sum(h => h.EngHrs + h.DraftHrs) / tot;
+            },
+        };
+
+        double? Share(List<QuarterlyEmployeeHours> q, Func<HistoricalProjectRow, double> value, bool perHourIndex = false)
+        {
+            var on = q.Where(h => proj.TryGetValue(h.Wbs1, out var p) && p.TotalEngDraft > 0 && h.EngHrs + h.DraftHrs > 0).ToList();
+            var tot = on.Sum(h => h.EngHrs + h.DraftHrs);
+            if (tot < 100) return null;
+            // fee share = value x (my hours / project hours); per hour = / my hours. For the index, value is already
+            // billed fee / (type median $/hr), so value / project hours is the project's $/hr as a multiple of its type.
+            return on.Sum(h => value(proj[h.Wbs1]) * (h.EngHrs + h.DraftHrs) / proj[h.Wbs1].TotalEngDraft) / tot;
+        }
+
+        var byPerson = quarterly.Where(h => idToPerson.ContainsKey(h.EmployeeId))
+            .GroupBy(h => idToPerson[h.EmployeeId], StringComparer.OrdinalIgnoreCase).ToList();
+        _out.WriteLine($"SPLIT-HALF over {byPerson.Count} people with 500+ production hours; quarters {quarterly.Min(h => h.Year)}-{quarterly.Max(h => h.Year)}; odd vs even quarter index");
+        foreach (var (name, f) in comps)
+        {
+            var pairs = byPerson.Select(g =>
+            {
+                var odd = g.Where(h => ((h.Year * 4 + h.Quarter) % 2) == 1).ToList();
+                var even = g.Where(h => ((h.Year * 4 + h.Quarter) % 2) == 0).ToList();
+                return (A: f(odd), B: f(even));
+            }).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+            _out.WriteLine($"  {name,-38} rho {Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)),5:N2}  (n {pairs.Count})");
+        }
+        // Split by PROJECT (stable hash of WBS1): the two halves are different work, so a project-level figure cannot
+        // agree with itself just because the same projects sit in both halves (they do in the quarter split).
+        static int Half(string wbs1) { unchecked { var h = 17; foreach (var c in wbs1.Trim().ToUpperInvariant()) h = h * 31 + c; return h & 1; } }
+        _out.WriteLine("SPLIT-HALF BY PROJECT (different work in each half):");
+        foreach (var (name, f) in comps)
+        {
+            var pairs = byPerson.Select(g => (A: f(g.Where(h => Half(h.Wbs1) == 0).ToList()), B: f(g.Where(h => Half(h.Wbs1) == 1).ToList())))
+                .Where(p => p.A.HasValue && p.B.HasValue).ToList();
+            _out.WriteLine($"  {name,-38} rho {Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)),5:N2}  (n {pairs.Count})");
+        }
+        // Recent vs older: the same component on the last 8 quarters vs everything before.
+        var cut = quarterly.Max(h => h.Year * 4 + h.Quarter) - 8;
+        _out.WriteLine($"RECENT (last 8 quarters) vs EARLIER, same people:");
+        foreach (var (name, f) in comps)
+        {
+            var pairs = byPerson.Select(g => (A: f(g.Where(h => h.Year * 4 + h.Quarter > cut).ToList()), B: f(g.Where(h => h.Year * 4 + h.Quarter <= cut).ToList())))
+                .Where(p => p.A.HasValue && p.B.HasValue).ToList();
+            _out.WriteLine($"  {name,-38} rho {Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)),5:N2}  (n {pairs.Count})");
+        }
+    }
+
     private static double Spearman(IEnumerable<double> a, IEnumerable<double> b)
     {
         static double[] Ranks(double[] v)
