@@ -1,14 +1,14 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 13:59 (session 0370f7ac, Operations lead; financials after Jim's 18 Dec call). Read first.
+## STATE NOW - 19 Dec 14:32 (session 458ed34b closed row 10364; the rest as session 0370f7ac left it at 13:59, Operations lead; financials after Jim's 18 Dec call). Read first.
 
 **Un-parked for financials only** (Framework lanes/2026-12-18/HANDOVER-OPS-FINANCIALS-JIM-CALL-3.md). BD stays off (#156700).
 Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until Ian says so** (#157032). App zip is his call.
 
-**Pushed: origin/develop = aef917a8 (19 Dec 14:2x) before this handover commit** (13 commits of this session, all reviewed approve 5701-5721, plus merge 66ed5460).
+**Pushed: origin/develop = aef917a8 (committed 19 Dec 14:28:45) before this handover commit** (session 0370f7ac: 13 commits, reviewed approve 5701-5721, plus merge 66ed5460 and handover 2ef394b6; session 458ed34b: ac574757 + aef917a8, reviewed approve 5724-5725).
 - Row 10364 (Jim call fixes): X33 Draft% column (Fee Band / Construction Type / Year grids + panels); X32 one row per
   person (EmployeeIdentity folds an inactive Deltek ID into the one active ID with the same name: Mark P0011->E0062,
-  Jeremy P0015->C0062); X8 Staff Utilization period picker (4/8/12/26/52 wk, YTD; default 12 wk). **DONE 19 Dec 14:31**
+  Jeremy P0015->C0062); X8 Staff Utilization period picker (4/8/12/26/52 wk, YTD; default 12 wk). **DONE 19 Dec 14:31:52** (row closed)
   (session 458ed34b): all three looked at in the running app; one fault fixed (YTD subtitle said "over the last Year to
   date") in ac574757 + aef917a8, pushed; row closed with the evidence.
 - Row 10365 (grading for reviews, Ian "as accurate as possible"): Employee Summary grade rebuilt in place. HOW: billable %
