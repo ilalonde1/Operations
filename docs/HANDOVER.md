@@ -1,6 +1,39 @@
 # Operations - HANDOVER
 
-## STATE NOW - 15 Dec 18:13 (session 1534a567, Operations lead; parked by Ian). Read first.
+## STATE NOW - 19 Dec 13:59 (session 0370f7ac, Operations lead; financials after Jim's 18 Dec call). Read first.
+
+**Un-parked for financials only** (Framework lanes/2026-12-18/HANDOVER-OPS-FINANCIALS-JIM-CALL-3.md). BD stays off (#156700).
+Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until Ian says so** (#157032). App zip is his call.
+
+**Pushed: develop = origin/develop = 58baef54** (13 commits of this session, all reviewed approve 5701-5721, plus merge 66ed5460).
+- Row 10364 (Jim call fixes): X33 Draft% column (Fee Band / Construction Type / Year grids + panels); X32 one row per
+  person (EmployeeIdentity folds an inactive Deltek ID into the one active ID with the same name: Mark P0011->E0062,
+  Jeremy P0015->C0062); X8 Staff Utilization period picker (4/8/12/26/52 wk, YTD; default 12 wk). **Still owed: look at the
+  Draft% grids and the Staff Utilization picker in the running app** (only Employee Summary was looked at); then close the row.
+- Row 10365 (grading for reviews, Ian "as accurate as possible"): Employee Summary grade rebuilt in place. HOW: billable %
+  of AVAILABLE hours (leave 99999-03/04/05/06/12 out), last 24 months; value = ContributionModel (ridge "adjusted plus-minus"
+  of ln(project billed $/hr / fee-band median) on team hour shares, every project since 2020, lambda 8, 80% range); each
+  vs the typical (median) graded person of the role (Engineering/Drafting); score = 75 + 0.4(b-100) + 0.6(v-100); band
+  Above/Typical/Below only when the whole range is; GradeReasoning text per person (detail panel first block + Grade
+  tooltip); partners and <500 production h = n/a; exclusions E0036 Ian, E0050 Daler, E0044 Tyler, E0003 Ken (App.config).
+  Evidence (HistoricalEmployeeSummaryLiveTests, KOR_FINANCIALS_RENDER_LIVE=1, read-only): predictive 0.65 vs 0.46 simple,
+  billable 0.80 (#157026); split-half (#157021, #157025); dead ends #157020 (no per-person billing), RPAssignment 0 planned
+  hours, LD comments 2%. Live 19 Dec: Omar 91 above, Conor 61 below, 12 typical. Looked at on screen 19 Dec (#157033).
+  Compensation now reads only current-rule scores of the newest quarter (n/a -> baseline 75; partners now 75 there).
+
+**Waiting on Ian:** (1) release; (2) KOR-APP01 MCP setting McpOptions.EmployeeSummaryExcludedIds is still
+IANLALONDE,DALERSINGH (matches nobody) -> E0036,E0050,E0044,E0003 (live server, his change); (3) optional migration: a
+rule-version column on dbo.EmployeeScoreSnapshots (today "current rule" = |score - ScoreFromParts(parts)| <= 0.5);
+(4) main branch is far behind develop (#156649 era; the SD session raised it); (5) Outlook ribbon rename a6ffca5e ships
+with the next release. Jim-call items still open on people: X26 who sees grading; X34/X35 Deltek categories; X18 meeting.
+Not done, noted: "Workload Pattern" shows Erratic for most people (Jim X39) - threshold unreviewed; row 10356 left open
+(13 gated SD tests never run - told the SD session).
+
+**Traps:** the app is single-instance - close Ian's installed app before driving a debug build; the Historical window is
+owned by Financials, so find it with EnumWindows, not UIA root children; tools/BigTicketDiff/Interact-App.ps1 drives clicks.
+A command with a stray `cat` waits forever on stdin (cost a 10-min hang 19 Dec).
+
+## STATE at 15 Dec 18:13 (session 1534a567, Operations lead; parked by Ian).
 
 **PARKED.** Ian 15 Dec: "I'm going to come back to all of this but close it for now". Every row stays open; start nothing until Ian
 says so. BD waits too: "I don't really want to focus on BD right now" (#156700), so do not propose BD work.
