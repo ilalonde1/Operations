@@ -35,10 +35,6 @@ internal sealed record MasterPublishBindingRefusal(string DetailNumber, long Vie
 {
     internal bool Renamed => NameInFile is not null;
 
-    /// <summary>A renamed drafting view or legend can be re-bound to its view under the name it has now (detail.RecordOccurrence); a
-    /// deleted one cannot - which view shows it now is a person's answer (Add detail / Reconcile).</summary>
-    internal bool CanReBind => Renamed && KindInFile is "DraftingView" or "Legend";
-
     internal string Describe() => Renamed
         ? $"{DetailNumber}: view {ViewId} is bound as \"{BoundName}\" but is named \"{NameInFile}\" in the authoring file (renamed)"
         : $"{DetailNumber}: view {ViewId} (\"{BoundName}\") is not in the authoring file (deleted)";
@@ -374,7 +370,7 @@ internal sealed class MasterPublisher
 
             var initialViews = await QueryViewsAsync(_options.AuthoringPath, bridgeTimeout);
             // F05 (audit 18 Dec): a renamed view, or an approved detail's deleted one, stops the publish here - before prepare, which
-            // refuses it too (bridge 1.0.86) - named, so the person can re-bind it; ResolveDetailViews used to skip it silently.
+            // refuses it too (bridge 1.0.86) - named, with how to fix it (N06: no re-bind offer); ResolveDetailViews used to skip it silently.
             var bindingRefusals = BindingRefusals(initialViews, bindings, approved);
             if (bindingRefusals.Count > 0)
                 throw new MasterPublishBindingRefusedException(bindingRefusals);

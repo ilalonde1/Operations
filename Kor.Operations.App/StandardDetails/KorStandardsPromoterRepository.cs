@@ -472,7 +472,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             AddNVarCharDistinguishingEmpty(cmd, "@Discipline", 32, discipline);
         });
 
-    /// <summary>Upsert on (DocumentName, ViewElementId) — how reconcile heals a renamed view.</summary>
+    /// <summary>Upsert on (DocumentName, ViewElementId). N06 (audit 18 Dec): NOT a rename - detail.RecordOccurrence (db 102) also writes
+    /// SizeToken, ViewGroup, DrawingType and OnSheet, NULL here, so a renamed view re-bound through it leaves its sheet. Publish no longer
+    /// offers that re-bind; a rename-only procedure is KOR.Drafter's (after the pilot).</summary>
     internal async Task<(bool ok, string message)> RecordOccurrenceAsync(
         string documentName, long viewElementId, string viewName, string viewKind,
         string? detailNumber, string changedBy, string basis)

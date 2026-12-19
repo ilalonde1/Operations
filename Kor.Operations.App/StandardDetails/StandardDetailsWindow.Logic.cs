@@ -1145,38 +1145,13 @@ public partial class StandardDetailsWindow
         }
         catch (MasterPublishBindingRefusedException ex)
         {
-            // F05 (audit 18 Dec): a renamed or deleted drawing stops the publish, named; a renamed one is offered its re-bind.
+            // F05 (audit 18 Dec): a renamed or deleted drawing stops the publish, named (detail, view id, both names).
+            // N06 (audit 18 Dec): no re-bind offer - accepting it blanked the occurrence's OnSheet, SizeToken, ViewGroup and DrawingType
+            // (detail.RecordOccurrence writes all of them). The refusal and how to fix it, advice only; nothing is changed.
             SetActivityMessage($"Publish stopped: {ex.Refusals.Count} drawing(s) were renamed or deleted in the authoring file. Nothing was published.", BannerTone.Warning);
             Log.Warning("Standard Details: publish stopped by renamed or deleted bindings. {Refusals}", ex.Message);
             EndLongRunning();
-            var reBindable = ex.Refusals.Where(r => r.CanReBind).ToList();
-            if (reBindable.Count == 0 || _promoterRepo is null)
-            {
-                MessageBox.Show(this, ex.Message + "\n\n" + BindingRefusalAdvice, "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            if (MessageBox.Show(this, ex.Message + "\n\n" + ReBindQuestion(reBindable, reBindable.Count < ex.Refusals.Count), "Standard Details - Publish to Master Stopped",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                return;
-
-            var lines = new List<string>();
-            foreach (var r in reBindable)
-            {
-                try
-                {
-                    var (ok, message) = await _promoterRepo.RecordOccurrenceAsync(r.DocumentName, r.ViewId, r.NameInFile!, r.KindInFile!, r.DetailNumber, _userIdentity, ReBindBasis);
-                    lines.Add($"{r.DetailNumber}: {(ok ? $"re-bound to \"{r.NameInFile}\"" : "NOT re-bound - " + message)}");
-                }
-                catch (Exception rebindFailure)
-                {
-                    Log.Warning(rebindFailure, "Standard Details: re-bind of {DetailNumber} failed", r.DetailNumber);
-                    lines.Add($"{r.DetailNumber}: NOT re-bound - {rebindFailure.Message}");
-                }
-            }
-
-            MessageBox.Show(this, string.Join("\n", lines) + "\n\nNothing was published. Publish to Master again to publish with the drawings as they are now named.",
-                "Standard Details - Re-bind", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, BindingRefusalText(ex), "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (MasterPublishDriftException ex)
         {
@@ -1198,14 +1173,14 @@ public partial class StandardDetailsWindow
         }
     }
 
-    /// <summary>F05: what the person is asked before the renamed drawings are re-bound (detail.RecordOccurrence, under the name each has now).</summary>
-    internal static string ReBindQuestion(IReadOnlyList<MasterPublishBindingRefusal> reBindable, bool anyNotReBindable = false)
-        => $"Re-bind {Plural(reBindable.Count, "detail")} to the view as it is now named in the authoring file?\n"
-           + string.Join("\n", reBindable.Select(r => $"- {r.DetailNumber}: \"{r.BoundName}\" becomes \"{r.NameInFile}\""))
-           + "\n\nAnswer No if a view was renamed by mistake: name it back in the authoring file, save it, then publish again."
-           + (anyNotReBindable ? "\n" + BindingRefusalAdvice : "");
+    /// <summary>F05 + N06: what a publish stopped by renamed or deleted drawings says - each one named (detail, view id, the catalogue's name and
+    /// the file's), then how to fix it. Advice only: the app offers no re-bind (N06).</summary>
+    internal static string BindingRefusalText(MasterPublishBindingRefusedException ex) => ex.Message + "\n\n" + BindingRefusalAdvice;
 
-    internal const string BindingRefusalAdvice = "For a deleted drawing, or a renamed view that is not a drafting view or legend, use Add detail (or Reconcile) to bind the detail to the view that shows it now, then publish again.";
+    internal const string BindingRefusalAdvice = "To fix it, a renamed view: name it back in the authoring file exactly as the catalogue has it (the name bound above), "
+        + "save and close the file, then publish again. A deleted view: put it back in the authoring file, save and close it, then publish again. "
+        + "If the new name or the deletion is meant to stay, the catalogue's binding of that detail has to change first, and no button in this app changes it: "
+        + "tell Ian the detail number and view id above. Nothing was changed in the catalogue.";
 
     /// <summary>F01: the question before a publish leaves the office placements it cannot build out of the MASTER's sheets.</summary>
     internal const string LayoutLeaveOutQuestion = "Publish without these placements? They are left off the MASTER's sheets, and each is named in the summary. "
@@ -1214,8 +1189,6 @@ public partial class StandardDetailsWindow
     /// <summary>F33: why Approve does nothing on a PC that cannot reach the Revit computer.</summary>
     internal const string ApprovalNeedsRevit = "Approving a detail reads its drawing on the Revit computer, so the approval names the drawing approved. "
         + "This PC is not set up to reach it (StandardDetails.BridgeRoot). Nothing was approved. Tell Ian.";
-
-    internal const string ReBindBasis = "Re-bound at Publish to Master: the view was renamed in the authoring file (F05)";
 
     /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
     private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options, IReadOnlySet<string>? stale = null)

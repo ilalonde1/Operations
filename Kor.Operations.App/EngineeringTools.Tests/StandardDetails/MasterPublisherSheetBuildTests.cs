@@ -295,8 +295,12 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Null(MasterPublishLayoutRefusal.TryRead("The office layout cannot be built: every placement on D1.01 is refused, so apply would take every detail off it: x"));
     }
 
+    /// <summary>N06 (audit 18 Dec): a stopped publish offers no re-bind (accepting it blanked OnSheet and three other catalogue fields). The
+    /// message names each refused drawing - detail, view id, the catalogue's name and the file's - and ends with how to fix it, advice only.
+    /// Also a source read: nothing in the app calls RecordOccurrenceAsync, and the window has no re-bind question. Does not cover the WPF
+    /// dialog itself (BindingRefusalText is what it shows). A same-class fault it would miss: a re-bind reached through another repository method.</summary>
     [Fact]
-    public void Only_a_renamed_drafting_view_or_legend_is_offered_its_re_bind()
+    public void A_renamed_or_deleted_drawing_is_named_with_advice_and_never_re_bound()
     {
         var views = new[] { new MasterPublisher.BridgeView(101, "A2", "DraftingView"), new MasterPublisher.BridgeView(103, "C2", "Legend"), new MasterPublisher.BridgeView(104, "D2", "FloorPlan") };
         var bindings = new[]
@@ -310,10 +314,21 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
         var refusals = MasterPublisher.BindingRefusals(views, bindings, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "KOR-D-00001", "KOR-D-00002" });
 
-        Assert.Equal(new[] { "KOR-D-00001 True", "KOR-D-00002 False", "KOR-D-00003 True", "KOR-D-00004 False" }, refusals.Select(r => $"{r.DetailNumber} {r.CanReBind}"));
-        var question = StandardDetailsWindow.ReBindQuestion(refusals.Where(r => r.CanReBind).ToList(), anyNotReBindable: true);
-        Assert.StartsWith("Re-bind 2 details to the view as it is now named in the authoring file?\n- KOR-D-00001: \"A\" becomes \"A2\"\n- KOR-D-00003: \"C\" becomes \"C2\"", question);
-        Assert.EndsWith(StandardDetailsWindow.BindingRefusalAdvice, question);
+        Assert.Equal(new[] { "KOR-D-00001 True", "KOR-D-00002 False", "KOR-D-00003 True", "KOR-D-00004 True" }, refusals.Select(r => $"{r.DetailNumber} {r.Renamed}"));
+        var text = StandardDetailsWindow.BindingRefusalText(new MasterPublishBindingRefusedException(refusals));
+        Assert.Contains("- KOR-D-00001: view 101 is bound as \"A\" but is named \"A2\" in the authoring file (renamed)", text);
+        Assert.Contains("- KOR-D-00002: view 102 (\"B\") is not in the authoring file (deleted)", text);
+        Assert.EndsWith("\n\n" + StandardDetailsWindow.BindingRefusalAdvice, text);
+        Assert.DoesNotContain("Re-bind", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Add detail", text, StringComparison.Ordinal);
+
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "Kor.Operations.App", "StandardDetails"))) root = Path.GetDirectoryName(root)!;
+        var app = Directory.EnumerateFiles(Path.Combine(root, "Kor.Operations.App", "StandardDetails"), "*.cs")
+            .Where(p => !p.EndsWith("KorStandardsPromoterRepository.cs", StringComparison.Ordinal))
+            .Select(File.ReadAllText).ToList();
+        Assert.Equal(0, app.Count(s => s.Contains("RecordOccurrenceAsync(", StringComparison.Ordinal)));
+        Assert.Equal(0, app.Count(s => s.Contains("ReBindQuestion", StringComparison.Ordinal)));
     }
 
     [Fact]
