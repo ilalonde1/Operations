@@ -23,9 +23,9 @@ namespace Kor.Operations.PMTools;
 ///  4. Each part is compared with the TYPICAL (median) graded person in the same role (Engineering or Drafting, by
 ///     their production hours): 100 = typical. No ranking, no curve: 2% below typical is 2% below.
 ///  5. Score = 75 + 0.40 × (billable part − 100) + 0.60 × (value part − 100), held within 0..100. Typical = 75 (B).
-///  6. No grade ("n/a", with the reason) for partners (they are judged as project leads in PM Summary: Jason Stuart
-///     led 82 jobs and booked 920 h of firm overhead in the period, which a billable % reads as idle) and for
-///     anyone under <see cref="MinGradeProductionHours"/> production hours in the period.
+///  6. Partners are graded by the same rule as everyone, in Engineering or Drafting by their hours (Ian 19 Dec:
+///     "I WANT partners included in the grading", "Why are we grading them differently?"; record #157036). No grade
+///     ("n/a", with the reason) only for anyone under <see cref="MinGradeProductionHours"/> production hours.
 ///  Project health is shown, not graded: it is the PM's estimate and the project's outcome.
 /// </summary>
 public static class EmployeePerformanceService
@@ -69,7 +69,6 @@ public static class EmployeePerformanceService
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
         => medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
 
-    public static bool IsPartnerId(string employeeId) => employeeId.StartsWith("P", StringComparison.OrdinalIgnoreCase);
 
     /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
     /// move with the screen's filters.</param>
@@ -146,8 +145,7 @@ public static class EmployeePerformanceService
                 var id = g.Key;
                 var prod = engHrs + draftHrs;
                 var role = prod == 0 ? "Inspector" : engHrs >= draftHrs ? "Engineering" : "Drafting";
-                var reason = IsPartnerId(id) ? "Partner: judged as a project lead in PM Summary, not on staff measures"
-                    : prod == 0 ? "No engineering or drafting hours in the period"
+                var reason = prod == 0 ? "No engineering or drafting hours in the period"
                     : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
                     : "";
                 return new EmployeeSummaryRow
@@ -163,7 +161,7 @@ public static class EmployeePerformanceService
                     AttributedFee = working.Sum(w => w.BilledShare),
                     AvgProjectFee = working.Count > 0 ? working.Average(w => projectLookup[w.Wbs1].TotalFee) : 0,
                     PrimaryRole = role,
-                    GradeRole = IsPartnerId(id) ? "Partner" : role,
+                    GradeRole = role,
                     HasGrade = reason.Length == 0,
                     NoGradeReason = reason,
                     RawValueIndex = indexedHrs > 0 ? weightedSum / indexedHrs : 1.0,

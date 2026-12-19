@@ -7,7 +7,7 @@ namespace Kor.Operations.Mcp.Tests.Analytics;
 /// <summary>
 /// The grade as Ian approved it on 19 Dec (row 10365): review period only, billable % on AVAILABLE hours (leave out),
 /// value index = billed $/hr vs the typical for the same fee size, pulled toward typical, compared with the typical
-/// person of the same role; partners and thin data not graded.
+/// person of the same role; partners graded like everyone; thin data not graded.
 /// </summary>
 public sealed class EmployeePerformanceServiceTests
 {
@@ -139,8 +139,9 @@ public sealed class EmployeePerformanceServiceTests
     }
 
     [Fact]
-    public void Build_PartnersAndThinDataAreNotGraded_AndSayWhy()
+    public void Build_PartnersAreGradedLikeEveryone_ThinDataIsNotAndSaysWhy()
     {
+        // Ian 19 Dec: "I WANT partners included in the grading" / "Why are we grading them differently?" (#157036).
         var rows = EmployeePerformanceService.Build(
             [Project("P1", fee: 200_000, billed: 150_000, prodHrs: 1500, constructionType: "")],
             [
@@ -151,16 +152,16 @@ public sealed class EmployeePerformanceServiceTests
             []);
 
         var partner = rows.Single(r => r.EmployeeId == "P0006");
-        Assert.False(partner.HasGrade);
-        Assert.Equal("n/a", partner.ProductivityGrade);
-        Assert.StartsWith("Partner", partner.NoGradeReason);
+        Assert.True(partner.HasGrade);
+        Assert.Equal("Engineering", partner.GradeRole);   // same group as the staff engineer, by hours
+        Assert.Equal("", partner.NoGradeReason);
         var thin = rows.Single(r => r.EmployeeId == "E2");
         Assert.False(thin.HasGrade);
         Assert.Contains("500", thin.NoGradeReason);
         var e1 = rows.Single(r => r.EmployeeId == "E1");
         Assert.True(e1.HasGrade);
-        Assert.Equal(1, e1.RoleGroupSize);
-        Assert.Equal(75.0, e1.ProductivityScore, 6);   // alone in the role: the typical engineer
+        Assert.Equal(2, e1.RoleGroupSize);                // the partner and the staff engineer
+        Assert.Equal(2, partner.RoleGroupSize);
     }
 
     [Fact]

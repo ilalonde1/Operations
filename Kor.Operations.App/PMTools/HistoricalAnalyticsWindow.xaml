@@ -623,7 +623,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Role" Binding="{Binding GradeRole}" Width="80">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="The group this person is graded against: Engineering or Drafting (whichever hours they log more of in the last 24 months), or Partner (judged in PM Summary, not graded here)"/></Style>
+                            <Setter Property="ToolTip" Value="The group this person is graded against: Engineering or Drafting (whichever hours they log more of in the last 24 months). Partners are graded the same way."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="#Proj" Binding="{Binding ProjectCount}" Width="48">
@@ -682,7 +682,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Score" Binding="{Binding ScoreDisplay}" SortMemberPath="ProductivityScore" Width="48">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Grade score (0-100). 75 = the typical person in the same role. 75 + 0.4 × (billable % vs typical − 100) + 0.6 × (own value effect vs typical − 100). Value = the person's effect on how their jobs bill against the typical for the job size, teammates held constant, since 2020. Partners and under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
+                            <Setter Property="ToolTip" Value="Grade score (0-100). 75 = the typical person in the same role. 75 + 0.4 × (billable % vs typical − 100) + 0.6 × (own value effect vs typical − 100). Value = the person's effect on how their jobs bill against the typical for the job size, teammates held constant, since 2020. Under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -692,7 +692,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Grade" Binding="{Binding ProductivityGrade}" SortMemberPath="GradeSortKey" Width="45">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = partner (see PM Summary) or under 500 production hours in the last 24 months. Hover a grade for the reasoning behind it."/></Style>
+                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = under 500 production hours in the last 24 months. Hover a grade for the reasoning behind it."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">

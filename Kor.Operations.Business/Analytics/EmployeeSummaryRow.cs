@@ -57,7 +57,7 @@ namespace Kor.Operations.PMTools
         // Every figure above (hours, fee, fee/hr, billable %) is the REVIEW PERIOD (last ReviewWindowMonths months);
         // TotalAllHrs is AVAILABLE hours (leave taken out, LeaveHrs). The Career* figures are the whole history.
         /// <summary>The group this person is compared within: Engineering or Drafting (by their production hours);
-        /// Partner and Inspector rows carry no grade here.</summary>
+        /// partners included (Ian 19 Dec). Inspector rows (no production hours) carry no grade.</summary>
         public string GradeRole { get; set; } = "";
         /// <summary>How many graded people share <see cref="GradeRole"/>, this person included.</summary>
         public int RoleGroupSize { get; set; }
