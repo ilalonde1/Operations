@@ -544,6 +544,7 @@ namespace Kor.Operations.PMTools
         public void SetRows(List<HistoricalProjectRow> rows)
         {
             _allRows.Clear();
+            _gradeCache = null; // new project rows: the grade is rebuilt once (row 10365, review 5718)
             _allRows.AddRange(rows);
             RecomputeProjectProfitability();
 
