@@ -1311,8 +1311,20 @@ public partial class SheetComposerWindow : Window
     /// on the canvas (as before), and now also the SAME sheet when the canvas changed since it was opened or saved (a move, a resize, a
     /// detail removed, even the last one). Nothing on the canvas and nothing changed: it does not ask.</summary>
     internal static bool AsksBeforeOpening(int placements, bool sameSheet, string? savedSnapshot, string snapshotNow)
-        => (placements > 0 && !sameSheet)
-           || (savedSnapshot is null ? placements > 0 : !string.Equals(savedSnapshot, snapshotNow, StringComparison.Ordinal));
+        => (placements > 0 && !sameSheet) || HasUnsavedChanges(placements, savedSnapshot, snapshotNow);
+
+    /// <summary>The canvas changed since it was opened or saved (never saved: anything on it). F22 and N08 ask the same question.</summary>
+    internal static bool HasUnsavedChanges(int placements, string? savedSnapshot, string snapshotNow)
+        => savedSnapshot is null ? placements > 0 : !string.Equals(savedSnapshot, snapshotNow, StringComparison.Ordinal);
+
+    /// <summary>N08 (audit 18 Dec): Up/Down rewrites the order of every sheet in the set (db 197 ReorderProjectSheets), which moves every sheet's
+    /// version, so the open sheet's next save was refused as stale (52046) and its unsaved changes lost. Refused while the canvas has unsaved
+    /// changes; null = allowed.</summary>
+    internal static string? ReorderRefusal(int placements, string? savedSnapshot, string snapshotNow)
+        => HasUnsavedChanges(placements, savedSnapshot, snapshotNow) ? ReorderNeedsSavedCanvas : null;
+
+    internal const string ReorderNeedsSavedCanvas = "The canvas has unsaved changes. Save them first (Add to set or Update in set), or open the sheet again to drop them, "
+        + "then move the sheet up or down. Moving a sheet changes every sheet of the set, so changes still on the canvas could not be saved after it. Nothing was moved.";
 
     /// <summary>F21: a placement is "as saved" when its box is within the bridge's 0.5 mm of the box it was opened with (the stored values
     /// go through the canvas's centre arithmetic and back, so exact equality is not expected).</summary>
@@ -1527,6 +1539,12 @@ public partial class SheetComposerWindow : Window
     {
         if (RefuseProjectSetAction()) return;
         if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
+        if (ReorderRefusal(_placements.Count, _savedSheet, SheetSnapshot()) is { } unsaved)
+        {
+            _tell(unsaved, ProjectSetCaption, MessageBoxImage.Information);
+            return;
+        }
+
         var order = _setSheets.Select(s => s.Id).ToList();
         var from = order.IndexOf(sheet.Id);
         var to = from + step;

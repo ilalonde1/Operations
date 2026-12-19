@@ -772,6 +772,48 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>N08 (audit 18 Dec): Up/Down rewrites every sheet's order (db 197), which moves every sheet's version, so with an edit on the canvas
+    /// the next Update in set was refused as stale and the edit lost. Up and Down are refused while the canvas has unsaved changes, in words,
+    /// and nothing is reordered (the set's writer is never called: it has no database here). Does not cover a clean canvas (allowed; the reorder
+    /// itself needs the database - ReorderRefusal's rows below say when it is allowed). A same-class fault it would miss: another action that
+    /// rewrites every sheet of the set (Retire set, Remove sheet) while an edit is on the canvas.</summary>
+    [Fact]
+    public void Up_and_Down_are_refused_while_the_canvas_has_unsaved_changes()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            string Order() => string.Join(",", w.SetSheetsList.Items.Cast<ProjectSheetRow>().Select(s => s.SheetName));
+            var before = Order();
+            world.MoveFirstTo("120");
+            world.Click(w.SheetDownButton);
+            var log = new List<string> { $"down told {world.Told.Count}: {world.Told.LastOrDefault()}" };
+            w.SetSheetsList.SelectedIndex = 1;
+            world.Click(w.SheetUpButton);
+            log.Add($"up told {world.Told.Count}, order kept {Order() == before}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "down told 1: " + SheetComposerWindow.ReorderNeedsSavedCanvas,
+            "up told 2, order kept True",
+        }, seen);
+    }
+
+    [Theory]
+    [InlineData(0, null, "s", false)]    // nothing on the canvas, never saved
+    [InlineData(2, null, "s", true)]     // placed, never saved
+    [InlineData(2, "s", "s", false)]     // opened or saved, unchanged
+    [InlineData(2, "s", "t", true)]      // changed since
+    public void Up_and_Down_are_allowed_only_with_nothing_unsaved_on_the_canvas(int placements, string? saved, string now, bool refused)
+        => Assert.Equal(refused ? SheetComposerWindow.ReorderNeedsSavedCanvas : null, SheetComposerWindow.ReorderRefusal(placements, saved, now));
+
     /// <summary>F21 (audit 18 Dec): an office sheet refuses a detail MOVED off the sheet, keeps a detail saved past the edge (the live
     /// 13 mm above the top), and still refuses no overlap.</summary>
     [Fact]
