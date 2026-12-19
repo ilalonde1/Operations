@@ -1,11 +1,14 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 15:39 (session 458ed34b: row 10364 closed, partners now graded, Jeremy out, how-it-works PDF; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 19 Dec 16:39 (session 458ed34b: row 10364 closed, partners now graded, Jeremy out, how-it-works PDF, grade synopsis; the rest as session 0370f7ac left it at 13:59). Read first.
 
 **15:39 adds:** Jeremy Atkinson left out of grading (Ian: "Remove Jeremy - he's a consultant now"; App.config C0062,P0015,
 7cc2e3d3; 20 of 20 on screen, Jeremy absent). One-page plain-English PDF docs/KOR-Staff-Grading-HowItWorks-2026-12-19-web.pdf
 (8eda4da2, opened for Ian; it names the five left out). Pushed origin/develop 8eda4da2. Review 5733 notes: App.config holds the
 McpServer.Password in plain text (pre-existing, not this work's).
+**16:39 adds:** bold one-line synopsis tops each person's grade explanation (Ian: "add a succinct synopsis - even one line in
+bold"; GradeReasoning.Synopsis, a651537d + f59f61ee, reviews 5735-5736; panel, hover text and Ask AI). Seen on screen.
+Compensation's pay rows still leave partners out (IsPartner), so grading partners changes no pay figure. origin/develop c80122a7.
 
 **Un-parked for financials only** (Framework lanes/2026-12-18/HANDOVER-OPS-FINANCIALS-JIM-CALL-3.md). BD stays off (#156700).
 Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until Ian says so** (#157032). App zip is his call.
