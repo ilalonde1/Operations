@@ -538,6 +538,25 @@ internal sealed class StandardDetailsSheetComposer
 
     internal const string NotApproved = "It was not approved.";
 
+    /// <summary>N01 (audit 18 Dec): whether an approval must name the drawing it approves - a detail (not a sheet) set to human-confirmed.</summary>
+    internal static bool ApprovalNeedsSignature(string toConfidence, bool isSheet)
+        => string.Equals(toConfidence, "human-confirmed", StringComparison.Ordinal) && !isSheet;
+
+    /// <summary>N01 (audit 18 Dec): the ONE way an approval gets its signature. Standard Details' Approve, the Registers' Approve and the
+    /// promotion outbox all call this, so none of them approves a detail without naming the drawing approved. No signature needed
+    /// (a sheet, a reject, another confidence): (null, null). Not set up to reach the Revit computer: (null, the refusal) - the caller
+    /// approves nothing. A drawing that cannot be read throws (AuthoringFileException or the catalogue's refusal) - nothing approved.
+    /// It does NOT cover approvals made before db 210 (all unsigned; their baseline is Ian's call, the lead's to take to him).</summary>
+    internal static async Task<(string? Signature, string? Refusal)> SignApprovalAsync(string detailNumber, string toConfidence, bool isSheet,
+        StandardDetailsMasterPublishOptions? options, KorStandardsReadRepository? reader, TimeSpan bridgeTimeout)
+    {
+        if (!ApprovalNeedsSignature(toConfidence, isSheet)) return (null, null);
+        if (options is not { IsConfigured: true } || reader is null) return (null, StandardDetailsWindow.ApprovalNeedsRevit);
+        var signature = await new StandardDetailsSheetComposer(new DrafterBridgeClient(options.BridgeRoot), options)
+            .ApprovalSignatureAsync(detailNumber, reader, bridgeTimeout);
+        return (signature, null);
+    }
+
     /// <summary>F33 (audit 18 Dec, db 210): the content signature of the drawing a gatekeeper is approving, read in the CURRENT authoring file
     /// (bridge 1.0.86 query viewsignature), so the approval names the drawing it approved and a later change sends the detail back to
     /// pending at the next publish. The view must still have the name the catalogue records.</summary>

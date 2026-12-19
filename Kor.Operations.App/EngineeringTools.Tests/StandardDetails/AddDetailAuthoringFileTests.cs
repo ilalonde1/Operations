@@ -521,6 +521,56 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         Assert.Equal("The Revit computer gave no signature for the drawing of KOR-D-01689 (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian. It was not approved.", old.Message);
     }
 
+    /// <summary>N01 (audit 18 Dec): every approval of a detail - Standard Details' Approve, the Registers' Approve, the promotion outbox -
+    /// signs through ONE signer (SignApprovalAsync): a PC that cannot reach the Revit computer gets the refusal and asks Revit nothing;
+    /// a sheet or a reject needs no signature; and every PromoteAsync call in the app passes the signature that signer gave (Roslyn read
+    /// of StandardDetails/*.cs). Does not cover: a signed approval end to end against a database (needs KorStandards with db 210); the
+    /// approvals made before 210 (all unsigned - Ian's call). A same-class fault it would miss: a caller that passes some other
+    /// string as the fifth argument (the check asks for a variable named signature, not where it came from beyond the file).</summary>
+    [Fact]
+    public async Task Every_approval_signs_through_the_one_signer()
+    {
+        Assert.True(StandardDetailsSheetComposer.ApprovalNeedsSignature("human-confirmed", isSheet: false));
+        Assert.False(StandardDetailsSheetComposer.ApprovalNeedsSignature("human-confirmed", isSheet: true));
+        Assert.False(StandardDetailsSheetComposer.ApprovalNeedsSignature("rejected", isSheet: false));
+
+        var asked = _revit.Requests().Count();
+        Assert.Equal((null, StandardDetailsWindow.ApprovalNeedsRevit),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "human-confirmed", false, null, null, Timeout));
+        Assert.Equal((null, StandardDetailsWindow.ApprovalNeedsRevit),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "human-confirmed", false, new StandardDetailsMasterPublishOptions("", "", ""), null, Timeout));
+        Assert.Equal(((string?)null, (string?)null),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "rejected", false, null, null, Timeout));
+        Assert.Equal(asked, _revit.Requests().Count());
+
+        var folder = Path.Combine(OperationsRoot(), "Kor.Operations.App", "StandardDetails");
+        var calls = Directory.EnumerateFiles(folder, "*.cs")
+            .SelectMany(path =>
+            {
+                var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
+                var signs = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Any(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "SignApprovalAsync" });
+                return root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Where(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "PromoteAsync" })
+                    .Select(i => $"{Path.GetFileName(path)}:{i.ArgumentList.Arguments.Count}:{i.ArgumentList.Arguments.LastOrDefault()?.ToString()}:{signs}");
+            })
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(new[]
+        {
+            "RegistersWindow.xaml.cs:5:signature:True",
+            "StandardDetailsWindow.Logic.cs:5:signature:True",
+            "StandardDetailsWindow.Logic.cs:5:signature:True",
+        }, calls);
+    }
+
+    private static string OperationsRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "Kor.Operations.App", "StandardDetails"))) return dir.FullName;
+        throw new DirectoryNotFoundException("The Operations repository root was not found above " + AppContext.BaseDirectory);
+    }
+
     /// <summary>F08 (audit 18 Dec): the DWG is the PUBLISHED drawing. An edit made in AUTHORING since the last publish is not exported;
     /// a MASTER already open and clean is used where it stands and left open; one open with unsaved changes stops it.</summary>
     [Fact]

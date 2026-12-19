@@ -1575,7 +1575,7 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity) { Owner = this };
+        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions) { Owner = this };
         dlg.ShowDialog();
     }
 
@@ -1892,18 +1892,15 @@ public partial class StandardDetailsWindow
         try
         {
             // F33 (audit 18 Dec, db 210): approving a detail names the drawing approved - read on the Revit computer first; without it, no approval.
-            string? signature = null;
-            if (toConfidence == "human-confirmed" && !detail.IsSheet)
-            {
-                if (_masterPublishOptions is not { IsConfigured: true } options || _korStandardsRepo is null)
-                {
-                    MessageBox.Show(this, ApprovalNeedsRevit, $"Standard Details — {verb}", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
+            // N01: through the one signer the Registers and the outbox also use (StandardDetailsSheetComposer.SignApprovalAsync).
+            if (StandardDetailsSheetComposer.ApprovalNeedsSignature(toConfidence, detail.IsSheet) && _masterPublishOptions is { IsConfigured: true } && _korStandardsRepo is not null)
                 SetActivityMessage($"Reading the drawing of {detail.DetailNumber} on the Revit computer...", BannerTone.Info);
-                signature = await new StandardDetailsSheetComposer(new DrafterBridgeClient(options.BridgeRoot), options)
-                    .ApprovalSignatureAsync(detail.DetailNumber, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            var (signature, refusal) = await StandardDetailsSheetComposer.SignApprovalAsync(detail.DetailNumber, toConfidence, detail.IsSheet,
+                _masterPublishOptions, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            if (refusal is not null)
+            {
+                MessageBox.Show(this, refusal, $"Standard Details — {verb}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
 
             var basis = reason is null ? $"Set to {toConfidence} in Standard Details by {_userIdentity}" : RejectReason.Basis("Standard Details", _userIdentity, reason);
@@ -2055,7 +2052,20 @@ public partial class StandardDetailsWindow
             {
                 var requestedBy = string.IsNullOrWhiteSpace(row.RequestedByUserName) ? "operations" : row.RequestedByUserName!;
                 var basis = $"Approved in Operations Standard Details by {requestedBy}";
-                var result = await _promoterRepo.PromoteAsync(row.DetailNumber, row.TargetConfidence, basis, requestedBy);
+                // N01 (audit 18 Dec): an approval from the outbox names the drawing it approves, through the same signer as Approve;
+                // without a signature the row fails with the reason and nothing is approved.
+                var isSheet = StandardDetailsSheetComposer.ApprovalNeedsSignature(row.TargetConfidence, isSheet: false)
+                    && _korStandardsRepo is not null && await _korStandardsRepo.IsSheetAsync(row.DetailNumber);
+                var (signature, refusal) = await StandardDetailsSheetComposer.SignApprovalAsync(row.DetailNumber, row.TargetConfidence, isSheet,
+                    _masterPublishOptions, _korStandardsRepo, TimeSpan.FromMinutes(5));
+                if (refusal is not null)
+                {
+                    await _repo.MarkOutboxFailedAsync(row.PromotionOutboxId, refusal);
+                    failed++;
+                    continue;
+                }
+
+                var result = await _promoterRepo.PromoteAsync(row.DetailNumber, row.TargetConfidence, basis, requestedBy, signature);
                 if (result.ok)
                 {
                     await _repo.MarkOutboxDoneAsync(row.PromotionOutboxId, result.message);

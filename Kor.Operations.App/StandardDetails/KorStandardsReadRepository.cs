@@ -219,6 +219,19 @@ ORDER BY d.DetailNumber;";
         return rows;
     }
 
+    /// <summary>N01: whether a live catalogue number is a sheet (a sheet's approval names no drawing). Not found: false.</summary>
+    internal async Task<bool> IsSheetAsync(string detailNumber)
+    {
+        const string sql = "SELECT TOP 1 CAST(IsSheet AS int) FROM detail.Detail WHERE DetailNumber = @dn AND RetiredAtUtc IS NULL;";
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@dn", 64, detailNumber.Trim());
+        var result = await cmd.ExecuteScalarAsync();
+        return result is not null and not System.DBNull && System.Convert.ToInt32(result) == 1;
+    }
+
     internal async Task<long?> GetCanonicalViewElementIdAsync(string detailNumber)
     {
         const string sql = @"
