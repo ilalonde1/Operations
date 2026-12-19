@@ -564,8 +564,7 @@ internal sealed class MasterPublisher
 
             // F03 (audit 18 Dec): the drift check compares only the standard sheets' viewports and titles, and only at the start. The
             // MASTER is hashed again here, in full ON THE REVIT COMPUTER (F04, bridge 1.0.87), and must be byte-for-byte the file hashed at
-            // the start; its size and write time are
-            // compared once more at the very moment of the replace.
+            // the start; its size and write time are compared once more at the very moment of the replace.
             var masterChecked = await RequireMasterAsAtStartAsync(controllerMasterPath, inputs.Hashes.MasterSha256, bridgeTimeout);
             steps.Done("MASTER hashed again on the Revit computer: unchanged since the start");
 
@@ -1115,7 +1114,8 @@ internal sealed class MasterPublisher
     }
 
     /// <summary>What this publish is about to build from, hashed (row 9674): the MASTER and AUTHORING files as they are on the share
-    /// now (read in parallel; a file that cannot be read gives null, which matches nothing), the catalogue as read, and whether Revit
+    /// now (hashed by the bridge, one request each; a file not there or moved while hashed gives null, which matches nothing; no hash
+    /// in the reply throws), the catalogue as read, and whether Revit
     /// holds unsaved AUTHORING edits (the ping's "modified"; a reply that does not say counts as unsaved). Also AUTHORING's size and
     /// write time, so the record can tell whether it changed while the publish ran.
     /// F04 (audit 18 Dec): BOTH FILES ARE HASHED IN FULL, every time - on the Revit computer (bridge 1.0.87 query fileinfo "hash": true,
