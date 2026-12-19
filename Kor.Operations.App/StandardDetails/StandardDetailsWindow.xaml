@@ -230,6 +230,7 @@
                                 <Separator x:Name="SyncPartsSeparator"/>
                                 <MenuItem x:Name="SyncPartImagesMenuItem" Header="Sync Part Images" Click="SyncPartImages_Click"/>
                                 <MenuItem x:Name="UpdateBluebeamMenuItem" Header="Update Bluebeam tool sets" Click="UpdateBluebeam_Click"
+                                          IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                                           ToolTip="Writes the four KOR Standard Details tool sets beside the MASTER from the approved details, as a publish does (publishers only)."/>
                                 <Separator/>
                                 <MenuItem Header="Add KOR details to my Bluebeam" Click="AddToMyBluebeam_Click"

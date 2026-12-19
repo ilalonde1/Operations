@@ -54,7 +54,10 @@ public partial class StandardDetailsWindow : Window
     public StandardDetailsWindow()
     {
         InitializeComponent();
-        ShowRefusal = (message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
+        // N15 (audit 18 Dec): the manual tool-set update stays switched off until its fix (after the pilot); its menu line says why.
+        UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
+        if (!ManualBluebeamUpdateAllowed) UpdateBluebeamMenuItem.ToolTip = ManualBluebeamUpdateOff;
+        ShowRefusal =(message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
         _askRejectReason = what => RejectReason.Ask(this, what);
         Loaded += StandardDetailsWindow_Loaded;
     }

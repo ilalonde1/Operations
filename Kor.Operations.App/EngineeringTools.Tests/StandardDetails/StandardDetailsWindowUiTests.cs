@@ -147,6 +147,37 @@ public sealed class StandardDetailsWindowUiTests
     public void An_empty_sheet_list_names_the_type_filter()
         => Assert.StartsWith("There are no Concrete sheets of the chosen type.", StandardDetailsWindow.EmptySheets(3, "Concrete", "", ofOneType: true).Text);
 
+    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is switched off until its fix (after the pilot): the menu line keeps its
+    /// words (the engineer walk checks them), is greyed, and says why on hover even though greyed. Does not cover a publisher's menu (the
+    /// walk does, live) or the click refusal (unreachable on a greyed line; it repeats the same text). A same-class fault it would miss: the tool
+    /// sets written by hand through another path.</summary>
+    [Fact]
+    public void The_manual_Bluebeam_update_is_off_and_says_why()
+    {
+        string? seen = null;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
+                var item = window.UpdateBluebeamMenuItem;
+                seen = $"{item.Header}|{item.IsEnabled}|{System.Windows.Controls.ToolTipService.GetShowOnDisabled(item)}|{item.ToolTip}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.False(StandardDetailsWindow.ManualBluebeamUpdateAllowed);
+        Assert.Equal("Update Bluebeam tool sets|False|True|" + StandardDetailsWindow.ManualBluebeamUpdateOff, seen);
+    }
+
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()
     {

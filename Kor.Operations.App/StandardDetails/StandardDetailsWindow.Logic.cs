@@ -1204,9 +1204,23 @@ public partial class StandardDetailsWindow
         return result;
     }
 
+    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is off until its fix (after the KOR Tools pilot): run by hand it passes
+    /// no list of the details the last publish could not capture, so it can count a missing or stale drawing as written, swap in a reduced set
+    /// and print "Approved" on an older PDF. Publish to Master still writes the tool sets, with that list.</summary>
+    internal static bool ManualBluebeamUpdateAllowed => false;
+
+    internal const string ManualBluebeamUpdateOff = "Switched off until it is fixed, after the KOR Tools pilot: run by hand it could write the tool sets "
+        + "without a detail the last publish could not capture, or label an older drawing Approved. Publish to Master still writes the tool sets.";
+
     private async void UpdateBluebeam_Click(object sender, RoutedEventArgs e)
     {
         if (!EnsureCanPublishAction()) return;
+        if (!ManualBluebeamUpdateAllowed)
+        {
+            MessageBox.Show(this, ManualBluebeamUpdateOff, "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
         if (_korStandardsRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
         {
             MessageBox.Show(this, "Update Bluebeam tool sets needs the KorStandards catalogue and StandardDetails.MasterPath in App.config.",
@@ -1227,7 +1241,7 @@ public partial class StandardDetailsWindow
         }
         finally
         {
-            UpdateBluebeamMenuItem.IsEnabled = true;
+            UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
             EndLongRunning();
         }
     }

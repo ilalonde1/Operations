@@ -519,6 +519,7 @@ public sealed class StandardDetailsEngineerWalkTests
             _ => new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
         }, menu);
         Assert.Equal(who == "publisher", ((string)window.ToolsButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
+        Assert.False(window.UpdateBluebeamMenuItem.IsEnabled); // N15: shown to a publisher, greyed until its fix (after the pilot)
     }
 
     private static readonly (string Who, string[] Roles)[] People =
