@@ -129,7 +129,8 @@ internal sealed class ThumbnailTile : INotifyPropertyChanged
 }
 
 /// <summary>How this user last looked at the Details tab, kept beside the app's other window states
-/// (FileSync.FileSyncWindowState). Losing it costs one click, so a failure is not shown.</summary>
+/// (FileSync.FileSyncWindowState), and this person's sheet groups. A view choice not kept costs one click and is not shown; a sheet
+/// group not written is said, and a file that cannot be read is kept aside, never overwritten.</summary>
 internal sealed class StandardDetailsView
 {
     internal const double SmallestTile = 140, LargestTile = 420;
@@ -154,16 +155,29 @@ internal sealed class StandardDetailsView
             view.TileWidth = Math.Clamp(view.TileWidth, SmallestTile, LargestTile);
             return view;
         }
-        catch { return new(); }
+        catch (Exception ex)
+        {
+            // The file now also holds sheet groups (review 5648): one that cannot be read is kept aside, not overwritten by the next save.
+            Serilog.Log.Warning(ex, "Standard Details: {Path} could not be read; kept aside as .unreadable", StatePath);
+            try { File.Copy(StatePath, StatePath + ".unreadable-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture), overwrite: true); }
+            catch (Exception copy) { Serilog.Log.Warning(copy, "Standard Details: {Path} could not be kept aside", StatePath); }
+            return new();
+        }
     }
 
-    internal void Save()
+    /// <returns>False when the file could not be written (logged); the sheet groups say so, the view choice does not.</returns>
+    internal bool Save()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
             File.WriteAllText(StatePath, JsonSerializer.Serialize(this));
+            return true;
         }
-        catch (Exception ex) { Serilog.Log.Debug(ex, "Standard Details: the view choice was not kept."); }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Standard Details: {Path} was not written.", StatePath);
+            return false;
+        }
     }
 }

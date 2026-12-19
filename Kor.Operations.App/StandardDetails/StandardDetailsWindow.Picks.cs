@@ -74,7 +74,9 @@ internal static class SheetGroups
             var what = new List<string>();
             if (!string.Equals(sheet.Title, entry.Title, StringComparison.Ordinal)) what.Add($"its title is now \"{sheet.Title}\" (was \"{entry.Title}\")");
             if (sheet.CapturedAtUtc != entry.CapturedAtUtc)
-                what.Add(sheet.CapturedAtUtc is { } at ? $"its drawing was captured again on {at:yyyy-MM-dd}" : "it has no stored drawing now");
+                what.Add(sheet.CapturedAtUtc is not { } at ? "it has no stored drawing now"
+                    : entry.CapturedAtUtc is null ? $"its drawing was captured on {at.ToLocalTime():yyyy-MM-dd}"
+                    : $"its drawing was captured again on {at.ToLocalTime():yyyy-MM-dd}");
             if (!string.Equals(sheet.ReviewStatus ?? "", entry.ReviewStatus ?? "", StringComparison.OrdinalIgnoreCase))
                 what.Add($"it is now {(string.IsNullOrEmpty(sheet.ReviewStatus) ? "not reviewed" : sheet.ReviewStatus)} (was {(string.IsNullOrEmpty(entry.ReviewStatus) ? "not reviewed" : entry.ReviewStatus)})");
             if (what.Count > 0) changed.Add($"{sheet.DetailNumber}: {string.Join("; ", what)}");
@@ -244,9 +246,14 @@ public partial class StandardDetailsWindow
                 item.Click += (_, _) =>
                 {
                     if (MessageBox.Show(this, $"Delete the sheet group \"{name}\"? The sheets are not changed.", SheetGroupsCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    var kept = _view.SheetGroups[name];
                     _view.SheetGroups.Remove(name);
-                    _view.Save();
-                    SetActivityMessage($"Sheet group \"{name}\" deleted.", BannerTone.Info);
+                    if (_view.Save()) SetActivityMessage($"Sheet group \"{name}\" deleted.", BannerTone.Info);
+                    else
+                    {
+                        _view.SheetGroups[name] = kept;
+                        SetActivityMessage($"Sheet group \"{name}\" could not be deleted: {StandardDetailsView.StatePath} could not be written.", BannerTone.Error);
+                    }
                 };
                 remove.Items.Add(item);
             }
@@ -267,11 +274,28 @@ public partial class StandardDetailsWindow
         try
         {
             var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
-            var entries = SheetGroups.Snapshot(_picks.InOrder.Where(x => x.IsSheet).Select(x => x.DetailNumber), sheets);
+            var picked = _picks.InOrder.Where(x => x.IsSheet).Select(x => x.DetailNumber).ToList();
+            var entries = SheetGroups.Snapshot(picked, sheets);
+            var dropped = picked.Where(p => !entries.Any(e => string.Equals(e.Number, p, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (entries.Count == 0)
+            {
+                SetActivityMessage("None of the picked sheets is in the Sheets list now, so no group was saved.", BannerTone.Warning);
+                return;
+            }
+
+            var before = existing is not null ? _view.SheetGroups[existing] : null;
             if (existing is not null) _view.SheetGroups.Remove(existing);
             _view.SheetGroups[name] = entries;
-            _view.Save();
-            SetActivityMessage($"Sheet group \"{name}\" saved: {Plural(entries.Count, "sheet")}.", BannerTone.Success);
+            if (!_view.Save())
+            {
+                _view.SheetGroups.Remove(name);
+                if (existing is not null) _view.SheetGroups[existing] = before!;
+                SetActivityMessage($"Sheet group \"{name}\" could not be written to {StandardDetailsView.StatePath}, so it was not saved.", BannerTone.Error);
+                return;
+            }
+
+            SetActivityMessage($"Sheet group \"{name}\" saved: {Plural(entries.Count, "sheet")}."
+                + (dropped.Count == 0 ? "" : $" Not in the Sheets list now, so left out: {string.Join(", ", dropped)}."), dropped.Count == 0 ? BannerTone.Success : BannerTone.Warning);
         }
         catch (Exception ex)
         {
@@ -294,6 +318,9 @@ public partial class StandardDetailsWindow
 
         var (keep, gone, changed) = SheetGroups.Compare(saved, sheets);
         var byNumber = sheets.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        // The group's sheets go last, in the group's order: one already picked is unticked first, so it takes its place in the group.
+        foreach (var number in keep)
+            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } already) _picks.Set(number, already, on: false);
         foreach (var number in keep)
         {
             // A plain row: the list read just below gives the pick its full row (PickList.Refresh).
