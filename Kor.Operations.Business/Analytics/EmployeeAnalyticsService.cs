@@ -26,8 +26,19 @@ public sealed class EmployeeAnalyticsService
         var result = new List<EmployeeProjectHours>();
         using var cn = CreateConnection();
         cn.Open();
+
+        // One row per PERSON, not per Deltek ID: an inactive ID of someone who holds an active ID under the same
+        // name (a partner re-hired as an employee) is read too and folded into the active one (row 10364).
+        var aliasMap = EmployeeIdentity.BuildAliasMap(LoadEmployeeIds(cn, ct));
+        var folded = aliasMap.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+        var foldedClause = folded.Count == 0
+            ? ""
+            : $" OR t.Employee IN ({string.Join(", ", folded.Select(_ => "?"))})";
+
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
+        foreach (var id in folded)
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = id });
         cmd.CommandText = $@"
 SELECT
     t.Employee,
@@ -47,7 +58,7 @@ FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
+  AND (UPPER(COALESCE(ec.Status, 'A')) = 'A'{foldedClause})
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
 
@@ -60,7 +71,8 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
             if (string.IsNullOrWhiteSpace(empId)) continue;
             result.Add(new EmployeeProjectHours
             {
-                EmployeeId = empId,
+                EmployeeId = aliasMap.TryGetValue(empId, out var person) ? person : empId,
+                SourceEmployeeId = empId,
                 EmployeeName = BuildName(empId, GetTrimmed(r, 1), GetTrimmed(r, 2)),
                 Wbs1 = GetTrimmed(r, 3),
                 EngHrs = GetDouble(r, 4),
@@ -72,6 +84,28 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
         }
 
         return result;
+    }
+
+    /// <summary>Every Deltek employee ID with its name and whether it is active (EMCompany.Status 'A', or no
+    /// EMCompany row - the same test the hours query uses). One row per ID per company row.</summary>
+    private List<DeltekEmployeeId> LoadEmployeeIds(OdbcConnection cn, CancellationToken ct)
+    {
+        var ids = new List<DeltekEmployeeId>();
+        using var cmd = cn.CreateCommand();
+        cmd.CommandTimeout = SqlTimeouts.Batch;
+        cmd.CommandText = $@"
+SELECT e.Employee, e.FirstName, e.LastName,
+       CASE WHEN UPPER(COALESCE(ec.Status, 'A')) = 'A' THEN 1 ELSE 0 END AS IsActive
+FROM [{_catalog}].dbo.EMMain e
+LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = e.Employee;";
+        using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            ids.Add(new DeltekEmployeeId(GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3) > 0));
+        }
+        return ids;
     }
 
     public List<EmployeeWeeklyHours> LoadEmployeeWeeklyUtilizationSync(CancellationToken ct)

@@ -25,7 +25,7 @@ namespace Kor.Operations.PMTools
     /// </summary>
     public partial class StaffUtilizationWindow : IAiContextProvider
     {
-        string IAiContextProvider.ProviderName => "Staff Utilization (last 12 weeks)";
+        string IAiContextProvider.ProviderName => $"Staff Utilization (last {_period.Label})";
 
         bool IAiContextProvider.HasData => _rows.Count > 0;
 
@@ -46,12 +46,12 @@ namespace Kor.Operations.PMTools
             var headcount = rows.Length;
             var avgUtil = rows.Average(r => r.UtilizationPct);
             var avgBillable = rows.Average(r => r.BillablePct);
-            var totalOt = rows.Sum(r => r.OvtHrs12Wk);
+            var totalOt = rows.Sum(r => r.PeriodOvtHrs);
             var lowCount = rows.Count(r => r.Status == "Low");
             var highCount = rows.Count(r => r.Status == "High");
 
             sb.AppendFormat(ic,
-                "Window: trailing 12 weeks (tkDetail). Headcount in view: {0}. " +
+                "Window: trailing " + rows[0].PeriodLabel + " (tkDetail). Headcount in view: {0}. " +
                 "Avg utilization {1:P0}, avg billable {2:P0}. Status mix: {3} High / {4} Normal / {5} Low. " +
                 "Total OT hours across the team: {6:N1}.",
                 headcount, avgUtil, avgBillable,
@@ -70,12 +70,12 @@ namespace Kor.Operations.PMTools
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | 12wk avg {1:N1} hrs/wk | Util {2:P0} ({3}) | Billable {4:P0} ({5}) | " +
-                    "OT 12wk {6:N1} | Projects {7} | Cost/billable-hr ${8:N0} | Trend {9}",
+                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2:P0} ({3}) | Billable {4:P0} ({5}) | " +
+                    "OT " + r.PeriodShortLabel + " {6:N1} | Projects {7} | Cost/billable-hr ${8:N0} | Trend {9}",
                     r.EmployeeName,
-                    r.TwelveWkAvg, r.UtilizationPct, r.Status,
+                    r.PeriodAvg, r.UtilizationPct, r.Status,
                     r.BillablePct, r.BillableStatus,
-                    r.OvtHrs12Wk, r.ProjectCount,
+                    r.PeriodOvtHrs, r.ProjectCount,
                     r.CostPerBillableHr, r.Trend).AppendLine();
             }
 

@@ -104,4 +104,24 @@ public sealed class YearTrendServiceTests
         Assert.Equal(0.75, result[0].FirmBillablePct, 6);   // 2024
         Assert.Equal(0.60, result[1].FirmBillablePct, 6);   // 2023
     }
+
+    [Fact]
+    public void Build_DraftPctIsDraftingShareOfProductionHours_AndZeroWithNoHours()
+    {
+        // Row 10364 (X33): Jim read Sub% as the drafting share because no Draft% column existed. Draft% is its
+        // own figure from drafting hours, Eng% + Draft% = 100%, and a year with no production hours shows 0/0,
+        // not 0% eng / 100% draft as the old "1 - Eng%" detail text did.
+        var rows = new[]
+        {
+            new HistoricalProjectRow { Wbs1 = "A", Fee = 1000, OpenDate = new DateTime(2024, 1, 1), EngHrs = 590, DraftHrs = 410 },
+            new HistoricalProjectRow { Wbs1 = "B", Fee = 1000, OpenDate = new DateTime(2023, 1, 1) },
+        };
+
+        var result = YearTrendService.Build(rows);
+
+        Assert.Equal(0.59, result[0].WeightedEngPct, 6);
+        Assert.Equal(0.41, result[0].WeightedDraftPct, 6);
+        Assert.Equal(0.0, result[1].WeightedEngPct, 6);
+        Assert.Equal(0.0, result[1].WeightedDraftPct, 6);
+    }
 }

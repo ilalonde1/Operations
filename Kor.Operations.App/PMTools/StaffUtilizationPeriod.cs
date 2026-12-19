@@ -1,0 +1,62 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+
+namespace Kor.Operations.PMTools
+{
+    /// <summary>
+    /// The window of hours Staff Utilization reads. It used to be fixed at a rolling 12 weeks; Jim asked on
+    /// 18 Dec 2026 to "be able to set the period and not just have it defaulted to 12 weeks" (Ian: "Yep";
+    /// board row 10364). Twelve weeks stays the default so the screen opens as it always has.
+    /// </summary>
+    public sealed class StaffUtilizationPeriod
+    {
+        private StaffUtilizationPeriod(string label, string shortLabel, int days)
+        {
+            Label = label;
+            ShortLabel = shortLabel;
+            Days = days;
+        }
+
+        /// <summary>What the picker shows, e.g. "12 weeks" or "Year to date".</summary>
+        public string Label { get; }
+
+        /// <summary>Column-header prefix, e.g. "12-Wk" or "YTD".</summary>
+        public string ShortLabel { get; }
+
+        /// <summary>Calendar days back from today; the query reads TransDate &gt;= today - Days.</summary>
+        public int Days { get; }
+
+        /// <summary>Weeks the average divides by: Days / 7 (84 days = 12, as before).</summary>
+        public double Weeks => Days / 7.0;
+
+        public DateTime StartFrom(DateTime today) => today.Date.AddDays(-Days);
+
+        public override string ToString() => Label;
+
+        public static StaffUtilizationPeriod Weeks12 { get; } = new("12 weeks", "12-Wk", 84);
+
+        /// <summary>The shortest period offered. The hours query reads from the period start, and the This Week
+        /// and 4-Wk Avg columns need the last 28 days inside it.</summary>
+        public const int MinDays = 28;
+
+        /// <summary>The picker's choices for <paramref name="today"/>: 4, 8, 12, 26 and 52 weeks, and the
+        /// year to date once the year is at least <see cref="MinDays"/> days old (before that it would cut the
+        /// 4-Wk Avg short and still call itself four weeks). 12 weeks is <see cref="Weeks12"/> itself, the default.</summary>
+        public static IReadOnlyList<StaffUtilizationPeriod> Options(DateTime today)
+        {
+            var list = new List<StaffUtilizationPeriod>
+            {
+                new("4 weeks", "4-Wk", 28),
+                new("8 weeks", "8-Wk", 56),
+                Weeks12,
+                new("26 weeks", "26-Wk", 182),
+                new("52 weeks", "52-Wk", 364),
+            };
+            var ytdDays = (today.Date - new DateTime(today.Year, 1, 1)).Days;
+            if (ytdDays >= MinDays)
+                list.Add(new("Year to date", "YTD", ytdDays));
+            return list;
+        }
+    }
+}

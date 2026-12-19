@@ -749,6 +749,10 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
+                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
                                         ToolTipService.ToolTip="Subconsultant cost as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
@@ -826,6 +830,10 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
+                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
                                         ToolTipService.ToolTip="Subconsultant cost as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
@@ -901,6 +909,10 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding WeightedEngPct, StringFormat='\{0:P0\}'}" Width="50"
                                         ToolTipService.ToolTip="Engineering as % of production hours">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
+                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"

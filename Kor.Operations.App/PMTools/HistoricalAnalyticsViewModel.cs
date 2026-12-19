@@ -325,7 +325,7 @@ namespace Kor.Operations.PMTools
                 if (!string.IsNullOrWhiteSpace(cs))
                 {
                     var store = new EmployeeScoreSnapshotStore(cs);
-                    var snapshots = await store.LoadTrendAsync(row.EmployeeId);
+                    var snapshots = await store.LoadTrendAsync(row.EmployeeId, row.DeltekIds);
                     if (snapshots.Count >= 2)
                     {
                         var newest = snapshots[snapshots.Count - 1];
@@ -361,7 +361,9 @@ namespace Kor.Operations.PMTools
             var metrics = new List<DetailMetric>
             {
                 DetailMetric.Header("PROFILE", "#6366F1"),
-                new DetailMetric("Tenure", row.TenureDisplay, row.HireDate.HasValue ? $"Hired {row.HireDate.Value:MMM yyyy}" : "From EMMain.TotalYearsWithThisFirm"),
+                new DetailMetric("Tenure", row.TenureDisplay,
+                    (row.HireDate.HasValue ? $"Hired {row.HireDate.Value:MMM yyyy}" : "No hire date in Deltek")
+                    + (row.DeltekIds.Count > 1 ? $" (earliest of {row.DeltekIds.Count} Deltek IDs)" : "")),
                 new DetailMetric("Workload Pattern", row.ConsistencyLabel, $"CV of hours across projects: {row.ConsistencyScore:N2}. Steady < 0.3, Variable < 0.6, Erratic ≥ 0.6"),
 
                 DetailMetric.Header("WORKLOAD", "#2563EB"),
@@ -390,6 +392,9 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("QUARTERLY TREND", "#0891B2"),
             };
+            if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
+                metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
+                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the first and last names match exactly and just one of the IDs is active."));
             metrics.AddRange(trendMetrics);
             metrics.Add(DetailMetric.Explanation(
                 "How scoring works:\n\n" +
@@ -418,7 +423,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour — the real rate"),
                 new DetailMetric("Median Fee Per Hour", row.MedianFeePerHr.ToString("$#,##0"), "Typical $/hr — less affected by outliers"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {(1 - row.WeightedEngPct):P0}", "Production time split"),
+                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Production time split"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
@@ -443,7 +448,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — varies by construction type"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
                 new DetailMetric("Median Fee Per Hour", row.MedianFeePerHr.ToString("$#,##0"), "Typical $/hr for this type"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {(1 - row.WeightedEngPct):P0}", "Concrete vs wood frame can differ significantly"),
+                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Concrete vs wood frame can differ significantly"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
@@ -468,7 +473,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("RATES & EFFICIENCY", "#16A34A"),
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — is the firm getting more efficient?"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {(1 - row.WeightedEngPct):P0}", "Production time split this year"),
+                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Production time split this year"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee went to outside firms"),
                 new DetailMetric("Firm Billable %", row.FirmBillablePct.ToString("P0"), "What % of the firm's hours went to real projects (not overhead/vacation)"),
 
@@ -567,7 +572,9 @@ namespace Kor.Operations.PMTools
             foreach (var h in _employeeProjectHours)
             {
                 if (string.IsNullOrWhiteSpace(h.Wbs1)) continue;
-                var rate = rateByEmp.GetValueOrDefault(h.EmployeeId);
+                // Rate by the ID the hours were booked under, not the person: hours folded in from an earlier,
+                // inactive ID (row 10364) have no loaded rate and cost 0, exactly as before the fold.
+                var rate = rateByEmp.GetValueOrDefault(string.IsNullOrWhiteSpace(h.SourceEmployeeId) ? h.EmployeeId : h.SourceEmployeeId);
                 // Uses BillableHrs (all billable categories: eng + draft + inspection + doc-prep + general)
                 // to reflect total labor cost to serve the project, not just production-hour cost.
                 // Matches the firm-level cost-to-serve intent rather than a narrower eng/draft-only calc.
@@ -800,6 +807,7 @@ namespace Kor.Operations.PMTools
                     AvgFeePerHr = totalProd > 0 ? totalFee / totalProd : 0,
                     AvgNetFeePerHr = totalProd > 0 ? (totalFee - rows.Sum(r => r.SubCost)) / totalProd : 0,
                     WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
+                    WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                     WeightedBillablePct = totalAll > 0 ? rows.Sum(r => r.BillableHrs) / totalAll : 0,
                     AvgSubPct = totalFee > 0 ? rows.Sum(r => r.SubCost) / totalFee : 0,
                     AvgOverheadRatio = totalAll > 0 ? overheadHrs / totalAll : 0,
@@ -840,6 +848,7 @@ namespace Kor.Operations.PMTools
                         AvgFeePerHr = totalProd > 0 ? totalFee / totalProd : 0,
                         AvgNetFeePerHr = totalProd > 0 ? (totalFee - rows.Sum(r => r.SubCost)) / totalProd : 0,
                         WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
+                        WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                         AvgSubPct = totalFee > 0 ? rows.Sum(r => r.SubCost) / totalFee : 0,
                         TotalArOutstanding = rows.Sum(r => r.ArTotal),
                         MedianFeePerHr = PerformanceScoring.Median(bandFeePerHrs),

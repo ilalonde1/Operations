@@ -9,6 +9,7 @@ namespace Kor.Operations.PMTools
         public double AvgFeePerHr { get; init; }
         public double AvgNetFeePerHr { get; init; }
         public double WeightedEngPct { get; init; }
+        public double WeightedDraftPct { get; init; }
         public double AvgSubPct { get; init; }
         public double TotalArOutstanding { get; init; }
         public double MedianFeePerHr { get; init; }

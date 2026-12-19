@@ -35,7 +35,7 @@ namespace Kor.Operations.PMTools
             SummaryText.Text      = BuildSummary(_staff);
             StatusText.Text       = "Loading…";
 
-            var startDate = DateTime.Today.AddDays(-84);
+            var startDate = _staff.PeriodStart == default ? DateTime.Today.AddDays(-84) : _staff.PeriodStart; // the period the row was loaded for (row 10364)
 
             var (projectRows, weekRows) = await Task.Run(() =>
             {
@@ -65,14 +65,14 @@ namespace Kor.Operations.PMTools
         {
             var parts = new List<string>
             {
-                $"12-wk total: {r.TwelveWkHrs:0.0} hrs",
-                $"Avg: {r.TwelveWkAvg:0.1} hrs/wk",
+                $"{r.PeriodShortLabel} total: {r.PeriodHrs:0.0} hrs",
+                $"Avg: {r.PeriodAvg:0.1} hrs/wk",
                 $"Utilization: {r.UtilizationPct:P0}",
                 $"Projects: {r.ProjectCount}",
                 $"Billable: {r.BillablePct:P0}",
             };
-            if (r.OvtHrs12Wk > 0.5)
-                parts.Add($"Overtime: {r.OvtHrs12Wk:0.0} hrs");
+            if (r.PeriodOvtHrs > 0.5)
+                parts.Add($"Overtime: {r.PeriodOvtHrs:0.0} hrs");
             parts.Add($"Trend: {r.Trend}");
             return string.Join("   ·   ", parts);
         }
@@ -110,7 +110,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
 
             var rows       = new List<ProjectDetailRow>();
-            var grandTotal = _staff.TwelveWkHrs > 0 ? _staff.TwelveWkHrs : 1.0;
+            var grandTotal = _staff.PeriodHrs > 0 ? _staff.PeriodHrs : 1.0;
 
             using var r = cmd.ExecuteReader();
             while (r.Read())

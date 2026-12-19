@@ -77,7 +77,9 @@ public static class PerformanceScoring
                 var hrsPerProject = employeeProjectHours
                     .Where(e => e.EmployeeId.Equals(row.EmployeeId, StringComparison.OrdinalIgnoreCase)
                         && projectIsKnown(e.Wbs1) && (e.EngHrs + e.DraftHrs) > 0)
-                    .Select(e => e.EngHrs + e.DraftHrs)
+                    // One value per project: a person with two Deltek IDs (row 10364) can have a row under each.
+                    .GroupBy(e => e.Wbs1, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.Sum(e => e.EngHrs + e.DraftHrs))
                     .ToList();
                 if (hrsPerProject.Count >= 3)
                 {

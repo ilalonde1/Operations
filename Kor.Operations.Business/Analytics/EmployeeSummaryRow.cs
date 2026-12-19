@@ -9,6 +9,9 @@ namespace Kor.Operations.PMTools
     {
         public string EmployeeName { get; init; } = "";
         public string EmployeeId { get; init; } = "";
+        /// <summary>Every Deltek ID this person's hours came from (EmployeeId first); more than one when an
+        /// earlier ID, e.g. a partner ID before re-hire as an employee, was folded in (row 10364).</summary>
+        public IReadOnlyList<string> DeltekIds { get; init; } = Array.Empty<string>();
         public int ProjectCount { get; init; }
 
         public double TotalEngHrs { get; init; }

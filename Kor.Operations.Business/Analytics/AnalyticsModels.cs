@@ -27,7 +27,10 @@ public sealed class FirmUtilizationStats
 /// </summary>
 public sealed class EmployeeProjectHours
 {
+    /// <summary>The person: their active Deltek ID, with an older ID folded in (see <see cref="EmployeeIdentity"/>).</summary>
     public string EmployeeId { get; init; } = "";
+    /// <summary>The Deltek ID the hours were booked under (equals <see cref="EmployeeId"/> unless folded).</summary>
+    public string SourceEmployeeId { get; init; } = "";
     public string EmployeeName { get; init; } = "";
     public string Wbs1 { get; init; } = "";
     public double EngHrs { get; init; }

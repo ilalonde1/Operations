@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
@@ -60,24 +61,34 @@ WHEN NOT MATCHED THEN
             }
         }
 
-        internal async Task<IReadOnlyList<EmployeeScoreSnapshot>> LoadTrendAsync(string employeeId, CancellationToken ct = default)
+        internal Task<IReadOnlyList<EmployeeScoreSnapshot>> LoadTrendAsync(string employeeId, CancellationToken ct = default)
+            => LoadTrendAsync(employeeId, new[] { employeeId }, ct);
+
+        /// <summary>The person's quarterly trend over every Deltek ID they have held (row 10364: a partner
+        /// re-hired as an employee has older snapshots under the old ID). Where two IDs have a snapshot on the
+        /// same date, the one under <paramref name="primaryId"/> (the active ID) is kept.</summary>
+        internal async Task<IReadOnlyList<EmployeeScoreSnapshot>> LoadTrendAsync(string primaryId, IReadOnlyList<string> allIds, CancellationToken ct = default)
         {
-            var list = new List<EmployeeScoreSnapshot>();
+            var ids = allIds.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (ids.Count == 0) ids.Add(primaryId);
+            var raw = new List<(string EmpId, EmployeeScoreSnapshot Snap)>();
             await using var cn = new SqlConnection(_cs);
             await cn.OpenAsync(ct).ConfigureAwait(false);
 
-            const string sql = @"
-SELECT SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore, ProjectHealthScore, FeePerHr, ProjectCount
+            var names = ids.Select((_, i) => "@Id" + i).ToList();
+            var sql = $@"
+SELECT SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore, ProjectHealthScore, FeePerHr, ProjectCount, EmployeeId
 FROM dbo.EmployeeScoreSnapshots
-WHERE EmployeeId = @EmpId
+WHERE EmployeeId IN ({string.Join(", ", names)})
 ORDER BY SnapshotDate ASC;";
 
             await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 15 };
-            cmd.Parameters.Add("@EmpId", SqlDbType.NVarChar, 50).Value = employeeId;
+            for (var i = 0; i < ids.Count; i++)
+                cmd.Parameters.Add(names[i], SqlDbType.NVarChar, 50).Value = ids[i];
             await using var r = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct).ConfigureAwait(false);
             while (await r.ReadAsync(ct).ConfigureAwait(false))
             {
-                list.Add(new EmployeeScoreSnapshot
+                var snap = new EmployeeScoreSnapshot
                 {
                     SnapshotDate = r.GetDateTime(0),
                     ProductivityScore = r.GetDouble(1),
@@ -87,9 +98,14 @@ ORDER BY SnapshotDate ASC;";
                     ProjectHealthScore = r.GetDouble(5),
                     FeePerHr = r.GetDouble(6),
                     ProjectCount = r.GetInt32(7),
-                });
+                };
+                raw.Add((r.GetString(8), snap));
             }
-            return list;
+            return raw
+                .GroupBy(x => x.Snap.SnapshotDate.Date)
+                .Select(g => g.OrderBy(x => x.EmpId.Equals(primaryId, StringComparison.OrdinalIgnoreCase) ? 0 : 1).First().Snap)
+                .OrderBy(s => s.SnapshotDate)
+                .ToList();
         }
     }
 

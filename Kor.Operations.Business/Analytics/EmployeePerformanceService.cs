@@ -41,7 +41,9 @@ public static class EmployeePerformanceService
                 var totalAllHrs = allEntries.Sum(e => e.TotalHrs);
 
                 var attributedFee = 0.0;
-                var projectFees = new List<double>();
+                // Keyed by project: a person with two Deltek IDs (row 10364) can have a row under each for one
+                // project, and the average fee counts the project once.
+                var projectFees = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 foreach (var entry in billableEntries)
                 {
                     if (projectLookup.TryGetValue(entry.Wbs1, out var proj) && proj.TotalEngDraft > 0)
@@ -49,7 +51,7 @@ public static class EmployeePerformanceService
                         var entryProd = entry.EngHrs + entry.DraftHrs;
                         var share = entryProd / proj.TotalEngDraft;
                         attributedFee += proj.TotalFee * share;
-                        projectFees.Add(proj.TotalFee);
+                        projectFees[entry.Wbs1] = proj.TotalFee;
                     }
                 }
 
@@ -79,11 +81,19 @@ public static class EmployeePerformanceService
                     TotalBillableHrs = billableHrs,
                     TotalAllHrs = totalAllHrs,
                     AttributedFee = attributedFee,
-                    AvgProjectFee = projectFees.Count > 0 ? projectFees.Average() : 0,
+                    AvgProjectFee = projectFees.Count > 0 ? projectFees.Values.Average() : 0,
                     PrimaryRole = (engHrs == 0 && draftHrs == 0) ? "Inspector"
                         : engHrs >= draftHrs ? "Engineering" : "Drafting",
                     PrimaryConstructionType = primaryType,
-                    HireDate = allEntries.Select(e => e.HireDate).FirstOrDefault(d => d.HasValue),
+                    // The earliest hire date over every ID of the person, so a partner re-hired as an employee
+                    // keeps the years before (Jim, 18 Dec; row 10364). One ID has one date, as before.
+                    HireDate = allEntries.Where(e => e.HireDate.HasValue).Select(e => e.HireDate).Min(),
+                    DeltekIds = allEntries
+                        .Select(e => string.IsNullOrWhiteSpace(e.SourceEmployeeId) ? e.EmployeeId : e.SourceEmployeeId)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(id => id.Equals(g.Key, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                        .ThenBy(id => id, StringComparer.OrdinalIgnoreCase)
+                        .ToList(),
                     // Raw scores — efficiency normalized in second pass
                     BillableRateScore = Math.Min(100, (totalAllHrs > 0 ? billableHrs / totalAllHrs : 0) * 100),
                     ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,

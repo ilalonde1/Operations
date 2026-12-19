@@ -29,6 +29,7 @@ public static class YearTrendService
                     AvgFeePerHr = totalProd > 0 ? totalFee / totalProd : 0,
                     AvgNetFeePerHr = totalProd > 0 ? (totalFee - rows.Sum(r => r.SubCost)) / totalProd : 0,
                     WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
+                    WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                     WeightedBillablePct = totalAll > 0 ? rows.Sum(r => r.BillableHrs) / totalAll : 0,
                     AvgSubPct = totalFee > 0 ? rows.Sum(r => r.SubCost) / totalFee : 0,
                     WeightedOverheadRatio = totalAll > 0 ? overheadHrs / totalAll : 0,

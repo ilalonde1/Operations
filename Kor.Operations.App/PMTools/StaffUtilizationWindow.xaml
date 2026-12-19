@@ -100,7 +100,7 @@
                        FontSize="22" FontWeight="Bold"
                        Foreground="{StaticResource Text.Primary}"/>
             <TextBlock FontSize="13" Foreground="{StaticResource Text.Secondary}" Margin="0,3,0,0" TextWrapping="Wrap">
-                Rolling 12-week hours per staff member vs. 37.5 hr/week target.
+                Hours per staff member over the last <Run x:Name="SubtitlePeriodRun" Text="12 weeks"/> (pick the period above the grid) vs. 37.5 hr/week target.
                 Source: Deltek tkDetail.  <Run FontWeight="SemiBold">Double-click any row</Run> to see project and week breakdown.
             </TextBlock>
         </StackPanel>
@@ -113,7 +113,18 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="2" Text="Period:"
+                           VerticalAlignment="Center" Margin="16,0,8,0"
+                           Foreground="{StaticResource Text.Secondary}" FontSize="13"/>
+                <ComboBox x:Name="PeriodBox"
+                          Grid.Column="3"
+                          MinWidth="130"
+                          VerticalContentAlignment="Center"
+                          ToolTip="How far back the hours, averages, overtime and costs reach. This Week and 4-Wk Avg stay the last 7 and 28 days."
+                          SelectionChanged="PeriodBox_SelectionChanged"/>
                 <TextBlock Grid.Column="0" Text="Search employee:"
                            VerticalAlignment="Center" Margin="0,0,8,0"
                            Foreground="{StaticResource Text.Secondary}" FontSize="13"/>
@@ -124,12 +135,12 @@
                          Padding="8,0"
                          TextChanged="SearchBox_TextChanged"/>
                 <Button x:Name="RefreshBtn"
-                        Grid.Column="2"
+                        Grid.Column="4"
                         Content="Refresh"
                         Width="96" Height="32" Margin="8,0,0,0"
-                        ToolTip="Reload hours from Deltek for the current 12-week window."
+                        ToolTip="Reload hours from Deltek for the period shown."
                         Click="RefreshBtn_Click"/>
-                <Button Grid.Column="3"
+                <Button Grid.Column="5"
                         Content="Close"
                         Width="84" Height="32" Margin="8,0,0,0"
                         Style="{StaticResource Button.Secondary}"
@@ -204,11 +215,11 @@
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
-                    <!-- 12-Wk Total -->
-                    <DataGridTextColumn Binding="{Binding TwelveWkHrs, StringFormat={}{0:0.0}}" Width="110">
+                    <!-- Period Total -->
+                    <DataGridTextColumn Binding="{Binding PeriodHrs, StringFormat={}{0:0.0}}" Width="110">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="12-Wk Total" Style="{StaticResource ColHeader}"/>
+                                <TextBlock x:Name="PeriodTotalHeader" Text="12-Wk Total" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_TwelveWkTotal}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -217,11 +228,11 @@
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
-                    <!-- 12-Wk Avg -->
-                    <DataGridTextColumn Binding="{Binding TwelveWkAvg, StringFormat={}{0:0.0}}" Width="100">
+                    <!-- Period Avg -->
+                    <DataGridTextColumn Binding="{Binding PeriodAvg, StringFormat={}{0:0.0}}" Width="100">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="12-Wk Avg" Style="{StaticResource ColHeader}"/>
+                                <TextBlock x:Name="PeriodAvgHeader" Text="12-Wk Avg" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_TwelveWkAvg}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -231,7 +242,7 @@
                     </DataGridTextColumn>
 
                     <!-- Overtime -->
-                    <DataGridTextColumn Binding="{Binding OvtHrs12Wk, StringFormat={}{0:0.0}}" Width="90">
+                    <DataGridTextColumn Binding="{Binding PeriodOvtHrs, StringFormat={}{0:0.0}}" Width="90">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Overtime" Style="{StaticResource ColHeader}"/>
@@ -243,11 +254,11 @@
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
-                    <!-- 12-Wk Labor Cost -->
-                    <DataGridTextColumn Binding="{Binding TwelveWkLaborCost, StringFormat={}{0:C0}}" Width="120">
+                    <!-- Period Labor Cost -->
+                    <DataGridTextColumn Binding="{Binding PeriodLaborCost, StringFormat={}{0:C0}}" Width="120">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="12-Wk Labor Cost" Style="{StaticResource ColHeader}"/>
+                                <TextBlock x:Name="PeriodLaborCostHeader" Text="12-Wk Labor Cost" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_LaborCost}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -256,11 +267,11 @@
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
-                    <!-- 12-Wk Overtime Cost -->
-                    <DataGridTextColumn Binding="{Binding TwelveWkOvertimeCost, StringFormat={}{0:C0}}" Width="120">
+                    <!-- Period Overtime Cost -->
+                    <DataGridTextColumn Binding="{Binding PeriodOvertimeCost, StringFormat={}{0:C0}}" Width="120">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="12-Wk OT Cost" Style="{StaticResource ColHeader}"/>
+                                <TextBlock x:Name="PeriodOtCostHeader" Text="12-Wk OT Cost" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_OvertimeCost}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>

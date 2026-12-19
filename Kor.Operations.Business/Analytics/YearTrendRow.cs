@@ -10,6 +10,8 @@ public sealed class YearTrendRow
     public double AvgFeePerHr { get; init; }
     public double AvgNetFeePerHr { get; init; }
     public double WeightedEngPct { get; init; }
+    /// <summary>Drafting as a share of production hours (eng + draft); 0 when there are none. Jim, 18 Dec (X33).</summary>
+    public double WeightedDraftPct { get; init; }
     public double WeightedBillablePct { get; init; }
     public double AvgSubPct { get; init; }
     public double WeightedOverheadRatio { get; init; }

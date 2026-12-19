@@ -24,11 +24,22 @@ namespace Kor.Operations.PMTools
         private readonly double _usdToCadRate;
         private readonly List<StaffUtilizationRow> _rows = new();
 
+        // The period on screen (Jim, 18 Dec: set the period, not a fixed 12 weeks; row 10364). _loadVersion
+        // drops a load the user has already superseded by picking another period while it ran.
+        private StaffUtilizationPeriod _period = StaffUtilizationPeriod.Weeks12;
+        private int _loadVersion;
+        private bool _periodReady;
+
         public StaffUtilizationWindow(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
         {
             _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
             _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOptions?.BilledUsdToCadRate);
             InitializeComponent();
+
+            PeriodBox.ItemsSource = StaffUtilizationPeriod.Options(DateTime.Today);
+            PeriodBox.SelectedItem = StaffUtilizationPeriod.Weeks12;
+            ApplyPeriodLabels();
+            _periodReady = true;
 
             // Push the per-employee rows + current search filter to AI so
             // "who is underutilized" answers see what is actually on screen.
@@ -54,6 +65,27 @@ namespace Kor.Operations.PMTools
         }
 
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
+
+        private async void PeriodBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_periodReady || PeriodBox.SelectedItem is not StaffUtilizationPeriod picked || ReferenceEquals(picked, _period))
+                return;
+            _period = picked;
+            ApplyPeriodLabels();
+            await LoadAsync();
+        }
+
+        /// <summary>Every on-screen "12-Wk" text follows the period picked.</summary>
+        private void ApplyPeriodLabels()
+        {
+            var p = _period.ShortLabel;
+            PeriodTotalHeader.Text = $"{p} Total";
+            PeriodAvgHeader.Text = $"{p} Avg";
+            PeriodLaborCostHeader.Text = $"{p} Labor Cost";
+            PeriodOtCostHeader.Text = $"{p} OT Cost";
+            SubtitlePeriodRun.Text = _period.Label;
+            RefreshBtn.ToolTip = $"Reload hours from Deltek for the period shown ({_period.Label}).";
+        }
 
         private async void RefreshBtn_Click(object sender, RoutedEventArgs e)
         {
@@ -81,6 +113,10 @@ namespace Kor.Operations.PMTools
         private async Task LoadAsync()
         {
             StatusText.Text = "Loading...";
+            var version = ++_loadVersion;
+            var period = _period;
+            var periodStart = period.StartFrom(DateTime.Today);
+            var periodWeeks = period.Weeks;
 
             var rows = await Task.Run(() =>
             {
@@ -107,8 +143,8 @@ SELECT
     e.FirstName + ' ' + e.LastName AS EmployeeName,
     SUM(CASE WHEN t.TransDate >= ? THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS WeekHrs,
     SUM(CASE WHEN t.TransDate >= ? THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS FourWkHrs,
-    SUM(COALESCE(t.RegHrs,0))                                     AS TwelveWkRegHrs,
-    SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0))         AS TwelveWkOvtHrs,
+    SUM(COALESCE(t.RegHrs,0))                                     AS PeriodRegHrs,
+    SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0))         AS PeriodOvtHrs,
     SUM(CASE WHEN t.LaborCode NOT IN ({LaborCodes.Admin}, {LaborCodes.NonBillable})
               AND t.WBS1 NOT LIKE '[A-Z]%'
               AND t.WBS1 NOT LIKE '9[A-Z]%'
@@ -120,13 +156,13 @@ SELECT
              THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
              ELSE  COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
         END
-    ) AS TwelveWkLaborCost,
+    ) AS PeriodLaborCost,
     SUM(
         CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
              THEN (COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
              ELSE  COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
         END
-    ) AS TwelveWkOvertimeCost
+    ) AS PeriodOvertimeCost
 FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.EMMain e ON t.Employee = e.Employee
 LEFT JOIN [{catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
@@ -142,12 +178,13 @@ GROUP BY t.Employee, e.FirstName, e.LastName
 ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t.SpecialOvtHrs,0))) DESC";
 
                 // Parameters in positional order: WeekHrs date, FourWkHrs date,
-                // TwelveWkLaborCost rate, TwelveWkOvertimeCost rate, TwelveWkHrs window date.
+                // PeriodLaborCost rate, PeriodOvertimeCost rate, period start (the picked period, 12 weeks by
+                // default; never under StaffUtilizationPeriod.MinDays, so the WeekHrs/FourWkHrs dates are inside it).
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(-7) });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(-28) });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(-84) });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = periodStart });
 
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
@@ -156,23 +193,23 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
                     var employeeName       = GetTrimmed(r, 1);
                     var weekHrs            = GetDouble(r, 2);
                     var fourWkHrs          = GetDouble(r, 3);
-                    var regHrs12           = GetDouble(r, 4);
-                    var ovtHrs12           = GetDouble(r, 5);
+                    var periodRegHrs           = GetDouble(r, 4);
+                    var periodOvtHrs           = GetDouble(r, 5);
                     var billableHrs        = GetDouble(r, 6);
                     var projectCount       = (int)GetDouble(r, 7);
-                    var twelveWkLaborCost  = GetDouble(r, 8);
-                    var twelveWkOvtCost    = GetDouble(r, 9);
+                    var periodLaborCost  = GetDouble(r, 8);
+                    var periodOvtCost    = GetDouble(r, 9);
 
-                    var twelveWkHrs    = regHrs12 + ovtHrs12;
+                    var periodHrs      = periodRegHrs + periodOvtHrs;
                     var fourWkAvg      = fourWkHrs / 4.0;
-                    var twelveWkAvg    = twelveWkHrs / 12.0;
-                    var utilizationPct = twelveWkAvg / 37.5;
-                    var billablePct    = twelveWkHrs > 0 ? billableHrs / twelveWkHrs : 0.0;
-                    var costPerBillableHr = billableHrs > 0 ? twelveWkLaborCost / billableHrs : 0.0;
+                    var periodAvg      = periodHrs / periodWeeks;
+                    var utilizationPct = periodAvg / 37.5;
+                    var billablePct    = periodHrs > 0 ? billableHrs / periodHrs : 0.0;
+                    var costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : 0.0;
 
-                    // Trend: is the 4-wk pace meaningfully above/below the 12-wk average?
-                    var trend = fourWkAvg > twelveWkAvg * 1.10 ? "↑"
-                              : fourWkAvg < twelveWkAvg * 0.90 ? "↓"
+                    // Trend: is the 4-wk pace meaningfully above/below the period average?
+                    var trend = fourWkAvg > periodAvg * 1.10 ? "↑"
+                              : fourWkAvg < periodAvg * 0.90 ? "↓"
                               : "→";
 
                     loaded.Add(new StaffUtilizationRow
@@ -181,13 +218,16 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
                         EmployeeName          = string.IsNullOrWhiteSpace(employeeName) ? $"({employeeId})" : employeeName,
                         WeekHrs               = weekHrs,
                         FourWkAvg             = fourWkAvg,
-                        TwelveWkHrs           = twelveWkHrs,
-                        TwelveWkAvg           = twelveWkAvg,
-                        OvtHrs12Wk            = ovtHrs12,
+                        PeriodHrs             = periodHrs,
+                        PeriodAvg             = periodAvg,
+                        PeriodStart           = periodStart,
+                        PeriodLabel           = period.Label,
+                        PeriodShortLabel      = period.ShortLabel,
+                        PeriodOvtHrs            = periodOvtHrs,
                         BillablePct           = billablePct,
                         ProjectCount          = projectCount,
-                        TwelveWkLaborCost     = twelveWkLaborCost,
-                        TwelveWkOvertimeCost  = twelveWkOvtCost,
+                        PeriodLaborCost     = periodLaborCost,
+                        PeriodOvertimeCost  = periodOvtCost,
                         CostPerBillableHr     = costPerBillableHr,
                         Trend                 = trend,
                         UtilizationPct = utilizationPct,
@@ -199,6 +239,9 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
 
                 return loaded;
             }).ConfigureAwait(true);
+
+            if (version != _loadVersion)
+                return; // the user picked another period while this ran; its load fills the grid
 
             _rows.Clear();
             _rows.AddRange(rows);
@@ -233,13 +276,18 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
         public string EmployeeName  { get; set; } = "";
         public double WeekHrs       { get; set; }
         public double FourWkAvg     { get; set; }
-        public double TwelveWkHrs   { get; set; }
-        public double TwelveWkAvg   { get; set; }
-        public double OvtHrs12Wk    { get; set; }
+        public double PeriodHrs   { get; set; }
+        public double PeriodAvg   { get; set; }
+        /// <summary>The period these figures cover (the picker's choice when loaded); the detail window reads
+        /// the same window, so a project's share of PeriodHrs adds up.</summary>
+        public DateTime PeriodStart { get; set; }
+        public string PeriodLabel { get; set; } = "12 weeks";
+        public string PeriodShortLabel { get; set; } = "12-Wk";
+        public double PeriodOvtHrs    { get; set; }
         public double BillablePct   { get; set; }
         public int    ProjectCount  { get; set; }
-        public double TwelveWkLaborCost    { get; set; }
-        public double TwelveWkOvertimeCost { get; set; }
+        public double PeriodLaborCost    { get; set; }
+        public double PeriodOvertimeCost { get; set; }
         public double CostPerBillableHr    { get; set; }
         public string Trend         { get; set; } = "→";
         public double UtilizationPct { get; set; }
