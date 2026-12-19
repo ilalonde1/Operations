@@ -320,7 +320,7 @@ public partial class StandardDetailsWindow
         var byNumber = sheets.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         // The group's sheets go last, in the group's order: one already picked is unticked first, so it takes its place in the group.
         foreach (var number in keep)
-            if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } already) _picks.Set(number, already, on: false);
+            if (_picks.InOrder.FirstOrDefault(x => x.IsSheet && string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } already) _picks.Set(number, already, on: false);
         foreach (var number in keep)
         {
             // A plain row: the list read just below gives the pick its full row (PickList.Refresh).

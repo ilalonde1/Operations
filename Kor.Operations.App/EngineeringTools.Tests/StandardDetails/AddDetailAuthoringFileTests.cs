@@ -482,6 +482,10 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
             StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"layerRules\":2340}]}")));
         Assert.Equal(new[] { "the Revit computer gave no layer rows for it (it needs KOR.Drafter bridge 1.0.85 or later)" },
             StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":true}]}")));
+        var doubled = Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":true}],\"rules\":{\"rows\":["
+            + string.Join(",", StandardDetailsSheetComposer.CadLayerRules.Select(r => $"{{\"label\":\"{r.Label}\",\"layer\":\"{r.Layer}\"}}"))
+            + ",{\"label\":\"Detail Items\",\"layer\":\"JBP_C_HATCH\"}]}}");
+        Assert.Equal(new[] { "Detail Items: 2 layer rows, so which one Revit uses cannot be told (it should be one, on JBP_C_HATCH)" }, StandardDetailsSheetComposer.CadLayerRuleFaults(doubled));
     }
 
     [Fact]

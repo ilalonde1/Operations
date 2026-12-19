@@ -189,7 +189,8 @@ internal sealed class StandardDetailsSheetComposer
     /// export, the office setup's DWG layer rows are read (query exportsetups "setup", F36): a file without the setup, with its DWG
     /// table unreadable, or without the six governed rules (<see cref="CadLayerRules"/>) is refused, never exported with other layer names.
     /// DOES NOT: export a sheet (the office sheets are built into the MASTER at publish, not the authoring file), write a model, or
-    /// check the DWG's layers (the bridge's reply names the setup it used, and that is checked).
+    /// check the finished DWG's layers: the setup's six governed rules are checked before the export (F36), and the reply names the setup
+    /// it used, which is checked; what lands in the DWG is not read.
     /// </summary>
     internal async Task<string> ExportDetailCadAsync(string detailNumber, long viewElementId, string viewName, string saveTo, TimeSpan bridgeTimeout)
     {
