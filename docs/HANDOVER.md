@@ -1,11 +1,11 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 14:32 (session 458ed34b closed row 10364; the rest as session 0370f7ac left it at 13:59, Operations lead; financials after Jim's 18 Dec call). Read first.
+## STATE NOW - 19 Dec 15:25 (session 458ed34b: row 10364 closed, partners now graded; the rest as session 0370f7ac left it at 13:59). Read first.
 
 **Un-parked for financials only** (Framework lanes/2026-12-18/HANDOVER-OPS-FINANCIALS-JIM-CALL-3.md). BD stays off (#156700).
 Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until Ian says so** (#157032). App zip is his call.
 
-**Pushed: origin/develop = aef917a8 (committed 19 Dec 14:28:45) before this handover commit** (session 0370f7ac: 13 commits, reviewed approve 5701-5721, plus merge 66ed5460 and handover 2ef394b6; session 458ed34b: ac574757 + aef917a8, reviewed approve 5724-5725).
+**Pushed: origin/develop = e1da6a4c (pushed 19 Dec 15:24:56); this handover commit comes after it** (session 0370f7ac: 13 commits, reviewed approve 5701-5721, plus merge 66ed5460 and handover 2ef394b6; session 458ed34b: ac574757, aef917a8, handovers b12f1830 + 1a26832b, partners 38a506b0 + f80c280b + e1da6a4c, reviewed approve 5724-5730).
 - Row 10364 (Jim call fixes): X33 Draft% column (Fee Band / Construction Type / Year grids + panels); X32 one row per
   person (EmployeeIdentity folds an inactive Deltek ID into the one active ID with the same name: Mark P0011->E0062,
   Jeremy P0015->C0062); X8 Staff Utilization period picker (4/8/12/26/52 wk, YTD; default 12 wk). **DONE 19 Dec 14:31:52** (row closed)
@@ -16,11 +16,15 @@ Ian 19 Dec: "Fuck the christmas break" - the hold is off, but **NO RELEASE until
   of ln(project billed $/hr / fee-band median) on team hour shares, every project since 2020, lambda 8, 80% range); each
   vs the typical (median) graded person of the role (Engineering/Drafting); score = 75 + 0.4(b-100) + 0.6(v-100); band
   Above/Typical/Below only when the whole range is; GradeReasoning text per person (detail panel first block + Grade
-  tooltip); partners and <500 production h = n/a; exclusions E0036 Ian, E0050 Daler, E0044 Tyler, E0003 Ken (App.config).
+  tooltip); <500 production h = n/a. **PARTNERS ARE GRADED like everyone** (Ian 19 Dec 15:0x "I WANT partners included in the
+  grading" / "Why are we grading them differently?", #157036; 38a506b0): Engineering or Drafting by hours, no Partner group;
+  live 21 of 21 graded (JB 87, JM 86, Jim 80, Rory 75, Szymon 73 Drafting, Jason 69, Kevin 61). Ian's 15:03 screenshot was the
+  INSTALLED app (C:/KOR-Operations, 18 Dec 20:28, old letter grades): he has not seen this build unless it is open for him. Exclusions E0036 Ian, E0050 Daler, E0044 Tyler, E0003 Ken (App.config).
   Evidence (HistoricalEmployeeSummaryLiveTests, KOR_FINANCIALS_RENDER_LIVE=1, read-only): predictive 0.65 vs 0.46 simple,
   billable 0.80 (#157026); split-half (#157021, #157025); dead ends #157020 (no per-person billing), RPAssignment 0 planned
-  hours, LD comments 2%. Live 19 Dec: Omar 91 above, Conor 61 below, 12 typical. Looked at on screen 19 Dec (#157033).
-  Compensation now reads only current-rule scores of the newest quarter (n/a -> baseline 75; partners now 75 there).
+  hours, LD comments 2%. Before partners were added: Omar 91 above, Conor 61 below, 12 typical (#157033); with partners in the
+  Engineering group the typical moved (Omar 83, Conor 56). Compensation reads only current-rule scores of the newest quarter
+  (n/a -> baseline 75). Row stays open for Ian's look at the new grades.
 
 **Waiting on Ian:** (1) release; (2) KOR-APP01 MCP setting McpOptions.EmployeeSummaryExcludedIds is still
 IANLALONDE,DALERSINGH (matches nobody) -> E0036,E0050,E0044,E0003 (live server, his change); (3) optional migration: a
