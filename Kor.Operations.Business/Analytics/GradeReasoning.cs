@@ -78,7 +78,9 @@ public static class GradeReasoning
         return sb.ToString();
     }
 
-    /// <summary>A part this far from typical (100), in either direction, is named as more or less; closer is "about".</summary>
+    /// <summary>A part this far from typical (100), in either direction, is named as more or less in the synopsis; closer is
+    /// "about". <see cref="Write"/> sorts by sign alone and gives the points, so a part at 101 can read "about" in the bold
+    /// line and "did well on ... (+0 pts)" below it: the line rounds, the text is exact.</summary>
     public const double SynopsisMargin = 3;
     /// <summary>A "Typical" score at least this far from 75 is called above or below "on the estimate"; the same 5 points at
     /// which <see cref="Write"/> already says "the range crosses typical".</summary>
@@ -110,7 +112,8 @@ public static class GradeReasoning
             : r.Band == "Typical" && r.ProductivityScore <= PerformanceScoring.TypicalScore - LeanPoints
                 ? $"Below typical on the estimate ({score}), but the range still reaches typical"
             : $"{r.Band} ({score})";
-        var line = $"{head}: {time}, {(b == v ? "and" : "but")} {value}.";
+        // "but" only when the two point opposite ways; "about typical" is not a direction (review 5735).
+        var line = $"{head}: {time}, {(b * v < 0 ? "but" : "and")} {value}.";
         if (r.ValueExposure < 10) line += " Thin evidence.";
         return line;
     }

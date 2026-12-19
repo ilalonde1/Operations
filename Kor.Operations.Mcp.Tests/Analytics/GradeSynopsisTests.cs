@@ -7,7 +7,7 @@ namespace Kor.Operations.Mcp.Tests.Analytics;
 /// <summary>
 /// The bold one-line synopsis above each person's grade explanation (Ian 19 Dec 2026: "add a succinct synopsis - even
 /// one line in bold that states that at the top of the explanation"; row 10365). It must agree with the two measured
-/// parts: more / less / about the typical on each, and "but" only when the two point different ways.
+/// parts: more / less / about the typical on each, and "but" only when one is more and the other less.
 /// </summary>
 public sealed class GradeSynopsisTests
 {
@@ -35,8 +35,19 @@ public sealed class GradeSynopsisTests
 
     [Fact]
     public void WithinThreeOfTypical_SaysAbout()
-        => Assert.Equal("Below typical (56): about as much project time as the typical engineer, but jobs that earn less per hour than typical.",
+        => Assert.Equal("Below typical (56): about as much project time as the typical engineer, and jobs that earn less per hour than typical.",
             GradeSynopsis(Row(98, 70, "Below typical", 56)));
+
+    /// <summary>Review 5735: "about" is not a direction, so a mixed about + more/less line joins with "and".</summary>
+    [Fact]
+    public void AboutAndMore_JoinsWithAnd()
+        => Assert.Equal("Typical (77): more time on projects than the typical engineer, and jobs that earn about the typical rate per hour.",
+            GradeSynopsis(Row(106, 101, "Typical", 77)));
+
+    [Fact]
+    public void AboveBandWithBothAbout_StillReadsPlainly()
+        => Assert.Equal("Above typical (78): about as much project time as the typical engineer, and jobs that earn about the typical rate per hour.",
+            GradeSynopsis(Row(102, 102, "Above typical", 78)));
 
     [Fact]
     public void AboutTypicalOnBoth_SaysTheTypicalRate()
