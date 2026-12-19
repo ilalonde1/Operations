@@ -460,7 +460,7 @@ GROUP BY t.Employee, t.WBS1, t.WBS2, t.WBS3";
         using var cn = new SqlConnection(_dbOpts.KorTransmittalsDb);
         cn.Open();
         // Only the newest saved quarter, and only rows scored by the CURRENT grading rule (row 10365, review 5710):
-        // a person whose stored row is older (now "n/a": partner, or under 500 production hours) or was scored by an
+        // a person whose stored row is older (now "n/a": under 500 production hours; partners are graded since 19 Dec but left out of the pay rows below) or was scored by an
         // earlier rule gets no row here and keeps EmployeeCompensationRow's baseline (75 = typical), never a stale score.
         using var cmd = new SqlCommand(@"
 SELECT EmployeeId, SnapshotDate, ProductivityScore, BillableRateScore, EfficiencyScore
