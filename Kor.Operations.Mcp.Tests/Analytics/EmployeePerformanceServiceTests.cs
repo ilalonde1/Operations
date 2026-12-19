@@ -162,6 +162,11 @@ public sealed class EmployeePerformanceServiceTests
         Assert.True(e1.HasGrade);
         Assert.Equal(2, e1.RoleGroupSize);                // the partner and the staff engineer
         Assert.Equal(2, partner.RoleGroupSize);
+        Assert.NotEqual("n/a", partner.ProductivityGrade);
+        Assert.InRange(partner.ProductivityScore, 1, 100);   // a real score, not the 0 of "n/a"
+        // Two graded engineers: the typical is their midpoint, so each scores the same distance either side of 75
+        // (each score is rounded to a whole number, so the pair sums to 150 within 1).
+        Assert.InRange(partner.ProductivityScore + e1.ProductivityScore, 149, 151);
     }
 
     [Fact]

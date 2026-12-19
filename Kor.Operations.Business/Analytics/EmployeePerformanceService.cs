@@ -69,7 +69,6 @@ public static class EmployeePerformanceService
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
         => medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
 
-
     /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
     /// move with the screen's filters.</param>
     public static List<EmployeeSummaryRow> Build(
