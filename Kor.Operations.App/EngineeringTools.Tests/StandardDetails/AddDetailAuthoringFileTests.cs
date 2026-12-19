@@ -376,6 +376,401 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         return StopsAsync("Revit could not make the PDF of KOR-D-01689. The app's log says why. No PDF was made.", () => PdfAsync());
     }
 
+    // ---------------------------------------------------------------- Export to CAD (#156958)
+    // COVERS: the one exportcad goes to the authoring file with the office setup and the KOR finish, after the file was asked for its
+    // setups; the finished DWG is what is saved; the folder on the share is removed; a file without the setup, a drawing renamed or
+    // missing, and a reply for another setup, view or folder each stop with their words and save nothing. DOES NOT COVER: Revit or
+    // AutoCAD (the 302N proof does), the WPF save dialog, the DWG's layers, and the plain refusal for someone with no access to the
+    // share (a deny ACE on a temp folder did not stop this PC's user making a folder in it, 18 Dec, so it is not tested here).
+    // Same-class fault it would NOT catch: a bridge that names the office setup in its reply but exported with another - only the
+    // DWG's layer table shows that.
+
+    private string SaveTo => Path.Combine(_folder, "mine", "KOR-D-01689 NEW.dwg");
+
+    private bool _masterHoldsTheDrawing;
+
+    /// <summary>F08: Export to CAD reads the published MASTER, so the MASTER holds the drawing (as it does once a publish built it).</summary>
+    private Task<string> CadAsync(string name = "NEW DETAIL")
+    {
+        if (!_masterHoldsTheDrawing)
+        {
+            Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+            _masterHoldsTheDrawing = true;
+        }
+
+        return new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options).ExportDetailCadAsync("KOR-D-01689", 500, name, SaveTo, Timeout);
+    }
+
+    private string CadExports => Path.Combine(_options.BridgeRoot, "exports", "standard-details-cad");
+
+    private async Task CadStopsAsync(string words, Func<Task>? act = null)
+    {
+        await StopsAsync(words, act ?? (() => CadAsync()));
+        Assert.False(File.Exists(SaveTo));
+        Assert.Empty(Directory.Exists(CadExports) ? Directory.GetFileSystemEntries(CadExports) : []);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_asks_the_authoring_file_for_the_office_setup_and_saves_the_finished_DWG()
+    {
+        var other = Path.Combine(_folder, "Someone-Elses-Job.rvt");
+        Save(other, new View(500, "A VIEW OF ANOTHER JOB"));
+        _revit.Open(other);
+        _revit.OpenWithoutActivating = true;
+
+        Assert.Equal(SaveTo, await CadAsync());
+
+        Assert.Equal("DWG NEW DETAIL KOR_STANDARD CAD EXPORT", File.ReadAllText(SaveTo));
+        var cad = _revit.Requests().Single(r => Verb(r) == "exportcad");
+        Assert.Equal(_master, (string?)cad["docPath"]); // F08: from the published MASTER
+        Assert.Equal("NEW DETAIL", (string?)Assert.Single(cad["views"]!.AsArray()));
+        Assert.Equal("KOR_STANDARD CAD EXPORT", (string?)cad["setup"]);
+        Assert.True((bool)cad["kor"]!);
+        Assert.StartsWith(CadExports + Path.DirectorySeparatorChar, (string)cad["folder"]!);
+        var verbs = _revit.Requests().Select(r => Verb(r) == "query" ? "query " + (string)r["kind"]! : Verb(r)).ToList();
+        Assert.True(verbs.IndexOf("query exportsetups") is var asked and >= 0 && asked < verbs.IndexOf("exportcad"));
+        Assert.Equal(_master, (string?)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups")["docPath"]);
+        Assert.DoesNotContain(_master, _revit.OpenPaths()); // opened for the export, closed again (it was not open before)
+        Assert.Empty(Directory.GetFileSystemEntries(CadExports)); // nothing left on the share
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+        Assert.DoesNotContain(verbs, v => v is "savedoc" or "exportviews");
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_stops_when_the_authoring_file_has_no_office_setup()
+    {
+        _revit.Setups = ["KOR_DXF_SAFE_EXPORT"];
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master could not be read ('KOR-Standard-Details-R24' has no DWG "
+            + "export setup named 'KOR_STANDARD CAD EXPORT' (query kind=exportsetups lists them).), so its layer names cannot be checked. Tell Ian. No CAD file was made.");
+        Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+    }
+
+    /// <summary>F36 (audit 18 Dec, lead ruling): the export reads the office setup's DWG layer rows of the three governed categories and
+    /// needs the six rules Ian approved (#156965) exactly; a DWG table that cannot be read, or a governed row missing or on another layer,
+    /// stops it, every row named. Rows outside the six (an empty Lines row, Walls) are not checked.</summary>
+    [Fact]
+    public async Task Export_to_CAD_needs_the_six_governed_layer_rules_and_a_readable_dwg_table()
+    {
+        Assert.Equal(SaveTo, await CadAsync()); // the six as played: exported
+        var asked = _revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "exportsetups");
+        Assert.Equal("KOR_STANDARD CAD EXPORT", (string?)asked["setup"]);
+        Assert.Equal(new[] { "Lines", "Title Blocks", "Detail Items" }, asked["categories"]!.AsArray().Select(c => (string)c!));
+        File.Delete(SaveTo);
+
+        _revit.LayerRows.Remove("Detail Items");
+        _revit.LayerRows["Lines"] = "Lines";
+        _revit.LayerRows["Lines > <Thin Lines>"] = "jbp_g_notes";
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master does not have the office's layer rules, so the DWG would not be on the JBP_ layers:\n"
+            + "- Lines > <Thin Lines>: on \"jbp_g_notes\", not JBP_G_NOTES\n- Detail Items: no layer row (it should be on JBP_C_HATCH)\n- Lines: on \"Lines\", not JBP_G_GRAPH2\nTell Ian. No CAD file was made.");
+        Assert.Single(_revit.Requests(), r => Verb(r) == "exportcad"); // the first export only
+
+        _revit.DwgError = "InvalidOperationException: The export layer table is damaged.";
+        await CadStopsAsync("The CAD export setup \"KOR_STANDARD CAD EXPORT\" of the published master could not be read (InvalidOperationException: The export layer "
+            + "table is damaged.), so its layer names cannot be checked. Tell Ian. No CAD file was made.");
+        Assert.Single(_revit.Requests(), r => Verb(r) == "exportcad");
+    }
+
+    /// <summary>F36: a reply that lists the setup as unreadable, or carries no rows (an older connector), is refused with the bridge's words.</summary>
+    [Fact]
+    public void A_setup_reply_that_is_unreadable_or_has_no_rows_is_refused()
+    {
+        static System.Text.Json.JsonElement Reply(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
+        Assert.Equal(new[] { "its DWG layer table could not be read: ArgumentException: bad table" }, StandardDetailsSheetComposer.CadLayerRuleFaults(Reply(
+            "{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":false,\"dwgError\":\"ArgumentException: bad table\"}]}")));
+        Assert.Equal(new[] { "its DWG layer table could not be read: the Revit computer did not say whether it could (it needs KOR.Drafter bridge 1.0.86 or later)" },
+            StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"layerRules\":2340}]}")));
+        Assert.Equal(new[] { "the Revit computer gave no layer rows for it (it needs KOR.Drafter bridge 1.0.85 or later)" },
+            StandardDetailsSheetComposer.CadLayerRuleFaults(Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":true}]}")));
+        var doubled = Reply("{\"setups\":[{\"name\":\"KOR_STANDARD CAD EXPORT\",\"dwgReadable\":true}],\"rules\":{\"rows\":["
+            + string.Join(",", StandardDetailsSheetComposer.CadLayerRules.Select(r => $"{{\"label\":\"{r.Label}\",\"layer\":\"{r.Layer}\"}}"))
+            + ",{\"label\":\"Detail Items\",\"layer\":\"JBP_C_HATCH\"}]}}");
+        Assert.Equal(new[] { "Detail Items: 2 layer rows, so which one Revit uses cannot be told (it should be one, on JBP_C_HATCH)" }, StandardDetailsSheetComposer.CadLayerRuleFaults(doubled));
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_stops_when_the_drawing_is_not_the_one_the_catalogue_names()
+    {
+        await CadStopsAsync("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the published master, but the catalogue has \"ANOTHER\". Tell Ian: the master needs publishing again. No CAD file was made.", () => CadAsync("ANOTHER"));
+        Save(_master, new View(101, "OLD DETAIL")); // approved since the last publish: not in the MASTER yet
+        await CadStopsAsync("The drawing for KOR-D-01689 is not in the published master. It is there after the next Publish to Master. No CAD file was made.");
+        Assert.DoesNotContain("exportcad", _revit.Requests().Select(Verb));
+        Assert.DoesNotContain(_master, _revit.OpenPaths());
+    }
+
+    /// <summary>F33 (audit 18 Dec, db 210): Approve reads the signature of the drawing being approved in the CURRENT authoring file, lower case;
+    /// a renamed view or a connector that gives no signature stops it ("It was not approved.").</summary>
+    [Fact]
+    public async Task Approve_reads_the_signature_of_the_drawing_it_approves()
+    {
+        var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options);
+
+        var signature = await composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout);
+
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes("NEW DETAIL"))).ToLowerInvariant(), signature);
+        var asked = _revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "viewsignature");
+        Assert.Equal(_authoring, (string?)asked["docPath"]);
+        Assert.Equal(500L, (long)asked["viewId"]!);
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+
+        var renamed = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "ANOTHER"), Timeout));
+        Assert.Equal("The drawing for KOR-D-01689 is named \"NEW DETAIL\" in the authoring file, but the catalogue has \"ANOTHER\". Rename it back, save and close the file, then try again. It was not approved.", renamed.Message);
+
+        _revit.Signs = false;
+        var old = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout));
+        Assert.Equal("The Revit computer gave no signature for the drawing of KOR-D-01689 (it needs KOR.Drafter bridge 1.0.86 or later). Tell Ian. It was not approved.", old.Message);
+    }
+
+    private static IReadOnlyList<CatalogueBindingRow> Bound(long id, string name) => [new("KOR-D-01689", "", "AUTHORING", id, name)];
+
+    /// <summary>N02 (audit 18 Dec): Approve and the publish's capture sign the SAME view of a number. Here they differed before: a legend with
+    /// a lower id carries the number by its View Prefix only, the drafting view is the catalogue's. Approve signed the drafting view (catalogue
+    /// rule) and the publish the lowest id of every resolved view (the legend), so every publish sent the detail back to pending. Now both go
+    /// through MasterPublisher.SignedViews over ResolveDetailViews of the file's views: the drafting view, in both. Does not cover: the full
+    /// publish run (MasterPublisherSheetBuildTests drives it; its capture targets are SignedViews' answer); views bound in another
+    /// document (bindings carry no document filter in either place - the same set, not a narrower one). A same-class fault it would miss: two
+    /// drafting views of one number where the catalogue means the higher id (both sides pick the lower; they agree, but on its choice).</summary>
+    [Fact]
+    public async Task Approve_and_publish_sign_the_same_view_of_a_number()
+    {
+        Save(_authoring, new View(10, "NELSON LEGEND", "KOR-D-01689", "Legend"), new View(500, "NEW DETAIL"));
+        var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(_options.BridgeRoot), _options);
+
+        await composer.ApprovalSignatureAsync("KOR-D-01689", Bound(500, "NEW DETAIL"), Timeout);
+        var approvedId = (long)_revit.Requests().Single(r => Verb(r) == "query" && (string)r["kind"]! == "viewsignature")["viewId"]!;
+
+        var views = new[] { new MasterPublisher.BridgeView(10, "NELSON LEGEND", "Legend"), new MasterPublisher.BridgeView(500, "NEW DETAIL", "DraftingView") };
+        var resolved = MasterPublisher.ResolveDetailViews(views.ToDictionary(v => v.Id, v => v.Name), new Dictionary<long, string> { [10] = "KOR-D-01689" },
+            Bound(500, "NEW DETAIL"));
+        var published = MasterPublisher.SignedViews(resolved, views).Single();
+
+        Assert.Equal(10L, resolved.Min(x => x.ViewId)); // the old capture rule would have signed the legend
+        Assert.Equal(500L, approvedId);
+        Assert.Equal(new PublishedDetailViewRow("KOR-D-01689", 500), published);
+
+        // The bound drawing deleted: Approve stops, as the publish would; it never signs the legend in its place (review 5656 minor).
+        var gone = await Assert.ThrowsAsync<AuthoringFileException>(() => composer.ApprovalSignatureAsync("KOR-D-01689", Bound(600, "DELETED DETAIL"), Timeout));
+        Assert.Equal("The drawing for KOR-D-01689 is not in the authoring file. It was not approved.", gone.Message);
+    }
+
+    /// <summary>N01 (audit 18 Dec): every approval of a detail - Standard Details' Approve, the Registers' Approve, the promotion outbox -
+    /// signs through ONE signer (SignApprovalAsync): a PC that cannot reach the Revit computer gets the refusal and asks Revit nothing;
+    /// a sheet or a reject needs no signature; and every PromoteAsync call in the app passes the signature that signer gave (Roslyn read
+    /// of StandardDetails/*.cs). Does not cover: a signed approval end to end against a database (needs KorStandards with db 210); the
+    /// approvals made before 210 (all unsigned - Ian's call). A same-class fault it would miss: a caller that passes some other
+    /// string as the fifth argument (the check asks for a variable named signature, not where it came from beyond the file).</summary>
+    [Fact]
+    public async Task Every_approval_signs_through_the_one_signer()
+    {
+        Assert.True(StandardDetailsSheetComposer.ApprovalNeedsSignature("human-confirmed", isSheet: false));
+        Assert.False(StandardDetailsSheetComposer.ApprovalNeedsSignature("human-confirmed", isSheet: true));
+        Assert.False(StandardDetailsSheetComposer.ApprovalNeedsSignature("rejected", isSheet: false));
+
+        var asked = _revit.Requests().Count();
+        Assert.Equal((null, StandardDetailsWindow.ApprovalNeedsRevit),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "human-confirmed", false, null, null, Timeout));
+        Assert.Equal((null, StandardDetailsWindow.ApprovalNeedsRevit),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "human-confirmed", false, new StandardDetailsMasterPublishOptions("", "", ""), null, Timeout));
+        Assert.Equal(((string?)null, (string?)null),
+            await StandardDetailsSheetComposer.SignApprovalAsync("KOR-D-01689", "rejected", false, null, null, Timeout));
+        Assert.Equal(asked, _revit.Requests().Count());
+
+        var folder = Path.Combine(OperationsRoot(), "Kor.Operations.App", "StandardDetails");
+        var calls = Directory.EnumerateFiles(folder, "*.cs")
+            .SelectMany(path =>
+            {
+                var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
+                var signs = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Any(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "SignApprovalAsync" });
+                return root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+                    .Where(i => i.Expression is Microsoft.CodeAnalysis.CSharp.Syntax.MemberAccessExpressionSyntax { Name.Identifier.Text: "PromoteAsync" })
+                    .Select(i => $"{Path.GetFileName(path)}:{i.ArgumentList.Arguments.Count}:{i.ArgumentList.Arguments.LastOrDefault()?.ToString()}:{signs}");
+            })
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(new[]
+        {
+            "RegistersWindow.xaml.cs:5:signature:True",
+            "StandardDetailsWindow.Logic.cs:5:signature:True",
+            "StandardDetailsWindow.Logic.cs:5:signature:True",
+        }, calls);
+    }
+
+    private static string OperationsRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (Directory.Exists(Path.Combine(dir.FullName, "Kor.Operations.App", "StandardDetails"))) return dir.FullName;
+        throw new DirectoryNotFoundException("The Operations repository root was not found above " + AppContext.BaseDirectory);
+    }
+
+    /// <summary>F08 (audit 18 Dec): the DWG is the PUBLISHED drawing. An edit made in AUTHORING since the last publish is not exported;
+    /// a MASTER already open and clean is used where it stands and left open; one open with unsaved changes stops it.</summary>
+    [Fact]
+    public async Task Export_to_CAD_exports_the_published_master_not_an_unpublished_authoring_edit()
+    {
+        Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+        _masterHoldsTheDrawing = true;
+        Save(_authoring, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"), new View(600, "EDITED SINCE THE PUBLISH"));
+        _revit.ExportsAsName = null;
+
+        Assert.Equal(SaveTo, await CadAsync());
+        Assert.Equal(_master, (string?)_revit.Requests().Single(r => Verb(r) == "exportcad")["docPath"]);
+        Assert.Equal(_master, (string?)_revit.Requests().Last(r => Verb(r) == "query" && (string)r["kind"]! == "views")["docPath"]);
+        Assert.DoesNotContain(_revit.Requests(), r => Verb(r) == "savedoc");
+    }
+
+    [Fact]
+    public async Task Export_to_CAD_uses_a_clean_open_master_where_it_stands_and_stops_on_unsaved_changes()
+    {
+        Save(_master, new View(101, "OLD DETAIL"), new View(500, "NEW DETAIL"));
+        _masterHoldsTheDrawing = true;
+        _revit.Open(_master);
+
+        Assert.Equal(SaveTo, await CadAsync());
+        Assert.Contains(_master, _revit.OpenPaths()); // left open, as found
+        Assert.DoesNotContain("closedoc MASTER", _revit.OpensAndCloses(_authoring));
+
+        File.Delete(SaveTo);
+        _revit.Edit(_master);
+        await CadStopsAsync("The published master is open on the Revit computer with unsaved changes. Save it or close it there, then try again. No CAD file was made.");
+        Assert.True(_revit.IsModified(_master)); // nothing discarded
+    }
+
+    [Theory]
+    [InlineData("setup")]
+    [InlineData("view")]
+    [InlineData("folder")]
+    public async Task Export_to_CAD_never_saves_a_DWG_the_reply_does_not_vouch_for(string wrong)
+    {
+        switch (wrong)
+        {
+            case "setup": _revit.ReportsSetup = "(Revit defaults)"; break;
+            case "view": _revit.ExportsAsName = "OLD DETAIL"; break;
+            default:
+                var elsewhere = Path.Combine(_folder, "elsewhere.dwg");
+                File.WriteAllText(elsewhere, "not this export");
+                _revit.ExportsElsewhere = elsewhere;
+                break;
+        }
+
+        await CadStopsAsync("Revit could not make the CAD file of KOR-D-01689. The app's log says why. No CAD file was made.");
+    }
+
+    [Theory]
+    [InlineData(true, true, @"\\KOR-302N\KorStandardDetails", true)]
+    [InlineData(true, false, @"\\KOR-302N\KorStandardDetails", false)] // a sheet: the office sheets are in the MASTER
+    [InlineData(true, true, "", false)]                                // no Revit computer configured on this PC
+    [InlineData(false, true, @"\\KOR-302N\KorStandardDetails", false)] // a part or nothing selected
+    public void Export_to_CAD_is_shown_beside_Open_PDF_for_a_detail_where_the_Revit_computer_is_set_up(bool openPdfShown, bool detailNotSheet, string bridgeRoot, bool shown)
+    {
+        Assert.Equal(shown, StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot, cadFolderWritable: true));
+        Assert.False(StandardDetailsWindow.ShowsExportCad(openPdfShown, detailNotSheet, bridgeRoot, cadFolderWritable: false)); // #156977
+    }
+
+    [Fact]
+    public void The_DWG_is_offered_under_its_number_and_title()
+        => Assert.Equal("KOR-D-01287 TYPICAL BASE PLATE - DETAIL UNO.dwg", StandardDetailsSheetComposer.CadFileName(" KOR-D-01287 ", "TYPICAL BASE PLATE / DETAIL  UNO"));
+
+    // ---------------------------------------------------------------- audit 18 Dec (BRIEF-SD-FIX-O-A): F08, F09, F10, F11
+
+    /// <summary>F10: a DWG whose finish lost a linked picture, or whose row does not say, is never saved.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(null)]
+    public async Task Export_to_CAD_refuses_a_DWG_that_lost_a_linked_picture_or_does_not_say(int? lost)
+    {
+        _revit.Pictures = ["logo.png"];
+        _revit.PicturesLost = lost;
+        await CadStopsAsync("Revit could not make the CAD file of KOR-D-01689. The app's log says why. No CAD file was made.");
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(SaveTo)!, "logo.png")));
+    }
+
+    /// <summary>F09: a same-named picture with other bytes in the chosen folder refuses the save, and is left as it was.</summary>
+    [Fact]
+    public async Task Export_to_CAD_never_writes_over_another_picture_of_the_same_name()
+    {
+        _revit.Pictures = ["logo.png"];
+        var mine = Path.GetDirectoryName(SaveTo)!;
+        Directory.CreateDirectory(mine);
+        var theirs = Path.Combine(mine, "logo.png");
+        File.WriteAllText(theirs, "another drawing's logo");
+
+        var stop = await Assert.ThrowsAsync<AuthoringFileException>(() => CadAsync());
+
+        Assert.Equal("The folder you chose already has logo.png, which is not the picture the CAD file of KOR-D-01689 links. Nothing was saved there: choose another folder, then try again.", stop.Message);
+        Assert.Equal("another drawing's logo", File.ReadAllText(theirs));
+        Assert.False(File.Exists(SaveTo));
+        Assert.Equal(_lockBefore, File.ReadAllBytes(LockPath));
+    }
+
+    /// <summary>F09: the same picture already there (same bytes) is kept, and the DWG and any new picture are saved.</summary>
+    [Fact]
+    public async Task Export_to_CAD_keeps_an_identical_picture_and_saves_the_rest()
+    {
+        _revit.Pictures = ["logo.png", "seal.png"];
+        var mine = Path.GetDirectoryName(SaveTo)!;
+        Directory.CreateDirectory(mine);
+        File.WriteAllText(Path.Combine(mine, "logo.png"), "picture logo.png of NEW DETAIL");
+
+        Assert.Equal(SaveTo, await CadAsync());
+
+        Assert.Equal("DWG NEW DETAIL KOR_STANDARD CAD EXPORT", File.ReadAllText(SaveTo));
+        Assert.Equal("picture seal.png of NEW DETAIL", File.ReadAllText(Path.Combine(mine, "seal.png")));
+    }
+
+    /// <summary>F09: a picture copy that fails part way takes back what this save copied (the DWG it made) and names the place.</summary>
+    [Fact]
+    public void A_cad_save_that_fails_part_way_removes_what_it_copied()
+    {
+        var made = Path.Combine(_folder, "made");
+        Directory.CreateDirectory(made);
+        var dwg = Path.Combine(made, "d.dwg");
+        File.WriteAllText(dwg, "DWG");
+        var missing = Path.Combine(made, "gone.png"); // listed but not there: its copy fails after the DWG's
+        var into = Path.Combine(_folder, "chosen", "d.dwg");
+
+        var stop = Assert.Throws<AuthoringFileException>(() => StandardDetailsSheetComposer.CopyCadBack(dwg, [missing], into, "KOR-D-01689", Serilog.Core.Logger.None));
+
+        Assert.StartsWith("Revit made the CAD file of KOR-D-01689, but it could not be saved", stop.Message);
+        Assert.False(File.Exists(into));
+    }
+
+    private sealed class Approvals(params string[] approved) : IMasterPublishCatalogue
+    {
+        public Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync() => Task.FromResult<IReadOnlySet<string>>(approved.ToHashSet(StringComparer.OrdinalIgnoreCase));
+        public Task<IReadOnlyList<CatalogueBindingRow>> LoadCatalogueBindingAsync(bool includeSheets = true, bool includeRetired = false) => throw new NotSupportedException();
+        public Task<OfficeBuild?> LoadLastOfficeBuildAsync(string document) => throw new NotSupportedException();
+        public Task<IReadOnlyList<OfficeLayoutRow>> LoadOfficeLayoutAsync() => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync() => throw new NotSupportedException();
+    }
+
+    /// <summary>F08 (first half): only a detail the catalogue approves at the click is exported for a job.</summary>
+    [Fact]
+    public async Task Export_to_CAD_refuses_a_detail_the_catalogue_does_not_approve_now()
+    {
+        var stop = await Assert.ThrowsAsync<AuthoringFileException>(() => StandardDetailsSheetComposer.RequireApprovedForCadAsync(new Approvals("KOR-D-00001"), "KOR-D-01689"));
+        Assert.Equal("KOR-D-01689 is not an approved detail, so it is not exported for a job. Only approved details are. No CAD file was made.", stop.Message);
+        await StandardDetailsSheetComposer.RequireApprovedForCadAsync(new Approvals("kor-d-01689"), " KOR-D-01689 ");
+    }
+
+    /// <summary>F11: Open PDF's fallback asks for black and white, as the publish's capture does.</summary>
+    [Fact]
+    public async Task Open_PDF_asks_for_black_and_white_when_it_makes_the_PDF()
+    {
+        await PdfAsync();
+        Assert.Equal("bw", (string?)_revit.Requests().Single(r => Verb(r) == "exportviews")["colors"]);
+    }
+
+    /// <summary>F11: no stored PDF and no Revit computer: a sheet is not promised a PDF by publishing; a detail is, once approved.</summary>
+    [Fact]
+    public void A_missing_PDF_says_what_publishing_does_for_a_sheet_and_for_a_detail()
+    {
+        Assert.Equal("There is no stored PDF of the sheet KOR-D-02000. Publishing to the master does not make a sheet's PDF. Tell Ian.",
+            StandardDetailsSheetComposer.NoCapturedPdf("KOR-D-02000", isSheet: true).Message);
+        Assert.Equal("There is no PDF of KOR-D-01689 yet. Publishing to the master makes it once the detail is approved.",
+            StandardDetailsSheetComposer.NoCapturedPdf("KOR-D-01689", isSheet: false).Message);
+    }
+
     // ---------------------------------------------------------------- the recorded name, apart from the file that is read
 
     [Fact]
@@ -419,10 +814,20 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         var parse = bridge.GetType("KOR.Drafter.Bridge.Json.JsonValue", true)!.GetMethod("Parse", [typeof(string)])!;
         var catalogue = parse.Invoke(null, [JsonSerializer.Serialize(new
         {
-            layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0 } },
+            // N25 (audit 18 Dec): "set" and "sheetId", which the connector's rows carry since bridge 1.0.86 (a row without them is refused whole).
+            layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0, set = 1, sheetId = 1 } },
         })]);
         var officeLayout = drafter.LoadFromStream(image).GetType("KOR.Drafter.Bridge.Rule", true)!.GetMethod("OfficeLayout", BindingFlags.NonPublic | BindingFlags.Static)!;
-        return Refusal(() => officeLayout.Invoke(null, [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }]));
+        object?[] approved = [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }];
+        // N25: since bridge 1.0.86 OfficeLayout takes six (skipRefused, out refused): called as the publish calls it, refusing any bad row. The
+        // connector beside this repository is compiled as it stands, so an older checkout (four) is still called by its own contract.
+        object?[] arguments = officeLayout.GetParameters().Length switch
+        {
+            6 => [.. approved, false, null],
+            4 => approved,
+            var n => throw new InvalidOperationException($"The connector's OfficeLayout takes {n} arguments; this test knows 4 (before 1.0.86) and 6."),
+        };
+        return Refusal(() => officeLayout.Invoke(null, arguments));
     }
 
     /// <summary>The same for a cover sheet: kor-drafter's ProjectSet.Parse on the row detail.vw_ProjectSetDetails gives.</summary>
@@ -545,7 +950,26 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
         internal bool OpenWithoutActivating { get; set; }
         internal long? LeavesOut { get; set; }
         internal long? ExportsAsId { get; set; }
+        internal string[] Setups { get; set; } = ["KOR_STANDARD CAD EXPORT", "KOR_DXF_SAFE_EXPORT"];
+        /// <summary>F36: the office setup's DWG layer rows by label - the six governed rules as played 18 Dec, and rows of other categories.</summary>
+        internal Dictionary<string, string> LayerRows { get; } = new(StringComparer.Ordinal)
+        {
+            ["Lines > <Thin Lines>"] = "JBP_G_NOTES", ["Title Blocks > <Medium Lines>"] = "JBP_G_TB", ["Detail Items"] = "JBP_C_HATCH",
+            ["Lines > 3- STEEL - THIN - HIDDEN 3"] = "JBP_S_HIDDEN", ["Lines > 3- STEEL - PLATE - SOLID"] = "JBP_S_STEEL", ["Lines"] = "JBP_G_GRAPH2",
+            ["Lines > Lines-2"] = "", ["Walls"] = "A-WALL",
+        };
+        /// <summary>F36: the setup's DWG table cannot be read (bridge 1.0.86 dwgError); null = it can.</summary>
+        internal string? DwgError { get; set; }
+        internal string? ReportsSetup { get; set; }
+        internal string? ExportsAsName { get; set; }
+        internal string? ExportsElsewhere { get; set; }
+        /// <summary>The finish's picturesLost; null leaves it out of the row (a connector that does not say).</summary>
+        internal int? PicturesLost { get; set; } = 0;
+        /// <summary>Pictures the finished DWG links, written beside it and listed in the row.</summary>
+        internal string[] Pictures { get; set; } = [];
         internal Action<string>? OnOpen { get; set; }
+        /// <summary>F33: viewsignature answers a signature (bridge 1.0.86); false answers as an older connector.</summary>
+        internal bool Signs { get; set; } = true;
         internal string Active => Path.GetFileNameWithoutExtension(_active);
 
         internal void Open(string path)
@@ -614,6 +1038,58 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
                     };
                 case "query" when (string)r["kind"]! == "fileinfo":
                     return new { format = "2024" };
+                case "query" when (string)r["kind"]! == "exportsetups":
+                {
+                    Asked(r); // the bridge reads the setups of the file named, as it does the views
+                    var list = Setups.Select(s => new
+                    {
+                        name = s, layerMapping = @"I:\009_REVIT CUSTOMED\MLI - Revit Export To CAD.txt", layerRules = 2340,
+                        dwgLayerRules = DwgError is null ? 2340 : (int?)null, dwgReadable = DwgError is null, dwgError = DwgError,
+                    }).ToArray();
+                    var askedSetup = (string?)r["setup"] ?? "";
+                    if (askedSetup.Length == 0) return new { count = Setups.Length, setups = list };
+                    // As bridge 1.0.86 does it (BridgeExec.SetupRules): an unknown setup or an unreadable DWG table throws; else the rows of
+                    // the categories asked for, labelled "Category" or "Category > Sub".
+                    if (!Setups.Contains(askedSetup, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"'{Active}' has no DWG export setup named '{askedSetup}' (query kind=exportsetups lists them).");
+                    if (DwgError is not null) throw new InvalidOperationException(DwgError);
+                    var categories = r["categories"]?.AsArray().Select(c => (string)c!).ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+                    var rows = LayerRows.Where(x => categories.Count == 0 || categories.Contains(x.Key.Split(" > ")[0]))
+                        .Select(x => new { label = x.Key, layer = x.Value, color = -1, cutLayer = "", cutColor = -1, modifiers = 0 }).ToArray();
+                    return new { count = Setups.Length, setups = list, rules = new { setup = askedSetup, layerRules = 2340, rowsShown = rows.Length, rows } };
+                }
+                case "exportcad":
+                    // As bridge 1.0.84 does it (BridgeExec.ExportCad): a view by name, a setup that is not saved is an error, the finished
+                    // DWG and Revit's own export beside it in the folder asked for.
+                    var setup = (string?)r["setup"] ?? "";
+                    if (setup.Length > 0 && !Setups.Contains(setup, StringComparer.OrdinalIgnoreCase))
+                        throw new ArgumentException($"No export setup named '{setup}' in this model.");
+                    var named = (string)r["views"]![0]!;
+                    var drawn = Asked(r).Views.Single(v => v.Name == named);
+                    var into = (string)r["folder"]!;
+                    var finished = Path.Combine(into, named + ".dwg");
+                    File.WriteAllText(finished, "DWG " + drawn.Name + " " + setup);
+                    File.WriteAllText(Path.Combine(into, named + " (Revit export).dwg"), "raw");
+                    var pictures = Pictures.Select(p => { var at = Path.Combine(into, p); File.WriteAllText(at, "picture " + p + " of " + drawn.Name); return at; }).ToArray();
+                    // The KOR finish's own counts are copied into the row (bridge 1.0.82+, KorCadFinish): picturesLost among them.
+                    var row = new JsonObject
+                    {
+                        ["view"] = ExportsAsName ?? drawn.Name, ["dwg"] = finished, ["file"] = ExportsElsewhere ?? finished, ["recoloured"] = 153,
+                        ["picturesLinked"] = pictures.Length,
+                    };
+                    if (PicturesLost is { } lost) row["picturesLost"] = lost;
+                    if (pictures.Length > 0) row["pictures"] = new JsonArray(pictures.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
+                    return new
+                    {
+                        format = "dwg", setup = ReportsSetup ?? (setup.Length > 0 ? setup : "(Revit defaults)"), colors = "true",
+                        exported = new JsonArray(row),
+                    };
+                case "query" when (string)r["kind"]! == "viewsignature":
+                    // Bridge 1.0.86 (F33): the view's content signature; here a stand-in made from its name, 64 hex characters (upper case: the
+                    // app lower-cases it, db 210's form). Signs is null: a connector before 1.0.86, no signature.
+                    var signedView = Asked(r).Views.Single(v => v.Id == (long)r["viewId"]!);
+                    return Signs ? new { view = signedView.Name, id = signedView.Id, signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(signedView.Name))) }
+                        : (object)new { view = signedView.Name, id = signedView.Id };
                 case "query":
                     return new { views = Asked(r).Views.Select(v => new { id = v.Id, name = v.Name, type = v.Kind, isTemplate = false }).ToArray() };
                 case "getparams":

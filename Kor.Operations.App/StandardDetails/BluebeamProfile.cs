@@ -91,26 +91,32 @@ internal static class BluebeamProfile
         }
     }
 
+    /// <summary>The profile Bluebeam saved last (the active one: Bluebeam rewrites it when it closes); null when the folder has none.
+    /// F12 (O-A leftover, 18 Dec): the ONE profile both read (Compare) and written (AddMissing), so a set listed only in an older,
+    /// inactive profile is not taken as added.</summary>
+    internal static string? ActiveProfile(string profileFolder)
+        => Directory.Exists(profileFolder)
+            ? Directory.GetFiles(profileFolder, "*.bpx").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
+
     /// <summary>
-    /// Where this person's Tool Chest keeps a set of this title: read from the ToolSetManager of every profile (.bpx) in their folder, as
-    /// Revu.bpx lists his 8 sets ("&lt;ToolSet&gt;&lt;Path&gt;My Tools.btx&lt;/Path&gt;&lt;Title&gt;My Tools&lt;/Title&gt;"); a bare name is in the profile folder.
+    /// Where this person's Tool Chest keeps a set of this title: read from the ToolSetManager of the active profile (.bpx), as Revu.bpx
+    /// lists his 8 sets ("&lt;ToolSet&gt;&lt;Path&gt;My Tools.btx&lt;/Path&gt;&lt;Title&gt;My Tools&lt;/Title&gt;"); a bare name is in the profile folder.
     /// </summary>
     internal static string? LocalPathOf(string profileFolder, string setTitle)
     {
-        foreach (var bpx in Directory.GetFiles(profileFolder, "*.bpx"))
-        {
-            XDocument doc;
-            try { doc = XDocument.Load(bpx); }
-            catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { continue; }
+        // An active profile that cannot be read (locked, bad XML) lists nothing: every set reads NotAdded, and AddMissing then fails on
+        // the same file and leaves it as it was (review 5645). Older profiles are never read instead.
+        if (ActiveProfile(profileFolder) is not { } bpx) return null;
+        XDocument doc;
+        try { doc = XDocument.Load(bpx); }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { return null; }
 
-            var set = doc.Descendants("Record").Where(r => (string?)r.Attribute("Key") == "ToolSetManager").Elements("ToolSet")
-                .FirstOrDefault(s => string.Equals(((string?)s.Element("Title"))?.Trim(), setTitle, StringComparison.OrdinalIgnoreCase));
-            var path = ((string?)set?.Element("Path"))?.Trim();
-            if (string.IsNullOrEmpty(path)) continue;
-            return Path.IsPathRooted(path) ? path : Path.Combine(profileFolder, path);
-        }
-
-        return null;
+        var set = doc.Descendants("Record").Where(r => (string?)r.Attribute("Key") == "ToolSetManager").Elements("ToolSet")
+            .FirstOrDefault(s => string.Equals(((string?)s.Element("Title"))?.Trim(), setTitle, StringComparison.OrdinalIgnoreCase));
+        var path = ((string?)set?.Element("Path"))?.Trim();
+        if (string.IsNullOrEmpty(path)) return null;
+        return Path.IsPathRooted(path) ? path : Path.Combine(profileFolder, path);
     }
 
     internal static IReadOnlyList<BluebeamSetStatus> Compare(string sharedFolder, string profileFolder)
@@ -142,7 +148,7 @@ internal static class BluebeamProfile
         var missing = Compare(sharedFolder, profileFolder).Where(s => s.State == BluebeamSetState.NotAdded && File.Exists(s.SharedPath)).ToList();
         if (missing.Count == 0) return BluebeamAddResult.None;
 
-        var profile = Directory.GetFiles(profileFolder, "*.bpx").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+        var profile = ActiveProfile(profileFolder); // the same one Compare read (F12)
         if (profile is null) return new BluebeamAddResult(Array.Empty<string>(), $"No Bluebeam profile (.bpx) in {profileFolder}.");
         var before = File.ReadAllBytes(profile);
         var text = new UTF8Encoding(false).GetString(before).TrimStart('\uFEFF');
@@ -166,7 +172,12 @@ internal static class BluebeamProfile
                 + "      <ViewSymbol>True</ViewSymbol>\r\n    </ToolSet>\r\n");
         }
 
-        File.Copy(profile, $"{profile}.kor-backup-{nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}", overwrite: true);
+        var stamp = nowUtc.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        // F12 (audit 18 Dec): a KOR-named set file already in the folder that no profile lists (the person's own copy, perhaps
+        // customised) is copied beside itself first - "<name>.kor-backup-<time>", the newest three kept like the profile's - and on a
+        // rollback it is put back as it was.
+        var hadFile = files.ToDictionary(f => f.Final, f => File.Exists(f.Final) ? $"{f.Final}.kor-backup-{stamp}" : null, StringComparer.OrdinalIgnoreCase);
+        var moved = new List<string>();
         var shared = missing.Select(s => s.SharedPath).ToList();
         for (var i = 0; i < files.Count; i++)
         {
@@ -183,7 +194,18 @@ internal static class BluebeamProfile
         string why;
         try
         {
-            foreach (var (fresh, final) in files) File.Move(fresh, final, overwrite: true);
+            // The backups come after the last check that Bluebeam is closed, so a round it interrupts leaves none behind (reviews
+            // 5600, 5606), and inside this try, so a backup that fails is undone like any other step.
+            File.Copy(profile, $"{profile}.kor-backup-{stamp}", overwrite: true);
+            foreach (var (final, backupOfIt) in hadFile)
+                if (backupOfIt is not null) File.Copy(final, backupOfIt, overwrite: true);
+
+            foreach (var (fresh, final) in files)
+            {
+                File.Move(fresh, final, overwrite: true);
+                moved.Add(final);
+            }
+
             File.WriteAllText(profile, text.Substring(0, lineStart) + entries + text.Substring(lineStart), new UTF8Encoding(true));
             afterWrite?.Invoke(profile);
 
@@ -192,6 +214,8 @@ internal static class BluebeamProfile
             if (stillMissing.Count == 0)
             {
                 PruneBackups(profile);
+                foreach (var (final, backupOfIt) in hadFile)
+                    if (backupOfIt is not null) PruneBackups(final);
                 return new BluebeamAddResult(missing.Select(m => m.Discipline).ToList(), null);
             }
 
@@ -202,14 +226,31 @@ internal static class BluebeamProfile
             why = $"writing {profile} failed ({ex.Message})";   // a move or the write stopped part-way: put it all back the same way
         }
 
-        File.WriteAllBytes(profile, before);
-        foreach (var (fresh, final) in files)
+        // F12: only what this call put in is taken out: a file it moved in is deleted, or - where the person's own file was there
+        // before - put back from its backup. A file it never reached is left alone. A step of the undo that fails is named with
+        // where the backup is, and the rest is still undone (review 5600).
+        var undoFailed = new List<string>();
+        void Undo(string what, Action step)
         {
-            if (File.Exists(final)) File.Delete(final);
-            if (File.Exists(fresh)) File.Delete(fresh);
+            try { step(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { undoFailed.Add($"{what} ({ex.Message})"); }
         }
 
-        return new BluebeamAddResult(Array.Empty<string>(), $"{why}; it was put back as it was.");
+        Undo($"{profile} could not be put back from {profile}.kor-backup-{stamp}", () => File.WriteAllBytes(profile, before));
+        foreach (var (fresh, final) in files)
+        {
+            if (moved.Contains(final, StringComparer.OrdinalIgnoreCase))
+            {
+                if (hadFile[final] is { } backupOfIt) Undo($"{final} could not be put back from {backupOfIt}", () => File.Copy(backupOfIt, final, overwrite: true));
+                else Undo($"{final} could not be taken out", () => { if (File.Exists(final)) File.Delete(final); });
+            }
+
+            Undo($"{fresh} could not be removed", () => { if (File.Exists(fresh)) File.Delete(fresh); });
+        }
+
+        return new BluebeamAddResult(Array.Empty<string>(), undoFailed.Count == 0
+            ? $"{why}; it was put back as it was."
+            : $"{why}; putting it back failed in part: {string.Join("; ", undoFailed)}.");
     }
 
     /// <summary>The backups AddMissing keeps beside a profile: the newest three; older ones are removed.</summary>

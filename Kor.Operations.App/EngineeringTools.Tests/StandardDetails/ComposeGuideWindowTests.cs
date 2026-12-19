@@ -504,14 +504,347 @@ public sealed class ComposeGuideWindowTests
             var stored = world.Layout();
             world.Add(2);
             log.Add($"opened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
-            world.Click(world.FitButton); // even after Fit layout was asked for
-            var fitted = world.Layout();
+            log.Add($"Fit layout greyed {!world.FitButton.IsEnabled}"); // O-A leftover: an office sheet is never fitted
+            var kept = world.Layout();
             w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             world.Add(3);
-            log.Add($"after Fit layout stays {world.Layout().StartsWith(string.Join(";", fitted.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
+            log.Add($"after a remove stays {world.Layout().StartsWith(string.Join(";", kept.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
             return log;
         });
-        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "after Fit layout stays True" }, seen);
+        Assert.Equal(new[] { "new office sheet stays True 155", "opened stays True", "Fit layout greyed True", "after a remove stays True" }, seen);
+    }
+
+    /// <summary>O-A leftover (18 Dec): an office sheet's viewports keep the MASTER's sizes - Fit layout greyed (and refused if clicked
+    /// anyway), no resize corner, a resize drag changes nothing, Size not typed; a job sheet keeps all of them.</summary>
+    [Fact]
+    public void An_office_sheet_cannot_be_fitted_or_resized()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var opened = world.Layout();
+            world.ByHand("resize");
+            var log = new List<string> { $"office: resized {world.Layout() != opened} fit {world.FitButton.IsEnabled} corner {w.PlacementItems.Tag} size typed {!w.SizeColumn.IsReadOnly}" };
+            world.FitButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            log.Add($"office Fit clicked anyway: moved {world.Layout() != opened}: {w.SummaryText.Text}");
+
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Add(0);
+            var job = world.Layout();
+            world.ByHand("resize");
+            log.Add($"job: resized {world.Layout() != job} fit {world.FitButton.IsEnabled} corner {w.PlacementItems.Tag} size typed {!w.SizeColumn.IsReadOnly}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "office: resized False fit False corner Collapsed size typed False",
+            "office Fit clicked anyway: moved False: An office sheet keeps each detail at the size the MASTER has it: Fit layout and resizing are off. Drag a detail to move it.",
+            "job: resized True fit True corner Visible size typed True",
+        }, seen);
+    }
+
+    /// <summary>F22 (O-A leftover, 18 Dec): switching the office sheets off asks when the office sheet on the canvas has unsaved changes,
+    /// and on "no" stays on the office sheet with the change kept; unchanged, it switches without asking.</summary>
+    [Fact]
+    public void Switching_the_office_sheets_off_asks_before_it_drops_an_unsaved_office_sheet()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            w.OfficeSetsCheckBox.IsChecked = false; // nothing changed: no question
+            var log = new List<string> { $"unchanged: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked}" };
+
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirst();
+            var moved = world.Layout();
+            world.AskAnswer = false;
+            w.OfficeSetsCheckBox.IsChecked = false;
+            log.Add($"moved, no: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked} kept {world.Layout() == moved}");
+            world.AskAnswer = true;
+            w.OfficeSetsCheckBox.IsChecked = false;
+            log.Add($"moved, yes: asked {world.Asked.Count} office {w.OfficeSetsCheckBox.IsChecked} canvas {w.PlacementsGrid.Items.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "unchanged: asked 0 office False",
+            "moved, no: asked 1 office True kept True",
+            "moved, yes: asked 2 office False canvas 0",
+            "Leave the office standard sheets? The office sheet on the canvas has changes that are not saved, and they are lost.",
+        }, seen);
+    }
+
+    /// <summary>Review 5606: a reopened sheet with every detail removed is a change - Edit sheet asks before it puts them back.</summary>
+    [Fact]
+    public void Edit_sheet_asks_after_the_last_detail_is_removed_from_a_reopened_sheet()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var remove = w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail");
+            while (w.PlacementsGrid.Items.Count > 0)
+            {
+                w.PlacementsGrid.SelectedIndex = 0;
+                remove.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+
+            world.AskAnswer = false;
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string> { $"no: asked {world.Asked.Count} canvas {w.PlacementsGrid.Items.Count}" };
+            world.AskAnswer = true;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"yes: asked {world.Asked.Count} canvas {w.PlacementsGrid.Items.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[] { "no: asked 1 canvas 0", "yes: asked 2 canvas 2",
+            "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
+    }
+
+    /// <summary>Review 5606: after Update in set, a detail's saved box is the one just saved - moving it back to where it was first opened
+    /// (past the edge) is a move off the sheet now, and is refused.</summary>
+    [Fact]
+    public void After_update_in_set_a_move_is_checked_against_the_box_just_saved()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 1; // EDGE CASES: KOR-D-01422 saved 13 mm above the top (centre 58.855)
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("80");           // onto the sheet: top 8.1 mm
+            world.Click(w.SaveToProjectButton);
+            var log = new List<string> { $"saved, told {world.Told.Count}" };
+            world.MoveFirstTo("58.855");       // back to where it was opened: 13 mm above the top
+            log.Add($"moved back off: {world.SaveRefusal() ?? "sends"}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "saved, told 0",
+            "moved back off: KOR-D-01422 was moved or resized off the sheet (past its top edge by 13 mm). Move it back onto the sheet, then save. A detail left where it was saved is not checked.",
+        }, seen);
+    }
+
+    /// <summary>F22 (audit 18 Dec): Edit sheet on the sheet already open asks when the canvas changed, and keeps the change on "no";
+    /// with nothing changed it opens again without asking.</summary>
+    [Fact]
+    public void Edit_sheet_on_the_same_sheet_asks_before_it_drops_unsaved_moves()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var opened = world.Layout();
+            world.MoveFirst();
+            var moved = world.Layout();
+            var log = new List<string> { $"moved {moved != opened}" };
+
+            world.AskAnswer = false;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"asked {world.Asked.Count} kept {world.Layout() == moved}");
+
+            world.AskAnswer = true;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"asked {world.Asked.Count} reopened {world.Layout() == opened}");
+
+            world.Click(w.OpenSetSheetButton); // nothing changed since: no question
+            log.Add($"asked {world.Asked.Count}");
+            log.Add(world.Asked[0]);
+            return log;
+        });
+        Assert.Equal(new[] { "moved True", "asked 1 kept True", "asked 2 reopened True", "asked 2",
+            "Open \"Foundations\" again as it was saved? The changes made on the canvas since are lost." }, seen);
+    }
+
+    /// <summary>F01 (audit 18 Dec, db 208 52045): a detail added to an office sheet names its MASTER view - the one view, or the one the person
+    /// picks when there are several (never a guess); no view, or no pick, adds nothing; a save refuses an office placement with no view.</summary>
+    [Fact]
+    public void An_office_placement_names_its_master_view_and_the_person_picks_when_there_are_several()
+    {
+        var two = new[]
+        {
+            new DetailOccurrenceChoice(Guid.Parse("11111111-1111-1111-1111-111111111111"), 501, "BASE PLATE", "DraftingView"),
+            new DetailOccurrenceChoice(Guid.Parse("22222222-2222-2222-2222-222222222222"), 502, "BASE PLATE (ALT)", "DraftingView"),
+        };
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            world.Views["KOR-D-01001"] = two;
+            world.Views["KOR-D-01002"] = Array.Empty<DetailOccurrenceChoice>();
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string>();
+
+            world.ChooseAnswer = null;            // the person cancels: nothing added
+            world.TryAdd(0);
+            log.Add($"cancelled: {w.PlacementsGrid.Items.Count} on the sheet, asked: {world.Chosen.Single()}");
+            world.ChooseAnswer = 1;
+            world.Add(0);                          // picks the second view
+            world.TryAdd(1);                       // no view in the MASTER
+            log.Add($"no view: {world.Told.Last()}");
+            world.Click(w.SaveToProjectButton);
+            var saved = world.Saves[^1].Placements.Single(p => p.DetailNumber == "KOR-D-01001");
+            log.Add($"saved with {saved.OccurrenceId}");
+            log.Add($"every office placement named a view: {world.Saves[^1].Placements.All(p => p.OccurrenceId is not null)}");
+
+            world.SeedOfficeSheetWithNoView();
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 1;
+            world.Click(w.OpenSetSheetButton);
+            log.Add($"no-view sheet: {world.SaveRefusal()}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "cancelled: 3 on the sheet, asked: KOR-D-01001 is drawn in 2 views of the MASTER. Which one does this office sheet show? | BASE PLATE  (view 501, DraftingView) | BASE PLATE (ALT)  (view 502, DraftingView)",
+            "no view: KOR-D-01002 has no view recorded in the MASTER (KOR-Standard-Details-R24.rvt), so it cannot go on an office sheet. Nothing was added.",
+            "saved with 22222222-2222-2222-2222-222222222222",
+            "every office placement named a view: True",
+            "no-view sheet: An office sheet names the MASTER view of every detail on it, and KOR-D-01315 has none. Remove it and add it again, then save.",
+        }, seen);
+    }
+
+    /// <summary>F23 (audit 18 Dec, db 208): Update in set names the version the sheet was opened at, then the version its own save
+    /// returned; a sheet someone else saved since is refused in words, nothing written, and the canvas kept.</summary>
+    [Fact]
+    public void Update_in_set_names_the_version_it_opened_and_a_sheet_saved_by_someone_else_is_refused()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("120");
+            world.Click(w.SaveToProjectButton);
+            var log = new List<string> { $"first save named version {BitConverter.ToInt64(world.Saves[^1].ExpectedRowVersion!)} told {world.Told.Count}" };
+            world.MoveFirstTo("125");
+            world.Click(w.SaveToProjectButton);
+            log.Add($"second save named version {BitConverter.ToInt64(world.Saves[^1].ExpectedRowVersion!)} told {world.Told.Count}");
+            world.SomeoneElseSaves(0);
+            world.MoveFirstTo("130");
+            var canvas = world.Layout();
+            world.Click(w.SaveToProjectButton);
+            log.Add($"stale told {world.Told.Count}: {world.Told.LastOrDefault()}");
+            log.Add($"canvas kept {world.Layout() == canvas}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "first save named version 1 told 0",
+            "second save named version 2 told 0",
+            "stale told 1: This sheet was saved by someone else after you opened it, so nothing was saved. Pick it in the list and click Edit sheet to load it as it is now, then make your change again.",
+            "canvas kept True",
+        }, seen);
+    }
+
+    /// <summary>N08 (audit 18 Dec): Up/Down rewrites every sheet's order (db 197), which moves every sheet's version, so with an edit on the canvas
+    /// the next Update in set was refused as stale and the edit lost. Up and Down are refused while the canvas has unsaved changes, in words,
+    /// and nothing is reordered (the set's writer is never called: it has no database here). Does not cover a clean canvas (allowed; the reorder
+    /// itself needs the database - ReorderRefusal's rows below say when it is allowed). A same-class fault it would miss: another action that
+    /// rewrites every sheet of the set (Retire set, Remove sheet) while an edit is on the canvas.</summary>
+    [Fact]
+    public void Up_and_Down_are_refused_while_the_canvas_has_unsaved_changes()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            string Order() => string.Join(",", w.SetSheetsList.Items.Cast<ProjectSheetRow>().Select(s => s.SheetName));
+            var before = Order();
+            world.MoveFirstTo("120");
+            world.Click(w.SheetDownButton);
+            var log = new List<string> { $"down told {world.Told.Count}: {world.Told.LastOrDefault()}" };
+            w.SetSheetsList.SelectedIndex = 1;
+            world.Click(w.SheetUpButton);
+            log.Add($"up told {world.Told.Count}, order kept {Order() == before}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "down told 1: " + SheetComposerWindow.ReorderNeedsSavedCanvas,
+            "up told 2, order kept True",
+        }, seen);
+    }
+
+    [Theory]
+    [InlineData(0, null, "s", false)]    // nothing on the canvas, never saved
+    [InlineData(2, null, "s", true)]     // placed, never saved
+    [InlineData(2, "s", "s", false)]     // opened or saved, unchanged
+    [InlineData(2, "s", "t", true)]      // changed since
+    public void Up_and_Down_are_allowed_only_with_nothing_unsaved_on_the_canvas(int placements, string? saved, string now, bool refused)
+        => Assert.Equal(refused ? SheetComposerWindow.ReorderNeedsSavedCanvas : null, SheetComposerWindow.ReorderRefusal(placements, saved, now));
+
+    /// <summary>F21 (audit 18 Dec): an office sheet refuses a detail MOVED off the sheet, keeps a detail saved past the edge (the live
+    /// 13 mm above the top), and still refuses no overlap.</summary>
+    [Fact]
+    public void An_office_sheet_refuses_a_detail_moved_off_it_and_keeps_one_saved_past_the_edge()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            world.SeedOfficeEdgeSheet();
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Click(w.FindSetsButton);
+
+            w.SetSheetsList.SelectedIndex = 1; // EDGE CASES: KOR-D-01422 saved with its top 13 mm above the sheet
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string> { $"saved edge case kept: {world.SaveRefusal() ?? "sends"}" };
+
+            w.SetSheetsList.SelectedIndex = 0; // D1.05: KOR-D-01315 top 8.41, 218.99 high, centre 117.9 mm
+            world.Click(w.OpenSetSheetButton);
+            world.MoveFirstTo("100");        // top now 100 - 109.5 = -9.5 mm
+            log.Add($"moved off: {world.SaveRefusal()}");
+            world.MoveFirstTo("110");        // top 0.5 mm: on the sheet
+            log.Add($"moved back: {world.SaveRefusal() ?? "sends"}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "saved edge case kept: sends",
+            "moved off: KOR-D-01315 was moved or resized off the sheet (past its top edge by 9.5 mm). Move it back onto the sheet, then save. A detail left where it was saved is not checked.",
+            "moved back: sends",
+        }, seen);
     }
 
     [Fact]
@@ -666,7 +999,12 @@ public sealed class ComposeGuideWindowTests
                 Replace("_loadArt", (Func<string, Task<byte[]?>>)(_ => Task.FromResult<byte[]?>(null)));
             }
 
-            Replace("_ask", (Func<string, bool>)(_ => true));
+            Replace("_ask", (Func<string, bool>)(question => { Asked.Add(question); return AskAnswer; }));
+            // F01: the MASTER's views of each detail - one each unless a test says otherwise - and the which-view question.
+            Replace("_officeDocument", "KOR-Standard-Details-R24.rvt");
+            Replace("_loadOccurrences", (Func<string, Task<IReadOnlyList<DetailOccurrenceChoice>>>)(number => Task.FromResult<IReadOnlyList<DetailOccurrenceChoice>>(
+                Views.TryGetValue(number, out var views) ? views : new[] { new DetailOccurrenceChoice(OccurrenceOf(number), 7000, number + " VIEW", "DraftingView") })));
+            Replace("_choose", (Func<string, IReadOnlyList<string>, int?>)((question, choices) => { Chosen.Add(question + " | " + string.Join(" | ", choices)); return ChooseAnswer; }));
             Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
             Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
                 _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
@@ -684,6 +1022,49 @@ public sealed class ComposeGuideWindowTests
         internal SheetComposerWindow Window { get; }
 
         internal List<string> Told { get; } = new();
+
+        /// <summary>Every question the window asked, and what this world answers (yes unless a test says no).</summary>
+        internal List<string> Asked { get; } = new();
+
+        internal bool AskAnswer { get; set; } = true;
+
+        /// <summary>F01: a detail's views in the MASTER, where a test gives more (or none); every which-view question and its choices; the answer.</summary>
+        internal Dictionary<string, DetailOccurrenceChoice[]> Views { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal List<string> Chosen { get; } = new();
+        internal int? ChooseAnswer { get; set; } = 1;
+
+        /// <summary>The one occurrence a detail has when a test gives none: stable, so a saved sheet keeps it.</summary>
+        internal static Guid OccurrenceOf(string number) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(number)));
+
+        /// <summary>A second sheet in the office set, as the live D sheets have them: one detail saved 13 mm above the top edge (7 Dec).</summary>
+        internal void SeedOfficeEdgeSheet()
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "EDGE CASES", "D1.06", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01422", 70.76, -13, 177.78, 143.71), Placed("KOR-D-01405", 400, 300, 204.79, 151.33),
+            }));
+
+        /// <summary>What Add to set / Update in set would refuse before the database (BuildProjectSave), or null when it would send.</summary>
+        internal string? SaveRefusal()
+        {
+            try
+            {
+                var chosen = typeof(SheetComposerWindow).GetProperty("ChosenSet", Private)!.GetValue(Window);
+                typeof(SheetComposerWindow).GetMethod("BuildProjectSave", Private)!.Invoke(Window, new[] { chosen });
+                return null;
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is InvalidOperationException refused)
+            {
+                return refused.Message;
+            }
+        }
+
+        /// <summary>The first detail's centre moved to this Y (mm from the top), as typing in its cell does.</summary>
+        internal void MoveFirstTo(string ymm)
+        {
+            var item = Window.PlacementsGrid.Items[0]!;
+            item.GetType().GetProperty("YmmText")!.SetValue(item, ymm);
+            Call("PlacementThumb_DragCompleted", Window, new DragCompletedEventArgs(0, 0, false));
+        }
 
         internal Button FitButton => Window.Descendants<Button>().Single(b => (b.Content as string) == "Fit layout");
 
@@ -724,26 +1105,56 @@ public sealed class ComposeGuideWindowTests
             Click(Window.AddButton);
         }
 
-        private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height)
-            => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, null, 96, null, null, null, null);
+        private static ProjectPlacementPayload Placed(string number, double left, double top, double width, double height, bool withView = true)
+            => new(number, (decimal)left, (decimal)top, (decimal)width, (decimal)height, null, withView ? OccurrenceOf(number) : null, 96, null, null, null, null);
+
+        /// <summary>F01: an office sheet saved before 208, with one placement that names no MASTER view.</summary>
+        internal void SeedOfficeSheetWithNoView()
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "NO VIEW", "D1.07", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01315", 436.08, 8.41, 189.80, 218.99, withView: false),
+            }));
 
         internal void SeedJobSet()
             => Save(new ProjectSetSave(null, "31180-01", "Typical details", "", "job"), null, new ProjectSheetSave(null, "Foundations", null, 914.4, 609.6,
                 new[] { Placed("KOR-D-01001", 20, 20, 200, 150), Placed("KOR-D-01002", 300, 20, 200, 150) }));
 
+        /// <summary>Each sheet's version, as db 208's ProjectSheet.RowVer: bumped by every save.</summary>
+        private readonly Dictionary<int, long> _versions = new();
+
+        internal List<ProjectSheetSave> Saves { get; } = new();
+
+        private static byte[] Version(long v) => BitConverter.GetBytes(v);
+
+        /// <summary>Another gatekeeper saves the office set's sheet at this index (its version moves on; its rows stay).</summary>
+        internal void SomeoneElseSaves(int sheetIndex)
+        {
+            var office = _sets.First(s => s.Value.Set.Owner == "office").Value.Sheets;
+            var (sheet, rows) = office[sheetIndex];
+            _versions[sheet.Id]++;
+            office[sheetIndex] = (sheet with { RowVersion = Version(_versions[sheet.Id]) }, rows);
+        }
+
         private ProjectSheetSaveResult Save(ProjectSetSave? set, int? existing, ProjectSheetSave sheet)
         {
+            Saves.Add(sheet);
+            // F23 (db 208): an existing sheet is saved only over the version it was loaded at.
+            if (sheet.ProjectSheetId is { } existingSheet
+                && (sheet.ExpectedRowVersion is null || !sheet.ExpectedRowVersion.SequenceEqual(Version(_versions[existingSheet]))))
+                return new ProjectSheetSaveResult(false, KorStandardsPromoterRepository.SaveRefusal(KorStandardsPromoterRepository.StaleSheet, "52046"), null, null);
             var id = set?.ProjectSetId ?? existing ?? _nextId++;
             if (!_sets.ContainsKey(id)) _sets[id] = (new ProjectSetRow(id, set!.Owner, set.JobNumber, set.Name, set.Instructions ?? "", 0), new());
             var sheets = _sets[id].Sheets;
             var sheetId = sheet.ProjectSheetId ?? _nextId++;
+            _versions[sheetId] = _versions.GetValueOrDefault(sheetId) + 1;
             var at = sheets.FindIndex(s => s.Sheet.Id == sheetId);
             var rows = sheet.Placements.Select((p, i) => new ProjectPlacementRow(sheetId, i + 1, p.DetailNumber, p.DetailNumber, p.Instructions ?? "",
-                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, null, p.Scale, null, null, null, null, null)).ToList();
-            var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count), rows);
+                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, p.OccurrenceId, p.Scale, null, null, null, null, null)).ToList();
+            var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count,
+                RowVersion: Version(_versions[sheetId])), rows);
             if (at < 0) sheets.Add(row);
             else sheets[at] = row;
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId, Version(_versions[sheetId]));
         }
 
         private void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);

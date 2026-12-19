@@ -47,6 +47,11 @@ public partial class SheetComposerWindow : Window
     private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
     private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
     private readonly Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>> _saveSetAndSheet;
+    // F01 (audit 18 Dec): an office placement names the MASTER view it shows (its occurrence). The MASTER's file name (every occurrence is
+    // recorded under it), the read of a detail's views there, and the question when there is more than one: fields so a test stands in.
+    private readonly string? _officeDocument;
+    private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<DetailOccurrenceChoice>>> _loadOccurrences;
+    private readonly Func<string, System.Collections.Generic.IReadOnlyList<string>, int?> _choose;
     private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
     private readonly ObservableCollection<ComposerPlacementDisplayRow> _placements = new();
     private double _sheetPxPerMm = 1;
@@ -58,8 +63,12 @@ public partial class SheetComposerWindow : Window
         bool canPublish,
         KorStandardsPromoterRepository? projectSetWriter = null,
         bool canContribute = false,
-        string? actorIdentity = null)
+        string? actorIdentity = null,
+        string? officeDocument = null)
     {
+        _officeDocument = string.IsNullOrWhiteSpace(officeDocument) ? null : officeDocument.Trim();
+        _loadOccurrences = number => _catalogRepository!.LoadOccurrencesAsync(number, _officeDocument!);
+        _choose = (question, choices) => ChooseOne(question, choices);
         _projectSetWriter = projectSetWriter;
         _retireProjectSet = (id, reason, by) => _projectSetWriter!.RetireProjectSetAsync(id, reason, by);
         _canContribute = canContribute;
@@ -250,12 +259,42 @@ public partial class SheetComposerWindow : Window
         ToggleBusy(true);
         try
         {
+            // F01 (audit 18 Dec): on an office sheet the placement names the MASTER view it shows; with more than one, the person is asked.
+            DetailOccurrenceChoice? view = null;
+            if (OfficeMode)
+            {
+                if (_officeDocument is null)
+                {
+                    _tell(NoMasterForOfficeSheet, "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    return;
+                }
+
+                var views = await _loadOccurrences(detail.DetailNumber);
+                if (views.Count == 0)
+                {
+                    _tell($"{detail.DetailNumber} has no view recorded in the MASTER ({_officeDocument}), so it cannot go on an office sheet. Nothing was added.",
+                        "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (views.Count == 1) view = views[0];
+                else if (_choose($"{detail.DetailNumber} is drawn in {views.Count} views of the MASTER. Which one does this office sheet show?",
+                             views.Select(v => v.ToString()).ToList()) is { } picked && picked >= 0 && picked < views.Count)
+                    view = views[picked];
+                else
+                {
+                    SummaryText.Text = $"{detail.DetailNumber} was not added: no view was chosen.";
+                    return;
+                }
+            }
+
             var thumbnail = await LoadDetailThumbnailAsync(detail.DetailNumber);
             var row = new ComposerPlacementDisplayRow
             {
                 DetailNumber = detail.DetailNumber,
                 Title = detail.Title,
-                CanonicalViewName = detail.CanonicalViewName,
+                OccurrenceId = view?.OccurrenceId,
+                CanonicalViewName = view?.ViewName ?? detail.CanonicalViewName,
                 Thumbnail = thumbnail,
                 ImageAspect = thumbnail is null || thumbnail.PixelHeight == 0
                     ? 4.0 / 3.0
@@ -289,9 +328,44 @@ public partial class SheetComposerWindow : Window
         }
     }
 
+    internal const string NoMasterForOfficeSheet = "This PC does not know the MASTER file (StandardDetails.MasterPath), so an office sheet cannot name the view "
+        + "each detail shows. Nothing was added. Tell Ian.";
+
+    /// <summary>F01: one choice out of several, or null when the person cancels. A plain list in a small box over this window.</summary>
+    private int? ChooseOne(string question, System.Collections.Generic.IReadOnlyList<string> choices)
+    {
+        var list = new ListBox { ItemsSource = choices, SelectedIndex = -1, Margin = new Thickness(0, 8, 0, 8), MinHeight = 120 };
+        var ok = new Button { Content = "Use this view", IsDefault = true, MinWidth = 110, Margin = new Thickness(0, 0, 8, 0), IsEnabled = false };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
+        list.SelectionChanged += (_, _) => ok.IsEnabled = list.SelectedIndex >= 0;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new DockPanel { Margin = new Thickness(16) };
+        var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(text, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        panel.Children.Add(text);
+        panel.Children.Add(buttons);
+        panel.Children.Add(list);
+        var box = new Window
+        {
+            Owner = this, Title = "Standard Details - Which view?", Content = panel, Width = 520, Height = 340,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.CanResize,
+        };
+        ok.Click += (_, _) => box.DialogResult = true;
+        return box.ShowDialog() == true && list.SelectedIndex >= 0 ? list.SelectedIndex : null;
+    }
+
     private void FitLayout_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _placements.Count == 0) return;
+        if (_frame.Office)
+        {
+            SummaryText.Text = OfficeKeepsItsLayout;
+            return;
+        }
+
         if (!TryFitLayout(_placements))
         {
             _tell("Too many drawings to fit legibly on this sheet. Prepare another sheet for the remaining details.",
@@ -540,6 +614,7 @@ public partial class SheetComposerWindow : Window
         }
 
         e.Handled = true;
+        if (_frame.Office) return; // the corner is hidden there; a drag already under way changes nothing
         PlacementsGrid.SelectedItem = row;
 
         var size = ComputePlacementSizeMm(row);
@@ -854,6 +929,8 @@ public partial class SheetComposerWindow : Window
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
     private int? _openSheetId;
     private int? _openSheetSetId;
+    // F23 (db 208): the version each sheet was opened (or last saved) at, by sheet id - what its next save names as @ExpectedRowVersion.
+    private readonly System.Collections.Generic.Dictionary<int, byte[]?> _openedAtVersion = new();
     private string _jobNumberBeforeOffice = string.Empty;
     private string _jobInstructionsBeforeOffice = string.Empty;
     private bool _jobInstructionsFromSetBeforeOffice;
@@ -861,6 +938,9 @@ public partial class SheetComposerWindow : Window
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
     private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted, bool PlacedByHand) _jobGuideBeforeOffice;
     private bool _applyingSets;
+    private bool _keepingOfficeOpen; // the office switch is being put back on after the person said no to leaving
+
+    internal const string LeaveOfficeQuestion = "Leave the office standard sheets? The office sheet on the canvas has changes that are not saved, and they are lost.";
 
     private bool OfficeMode => OfficeSetsCheckBox.IsChecked == true && _canPublish;
     private string CurrentOwner => OfficeMode ? ProjectSetAccess.OfficeOwner : ProjectSetAccess.JobOwner;
@@ -906,6 +986,26 @@ public partial class SheetComposerWindow : Window
 
     private async void OfficeSets_Changed(object sender, RoutedEventArgs e)
     {
+        if (_keepingOfficeOpen) return;
+        // F22 (O-A leftover, 18 Dec): switching the office sheets off drops the office sheet on the canvas, so it asks first when that
+        // sheet has changes not saved (as Edit sheet does); on "no" the switch goes back on and nothing is touched.
+        if (!OfficeMode && _canPublish && _frame.Office
+            && AsksBeforeOpening(_placements.Count, sameSheet: true, _savedSheet, SheetSnapshot(office: true))
+            && !_ask(LeaveOfficeQuestion))
+        {
+            _keepingOfficeOpen = true;
+            try
+            {
+                OfficeSetsCheckBox.IsChecked = true;
+            }
+            finally
+            {
+                _keepingOfficeOpen = false;
+            }
+
+            return;
+        }
+
         // The job's whole sheet - number, instructions, name, the details on the canvas, its frame and which saved sheet it
         // is - is put aside while the office sets are open, and comes back after. Nothing of a job's sheet can be added to
         // an office set by switching.
@@ -1093,6 +1193,7 @@ public partial class SheetComposerWindow : Window
         ProjectSetSave? setSave;
         ProjectSheetSave sheetSave;
         var chosen = ChosenSet;
+        var sent = _placements.ToList(); // in the order BuildProjectSave writes them
         try
         {
             (setSave, sheetSave) = BuildProjectSave(chosen);
@@ -1120,11 +1221,16 @@ public partial class SheetComposerWindow : Window
 
         if (!result.Ok)
         {
-            // The database's own words (e.g. 51974: the details that are not approved), unchanged.
-            MessageBox.Show(this, result.Message, ProjectSetCaption + " - not saved", MessageBoxButton.OK, MessageBoxImage.Warning);
+            // The database's own words (e.g. 51974: the details that are not approved), unchanged; F23's stale save in words to act on.
+            _tell(result.Message, ProjectSetCaption + " - not saved", MessageBoxImage.Warning);
             return;
         }
 
+        if (result.ProjectSheetId is { } savedId) _openedAtVersion[savedId] = result.RowVersion; // F23: the next save names this version
+        // Review 5606: what was just saved is now each detail's saved box, so F21's edge check compares a later move with it, not with
+        // the box the sheet was opened with.
+        foreach (var (row, saved) in sent.Zip(sheetSave.Placements))
+            row.StoredBox = ((double)saved.LeftMm, (double)saved.TopMm, (double)saved.WidthMm, (double)saved.HeightMm);
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         NewSetNameBox.Text = string.Empty;
@@ -1169,6 +1275,11 @@ public partial class SheetComposerWindow : Window
             set = new ProjectSetSave(chosen.Id, chosen.JobNumber, chosen.Name, instructions, chosen.Owner);
         }
 
+        // F01 (audit 18 Dec, db 208 52045): every placement on an office sheet names its MASTER view, or the publish cannot build it.
+        if (OfficeMode && _placements.Where(p => p.OccurrenceId is null).Select(p => p.DetailNumber).ToList() is { Count: > 0 } noView)
+            throw new InvalidOperationException($"An office sheet names the MASTER view of every detail on it, and {string.Join(", ", noView)} "
+                + $"{(noView.Count == 1 ? "has" : "have")} none. Remove {(noView.Count == 1 ? "it" : "them")} and add {(noView.Count == 1 ? "it" : "them")} again, then save.");
+
         var payload = new System.Collections.Generic.List<ProjectPlacementPayload>();
         foreach (var row in _placements)
         {
@@ -1179,18 +1290,50 @@ public partial class SheetComposerWindow : Window
             payload.Add(ToProjectPayload(row));
         }
 
-        if (_frame.Clamps)
-        {
-            // A job sheet must be printable: the combined PDF refuses overlapping or out-of-area details, so refuse them now.
-            CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(_frame.PaperWidthMm, _frame.PaperHeightMm, null, sheetName,
+        // A job sheet must be printable: the combined PDF refuses overlapping or out-of-area details, so refuse them now. An office
+        // sheet (F21, audit 18 Dec) is checked against its shell's edges only, and only for a detail moved or resized since it was
+        // saved; its overlaps and its saved edge cases are kept (ProjectSheetFrame).
+        var rows = _placements.ToList();
+        CustomPdfSheetComposer.CheckProjectLayout(new CustomSheetSpec(
+                _frame.Office ? _frame.ShellWidthMm : _frame.PaperWidthMm, _frame.Office ? _frame.ShellHeightMm : _frame.PaperHeightMm, null, sheetName,
                 _actorIdentity, DateTime.UtcNow,
                 payload.Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm)).ToList(),
-                job));
-        }
+                job),
+            office: _frame.Office,
+            keptAsStored: i => KeptAsStored(rows[i].StoredBox, payload[i]));
 
         var sheetId = chosen is not null && chosen.Id == _openSheetSetId ? _openSheetId : null;
-        return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload));
+        var expected = sheetId is { } open && _openedAtVersion.TryGetValue(open, out var version) ? version : null;
+        return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload, expected));
     }
+
+    /// <summary>F22 (audit 18 Dec): Edit sheet asks before it replaces the canvas whenever work would be lost - another sheet over details
+    /// on the canvas (as before), and now also the SAME sheet when the canvas changed since it was opened or saved (a move, a resize, a
+    /// detail removed, even the last one). Nothing on the canvas and nothing changed: it does not ask.</summary>
+    internal static bool AsksBeforeOpening(int placements, bool sameSheet, string? savedSnapshot, string snapshotNow)
+        => (placements > 0 && !sameSheet) || HasUnsavedChanges(placements, savedSnapshot, snapshotNow);
+
+    /// <summary>The canvas changed since it was opened or saved (never saved: anything on it). F22 and N08 ask the same question.</summary>
+    internal static bool HasUnsavedChanges(int placements, string? savedSnapshot, string snapshotNow)
+        => savedSnapshot is null ? placements > 0 : !string.Equals(savedSnapshot, snapshotNow, StringComparison.Ordinal);
+
+    /// <summary>N08 (audit 18 Dec): Up/Down rewrites the order of every sheet in the set (db 197 ReorderProjectSheets), which moves every sheet's
+    /// version, so the open sheet's next save was refused as stale (52046) and its unsaved changes lost. Refused while the canvas has unsaved
+    /// changes; null = allowed.</summary>
+    internal static string? ReorderRefusal(int placements, string? savedSnapshot, string snapshotNow)
+        => HasUnsavedChanges(placements, savedSnapshot, snapshotNow) ? ReorderNeedsSavedCanvas : null;
+
+    internal const string ReorderNeedsSavedCanvas = "The canvas has unsaved changes. Save them first (Add to set or Update in set), or open the sheet again to drop them, "
+        + "then move the sheet up or down. Moving a sheet changes every sheet of the set, so changes still on the canvas could not be saved after it. Nothing was moved.";
+
+    /// <summary>F21: a placement is "as saved" when its box is within the bridge's 0.5 mm of the box it was opened with (the stored values
+    /// go through the canvas's centre arithmetic and back, so exact equality is not expected).</summary>
+    internal static bool KeptAsStored((double Left, double Top, double Width, double Height)? stored, ProjectPlacementPayload now)
+        => stored is { } s
+           && Math.Abs(s.Left - (double)now.LeftMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Top - (double)now.TopMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Width - (double)now.WidthMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm
+           && Math.Abs(s.Height - (double)now.HeightMm) <= CustomPdfSheetComposer.OfficeEdgeToleranceMm;
 
     private ProjectPlacementPayload ToProjectPayload(ComposerPlacementDisplayRow row)
     {
@@ -1213,8 +1356,11 @@ public partial class SheetComposerWindow : Window
     {
         if (RefuseProjectSetAction()) return;
         if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
-        if (_placements.Count > 0 && _openSheetId != sheet.Id
-            && !_ask($"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
+        var sameSheet = _openSheetId == sheet.Id;
+        if (AsksBeforeOpening(_placements.Count, sameSheet, _savedSheet, SheetSnapshot())
+            && !_ask(sameSheet
+                ? $"Open \"{sheet.SheetName}\" again as it was saved? The changes made on the canvas since are lost."
+                : $"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
         {
             return;
         }
@@ -1267,6 +1413,7 @@ public partial class SheetComposerWindow : Window
                     LabelOffsetYmm = p.LabelOffsetYmm,
                     LabelLineMm = p.LabelLineMm,
                     ViewportType = p.ViewportType,
+                    StoredBox = (p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm),
                     Instructions = p.Instructions,
                     XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
                     YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
@@ -1281,6 +1428,7 @@ public partial class SheetComposerWindow : Window
             ShellSheetNumberBox.Text = sheet.SheetNumber ?? string.Empty;
             _openSheetId = sheet.Id;
             _openSheetSetId = set.Id;
+            _openedAtVersion[sheet.Id] = sheet.RowVersion;
             MarkSheetOnCanvas();
             (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, SheetSnapshot());
             SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
@@ -1391,6 +1539,12 @@ public partial class SheetComposerWindow : Window
     {
         if (RefuseProjectSetAction()) return;
         if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
+        if (ReorderRefusal(_placements.Count, _savedSheet, SheetSnapshot()) is { } unsaved)
+        {
+            _tell(unsaved, ProjectSetCaption, MessageBoxImage.Information);
+            return;
+        }
+
         var order = _setSheets.Select(s => s.Id).ToList();
         var from = order.IndexOf(sheet.Id);
         var to = from + step;
@@ -1535,8 +1689,15 @@ public partial class SheetComposerWindow : Window
     private void SetFrame(ProjectSheetFrame frame)
     {
         _frame = frame;
+        // An office sheet's viewports keep the MASTER's places and sizes (O-A leftover, 18 Dec): no Fit layout, no resize corner, no Size typed.
+        FitLayoutButton.IsEnabled = !frame.Office;
+        FitLayoutButton.ToolTip = frame.Office ? OfficeKeepsItsLayout : "Arrange the sheet's details evenly in the drawing area.";
+        PlacementItems.Tag = frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        SizeColumn.IsReadOnly = frame.Office;
         UpdateSheetCanvas();
     }
+
+    internal const string OfficeKeepsItsLayout = "An office sheet keeps each detail at the size the MASTER has it: Fit layout and resizing are off. Drag a detail to move it.";
 
     private ProjectSetUiState CurrentProjectSetState()
         => new(_busy, OfficeMode, !string.IsNullOrWhiteSpace(CurrentJobNumber), ChosenSet is not null,
@@ -1591,8 +1752,11 @@ public partial class SheetComposerWindow : Window
     /// <summary>What a person can change on the sheet, as text (names, notes, instructions, which details, where and how big), so
     /// "changed since the save" is one comparison. The scale, labels and ids a placement carries follow from those. Compared,
     /// not flagged from TextChanged: opening a sheet raises the same events as typing.</summary>
-    private string SheetSnapshot()
-        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), OfficeMode ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
+    private string SheetSnapshot() => SheetSnapshot(OfficeMode);
+
+    /// <param name="office">Whether the sheet on the canvas is an office sheet: the office switch has already moved when it asks.</param>
+    private string SheetSnapshot(bool office)
+        => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), office ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
             .Concat(_placements.SelectMany(row =>
             {
                 var size = ComputePlacementSizeMm(row);
@@ -1833,6 +1997,9 @@ public partial class SheetComposerWindow : Window
         public double? LabelOffsetYmm { get; init; }
         public double? LabelLineMm { get; init; }
         public string? ViewportType { get; init; }
+        /// <summary>F21: the box as saved (stored left, top, width, height, mm), for a placement opened from a set and after each save of this
+        /// sheet, job or office (review 5606; only an office sheet's edge check reads it); null when placed here and not saved yet.</summary>
+        public (double Left, double Top, double Width, double Height)? StoredBox { get; set; }
         public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
         public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 

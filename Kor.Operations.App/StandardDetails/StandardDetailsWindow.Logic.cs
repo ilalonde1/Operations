@@ -566,6 +566,7 @@ public partial class StandardDetailsWindow
         // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title
         ListGroupColumn.Visibility = _sheetsMode ? Visibility.Collapsed : Visibility.Visible;
         KindFilterCombo.IsEnabled = !_partsMode;
+        SheetGroupsButton.Visibility = _sheetsMode && _korStandardsRepo is not null ? Visibility.Visible : Visibility.Collapsed; // build 1
         ApplyCatalogModeLayout(null);
         await LoadDocumentsUiAsync();
     }
@@ -915,7 +916,8 @@ public partial class StandardDetailsWindow
         // The composer writes no Revit file (its "Save to master" was removed 8 Dec 2026): it keeps sheets in the project
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
-            projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity) { Owner = this };
+            projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
+            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath)) { Owner = this }; // F01
         dlg.ShowDialog();
     }
 
@@ -1036,12 +1038,18 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        if (_promoterRepo == null)
+        {
+            // F24: the publisher refuses this too; said here before anything starts.
+            SetActivityMessage("Publish to Master needs the KorStandards promoter connection. Nothing was published.", BannerTone.Warning);
+            MessageBox.Show(this, MasterPublisher.NoPromoter, "Standard Details - Publish to Master", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var confirm = MessageBox.Show(
             this,
             $"Rebuild MASTER from approved AUTHORING details?\n\nAUTHORING:\n{options.AuthoringPath}\n\nMASTER:\n{options.MasterPath}\n\n"
-            + "The MASTER is first checked against what the last publish built; any edit made to it in Revit stops the publish. "
-            + "The standard sheets are then built from the office layout in the database.\n\n"
-            + "The live MASTER file is replaced only after verification succeeds.",
+            + PublishConfirmChecks,
             "Standard Details - Publish to Master",
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning);
@@ -1065,26 +1073,49 @@ public partial class StandardDetailsWindow
                 _promoterRepo,
                 message => Dispatcher.Invoke(() => SetActivityMessage(message, BannerTone.Info)));
             MasterPublishResult result;
-            try
+            MasterPublishLayoutRefusal? leaveOut = null;
+            var allowPdfCaptureFailures = false;
+            while (true)
             {
-                result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity);
-            }
-            catch (MasterPublishPdfCaptureException ex)
-            {
-                var publishAnyway = MessageBox.Show(
-                    this,
-                    ex.Message + "\n\nRetry and publish anyway, allowing incomplete PDF capture? Some stored PDFs may remain stale.",
-                    "Standard Details - PDF Capture Incomplete",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning,
-                    MessageBoxResult.No);
-                if (publishAnyway != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                try
                 {
-                    SetActivityMessage("Publish refused because PDF capture is incomplete. MASTER was not replaced.", BannerTone.Warning);
-                    return;
+                    result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures, leaveOut);
+                    break;
                 }
+                catch (MasterPublishLayoutRefusedException ex) when (leaveOut is null)
+                {
+                    // F01 (audit 18 Dec): the office placements the connector cannot build are shown; "layoutSkipRefused" is sent only on a yes.
+                    EndLongRunning();
+                    var without = MessageBox.Show(this, ex.Message + "\n\n" + LayoutLeaveOutQuestion, "Standard Details - Office Sheets Cannot Be Built",
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (without != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                    {
+                        SetActivityMessage("Publish stopped: some office sheet placements cannot be built. Nothing was published.", BannerTone.Warning);
+                        return;
+                    }
 
-                result = await publisher.PublishAsync(TimeSpan.FromMinutes(15), _userIdentity, allowPdfCaptureFailures: true);
+                    leaveOut = ex.Refusal;
+                    ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
+                }
+                catch (MasterPublishPdfCaptureException ex) when (!allowPdfCaptureFailures)
+                {
+                    EndLongRunning(); // review 5641: no busy band under the question
+                    var publishAnyway = MessageBox.Show(
+                        this,
+                        ex.Message + "\n\nRetry and publish anyway, allowing incomplete PDF capture? Some stored PDFs may remain stale.",
+                        "Standard Details - PDF Capture Incomplete",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (publishAnyway != MessageBoxResult.Yes || !EnsureCanPublishAction())
+                    {
+                        SetActivityMessage("Publish refused because PDF capture is incomplete. MASTER was not replaced.", BannerTone.Warning);
+                        return;
+                    }
+
+                    allowPdfCaptureFailures = true;
+                    ShowLongRunning($"Publishing to MASTER: {PublishDuration}. Revit and the bridge are busy until it ends.");
+                }
             }
 
             if (result.NothingToPublish is { } nothing)
@@ -1098,7 +1129,8 @@ public partial class StandardDetailsWindow
             // The Bluebeam tool sets follow the publish from the same approved list. Their failure is reported here and never undoes
             // or fails the publish: the MASTER is already replaced.
             SetActivityMessage("Published. Writing the Bluebeam tool sets beside the MASTER...", BannerTone.Info);
-            var bluebeam = await WriteBluebeamToolSetsAsync(options);
+            // F13: a detail this publish could not capture (published anyway) keeps its old stored drawing: no tool for it, named.
+            var bluebeam = await WriteBluebeamToolSetsAsync(options, (result.PdfCapture.NotCaptured ?? Array.Empty<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase));
             var summary = BuildMasterPublishSummary(result) + "\n\n" + bluebeam.Summary();
             var clean = result.PdfCaptureComplete && result.BuildRecordFailure is null && bluebeam.Failure is null;
 
@@ -1110,6 +1142,16 @@ public partial class StandardDetailsWindow
             EndLongRunning();
             MessageBox.Show(this, summary, "Standard Details - Publish to Master", MessageBoxButton.OK,
                 clean ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (MasterPublishBindingRefusedException ex)
+        {
+            // F05 (audit 18 Dec): a renamed or deleted drawing stops the publish, named (detail, view id, both names).
+            // N06 (audit 18 Dec): no re-bind offer - accepting it blanked the occurrence's OnSheet, SizeToken, ViewGroup and DrawingType
+            // (detail.RecordOccurrence writes all of them). The refusal and how to fix it, advice only; nothing is changed.
+            SetActivityMessage($"Publish stopped: {ex.Refusals.Count} drawing(s) were renamed or deleted in the authoring file. Nothing was published.", BannerTone.Warning);
+            Log.Warning("Standard Details: publish stopped by renamed or deleted bindings. {Refusals}", ex.Message);
+            EndLongRunning();
+            MessageBox.Show(this, BindingRefusalText(ex), "Standard Details - Publish to Master Stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (MasterPublishDriftException ex)
         {
@@ -1131,23 +1173,54 @@ public partial class StandardDetailsWindow
         }
     }
 
+    /// <summary>F05 + N06: what a publish stopped by renamed or deleted drawings says - each one named (detail, view id, the catalogue's name and
+    /// the file's), then how to fix it. Advice only: the app offers no re-bind (N06).</summary>
+    internal static string BindingRefusalText(MasterPublishBindingRefusedException ex) => ex.Message + "\n\n" + BindingRefusalAdvice;
+
+    internal const string BindingRefusalAdvice = "To fix it, a renamed view: name it back in the authoring file exactly as the catalogue has it (the name bound above), "
+        + "save and close the file, then publish again. A deleted view: put it back in the authoring file, save and close it, then publish again. "
+        + "If the new name or the deletion is meant to stay, the catalogue's binding of that detail has to change first, and no button in this app changes it: "
+        + "tell Ian the detail number and view id above. Nothing was changed in the catalogue.";
+
+    /// <summary>F01: the question before a publish leaves the office placements it cannot build out of the MASTER's sheets.</summary>
+    internal const string LayoutLeaveOutQuestion = "Publish without these placements? They are left off the MASTER's sheets, and each is named in the summary. "
+        + "Answer No to fix them first (open the office sheet in Compose sheet, remove the detail and add it again).";
+
+    /// <summary>F33: why Approve does nothing on a PC that cannot reach the Revit computer.</summary>
+    internal const string ApprovalNeedsRevit = "Approving a detail reads its drawing on the Revit computer, so the approval names the drawing approved. "
+        + "This PC is not set up to reach it (StandardDetails.BridgeRoot). Nothing was approved. Tell Ian.";
+
     /// <summary>The four tool sets into the Bluebeam folder beside the MASTER's (BluebeamToolSets). Never throws: a failure is in the result.</summary>
-    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options)
+    private async Task<BluebeamToolSetsResult> WriteBluebeamToolSetsAsync(StandardDetailsMasterPublishOptions options, IReadOnlySet<string>? stale = null)
     {
         string folder;
         try { folder = BluebeamToolSets.FolderBesideMaster(options.MasterPath); }
         catch (ArgumentException ex) { return new BluebeamToolSetsResult(options.MasterPath, null, Array.Empty<BluebeamToolSetWritten>(), ex.Message); }
 
         var source = BluebeamToolSetSource.From(_korStandardsRepo!);
-        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder));
+        var result = await Task.Run(() => BluebeamToolSets.WriteFolderAsync(source, folder, stale));
         if (result.Failure is null) Log.Information("Standard Details: Bluebeam tool sets written. {Summary}", result.Summary());
         else Log.Warning("Standard Details: Bluebeam tool sets not written. {Summary}", result.Summary());
         return result;
     }
 
+    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is off until its fix (after the KOR Tools pilot): run by hand it passes
+    /// no list of the details the last publish could not capture, so it can count a missing or stale drawing as written, swap in a reduced set
+    /// and print "Approved" on an older PDF. Publish to Master still writes the tool sets, with that list.</summary>
+    internal static bool ManualBluebeamUpdateAllowed => false;
+
+    internal const string ManualBluebeamUpdateOff = "Switched off until it is fixed, after the KOR Tools pilot: run by hand it could write the tool sets "
+        + "without a detail the last publish could not capture, or label an older drawing Approved. Publish to Master still writes the tool sets.";
+
     private async void UpdateBluebeam_Click(object sender, RoutedEventArgs e)
     {
         if (!EnsureCanPublishAction()) return;
+        if (!ManualBluebeamUpdateAllowed)
+        {
+            MessageBox.Show(this, ManualBluebeamUpdateOff, "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
         if (_korStandardsRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
         {
             MessageBox.Show(this, "Update Bluebeam tool sets needs the KorStandards catalogue and StandardDetails.MasterPath in App.config.",
@@ -1168,7 +1241,7 @@ public partial class StandardDetailsWindow
         }
         finally
         {
-            UpdateBluebeamMenuItem.IsEnabled = true;
+            UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
             EndLongRunning();
         }
     }
@@ -1248,6 +1321,16 @@ public partial class StandardDetailsWindow
     // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
     internal const string SaveLayoutDuration = "about 5-6 minutes";
     internal const string PublishDuration = "about 20 minutes";
+
+    /// <summary>F03 (audit 18 Dec): what the publish checks on the MASTER, exactly. It used to say "any edit made to it in Revit stops the
+    /// publish", while only the standard sheets' viewports and titles are compared; every other edit saved into the MASTER is replaced.</summary>
+    internal const string PublishConfirmChecks =
+        "The MASTER is rebuilt from AUTHORING. Before that, the positions of the details and their titles on the standard sheets in the "
+        + "MASTER are compared with what the last publish built: a difference there stops the publish (Save layout keeps a move). "
+        + "ANY OTHER EDIT saved into the MASTER - a drawing, a note, a view off the sheets - is NOT checked and is replaced.\n\n"
+        + "The MASTER file is read again just before it is replaced: if it was saved while the publish ran, it is not replaced.\n\n"
+        + "The standard sheets are built from the office layout in the database, and the live MASTER file is replaced only after "
+        + "verification succeeds.";
 
     private async void SaveLayout_Click(object sender, RoutedEventArgs e)
     {
@@ -1372,6 +1455,14 @@ public partial class StandardDetailsWindow
             text.AppendLine();
         }
 
+        if (result.LayoutLeftOut is { Count: > 0 } leftOut)
+        {
+            // F01: what the person agreed to leave out, every one named.
+            text.AppendLine($"OFFICE PLACEMENTS LEFT OFF THE SHEETS (you agreed): {leftOut.Count}");
+            foreach (var row in leftOut) text.AppendLine($"- {row}");
+            text.AppendLine();
+        }
+
         if (result.SheetBuild is { } sheets)
         {
             text.AppendLine(sheets.CheckSkippedByHash
@@ -1411,6 +1502,13 @@ public partial class StandardDetailsWindow
         text.AppendLine($"PDFs captured: {result.PdfCapture.CapturedCount} of {result.PdfCapture.TargetCount}");
         text.AppendLine($"PDFs skipped: {result.PdfCapture.SkippedCount}");
         text.AppendLine($"PDF capture failures: {result.PdfCapture.FailedCount}");
+        if (result.SheetCapture is { } sheetCapture)
+        {
+            // F06: the built sheets' own PDFs, stored with the details.
+            text.AppendLine($"Sheet PDFs captured: {sheetCapture.Captured.Count}");
+            if (sheetCapture.NotInCatalogue.Count > 0)
+                text.AppendLine($"Built sheets that are not catalogue sheets, so their PDF was not stored: {string.Join(", ", sheetCapture.NotInCatalogue)}");
+        }
 
         if (result.RemovedViews.Count > 0)
         {
@@ -1464,7 +1562,7 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity) { Owner = this };
+        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions) { Owner = this };
         dlg.ShowDialog();
     }
 
@@ -1577,7 +1675,7 @@ public partial class StandardDetailsWindow
 
     private async void OpenSheetPdf_Click(object sender, RoutedEventArgs e)
     {
-        if (_openingCatalogPdf)
+        if (_openingCatalogPdf || _exportingCad)
         {
             return;
         }
@@ -1599,6 +1697,7 @@ public partial class StandardDetailsWindow
         var bridgeRoot = string.IsNullOrWhiteSpace(options.BridgeRoot) ? "." : options.BridgeRoot;
         _openingCatalogPdf = true;
         OpenSheetPdfButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = false;
         OpenSheetPdfButtonText.Text = "Generating…";
         try
         {
@@ -1770,11 +1869,29 @@ public partial class StandardDetailsWindow
     {
         if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (string.IsNullOrWhiteSpace(detail.DetailNumber)) return;
-        if (MessageBox.Show(this, $"{verb} {detail.DetailNumber} — {detail.Title}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to DetailHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        // Build 3 (#156970): a Reject asks why (required); the reason goes into DetailHistory.Basis. The reason box is the confirmation.
+        string? reason = null;
+        if (toConfidence == "rejected")
+        {
+            if ((reason = _askRejectReason($"{detail.DetailNumber} — {detail.Title}")) is null) return;
+        }
+        else if (MessageBox.Show(this, $"{verb} {detail.DetailNumber} — {detail.Title}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to DetailHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
-            var basis = $"Set to {toConfidence} in Standard Details by {_userIdentity}";
-            var (ok, message) = await _promoterRepo.PromoteAsync(detail.DetailNumber, toConfidence, basis, _userIdentity);
+            // F33 (audit 18 Dec, db 210): approving a detail names the drawing approved - read on the Revit computer first; without it, no approval.
+            // N01: through the one signer the Registers and the outbox also use (StandardDetailsSheetComposer.SignApprovalAsync).
+            if (StandardDetailsSheetComposer.ApprovalNeedsSignature(toConfidence, detail.IsSheet) && _masterPublishOptions is { IsConfigured: true } && _korStandardsRepo is not null)
+                SetActivityMessage($"Reading the drawing of {detail.DetailNumber} on the Revit computer...", BannerTone.Info);
+            var (signature, refusal) = await StandardDetailsSheetComposer.SignApprovalAsync(detail.DetailNumber, toConfidence, detail.IsSheet,
+                _masterPublishOptions, _korStandardsRepo, TimeSpan.FromMinutes(5));
+            if (refusal is not null)
+            {
+                MessageBox.Show(this, refusal, $"Standard Details — {verb}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var basis = reason is null ? $"Set to {toConfidence} in Standard Details by {_userIdentity}" : RejectReason.Basis("Standard Details", _userIdentity, reason);
+            var (ok, message) = await _promoterRepo.PromoteAsync(detail.DetailNumber, toConfidence, basis, _userIdentity, signature);
             if (!ok)
             {
                 SetActivityMessage(message, BannerTone.Error);
@@ -1799,10 +1916,15 @@ public partial class StandardDetailsWindow
         if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
         if (string.IsNullOrWhiteSpace(part.FamilyName)) return;
         var label = string.IsNullOrWhiteSpace(part.TypeName) ? part.FamilyName : $"{part.FamilyName} / {part.TypeName}";
-        if (MessageBox.Show(this, $"{verb} {label}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to ComponentHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        string? reason = null; // build 3: a Reject asks why; the reason goes into ComponentHistory's Basis
+        if (toConfidence == "rejected")
+        {
+            if ((reason = _askRejectReason(label)) is null) return;
+        }
+        else if (MessageBox.Show(this, $"{verb} {label}?" + Environment.NewLine + Environment.NewLine + $"Sets its confidence to '{toConfidence}' in KorStandards, journaled to ComponentHistory.", $"Standard Details — {verb}", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
-            var basis = $"Set to {toConfidence} in Standard Details by {_userIdentity}";
+            var basis = reason is null ? $"Set to {toConfidence} in Standard Details by {_userIdentity}" : RejectReason.Basis("Standard Details", _userIdentity, reason);
             var (ok, message) = await _promoterRepo.PromoteComponentAsync(part.FamilyName, part.TypeName, toConfidence, basis, _userIdentity);
             if (!ok)
             {
@@ -1849,10 +1971,13 @@ public partial class StandardDetailsWindow
     {
         if (VersionsGrid.SelectedItem is not VersionRow v) { SetActivityMessage("Select a revision first.", BannerTone.Info); MessageBox.Show(this, "Select a version first.", "Standard Details — Approval", MessageBoxButton.OK, MessageBoxImage.Information); return; }
         if (_repo == null) return;
+        string? reason = null; // build 3: a Reject asks why; the reason goes into ApprovalRecords.Comment
+        if (decision != 1 && (reason = _askRejectReason(DocumentsGrid.SelectedItem is DocumentRow { Title.Length: > 0 } doc ? $"revision {v.VersionLabel} of {doc.Title}" : $"revision {v.VersionLabel}")) is null) return;
         StandardDetailsStateChangeResult result;
         try
         {
-            result = await _repo.DecideAsync(v.DocumentVersionId, v.DocumentId, v.RowVersion, _actorUserId, Environment.UserName, targetStatus, decision);
+            result = await _repo.DecideAsync(v.DocumentVersionId, v.DocumentId, v.RowVersion, _actorUserId, Environment.UserName, targetStatus, decision,
+                reason is null ? null : RejectReason.VersionComment(reason));
             if (result.RowsAffected == 0) { await HandleStateChangeFailureAsync(v.DocumentId, result, StatusSubmitted, "Approval", "Approve/Reject requires Submitted status.", "Approve/Reject is only available when status is Submitted."); return; }
         }
         catch (SqlException ex)
@@ -1914,7 +2039,20 @@ public partial class StandardDetailsWindow
             {
                 var requestedBy = string.IsNullOrWhiteSpace(row.RequestedByUserName) ? "operations" : row.RequestedByUserName!;
                 var basis = $"Approved in Operations Standard Details by {requestedBy}";
-                var result = await _promoterRepo.PromoteAsync(row.DetailNumber, row.TargetConfidence, basis, requestedBy);
+                // N01 (audit 18 Dec): an approval from the outbox names the drawing it approves, through the same signer as Approve;
+                // without a signature the row fails with the reason and nothing is approved.
+                var isSheet = StandardDetailsSheetComposer.ApprovalNeedsSignature(row.TargetConfidence, isSheet: false)
+                    && _korStandardsRepo is not null && await _korStandardsRepo.IsSheetAsync(row.DetailNumber);
+                var (signature, refusal) = await StandardDetailsSheetComposer.SignApprovalAsync(row.DetailNumber, row.TargetConfidence, isSheet,
+                    _masterPublishOptions, _korStandardsRepo, TimeSpan.FromMinutes(5));
+                if (refusal is not null)
+                {
+                    await _repo.MarkOutboxFailedAsync(row.PromotionOutboxId, refusal);
+                    failed++;
+                    continue;
+                }
+
+                var result = await _promoterRepo.PromoteAsync(row.DetailNumber, row.TargetConfidence, basis, requestedBy, signature);
                 if (result.ok)
                 {
                     await _repo.MarkOutboxDoneAsync(row.PromotionOutboxId, result.message);
@@ -1984,6 +2122,10 @@ public partial class StandardDetailsWindow
 
     internal static string DetailStatusLabel(PaletteDetailRow d)
     {
+        // F07 (audit 18 Dec): a sheet's review is its ReviewStatus (db 209), never IsPlaceable - 0 for every sheet by design, which made an
+        // approved sheet read "Held" and kept Approve offered.
+        if (d.IsSheet)
+            return d.ReviewStatus switch { "Approved" => "Approved", "Held" => "Held", "Rejected" => "Rejected", _ => "Pending" };
         if (string.Equals(d.Confidence, "rejected", StringComparison.OrdinalIgnoreCase)) return "Rejected";
         if (d.IsPlaceable) return "Approved";
         if (string.Equals(d.Confidence, "content-verified", StringComparison.OrdinalIgnoreCase)
@@ -2065,7 +2207,100 @@ public partial class StandardDetailsWindow
         }
 
         DetailTypeCombo.IsEnabled = visible && _promoterRepo != null && _policy?.CanApproveOrReject() == true;
-        OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf;
+        OpenSheetPdfButton.IsEnabled = visible && _korStandardsRepo != null && !_openingCatalogPdf && !_exportingCad;
+        UpdateExportCadButton();
+    }
+
+    /// <summary>Export to CAD is shown beside Open PDF for a detail (not a sheet: the office sheets are in the MASTER, not the authoring
+    /// file it exports from) where the app is set up to reach the Revit computer - the same StandardDetails.BridgeRoot Open PDF needs to
+    /// make a PDF. No permission of its own: someone without access to the Revit computer's folder is refused in plain words.</summary>
+    private void UpdateExportCadButton()
+    {
+        var show = ShowsExportCad(OpenSheetPdfButton.Visibility == Visibility.Visible, DocumentsGrid.SelectedItem is DocumentRow { IsDetail: true, IsSheet: false },
+            _masterPublishOptions?.BridgeRoot, _cadFolderWritable);
+        ExportCadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ExportCadButton.IsEnabled = show && _korStandardsRepo != null && !_exportingCad && !_openingCatalogPdf;
+    }
+
+    /// <summary>#156977 (Ian 18 Dec): also only where this PC can write the Revit computer's export folder, checked once when the window
+    /// opens (<see cref="StandardDetailsSheetComposer.CanWriteCadFolderAsync"/>); until that answers, or when it cannot tell, it is hidden.</summary>
+    internal static bool ShowsExportCad(bool openPdfShown, bool isDetailNotSheet, string? bridgeRoot, bool cadFolderWritable)
+        => openPdfShown && isDetailNotSheet && !string.IsNullOrWhiteSpace(bridgeRoot) && cadFolderWritable;
+
+    /// <summary>How long the one write check of the export folder may take before Export to CAD stays hidden.</summary>
+    internal static readonly TimeSpan CadFolderCheckTimeout = TimeSpan.FromSeconds(3);
+
+    private bool _cadFolderWritable;
+
+    private async Task CheckCadFolderOnceAsync(string? bridgeRoot)
+    {
+        _cadFolderWritable = await StandardDetailsSheetComposer.CanWriteCadFolderAsync(bridgeRoot, CadFolderCheckTimeout);
+        Log.Information("Standard Details: the Revit computer's CAD export folder is {Writable} from this PC; Export to CAD is {Shown}.",
+            _cadFolderWritable ? "writable" : "not writable (or did not answer)", _cadFolderWritable ? "offered" : "hidden");
+        UpdateExportCadButton();
+    }
+
+    private async void ExportCad_Click(object sender, RoutedEventArgs e)
+    {
+        if (_exportingCad || _openingCatalogPdf)
+        {
+            return;
+        }
+
+        if (DocumentsGrid.SelectedItem is not DocumentRow { IsDetail: true, IsSheet: false } detail)
+        {
+            MessageBox.Show(this, "Select a detail first. A sheet cannot be exported to CAD from here.", "Standard Details - Export to CAD", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_korStandardsRepo is null || _masterPublishOptions is not { IsConfigured: true } options)
+        {
+            SetActivityMessage("Export to CAD is not set up on this PC.", BannerTone.Warning);
+            MessageBox.Show(this, "Export to CAD needs the KorStandards catalogue and StandardDetails.AuthoringPath, MasterPath and BridgeRoot in App.config. Tell Ian.",
+                "Standard Details - Export to CAD", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = $"Export {detail.DetailNumber} to CAD",
+            Filter = "AutoCAD drawing (*.dwg)|*.dwg",
+            DefaultExt = ".dwg",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = StandardDetailsSheetComposer.CadFileName(detail.DetailNumber, detail.Title),
+            InitialDirectory = Directory.Exists(documents) ? documents : string.Empty
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        _exportingCad = true;
+        ExportCadButton.IsEnabled = false;
+        OpenSheetPdfButton.IsEnabled = false;
+        ExportCadButtonText.Text = "Exporting…";
+        try
+        {
+            SetActivityMessage($"Exporting {detail.DetailNumber} to CAD on the Revit computer...", BannerTone.Info);
+            var composer = new StandardDetailsSheetComposer(new DrafterBridgeClient(options.BridgeRoot), options);
+            var saved = await composer.ExportCadAsync(detail.DetailNumber, _korStandardsRepo, dialog.FileName, TimeSpan.FromMinutes(5));
+            SetActivityMessage($"Saved {detail.DetailNumber} as {saved}.", BannerTone.Success);
+            Log.Information("Standard Details: {DetailNumber} exported to CAD as {Saved}.", detail.DetailNumber, saved);
+        }
+        catch (Exception ex)
+        {
+            SetActivityMessage("The CAD file could not be made.", BannerTone.Error);
+            Log.Warning(ex, "Standard Details: Export to CAD failed for {DetailNumber}.", detail.DetailNumber);
+            ShowScrollableMessage("Standard Details - Export to CAD Failed", ex.Message, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _exportingCad = false;
+            ExportCadButtonText.Text = "Export to CAD";
+            UpdateActionStates();
+        }
     }
 
     private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged

@@ -60,10 +60,26 @@ internal static class StatusWatermarkRenderer
         }
     }
 
+    /// <summary>F07 (audit 18 Dec): the same mark over every page of a PDF held in memory (a rejected detail's or sheet's Open PDF page).</summary>
+    internal static byte[] Watermark(byte[] pdf, string watermarkText)
+    {
+        using var source = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
+        using var output = new MemoryStream();
+        using var target = Watermark(source, watermarkText);
+        target.Save(output, closeStream: false);
+        return output.ToArray();
+    }
+
     private static void CreateWatermarkedPdf(string sourcePath, string outputPath, string watermarkText)
     {
         using var source = PdfReader.Open(sourcePath, PdfDocumentOpenMode.Import);
-        using var target = new PdfDocument();
+        using var target = Watermark(source, watermarkText);
+        target.Save(outputPath);
+    }
+
+    private static PdfDocument Watermark(PdfDocument source, string watermarkText)
+    {
+        var target = new PdfDocument();
 
         foreach (var srcPage in source.Pages)
         {
@@ -90,7 +106,7 @@ internal static class StatusWatermarkRenderer
             gfx.Restore(state);
         }
 
-        target.Save(outputPath);
+        return target;
     }
 
     private static string SanitizeFileName(string value)

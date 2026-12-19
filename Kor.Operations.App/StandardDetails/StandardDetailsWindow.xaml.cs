@@ -32,6 +32,8 @@ public partial class StandardDetailsWindow : Window
     private StandardDetailsRepository? _repo;
     private KorStandardsReadRepository? _korStandardsRepo;
     private KorStandardsPromoterRepository? _promoterRepo;
+    // Build 3 (#156970): the reason a Reject asks for (null = cancelled, nothing rejected); a field so a UI test can answer it.
+    private Func<string, string?> _askRejectReason;
     private StandardDetailsAccessPolicy? _policy;
     private string _userIdentity = "operations";
     private string? _selectedDiscipline;   // null = All disciplines
@@ -40,6 +42,7 @@ public partial class StandardDetailsWindow : Window
     private bool _partsMode;               // true = Parts tab
     private bool _sheetsMode;              // true = Sheets tab
     private bool _openingCatalogPdf;       // guards against re-entering the catalog PDF export
+    private bool _exportingCad;            // guards against re-entering Export to CAD (one bridge: Open PDF waits too)
     private bool _openingReviewSet;        // guards against re-entering the review-set build
     private int _previewToken;             // guards against a slow image load landing after the selection moved on
     private bool _uiReady;                 // true after Loaded — chip/tab Checked events fire during XAML init and must no-op until then
@@ -51,7 +54,11 @@ public partial class StandardDetailsWindow : Window
     public StandardDetailsWindow()
     {
         InitializeComponent();
-        ShowRefusal = (message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
+        // N15 (audit 18 Dec): the manual tool-set update stays switched off until its fix (after the pilot); its menu line says why.
+        UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
+        if (!ManualBluebeamUpdateAllowed) UpdateBluebeamMenuItem.ToolTip = ManualBluebeamUpdateOff;
+        ShowRefusal =(message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
+        _askRejectReason = what => RejectReason.Ask(this, what);
         Loaded += StandardDetailsWindow_Loaded;
     }
 
@@ -75,6 +82,7 @@ public partial class StandardDetailsWindow : Window
             storageOptions.StandardDetailsAuthoringPath,
             storageOptions.StandardDetailsMasterPath,
             storageOptions.StandardDetailsBridgeRoot);
+        _ = CheckCadFolderOnceAsync(storageOptions.StandardDetailsBridgeRoot); // #156977: off the UI thread; the window does not wait for it
         _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
@@ -197,8 +205,14 @@ public partial class StandardDetailsWindow : Window
     /// <summary>What someone who does not decide reads on a detail that is pending or on hold (Griffin, 16 Dec: "how is it in the library if
     /// it's pending?"). The rest say nothing: an approved one still waits for a publish, so none is called ready. Nor does a sheet:
     /// all 57 were pending on 16 Dec, and a mark on every one says nothing.</summary>
+    /// F07 (audit 18 Dec): a REJECTED detail or sheet is never left unmarked for an engineer: it says so in the list and on its PDF page.
     internal static string NotReady(bool mayDecide, bool isPart, bool isSheet, string statusLabel)
-        => !SeesStatus(mayDecide, isPart) && !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+        => SeesStatus(mayDecide, isPart) ? ""
+            : statusLabel == "Rejected" ? RejectedWarning
+            : !isSheet && statusLabel is "Pending" or "Held" ? "Not ready yet" : "";
+
+    /// <summary>What an engineer reads on a rejected detail or sheet, in the list and on its PDF page.</summary>
+    internal const string RejectedWarning = "Rejected: not a standard";
 
     private bool MayDecide => _policy?.CanApproveOrReject() == true;
 
@@ -433,7 +447,8 @@ public partial class StandardDetailsWindow : Window
         RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
         SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
-        OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf;
+        OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf && !_exportingCad;
+        UpdateExportCadButton();
         // While Publish or Save layout runs, no second Tools action and no Add detail can start (both go to the one bridge).
         ToolsButton.IsEnabled = !IsLongRunning;
         AddDetailButton.IsEnabled = !IsLongRunning;

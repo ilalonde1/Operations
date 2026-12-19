@@ -14,19 +14,26 @@ public partial class RegistersWindow : Window
     private readonly KorStandardsPromoterRepository? _promoter;
     private readonly bool _canApproveReject;
     private readonly string _actorIdentity;
+    private readonly StandardDetailsMasterPublishOptions? _approvalOptions;
+
+    /// <summary>Build 3: the reason a Reject asks for (null = cancelled, nothing rejected). Settable so a UI test can answer it.</summary>
+    internal Func<string, string?> AskRejectReason { get; set; }
 
     internal RegistersWindow(
         KorStandardsReadRepository korRepo,
         StandardDetailsRepository txRepo,
         KorStandardsPromoterRepository? promoter,
         bool canApproveReject,
-        string actorIdentity)
+        string actorIdentity,
+        StandardDetailsMasterPublishOptions? approvalOptions = null)
     {
+        _approvalOptions = approvalOptions; // N01: where an Approve reads the drawing it approves; none set up = Approve refuses
         _korRepo = korRepo ?? throw new ArgumentNullException(nameof(korRepo));
         _txRepo = txRepo ?? throw new ArgumentNullException(nameof(txRepo));
         _promoter = promoter;
         _canApproveReject = canApproveReject;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? "operations" : actorIdentity;
+        AskRejectReason = what => RejectReason.Ask(this, what);
         InitializeComponent();
 
         var canAct = _canApproveReject && _promoter != null;
@@ -64,6 +71,7 @@ public partial class RegistersWindow : Window
                     Title = d.Title,
                     Discipline = d.Discipline,
                     Confidence = d.Confidence,
+                    IsSheet = d.IsSheet,
                     PlaceableText = d.IsPlaceable ? "Yes" : "No",
                     DivergesText = d.VariantsDiverge ? "Yes" : "No",
                     LinkedDocument = link?.DocumentTitle ?? string.Empty,
@@ -235,14 +243,19 @@ public partial class RegistersWindow : Window
             return;
         }
 
-        var confirm = MessageBox.Show(
-            this,
-            $"{verb} {row.DetailNumber} — {row.Title}?" + Environment.NewLine + Environment.NewLine
-                + $"This sets its confidence to '{toConfidence}' in KorStandards and journals a DetailHistory row.",
-            $"Standards Registers — {verb}",
-            MessageBoxButton.OKCancel,
-            MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.OK)
+        // Build 3 (#156970): a Reject asks why (required) and the reason goes into DetailHistory.Basis, shown under Reviews.
+        string? reason = null;
+        if (toConfidence == "rejected")
+        {
+            if ((reason = AskRejectReason($"{row.DetailNumber} — {row.Title}")) is null) return;
+        }
+        else if (MessageBox.Show(
+                this,
+                $"{verb} {row.DetailNumber} — {row.Title}?" + Environment.NewLine + Environment.NewLine
+                    + $"This sets its confidence to '{toConfidence}' in KorStandards and journals a DetailHistory row.",
+                $"Standards Registers — {verb}",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question) != MessageBoxResult.OK)
         {
             return;
         }
@@ -251,8 +264,19 @@ public partial class RegistersWindow : Window
         RejectButton.IsEnabled = false;
         try
         {
-            var basis = $"Set to {toConfidence} in Standard Details Registers by {_actorIdentity}";
-            var (ok, message) = await _promoter.PromoteAsync(row.DetailNumber, toConfidence, basis, _actorIdentity);
+            var basis = reason is null
+                ? $"Set to {toConfidence} in Standard Details Registers by {_actorIdentity}"
+                : RejectReason.Basis("Standard Details Registers", _actorIdentity, reason);
+            // N01 (audit 18 Dec): an approval here names the drawing it approves, through the same signer as Standard Details' Approve.
+            var (signature, refusal) = await StandardDetailsSheetComposer.SignApprovalAsync(row.DetailNumber, toConfidence, row.IsSheet,
+                _approvalOptions, _korRepo, TimeSpan.FromMinutes(5));
+            if (refusal is not null)
+            {
+                MessageBox.Show(this, refusal, $"Standards Registers — {verb}", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var (ok, message) = await _promoter.PromoteAsync(row.DetailNumber, toConfidence, basis, _actorIdentity, signature);
             if (!ok)
             {
                 MessageBox.Show(this, message, $"Standards Registers — {verb}", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -276,6 +300,7 @@ public partial class RegistersWindow : Window
         public string Title { get; init; } = string.Empty;
         public string Discipline { get; init; } = string.Empty;
         public string Confidence { get; init; } = string.Empty;
+        public bool IsSheet { get; init; }
         public string PlaceableText { get; init; } = "No";
         public string DivergesText { get; init; } = "No";
         public string LinkedDocument { get; init; } = string.Empty;

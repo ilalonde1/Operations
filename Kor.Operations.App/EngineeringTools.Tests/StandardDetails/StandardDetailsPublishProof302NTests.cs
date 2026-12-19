@@ -47,7 +47,8 @@ public sealed class StandardDetailsPublishProof302NTests
     private static readonly string PolicyBackup = Policy + ".real-before-proof";
     private static readonly string ProofDir = Path.Combine(Root, "tasks", "sd-layout", "proof");
     private static readonly string ProofAuthoring = Path.Combine(ProofDir, "AUTHORING", "KOR-Standard-Details-Authoring-R24.rvt");
-    private static readonly string ProofMaster = Path.Combine(ProofDir, "MASTER", "KOR-Standard-Details-R24.rvt");
+    /// <summary>The 302N proof MASTER; the CAD export proof uses this same path (review 5608: one constant, not two that can drift).</summary>
+    internal static readonly string ProofMaster = Path.Combine(ProofDir, "MASTER", "KOR-Standard-Details-R24.rvt");
     private const double ShiftMm = 20;
 
     private readonly List<string> _report = new();
@@ -82,6 +83,7 @@ public sealed class StandardDetailsPublishProof302NTests
         File.WriteAllBytes(PolicyBackup, realPolicy);
         OfficeRow? shifted = null;
         IReadOnlyList<OfficeRow>? savedSheet = null;
+        SheetToken? token = null; // N25: the version the next save of that sheet names (db 208), as the app sends it
         try
         {
             File.WriteAllText(Policy, JsonSerializer.Serialize(new { masterPath = ProofMaster, authoringPath = ProofAuthoring },
@@ -106,11 +108,12 @@ public sealed class StandardDetailsPublishProof302NTests
             // Step 2: shift one office placement 20 mm right through the governed procedure.
             shifted = PickShiftable(office);
             savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
+            token = new SheetToken(shifted.SheetRowVersion);
             var payloadFile = Path.Combine(ProofDir, $"office-sheet-{shifted.SheetNumber}-before-shift-{DateTime.Now:yyyyMMdd-HHmmss}.json");
             File.WriteAllText(payloadFile, ProjectSetPayload.BuildPlacementsJson(savedSheet.Select(o => o.Payload())));
             Note($"step 2: shifting {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} LeftMm {shifted.LeftMm} -> {shifted.LeftMm + (decimal)ShiftMm} "
                  + $"(sheet {shifted.SheetWidthMm} x {shifted.SheetHeightMm}, {savedSheet.Count} placements); payload saved to {payloadFile}");
-            var save = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
+            var save = await SaveSheetAsync(promoter, shifted, token!, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
                 ? o.Payload() with { LeftMm = o.LeftMm + (decimal)ShiftMm } : o.Payload()));
             Assert.True(save.Ok, save.Message);
             Note("step 2: " + save.Message);
@@ -164,7 +167,7 @@ public sealed class StandardDetailsPublishProof302NTests
             // Step 4: the office sheet back from the saved payload, then proven equal to the last build.
             if (shifted is not null && savedSheet is not null)
             {
-                var restore = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+                var restore = await SaveSheetAsync(promoter, shifted, token!, savedSheet.Select(o => o.Payload()));
                 Note($"step 4: restore {shifted.SheetNumber}: {restore.Ok} {restore.Message}");
             }
 
@@ -228,6 +231,7 @@ public sealed class StandardDetailsPublishProof302NTests
         File.WriteAllBytes(PolicyBackup, realPolicy);
         OfficeRow? shifted = null;
         IReadOnlyList<OfficeRow>? savedSheet = null;
+        SheetToken? token = null; // N25: the version the next save of that sheet names (db 208), as the app sends it
         var restored = false;
         try
         {
@@ -240,6 +244,7 @@ public sealed class StandardDetailsPublishProof302NTests
             // placement is named and steps 1-2 are not repeated (a publish is ~23 min).
             shifted = PickShiftable(office);
             savedSheet = office.Where(o => o.SheetId == shifted.SheetId).OrderBy(o => o.Order).ToList();
+            token = new SheetToken(shifted.SheetRowVersion);
             if (Environment.GetEnvironmentVariable("KOR_SD_PROOF_MOVE_HELD") == "1")
             {
                 // A NECESSARY condition only, not proof the move is held (review 4915): the office already equals the last build
@@ -258,7 +263,7 @@ public sealed class StandardDetailsPublishProof302NTests
             {
             File.WriteAllText(Path.Combine(ProofDir, $"office-sheet-{shifted.SheetNumber}-before-save-layout-proof-{DateTime.Now:yyyyMMdd-HHmmss}.json"),
                 ProjectSetPayload.BuildPlacementsJson(savedSheet.Select(o => o.Payload())));
-            var shift = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
+            var shift = await SaveSheetAsync(promoter, shifted, token!, savedSheet.Select(o => o.ViewId == shifted.ViewId && o.Order == shifted.Order
                 ? o.Payload() with { LeftMm = o.LeftMm + (decimal)ShiftMm } : o.Payload()));
             Assert.True(shift.Ok, shift.Message);
             Note($"save-layout step 1: shifted {shifted.SheetNumber} {shifted.DetailNumber} view {shifted.ViewId} LeftMm {shifted.LeftMm} -> {shifted.LeftMm + (decimal)ShiftMm}");
@@ -269,7 +274,7 @@ public sealed class StandardDetailsPublishProof302NTests
             Assert.Single(run.Result.SheetBuild.Moves);
 
             // Step 2: the db back as it was; the proof MASTER keeps the move (what a gatekeeper's edit in Revit leaves).
-            var back = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+            var back = await SaveSheetAsync(promoter, shifted, token!, savedSheet.Select(o => o.Payload()));
             restored = back.Ok;
             Assert.True(back.Ok, back.Message);
             Assert.Equal(0, CompareOfficeWithBuild(await LoadOfficeAsync(), lastBuild, out _));
@@ -345,7 +350,7 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
         {
             if (!restored && shifted is not null && savedSheet is not null)
             {
-                var restore = await SaveSheetAsync(promoter, shifted, savedSheet.Select(o => o.Payload()));
+                var restore = await SaveSheetAsync(promoter, shifted, token!, savedSheet.Select(o => o.Payload()));
                 Note($"save-layout finally: restore {shifted.SheetNumber}: {restore.Ok} {restore.Message}");
             }
 
@@ -448,7 +453,8 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
 
     private sealed record OfficeRow(int SetId, int SheetId, string SheetName, string SheetNumber, decimal SheetWidthMm, decimal SheetHeightMm,
         int Order, string DetailNumber, string? Instructions, decimal LeftMm, decimal TopMm, decimal WidthMm, decimal HeightMm,
-        Guid? OccurrenceId, int? Scale, decimal? LabelOffsetXmm, decimal? LabelOffsetYmm, decimal? LabelLineMm, string? ViewportType, long ViewId)
+        Guid? OccurrenceId, int? Scale, decimal? LabelOffsetXmm, decimal? LabelOffsetYmm, decimal? LabelLineMm, string? ViewportType, long ViewId,
+        byte[]? SheetRowVersion = null)
     {
         internal ProjectPlacementPayload Payload()
             => new(DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType);
@@ -462,7 +468,8 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
     {
         const string sql = @"
 SELECT ProjectSetId, ProjectSheetId, SheetName, SheetNumber, SheetWidthMm, SheetHeightMm, PlacementOrder, DetailNumber, Instructions,
-       LeftMm, TopMm, WidthMm, HeightMm, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewElementId
+       LeftMm, TopMm, WidthMm, HeightMm, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewElementId,
+       SheetRowVersion
 FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, ProjectSheetId, PlacementOrder;";
         var rows = new List<OfficeRow>();
         await using var cn = new SqlConnection(Conn("KorStandardsDb"));
@@ -475,7 +482,7 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
             rows.Add(new OfficeRow(r.GetInt32(0), r.GetInt32(1), r.GetString(2), r.GetString(3), r.GetDecimal(4), r.GetDecimal(5), r.GetInt32(6),
                 r.GetString(7).Trim(), r.IsDBNull(8) ? null : r.GetString(8), r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12),
                 r.IsDBNull(13) ? null : r.GetGuid(13), r.IsDBNull(14) ? null : r.GetInt32(14), D(15), D(16), D(17),
-                r.IsDBNull(18) ? null : r.GetString(18), r.IsDBNull(19) ? -1 : r.GetInt64(19)));
+                r.IsDBNull(18) ? null : r.GetString(18), r.IsDBNull(19) ? -1 : r.GetInt64(19), (byte[])r.GetValue(20)));
         }
 
         return rows;
@@ -521,10 +528,24 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
         throw new InvalidOperationException("No office placement can move 20 mm right without leaving its sheet or overlapping another.");
     }
 
-    private static async Task<ProjectSheetSaveResult> SaveSheetAsync(KorStandardsPromoterRepository promoter, OfficeRow sheet, IEnumerable<ProjectPlacementPayload> placements)
-        => await promoter.SaveSetAndSheetAsync(null, sheet.SetId,
-            new ProjectSheetSave(sheet.SheetId, sheet.SheetName, sheet.SheetNumber, (double)sheet.SheetWidthMm, (double)sheet.SheetHeightMm, placements.ToList()),
+    /// <summary>N25 (audit 18 Dec): the save names the version the sheet was loaded at (vw_ProjectSetDetails.SheetRowVersion), then the version
+    /// each successful save returns - as the app's Update in set does (db 208 refuses a save of an existing sheet without it, 52046).</summary>
+    private static async Task<ProjectSheetSaveResult> SaveSheetAsync(KorStandardsPromoterRepository promoter, OfficeRow sheet, SheetToken token,
+        IEnumerable<ProjectPlacementPayload> placements)
+    {
+        var result = await promoter.SaveSetAndSheetAsync(null, sheet.SetId,
+            new ProjectSheetSave(sheet.SheetId, sheet.SheetName, sheet.SheetNumber, (double)sheet.SheetWidthMm, (double)sheet.SheetHeightMm, placements.ToList(),
+                token.Value),
             "row-9670 proof 302N");
+        if (result.Ok) token.Value = result.RowVersion;
+        return result;
+    }
+
+    /// <summary>N25: one office sheet's current version, carried from save to save.</summary>
+    private sealed class SheetToken(byte[]? value)
+    {
+        internal byte[]? Value { get; set; } = value;
+    }
 
     private sealed class CapturingRecorder : IMasterPublishRecorder
     {
@@ -544,6 +565,10 @@ FROM detail.vw_ProjectSetDetails WHERE Owner = N'office' ORDER BY ProjectSetId, 
         public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
             IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy, SqlConnection? connection = null, SqlTransaction? transaction = null)
             => throw new System.InvalidOperationException("The publish proof never saves a layout.");
+
+        /// <summary>F33: the proof writes nothing to KorStandards, so the drawings are taken as the ones approved.</summary>
+        public Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+            => Task.FromResult(new CapturedSignatureCheck(detailNumber, "same"));
     }
 
     private static string Conn(string name)

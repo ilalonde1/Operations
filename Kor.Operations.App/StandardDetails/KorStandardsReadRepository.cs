@@ -9,9 +9,17 @@ using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null);
+/// <param name="ReviewStatus">A SHEET's review (db 209 vw_SheetCatalog.ReviewStatus: Approved, Held, Rejected, Pending); null for a detail.
+/// F07 (audit 18 Dec): a sheet's IsPlaceable is 0 by design, so it never says whether the sheet is approved.</param>
+internal sealed record PaletteDetailRow(string DetailNumber, string Title, string Discipline, string Kind, bool IsSheet, string ViewGroup, string Confidence, bool IsPlaceable, bool VariantsDiverge, int VariantCount, DateTime? CapturedAtUtc = null,
+    string? ReviewStatus = null);
 internal sealed record SheetComposerDetailRow(string DetailNumber, string Title, string Discipline, string Kind, string CanonicalViewName);
 internal sealed record PublishedDetailViewRow(string DetailNumber, long ViewElementId);
+/// <summary>F01: one view a detail is drawn in, in the MASTER (detail.DetailOccurrence).</summary>
+internal sealed record DetailOccurrenceChoice(Guid OccurrenceId, long ViewElementId, string ViewName, string ViewKind)
+{
+    public override string ToString() => $"{ViewName}  (view {ViewElementId}{(ViewKind.Length > 0 ? ", " + ViewKind : "")})";
+}
 internal sealed record CatalogueBindingRow(string DetailNumber, string Title, string DocumentName, long? ViewElementId, string ViewName);
 internal sealed record ProjectDrawing(string Title, byte[]? Pdf, DateTime? CapturedAtUtc);
 internal sealed record ComponentRegisterRow(string Palette, string Label, string FamilyName, string TypeName, string Origin, bool IsRetired, int InstanceCount, int UsedInDetails);
@@ -38,6 +46,8 @@ internal sealed class KorStandardsReadRepository : IMasterPublishCatalogue
         // with its own number (S1.01 …), so within a collection sheets list in sheet order.
         var source = isSheet == true ? "detail.vw_SheetCatalog" : "detail.vw_PaletteCatalog";
         var within = isSheet == true ? "MIN(Title)" : "DetailNumber";
+        // F07 (db 209, NEEDS 209: before it vw_SheetCatalog has no ReviewStatus and the Sheets tab cannot load): a sheet's own review.
+        var reviewStatus = isSheet == true ? "MIN(ReviewStatus)" : "CAST(NULL AS nvarchar(16))";
         var sql = $@"
 SELECT DetailNumber,
        MIN(Title) AS Title,
@@ -49,7 +59,8 @@ SELECT DetailNumber,
        MAX(CAST(IsPlaceable AS int)) AS IsPlaceable,
        MAX(CAST(VariantsDiverge AS int)) AS VariantsDiverge,
        COUNT(*) AS VariantCount,
-       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc
+       MAX(drawing.RenderedAtUtc) AS CapturedAtUtc,
+       {reviewStatus} AS ReviewStatus
 FROM {source}
 LEFT JOIN detail.RenderedImage drawing ON drawing.EntityKind = N'detail' AND drawing.EntityKey = DetailNumber
 WHERE (@q = '' OR DetailNumber LIKE @like OR Title LIKE @like OR ViewName LIKE @like OR ViewGroup LIKE @like)
@@ -86,7 +97,8 @@ ORDER BY CASE WHEN @orderByViewGroup = 1 THEN MIN(ViewGroup) ELSE N'' END, {with
                 !r.IsDBNull(7) && r.GetInt32(7) == 1,
                 !r.IsDBNull(8) && r.GetInt32(8) == 1,
                 r.IsDBNull(9) ? 0 : r.GetInt32(9),
-                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime));
+                r.IsDBNull(10) ? null : r.GetDateTimeOffset(10).UtcDateTime,
+                r.IsDBNull(11) ? null : r.GetString(11)));
         }
 
         return rows;
@@ -132,6 +144,52 @@ ORDER BY DetailNumber;";
         return rows;
     }
 
+    /// <summary>F01 (audit 18 Dec): a detail's views in one document (detail.DetailOccurrence, by DocumentName - the MASTER's file name, the
+    /// name every occurrence is recorded under): what an office placement names as its occurrenceId.</summary>
+    internal async Task<IReadOnlyList<DetailOccurrenceChoice>> LoadOccurrencesAsync(string detailNumber, string documentName)
+    {
+        const string sql = @"
+SELECT o.Id, o.ViewElementId, ISNULL(o.ViewName, N''), ISNULL(o.ViewKind, N'')
+FROM detail.DetailOccurrence o
+JOIN detail.Detail d ON d.Id = o.DetailId
+WHERE d.DetailNumber = @dn AND d.RetiredAtUtc IS NULL AND o.DocumentName = @doc AND o.ViewElementId IS NOT NULL
+ORDER BY o.ViewName, o.ViewElementId;";
+        var rows = new List<DetailOccurrenceChoice>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@dn", 64, detailNumber.Trim());
+        AddNVarChar(cmd, "@doc", 260, documentName.Trim());
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            rows.Add(new DetailOccurrenceChoice(r.GetGuid(0), r.GetInt64(1), r.GetString(2), r.GetString(3)));
+        return rows;
+    }
+
+    /// <summary>F06: every live catalogue sheet's KOR-D number by its sheet number (detail.vw_SheetCatalog.SheetNumber). A sheet number held
+    /// by two catalogue sheets is refused: its capture could not be stored under one of them.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync()
+    {
+        const string sql = @"SELECT DISTINCT SheetNumber, DetailNumber FROM detail.vw_SheetCatalog WHERE NULLIF(LTRIM(SheetNumber), N'') IS NOT NULL;";
+        var rows = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            var sheet = r.GetString(0).Trim();
+            var number = r.GetStringOrEmpty(1).Trim();
+            if (rows.TryGetValue(sheet, out var other) && !string.Equals(other, number, System.StringComparison.OrdinalIgnoreCase))
+                throw new System.InvalidOperationException($"Sheet {sheet} is two catalogue sheets ({other} and {number}), so its PDF could not be stored. Nothing was published. Tell Ian.");
+            rows[sheet] = number;
+        }
+
+        return rows;
+    }
+
     /// <summary>The live details printed on a catalogue SHEET (board row 103): every detail whose occurrence
     /// records that sheet's number (DetailOccurrence.OnSheet), keyed by the sheet entry's own KOR-D number.</summary>
     internal async Task<IReadOnlyList<(string DetailNumber, string Title)>> LoadDetailsOnSheetAsync(string sheetDetailNumber)
@@ -159,6 +217,19 @@ ORDER BY d.DetailNumber;";
         }
 
         return rows;
+    }
+
+    /// <summary>N01: whether a live catalogue number is a sheet (a sheet's approval names no drawing). Not found: false.</summary>
+    internal async Task<bool> IsSheetAsync(string detailNumber)
+    {
+        const string sql = "SELECT TOP 1 CAST(IsSheet AS int) FROM detail.Detail WHERE DetailNumber = @dn AND RetiredAtUtc IS NULL;";
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        AddNVarChar(cmd, "@dn", 64, detailNumber.Trim());
+        var result = await cmd.ExecuteScalarAsync();
+        return result is not null and not System.DBNull && System.Convert.ToInt32(result) == 1;
     }
 
     internal async Task<long?> GetCanonicalViewElementIdAsync(string detailNumber)
@@ -557,12 +628,14 @@ ORDER BY s.Name;";
         return rows;
     }
 
-    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails.</summary>
+    /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails. Each sheet carries its
+    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails).</summary>
     internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
     {
         const string sheetsSql = @"
 SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightMm,
-       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements
+       (SELECT COUNT(*) FROM detail.ProjectPlacement p WHERE p.ProjectSheetId = sh.Id) AS Placements,
+       sh.RowVer
 FROM detail.ProjectSheet sh
 WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
 ORDER BY sh.SortOrder, sh.Id;";
@@ -585,7 +658,7 @@ ORDER BY SheetOrder, PlacementOrder;";
             while (await r.ReadAsync())
             {
                 sheets.Add(new ProjectSheetRow(r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2), r.IsDBNull(3) ? null : r.GetString(3),
-                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6)));
+                    (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6), RowVersion: (byte[])r.GetValue(7)));
             }
         }
 
@@ -620,7 +693,8 @@ ORDER BY SheetOrder, PlacementOrder;";
     {
         const string sql = @"
 SELECT ProjectSetId, ProjectSheetId, SheetName, SheetNumber, SheetWidthMm, SheetHeightMm, PlacementOrder, OccurrenceViewElementId,
-       DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType
+       DetailNumber, LeftMm, TopMm, WidthMm, HeightMm, Instructions, OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType,
+       SheetRowVersion
 FROM detail.vw_ProjectSetDetails
 WHERE Owner = N'office'
 ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
@@ -642,7 +716,8 @@ ORDER BY ProjectSetId, SheetOrder, PlacementOrder;";
                 (double)r.GetDecimal(4), (double)r.GetDecimal(5), r.GetInt32(6), r.GetInt64(7),
                 new ProjectPlacementPayload(detail, r.GetDecimal(9), r.GetDecimal(10), r.GetDecimal(11), r.GetDecimal(12),
                     r.IsDBNull(13) ? null : r.GetString(13), r.IsDBNull(14) ? null : r.GetGuid(14), r.IsDBNull(15) ? null : r.GetInt32(15),
-                    D(16), D(17), D(18), r.IsDBNull(19) ? null : r.GetString(19))));
+                    D(16), D(17), D(18), r.IsDBNull(19) ? null : r.GetString(19)),
+                (byte[])r.GetValue(20)));
         }
 
         return rows;

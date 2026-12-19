@@ -230,6 +230,7 @@
                                 <Separator x:Name="SyncPartsSeparator"/>
                                 <MenuItem x:Name="SyncPartImagesMenuItem" Header="Sync Part Images" Click="SyncPartImages_Click"/>
                                 <MenuItem x:Name="UpdateBluebeamMenuItem" Header="Update Bluebeam tool sets" Click="UpdateBluebeam_Click"
+                                          IsEnabled="False" ToolTipService.ShowOnDisabled="True"
                                           ToolTip="Writes the four KOR Standard Details tool sets beside the MASTER from the approved details, as a publish does (publishers only)."/>
                                 <Separator/>
                                 <MenuItem Header="Add KOR details to my Bluebeam" Click="AddToMyBluebeam_Click"
@@ -332,6 +333,7 @@
                     <!-- No Height and no Padding: RejectButtonStyle's template hard-codes Padding="20,9"
                          and never binds the button's own Padding, so a pinned Height clips the text
                          (this shipped at Height="32" against a 38px minimum) and Padding here does nothing. -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="OpenReviewSetButton"
                             VerticalAlignment="Center"
                             Style="{StaticResource RejectButtonStyle}"
@@ -339,6 +341,15 @@
                             ToolTip="Open every detail in this list as one PDF in your PDF viewer, for markup. Built from the current store when you click.">
                         <TextBlock x:Name="OpenReviewSetButtonText" Text="Open list as PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                     </Button>
+                    <!-- Build 1 (#156970): this person's named sheet groups; Sheets tab only. -->
+                    <Button x:Name="SheetGroupsButton"
+                            VerticalAlignment="Center" Margin="8,0,0,0" Visibility="Collapsed"
+                            Style="{StaticResource RejectButtonStyle}"
+                            Click="SheetGroups_Click"
+                            ToolTip="Save the sheets you picked as a named group, or pick a saved group's sheets again.">
+                        <TextBlock Text="Sheet groups" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                    </Button>
+                    </StackPanel>
                 </local:SplitRowPanel>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
@@ -661,14 +672,27 @@
                     <!-- action bar -->
                     <!-- Open PDF, Reject and Approve keep their size; the hint goes under them when there is no room beside. -->
                     <local:SplitRowPanel Grid.Row="2" Margin="0,14,0,0" MiddleWraps="True">
-                        <Button x:Name="OpenSheetPdfButton"
-                                Width="108"
-                                Style="{StaticResource RejectButtonStyle}"
-                                Click="OpenSheetPdf_Click"
-                                Visibility="Collapsed"
-                                ToolTip="Open selected catalog item as a PDF">
-                            <TextBlock x:Name="OpenSheetPdfButtonText" Text="Open PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
-                        </Button>
+                        <!-- Open PDF, and beside it Export to CAD (#156958): a detail's drawing as a DWG with the office layers, made on
+                             the Revit computer. Shown only where the app is set up to reach that computer (StandardDetails.BridgeRoot). -->
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="OpenSheetPdfButton"
+                                    Width="108"
+                                    Style="{StaticResource RejectButtonStyle}"
+                                    Click="OpenSheetPdf_Click"
+                                    Visibility="Collapsed"
+                                    ToolTip="Open selected catalog item as a PDF">
+                                <TextBlock x:Name="OpenSheetPdfButtonText" Text="Open PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                            <Button x:Name="ExportCadButton"
+                                    MinWidth="120"
+                                    Margin="10,0,0,0"
+                                    Style="{StaticResource RejectButtonStyle}"
+                                    Click="ExportCad_Click"
+                                    Visibility="Collapsed"
+                                    ToolTip="Save the selected detail as an AutoCAD drawing (DWG) with the office layers and pens, made on the Revit computer">
+                                <TextBlock x:Name="ExportCadButtonText" Text="Export to CAD" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+                        </StackPanel>
                         <TextBlock x:Name="ActionHintText"
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
                                    Text=""/>

@@ -40,7 +40,9 @@ internal sealed record AuthoringView(long Id, string Name, string Kind);
 /// </summary>
 internal sealed class AuthoringFile
 {
-    private static readonly TimeSpan FirstAnswerTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>How long the first question to the Revit computer waits: a Revit that is open answers a ping in seconds; none open
+    /// never answers. Publish to Master's first ping waits this long too (row 10361), not the publish's 15 minutes.</summary>
+    internal static readonly TimeSpan FirstAnswerTimeout = TimeSpan.FromSeconds(60);
 
     private readonly DrafterBridgeClient _bridge;
     private readonly StandardDetailsMasterPublishOptions _options;
@@ -71,6 +73,53 @@ internal sealed class AuthoringFile
             held.Dispose();
         }
     }
+
+    /// <summary>
+    /// F08 (audit 18 Dec, lead ruling): runs <paramref name="work"/> on the published MASTER, read only, under the publish lock - the way
+    /// the publish's drift check reads it (MasterPublisher.OnMasterAsync): a MASTER already open is used where it stands, only when Revit
+    /// says it has no unsaved changes, and left open; otherwise it is opened (opendoc, not detached) and, afterwards, the authoring file is
+    /// made active again and the MASTER closed without saving. Nothing is saved into either file. The authoring file is made current first
+    /// (WithCurrentAsync): the MASTER cannot be closed while it is the active document.
+    /// </summary>
+    internal Task<T> WithMasterAsync<T>(string nothing, Func<Reads, Task<T>> work, TimeSpan timeout)
+        => WithCurrentAsync(nothing, async reads =>
+        {
+            var open = MasterPublisher.FindOpenDocument(reads.Session, _options.MasterPath);
+            if (open is { } already) RequireSaved(already, "published master", reads);
+            var onMaster = new Reads(this, nothing, timeout, _options.MasterPath) { Session = reads.Session };
+            if (open is not null) return await work(onMaster);
+
+            Exception? failure = null;
+            var result = default(T)!;
+            try
+            {
+                await OpenAsync(_options.MasterPath, "open the published master", reads);
+                result = await work(onMaster);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+
+            try
+            {
+                // An opendoc that failed (a lost reply) may still have opened it: Revit is asked rather than assumed either way.
+                if (MasterPublisher.FindOpenDocument(await reads.PingAsync(), _options.MasterPath) is not null)
+                {
+                    await OpenAsync(_options.AuthoringPath, "open the authoring file", reads);
+                    await reads.SendAsync(new { verb = "closedoc", doc = Path.GetFileNameWithoutExtension(_options.MasterPath) }, "close the published master");
+                }
+            }
+            catch (Exception ex)
+            {
+                _bridge.Log.Warning(ex, "Standard Details: the MASTER opened read-only was not closed again");
+                throw new AuthoringFileException((failure is null ? "" : failure.Message + " ")
+                    + "The published master may still be open on the Revit computer; close it there without saving." + (failure is null ? " " + nothing : ""), failure ?? ex);
+            }
+
+            if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            return result;
+        }, timeout);
 
     /// <summary>The same for a caller that already holds the publish lock (Publish to Master). Returns the size and write time of the
     /// file that was opened, so the caller can tell whether it is the one it hashed.</summary>
@@ -296,13 +345,16 @@ internal sealed class AuthoringFile
         private readonly AuthoringFile _file;
         private readonly TimeSpan _timeout;
 
-        internal Reads(AuthoringFile file, string nothing, TimeSpan timeout) => (_file, Nothing, _timeout) = (file, nothing, timeout);
+        private readonly string? _docPath;
+
+        internal Reads(AuthoringFile file, string nothing, TimeSpan timeout, string? docPath = null)
+            => (_file, Nothing, _timeout, _docPath) = (file, nothing, timeout, docPath);
 
         /// <summary>What a stop did not do, as a sentence; it ends every message.</summary>
         internal string Nothing { get; }
 
-        /// <summary>The path every read names, as the bridge's "docPath".</summary>
-        internal string DocPath => _file._options.AuthoringPath;
+        /// <summary>The path every read names, as the bridge's "docPath": the authoring file, or the MASTER inside <see cref="WithMasterAsync"/>.</summary>
+        internal string DocPath => _docPath ?? _file._options.AuthoringPath;
 
         /// <summary>Revit's answer to the ping taken under the lock, before anything was opened. Reopening leaves the same files open.</summary>
         internal JsonElement Session { get; set; }

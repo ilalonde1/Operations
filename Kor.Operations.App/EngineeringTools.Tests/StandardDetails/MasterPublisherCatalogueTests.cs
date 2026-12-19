@@ -63,17 +63,41 @@ public sealed class MasterPublisherCatalogueTests
         Assert.NotEqual(source, output);
         var repository = new KorStandardsReadRepository(Environment.GetEnvironmentVariable("KOR_ENGINEERINGTOOLS_STANDARDSDB")!);
         // Read the real catalogue and exercise the existing publisher against a disposable RVT destination.
-        // No promoter is supplied: this check cannot write artwork or approvals to the office database.
+        // The recorder writes nothing to the office database: this check cannot store artwork, approvals or a build (since F24 a
+        // publish does not start without a recorder at all).
         var publisher = new MasterPublisher(new DrafterBridgeClient(bridgeRoot), repository,
-            new StandardDetailsMasterPublishOptions(source, output, bridgeRoot));
+            new StandardDetailsMasterPublishOptions(source, output, bridgeRoot), new WritesNothingRecorder(), null);
         var result = await publisher.PublishAsync(TimeSpan.FromMinutes(2), "read-only catalogue verification", allowPdfCaptureFailures: true);
         Assert.True(result.Verified);
         Assert.Empty(result.ApprovedMissingFromAuthoring);
         Assert.NotEmpty(result.RemovedViews);
-        Assert.False(result.PdfCaptureComplete);
+        // PdfCaptureComplete is no longer asserted false: with a recorder the drawings are captured (and stored nowhere).
         var summary = StandardDetailsWindow.BuildMasterPublishSummary(result);
         File.WriteAllText(Path.Combine(Path.GetTempPath(), "kor-standard-details-live", "publish-model-check.txt"), summary);
     }
+}
+
+/// <summary>The live publish check's recorder: replaces the disposable destination, records nothing anywhere.</summary>
+internal sealed class WritesNothingRecorder : IMasterPublishRecorder
+{
+    public Task<string?> CommitPublishedDrawingsAsync(IReadOnlyList<PublishedDrawingCapture> drawings, string source, string changedBy, string basis,
+        Func<string?> replaceMaster, Action<string?> restoreMaster,
+        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null)
+        => Task.FromResult(replaceMaster());
+
+    public Task<OfficeBuildRecordResult> RecordOfficeBuildAsync(string kind, string document, IReadOnlyList<OfficeBuildPlacement> placements,
+        string? note, string changedBy, Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null,
+        OfficeBuildHashes? hashes = null)
+        => Task.FromResult(new OfficeBuildRecordResult(false, "not recorded: the live publish check writes nothing to KorStandards.", null));
+
+    public Task<OfficeBuildRecordResult> SaveOfficeLayoutAsync(IReadOnlyList<OfficeLayoutSheetSave> sheets, string document,
+        IReadOnlyList<OfficeBuildPlacement> read, string? note, string changedBy,
+        Microsoft.Data.SqlClient.SqlConnection? connection = null, Microsoft.Data.SqlClient.SqlTransaction? transaction = null)
+        => throw new InvalidOperationException("The live publish check never saves a layout.");
+
+    /// <summary>F33: writes nothing, so it never asks KorStandards; every drawing is taken as the one approved.</summary>
+    public Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+        => Task.FromResult(new CapturedSignatureCheck(detailNumber, "same"));
 }
 
 internal sealed class LivePublishCheckAttribute : FactAttribute

@@ -17,6 +17,57 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// </summary>
 public sealed class StandardDetailsPicksTests
 {
+    /// <summary>F11 (audit 18 Dec): Make PDF reads both tabs again; a pick retired since it was ticked (or moved to the other tab) is
+    /// left out, the rest keep their order.</summary>
+    [Fact]
+    public void Make_PDF_keeps_only_the_picks_the_catalogue_still_lists_on_their_tab()
+    {
+        var picked = new[] { ("KOR-D-3", false), ("KOR-D-9", false), ("KOR-D-S1", true), ("KOR-D-1", false), ("KOR-D-S2", true) };
+
+        var (keep, gone) = StandardDetailsWindow.StillListed(picked,
+            details: new[] { "kor-d-1", "KOR-D-3", "KOR-D-S2" }, // KOR-D-9 retired; KOR-D-S2 is a detail now, not a sheet
+            sheets: new[] { "KOR-D-S1" });
+
+        Assert.Equal(new[] { "KOR-D-3", "KOR-D-S1", "KOR-D-1" }, keep);
+        Assert.Equal(new[] { "KOR-D-9", "KOR-D-S2" }, gone);
+    }
+
+    private static PaletteDetailRow Sheet(string number, string title, DateTime? captured, string? status = null)
+        => new(number, title, "General", "sheet", true, "D1", "human-confirmed", true, false, 1, captured, status);
+
+    /// <summary>Build 1 (#156970): a named sheet group keeps the picked sheets in pick order as they were; picked again, a sheet that left
+    /// the Sheets list is named and not picked, and one whose title, drawing or review status changed says what changed. Kept in the
+    /// person's view file: the group survives that file's JSON round trip.</summary>
+    [Fact]
+    public void A_sheet_group_picks_its_sheets_again_and_names_the_ones_that_left_or_changed()
+    {
+        var at = new DateTime(2026, 12, 10, 21, 0, 0, DateTimeKind.Utc);
+        var saved = SheetGroups.Snapshot(new[] { "KOR-D-S3", "KOR-D-S9", "KOR-D-S1", "KOR-D-S2" },
+            new[] { Sheet("KOR-D-S1", "TYPICAL", at), Sheet("KOR-D-S2", "WALLS", at, "Approved"), Sheet("KOR-D-S3", "SLABS", at), Sheet("KOR-D-S4", "OTHER", at) });
+        Assert.Equal(new[] { "KOR-D-S3", "KOR-D-S1", "KOR-D-S2" }, saved.Select(s => s.Number)); // KOR-D-S9 was not listed: not saved
+
+        var file = new StandardDetailsView { SheetGroups = { ["Tower D"] = saved } };
+        var back = System.Text.Json.JsonSerializer.Deserialize<StandardDetailsView>(System.Text.Json.JsonSerializer.Serialize(file))!;
+        Assert.Equal(saved, back.SheetGroups["Tower D"]);
+
+        var (keep, gone, changed) = SheetGroups.Compare(back.SheetGroups["Tower D"],
+            new[] { Sheet("kor-d-s1", "TYPICAL DETAILS", at.AddDays(5)), Sheet("KOR-D-S2", "WALLS", at, "Rejected") });
+        Assert.Equal(new[] { "kor-d-s1", "KOR-D-S2" }, keep);
+        Assert.Equal(new[] { "KOR-D-S3 — SLABS" }, gone);
+        Assert.Equal(new[]
+        {
+            "kor-d-s1: its title is now \"TYPICAL DETAILS\" (was \"TYPICAL\"); its drawing was captured again on 2026-12-15",
+            "KOR-D-S2: it is now Rejected (was Approved)",
+        }, changed);
+        Assert.Equal("Sheet group \"Tower D\":\n\nNo longer in the Sheets list, so not picked (1):\n- KOR-D-S3 — SLABS\n\n"
+            + "Changed since the group was saved (2), picked as they are now:\n- " + changed[0] + "\n- " + changed[1],
+            SheetGroups.LoadNote("Tower D", gone, changed));
+
+        var (same, none, unchanged) = SheetGroups.Compare(saved, new[] { Sheet("KOR-D-S1", "TYPICAL", at), Sheet("KOR-D-S2", "WALLS", at, "Approved"), Sheet("KOR-D-S3", "SLABS", at) });
+        Assert.Equal(3, same.Count);
+        Assert.Null(SheetGroups.LoadNote("Tower D", none, unchanged));
+    }
+
     [Fact]
     public void Ticks_keep_their_order_and_take_what_is_read_again()
     {

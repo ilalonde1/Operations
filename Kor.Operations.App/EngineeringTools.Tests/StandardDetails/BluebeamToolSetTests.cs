@@ -247,6 +247,85 @@ public sealed class BluebeamToolSetTests
         }
     }
 
+    // ---------------------------------------------------------------- audit 18 Dec F13, F14
+
+    /// <summary>F13: after a publish that could not capture a detail's drawing (published anyway), its old stored drawing is not made
+    /// into an "Approved" tool: it is left out and named, and the sets are still written.</summary>
+    [Fact]
+    public async Task A_detail_the_publish_could_not_capture_is_left_out_and_named()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kor-bb-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var f = new FakeSource();
+            f.Approved.Add("KOR-D-00001");
+            f.Approved.Add("KOR-D-00002");
+            f.ViewRows.Add(("KOR-D-00001", "SLAB", "Concrete"));
+            f.ViewRows.Add(("KOR-D-00002", "BEAM", "Steel"));
+            f.Pdfs["KOR-D-00001"] = SyntheticPdf(200, 150, "1");
+            f.Pdfs["KOR-D-00002"] = SyntheticPdf(200, 150, "an old drawing of 2");
+
+            var result = await BluebeamToolSets.WriteFolderAsync(f.Source, folder, stale: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "kor-d-00002" });
+
+            Assert.Null(result.Failure);
+            Assert.Equal(1, result.Files.Sum(x => x.Tools));
+            Assert.Empty(BluebeamToolSetFile.Read(Path.Combine(folder, BluebeamToolSets.FileName("Steel"))).Tools);
+            Assert.Equal(new[] { "KOR-D-00002 BEAM" }, result.Plan!.Stale);
+            Assert.Contains("Left out: the publish could not capture its drawing, so the stored one may be old (1):\n  KOR-D-00002 BEAM", result.Summary());
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>F14: a swap that fails, with one of its undo moves failing too: every other move is still undone, the failure names the
+    /// file left out of place, and the staging folder - holding the old archive's file - is kept, not deleted.</summary>
+    [Fact]
+    public async Task A_swap_whose_undo_also_fails_keeps_the_old_archive_and_says_where()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kor-bb-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var f = new FakeSource();
+            f.Approved.Add("KOR-D-00001");
+            f.ViewRows.Add(("KOR-D-00001", "SLAB", "Concrete"));
+            f.Pdfs["KOR-D-00001"] = SyntheticPdf(200, 150, "1");
+            Assert.Null((await BluebeamToolSets.WriteFolderAsync(f.Source, folder)).Failure);
+            Assert.Null((await BluebeamToolSets.WriteFolderAsync(f.Source, folder)).Failure); // _archive holds a set too
+            var archivedConcrete = File.ReadAllBytes(Path.Combine(folder, "_archive", BluebeamToolSets.FileName("Concrete")));
+            var liveBefore = BluebeamToolSets.Disciplines.ToDictionary(d => d, d => File.ReadAllBytes(Path.Combine(folder, BluebeamToolSets.FileName(d))));
+
+            var woodFrame = Path.Combine(folder, BluebeamToolSets.FileName("Wood Frame"));
+            void Move(string from, string to)
+            {
+                if (from == woodFrame) throw new IOException("Wood Frame is open in Bluebeam");                    // the swap fails here
+                if (to == Path.Combine(folder, "_archive", BluebeamToolSets.FileName("Concrete")) && from.Contains(".writing-"))
+                    throw new IOException("the archive's Concrete could not be put back");                             // and one undo fails
+                File.Move(from, to);
+            }
+
+            f.Approved.Add("KOR-D-00002");
+            f.ViewRows.Add(("KOR-D-00002", "BEAM", "Steel"));
+            f.Pdfs["KOR-D-00002"] = SyntheticPdf(200, 150, "2");
+            var failed = await BluebeamToolSets.WriteFolderAsync(f.Source, folder, moveFile: Move);
+
+            Assert.Contains("1 move(s) could not be undone", failed.Failure);
+            Assert.Contains("the archive's Concrete could not be put back", failed.Failure);
+            var staging = Assert.Single(Directory.GetDirectories(folder, ".writing-*"));               // kept
+            Assert.Contains(staging, failed.Failure);
+            Assert.DoesNotContain("are as they were", failed.Summary());                            // they are not (review 5600)
+            Assert.Equal(archivedConcrete, File.ReadAllBytes(Path.Combine(staging, "_archive", BluebeamToolSets.FileName("Concrete"))));
+            foreach (var d in BluebeamToolSets.Disciplines)                                            // every other move was undone
+                Assert.Equal(liveBefore[d], File.ReadAllBytes(Path.Combine(folder, BluebeamToolSets.FileName(d))));
+            Assert.Equal(3, Directory.GetFiles(Path.Combine(folder, "_archive"), "*.btx").Length);     // the fourth is in staging
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void The_folder_is_a_sibling_of_the_masters_folder_named_Bluebeam()
         => Assert.Equal(@"\\Kor-fs01\Drafting\KOR-Standards\template\Bluebeam",

@@ -96,7 +96,9 @@ public sealed class StandardDetailsWindowUiTests
     [InlineData(false, false, false, "Pending", "Not ready yet")]
     [InlineData(false, false, false, "Held", "Not ready yet")]
     [InlineData(false, false, false, "Approved", "")] // it may still wait for a publish, so nothing is promised
-    [InlineData(false, false, false, "Rejected", "")]
+    [InlineData(false, false, false, "Rejected", "Rejected: not a standard")] // F07: an engineer is warned
+    [InlineData(false, false, true, "Rejected", "Rejected: not a standard")]  // F07: a rejected sheet too
+    [InlineData(true, false, true, "Rejected", "")]                           // the decider sees the status itself
     [InlineData(false, false, true, "Pending", "")]
     [InlineData(false, true, false, "Pending", "")]
     [InlineData(true, false, false, "Pending", "")]
@@ -144,6 +146,37 @@ public sealed class StandardDetailsWindowUiTests
     [Fact]
     public void An_empty_sheet_list_names_the_type_filter()
         => Assert.StartsWith("There are no Concrete sheets of the chosen type.", StandardDetailsWindow.EmptySheets(3, "Concrete", "", ofOneType: true).Text);
+
+    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is switched off until its fix (after the pilot): the menu line keeps its
+    /// words (the engineer walk checks them), is greyed, and says why on hover even though greyed. Does not cover a publisher's menu (the
+    /// walk does, live) or the click refusal (unreachable on a greyed line; it repeats the same text). A same-class fault it would miss: the tool
+    /// sets written by hand through another path.</summary>
+    [Fact]
+    public void The_manual_Bluebeam_update_is_off_and_says_why()
+    {
+        string? seen = null;
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
+                var item = window.UpdateBluebeamMenuItem;
+                seen = $"{item.Header}|{item.IsEnabled}|{System.Windows.Controls.ToolTipService.GetShowOnDisabled(item)}|{item.ToolTip}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.False(StandardDetailsWindow.ManualBluebeamUpdateAllowed);
+        Assert.Equal("Update Bluebeam tool sets|False|True|" + StandardDetailsWindow.ManualBluebeamUpdateOff, seen);
+    }
 
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()
@@ -564,7 +597,7 @@ public sealed class StandardDetailsWindowUiTests
         var window = typeof(SheetComposerWindow).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single();
         var read = typeof(KorStandardsReadRepository).GetMethod(nameof(KorStandardsReadRepository.LoadSheetComposerDetailsAsync),
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity",
+        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument", // F01: the MASTER file name, not a filter
             string.Join(",", window.GetParameters().Select(p => p.Name)));
         Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
     }

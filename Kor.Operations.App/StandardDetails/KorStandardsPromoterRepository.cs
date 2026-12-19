@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Threading.Tasks;
 using Kor.Operations.Data;
 using Microsoft.Data.SqlClient;
@@ -10,7 +11,17 @@ using Serilog;
 
 namespace Kor.Operations.StandardDetails;
 
-internal sealed record PublishedDrawingCapture(string DetailNumber, byte[] Pdf, byte[] Png, int Width, int Height);
+internal sealed record PublishedDrawingCapture(string DetailNumber, byte[] Pdf, byte[] Png, int Width, int Height)
+{
+    /// <summary>F35 (audit 18 Dec): an empty PDF is never sent to be stored - it would overwrite the drawing already there (db 206 refuses it
+    /// too, once applied). Refused before any connection is opened, naming every detail whose PDF is empty.</summary>
+    internal static void RequireNoEmptyPdf(IReadOnlyList<PublishedDrawingCapture> drawings)
+    {
+        var empty = drawings.Where(d => d.Pdf is not { Length: > 0 }).Select(d => d.DetailNumber).ToList();
+        if (empty.Count > 0)
+            throw new InvalidOperationException($"The captured PDF of {string.Join(", ", empty)} is empty, so nothing was stored and the MASTER was not replaced. Nothing was published.");
+    }
+}
 internal sealed class PublishRecoveryRequiredException : Exception
 {
     internal PublishRecoveryRequiredException(string message, Exception inner) : base(message, inner) { }
@@ -34,6 +45,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         string source, string changedBy, string basis, Func<string?> replaceMaster, Action<string?> restoreMaster,
         SqlConnection? connection = null, SqlTransaction? transaction = null)
     {
+        PublishedDrawingCapture.RequireNoEmptyPdf(drawings);
         var ownsTransaction = transaction is null;
         await using var ownConnection = connection is null ? new SqlConnection(_connectionString) : null;
         var cn = connection ?? ownConnection!;
@@ -102,7 +114,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         }
     }
 
-    internal async Task<(bool ok, string message)> PromoteAsync(string detailNumber, string toConfidence, string basis, string changedBy)
+    /// <param name="signature">F33 (db 210, NEEDS 210 when given): the content signature of the drawing being approved; sent as @Signature only
+    /// when given (an approval without one is adopted at the next publish's capture).</param>
+    internal async Task<(bool ok, string message)> PromoteAsync(string detailNumber, string toConfidence, string basis, string changedBy, string? signature = null)
     {
         try
         {
@@ -111,10 +125,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             await using var cmd = new SqlCommand("detail.PromoteDetail", cn);
             cmd.CommandType = CommandType.StoredProcedure;
             cmd.CommandTimeout = SqlTimeouts.UiFacing;
-            AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
-            AddNVarChar(cmd, "@ToConfidence", 32, toConfidence);
-            AddNVarChar(cmd, "@Basis", 1000, basis);
-            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+            AddPromoteParameters(cmd, detailNumber, toConfidence, basis, changedBy, signature);
 
             await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync())
@@ -134,6 +145,29 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         {
             return (false, ex.Message);
         }
+    }
+
+    internal static void AddPromoteParameters(SqlCommand cmd, string detailNumber, string toConfidence, string basis, string changedBy, string? signature)
+    {
+        AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
+        AddNVarChar(cmd, "@ToConfidence", 32, toConfidence);
+        AddNVarChar(cmd, "@Basis", 1000, basis);
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        if (signature is not null) cmd.Parameters.Add("@Signature", SqlDbType.Char, 64).Value = signature;
+    }
+
+    /// <summary>F33 (db 210, NEEDS 210): detail.CheckCapturedSignature. Its answer row: DetailNumber, Outcome, ... read by name.</summary>
+    public async Task<CapturedSignatureCheck> CheckCapturedSignatureAsync(string detailNumber, string signature, string changedBy)
+    {
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand("detail.CheckCapturedSignature", cn) { CommandType = CommandType.StoredProcedure, CommandTimeout = SqlTimeouts.UiFacing };
+        AddNVarChar(cmd, "@DetailNumber", 24, detailNumber);
+        cmd.Parameters.Add("@Signature", SqlDbType.Char, 64).Value = signature;
+        AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        await using var r = await cmd.ExecuteReaderAsync();
+        if (!await r.ReadAsync()) throw new InvalidOperationException($"CheckCapturedSignature returned no row for {detailNumber}; nothing was confirmed.");
+        return new CapturedSignatureCheck(r.GetString(r.GetOrdinal("DetailNumber")), r.GetString(r.GetOrdinal("Outcome")));
     }
 
     // Parts share the details' confidence ladder: detail.PromoteComponent, keyed on (FamilyName, TypeName).
@@ -201,6 +235,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 
     internal async Task<(bool ok, bool stored, string message)> SetRenderedPdfAsync(string entityKind, string entityKey, byte[] pdf, string changedBy, string basis)
     {
+        // F35: an empty PDF would overwrite the stored one; refused here, before the database is asked.
+        if (pdf is not { Length: > 0 })
+            return (false, false, $"{entityKey}: the PDF is empty, so it was not stored.");
         try
         {
             await using var cn = new SqlConnection(_connectionString);
@@ -435,7 +472,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             AddNVarCharDistinguishingEmpty(cmd, "@Discipline", 32, discipline);
         });
 
-    /// <summary>Upsert on (DocumentName, ViewElementId) — how reconcile heals a renamed view.</summary>
+    /// <summary>Upsert on (DocumentName, ViewElementId). N06 (audit 18 Dec): NOT a rename - detail.RecordOccurrence (db 102) also writes
+    /// SizeToken, ViewGroup, DrawingType and OnSheet, NULL here, so a renamed view re-bound through it leaves its sheet. Publish no longer
+    /// offers that re-bind; a rename-only procedure is KOR.Drafter's (after the pilot).</summary>
     internal async Task<(bool ok, string message)> RecordOccurrenceAsync(
         string documentName, long viewElementId, string viewName, string viewKind,
         string? detailNumber, string changedBy, string basis)
@@ -525,9 +564,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 setId = await ExecSaveProjectSetAsync(cn, tx, set, changedBy);
             }
 
-            var sheetId = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
+            var (sheetId, rowVersion) = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
             if (transaction is null) await tx.CommitAsync();
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId, rowVersion);
         }
         catch (SqlException ex)
         {
@@ -536,7 +575,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
             }
 
-            return new ProjectSheetSaveResult(false, ex.Message, null, null);
+            return new ProjectSheetSaveResult(false, SaveRefusal(ex.Number, ex.Message), null, null);
         }
         finally
         {
@@ -684,7 +723,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 try { await tx.RollbackAsync(); } catch (InvalidOperationException) { /* already rolled back by the server */ }
             }
 
-            return new OfficeBuildRecordResult(false, ex.Message, null);
+            return new OfficeBuildRecordResult(false, ex is SqlException sql ? SaveRefusal(sql.Number, sql.Message) : ex.Message, null);
         }
         finally
         {
@@ -710,9 +749,33 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         return r.GetInt32(0);
     }
 
-    private static async Task<int> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
+    /// <summary>F23 (db 208): the procedure's stale-save refusal (52046), in the words a person acts on; every other refusal unchanged.</summary>
+    internal const int StaleSheet = 52046;
+
+    internal const string StaleSheetWords = "This sheet was saved by someone else after you opened it, so nothing was saved. "
+        + "Pick it in the list and click Edit sheet to load it as it is now, then make your change again.";
+
+    /// <summary>Review 5635: 208 raises 52046 for two causes - a stale version, and no version at all ("needs the version you loaded").</summary>
+    internal const string NoSheetVersionWords = "This sheet's version was not read when it was opened, so nothing was saved. "
+        + "Pick it in the list and click Edit sheet to load it again, then make your change again.";
+
+    internal static string SaveRefusal(int number, string message)
+        => number != StaleSheet ? message
+            : message.Contains("needs the version you loaded", StringComparison.OrdinalIgnoreCase) ? NoSheetVersionWords : StaleSheetWords;
+
+    /// <summary>The @ExpectedRowVersion parameter (F23): binary(8), sent only for an existing sheet - the version it was loaded at, or NULL
+    /// when none was read (the procedure then refuses, 52046: never a save over an unknown version).</summary>
+    internal static void AddExpectedRowVersion(SqlCommand cmd, ProjectSheetSave sheet)
+    {
+        if (sheet.ProjectSheetId is null) return;
+        var p = cmd.Parameters.Add("@ExpectedRowVersion", SqlDbType.Binary, 8);
+        p.Value = sheet.ExpectedRowVersion is { Length: 8 } v ? v : DBNull.Value;
+    }
+
+    private static async Task<(int Id, byte[]? RowVersion)> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
     {
         await using var cmd = ProjectCommand("detail.SaveProjectSheet", cn, tx);
+        AddExpectedRowVersion(cmd, sheet); // F23, NEEDS db 208 (before it the procedure has no such parameter)
         cmd.Parameters.Add("@ProjectSetId", SqlDbType.Int).Value = setId;
         cmd.Parameters.Add("@ProjectSheetId", SqlDbType.Int).Value = sheet.ProjectSheetId is { } id ? id : DBNull.Value;
         AddNVarChar(cmd, "@SheetName", 200, sheet.SheetName);
@@ -723,7 +786,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
         await using var r = await cmd.ExecuteReaderAsync();
         if (!await r.ReadAsync()) throw new InvalidOperationException("SaveProjectSheet returned no row; nothing was confirmed.");
-        return r.GetInt32(0);
+        var version = Enumerable.Range(0, r.FieldCount).Any(i => r.GetName(i) == "RowVersion") && !r.IsDBNull(r.GetOrdinal("RowVersion"))
+            ? (byte[])r.GetValue(r.GetOrdinal("RowVersion")) : null;
+        return (r.GetInt32(0), version);
     }
 
     private static void AddMm(SqlCommand cmd, string name, double value)
@@ -757,10 +822,13 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 internal sealed record ProjectSetSave(int? ProjectSetId, string JobNumber, string Name, string? Instructions, string Owner);
 
 /// <summary>One sheet to add (ProjectSheetId null) or replace whole. Sizes in mm; placements in the stored frame.</summary>
+/// <param name="ExpectedRowVersion">F23 (db 208): for an existing sheet, the version it was loaded at; the procedure refuses the save
+/// (52046) when the sheet was saved by someone else since. Not sent for a new sheet.</param>
 internal sealed record ProjectSheetSave(int? ProjectSheetId, string SheetName, string? SheetNumber, double WidthMm, double HeightMm,
-    IReadOnlyList<ProjectPlacementPayload> Placements);
+    IReadOnlyList<ProjectPlacementPayload> Placements, byte[]? ExpectedRowVersion = null);
 
-internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId);
+/// <param name="RowVersion">F23: the saved sheet's new version, the one the next save of it must name.</param>
+internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId, byte[]? RowVersion = null);
 
 /// <summary>
 /// One drawing being made a standard: what the gatekeeper picked in the model, plus what they typed

@@ -81,8 +81,40 @@ internal static class CustomPdfSheetComposer
         return new PdfCompositionResult(ms.ToArray(), all);
     }
 
-    /// <summary>The same layout check the project PDF applies, for callers that must refuse a layout before storing it.</summary>
-    internal static void CheckProjectLayout(CustomSheetSpec spec) => ValidateProjectLayout(spec);
+    /// <summary>The same layout check the project PDF applies, for callers that must refuse a layout before storing it.
+    /// F21 (audit 18 Dec): an OFFICE sheet (<paramref name="office"/>) is checked for one thing only - a detail moved or resized off the
+    /// sheet - and never for overlap (office sheets keep their 510 overlapping pairs, ProjectSets.cs row 9666). Its spec's size is the
+    /// SHELL's (the title block), not the composer's paper. A placement <paramref name="keptAsStored"/> says is where and as big as it
+    /// was saved is not checked: the live office sheets carry reviewed edge cases (one viewport starts 13 mm above the top edge, 7 Dec)
+    /// that the composer must keep, not refuse.</summary>
+    internal static void CheckProjectLayout(CustomSheetSpec spec, bool office = false, Func<int, bool>? keptAsStored = null)
+    {
+        if (office) ValidateOfficeLayout(spec, keptAsStored ?? (_ => false));
+        else ValidateProjectLayout(spec);
+    }
+
+    /// <summary>How far past the sheet's edge a moved office box may reach: the bridge's own position tolerance (KOR.Drafter
+    /// SheetLayout.ToleranceMm, 0.5 mm, read at 01616440). The bridge has no off-sheet rule of its own - Revit places a viewport anywhere
+    /// on or off a sheet - so the edge is the title block's, and this is only the rounding the bridge already forgives.</summary>
+    internal const double OfficeEdgeToleranceMm = 0.5;
+
+    private static void ValidateOfficeLayout(CustomSheetSpec spec, Func<int, bool> keptAsStored)
+    {
+        for (var i = 0; i < spec.Placements.Count; i++)
+        {
+            if (keptAsStored(i)) continue;
+            var p = spec.Placements[i];
+            var over = new[]
+            {
+                ("left", -p.LeftMm), ("top", -p.TopMm),
+                ("right", p.LeftMm + p.WidthMm - spec.SheetWidthMm), ("bottom", p.TopMm + p.HeightMm - spec.SheetHeightMm),
+            }.Where(x => !double.IsFinite(x.Item2) || x.Item2 > OfficeEdgeToleranceMm).ToList();
+            if (!double.IsFinite(p.WidthMm) || !double.IsFinite(p.HeightMm) || p.WidthMm <= 0 || p.HeightMm <= 0 || over.Count > 0)
+                throw new InvalidOperationException($"{p.DetailNumber} was moved or resized off the sheet"
+                    + (over.Count > 0 ? $" (past its {string.Join(" and ", over.Select(x => $"{x.Item1} edge by {x.Item2:0.#} mm"))})" : "")
+                    + ". Move it back onto the sheet, then save. A detail left where it was saved is not checked.");
+        }
+    }
 
     private static string SheetLabel(CustomSheetSpec spec)
         => string.Join(" ", new[] { spec.SheetNumber?.Trim(), spec.SheetName?.Trim() }.Where(x => !string.IsNullOrWhiteSpace(x)));
