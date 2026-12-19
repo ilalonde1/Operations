@@ -12,13 +12,14 @@ namespace Kor.Operations.PMTools;
 ///     never mixed in.
 ///  2. Billable % = hours on real project numbers ÷ AVAILABLE hours (all hours minus leave: <see cref="LeaveWbs1"/>).
 ///     Leave is not performance (Jason Stuart had 241 h of holiday, vacation and time off counted against him).
-///  3. Value per hour, like with like: for each project, billed fee (posted + unposted) ÷ the project's production
-///     hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>; construction
-///     type is blank on 9,025 of 10,116 projects, fee size is never blank). Capped at <see cref="ProjectIndexCap"/>
-///     so one tiny job cannot dominate. The person's figure is the average over their projects, weighted by their
-///     hours, then pulled toward 1.00 by <see cref="ShrinkHours"/> hours of "typical" (a little work cannot swing it).
-///     1.00 = typical for that size of job. Fixed-fee work is billed by project (record #157020), so this is the
-///     value of the work the person did, not of them alone.
+///  3. Value, like with like and teammates held constant: each project's billed fee (posted + unposted) ÷ its
+///     production hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>;
+///     construction type is blank on 9,025 of 10,116 projects, fee size is never blank), capped at
+///     <see cref="ProjectIndexCap"/>. Fixed-fee work is billed by project (record #157020), so the person's OWN effect
+///     is estimated across every project since 2020 and its changing teams by <see cref="ContributionModel"/>
+///     (ridge "adjusted plus-minus"; it predicted 2025-26 results on new jobs at 0.65 against 0.46 for the plain
+///     hours-weighted average, record #157026), with an 80% range. The plain review-period average is kept as
+///     RawValueIndex for comparison only.
 ///  4. Each part is compared with the TYPICAL (median) graded person in the same role (Engineering or Drafting, by
 ///     their production hours): 100 = typical. No ranking, no curve: 2% below typical is 2% below.
 ///  5. Score = 75 + 0.40 × (billable part − 100) + 0.60 × (value part − 100), held within 0..100. Typical = 75 (B).
@@ -31,8 +32,6 @@ public static class EmployeePerformanceService
 {
     public const int ReviewWindowMonths = 24;
     public const double MinGradeProductionHours = 500;
-    /// <summary>Hours of "typical" (index 1.00) blended into each person's value figure.</summary>
-    public const double ShrinkHours = 500;
     /// <summary>A single project's value index never counts for more than this.</summary>
     public const double ProjectIndexCap = 3.0;
     /// <summary>Projects need this many production hours to set a fee band's typical $/hr.</summary>
@@ -70,9 +69,6 @@ public static class EmployeePerformanceService
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
         => medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
 
-    /// <summary>Hours-weighted project index pulled toward 1.00 by ShrinkHours: (Σ h·i + k) ÷ (Σ h + k).</summary>
-    public static double Shrink(double weightedIndexSum, double hours) => (weightedIndexSum + ShrinkHours) / (hours + ShrinkHours);
-
     public static bool IsPartnerId(string employeeId) => employeeId.StartsWith("P", StringComparison.OrdinalIgnoreCase);
 
     /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
@@ -86,6 +82,8 @@ public static class EmployeePerformanceService
         foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
         var medians = BandMedians(projectLookup.Values);
+        // Each person's own effect, teammates held constant, over every project since 2020 (ContributionModel).
+        var contribution = ContributionModel.Fit(projectLookup, employeeProjectHours, medians);
 
         var groups = employeeProjectHours
             .GroupBy(ep => ep.EmployeeId, StringComparer.OrdinalIgnoreCase)
@@ -169,7 +167,11 @@ public static class EmployeePerformanceService
                     HasGrade = reason.Length == 0,
                     NoGradeReason = reason,
                     RawValueIndex = indexedHrs > 0 ? weightedSum / indexedHrs : 1.0,
-                    ValueIndex = Shrink(weightedSum, indexedHrs),
+                    ValueIndex = contribution.TryGetValue(id, out var est) ? est.Effect : 1.0,
+                    ValueLow = est?.Low ?? 1.0,
+                    ValueHigh = est?.High ?? 1.0,
+                    ValueExposure = est?.Exposure ?? 0,
+                    ValueProjects = est?.Projects ?? 0,
                     PrimaryConstructionType = primaryType,
                     HireDate = allEntries.Where(e => e.HireDate.HasValue).Select(e => e.HireDate).Min(),
                     DeltekIds = allEntries

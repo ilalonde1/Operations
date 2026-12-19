@@ -325,7 +325,11 @@ namespace Kor.Operations.PMTools
                 if (!string.IsNullOrWhiteSpace(cs))
                 {
                     var store = new EmployeeScoreSnapshotStore(cs);
-                    var snapshots = await store.LoadTrendAsync(row.EmployeeId, row.DeltekIds);
+                    // Only quarters scored by the current rule (row 10365): an older row's score is not
+                    // ScoreFromParts of its own parts, and comparing across rules would show a change of method as a trend.
+                    var snapshots = (await store.LoadTrendAsync(row.EmployeeId, row.DeltekIds))
+                        .Where(s => Math.Abs(s.ProductivityScore - PerformanceScoring.ScoreFromParts(s.BillableRateScore, s.EfficiencyScore)) <= 0.5)
+                        .ToList();
                     if (snapshots.Count >= 2)
                     {
                         var newest = snapshots[snapshots.Count - 1];
@@ -376,7 +380,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billable %", row.BillablePct.ToString("P0"), "Hours on real project numbers ÷ available hours. The person's own time; overhead and admin count as not billable, leave does not count at all."),
                 new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
                 new DetailMetric("Billed Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Billed fee credited ÷ production hours, in dollars. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
-                new DetailMetric("Value Index", row.ValueIndex.ToString("0.00"), $"1.00 = typical for the size of job. Average over their projects of (billed $/hr ÷ typical $/hr for that fee band), weighted by their hours (raw {row.RawValueIndex:0.00}), pulled toward 1.00 by {EmployeePerformanceService.ShrinkHours:N0} h so a little work cannot swing it."),
+                new DetailMetric("Value (Own Effect)", $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})", $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, estimated over every project since 2020 ({row.ValueExposure:N0} projects' worth of hours; 80% range in brackets). The plain average over the review period's jobs is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
                 new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start in 2020)"),
@@ -399,6 +403,8 @@ namespace Kor.Operations.PMTools
             if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
                     "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the first and last names match exactly and just one of the IDs is active."));
+            // The reasoning first: what lifted the grade and what pulled it down, in points (Ian 19 Dec, row 10365).
+            if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3"));
             metrics.AddRange(trendMetrics);
             // The working behind the value figure (row 10365: answer any challenge line by line).
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
@@ -411,7 +417,7 @@ namespace Kor.Operations.PMTools
                 "How the grade works (row 10365):\n\n" +
                 $"1. Period: the last {months} months. Whole history is shown for context only.\n" +
                 "2. Billable % = hours on real project numbers ÷ available hours (leave taken out).\n" +
-                "3. Value index = each project's billed $/hr ÷ the typical $/hr for jobs of the same fee size, averaged over the person's projects by their hours, pulled toward 1.00 when they have few hours.\n" +
+                "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant, estimated over every project since 2020 (it predicted each person's results on new 2025-26 jobs better than any simpler measure). It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). No ranking.\n" +
                 $"5. Score = 75 + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = 75 (B).\n" +
                 "Partners are judged as project leads in PM Summary. Project health is shown, not graded: it belongs to the PM.\n\n" +
@@ -1017,132 +1023,15 @@ namespace Kor.Operations.PMTools
                         var quarterStart = new DateTime(DateTime.Now.Year, ((DateTime.Now.Month - 1) / 3) * 3 + 1, 1);
                         await store.SaveSnapshotsAsync(quarterStart, groups).ConfigureAwait(false);
 
-                        // Backfill the quarterly history from tkDetail when there is none, or when what is stored was
-                        // scored by an earlier rule (row 10365): every stored row holds its own parts, so a row whose
-                        // score is not PerformanceScoring.ScoreFromParts of its parts was written by an older rule. The
-                        // backfill MERGEs over the same dates, once; after it the check passes and nothing reruns.
-                        var graded = groups.FirstOrDefault(r => r.HasGrade) ?? groups[0];
-                        var sample = await store.LoadTrendAsync(graded.EmployeeId).ConfigureAwait(false);
-                        var oldRule = sample.Any(s => s.ProductivityScore > 0 && Math.Abs(s.ProductivityScore -
-                            PerformanceScoring.ScoreFromParts(s.BillableRateScore, s.EfficiencyScore)) > 0.5);
-                        if (sample.Count <= 1 || oldRule)
-                        {
-                            Serilog.Log.Information("Running historical employee score backfill from tkDetail quarterly data (empty: {Empty}, old rule: {Old}).", sample.Count <= 1, oldRule);
-                            await BackfillFromQuarterlyHoursAsync(store).ConfigureAwait(false);
-                        }
+
+                        // No backfill (row 10365, Ian 19 Dec "no parallel building"): the grade's value part is the
+                        // ContributionModel estimate, which has no per-quarter form, so a quarterly re-scoring would be
+                        // a second method. History builds from the real grade saved each quarter; the trend reads only
+                        // rows scored by the current rule (EmployeeScoreSnapshotStore callers filter on ScoreFromParts).
                     }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to save employee score snapshots."); }
                 });
             }
-        }
-
-        private async Task BackfillFromQuarterlyHoursAsync(EmployeeScoreSnapshotStore store)
-        {
-            var odbcOpts = Kor.Operations.Services.AppServices.Get<App.Options.DeltekOdbcOptions>();
-            var financialsOpts = Kor.Operations.Services.AppServices.GetOptional<App.Options.FinancialsOptions>();
-            var svc = new HistoricalAnalyticsService(odbcOpts, financialsOpts);
-            var quarterlyHours = await Task.Run(() => svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None)).ConfigureAwait(false);
-            if (quarterlyHours.Count == 0) return;
-
-            var projectLookup = new Dictionary<string, HistoricalProjectRow>(StringComparer.OrdinalIgnoreCase);
-            foreach (var r in _allRows) projectLookup.TryAdd(r.Wbs1, r);
-
-            var quarters = quarterlyHours
-                .Select(h => (h.Year, h.Quarter))
-                .Distinct()
-                .OrderBy(q => q.Year).ThenBy(q => q.Quarter)
-                .ToList();
-
-            // The same people as the live summary: each booked ID folded into the person (row 10364), the excluded
-            // left out, and a quarter graded only on a quarter's share of the period minimum (row 10365).
-            var personOf = _employeeProjectHours
-                .Where(h => !string.IsNullOrWhiteSpace(h.SourceEmployeeId))
-                .GroupBy(h => h.SourceEmployeeId, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
-            var quarterMinHours = EmployeePerformanceService.MinGradeProductionHours * 3.0 / EmployeePerformanceService.ReviewWindowMonths;
-            var bandMedians = EmployeePerformanceService.BandMedians(projectLookup.Values);
-
-            var saved = 0;
-            foreach (var (yr, qtr) in quarters)
-            {
-                var qDate = new DateTime(yr, (qtr - 1) * 3 + 1, 1);
-                var qHours = quarterlyHours.Where(h => h.Year == yr && h.Quarter == qtr).ToList();
-
-                var groups = qHours
-                    .GroupBy(h => personOf.TryGetValue(h.EmployeeId, out var person) ? person : h.EmployeeId, StringComparer.OrdinalIgnoreCase)
-                    .Where(g => !_excludedEmployeeIds.Contains(g.Key) && !g.Any(h => _excludedEmployeeIds.Contains(h.EmployeeId)))
-                    .Select(g =>
-                    {
-                        var entries = g.ToList();
-                        var billable = entries.Where(e => projectLookup.ContainsKey(e.Wbs1)).ToList();
-                        if (billable.Count == 0) return null;
-
-                        var engHrs = billable.Sum(e => e.EngHrs);
-                        var draftHrs = billable.Sum(e => e.DraftHrs);
-                        var billableHrs = entries.Sum(e => e.BillableHrs);
-                        // Available hours: leave taken out, as the live grade (row 10365).
-                        var leaveHrs = entries.Where(e => EmployeePerformanceService.LeaveWbs1.Contains(e.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(e => e.TotalHrs);
-                        var totalAllHrs = entries.Sum(e => e.TotalHrs) - leaveHrs;
-                        if (totalAllHrs <= 0) return null;
-
-                        // Value per hour vs typical for the size of job, as the live grade (row 10365).
-                        var attributedFee = 0.0;
-                        var weightedSum = 0.0;
-                        var indexedHrs = 0.0;
-                        foreach (var e in billable)
-                            if (projectLookup.TryGetValue(e.Wbs1, out var proj) && proj.TotalEngDraft > 0)
-                            {
-                                var h = e.EngHrs + e.DraftHrs;
-                                attributedFee += EmployeePerformanceService.BilledPerHour(proj) * h;
-                                if (EmployeePerformanceService.ProjectIndex(proj, bandMedians) is double idx) { weightedSum += idx * h; indexedHrs += h; }
-                            }
-
-                        var healthyHrs = 0.0;
-                        var totalProjHrs = 0.0;
-                        foreach (var e in billable)
-                            if (projectLookup.TryGetValue(e.Wbs1, out var proj))
-                            {
-                                var hrs = e.EngHrs + e.DraftHrs;
-                                totalProjHrs += hrs;
-                                if (proj.EstEngBudget <= 0 || proj.EngHrs <= proj.EstEngBudget * AnalyticsThresholds.OverBudgetFactor) healthyHrs += hrs;
-                            }
-
-                        var primaryType = billable
-                            .Where(e => projectLookup.ContainsKey(e.Wbs1))
-                            .GroupBy(e => (projectLookup[e.Wbs1].ConstructionType ?? "").Trim(), StringComparer.OrdinalIgnoreCase)
-                            .Where(tg => !string.IsNullOrWhiteSpace(tg.Key))
-                            .OrderByDescending(tg => tg.Sum(x => x.EngHrs + x.DraftHrs))
-                            .Select(tg => tg.Key)
-                            .FirstOrDefault() ?? "";
-
-                        return new EmployeeSummaryRow
-                        {
-                            EmployeeId = g.Key,
-                            EmployeeName = entries.First().EmployeeName,
-                            ProjectCount = billable.Select(e => e.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-                            TotalEngHrs = engHrs, TotalDraftHrs = draftHrs,
-                            TotalBillableHrs = billableHrs, TotalAllHrs = totalAllHrs,
-                            AttributedFee = attributedFee,
-                            PrimaryRole = engHrs >= draftHrs ? "Engineering" : "Drafting",
-                            GradeRole = EmployeePerformanceService.IsPartnerId(g.Key) ? "Partner" : engHrs >= draftHrs ? "Engineering" : "Drafting",
-                            HasGrade = !EmployeePerformanceService.IsPartnerId(g.Key) && engHrs + draftHrs >= quarterMinHours,
-                            ValueIndex = EmployeePerformanceService.Shrink(weightedSum, indexedHrs),
-                            PrimaryConstructionType = primaryType,
-                            ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,
-                        };
-                    })
-                    .OfType<EmployeeSummaryRow>()
-                    .ToList();
-
-                if (groups.Count == 0) continue;
-
-                PerformanceScoring.ScoreEmployeesBackfillPass(groups);
-
-                await store.SaveSnapshotsAsync(qDate, groups, CancellationToken.None).ConfigureAwait(false);
-                saved++;
-            }
-
-            Serilog.Log.Information("Backfilled {Count} quarterly employee score snapshots from tkDetail.", saved);
         }
 
         private void RebuildFilterOptions(ObservableCollection<string> options, IEnumerable<string> values, ref string selected, string propertyName)

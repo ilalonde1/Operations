@@ -692,12 +692,14 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Grade" Binding="{Binding ProductivityGrade}" SortMemberPath="GradeSortKey" Width="45">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = under 500 production hours in the last 24 months"/></Style>
+                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = partner (see PM Summary) or under 500 production hours in the last 24 months. Hover a grade for the reasoning behind it."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="TextAlignment" Value="Center"/>
                                 <Setter Property="FontWeight" Value="Bold"/>
+                                <Setter Property="ToolTip" Value="{Binding Reasoning}"/>
+                                <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

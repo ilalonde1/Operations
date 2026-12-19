@@ -65,11 +65,10 @@ public sealed class EmployeePerformanceServiceTests
     }
 
     [Fact]
-    public void Build_ValueIndexComparesWithTheSameFeeSize_PulledTowardTypical_ThenWithTheRole()
+    public void Build_ValueIsTheOwnEffectWithTeammatesHeldConstant_ComparedWithTheRole()
     {
         // Both jobs are $200K (one fee band). P1 bills $100/h, P2 $200/h: the band's typical is $150/h.
-        // E1: 600 h on P1 -> raw 0.667, pulled by 500 h of 1.00 -> (400 + 500) / 1100 = 0.818.
-        // E2: 600 h on P2 -> raw 1.333 -> (800 + 500) / 1100 = 1.182. Typical engineer = 1.00 (median of the two).
+        // Each person alone on one job of 600 h (weight 0.6): the ridge estimate is ln(index) x 0.6 / (0.6 + 8).
         var rows = EmployeePerformanceService.Build(
             [
                 Project("P1", fee: 200_000, billed: 60_000, prodHrs: 600, constructionType: ""),
@@ -84,14 +83,40 @@ public sealed class EmployeePerformanceServiceTests
         var e1 = rows.Single(r => r.EmployeeId == "E1");
         var e2 = rows.Single(r => r.EmployeeId == "E2");
         Assert.Equal(100.0 / 150.0, e1.RawValueIndex, 6);
-        Assert.Equal(900.0 / 1100.0, e1.ValueIndex, 6);
-        Assert.Equal(1300.0 / 1100.0, e2.ValueIndex, 6);
-        Assert.Equal(100.0, e1.BillableRateScore, 6);
-        Assert.Equal(900.0 / 1100.0 * 100.0, e1.EfficiencyScore, 6);
-        Assert.Equal(64.0, e1.ProductivityScore, 6);   // 75 + 0.6 x (81.8 - 100)
-        Assert.Equal(86.0, e2.ProductivityScore, 6);   // 75 + 0.6 x (118.2 - 100)
+        Assert.Equal(Math.Exp(Math.Log(100.0 / 150.0) * 0.6 / 8.6), e1.ValueIndex, 6);
+        Assert.Equal(Math.Exp(Math.Log(200.0 / 150.0) * 0.6 / 8.6), e2.ValueIndex, 6);
+        Assert.True(e1.ValueLow < e1.ValueIndex && e1.ValueIndex < e1.ValueHigh);
+        var typical = (e1.ValueIndex + e2.ValueIndex) / 2;
+        Assert.Equal(e1.ValueIndex / typical * 100, e1.EfficiencyScore, 6);
+        Assert.Equal(PerformanceScoring.ScoreFromParts(100, e1.EfficiencyScore), e1.ProductivityScore, 6);
         Assert.Equal("$100K – $250K", e1.Working.Single().FeeBand);
         Assert.Equal(150.0, e1.Working.Single().BandMedianPerHour, 6);
+        Assert.Contains("value of their work", e1.Reasoning);
+    }
+
+    [Fact]
+    public void ContributionModel_SplitsCreditByWhoIsOnWhichJob()
+    {
+        // A and B share P1 (good); A alone on P2 (good); B alone on P3 (bad). Holding teammates constant, A rates
+        // above B: B's share of P1 does not rescue B from P3, and A gets credit for P2.
+        var projects = new[]
+        {
+            Project("P1", fee: 200_000, billed: 120_000, prodHrs: 600, constructionType: ""),
+            Project("P2", fee: 200_000, billed: 120_000, prodHrs: 600, constructionType: ""),
+            Project("P3", fee: 200_000, billed: 30_000, prodHrs: 600, constructionType: ""),
+            Project("P4", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: ""),
+        }.ToDictionary(p => p.Wbs1, StringComparer.OrdinalIgnoreCase);
+        var hours = new[]
+        {
+            Hours("A", "P1", engHrs: 300), Hours("B", "P1", engHrs: 300),
+            Hours("A", "P2", engHrs: 600), Hours("B", "P3", engHrs: 600),
+        };
+        var fit = ContributionModel.Fit(projects, hours, EmployeePerformanceService.BandMedians(projects.Values));
+
+        Assert.True(fit["A"].Effect > 1.0);
+        Assert.True(fit["B"].Effect < fit["A"].Effect);
+        Assert.Equal(2, fit["A"].Projects);
+        Assert.Equal(1.5, fit["B"].Exposure, 6);
     }
 
     [Fact]

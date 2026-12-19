@@ -96,7 +96,6 @@ public sealed class PerformanceScoringTests
     {
         PerformanceScoring.ScorePmDmGroups([]);
         PerformanceScoring.ScoreEmployeesSecondPass([], [], _ => true);
-        PerformanceScoring.ScoreEmployeesBackfillPass([]);
     }
 
     [Fact]
@@ -120,29 +119,6 @@ public sealed class PerformanceScoringTests
         Assert.Equal(2, rows[1].PeerCount);
         Assert.Equal(0.0, rows[3].PeerGroupMedianFeePerHr, 6);
         Assert.Equal(0, rows[3].PeerCount);
-    }
-
-    [Fact]
-    public void ScoreEmployeesBackfillPass_MatchesSecondPassForEfficiencyAndProductivity()
-    {
-        var secondPassRows = new List<EmployeeSummaryRow>
-        {
-            Employee("E1", feePerHour: 100, constructionType: ""),
-            Employee("E2", feePerHour: 200, constructionType: ""),
-            Employee("E3", feePerHour: 300, constructionType: ""),
-        };
-        var backfillRows = secondPassRows
-            .Select(r => Employee(r.EmployeeId, r.FeePerHr, constructionType: ""))
-            .ToList();
-
-        PerformanceScoring.ScoreEmployeesSecondPass(secondPassRows, [], _ => true);
-        PerformanceScoring.ScoreEmployeesBackfillPass(backfillRows);
-
-        for (var i = 0; i < secondPassRows.Count; i++)
-        {
-            Assert.Equal(secondPassRows[i].EfficiencyScore, backfillRows[i].EfficiencyScore, 6);
-            Assert.Equal(secondPassRows[i].ProductivityScore, backfillRows[i].ProductivityScore, 6);
-        }
     }
 
     [Fact]

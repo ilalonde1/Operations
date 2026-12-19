@@ -69,12 +69,28 @@ namespace Kor.Operations.PMTools
         /// available hours.</summary>
         public double LeaveHrs { get; init; }
 
-        /// <summary>Value per hour vs typical for the size of job: the hours-weighted average over the person's projects of
-        /// (project billed fee incl. unposted ÷ its production hours) ÷ (median of that for projects in the same fee band),
-        /// each project capped at 3, then pulled toward 1.00 by EmployeePerformanceService.ShrinkHours. 1.00 = typical.</summary>
+        /// <summary>Value per hour, teammates held constant (ContributionModel, all hours since 2020): multiplier on billed $/hr
+        /// vs the typical for the job's fee size when this person does the whole job; 1.00 = typical.</summary>
         public double ValueIndex { get; set; } = 1.0;
-        /// <summary>ValueIndex before the pull toward typical (the raw average over their projects).</summary>
+        /// <summary>The plain review-period figure, for comparison only: the hours-weighted average over the person's
+        /// projects of (billed $/hr ÷ typical $/hr for the fee band), each capped at 3.</summary>
         public double RawValueIndex { get; init; } = 1.0;
+
+        /// <summary>80% range of <see cref="ValueIndex"/> (ContributionModel), and the evidence behind it.</summary>
+        public double ValueLow { get; set; } = 1.0;
+        public double ValueHigh { get; set; } = 1.0;
+        /// <summary>Projects' worth of evidence since 2020 (the sum of the person's shares of each project's hours).</summary>
+        public double ValueExposure { get; set; }
+        public int ValueProjects { get; set; }
+
+        /// <summary>The score's 80% range, from the value range (billable % is measured, not estimated).</summary>
+        public double ScoreLow { get; set; }
+        public double ScoreHigh { get; set; }
+        /// <summary>"Above typical", "Typical" or "Below typical": above or below only when the whole 80% range is.</summary>
+        public string Band { get; set; } = "";
+        /// <summary>Plain-language reasoning for the grade: what lifted it, what pulled it down, by how many points
+        /// (GradeReasoning; Ian 19 Dec: "This person did xyz well but abc wasn't so strong and brought down the overall").</summary>
+        public string Reasoning { get; set; } = "";
 
         public double CareerProductionHrs { get; init; }
         public double CareerFeePerHr { get; init; }

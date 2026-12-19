@@ -54,7 +54,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         foreach (var r in summary.OrderBy(r => r.GradeRole).ThenByDescending(r => r.ProductivityScore).ThenByDescending(r => r.AttributedFee))
             _out.WriteLine($"#{++rank,2} {r.EmployeeName,-24} {r.GradeRole,-11} ({r.RoleGroupSize,2}) score {r.ProductivityScore,3:N0} {r.ProductivityGrade,-3} " +
                            $"bill% {r.BillablePct,4:P0} (vs typ {r.BillableRateScore,3:N0}) value {r.ValueIndex,4:0.00} raw {r.RawValueIndex,4:0.00} (vs typ {r.EfficiencyScore,3:N0}) leave {r.LeaveHrs,4:N0} {r.NoGradeReason} " +
-                           $"prod24 {r.TotalEngHrs + r.TotalDraftHrs,7:N0} career {r.CareerProductionHrs,7:N0} @ ${r.CareerFeePerHr,4:N0} projects {r.ProjectCount}");
+                           $"prod24 {r.TotalEngHrs + r.TotalDraftHrs,7:N0} career {r.CareerProductionHrs,7:N0} @ ${r.CareerFeePerHr,4:N0} projects {r.ProjectCount}\n      WHY: {r.Reasoning}");
 
         Assert.Equal(summary.Count, summary.Select(r => r.EmployeeName.Trim().ToUpperInvariant()).Distinct().Count());
         var foldedInto = hours.Where(h => !h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase))

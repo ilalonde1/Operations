@@ -89,7 +89,6 @@ public static class PerformanceScoring
         }
     }
 
-    public static void ScoreEmployeesBackfillPass(List<EmployeeSummaryRow> groups) => ScoreWithinRole(groups);
 
     /// <summary>Weight of the billable part (the person's own time) in the grade (row 10365; tune with Jim).</summary>
     public const double BillableWeight = 0.40;
@@ -119,10 +118,21 @@ public static class PerformanceScoring
             foreach (var row in role)
             {
                 row.RoleGroupSize = graded.Count;
-                if (!row.HasGrade) { row.BillableRateScore = 0; row.EfficiencyScore = 0; row.ProductivityScore = 0; continue; }
+                if (!row.HasGrade)
+                {
+                    row.BillableRateScore = 0; row.EfficiencyScore = 0; row.ProductivityScore = 0;
+                    row.Band = "";
+                    row.Reasoning = GradeReasoning.Write(row, typicalBillable, typicalValue);
+                    continue;
+                }
                 row.BillableRateScore = typicalBillable > 0 ? row.BillablePct / typicalBillable * 100 : 100;
                 row.EfficiencyScore = typicalValue > 0 ? row.ValueIndex / typicalValue * 100 : 100;
                 row.ProductivityScore = ScoreFromParts(row.BillableRateScore, row.EfficiencyScore);
+                // The range comes from the value estimate's 80% range; billable % is measured, not estimated.
+                row.ScoreLow = typicalValue > 0 ? ScoreFromParts(row.BillableRateScore, row.ValueLow / typicalValue * 100) : row.ProductivityScore;
+                row.ScoreHigh = typicalValue > 0 ? ScoreFromParts(row.BillableRateScore, row.ValueHigh / typicalValue * 100) : row.ProductivityScore;
+                row.Band = row.ScoreLow > TypicalScore ? "Above typical" : row.ScoreHigh < TypicalScore ? "Below typical" : "Typical";
+                row.Reasoning = GradeReasoning.Write(row, typicalBillable, typicalValue);
             }
         }
     }
