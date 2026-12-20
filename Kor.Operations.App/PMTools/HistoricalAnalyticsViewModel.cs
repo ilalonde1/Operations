@@ -9,7 +9,7 @@ using Kor.Operations.Financials;
 
 namespace Kor.Operations.PMTools
 {
-    internal sealed class HistoricalAnalyticsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
+    internal sealed partial class HistoricalAnalyticsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
     {
         private readonly List<HistoricalProjectRow> _allRows = new();
         private bool _isLoading;
@@ -691,6 +691,7 @@ namespace Kor.Operations.PMTools
             RecomputeConstructionTypeSummary(list);
             RecomputeEmployeeSummary(list);
             RecomputeYearTrend(list);
+            RefreshFilterChips();   // the filter bar's tags and count (HistoricalAnalyticsViewModel.FilterBar.cs)
         }
 
         private void RecomputeSummary(List<HistoricalProjectRow> visible)
