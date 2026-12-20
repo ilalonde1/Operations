@@ -375,6 +375,8 @@
                             <TextBlock Text="{Binding GradePlainMeasures, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Primary}"/></BulletDecorator>
                         <BulletDecorator Margin="0,1"><BulletDecorator.Bullet><TextBlock Text="3." FontWeight="Bold" Width="16"/></BulletDecorator.Bullet>
                             <TextBlock Text="{Binding GradePlainNext, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Primary}"/></BulletDecorator>
+                        <BulletDecorator Margin="0,1"><BulletDecorator.Bullet><TextBlock Text="4." FontWeight="Bold" Width="16"/></BulletDecorator.Bullet>
+                            <TextBlock Text="{Binding GradePlainTrend, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Primary}"/></BulletDecorator>
                     </StackPanel>
                 </Border>
             </StackPanel>

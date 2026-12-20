@@ -52,6 +52,24 @@ namespace Kor.Operations.PMTools
         public string TenureDisplay => HireDate.HasValue ? $"{TenureYears:N1} yrs" : "—";
 
         // ── Consistency ──
+        // Billable-time trend, shown not scored (Ian 20 Dec #157085; EmployeeTrend). Points of the role's typical (100).
+        public double? BillableEarlierVsTypical { get; set; }
+        public double? BillableRecentVsTypical { get; set; }
+        /// <summary>Improving / Steady / Slipping, or empty when there is not a year of data on each side.</summary>
+        public string BillableTrend { get; set; } = "";
+        /// <summary>The noise band the change was judged against (points of typical).</summary>
+        public double? TrendBand { get; set; }
+        public string BillableTrendDisplay => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before
+            ? $"{BillableTrend}: {before:0} → {now:0}"
+            : "—";
+        public string BillableTrendExplained => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before && TrendBand is double band
+            ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 12 months before, {now:0} in the last 12 months. " +
+              (BillableTrend == "Steady"
+                  ? $"A change of {System.Math.Abs(now - before):0} points is within the normal wobble (±{band:0}), so it is Steady."
+                  : $"A change of {now - before:+0;-0} points is bigger than the normal wobble (±{band:0}), so it is {BillableTrend}.") +
+              " Shown for reviews; it does not change the score."
+            : "Not enough hours in one of the two years to compare.";
+
         public double ConsistencyScore { get; set; }
         public string ConsistencyLabel => ConsistencyScore switch { < 0.3 => "Steady", < 0.6 => "Variable", _ => "Erratic" };
 

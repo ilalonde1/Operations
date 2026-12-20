@@ -425,6 +425,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header(row.HasGrade ? $"GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
                 new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.BillableWeight)}."),
                 new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.EfficiencyWeight)}."),
+                new DetailMetric("Billable Time Trend", row.BillableTrendDisplay, row.BillableTrendExplained),
                 new DetailMetric("How the Score Is Made", row.HasGrade ? $"{PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.BillableRateScore:N0}−100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.EfficiencyScore:N0}−100)" : "—", $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
@@ -441,6 +442,9 @@ namespace Kor.Operations.PMTools
             // The synopsis leads it in bold (Ian 19 Dec: "even one line in bold that states that at the top of the explanation").
             // The actions get their own box under a bold heading, right after the explanation (Ian 19 Dec: "the things to
             // improve should have a bold heading - they're actionable steps to improve").
+            // The trend sits right under the reasons and actions, where it is read (Ian 20 Dec #157085: shown, not scored).
+            if (!string.IsNullOrWhiteSpace(row.BillableTrend))
+                metrics.Insert(0, DetailMetric.Explanation(row.BillableTrendExplained, "#E0F2FE", $"Trend: {row.BillableTrend} (not part of the score)"));
             if (!string.IsNullOrWhiteSpace(row.Actions)) metrics.Insert(0, DetailMetric.Explanation(row.Actions, "#DCFCE7", "Actions to improve"));
             if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3", row.Synopsis));
             metrics.AddRange(trendMetrics);
@@ -553,6 +557,21 @@ namespace Kor.Operations.PMTools
                 RecomputeProjectProfitability();
                 ApplyFilter();
             }
+        }
+
+        private List<QuarterlyEmployeeHours> _quarterlyHours = new();
+        private double? _trendBand;
+        /// <summary>The trend's noise band in points of typical, once the quarterly hours are in (EmployeeTrend).</summary>
+        public double? TrendBand { get => _trendBand; private set { if (SetField(ref _trendBand, value)) OnPropertyChanged(nameof(GradePlainTrend)); } }
+        public string GradePlainTrend => TrendBand is double band
+            ? $"Trend (in each person's details): billable time in the last 12 months against the 12 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0} points); otherwise Steady. Shown for reviews, not part of the score."
+            : "Trend (in each person's details): billable time in the last 12 months against the 12 before - loading.";
+
+        /// <summary>Per-person hours by quarter since 2020, for the trend; the grade is rebuilt once with them.</summary>
+        public void SetQuarterlyHours(List<QuarterlyEmployeeHours> hours)
+        {
+            _quarterlyHours = hours ?? new List<QuarterlyEmployeeHours>();
+            if (_gradeCache is not null) TrendBand = EmployeeTrend.Apply(_gradeCache, _quarterlyHours);
         }
 
         public void SetEmployeeWeeklyHours(List<EmployeeWeeklyHours> hours)
@@ -1044,6 +1063,8 @@ namespace Kor.Operations.PMTools
             if (_gradeCache is null)
             {
                 _gradeCache = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
+                // The billable-time trend, shown not scored (Ian 20 Dec #157085), from the quarterly hours once they load.
+                TrendBand = _quarterlyHours.Count > 0 ? EmployeeTrend.Apply(_gradeCache, _quarterlyHours) : null;
             }
             var groups = _gradeCache;
 

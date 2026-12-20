@@ -83,6 +83,10 @@ namespace Kor.Operations.PMTools
                 _vm.SetRows(rows);
                 HistGrid.ItemsSource = _vm.Rows;
                 StatusText.Text = $"Loaded {rows.Count} projects — {_vm.VisibleCount} visible.";
+                // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
+                // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
+                try { _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None))); }
+                catch (Exception qex) { Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load."); }
             }
             catch (Exception ex)
             {

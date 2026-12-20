@@ -56,10 +56,13 @@ public sealed class EmployeePerformanceTool
         {
             var projectTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
             var hoursTask = Task.Run(() => _employees.LoadEmployeeProjectHoursSync(cancellationToken), cancellationToken);
-            await Task.WhenAll(projectTask, hoursTask).ConfigureAwait(false);
+            var quarterlyTask = Task.Run(() => _employees.LoadQuarterlyEmployeeHoursSync(cancellationToken), cancellationToken);
+            await Task.WhenAll(projectTask, hoursTask, quarterlyTask).ConfigureAwait(false);
 
             var excluded = _options.Value.EmployeeSummaryExcludedIds;
             var rows = EmployeePerformanceService.Build(projectTask.Result, hoursTask.Result, excluded);
+            // Billable-time trend, shown not scored, the same EmployeeTrend as the WPF Performance Summary (Ian 20 Dec #157085).
+            var trendBand = EmployeeTrend.Apply(rows, quarterlyTask.Result);
 
             var payload = new
             {
@@ -108,13 +111,20 @@ public sealed class EmployeePerformanceTool
                         peerGroupMedianFeePerHr = r.PeerGroupMedianFeePerHr,
                         vsPeerPct = r.VsPeerPct,
                         peerCount = r.PeerCount,
+                        billableTrend = r.BillableTrend,
+                        billableEarlierVsTypical = r.BillableEarlierVsTypical,
+                        billableRecentVsTypical = r.BillableRecentVsTypical,
                     }),
+                trendNoiseBand = trendBand,
                 methodology =
                     "Canonical KOR employee performance per EmployeePerformanceService. Builds employee rows from project-level historical analytics " +
                     "and employee tkDetail hours, then scores ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100) against the typical graded person of the same role, partners included (under 500 production hours: HasGrade false). " +
                     "BillableRateScore = billable % of available hours (project hours plus BD/marketing 99999-10/-01 at bdCreditWeight of a project hour (given in each row), so totalBillableHrs includes bdCreditWeight x bdHrs; leave out; last 24 months) / role typical x100; EfficiencyScore = ValueIndex (ContributionModel: own effect, teammates held constant, since 2020) / role typical x100; " +
                     "ProjectHealthScore = % of hours on projects not over budget. ConsistencyScore = coefficient of variation of hours per project. " +
-                    "Peer comparison uses the same PrimaryConstructionType peer group and VsPeerPct = FeePerHr / peer median * 100 when at least 2 peers exist.",
+                    "Peer comparison uses the same PrimaryConstructionType peer group and VsPeerPct = FeePerHr / peer median * 100 when at least 2 peers exist. " +
+                    "billableTrend (shown, NOT part of the score): billable % on the last 4 quarters vs the 4 before, each as points of the role's typical (100); " +
+                    "Improving/Slipping only when the change exceeds trendNoiseBand (80th percentile of odd-vs-even-quarter gaps), else Steady; empty = not a year of data on each side. " +
+                    "No value trend and no per-job consistency figure exist: both failed the stability test (value trend reads low while recent jobs are still being billed).",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

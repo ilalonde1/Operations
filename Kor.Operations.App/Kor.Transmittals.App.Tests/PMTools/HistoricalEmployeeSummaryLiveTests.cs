@@ -547,6 +547,137 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine("  weekly billable CV:   " + Q(graded.Select(x => x.WeekCv)));
     }
 
+    /// <summary>
+    /// Ian 20 Dec (#157085): "Do 1 and 2. And be clear - I'm not trying to influence you to include BAD data". Read-only
+    /// test of two figures to SHOW (not score), each dropped if it is not stable enough:
+    /// 1 TREND - billable % and value (hours-weighted project index, the grade's ProjectIndex) on the last 4 quarters vs
+    ///   the 4 before, each as % of the role's typical (median graded person) in that period. Noise band = the 80th
+    ///   percentile, across people, of |odd quarters - even quarters| over the same 8 quarters (two halves of one period:
+    ///   no real change to find). A change is called only outside the band. Prints how many people that is.
+    /// 2 CONSISTENCY - over the review window's jobs, how many of the person's most influential jobs (largest
+    ///   |index - 1| x hours) must be removed before their value is within 5% of typical: 0 = at typical already,
+    ///   1-2 = "rests on N jobs", more = "broad". Stability: the same label built on two disjoint halves of their jobs
+    ///   (stable hash of WBS1) - agreement printed. Asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveTrendAndConsistency()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (rows, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None);
+        var quarterly = svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var graded = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
+        var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var medians = EmployeePerformanceService.BandMedians(proj.Values);
+        var idToPerson = graded.SelectMany(p => (p.DeltekIds.Count > 0 ? p.DeltekIds : new[] { p.EmployeeId }).Select(id => (id, p.EmployeeId)))
+            .GroupBy(x => x.id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var byPerson = quarterly.Where(q => idToPerson.ContainsKey(q.EmployeeId))
+            .GroupBy(q => idToPerson[q.EmployeeId], StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        var leave = EmployeePerformanceService.LeaveWbs1.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        double? Billable(IEnumerable<QuarterlyEmployeeHours> q)
+        {
+            var l = q.ToList();
+            var avail = l.Where(h => !leave.Contains(h.Wbs1)).Sum(h => h.TotalHrs);
+            if (avail < 300) return null;
+            return (l.Sum(h => h.BillableHrs) + EmployeePerformanceService.BdCreditWeight * l.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.TotalHrs)) / avail;
+        }
+        double? Value(IEnumerable<QuarterlyEmployeeHours> q)
+        {
+            double w = 0, s = 0;
+            foreach (var g in q.GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!proj.TryGetValue(g.Key, out var p)) continue;
+                var ix = EmployeePerformanceService.ProjectIndex(p, medians);
+                var hrs = g.Sum(h => h.EngHrs + h.DraftHrs);
+                if (ix is null || hrs <= 0) continue;
+                w += hrs; s += hrs * ix.Value;
+            }
+            return w >= 150 ? s / w : null;
+        }
+        var maxQ = quarterly.Max(q => q.Year * 4 + (q.Quarter - 1));
+        int Qi(QuarterlyEmployeeHours q) => q.Year * 4 + (q.Quarter - 1);
+        bool Recent(QuarterlyEmployeeHours q) => Qi(q) > maxQ - 4;
+        bool Earlier(QuarterlyEmployeeHours q) => Qi(q) <= maxQ - 4 && Qi(q) > maxQ - 8;
+        bool In8(QuarterlyEmployeeHours q) => Qi(q) > maxQ - 8;
+        _out.WriteLine($"Quarters: recent = last 4 to {maxQ / 4} Q{maxQ % 4 + 1} (the current quarter is partial), earlier = the 4 before. {graded.Count} graded people.");
+
+        foreach (var (label, f) in new (string, Func<IEnumerable<QuarterlyEmployeeHours>, double?>)[] { ("billable %", Billable), ("value index", Value) })
+        {
+            // Each person's figure as % of the role's typical in the same slice.
+            Dictionary<string, double?> Rel(Func<QuarterlyEmployeeHours, bool> slice)
+            {
+                var raw = graded.ToDictionary(p => p.EmployeeId, p => byPerson.TryGetValue(p.EmployeeId, out var l) ? f(l.Where(slice)) : null, StringComparer.OrdinalIgnoreCase);
+                var typ = graded.GroupBy(p => p.GradeRole).ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Where(p => raw[p.EmployeeId].HasValue).Select(p => raw[p.EmployeeId]!.Value).ToList()));
+                return graded.ToDictionary(p => p.EmployeeId, p => raw[p.EmployeeId] is double v && typ[p.GradeRole] > 0 ? v / typ[p.GradeRole] * 100 : (double?)null, StringComparer.OrdinalIgnoreCase);
+            }
+            var rec = Rel(Recent); var ear = Rel(Earlier);
+            var odd = Rel(q => In8(q) && Qi(q) % 2 == 1); var even = Rel(q => In8(q) && Qi(q) % 2 == 0);
+            var noise = graded.Where(p => odd[p.EmployeeId].HasValue && even[p.EmployeeId].HasValue)
+                .Select(p => Math.Abs(odd[p.EmployeeId]!.Value - even[p.EmployeeId]!.Value)).OrderBy(x => x).ToList();
+            var band = noise.Count > 0 ? noise[(int)Math.Floor(0.8 * (noise.Count - 1))] : double.NaN;
+            var pairs = graded.Where(p => rec[p.EmployeeId].HasValue && ear[p.EmployeeId].HasValue).ToList();
+            var rho = Spearman(pairs.Select(p => rec[p.EmployeeId]!.Value), pairs.Select(p => ear[p.EmployeeId]!.Value));
+            _out.WriteLine($"\nTREND {label}: noise band (80th pct of |odd - even| quarters, n {noise.Count}) = {band:0.0} pts of typical; median |odd-even| {(noise.Count > 0 ? noise[noise.Count / 2] : double.NaN):0.0}; recent vs earlier rank rho {rho:0.00} (n {pairs.Count})");
+            var calls = 0;
+            foreach (var p in pairs.OrderBy(p => p.GradeRole).ThenByDescending(p => rec[p.EmployeeId]!.Value - ear[p.EmployeeId]!.Value))
+            {
+                var d = rec[p.EmployeeId]!.Value - ear[p.EmployeeId]!.Value;
+                var call = Math.Abs(d) <= band ? "steady" : d > 0 ? "IMPROVING" : "SLIPPING";
+                if (call != "steady") calls++;
+                _out.WriteLine($"  {p.EmployeeName,-24} {p.GradeRole,-11} earlier {ear[p.EmployeeId]!.Value,5:0} recent {rec[p.EmployeeId]!.Value,5:0} change {d,+6:+0;-0;0} -> {call}");
+            }
+            _out.WriteLine($"  called a change: {calls} of {pairs.Count}");
+        }
+
+        // The screen's own code (EmployeeTrend, billable % only) must give the band and calls printed above.
+        var prodBand = EmployeeTrend.Apply(graded, quarterly);
+        _out.WriteLine($"\nEmployeeTrend.Apply (the screen's code): band {prodBand:0.0}; " +
+            string.Join(", ", graded.GroupBy(r => r.BillableTrend).OrderBy(g => g.Key).Select(g => $"{(g.Key == "" ? "no trend" : g.Key)} {g.Count()}")));
+
+        // CONSISTENCY over the review window (the grade's own period, EmployeeProjectHours Recent*).
+        static int Half(string wbs1) { unchecked { var h = 17; foreach (var c in wbs1.Trim().ToUpperInvariant()) h = h * 31 + c; return h & 1; } }
+        var typValue = graded.GroupBy(p => p.GradeRole).ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Select(p => p.RawValueIndex).ToList()));
+        string Consistency(List<(double Hrs, double Ix)> jobs, double typical)
+        {
+            if (jobs.Sum(j => j.Hrs) < 150) return "n/a";
+            double V(IEnumerable<(double Hrs, double Ix)> js) { var l = js.ToList(); var w = l.Sum(j => j.Hrs); return w > 0 ? l.Sum(j => j.Hrs * j.Ix) / w : typical; }
+            if (Math.Abs(V(jobs) / typical - 1) <= 0.05) return "at typical";
+            var side = Math.Sign(V(jobs) - typical);
+            var left = jobs.OrderByDescending(j => side * (j.Ix - typical) * j.Hrs).ToList();
+            for (var n = 1; n <= 2 && left.Count > n; n++)
+                if (Math.Abs(V(left.Skip(n)) / typical - 1) <= 0.05 || Math.Sign(V(left.Skip(n)) - typical) != side) return $"rests on {n} job{(n > 1 ? "s" : "")}";
+            return "broad";
+        }
+        List<(double Hrs, double Ix)> Jobs(EmployeeSummaryRow p, Func<string, bool> keep) =>
+            hours.Where(h => (p.DeltekIds.Count > 0 ? p.DeltekIds : new[] { p.EmployeeId }).Contains(h.SourceEmployeeId ?? h.EmployeeId, StringComparer.OrdinalIgnoreCase)
+                             || h.EmployeeId.Equals(p.EmployeeId, StringComparison.OrdinalIgnoreCase))
+                .Where(h => keep(h.Wbs1) && proj.ContainsKey(h.Wbs1) && h.RecentEngHrs + h.RecentDraftHrs > 0)
+                .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Hrs: g.Sum(h => h.RecentEngHrs + h.RecentDraftHrs), Ix: EmployeePerformanceService.ProjectIndex(proj[g.Key], medians)))
+                .Where(j => j.Ix.HasValue).Select(j => (j.Hrs, j.Ix!.Value)).ToList();
+        _out.WriteLine("\nCONSISTENCY (review window; value within 5% of typical after removing the most influential jobs):");
+        int agree = 0, both = 0;
+        foreach (var p in graded.OrderBy(p => p.GradeRole).ThenByDescending(p => p.ProductivityScore))
+        {
+            var t = typValue[p.GradeRole];
+            var all = Jobs(p, _ => true);
+            var top2 = all.Count > 0 ? all.OrderByDescending(j => j.Hrs).Take(2).Sum(j => j.Hrs) / all.Sum(j => j.Hrs) : 0;
+            var c = Consistency(all, t); var a = Consistency(Jobs(p, w => Half(w) == 0), t); var b = Consistency(Jobs(p, w => Half(w) == 1), t);
+            static string Kind(string s) => s.StartsWith("rests") ? "rests" : s;
+            if (a != "n/a" && b != "n/a") { both++; if (Kind(a) == Kind(b)) agree++; }
+            _out.WriteLine($"  {p.EmployeeName,-24} {p.GradeRole,-11} raw value {p.RawValueIndex / t * 100,4:0} of typical, {all.Count,3} jobs, top-2 hours {top2,4:P0} -> {c,-14} halves: {a} / {b}");
+        }
+        _out.WriteLine($"  label kind agrees on two disjoint halves of the jobs: {agree} of {both}");
+    }
+
     /// <summary>Weighted ridge regression: y = ln(project index) for each project; x = each person's share of the
     /// project's hours; weight = min(team hours, 1000) / 1000; penalty lambda on every coefficient (shrinks to typical).
     /// Exposure = sum of a person's shares (how many whole projects' worth of evidence they have).</summary>
