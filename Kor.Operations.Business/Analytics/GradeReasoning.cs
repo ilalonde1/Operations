@@ -121,7 +121,7 @@ public static class GradeReasoning
                     $"{o.Code} (about {(o.Hours / months).ToString("N0", Ic)} h a month)")) + ".";
             // Billable % holds BD at part weight, so the gap is closed by PROJECT hours; say so when the person books BD.
             var bdNote = r.BdHrs > 0.5
-                ? $" (BD and marketing hours count at {EmployeePerformanceService.BdCreditWeight:0%} of a project hour, so this is project time)"
+                ? $" (BD and marketing hours count at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, so this is project time)"
                 : "";
             list.Add($"Billable time: about {perMonth.ToString("N0", Ic)} more project hours a month would bring it from {Pct(r.BillablePct)} " +
                      $"to the typical {Pct(typicalBillable)}, worth about {pts.ToString("N0", Ic)} points{bdNote}.{where}");

@@ -141,7 +141,7 @@ public sealed class EmployeePerformanceServiceTests
     /// <summary>Ian 19 Dec: BD counts, "but not with the same weight as project work that is directly billable". BD
     /// (99999-10) and marketing (99999-01) hours earn BdCreditWeight (half) of a project hour; other overhead earns none.</summary>
     [Fact]
-    public void Build_BdAndMarketingHoursCountAtHalfWeight_OtherOverheadDoesNot()
+    public void Build_BdAndMarketingHoursCountAtBdCreditWeight_OtherOverheadDoesNot()
     {
         // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = (600 + 0.5 x 150) / 1000.
         var w = EmployeePerformanceService.BdCreditWeight;   // derived, not pinned: changing the weight needs no test edit (review 5746)
@@ -159,7 +159,7 @@ public sealed class EmployeePerformanceServiceTests
         Assert.Equal(1000.0, row.TotalAllHrs, 6);
         Assert.Equal((600 + w * 150) / 1000, row.BillablePct, 6);
         // The BD rows carry no billable hours of their own (as Deltek's Admin / NonBillable labour codes would leave them);
-        // they count anyway, at half weight, and are shown apart in full (review 5743).
+        // they count anyway, at BdCreditWeight, and are shown apart in full (review 5743).
         Assert.Equal(150.0, row.BdHrs, 6);
         Assert.Equal(600 + w * 150, row.TotalBillableHrs, 6);
         // Where the rest went, for the improvement points: the 250 h of general overhead, by name.

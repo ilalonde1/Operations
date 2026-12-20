@@ -93,7 +93,7 @@ public sealed class GradeSynopsisTests
         var r = Row(96, 100 - 16.6 / 0.6, "Below typical", 57);
         r.ScoreLow = 50; r.ScoreHigh = 66; r.ValueLow = 0.6; r.ValueHigh = 0.85;
         var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 0.92);
-        var lines = text.Split('\n').Where(l => l != "To improve:").ToArray();   // the one heading line is not a bullet
+        var lines = text.Split('\n');
         Assert.All(lines, l => Assert.StartsWith("• ", l));
         Assert.StartsWith("• Score 57 (D+), below typical for an engineer", lines[0]);
         Assert.Contains(lines, l => l.Contains("(−2 pts)"));
@@ -156,6 +156,14 @@ public sealed class GradeSynopsisTests
             BillableRateScore = 85, EfficiencyScore = 100, ValueExposure = 40, TotalAllHrs = 3000, TotalBillableHrs = 2295, BdHrs = 120,
         };
         Assert.Contains("of a project hour, so this is project time", GradeReasoning.WriteActions(r, 0.90));
+        var noBd = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, Band = "Typical", ProductivityScore = 70,
+            BillableRateScore = 85, EfficiencyScore = 100, ValueExposure = 40, TotalAllHrs = 3000, TotalBillableHrs = 2295, BdHrs = 0,
+        };
+        var actions = GradeReasoning.WriteActions(noBd, 0.90);
+        Assert.Contains("Billable time:", actions);
+        Assert.DoesNotContain("so this is project time", actions);   // review 5747: the note is only for people who book BD
     }
 
     private static string GradeSynopsis(EmployeeSummaryRow r) => GradeReasoning.Synopsis(r);
