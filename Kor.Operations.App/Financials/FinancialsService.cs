@@ -1219,8 +1219,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 if (string.IsNullOrWhiteSpace(wbs1)) continue;
 
                 var status = GetTrimmed(r, 2);
-                var isActive = string.Equals(status, "A", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(status, "ACTIVE", StringComparison.OrdinalIgnoreCase);
+                var isActive = Kor.Operations.PMTools.ProjectStatus.IsActive(status);
 
                 var openDate = r.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(5), CultureInfo.InvariantCulture);
                 var closeDate = r.IsDBNull(6) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(6), CultureInfo.InvariantCulture);

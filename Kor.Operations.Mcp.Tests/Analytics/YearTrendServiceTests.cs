@@ -137,17 +137,31 @@ public sealed class YearTrendServiceTests
             new HistoricalProjectRow { Wbs1 = "C", Status = " a", Fee = 40_000,  OpenDate = new DateTime(2025, 1, 1), EngHrs = 100 },
             new HistoricalProjectRow { Wbs1 = "D", Status = "D",  Fee = 60_000,  OpenDate = new DateTime(2025, 2, 1), EngHrs = 200 },
             new HistoricalProjectRow { Wbs1 = "E", Status = "I",  Fee = 0,       OpenDate = new DateTime(2024, 2, 1), EngHrs = 10 },
+            new HistoricalProjectRow { Wbs1 = "F", Status = "ACTIVE", Fee = 50_000, OpenDate = new DateTime(2023, 2, 1), EngHrs = 10 },
+            new HistoricalProjectRow { Wbs1 = "G", Status = "",   Fee = 50_000,  OpenDate = new DateTime(2023, 3, 1), EngHrs = 10 },
         };
 
         var result = YearTrendService.Build(rows).ToDictionary(r => r.Year);
 
         Assert.Equal(390_000.0 / 410_000, result[2026].ActiveFeePct, 6);
         Assert.True(result[2026].IsInProgress);
-        Assert.Contains("95% of this year's fee", result[2026].FeePerHrNote);
+        Assert.Contains($"{390_000.0 / 410_000:P0} of this year's fee", result[2026].FeePerHrNote);   // any culture (review 5786)
         Assert.Equal(410_000.0 / 57, result[2026].AvgFeePerHr, 6);   // the rate itself is unchanged
         Assert.Equal(0.4, result[2025].ActiveFeePct, 6);              // status read trimmed and case-blind
         Assert.False(result[2025].IsInProgress);
         Assert.Equal(0.0, result[2024].ActiveFeePct, 6);              // no fee: 0, not NaN
         Assert.False(result[2024].IsInProgress);
+        Assert.Equal(YearTrendRow.InProgressThreshold, result[2023].ActiveFeePct, 6);   // exactly half active ("ACTIVE" counts, blank does not)
+        Assert.False(result[2023].IsInProgress);                                       // in progress means MORE than half
     }
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData(" active ", true)]
+    [InlineData("I", false)]
+    [InlineData("D", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void ProjectStatusIsActiveReadsDeltekCodes(string? status, bool expected) =>
+        Assert.Equal(expected, ProjectStatus.IsActive(status));
 }

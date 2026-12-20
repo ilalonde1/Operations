@@ -17,8 +17,6 @@ namespace Kor.Operations.PMTools
 
         // Filters
         private string _selectedStatus = "All";
-        private static readonly HashSet<string> ActiveStatuses =
-            new(StringComparer.OrdinalIgnoreCase) { "A", "ACTIVE" };
         private static readonly HashSet<string> _excludedEmployeeIds = BuildExcludedEmployeeIds();
         private string _selectedPm = "All";
         private string _selectedHoursFilter = "Has Hours + Fee";
@@ -641,9 +639,9 @@ namespace Kor.Operations.PMTools
             var filtered = _allRows.AsEnumerable();
 
             if (!string.IsNullOrEmpty(_selectedStatus) && _selectedStatus == "Active")
-                filtered = filtered.Where(r => ActiveStatuses.Contains((r.Status ?? "").Trim()));
+                filtered = filtered.Where(r => ProjectStatus.IsActive(r.Status));
             else if (!string.IsNullOrEmpty(_selectedStatus) && _selectedStatus == "Closed")
-                filtered = filtered.Where(r => !ActiveStatuses.Contains((r.Status ?? "").Trim()));
+                filtered = filtered.Where(r => !ProjectStatus.IsActive(r.Status));
 
             if (!string.IsNullOrEmpty(_selectedHoursFilter) && _selectedHoursFilter == "Has Hours")
                 filtered = filtered.Where(r => r.TotalEngDraft > 0);
@@ -779,7 +777,7 @@ namespace Kor.Operations.PMTools
             var totalComparable = 0;
             foreach (var r in visible)
             {
-                var isClosed = !ActiveStatuses.Contains((r.Status ?? "").Trim());
+                var isClosed = !ProjectStatus.IsActive(r.Status);
                 var estTotal = r.EstEngBudget + r.EstDraftBudget;
                 if (estTotal > 0 && r.TotalEngDraft >= MinProdHrs && isClosed)
                 {
@@ -839,7 +837,7 @@ namespace Kor.Operations.PMTools
 
                 // Per-band budget accuracy: closed projects with 50+ production hrs, ±50% on total hours
                 var comparable = rows.Where(r =>
-                    !ActiveStatuses.Contains((r.Status ?? "").Trim()) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
+                    !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
                 var within = comparable.Count > 0
                     ? comparable.Count(r => { var ratio = r.TotalEngDraft / (r.EstEngBudget + r.EstDraftBudget); return ratio >= 0.50 && ratio <= 1.50; })
                     : 0;
@@ -883,7 +881,7 @@ namespace Kor.Operations.PMTools
                     var totalProd = totalEng + totalDraft;
                     var totalFee = rows.Sum(r => r.TotalFee);
                     var comparable = rows.Where(r =>
-                        !ActiveStatuses.Contains((r.Status ?? "").Trim()) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
+                        !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
                     var within = comparable.Count > 0
                         ? comparable.Count(r => { var ratio = r.TotalEngDraft / (r.EstEngBudget + r.EstDraftBudget); return ratio >= 0.50 && ratio <= 1.50; })
                         : 0;
@@ -947,7 +945,7 @@ namespace Kor.Operations.PMTools
 
                 var candidates = _allRows
                     .Where(r => r.Wbs1 != sel.Wbs1
-                        && !ActiveStatuses.Contains((r.Status ?? "").Trim())
+                        && !ProjectStatus.IsActive(r.Status)
                         && r.TotalEngDraft >= 50
                         && r.TotalFee >= feeMin && r.TotalFee <= feeMax)
                     .ToList();

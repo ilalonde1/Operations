@@ -33,7 +33,7 @@ public sealed class HistoricalYoYTrendLiveTests
         var (all, util, _, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
         var rows = all.Where(r => r.TotalEngDraft > 0 && r.TotalFee > 0).ToList();   // the screen's default Data filter
         var trend = YearTrendService.Build(rows, util).ToDictionary(t => t.Year);
-        static bool Active(HistoricalProjectRow r) => (r.Status ?? "").Trim().ToUpperInvariant() is "A" or "ACTIVE";
+        static bool Active(HistoricalProjectRow r) => ProjectStatus.IsActive(r.Status);   // the screen's own rule (review 5786)
 
         _out.WriteLine($"LIVE {all.Count} rows, {rows.Count} with hours and a fee. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
         _out.WriteLine("year  jobs active   fee($k)   hrs   $/hr-asbuilt  billed%  billed$/hr  closed-jobs $/hr (n)  active-jobs $/hr (n)");

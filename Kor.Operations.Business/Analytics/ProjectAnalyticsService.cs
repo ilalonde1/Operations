@@ -304,9 +304,7 @@ ORDER BY WBS1, Period;";
         var peerPool = new List<HistoricalPeerProject>();
         foreach (var row in rows)
         {
-            var st = (row.Status ?? "").Trim();
-            if (st.Equals("A", StringComparison.OrdinalIgnoreCase)
-                || st.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase))
+            if (ProjectStatus.IsActive(row.Status))
                 continue;
             if (row.TotalEngDraft < 50 || row.TotalFee <= 0) continue;
             peerPool.Add(new HistoricalPeerProject
