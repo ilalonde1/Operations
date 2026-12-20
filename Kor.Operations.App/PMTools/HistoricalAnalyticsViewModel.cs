@@ -9,7 +9,7 @@ using Kor.Operations.Financials;
 
 namespace Kor.Operations.PMTools
 {
-    internal sealed class HistoricalAnalyticsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
+    internal sealed partial class HistoricalAnalyticsViewModel : ObservableObject, Kor.Operations.Services.IAiContextProvider
     {
         private readonly List<HistoricalProjectRow> _allRows = new();
         private bool _isLoading;
@@ -84,10 +84,9 @@ namespace Kor.Operations.PMTools
         /// Summary rather than Employee Summary"). One constant: the dropdown and every check below use it.</summary>
         public const string PerformanceSummaryView = "Performance Summary";
 
-        public ObservableCollection<string> ViewModeOptions { get; } = new() { "Projects", "PM Summary", "DM Summary", PerformanceSummaryView, "Fee Bands", "Construction Type", "YoY Trend" };
 
         public ObservableCollection<string> StatusOptions { get; } = new() { "All", "Active", "Closed" };
-        public ObservableCollection<string> HoursFilterOptions { get; } = new() { "All", "Has Hours", "Has Fee", "Has Hours + Fee", "Fee ≥ $25K", "Fee ≥ $25K + Hours" };
+        public ObservableCollection<string> HoursFilterOptions { get; } = new() { "All", "Has Hours", "Has Fee", DefaultHoursFilter, "Fee ≥ $25K", Fee25KHoursFilter };
         public ObservableCollection<string> PmOptions { get; } = new() { "All" };
         public ObservableCollection<string> DraftingMgrOptions { get; } = new() { "All" };
         public BulkObservableCollection<PmPerformanceSummaryRow> DmSummaryRows { get; } = new();
@@ -691,6 +690,7 @@ namespace Kor.Operations.PMTools
             RecomputeConstructionTypeSummary(list);
             RecomputeEmployeeSummary(list);
             RecomputeYearTrend(list);
+            RefreshFilterChips();   // the filter bar's tags and count (HistoricalAnalyticsViewModel.FilterBar.cs)
         }
 
         private void RecomputeSummary(List<HistoricalProjectRow> visible)

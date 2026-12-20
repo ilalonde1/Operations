@@ -140,6 +140,17 @@ namespace Kor.Operations.PMTools
             => new HistoricalAnalyticsHelpWindow { Owner = this }.Show();
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
 
+        // The filter bar (Ian 19 Dec): a quick pick sets the filters, a tag's × removes its filter, Clear all resets them.
+        private void QuickPick_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is string key) _vm.ApplyQuickPick(key);
+        }
+        private void ClearChip_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is string key) _vm.ClearFilter(key);
+        }
+        private void ClearAllFilters_Click(object sender, RoutedEventArgs e) => _vm.ClearAllFilters();
+
         protected override void OnClosed(EventArgs e)
         {
             Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>().Unregister(_vm);
