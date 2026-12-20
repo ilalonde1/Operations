@@ -44,8 +44,6 @@ namespace Kor.Operations.Financials
             var contextBuilder = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>();
             contextBuilder.Register(_vm);
             contextBuilder.Register(_vm.ExecutiveSummary);
-            var aiService = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiService>();
-            AiPanel.Initialize(aiService, _vm);
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)

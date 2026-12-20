@@ -36,7 +36,6 @@ namespace Kor.Operations.PMTools
 
             var contextBuilder = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>();
             contextBuilder.Register(_vm);
-            AiPanel.Initialize(Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiService>(), _vm);
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)

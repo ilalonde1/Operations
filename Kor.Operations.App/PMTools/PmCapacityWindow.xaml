@@ -751,6 +751,5 @@
             </ScrollViewer>
         </Grid>
     </Grid>
-    <controls:AiQueryPanel x:Name="AiPanel" Grid.Row="1"/>
     </Grid>
 </Window>

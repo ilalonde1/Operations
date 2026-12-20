@@ -125,22 +125,37 @@ public sealed class GradeSynopsisTests
     {
         var r = Row(104, 106, "Typical", 79);
         var list = GradeReasoning.Improvements(r, 0.90, Array.Empty<(string, double, double)>(), Array.Empty<GradeWorkingLine>());
-        Assert.Equal("At or above typical on both measures: the aim is to hold it.", Assert.Single(list));
+        Assert.Equal("About typical or above on both measures: the aim is to hold it.", Assert.Single(list));
     }
 
     [Fact]
-    public void Reasoning_EndsWithAToImproveBlock()
+    public void Actions_AreTheirOwnBullets_NotInTheExplanation()
     {
+        // Ian 19 Dec: "the things to improve should have a bold heading - they're actionable steps to improve": the actions
+        // are their own text (shown in their own box under "Actions to improve"), and the explanation no longer holds them.
         var r = new EmployeeSummaryRow
         {
             EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, Band = "Below typical", ProductivityScore = 60,
             BillableRateScore = 96, EfficiencyScore = 80, ValueExposure = 40, TotalAllHrs = 3000, TotalBillableHrs = 2592,
         };
-        var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 1.0);
-        var parts = text.Split("\nTo improve:\n");
-        Assert.Equal(2, parts.Length);
-        Assert.All(parts[1].Split('\n'), l => Assert.StartsWith("• ", l));
-        Assert.Contains("Value of work:", parts[1]);
+        var actions = GradeReasoning.WriteActions(r, typicalBillable: 0.90);
+        Assert.All(actions.Split('\n'), l => Assert.StartsWith("• ", l));
+        Assert.Contains("Value of work:", actions);
+        Assert.DoesNotContain("Value of work:", GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 1.0));
+        r.Reasoning = "x"; r.Actions = actions;
+        Assert.Contains("\n\nACTIONS TO IMPROVE\n• ", r.GradeTooltip);
+        Assert.Equal("", GradeReasoning.WriteActions(new EmployeeSummaryRow { HasGrade = false }, 0.9));
+    }
+
+    [Fact]
+    public void Actions_ProjectHoursNoteAppearsOnlyForPeopleWhoBookBd()
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, Band = "Typical", ProductivityScore = 70,
+            BillableRateScore = 85, EfficiencyScore = 100, ValueExposure = 40, TotalAllHrs = 3000, TotalBillableHrs = 2295, BdHrs = 120,
+        };
+        Assert.Contains("of a project hour, so this is project time", GradeReasoning.WriteActions(r, 0.90));
     }
 
     private static string GradeSynopsis(EmployeeSummaryRow r) => GradeReasoning.Synopsis(r);

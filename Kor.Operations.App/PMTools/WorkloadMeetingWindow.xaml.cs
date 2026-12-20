@@ -60,7 +60,6 @@ namespace Kor.Operations.PMTools
 
             var contextBuilder = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>();
             contextBuilder.Register(_vm);
-            AiPanel.Initialize(Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiService>(), _vm);
 
             // Row 2437 (Jim 27 Nov): switching Meeting view / $ Detail no longer opens or closes the
             // sections; BuildPmGroups keeps whichever were open across every rebuild.

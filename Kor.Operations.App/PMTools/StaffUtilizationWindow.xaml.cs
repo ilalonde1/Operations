@@ -53,7 +53,6 @@ namespace Kor.Operations.PMTools
             // the AI prompt (Codex audit Batch 102, finding #1).
             Closed += (_, _) => aiCtxBuilder?.Unregister(this);
 
-            AiPanel.Initialize(Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiService>());
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadAsync();

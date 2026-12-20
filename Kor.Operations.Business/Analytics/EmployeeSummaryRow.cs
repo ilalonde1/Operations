@@ -106,7 +106,13 @@ namespace Kor.Operations.PMTools
         public string Synopsis { get; set; } = "";
 
         /// <summary>The grade's hover text: the synopsis, then the reasoning; empty when there is no reasoning.</summary>
-        public string GradeTooltip => string.IsNullOrEmpty(Reasoning) ? "" : string.IsNullOrEmpty(Synopsis) ? Reasoning : Synopsis + "\n\n" + Reasoning;
+        public string GradeTooltip => string.IsNullOrEmpty(Reasoning) ? ""
+            : (string.IsNullOrEmpty(Synopsis) ? Reasoning : Synopsis + "\n\n" + Reasoning)
+              + (string.IsNullOrEmpty(Actions) ? "" : "\n\nACTIONS TO IMPROVE\n" + Actions);
+
+        /// <summary>The person's actions to improve, bullet lines (GradeReasoning.WriteActions); shown in their own box under
+        /// a bold "Actions to improve" heading (Ian 19 Dec). Empty with no grade.</summary>
+        public string Actions { get; set; } = "";
 
         public double CareerProductionHrs { get; init; }
         public double CareerFeePerHr { get; init; }

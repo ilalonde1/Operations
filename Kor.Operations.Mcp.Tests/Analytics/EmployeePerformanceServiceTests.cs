@@ -144,7 +144,7 @@ public sealed class EmployeePerformanceServiceTests
     public void Build_BdAndMarketingHoursCountAtHalfWeight_OtherOverheadDoesNot()
     {
         // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = (600 + 0.5 x 150) / 1000.
-        Assert.Equal(0.5, EmployeePerformanceService.BdCreditWeight);
+        var w = EmployeePerformanceService.BdCreditWeight;   // derived, not pinned: changing the weight needs no test edit (review 5746)
         var rows = EmployeePerformanceService.Build(
             [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
             [
@@ -157,11 +157,11 @@ public sealed class EmployeePerformanceServiceTests
 
         var row = Assert.Single(rows);
         Assert.Equal(1000.0, row.TotalAllHrs, 6);
-        Assert.Equal(0.675, row.BillablePct, 6);
+        Assert.Equal((600 + w * 150) / 1000, row.BillablePct, 6);
         // The BD rows carry no billable hours of their own (as Deltek's Admin / NonBillable labour codes would leave them);
         // they count anyway, at half weight, and are shown apart in full (review 5743).
         Assert.Equal(150.0, row.BdHrs, 6);
-        Assert.Equal(675.0, row.TotalBillableHrs, 6);
+        Assert.Equal(600 + w * 150, row.TotalBillableHrs, 6);
         // Where the rest went, for the improvement points: the 250 h of general overhead, by name.
         Assert.Equal(250.0, row.NonBillableHrs, 6);
         Assert.Equal("overhead 99999-00", row.TopNonBillable[0].Code);   // no Deltek name in this fixture

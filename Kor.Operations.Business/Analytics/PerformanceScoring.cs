@@ -135,6 +135,7 @@ public static class PerformanceScoring
                 row.Band = row.ScoreLow > TypicalScore ? "Above typical" : row.ScoreHigh < TypicalScore ? "Below typical" : "Typical";
                 row.Reasoning = GradeReasoning.Write(row, typicalBillable, typicalValue);
                 row.Synopsis = GradeReasoning.Synopsis(row);
+                row.Actions = GradeReasoning.WriteActions(row, typicalBillable);
             }
         }
     }

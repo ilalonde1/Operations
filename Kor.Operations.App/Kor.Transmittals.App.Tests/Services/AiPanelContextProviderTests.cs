@@ -40,7 +40,10 @@ public sealed class AiPanelContextProviderTests
             .Where(p => File.ReadAllText(p).Contains(":AiQueryPanel", StringComparison.Ordinal))
             .ToList();
 
-        Assert.NotEmpty(xamlHosts);
+        // Ian 19 Dec: "I want to remove the what the heck does this all mean / ask input" - the panel was taken out of all five
+        // windows (Financials, Historical, Staff Utilization, PM Capacity, Workload Meeting). Until it comes back, no window
+        // may host it; if one does again, the provider rule below applies to it.
+        Assert.Empty(xamlHosts);
 
         var gaps = new List<string>();
         foreach (var xamlPath in xamlHosts)

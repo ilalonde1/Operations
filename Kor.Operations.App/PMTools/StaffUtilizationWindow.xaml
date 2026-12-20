@@ -395,6 +395,5 @@
                            FontSize="12" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center"/>
             </Grid>
         </Border>
-        <ctrl:AiQueryPanel x:Name="AiPanel" Grid.Row="4"/>
     </Grid>
 </Window>

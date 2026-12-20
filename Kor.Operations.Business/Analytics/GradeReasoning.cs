@@ -41,18 +41,12 @@ public static class GradeReasoning
             $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020) ({Points(valuePts)})"));
 
         // Context, not points: where the review period's work went well or badly (the JOB's result, all of its team's).
-        var lines = r.Working.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
+        var (byBand, jobs) = BandsAndJobs(r);
         var context = new List<string>();
-        var byBand = lines.GroupBy(w => w.FeeBand)
-            .Select(g => (Band: g.Key, Hours: g.Sum(w => w.Hours), Index: g.Sum(w => w.Hours * w.ProjectIndex) / g.Sum(w => w.Hours)))
-            .Where(b => b.Hours >= MinBandHours)
-            .OrderByDescending(b => b.Index)
-            .ToList();
         if (byBand.Count >= 2 && byBand[0].Index >= 1.05)
             context.Add($"{byBand[0].Band} jobs went well ({byBand[0].Hours.ToString("N0", Ic)} h, billing {Signed(byBand[0].Index * 100 - 100)} against typical for their size)");
         if (byBand.Count >= 2 && byBand[^1].Index <= 0.95)
             context.Add($"{byBand[^1].Band} jobs went less well ({byBand[^1].Hours.ToString("N0", Ic)} h, {Signed(byBand[^1].Index * 100 - 100)})");
-        var jobs = lines.Where(w => w.Hours >= MinJobHours).OrderByDescending(w => w.ProjectIndex).ToList();
         if (jobs.Count >= 2 && jobs[0].ProjectIndex >= 1.1)
             context.Add($"best job {jobs[0].Wbs1} {jobs[0].ProjectName} ({jobs[0].Hours.ToString("N0", Ic)} h, {Signed(jobs[0].ProjectIndex * 100 - 100)})");
         if (jobs.Count >= 2 && jobs[^1].ProjectIndex <= 0.9)
@@ -78,9 +72,30 @@ public static class GradeReasoning
         if (r.ValueExposure < 10)
             bullets.Add($"Thin evidence: {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020, so the value figure leans toward typical.");
 
-        var text = string.Join("\n", bullets.Select(b => "• " + b));
-        var improve = Improvements(r, typicalBillable, byBand, jobs);
-        return improve.Count == 0 ? text : text + "\nTo improve:\n" + string.Join("\n", improve.Select(b => "• " + b));
+        return string.Join("\n", bullets.Select(b => "• " + b));
+    }
+
+    /// <summary>The person's actions to improve as bullet lines, shown in their own box under a bold heading (Ian 19 Dec:
+    /// "the things to improve should have a bold heading - they're actionable steps to improve"). Empty with no grade.</summary>
+    public static string WriteActions(EmployeeSummaryRow r, double typicalBillable)
+    {
+        if (!r.HasGrade) return "";
+        var (byBand, jobs) = BandsAndJobs(r);
+        return string.Join("\n", Improvements(r, typicalBillable, byBand, jobs).Select(b => "• " + b));
+    }
+
+    /// <summary>The review period's work by fee band (bands with <see cref="MinBandHours"/>+ hours, best first) and by job
+    /// (<see cref="MinJobHours"/>+ hours, best first): each the JOB's result, the whole team's.</summary>
+    private static (List<(string Band, double Hours, double Index)> ByBand, List<GradeWorkingLine> Jobs) BandsAndJobs(EmployeeSummaryRow r)
+    {
+        var lines = r.Working.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
+        var byBand = lines.GroupBy(w => w.FeeBand)
+            .Select(g => (Band: g.Key, Hours: g.Sum(w => w.Hours), Index: g.Sum(w => w.Hours * w.ProjectIndex) / g.Sum(w => w.Hours)))
+            .Where(b => b.Hours >= MinBandHours)
+            .OrderByDescending(b => b.Index)
+            .ToList();
+        var jobs = lines.Where(w => w.Hours >= MinJobHours).OrderByDescending(w => w.ProjectIndex).ToList();
+        return (byBand, jobs);
     }
 
     /// <summary>
@@ -104,8 +119,12 @@ public static class GradeReasoning
             var where = r.TopNonBillable.Count == 0 ? ""
                 : " Most non-billable time went to " + string.Join(" and ", r.TopNonBillable.Select(o =>
                     $"{o.Code} (about {(o.Hours / months).ToString("N0", Ic)} h a month)")) + ".";
+            // Billable % holds BD at part weight, so the gap is closed by PROJECT hours; say so when the person books BD.
+            var bdNote = r.BdHrs > 0.5
+                ? $" (BD and marketing hours count at {EmployeePerformanceService.BdCreditWeight:0%} of a project hour, so this is project time)"
+                : "";
             list.Add($"Billable time: about {perMonth.ToString("N0", Ic)} more project hours a month would bring it from {Pct(r.BillablePct)} " +
-                     $"to the typical {Pct(typicalBillable)}, worth about {pts.ToString("N0", Ic)} points.{where}");
+                     $"to the typical {Pct(typicalBillable)}, worth about {pts.ToString("N0", Ic)} points{bdNote}.{where}");
         }
 
         if (r.EfficiencyScore < 100 - SynopsisMargin)
@@ -124,13 +143,13 @@ public static class GradeReasoning
         if (list.Count == 0)
         {
             var bestBand = byBand.Count >= 2 && byBand[0].Index >= 1.05 ? byBand[0] : default;
+            // Reached when billable is within half a point of typical or above, and value within SynopsisMargin or above:
+            // "about typical or above", never "at or above" for someone a point or two under (review 5746).
             list.Add(bestBand.Band is null
-                ? "At or above typical on both measures: the aim is to hold it."
-                : $"At or above typical on both measures: the aim is to hold it. {bestBand.Band} jobs bill {Signed(bestBand.Index * 100 - 100)} against typical for their size; how those are run is worth sharing.");
+                ? "About typical or above on both measures: the aim is to hold it."
+                : $"About typical or above on both measures: the aim is to hold it. {bestBand.Band} jobs bill {Signed(bestBand.Index * 100 - 100)} against typical for their size; how those are run is worth sharing.");
         }
-
-        if (r.ValueExposure < 10)
-            list.Add("More project hours across more jobs will firm up the value figure, which leans toward typical until then.");
+        // Thin evidence is already said once in the explanation above (review 5746), so not repeated here.
         return list;
     }
 

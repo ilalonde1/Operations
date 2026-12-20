@@ -57,7 +57,9 @@ public static class EmployeePerformanceService
     public const double BdCreditWeight = 0.5;
 
     /// <summary>A plain name for where non-billable time went: project numbers as "non-billable time on projects", an
-    /// overhead code by its Deltek name with the code ("General Overhead (99999-00)"), or the code alone if unnamed.</summary>
+    /// overhead code by its Deltek name with the code ("General Overhead (99999-00)"), or the code alone if unnamed. A
+    /// project number missing from the analysed projects (no fee row) is named the same way as an overhead code, by its
+    /// Deltek name and number, which is still accurate (review 5746).</summary>
     public static string OverheadKey(string wbs1, bool isProject, string? name = null)
     {
         var w = (wbs1 ?? "").Trim();
