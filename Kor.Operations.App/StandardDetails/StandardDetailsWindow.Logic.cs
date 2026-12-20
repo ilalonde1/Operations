@@ -1523,7 +1523,9 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        var (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, drawingAt, dlg.Why, _userIdentity);
+        bool ok; string message;
+        try { (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, drawingAt, dlg.Why, _userIdentity); }
+        catch { if (dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); throw; } // review 5791: no file is left without its proposal
         if (!ok && dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); // nothing was proposed, so its copied drawing goes too
         SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
         if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
