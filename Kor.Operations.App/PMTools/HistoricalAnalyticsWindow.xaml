@@ -1087,7 +1087,8 @@
                         <DockPanel LastChildFill="False">
                             <TextBlock DockPanel.Dock="Left" Text="D E T A I L S" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
                             <!-- A review sheet per person for a review conversation (Ian 20 Dec, #157092) -->
-                            <Button DockPanel.Dock="Right" Content="Review sheet (PDF)" Click="ReviewSheet_Click" Height="24" Padding="10,0" FontSize="11"
+                            <Button DockPanel.Dock="Right" Content="Review sheet (PDF)" Click="ReviewSheet_Click" MinHeight="24" Padding="10,2" FontSize="11" FontWeight="SemiBold"
+                                    Foreground="White" Background="#33FFFFFF" BorderBrush="#99FFFFFF"
                                     Style="{StaticResource Button.Secondary}" AutomationProperties.Name="Review sheet (PDF)"
                                     ToolTip="A PDF of this person's grade, the reasons, the actions to improve and the evidence behind it, for a review conversation."
                                     Visibility="{Binding HasSelectedEmployee, Converter={StaticResource BoolToVisibility}}"/>
