@@ -1,6 +1,13 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 16:39 (session 458ed34b: row 10364 closed, partners now graded, Jeremy out, how-it-works PDF, grade synopsis; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 19 Dec 17:51 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+
+**17:51 adds (origin/develop 8f1d7772, reviews 5739-5744):** Employee Summary has a "How to read the grades" box (typical =
+the median on EACH measure; methods: utilization per Deltek Clarity A&E study, ridge "adjusted plus-minus"), built from the
+grading constants. Each explanation is bullet points (Ian: "maybe some bullet points?"). BD (99999-10) and marketing
+(99999-01) hours count as productive in billable % (Ian "yes", #157043; BdHrs shown apart; live Jim 79->82, Islam 79->81,
+Conor 56->57). No separate BD weight: Ian was told wins are the fair measure and need pursuits logged first. PDF v3
+docs/KOR-Staff-Grading-HowItWorks-2026-12-19-v3-web.pdf (v1, v2 kept). Evidence readout: LiveBdHours.
 
 **15:39 adds:** Jeremy Atkinson left out of grading (Ian: "Remove Jeremy - he's a consultant now"; App.config C0062,P0015,
 7cc2e3d3; 20 of 20 on screen, Jeremy absent). One-page plain-English PDF docs/KOR-Staff-Grading-HowItWorks-2026-12-19-web.pdf
