@@ -41,6 +41,11 @@ Erratic (1.29-2.61, LiveWorkloadPattern); proposal: weekly billable CV over the 
 real (94% of 2026's fee on active jobs, lump sums barely started): labelled - Fee Active column, amber $/Hr over 50%,
 detail note, MCP tool + Ask prompt; one ProjectStatus.IsActive rule (HistoricalYoYTrendLiveTests). item 4 WAITS ON IAN,
 row 10372: App.config passwords -> per-login machine variables via EnvironmentSecretOverrides; rotation vs his D7.
+**20 Dec 15:5x, origin/develop 1a9b3508 (reviews 5793-5800):** Performance Summary made plain on Ian's four picks
+(#157088: filters hidden there, grid Name|Grade|Score|Role|Billable time|Projects, plain how-to-read lines, method in
+Help, start cue). Ian #157085 "Do 1 and 2 ... not BAD data": billable-time TREND built (EmployeeTrend, shown not scored,
+band 3.1); value trend and per-job consistency DROPPED as unstable (#157087, LiveTrendAndConsistency). Row 10365 still
+owes Ian's look. The SD lead installs develop on Ian's PC and cleans up after this (#157086).
 **Traps:** single-instance app; the Historical window is owned by Financials (find it by process + exact title through UIA
 Descendants); a UIA Select on a WPF ComboBox / ListBox item can silently not take - read the selection back after every
 pick; run the live tests alone; a stray `cat` waits on stdin forever.
