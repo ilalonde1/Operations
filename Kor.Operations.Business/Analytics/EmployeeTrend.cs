@@ -43,7 +43,7 @@ public static class EmployeeTrend
 
     /// <summary>Sets each graded row's trend from the quarterly hours; returns the noise band (points of typical), or
     /// null when there is too little data to set one. Rows without both halves get no trend.</summary>
-    public static double? Apply(IReadOnlyList<EmployeeSummaryRow> rows, IReadOnlyList<QuarterlyEmployeeHours> quarterly)
+    public static double? Apply(IReadOnlyList<EmployeeSummaryRow> rows, IReadOnlyList<QuarterlyEmployeeHours> quarterly, DateTime? today = null)
     {
         foreach (var r in rows) { r.BillableEarlierVsTypical = null; r.BillableRecentVsTypical = null; r.BillableTrend = ""; r.TrendBand = null; }
         var graded = rows.Where(r => r.HasGrade).ToList();
@@ -58,8 +58,8 @@ public static class EmployeeTrend
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         static int Qi(QuarterlyEmployeeHours q) => q.Year * 4 + (q.Quarter - 1);
         // The newest quarter with time, never past today's (a future-dated entry must not move the window; review 5797).
-        var today = DateTime.Today;
-        var last = Math.Min(quarterly.Max(Qi), today.Year * 4 + (today.Month - 1) / 3);
+        var asOf = today ?? DateTime.Today;
+        var last = Math.Min(quarterly.Max(Qi), asOf.Year * 4 + (asOf.Month - 1) / 3);
 
         Dictionary<string, double?> VsTypical(Func<QuarterlyEmployeeHours, bool> slice)
         {
@@ -72,10 +72,10 @@ public static class EmployeeTrend
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        var recent = VsTypical(q => Qi(q) > last - QuartersPerHalf);
+        var recent = VsTypical(q => Qi(q) > last - QuartersPerHalf && Qi(q) <= last);
         var earlier = VsTypical(q => Qi(q) <= last - QuartersPerHalf && Qi(q) > last - 2 * QuartersPerHalf);
-        var odd = VsTypical(q => Qi(q) > last - 2 * QuartersPerHalf && Qi(q) % 2 == 1);
-        var even = VsTypical(q => Qi(q) > last - 2 * QuartersPerHalf && Qi(q) % 2 == 0);
+        var odd = VsTypical(q => Qi(q) > last - 2 * QuartersPerHalf && Qi(q) <= last && Qi(q) % 2 == 1);
+        var even = VsTypical(q => Qi(q) > last - 2 * QuartersPerHalf && Qi(q) <= last && Qi(q) % 2 == 0);
         var gaps = graded.Where(r => odd[r.EmployeeId].HasValue && even[r.EmployeeId].HasValue)
             .Select(r => Math.Abs(odd[r.EmployeeId]!.Value - even[r.EmployeeId]!.Value)).OrderBy(x => x).ToList();
         if (gaps.Count < 5) return null;

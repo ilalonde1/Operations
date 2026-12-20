@@ -635,6 +635,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
 
         // The screen's own code (EmployeeTrend, billable % only) must give the band and calls printed above.
         var prodBand = EmployeeTrend.Apply(graded, quarterly);
+        Assert.True(billableBand.HasValue && prodBand.HasValue, "a band from both the readout and EmployeeTrend.Apply");
         Assert.Equal(billableBand!.Value, prodBand!.Value, 9);   // the screen's code and this readout agree (review 5797)
         _out.WriteLine($"\nEmployeeTrend.Apply (the screen's code): band {prodBand:0.0}; " +
             string.Join(", ", graded.GroupBy(r => r.BillableTrend).OrderBy(g => g.Key).Select(g => $"{(g.Key == "" ? "no trend" : g.Key)} {g.Count()}")));

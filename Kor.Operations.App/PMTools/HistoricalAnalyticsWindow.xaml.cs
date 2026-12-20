@@ -91,8 +91,8 @@ namespace Kor.Operations.PMTools
                     // A person's details already open get their trend card now, not on the next click (review 5797).
                     if (_vm.IsPerformanceSummaryView && EmployeeGrid.SelectedItem is EmployeeSummaryRow open)
                     {
-                        await _vm.SetEmployeeSummaryDetail(open);
-                        UpdateDetailVisibility();
+                        try { await _vm.SetEmployeeSummaryDetail(open); UpdateDetailVisibility(); }
+                        catch (Exception pex) { Serilog.Log.Warning(pex, "The open person's details did not refresh with the trend (the trend itself loaded)."); }
                     }
                 }
                 catch (Exception qex) { Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load."); }

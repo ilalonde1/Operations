@@ -60,6 +60,22 @@ public sealed class EmployeeTrendTests
     }
 
     [Fact]
+    public void AFutureDatedQuarterDoesNotMoveTheWindow()
+    {
+        // review 5798: the window ends at today's quarter even if a time entry is dated later.
+        var (rows, hours) = Firm();
+        hours.Add(Q("E1", 2027, 3, 480));   // a stray future entry
+        var asOf = new DateTime(2026, 12, 20);
+
+        var band = EmployeeTrend.Apply(rows, hours, asOf);
+        var withoutStray = Firm();
+        var bandClean = EmployeeTrend.Apply(withoutStray.Rows, withoutStray.Hours, asOf);
+
+        Assert.Equal(bandClean, band);
+        Assert.Equal(EmployeeTrend.Improving, rows.Single(r => r.EmployeeId == "E6").BillableTrend);
+    }
+
+    [Fact]
     public void AFallBeyondTheBandIsSlipping()
     {
         var (rows, hours) = Firm();
