@@ -1,6 +1,12 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 19:34 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 19 Dec 22:06 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+
+**22:06 adds (origin/develop 6ec6815f, reviews 5750-5757):** "Employee Summary" view renamed "Performance Summary" (Ian,
+#157051; PDF v5). No regional adjustment to grades (Ian #157048; LiveRegionEffect readout: Conor 0.57 Okanagan-named vs 0.58
+elsewhere). Historical filter bar rebuilt (Ian "yes", #157054): view cards, quick picks (Active / Closed / Latest year /
+Year before / Fee $25K+ / Every job), filters under "Which projects?" / "Who?" / "What kind?", search hint, tags with x and
+Clear all and "N of M projects shown" (HistoricalAnalyticsViewModel.FilterBar.cs). Driven on screen; no VM unit test (owed).
 
 **19:34 adds (origin/develop e04cf3d5, reviews 5746-5748; #157045):** each person gets "Actions to improve" in its own
 green card under a bold heading (GradeReasoning.WriteActions: project hours a month to typical + points, where other time
