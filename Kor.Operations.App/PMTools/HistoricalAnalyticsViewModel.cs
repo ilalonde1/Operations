@@ -75,7 +75,7 @@ namespace Kor.Operations.PMTools
         public BulkObservableCollection<ConstructionTypeSummaryRow> ConstructionTypeRows { get; } = new();
         public BulkObservableCollection<EmployeeSummaryRow> EmployeeSummaryRows { get; } = new();
         private List<EmployeeProjectHours> _employeeProjectHours = new();
-        /// <summary>Employee Summary grades, built once per data load (they do not depend on the filters).</summary>
+        /// <summary>Performance Summary grades, built once per data load (they do not depend on the filters).</summary>
         private List<EmployeeSummaryRow>? _gradeCache;
         private List<EmployeeWeeklyHours> _employeeWeeklyHours = new();
         private List<EmployeeRate> _employeeRates = new();
@@ -157,15 +157,15 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsEmployeeSummaryView)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
         public bool IsPmSummaryView => _viewMode == "PM Summary";
         public bool IsDmSummaryView => _viewMode == "DM Summary";
-        public bool IsEmployeeSummaryView => _viewMode == PerformanceSummaryView;
+        public bool IsPerformanceSummaryView => _viewMode == PerformanceSummaryView;
 
-        // The Employee Summary "How to read the grades" box (Ian 19 Dec: "state what 'typical' means!!! nip questions in the
+        // The Performance Summary "How to read the grades" box (Ian 19 Dec: "state what 'typical' means!!! nip questions in the
         // bud"). Built from the grading constants so the box cannot drift from the rule (review 5739).
         public string GradeLegendTypical =>
             $"= the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. Typical scores {PerformanceScoring.TypicalScore:0}.";
@@ -246,7 +246,7 @@ namespace Kor.Operations.PMTools
         public double WeightedDraftPct { get => _weightedDraftPct; private set => SetField(ref _weightedDraftPct, value); }
         public double MedianFeePerHr
         {
-            get => IsEmployeeSummaryView ? _empMedianFeePerHr : _medianFeePerHr;
+            get => IsPerformanceSummaryView ? _empMedianFeePerHr : _medianFeePerHr;
             private set
             {
                 if (SetField(ref _medianFeePerHr, value))
@@ -257,8 +257,8 @@ namespace Kor.Operations.PMTools
             }
         }
         public double MeanFeePerHr { get => _meanFeePerHr; private set => SetField(ref _meanFeePerHr, value); }
-        public double P25FeePerHr { get => IsEmployeeSummaryView ? _empP25FeePerHr : _p25FeePerHr; private set => SetField(ref _p25FeePerHr, value); }
-        public double P75FeePerHr { get => IsEmployeeSummaryView ? _empP75FeePerHr : _p75FeePerHr; private set => SetField(ref _p75FeePerHr, value); }
+        public double P25FeePerHr { get => IsPerformanceSummaryView ? _empP25FeePerHr : _p25FeePerHr; private set => SetField(ref _p25FeePerHr, value); }
+        public double P75FeePerHr { get => IsPerformanceSummaryView ? _empP75FeePerHr : _p75FeePerHr; private set => SetField(ref _p75FeePerHr, value); }
         public double TotalAllHrs { get => _totalAllHrs; private set => SetField(ref _totalAllHrs, value); }
         public double WeightedBillablePct { get => _weightedBillablePct; private set => SetField(ref _weightedBillablePct, value); }
         public double WeightedOverheadRatio { get => _weightedOverheadRatio; private set => SetField(ref _weightedOverheadRatio, value); }

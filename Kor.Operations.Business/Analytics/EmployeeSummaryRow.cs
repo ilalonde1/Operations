@@ -2,7 +2,7 @@
 namespace Kor.Operations.PMTools
 {
     /// <summary>
-    /// Aggregated employee row for the Employee Summary view.
+    /// Aggregated employee row for the Performance Summary view (named Employee Summary before 19 Dec).
     /// One instance per employee, computed from EmployeeProjectHours + project-level data.
     /// </summary>
     public sealed class EmployeeSummaryRow

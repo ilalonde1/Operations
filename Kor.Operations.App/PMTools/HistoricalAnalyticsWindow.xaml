@@ -241,9 +241,9 @@
                     <TextBlock Text="= overdue invoices (90+ days)" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
                                ToolTip="Red text means this project has invoices more than 90 days past due. Client may need a follow-up call."/>
                 </StackPanel>
-                <!-- Employee Summary only: what "typical" means and which methods (Ian 19 Dec: "state what 'typical' means!!! nip questions in the bud"). -->
+                <!-- Performance Summary only: what "typical" means and which methods (Ian 19 Dec: "state what 'typical' means!!! nip questions in the bud"). -->
                 <Border Background="#F0F9FF" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,6,0,0"
-                        Visibility="{Binding IsEmployeeSummaryView, Converter={StaticResource BoolToVisibility}}">
+                        Visibility="{Binding IsPerformanceSummaryView, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock FontSize="10.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap">
                         <Run Text="How to read the grades. " FontWeight="Bold" Foreground="{StaticResource Text.Primary}"/>
                         <Run Text="Typical" FontWeight="Bold" Foreground="{StaticResource Text.Primary}"/>
@@ -501,7 +501,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="55"
-                                        ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses the entire fee of each project — not split by who did the work. Different from Employee Summary $/Hr which attributes fee proportionally.">
+                                        ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses the entire fee of each project — not split by who did the work. Different from Performance Summary $/Hr which attributes fee proportionally.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
@@ -585,9 +585,9 @@
                 </DataGrid.Columns>
             </DataGrid>
 
-            <!-- ── LEFT (alt 3): Employee Summary grid ── -->
+            <!-- ── LEFT (alt 3): Performance Summary grid ── -->
             <DataGrid Grid.Column="0" x:Name="EmployeeGrid"
-                      Visibility="{Binding IsEmployeeSummaryView, Converter={StaticResource BoolToVisibility}}"
+                      Visibility="{Binding IsPerformanceSummaryView, Converter={StaticResource BoolToVisibility}}"
                       ItemsSource="{Binding EmployeeSummaryRows}"
                       SelectionChanged="EmployeeGrid_SelectionChanged"
                       AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="True"
