@@ -27,8 +27,11 @@ Historical > Performance Summary, then close it with his words. The grade as bui
   HistoricalEmployeeSummaryLiveTests: LiveEmployeeSummaryHasOneRowPerPerson (scores, synopsis, actions), LiveBdHours,
   LiveRegionEffect, LivePredictiveValidity, LiveSplitHalfReliability.
 
-**Waiting on Ian:** (1) release; (2) KOR-APP01 McpOptions.EmployeeSummaryExcludedIds still IANLALONDE,DALERSINGH (matches
-nobody) -> E0036,E0050,E0044,E0003,C0062,P0015 (live server; Ask AI grades everyone until then); (3) who sees grades (Jim X26)
+**DONE 20 Dec 14:36 (Ian: "yes, fix the server list", #157074):** KOR-APP01 Mcp appsettings.Production.json
+EmployeeSummaryExcludedIds = E0036,E0050,E0044,E0003,C0062,P0015 (backup beside it: appsettings.Production.json.bak-20261220-
+exclusions; file parses; service Kor.Operations.Mcp stopped/started over CIM, /health 200). Not checked through a tool call.
+NOTE: the server runs MCP 0.5.1+ce8b9e5e (November) - its grading is the OLD rule until MCP is redeployed with the release.
+**Waiting on Ian:** (1) release (app AND an MCP redeploy per docs/runbooks/Kor.Operations.Mcp.deploy.md); (3) who sees grades (Jim X26)
 before the PDF is shared - it names the five left out; (4) main branch far behind develop; (5) optional rule-version column on
 dbo.EmployeeScoreSnapshots.
 **Owed by me (not started):** a view-model unit test for the filter bar (only an on-screen run checks it); "Workload
