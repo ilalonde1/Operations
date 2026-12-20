@@ -64,6 +64,44 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     }
 
     /// <summary>
+    /// Ian, 19 Dec: "should there be more weight given to people doing bd work in the evaluation. Conor and Jim and Omar
+    /// do a lot. Kevin and Jason do little". Read-only: each graded person's last-24-month hours on Business Development
+    /// (99999-10) and Promotional &amp; Marketing (99999-01), which today count as NOT billable; and what their billable % and
+    /// score would be if those hours counted as productive (each role's typical recomputed). Asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveBdHours()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var summary = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
+
+        var bdCodes = new[] { "99999-10", "99999-01" };
+        double Bd(EmployeeSummaryRow r) => hours.Where(h => h.EmployeeId.Equals(r.EmployeeId, StringComparison.OrdinalIgnoreCase)
+            && bdCodes.Contains(h.Wbs1)).Sum(h => h.RecentTotalHrs);
+        var firmBd = hours.Where(h => bdCodes.Contains(h.Wbs1)).Sum(h => h.RecentTotalHrs);
+        _out.WriteLine($"BD+marketing hours, last {EmployeePerformanceService.ReviewWindowMonths} months: all staff {firmBd:N0} h; graded people below.");
+        _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%+BD  score if BD counted");
+        foreach (var role in summary.GroupBy(r => r.GradeRole))
+        {
+            var withBd = role.Select(r => (Row: r, BdH: Bd(r), Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs + Bd(r)) / r.TotalAllHrs : 0)).ToList();
+            var typAlt = PerformanceScoring.Median(withBd.Select(x => x.Alt).ToList());
+            foreach (var x in withBd.OrderByDescending(x => x.BdH))
+            {
+                var altScore = PerformanceScoring.ScoreFromParts(typAlt > 0 ? x.Alt / typAlt * 100 : 100, x.Row.EfficiencyScore);
+                _out.WriteLine($"{x.Row.EmployeeName,-24} {role.Key,-11} {x.Row.ProductivityScore,5:N0}  {x.Row.BillablePct,5:P0}  {x.BdH,5:N0}  {(x.Row.TotalAllHrs > 0 ? x.BdH / x.Row.TotalAllHrs : 0),7:P1}  {x.Alt,7:P0}  {altScore,6:N0} ({altScore - x.Row.ProductivityScore:+0;-0;0})");
+            }
+        }
+    }
+
+    /// <summary>
     /// Ian, 18 Dec: "make the grading more accurate ... rock solid empirical evidence". Read-only evidence of what
     /// drives each person's grade today, printed per person and firm-wide: the share of their production hours on
     /// ACTIVE projects (full contract fee over hours so far), their fee/hr on all projects vs closed projects only vs

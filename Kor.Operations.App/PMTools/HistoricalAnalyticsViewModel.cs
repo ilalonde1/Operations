@@ -160,6 +160,18 @@ namespace Kor.Operations.PMTools
         public bool IsPmSummaryView => _viewMode == "PM Summary";
         public bool IsDmSummaryView => _viewMode == "DM Summary";
         public bool IsEmployeeSummaryView => _viewMode == "Employee Summary";
+
+        // The Employee Summary "How to read the grades" box (Ian 19 Dec: "state what 'typical' means!!! nip questions in the
+        // bud"). Built from the grading constants so the box cannot drift from the rule (review 5739).
+        public string GradeLegendTypical =>
+            $"= the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. Typical scores {PerformanceScoring.TypicalScore:0}.";
+        public string GradeLegendMeasuresHead => $"Two measures, last {EmployeePerformanceService.ReviewWindowMonths} months:";
+        public string GradeLegendMeasures =>
+            "utilization (billable % of available hours, leave taken out; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
+            "and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression " +
+            "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
+            $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0} × (% above or below typical on utilization) + " +
+            $"{PerformanceScoring.EfficiencyWeight:0.0} × (% above or below typical on fee per hour).";
         public bool IsFeeBandView => _viewMode == "Fee Bands";
         public bool IsConstructionTypeView => _viewMode == "Construction Type";
         public bool IsYoYTrendView => _viewMode == "YoY Trend";
@@ -421,9 +433,9 @@ namespace Kor.Operations.PMTools
                 $"1. Period: the last {months} months. Whole history is shown for context only.\n" +
                 "2. Billable % = hours on real project numbers ÷ available hours (leave taken out).\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant, estimated over every project since 2020 (it predicted each person's results on new 2025-26 jobs better than any simpler measure). It comes with an 80% range.\n" +
-                "4. Both are compared with the typical person in the same role (100 = typical). Typical = the median graded engineer or drafter: the middle of the group, half above and half below. No ranking.\n" +
-                "Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\").\n" +
+                "4. Both are compared with the typical person in the same role (100 = typical). Typical = the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. No ranking.\n" +
                 $"5. Score = 75 + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = 75 (B).\n" +
+                "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
                 "Partners are graded by the same rule as everyone. Project health is shown, not graded: it belongs to the PM.\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
                 "#F0FDF4"));

@@ -60,7 +60,7 @@ public static class GradeReasoning
             context.Add($"weakest job {jobs[^1].Wbs1} {jobs[^1].ProjectName} ({jobs[^1].Hours.ToString("N0", Ic)} h, {Signed(jobs[^1].ProjectIndex * 100 - 100)})");
 
         var sb = new StringBuilder();
-        sb.Append(Ic, $"{name}: {r.ProductivityScore:N0} ({r.ProductivityGrade}), {r.Band.ToLowerInvariant()} for {aRole} (80% range {r.ScoreLow:N0}–{r.ScoreHigh:N0}; typical = 75, the median graded {role}: half above, half below).");
+        sb.Append(Ic, $"{name}: {r.ProductivityScore:N0} ({r.ProductivityGrade}), {r.Band.ToLowerInvariant()} for {aRole} (80% range {r.ScoreLow:N0}–{r.ScoreHigh:N0}; typical = 75, the median graded {role} on each measure).");
         if (good.Count > 0) sb.Append(" Did well on ").Append(string.Join("; and ", good.Select(g => g.Text))).Append('.');
         if (weak.Count > 0)
         {
