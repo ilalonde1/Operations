@@ -124,4 +124,30 @@ public sealed class YearTrendServiceTests
         Assert.Equal(0.0, result[1].WeightedEngPct, 6);
         Assert.Equal(0.0, result[1].WeightedDraftPct, 6);
     }
+
+    [Fact]
+    public void Build_AYearWithMostOfItsFeeOnActiveJobsIsInProgress()
+    {
+        // Ian 20 Dec: 2026 showed $729/hr against $270-330 other years; live, 94% of 2026's fee was on active jobs
+        // with few hours logged yet. The rate stays as computed; the year is marked in progress over half active.
+        var rows = new[]
+        {
+            new HistoricalProjectRow { Wbs1 = "A", Status = "A",  Fee = 390_000, OpenDate = new DateTime(2026, 2, 1), EngHrs = 7 },
+            new HistoricalProjectRow { Wbs1 = "B", Status = "I",  Fee = 20_000,  OpenDate = new DateTime(2026, 3, 1), EngHrs = 50 },
+            new HistoricalProjectRow { Wbs1 = "C", Status = " a", Fee = 40_000,  OpenDate = new DateTime(2025, 1, 1), EngHrs = 100 },
+            new HistoricalProjectRow { Wbs1 = "D", Status = "D",  Fee = 60_000,  OpenDate = new DateTime(2025, 2, 1), EngHrs = 200 },
+            new HistoricalProjectRow { Wbs1 = "E", Status = "I",  Fee = 0,       OpenDate = new DateTime(2024, 2, 1), EngHrs = 10 },
+        };
+
+        var result = YearTrendService.Build(rows).ToDictionary(r => r.Year);
+
+        Assert.Equal(390_000.0 / 410_000, result[2026].ActiveFeePct, 6);
+        Assert.True(result[2026].IsInProgress);
+        Assert.Contains("95% of this year's fee", result[2026].FeePerHrNote);
+        Assert.Equal(410_000.0 / 57, result[2026].AvgFeePerHr, 6);   // the rate itself is unchanged
+        Assert.Equal(0.4, result[2025].ActiveFeePct, 6);              // status read trimmed and case-blind
+        Assert.False(result[2025].IsInProgress);
+        Assert.Equal(0.0, result[2024].ActiveFeePct, 6);              // no fee: 0, not NaN
+        Assert.False(result[2024].IsInProgress);
+    }
 }

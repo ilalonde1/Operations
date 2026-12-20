@@ -32,7 +32,7 @@ public sealed class ProjectYoYTrendTool
         "Get KOR-canonical year-over-year portfolio aggregates grouped by project OpenYear. Wraps " +
         "ProjectAnalyticsService rows + YearTrendService aggregation (same source as the WPF Historical " +
         "Analytics YoY Trend tab). Returns Fee, AvgFee, AvgFeePerHr, AvgNetFeePerHr, WeightedEngPct, " +
-        "WeightedBillablePct, AvgSubPct, WeightedOverheadRatio, and TotalArOutstanding per year. " +
+        "WeightedBillablePct, AvgSubPct, WeightedOverheadRatio, TotalArOutstanding, ActiveFeePct and inProgress per year. " +
         "Firmwide billable% by year is not surfaced (would require FirmUtilizationStats which the MCP layer " +
         "does not currently load). Use this for portfolio direction, year-over-year revenue, productivity " +
         "drift, and similar firm-trend questions.")]
@@ -64,13 +64,17 @@ public sealed class ProjectYoYTrendTool
                     avgSubPct = r.AvgSubPct,
                     weightedOverheadRatio = r.WeightedOverheadRatio,
                     totalArOutstanding = r.TotalArOutstanding,
+                    activeFeePct = r.ActiveFeePct,
+                    inProgress = r.IsInProgress,
                 }),
                 methodology =
                     "Canonical KOR YoY aggregation per YearTrendService. Groups projects by OpenYear. " +
                     "TotalFee = sum(Fee + HourlyRevenue) per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs). " +
                     "AvgNetFeePerHr deducts SubCost before dividing. WeightedEngPct, WeightedBillablePct, " +
-                    "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. Same " +
-                    "definitions as the WPF YoY Trend tab.",
+                    "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. " +
+                    "ActiveFeePct = share of the year's fee on jobs still active (status A); inProgress = ActiveFeePct > 0.5: " +
+                    "that year's AvgFeePerHr is fee over hours logged SO FAR and will fall as its jobs' hours land - do not " +
+                    "compare it with settled years as a rate. Same definitions as the WPF YoY Trend tab.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

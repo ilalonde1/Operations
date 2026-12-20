@@ -1006,8 +1006,10 @@
                       BorderThickness="1" BorderBrush="{StaticResource Panel.Border}"
                       Background="{StaticResource Panel.Background}" AlternatingRowBackground="#FAFBFC"
                       VerticalScrollBarVisibility="Auto" Margin="0,0,6,0">
-                <DataGrid.ColumnHeaderStyle>
-                    <Style TargetType="DataGridColumnHeader">
+                <DataGrid.Resources>
+                    <!-- One header look for every column; a column that needs a header tooltip bases on this (20 Dec: Fee Active
+                         and Firm Bill% based on the default header and rendered white beside the grey ones). -->
+                    <Style x:Key="YoYHeader" TargetType="DataGridColumnHeader">
                         <Setter Property="Background" Value="#F3F4F6"/>
                         <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
                         <Setter Property="FontWeight" Value="SemiBold"/>
@@ -1016,6 +1018,9 @@
                         <Setter Property="BorderBrush" Value="#E5E7EB"/>
                         <Setter Property="BorderThickness" Value="0,0,1,1"/>
                     </Style>
+                </DataGrid.Resources>
+                <DataGrid.ColumnHeaderStyle>
+                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}"/>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Year" Binding="{Binding Year}" Width="55"
@@ -1034,6 +1039,23 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
                                         ToolTipService.ToolTip="Fee per production hour for this year">
+                        <DataGridTextColumn.ElementStyle>
+                            <!-- A year whose fee is mostly on active jobs reads high until their hours land (Ian 20 Dec, 2026 at $729/hr). -->
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
+                                <Setter Property="ToolTip" Value="{Binding FeePerHrNote}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsInProgress}" Value="True">
+                                        <Setter Property="Foreground" Value="#B45309"/>
+                                        <Setter Property="FontStyle" Value="Italic"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="Fee Active" Binding="{Binding ActiveFeePct, StringFormat='\{0:P0\}'}" Width="76">
+                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}">
+                            <Setter Property="ToolTip" Value="Share of this year's fee on jobs still active. Over 50%: the year is in progress and its $/Hr (shown in amber italics) will fall as those jobs' hours are logged."/></Style>
+                        </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
@@ -1053,7 +1075,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Firm Bill%" Binding="{Binding FirmBillablePct, StringFormat='\{0:P0\}'}" Width="72">
-                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}">
                             <Setter Property="ToolTip" Value="What % of the firm's total hours went to real billable projects this year. Excludes overhead, vacation, sick, CPD (99XXX project codes)."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>

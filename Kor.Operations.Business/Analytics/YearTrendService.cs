@@ -20,6 +20,7 @@ public static class YearTrendService
                 var totalAll = rows.Sum(r => r.TotalAllHrs);
                 var totalFee = rows.Sum(r => r.TotalFee);
                 var overheadHrs = rows.Sum(r => r.AdminHrs + r.NonBillHrs);
+                var activeFee = rows.Where(r => IsActive(r.Status)).Sum(r => r.TotalFee);
                 return new YearTrendRow
                 {
                     Year = g.Key,
@@ -36,9 +37,14 @@ public static class YearTrendService
                     TotalArOutstanding = rows.Sum(r => r.ArTotal),
                     FirmBillablePct = firmUtilization?.ByYear.TryGetValue(g.Key, out var u) == true && u.Total > 0
                         ? u.Billable / u.Total : 0,
+                    ActiveFeePct = totalFee > 0 ? activeFee / totalFee : 0,
                 };
             })
             .OrderByDescending(r => r.Year)
             .ToList();
     }
+
+    /// <summary>Active in Deltek: status A (the Historical screen's Active filter reads the same codes).</summary>
+    public static bool IsActive(string? status) =>
+        (status ?? "").Trim().ToUpperInvariant() is "A" or "ACTIVE";
 }

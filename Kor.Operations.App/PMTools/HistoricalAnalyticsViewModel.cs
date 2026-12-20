@@ -503,7 +503,7 @@ namespace Kor.Operations.PMTools
             if (row == null) { DetailMetrics.ReplaceAll(Array.Empty<DetailMetric>()); DetailTitle = ""; DetailSubtitle = ""; return; }
             DetailTitle = row.Year.ToString();
             DetailSubtitle = "Year Opened";
-            DetailMetrics.ReplaceAll(new[]
+            var metrics = new List<DetailMetric>
             {
                 DetailMetric.Header("PORTFOLIO", "#2563EB"),
                 new DetailMetric("Projects", row.ProjectCount.ToString(), "Number of projects opened this year"),
@@ -511,7 +511,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Average Project Fee", row.AvgFee.ToString("$#,##0"), "Typical project size this year"),
 
                 DetailMetric.Header("RATES & EFFICIENCY", "#16A34A"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — is the firm getting more efficient?"),
+                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0") + (row.IsInProgress ? " (in progress)" : ""), "Fee per production hour — is the firm getting more efficient?"),
+                new DetailMetric("Fee On Active Jobs", row.ActiveFeePct.ToString("P0"), "Share of this year's fee on jobs still active in Deltek"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
                 new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Production time split this year"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee went to outside firms"),
@@ -519,7 +520,11 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("COLLECTIONS", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices from projects opened this year"),
-            });
+            };
+            // An in-progress year says so under its rate (Ian 20 Dec: 2026 at $729/hr).
+            if (row.IsInProgress)
+                metrics.Insert(metrics.FindIndex(m => m.Label == "Fee On Active Jobs") + 1, DetailMetric.Explanation(row.FeePerHrNote, "#FEF3C7"));
+            DetailMetrics.ReplaceAll(metrics);
         }
 
         public void SetEmployeeHours(List<EmployeeProjectHours> hours)

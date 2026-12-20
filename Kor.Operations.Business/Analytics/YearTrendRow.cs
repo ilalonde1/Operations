@@ -18,4 +18,20 @@ public sealed class YearTrendRow
     public double TotalArOutstanding { get; init; }
     /// <summary>Firm-wide billable % for this year (from ALL tkDetail, not just filtered projects).</summary>
     public double FirmBillablePct { get; init; }
+
+    /// <summary>Share of this year's fee on jobs still active in Deltek (Ian 20 Dec: 2026 showed $729/hr against $270-330
+    /// other years). $/hr is contract fee over the hours logged SO FAR, so a year whose jobs have just started reads high
+    /// until their hours land: live 20 Dec, 94% of 2026's fee and 74% of 2025's was on active jobs, 34-56% for 2022-24.</summary>
+    public double ActiveFeePct { get; init; }
+
+    /// <summary>More than this share of the fee still on active jobs marks the year's $/hr as in progress.</summary>
+    public const double InProgressThreshold = 0.5;
+
+    /// <summary>The year's $/hr is not settled yet: most of its fee is on jobs still being worked.</summary>
+    public bool IsInProgress => ActiveFeePct > InProgressThreshold;
+
+    /// <summary>The $/hr cell's note, in plain words.</summary>
+    public string FeePerHrNote => IsInProgress
+        ? $"In progress: {ActiveFeePct:P0} of this year's fee is on jobs still active. $/hr is fee ÷ hours logged so far, so it falls as those jobs' hours are logged."
+        : "Fee per production hour (contract fee ÷ engineering + drafting hours logged).";
 }
