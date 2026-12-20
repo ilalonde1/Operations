@@ -154,7 +154,7 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
@@ -180,8 +180,10 @@ namespace Kor.Operations.PMTools
         public string GradePlainTypical =>
             $"{PerformanceScoring.TypicalScore:0} = typical for the person's role (engineering or drafting). Above {PerformanceScoring.TypicalScore:0} is better than typical; below has room to improve.";
         public string GradePlainMeasures =>
-            $"Two things count, over the last {EmployeePerformanceService.ReviewWindowMonths} months: how much of the person's available time is billable ({PerformanceScoring.BillableWeight:P0} of the score), " +
-            $"and how much their jobs earn per hour for their size ({PerformanceScoring.EfficiencyWeight:P0}).";
+            $"Two things count, over the last {EmployeePerformanceService.ReviewWindowMonths} months: how much of the person's available time is billable ({Pct(PerformanceScoring.BillableWeight)} of the score), " +
+            $"and how much their jobs earn per hour for their size ({Pct(PerformanceScoring.EfficiencyWeight)}).";
+        /// <summary>"40%" in every culture, as GradeLegendMeasures writes BdCreditWeight (review 5793).</summary>
+        internal static string Pct(double share) => share.ToString("0%", System.Globalization.CultureInfo.InvariantCulture);
         public string EmptyDetailText => IsPerformanceSummaryView
             ? "← Click a person's name in the list to see their grade explained and the actions to improve it."
             : "Click a row in the list to view details here.";
@@ -406,6 +408,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Projects Worked On", row.ProjectCount.ToString(), "Projects with this person's engineering or drafting hours in the period"),
                 new DetailMetric("Production Hours", (row.TotalEngHrs + row.TotalDraftHrs).ToString("N0"), $"Engineering + checking + drafting hours in the period; under {EmployeePerformanceService.MinGradeProductionHours:N0} there is no grade"),
                 new DetailMetric("Eng / Draft Split", $"{row.EngPct:P0} / {row.DraftPct:P0}", "Production time split between engineering and drafting"),
+                new DetailMetric("All Hours (incl. leave)", (row.TotalAllHrs + row.LeaveHrs).ToString("N0"), "Every hour in the period, every labor code, leave included"),
                 new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
                 new DetailMetric("Billable %", row.BillablePct.ToString("P0"), $"Hours on real project numbers, plus BD / marketing hours at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
                 new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
@@ -422,7 +425,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header(row.HasGrade ? $"GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
                 new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.BillableWeight:P0}."),
                 new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.EfficiencyWeight:P0}."),
-                new DetailMetric("How the Score Is Made", row.HasGrade ? $"75 + 0.4×({row.BillableRateScore:N0}−100) + 0.6×({row.EfficiencyScore:N0}−100)" : "—", "Typical for the role on both = 75 (B). Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
+                new DetailMetric("How the Score Is Made", row.HasGrade ? $"{PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.BillableRateScore:N0}−100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.EfficiencyScore:N0}−100)" : "—", $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
                 new DetailMetric("Primary Type", string.IsNullOrWhiteSpace(row.PrimaryConstructionType) ? "—" : row.PrimaryConstructionType, "Construction type where this person spent the most hours in the period"),

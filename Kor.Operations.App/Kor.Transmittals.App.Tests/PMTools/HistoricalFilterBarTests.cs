@@ -224,8 +224,9 @@ public sealed class HistoricalFilterBarTests
         vm.ViewMode = HistoricalAnalyticsViewModel.PerformanceSummaryView;
         Assert.Contains("person's name", vm.EmptyDetailText);
         Assert.Contains($"{PerformanceScoring.TypicalScore:0} = typical", vm.GradePlainTypical);
-        Assert.Contains($"{PerformanceScoring.BillableWeight:P0}", vm.GradePlainMeasures);
-        Assert.Contains($"{PerformanceScoring.EfficiencyWeight:P0}", vm.GradePlainMeasures);
+        Assert.Contains($"({PerformanceScoring.BillableWeight * 100:0}% of the score)", vm.GradePlainMeasures);   // "40%", any culture
+        Assert.Contains($"({PerformanceScoring.EfficiencyWeight * 100:0}%)", vm.GradePlainMeasures);
+        Assert.Contains(nameof(HistoricalAnalyticsViewModel.EmptyDetailText), changed);
         Assert.Contains($"last {EmployeePerformanceService.ReviewWindowMonths} months", vm.GradesUseEveryJobText);
     }
 

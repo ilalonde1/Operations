@@ -271,7 +271,7 @@
         <!-- ═══ Row 1: Portfolio Summary ═══ -->
         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10,6" Margin="0,0,0,5">
             <StackPanel>
-                <!-- Key metric cards (project totals: hidden on Performance Summary, where they have nothing to do with the grades) -->
+                <!-- Key metric cards: hidden on Performance Summary (Ian 20 Dec pick). There they showed the employee count and the employees' median $/hr (KpiCount, MedianFeePerHr switch views), which no longer appear on that view; the rest are project totals that do not feed the grades. -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center"
                            Visibility="{Binding ShowProjectFilters, Converter={StaticResource BoolToVisibility}}">
                     <Border Background="#F3F4F6" CornerRadius="4" Padding="10,4" Margin="0,0,6,0"
@@ -777,7 +777,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Score" Binding="{Binding ScoreDisplay}" SortMemberPath="ProductivityScore" Width="60">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Grade score (0-100). 75 = the typical person in the same role. 75 + 0.4 × (billable % vs typical − 100) + 0.6 × (own value effect vs typical − 100). Value = the person's effect on how their jobs bill against the typical for the job size, teammates held constant, since 2020. Under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
+                            <Setter Property="ToolTip" Value="Grade score, 0 to 100: 75 = the typical person in the same role. How it is worked out: Help (top right), and each person's details. Under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
@@ -793,7 +793,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billable time" Binding="{Binding BillablePct, StringFormat='\{0:P0\}'}" Width="90">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers plus BD and marketing (99999-10, 99999-01) at part weight (see How to read the grades) (not admin, non-billable or other 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role: 40% of the grade."/></Style>
+                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers plus BD and marketing (99999-10, 99999-01) at part weight (see Help) (not admin, non-billable or other 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role: 40% of the grade."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
