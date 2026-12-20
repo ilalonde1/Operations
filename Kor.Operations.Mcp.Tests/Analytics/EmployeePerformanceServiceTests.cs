@@ -138,6 +138,29 @@ public sealed class EmployeePerformanceServiceTests
         Assert.Equal(0.75, row.BillablePct, 6);
     }
 
+    /// <summary>Ian 19 Dec: BD time must not count against the person. BD (99999-10) and marketing (99999-01) hours are
+    /// productive; other overhead (99999-00) is not.</summary>
+    [Fact]
+    public void Build_BdAndMarketingHoursCountAsBillable_OtherOverheadDoesNot()
+    {
+        // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = 750 / 1000 = 75%.
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
+            [
+                Hours("E1", "P1", engHrs: 600, totalHrs: 600),
+                Overhead("E1", "99999-10", 100, leave: false),
+                Overhead("E1", "99999-01", 50, leave: false),
+                Overhead("E1", "99999-00", 250, leave: false),
+            ],
+            []);
+
+        var row = Assert.Single(rows);
+        Assert.Equal(1000.0, row.TotalAllHrs, 6);
+        Assert.Equal(0.75, row.BillablePct, 6);
+        Assert.True(EmployeePerformanceService.IsBd(" 99999-10 "));
+        Assert.False(EmployeePerformanceService.IsBd("99999-00"));
+    }
+
     [Fact]
     public void Build_PartnersAreGradedLikeEveryone_ThinDataIsNotAndSaysWhy()
     {

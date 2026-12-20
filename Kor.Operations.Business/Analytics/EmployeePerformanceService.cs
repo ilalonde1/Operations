@@ -10,7 +10,8 @@ namespace Kor.Operations.PMTools;
 /// HOW A GRADE IS CALCULATED (the evidence for each step is in HistoricalEmployeeSummaryLiveTests, live 19 Dec):
 ///  1. Period: the last <see cref="ReviewWindowMonths"/> months of Deltek time. Career figures are shown beside it,
 ///     never mixed in.
-///  2. Billable % = hours on real project numbers ÷ AVAILABLE hours (all hours minus leave: <see cref="LeaveWbs1"/>).
+///  2. Billable % = hours on real project numbers and on BD / marketing (<see cref="BdWbs1"/>) ÷ AVAILABLE hours (all
+///     hours minus leave: <see cref="LeaveWbs1"/>).
 ///     Leave is not performance (Jason Stuart had 241 h of holiday, vacation and time off counted against him).
 ///  3. Value, like with like and teammates held constant: each project's billed fee (posted + unposted) ÷ its
 ///     production hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>;
@@ -40,6 +41,13 @@ public static class EmployeePerformanceService
     /// <summary>Deltek overhead codes that are leave (read 19 Dec 2026): Time Off, Sick Leave, Vacation, Statutory
     /// Holiday, Banked OT (time off taken from banked overtime).</summary>
     public static readonly IReadOnlyList<string> LeaveWbs1 = new[] { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
+
+    /// <summary>Deltek overhead codes for Business Development (99999-10) and Promotional &amp; Marketing (99999-01). Their
+    /// hours count as productive in billable % (Ian 19 Dec, asked whether BD should weigh more, said "yes" to counting it
+    /// instead of against the person; live then: 1,028 h firm-wide in 24 months, Jim 293, Conor 153, Omar 108).</summary>
+    public static readonly IReadOnlyList<string> BdWbs1 = new[] { "99999-10", "99999-01" };
+
+    public static bool IsBd(string wbs1) => BdWbs1.Contains((wbs1 ?? "").Trim(), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Fee sizes for "like with like" (the same bands as Historical's Fee Band view).</summary>
     public static readonly (string Label, double Min, double Max)[] FeeBands =
@@ -94,7 +102,8 @@ public static class EmployeePerformanceService
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
                 var engHrs = recent.Sum(e => e.RecentEngHrs);
                 var draftHrs = recent.Sum(e => e.RecentDraftHrs);
-                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs);
+                // BD and marketing time counts as productive, never against the person (Ian 19 Dec, "yes", #157043).
+                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs) + allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.RecentTotalHrs);
                 var leave = allEntries.Sum(e => e.RecentLeaveHrs);
                 var available = allEntries.Sum(e => e.RecentTotalHrs) - leave;
 
@@ -139,7 +148,7 @@ public static class EmployeePerformanceService
                 var careerProd = onProjects.Sum(e => e.EngHrs + e.DraftHrs);
                 var careerBilled = onProjects.Sum(e => BilledPerHour(projectLookup[e.Wbs1]) * (e.EngHrs + e.DraftHrs));
                 var careerAll = allEntries.Sum(e => e.TotalHrs);
-                var careerOwnBillable = allEntries.Sum(e => e.BillableHrs);
+                var careerOwnBillable = allEntries.Sum(e => e.BillableHrs) + allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.TotalHrs);
 
                 var id = g.Key;
                 var prod = engHrs + draftHrs;

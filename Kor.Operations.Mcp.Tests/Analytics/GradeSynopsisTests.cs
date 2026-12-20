@@ -84,5 +84,21 @@ public sealed class GradeSynopsisTests
         Assert.EndsWith("Test: the reasoning.", r.GradeTooltip);
     }
 
+    /// <summary>Ian 19 Dec, on the paragraph: "make this more readable - maybe some bullet points?". One point per line,
+    /// and the "brought the overall down" total is the sum of the points as shown (seen live: −2 and −17 read "18").</summary>
+    [Fact]
+    public void Reasoning_IsBullets_AndTheTotalAddsUpAsShown()
+    {
+        var r = Row(94.6, 71.5, "Below typical", 57);   // −2.16 pts and −17.1 pts
+        r.ScoreLow = 50; r.ScoreHigh = 66; r.ValueLow = 0.6; r.ValueHigh = 0.85;
+        var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 0.92);
+        var lines = text.Split('\n');
+        Assert.All(lines, l => Assert.StartsWith("• ", l));
+        Assert.StartsWith("• Score 57 (D+), below typical for an engineer", lines[0]);
+        Assert.Contains(lines, l => l.Contains("(−2 pts)"));
+        Assert.Contains(lines, l => l.Contains("(−17 pts)"));
+        Assert.Contains("• Together that brought the overall down by 19 points.", lines);
+    }
+
     private static string GradeSynopsis(EmployeeSummaryRow r) => GradeReasoning.Synopsis(r);
 }

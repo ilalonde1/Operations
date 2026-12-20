@@ -1,0 +1,184 @@
+<title>KOR Staff Grading — How It Works</title>
+<style>
+  :root {
+    --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+    --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+    --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+    --accent:#FF5B35; --accent-ink:#C6360F;
+    --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --crit:#C0392B;
+    --sans:"Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    --mono:"Cascadia Code", Consolas, ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground:#13171C; --surface:#1A2027; --surface-2:#212A33;
+      --ink:#E9ECEF; --ink-soft:#A6B2BC; --ink-faint:#6E7C87;
+      --line:#29323B; --line-strong:#38434E; --slate:#7E97AC; --slate-deep:#C4D3DF;
+      --accent:#FF7150; --accent-ink:#FF9276; }
+  }
+  :root[data-theme="light"] { --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+    --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2; --line:#E5E4E1; --line-strong:#D3D2CE;
+    --slate:#3F5364; --slate-deep:#2C3A47; --accent:#FF5B35; --accent-ink:#C6360F; }
+  :root[data-theme="dark"] { --ground:#13171C; --surface:#1A2027; --surface-2:#212A33;
+    --ink:#E9ECEF; --ink-soft:#A6B2BC; --ink-faint:#6E7C87; --line:#29323B; --line-strong:#38434E;
+    --slate:#7E97AC; --slate-deep:#C4D3DF; --accent:#FF7150; --accent-ink:#FF9276; }
+
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink);
+    font-family:var(--sans); font-size:11pt; line-height:1.4; -webkit-font-smoothing:antialiased; }
+  .page { max-width: 8.1in; margin: 0 auto; padding: 0 0 .3in; }
+
+  .top { background: linear-gradient(180deg,var(--slate-deep),var(--slate));
+    color:#EAF0F5; border-bottom:2.5px solid var(--accent);
+    padding: 15px 22px; display:flex; align-items:baseline; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+  .top h1 { margin:0; font-size:19pt; font-weight:700; letter-spacing:-.01em; color:#fff; }
+  .top .ey { font-family:var(--mono); font-size:7.5pt; letter-spacing:.2em; text-transform:uppercase; color:#FFB59F; }
+  .top p { margin:.15rem 0 0; font-size:10pt; color:#CBD8E2; max-width:32rem; }
+
+  .body { padding: 16px 22px 0; }
+  h2 { font-family:var(--mono); font-size:8pt; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--accent-ink); margin: 0 0 .5rem; font-weight:700; }
+
+  /* lifecycle */
+  .flow { display:grid; grid-template-columns:repeat(3,1fr); gap:.55rem; margin:0 0 16px; }
+  .step { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:.6rem .7rem;
+    border-left:3px solid var(--accent); }
+  .step .n { font-family:var(--mono); font-weight:700; color:var(--accent-ink); font-size:8.5pt; }
+  .step h3 { margin:.1rem 0 .2rem; font-size:11pt; }
+  .step p { margin:0; font-size:9pt; color:var(--ink-soft); line-height:1.35; }
+
+  /* cheat table */
+  table { border-collapse:collapse; width:100%; font-size:10pt; margin-bottom:16px; }
+  td { padding:.34rem .5rem; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr td:first-child { font-weight:650; white-space:nowrap; width:11.2rem; color:var(--ink); }
+  tr:nth-child(even) { background:var(--surface-2); }
+
+  .btn { font-family:var(--mono); font-size:8.6pt; background:var(--slate); color:#fff;
+    border-radius:5px; padding:.05em .4em; white-space:nowrap; }
+  :root[data-theme="dark"] .btn { color:#0f141a; }
+  :root[data-theme="light"] .btn { color:#fff; }
+  kbd { font-family:var(--mono); font-size:8.6pt; background:var(--surface); border:1px solid var(--line-strong);
+    border-bottom-width:2px; border-radius:5px; padding:.02em .38em; color:var(--ink); }
+  .path b { color:var(--accent-ink); font-family:var(--mono); font-size:9pt; }
+
+  /* bottom strip */
+  .strip { display:grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap:.7rem; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:.7rem .8rem; }
+  .card.accent { border-left:3px solid var(--good); background: color-mix(in srgb, var(--good) 8%, var(--surface)); }
+  .card p { margin:.25rem 0 0; font-size:9pt; color:var(--ink-soft); line-height:1.4; }
+  .card .lead { color:var(--ink); font-weight:600; font-size:9.5pt; }
+  .live { display:flex; flex-direction:column; gap:.28rem; margin-top:.3rem; }
+  .live div { font-size:9pt; }
+  .live b { font-family:var(--mono); font-size:8.6pt; color:var(--accent-ink); }
+
+  .pills { display:flex; flex-wrap:wrap; gap:.3rem; margin-top:.35rem; }
+  .pill { display:inline-flex; font-family:var(--mono); font-size:7.6pt; font-weight:600;
+    padding:.14em .5em; border-radius:999px; color:#fff; }
+  .pill--won{background:#228B22} .pill--sub{background:#E5A800} .pill--draft{background:#609BD1}
+  .pill--lost{background:#808080} .pill--fresh{background:#228B22} .pill--watch{background:#E5A800} .pill--cold{background:#C11E1E}
+  .keyrow { display:flex; align-items:center; gap:.4rem; font-size:8.6pt; color:var(--ink-soft); margin-top:.3rem; }
+
+  .foot { padding: 12px 22px 0; font-size:8pt; color:var(--ink-faint); font-family:var(--mono); }
+
+  @page { size: Letter; margin: 12mm 13mm; }
+  @media print {
+    :root { --ground:#FFFFFF; --surface:#FFFFFF; --surface-2:#F5F3F1;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2; --line:#E5E4E1; --line-strong:#D3D2CE;
+      --slate:#3F5364; --slate-deep:#2C3A47; --accent:#FF5B35; --accent-ink:#C6360F; --good:#1E7D3A; }
+    body { background:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact; color-scheme:light; }
+    .page { max-width:none; }
+    .btn { color:#fff !important; }
+    .flow, .step, table, tr, .strip, .card { break-inside:avoid; }
+  }
+  /* page-specific: a two-column strip and a formula line */
+  .strip.two { grid-template-columns: 1fr 1fr; margin-bottom:16px; }
+  .formula { font-family:var(--mono); font-size:10pt; background:var(--surface-2); border-radius:6px;
+    padding:.4rem .7rem; margin:0 0 12px; color:var(--ink); }
+  /* page-specific: fit on one Letter page */
+  .body { padding-top:12px; }
+  .flow, table, .strip.two { margin-bottom:12px; }
+  .step p, .card p { font-size:8.6pt; line-height:1.3; }
+  table { font-size:9.5pt; }
+  td { padding:.26rem .5rem; }
+  .page { padding-bottom:0; }
+  .foot { padding-top:8px; }
+  /* v2: the methods card made the page spill; a little tighter everywhere */
+  .top { padding: 11px 22px; }
+  .top p { font-size:9.5pt; }
+  .step h3 { font-size:10.5pt; }
+  .step p, .card p { font-size:8.3pt; line-height:1.27; }
+  .card p { margin-top:.18rem; }
+  .card { padding:.55rem .7rem; }
+  table { font-size:9pt; }
+  td { padding:.2rem .5rem; }
+  .flow, table, .strip.two, .formula { margin-bottom:10px; }
+</style>
+
+<div class="page">
+  <div class="top">
+    <div>
+      <div class="ey">KOR Structural · Staff reviews</div>
+      <h1>How the staff grade is worked out</h1>
+      <p>Two things we can measure fairly from Deltek, each compared with the typical person doing the same kind of work. No ranking, no curve.</p>
+    </div>
+    <div class="pills" style="align-self:center">
+      <span class="pill pill--won">Above typical</span>
+      <span class="pill pill--draft">Typical</span>
+      <span class="pill pill--cold">Below typical</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <h2>The three steps</h2>
+    <div class="flow">
+      <div class="step"><span class="n">1 · BILLABLE</span><h3>How much of your time is on projects</h3><p>Hours on real projects <b style="color:var(--ink)">and on BD / marketing</b> ÷ the hours you were available, over the last 24 months. Leave (vacation, sick, stat holidays, time off) is taken out first. Neither leave nor BD time counts against anyone.</p></div>
+      <div class="step"><span class="n">2 · VALUE</span><h3>What your jobs earn per hour</h3><p>For each job: the fee billed ÷ the hours spent, compared with the typical job of the same fee size. Because teams change from job to job, the system works out each person's own share of that result across every project since 2020.</p></div>
+      <div class="step"><span class="n">3 · COMPARE</span><h3>Against the typical person in your role</h3><p>Engineers are compared with engineers and drafters with drafters, by where your hours go. Partners are graded the same way. <b style="color:var(--ink)">Typical = the median</b> on each measure: half the group is above it, half below. 100 = typical.</p></div>
+    </div>
+
+    <h2>The score</h2>
+    <div class="formula">Score = 75 + 0.4 × (billable − 100) + 0.6 × (value − 100)&nbsp;&nbsp;·&nbsp;&nbsp;75 = typical (the median)</div>
+
+    <div class="strip two">
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">A made-up example</h2>
+        <p>An engineer is on projects <b style="color:var(--ink)">9% more</b> than the typical engineer (billable 109), and their jobs earn <b style="color:var(--ink)">8% less</b> per hour than typical (value 92).</p>
+        <p class="lead" style="margin-top:.35rem">75 + 0.4 × 9 + 0.6 × (−8) = 73.8 → 74, a B</p>
+        <p>Busier than typical, slightly lower earning: close to typical overall.</p>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">Above, typical or below</h2>
+        <p>The value measure is an estimate, so every score comes with a likely range. A person is marked <b style="color:var(--ink)">Above</b> or <b style="color:var(--ink)">Below</b> typical only when the whole range sits on that side of 75. Otherwise they are <b style="color:var(--ink)">Typical</b>.</p>
+        <p>Letter grades follow the score: A 87–92, B 73–76, C 63–66, and so on.</p>
+      </div>
+    </div>
+
+    <h2>Who is in, who is not</h2>
+    <table>
+      <tr><td>Graded</td><td>Everyone with 500+ engineering or drafting hours in the last 24 months, partners included</td></tr>
+      <tr><td>Not graded</td><td>Under 500 production hours (too little to judge fairly): shown as n/a, with the reason</td></tr>
+      <tr><td>Left out</td><td>Ian, Daler, Tyler, Ken, and Jeremy (now a consultant)</td></tr>
+      <tr><td>Shown, not graded</td><td>Project health (how often jobs ran over budget): that belongs to the PM</td></tr>
+    </table>
+
+    <div class="strip" style="grid-template-columns: 1.7fr 1fr 1.1fr">
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">Standard methods</h2>
+        <p><b style="color:var(--ink)">Utilization</b> (billable %): the A&amp;E industry's standard productivity measure (Deltek's annual Clarity A&amp;E study).</p>
+        <p><b style="color:var(--ink)">Fee per hour</b> against same-size jobs: akin to the industry's net labour multiplier.</p>
+        <p><b style="color:var(--ink)">Ridge regression</b> ("adjusted plus-minus"): an established statistical method for crediting individuals for team results. Needed because Deltek does not record who earned what on fixed-fee jobs.</p>
+        <p><b style="color:var(--ink)">Median</b> as typical: one unusual person cannot move it.</p>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">Tested on our data</h2>
+        <p>Billable % from 2020–24 strongly predicts each person's 2025–26 billable %. The value method predicted results on new 2025–26 jobs better than a simple average of a person's jobs.</p>
+      </div>
+      <div class="card accent">
+        <h2 style="margin-bottom:.2rem; color:var(--good)">How to use it</h2>
+        <p class="lead">A starting point for the review conversation, not the verdict.</p>
+        <p>Click a person in the app to see their own working: both measures, the typical they are compared with, and why they landed where they did.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">KOR Operations · Financials → Historical → Employee Summary · 19 Dec 2026 · v3</div>
+</div>

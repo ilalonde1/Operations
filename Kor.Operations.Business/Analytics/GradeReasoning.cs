@@ -1,6 +1,5 @@
 #nullable enable
 using System.Globalization;
-using System.Text;
 
 namespace Kor.Operations.PMTools;
 
@@ -33,13 +32,13 @@ public static class GradeReasoning
         var good = new List<(double Pts, string Text)>();
         var weak = new List<(double Pts, string Text)>();
         (billPts >= 0 ? good : weak).Add((billPts,
-            $"billable time, {Pct(r.BillablePct)} of available hours against {Pct(typicalBillable)} for the typical {role} ({Points(billPts)})"));
+            $"billable time: {Pct(r.BillablePct)} of available hours, typical {role} {Pct(typicalBillable)} ({Points(billPts)})"));
         var valueVs = r.EfficiencyScore - 100;
         var lowVs = typicalValue > 0 ? r.ValueLow / typicalValue * 100 - 100 : 0;
         var highVs = typicalValue > 0 ? r.ValueHigh / typicalValue * 100 - 100 : 0;
         (valuePts >= 0 ? good : weak).Add((valuePts,
-            $"value of their work, {Signed(valueVs)} against the typical {role} with teammates accounted for " +
-            $"(80% range {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020) ({Points(valuePts)})"));
+            $"value of their work: {Signed(valueVs)} against the typical {role}, teammates accounted for " +
+            $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020) ({Points(valuePts)})"));
 
         // Context, not points: where the review period's work went well or badly (the JOB's result, all of its team's).
         var lines = r.Working.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
@@ -59,23 +58,26 @@ public static class GradeReasoning
         if (jobs.Count >= 2 && jobs[^1].ProjectIndex <= 0.9)
             context.Add($"weakest job {jobs[^1].Wbs1} {jobs[^1].ProjectName} ({jobs[^1].Hours.ToString("N0", Ic)} h, {Signed(jobs[^1].ProjectIndex * 100 - 100)})");
 
-        var sb = new StringBuilder();
-        sb.Append(Ic, $"{name}: {r.ProductivityScore:N0} ({r.ProductivityGrade}), {r.Band.ToLowerInvariant()} for {aRole} (80% range {r.ScoreLow:N0}–{r.ScoreHigh:N0}; typical = {PerformanceScoring.TypicalScore:0}, the median graded {role} on each measure).");
-        if (good.Count > 0) sb.Append(" Did well on ").Append(string.Join("; and ", good.Select(g => g.Text))).Append('.');
-        if (weak.Count > 0)
+        // One point per line, as bullets (Ian 19 Dec, on the paragraph: "make this more readable - maybe some bullet points?").
+        var bullets = new List<string>
         {
-            var dragged = -weak.Sum(w => w.Pts);
-            sb.Append(good.Count > 0 ? " Not as strong on " : " Weaker on ").Append(string.Join("; and ", weak.Select(w => w.Text)));
-            sb.Append(dragged >= 0.5 ? $", which brought the overall down by {dragged.ToString("N0", Ic)} point{(Math.Round(dragged) == 1 ? "" : "s")}." : ".");
-        }
+            $"Score {r.ProductivityScore.ToString("N0", Ic)} ({r.ProductivityGrade}), {r.Band.ToLowerInvariant()} for {aRole}; likely range {r.ScoreLow.ToString("N0", Ic)}–{r.ScoreHigh.ToString("N0", Ic)}. " +
+            $"Typical = {PerformanceScoring.TypicalScore:0}, the median graded {role} on each measure.",
+        };
+        foreach (var g in good) bullets.Add("Did well on " + g.Text + ".");
+        // The total is the sum of the points as SHOWN (each rounded), so "−2" and "−17" add up to 19 on the page, not 18.
+        var dragged = -weak.Sum(w => Math.Round(w.Pts, MidpointRounding.AwayFromZero));
+        foreach (var w in weak)
+            bullets.Add((good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
+        if (weak.Count > 0 && dragged >= 0.5)
+            bullets.Add($"Together that brought the overall down by {dragged.ToString("N0", Ic)} point{(Math.Round(dragged) == 1 ? "" : "s")}.");
         if (context.Count > 0)
-            sb.Append(" On the jobs themselves (the whole team's result, last ").Append(EmployeePerformanceService.ReviewWindowMonths.ToString(Ic))
-              .Append(" months): ").Append(string.Join("; ", context)).Append('.');
+            bullets.Add($"The jobs themselves (the whole team's result, last {EmployeePerformanceService.ReviewWindowMonths.ToString(Ic)} months): " + string.Join("; ", context) + ".");
         if (r.Band == "Typical" && Math.Abs(r.ProductivityScore - 75) >= 5)
-            sb.Append(" The range crosses typical, so the data cannot yet say this person is clearly above or below it.");
+            bullets.Add("The likely range crosses typical, so the data cannot yet say this person is clearly above or below it.");
         if (r.ValueExposure < 10)
-            sb.Append(Ic, $" Thin evidence: {r.ValueExposure:N0} projects' worth of hours since 2020, so the value figure leans toward typical.");
-        return sb.ToString();
+            bullets.Add($"Thin evidence: {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020, so the value figure leans toward typical.");
+        return string.Join("\n", bullets.Select(b => "• " + b));
     }
 
     /// <summary>A part this far from typical (100), in either direction, is named as more or less in the synopsis; closer is

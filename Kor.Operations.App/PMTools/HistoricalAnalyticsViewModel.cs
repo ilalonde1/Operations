@@ -167,7 +167,7 @@ namespace Kor.Operations.PMTools
             $"= the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. Typical scores {PerformanceScoring.TypicalScore:0}.";
         public string GradeLegendMeasuresHead => $"Two measures, last {EmployeePerformanceService.ReviewWindowMonths} months:";
         public string GradeLegendMeasures =>
-            "utilization (billable % of available hours, leave taken out; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
+            "utilization (billable % of available hours, leave taken out, BD and marketing time counted as productive; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
             "and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression " +
             "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
             $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0} × (% above or below typical on utilization) + " +
@@ -391,7 +391,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Production Hours", (row.TotalEngHrs + row.TotalDraftHrs).ToString("N0"), $"Engineering + checking + drafting hours in the period; under {EmployeePerformanceService.MinGradeProductionHours:N0} there is no grade"),
                 new DetailMetric("Eng / Draft Split", $"{row.EngPct:P0} / {row.DraftPct:P0}", "Production time split between engineering and drafting"),
                 new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
-                new DetailMetric("Billable %", row.BillablePct.ToString("P0"), "Hours on real project numbers ÷ available hours. The person's own time; overhead and admin count as not billable, leave does not count at all."),
+                new DetailMetric("Billable %", row.BillablePct.ToString("P0"), "Hours on real project numbers and on BD / marketing ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
                 new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
                 new DetailMetric("Billed Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Billed fee credited ÷ production hours, in dollars. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
                 new DetailMetric("Value (Own Effect)", $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})", $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, estimated over every project since 2020 ({row.ValueExposure:N0} projects' worth of hours; 80% range in brackets). The plain average over the review period's jobs is {row.RawValueIndex:0.00}."),
@@ -431,7 +431,7 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Explanation(
                 "How the grade works (row 10365):\n\n" +
                 $"1. Period: the last {months} months. Whole history is shown for context only.\n" +
-                "2. Billable % = hours on real project numbers ÷ available hours (leave taken out).\n" +
+                "2. Billable % = hours on real project numbers and on BD / marketing (99999-10, 99999-01) ÷ available hours (leave taken out). BD time never counts against anyone.\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant, estimated over every project since 2020 (it predicted each person's results on new 2025-26 jobs better than any simpler measure). It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
