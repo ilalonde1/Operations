@@ -61,7 +61,6 @@ public sealed class PerformanceScoringTests
         // Alone in a role: they are its typical person.
         Assert.Equal(75.0, rows[3].ProductivityScore, 6);
         Assert.Equal(1, rows[3].RoleGroupSize);
-        Assert.Equal(0.408248290463863, rows[0].ConsistencyScore, 12);
     }
 
     [Fact]

@@ -52,20 +52,8 @@ public static class PerformanceScoring
             ScoreWithinRole(groups);
             foreach (var row in groups)
             {
-                // Consistency: coefficient of variation of the period's hours across projects (lower = steadier)
-                var hrsPerProject = employeeProjectHours
-                    .Where(e => e.EmployeeId.Equals(row.EmployeeId, StringComparison.OrdinalIgnoreCase)
-                        && projectIsKnown(e.Wbs1) && (e.RecentEngHrs + e.RecentDraftHrs) > 0)
-                    // One value per project: a person with two Deltek IDs (row 10364) can have a row under each.
-                    .GroupBy(e => e.Wbs1, StringComparer.OrdinalIgnoreCase)
-                    .Select(g => g.Sum(e => e.RecentEngHrs + e.RecentDraftHrs))
-                    .ToList();
-                if (hrsPerProject.Count >= 3)
-                {
-                    var mean = hrsPerProject.Average();
-                    var stdDev = Math.Sqrt(hrsPerProject.Sum(h => (h - mean) * (h - mean)) / hrsPerProject.Count);
-                    row.ConsistencyScore = mean > 0 ? stdDev / mean : 0;
-                }
+                // "Workload Pattern" (CV of hours across projects) was removed 20 Dec on Ian's word "Remove the row" (#157089):
+                // it labelled 20 of 20 graded people Erratic (LiveWorkloadPattern).
 
                 // Peer comparison: compare Fee/Hr against employees with the same primary construction type
                 if (row.FeePerHr > 0 && !string.IsNullOrWhiteSpace(row.PrimaryConstructionType))

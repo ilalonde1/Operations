@@ -70,8 +70,6 @@ namespace Kor.Operations.PMTools
               " Shown for reviews; it does not change the score."
             : "Not enough hours in one of the two years to compare.";
 
-        public double ConsistencyScore { get; set; }
-        public string ConsistencyLabel => ConsistencyScore switch { < 0.3 => "Steady", < 0.6 => "Variable", _ => "Erratic" };
 
         // ── Peer Comparison ──
         /// <summary>Median Fee/Hr of employees in the same primary construction type.</summary>

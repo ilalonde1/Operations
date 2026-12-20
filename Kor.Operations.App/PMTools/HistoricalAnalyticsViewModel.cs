@@ -402,7 +402,6 @@ namespace Kor.Operations.PMTools
                     (row.HireDate.HasValue ? $"Hired {row.HireDate.Value:MMM yyyy}" : "No hire date in Deltek")
                     + (row.DeltekIds.Count > 1 ? $" (earliest of {row.DeltekIds.Count} Deltek IDs)" : "")),
                 new DetailMetric("Compared with", row.HasGrade ? $"Typical {row.GradeRole} ({row.RoleGroupSize} graded)" : row.NoGradeReason, "The grade compares this person with the typical (median) graded person in the same role, Engineering or Drafting. No ranking."),
-                new DetailMetric("Workload Pattern", row.ConsistencyLabel, $"CV of hours across projects in the period: {row.ConsistencyScore:N2}. Steady < 0.3, Variable < 0.6, Erratic ≥ 0.6"),
 
                 DetailMetric.Header($"LAST {months} MONTHS (THE REVIEW PERIOD)", "#2563EB"),
                 new DetailMetric("Projects Worked On", row.ProjectCount.ToString(), "Projects with this person's engineering or drafting hours in the period"),

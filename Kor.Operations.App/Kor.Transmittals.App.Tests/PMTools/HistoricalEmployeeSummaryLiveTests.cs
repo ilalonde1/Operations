@@ -480,9 +480,9 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// Jim X39, Ian 20 Dec: "Workload Pattern" shows Erratic for most people. Read-only: for each person on the Performance
     /// Summary, the measure as built (PerformanceScoring.ScoreEmployeesSecondPass: coefficient of variation of the review
     /// window's production hours ACROSS PROJECTS; Steady &lt; 0.3, Variable &lt; 0.6, Erratic otherwise), recomputed here and
-    /// checked against the row, beside two candidates: how concentrated the hours are (top job's share; jobs holding 80%)
+    /// labelled with the removed row's thresholds (the row was removed 20 Dec on Ian's word, #157089), beside two candidates: how concentrated the hours are (top job's share; jobs holding 80%)
     /// and the week-to-week spread of billable hours over the loader's 12 weeks (EmployeeAnalyticsService weekly query).
-    /// Prints the label counts and the quartiles of each. Asserts only that the recomputation matches the row.
+    /// Prints the label counts and the quartiles of each. Asserts nothing.
     /// </summary>
     [Fact]
     public async System.Threading.Tasks.Task LiveWorkloadPattern()
@@ -505,6 +505,8 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             var mean = v.Average();
             return mean > 0 ? Math.Sqrt(v.Sum(h => (h - mean) * (h - mean)) / v.Count) / mean : 0;
         }
+        // The removed row's own thresholds (Ian 20 Dec "Remove the row", #157089), kept here as the record of why.
+        static string OldLabel(double cv) => cv switch { < 0.3 => "Steady", < 0.6 => "Variable", _ => "Erratic" };
         static string Q(IEnumerable<double> v)
         {
             var s = v.OrderBy(x => x).ToList();
@@ -524,7 +526,6 @@ public sealed class HistoricalEmployeeSummaryLiveTests
                 .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.Sum(h => h.RecentEngHrs + h.RecentDraftHrs)).OrderByDescending(x => x).ToList();
             var cv = perJob.Count >= 3 ? Cv(perJob) : 0;
-            Assert.Equal(r.ConsistencyScore, cv, 9);
             var total = perJob.Sum();
             var top = total > 0 ? perJob[0] / total : 0;
             var j80 = 0; var run = 0.0;
@@ -536,10 +537,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             lines.Add((r, perJob.Count, cv, top, j80, Cv(workedBill), worked.Count));
         }
         foreach (var x in lines.OrderBy(x => x.R.GradeRole).ThenByDescending(x => x.R.ProductivityScore))
-            _out.WriteLine($"{x.R.EmployeeName,-24} {x.R.GradeRole,-11} {(x.R.HasGrade ? x.R.ProductivityScore.ToString("0") : "n/a"),5}  {x.Jobs,4}  {x.Cv,14:0.00} {x.R.ConsistencyLabel,-9} {x.Top,8:P0}  {x.J80,12}  {x.WeekCv,14:0.00}  {x.Weeks,5}");
+            _out.WriteLine($"{x.R.EmployeeName,-24} {x.R.GradeRole,-11} {(x.R.HasGrade ? x.R.ProductivityScore.ToString("0") : "n/a"),5}  {x.Jobs,4}  {x.Cv,14:0.00} {OldLabel(x.Cv),-9} {x.Top,8:P0}  {x.J80,12}  {x.WeekCv,14:0.00}  {x.Weeks,5}");
 
         var graded = lines.Where(x => x.R.HasGrade).ToList();
-        _out.WriteLine($"GRADED {graded.Count}: labels " + string.Join(", ", graded.GroupBy(x => x.R.ConsistencyLabel).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
+        _out.WriteLine($"GRADED {graded.Count}: labels " + string.Join(", ", graded.GroupBy(x => OldLabel(x.Cv)).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
         _out.WriteLine("  CV across jobs:       " + Q(graded.Select(x => x.Cv)));
         _out.WriteLine("  jobs (3+ needed):     " + Q(graded.Select(x => (double)x.Jobs)));
         _out.WriteLine("  top job share:        " + Q(graded.Select(x => x.Top)));
