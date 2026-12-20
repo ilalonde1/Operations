@@ -582,13 +582,8 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             .GroupBy(q => idToPerson[q.EmployeeId], StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var leave = EmployeePerformanceService.LeaveWbs1.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        double? Billable(IEnumerable<QuarterlyEmployeeHours> q)
-        {
-            var l = q.ToList();
-            var avail = l.Where(h => !leave.Contains(h.Wbs1)).Sum(h => h.TotalHrs);
-            if (avail < 300) return null;
-            return (l.Sum(h => h.BillableHrs) + EmployeePerformanceService.BdCreditWeight * l.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.TotalHrs)) / avail;
-        }
+        double? Billable(IEnumerable<QuarterlyEmployeeHours> q) => EmployeeTrend.BillablePct(q);   // the screen's definition (review 5797)
+        double? billableBand = null;
         double? Value(IEnumerable<QuarterlyEmployeeHours> q)
         {
             double w = 0, s = 0;
@@ -623,6 +618,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             var noise = graded.Where(p => odd[p.EmployeeId].HasValue && even[p.EmployeeId].HasValue)
                 .Select(p => Math.Abs(odd[p.EmployeeId]!.Value - even[p.EmployeeId]!.Value)).OrderBy(x => x).ToList();
             var band = noise.Count > 0 ? noise[(int)Math.Floor(0.8 * (noise.Count - 1))] : double.NaN;
+            if (label == "billable %") billableBand = band;
             var pairs = graded.Where(p => rec[p.EmployeeId].HasValue && ear[p.EmployeeId].HasValue).ToList();
             var rho = Spearman(pairs.Select(p => rec[p.EmployeeId]!.Value), pairs.Select(p => ear[p.EmployeeId]!.Value));
             _out.WriteLine($"\nTREND {label}: noise band (80th pct of |odd - even| quarters, n {noise.Count}) = {band:0.0} pts of typical; median |odd-even| {(noise.Count > 0 ? noise[noise.Count / 2] : double.NaN):0.0}; recent vs earlier rank rho {rho:0.00} (n {pairs.Count})");
@@ -639,6 +635,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
 
         // The screen's own code (EmployeeTrend, billable % only) must give the band and calls printed above.
         var prodBand = EmployeeTrend.Apply(graded, quarterly);
+        Assert.Equal(billableBand!.Value, prodBand!.Value, 9);   // the screen's code and this readout agree (review 5797)
         _out.WriteLine($"\nEmployeeTrend.Apply (the screen's code): band {prodBand:0.0}; " +
             string.Join(", ", graded.GroupBy(r => r.BillableTrend).OrderBy(g => g.Key).Select(g => $"{(g.Key == "" ? "no trend" : g.Key)} {g.Count()}")));
 

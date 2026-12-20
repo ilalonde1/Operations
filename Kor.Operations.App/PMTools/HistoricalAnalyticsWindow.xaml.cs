@@ -85,7 +85,16 @@ namespace Kor.Operations.PMTools
                 StatusText.Text = $"Loaded {rows.Count} projects — {_vm.VisibleCount} visible.";
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
                 // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
-                try { _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None))); }
+                try
+                {
+                    _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None)));
+                    // A person's details already open get their trend card now, not on the next click (review 5797).
+                    if (_vm.IsPerformanceSummaryView && EmployeeGrid.SelectedItem is EmployeeSummaryRow open)
+                    {
+                        await _vm.SetEmployeeSummaryDetail(open);
+                        UpdateDetailVisibility();
+                    }
+                }
                 catch (Exception qex) { Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load."); }
             }
             catch (Exception ex)

@@ -57,7 +57,9 @@ public static class EmployeeTrend
             .GroupBy(q => idToPerson[q.EmployeeId], StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         static int Qi(QuarterlyEmployeeHours q) => q.Year * 4 + (q.Quarter - 1);
-        var last = quarterly.Max(Qi);
+        // The newest quarter with time, never past today's (a future-dated entry must not move the window; review 5797).
+        var today = DateTime.Today;
+        var last = Math.Min(quarterly.Max(Qi), today.Year * 4 + (today.Month - 1) / 3);
 
         Dictionary<string, double?> VsTypical(Func<QuarterlyEmployeeHours, bool> slice)
         {

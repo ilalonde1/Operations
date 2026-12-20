@@ -444,7 +444,9 @@ namespace Kor.Operations.PMTools
             // improve should have a bold heading - they're actionable steps to improve").
             // The trend sits right under the reasons and actions, where it is read (Ian 20 Dec #157085: shown, not scored).
             if (!string.IsNullOrWhiteSpace(row.BillableTrend))
-                metrics.Insert(0, DetailMetric.Explanation(row.BillableTrendExplained, "#E0F2FE", $"Trend: {row.BillableTrend} (not part of the score)"));
+                metrics.Insert(0, DetailMetric.Explanation(row.BillableTrendExplained +
+                    " (The Trajectory further down is a different thing: the saved quarterly grades.)",
+                    "#E0F2FE", $"Trend: {row.BillableTrend} (not part of the score)"));
             if (!string.IsNullOrWhiteSpace(row.Actions)) metrics.Insert(0, DetailMetric.Explanation(row.Actions, "#DCFCE7", "Actions to improve"));
             if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3", row.Synopsis));
             metrics.AddRange(trendMetrics);
@@ -563,15 +565,20 @@ namespace Kor.Operations.PMTools
         private double? _trendBand;
         /// <summary>The trend's noise band in points of typical, once the quarterly hours are in (EmployeeTrend).</summary>
         public double? TrendBand { get => _trendBand; private set { if (SetField(ref _trendBand, value)) OnPropertyChanged(nameof(GradePlainTrend)); } }
+        private bool _quarterlyLoaded;
         public string GradePlainTrend => TrendBand is double band
-            ? $"Trend (in each person's details): billable time in the last 12 months against the 12 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0} points); otherwise Steady. Shown for reviews, not part of the score."
-            : "Trend (in each person's details): billable time in the last 12 months against the 12 before - loading.";
+            ? $"Trend (in each person's details): billable time in the last 4 quarters (this one so far) against the 4 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0} points); otherwise Steady. Shown for reviews, not part of the score."
+            : _quarterlyLoaded
+                ? "Trend: not enough quarterly hours on record to tell a real change from the normal wobble, so no trend is shown."
+                : "Trend (in each person's details): billable time in the last 4 quarters against the 4 before - loading.";
 
         /// <summary>Per-person hours by quarter since 2020, for the trend; the grade is rebuilt once with them.</summary>
         public void SetQuarterlyHours(List<QuarterlyEmployeeHours> hours)
         {
             _quarterlyHours = hours ?? new List<QuarterlyEmployeeHours>();
+            _quarterlyLoaded = true;
             if (_gradeCache is not null) TrendBand = EmployeeTrend.Apply(_gradeCache, _quarterlyHours);
+            OnPropertyChanged(nameof(GradePlainTrend));   // also when the band stays null: "loading" becomes "not enough" (review 5797)
         }
 
         public void SetEmployeeWeeklyHours(List<EmployeeWeeklyHours> hours)

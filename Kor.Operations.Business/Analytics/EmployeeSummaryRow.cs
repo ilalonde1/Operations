@@ -63,7 +63,7 @@ namespace Kor.Operations.PMTools
             ? $"{BillableTrend}: {before:0} → {now:0}"
             : "—";
         public string BillableTrendExplained => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before && TrendBand is double band
-            ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 12 months before, {now:0} in the last 12 months. " +
+            ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 4 quarters before, {now:0} in the last 4 quarters (this one so far). " +
               (BillableTrend == "Steady"
                   ? $"A change of {System.Math.Abs(now - before):0} points is within the normal wobble (±{band:0}), so it is Steady."
                   : $"A change of {now - before:+0;-0} points is bigger than the normal wobble (±{band:0}), so it is {BillableTrend}.") +
@@ -189,10 +189,6 @@ namespace Kor.Operations.PMTools
             >= 50 => 2,
             _ => 1
         };
-
-        // ── Trend (from stored snapshots) ──
-        public string Trend { get; set; } = "";
-        public string TrendTooltip { get; set; } = "";
 
         public string ProductivityColor => !HasGrade ? "#9CA3AF" : ProductivityScore switch
         {
