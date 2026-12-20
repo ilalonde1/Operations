@@ -66,8 +66,8 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// <summary>
     /// Ian, 19 Dec: "should there be more weight given to people doing bd work in the evaluation. Conor and Jim and Omar
     /// do a lot. Kevin and Jason do little". Read-only: each graded person's last-24-month hours on Business Development
-    /// (99999-10) and Promotional &amp; Marketing (99999-01), which count as productive since Ian's "yes" that day (they are
-    /// inside TotalBillableHrs as BdHrs); and what their billable % and score would be WITHOUT them (each role's typical
+    /// (99999-10) and Promotional &amp; Marketing (99999-01), which count at EmployeePerformanceService.BdCreditWeight of a
+    /// project hour (Ian 19 Dec; inside TotalBillableHrs); and what their billable % and score would be WITHOUT them (each role's typical
     /// recomputed), so the effect of the rule can be read off. Asserts nothing.
     /// </summary>
     [Fact]
@@ -89,7 +89,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%-BD  score if BD did NOT count");
         foreach (var role in summary.GroupBy(r => r.GradeRole))
         {
-            var withoutBd = role.Select(r => (Row: r, BdH: r.BdHrs, Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs - r.BdHrs) / r.TotalAllHrs : 0)).ToList();
+            var withoutBd = role.Select(r => (Row: r, BdH: r.BdHrs, Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs - EmployeePerformanceService.BdCreditWeight * r.BdHrs) / r.TotalAllHrs : 0)).ToList();
             var typAlt = PerformanceScoring.Median(withoutBd.Select(x => x.Alt).ToList());
             foreach (var x in withoutBd.OrderByDescending(x => x.BdH))
             {

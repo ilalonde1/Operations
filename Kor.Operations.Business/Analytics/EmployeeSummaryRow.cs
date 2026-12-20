@@ -16,11 +16,17 @@ namespace Kor.Operations.PMTools
 
         public double TotalEngHrs { get; init; }
         public double TotalDraftHrs { get; init; }
-        /// <summary>Billable hours in the review period: project hours PLUS BD and marketing hours (<see cref="BdHrs"/>;
-        /// Ian 19 Dec: BD time never counts against anyone). Not project hours alone.</summary>
+        /// <summary>Billable hours in the review period: project hours PLUS BD and marketing hours (<see cref="BdHrs"/>) at
+        /// EmployeePerformanceService.BdCreditWeight (half) of a project hour (Ian 19 Dec). Not project hours alone.</summary>
         public double TotalBillableHrs { get; init; }
-        /// <summary>The review period's hours on BD (99999-10) and marketing (99999-01), already inside <see cref="TotalBillableHrs"/>.</summary>
+        /// <summary>The review period's hours on BD (99999-10) and marketing (99999-01); <see cref="TotalBillableHrs"/>
+        /// holds them at EmployeePerformanceService.BdCreditWeight of a project hour.</summary>
         public double BdHrs { get; init; }
+        /// <summary>Review-period hours that were neither project-billable, BD nor leave (overhead, admin, non-billable
+        /// project time).</summary>
+        public double NonBillableHrs { get; init; }
+        /// <summary>The largest two places <see cref="NonBillableHrs"/> went, by name and hours (for the improvement points).</summary>
+        public IReadOnlyList<(string Code, double Hours)> TopNonBillable { get; init; } = Array.Empty<(string, double)>();
         public double TotalAllHrs { get; init; }
 
         public double EngPct => (TotalEngHrs + TotalDraftHrs) > 0

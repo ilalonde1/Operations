@@ -138,12 +138,13 @@ public sealed class EmployeePerformanceServiceTests
         Assert.Equal(0.75, row.BillablePct, 6);
     }
 
-    /// <summary>Ian 19 Dec: BD time must not count against the person. BD (99999-10) and marketing (99999-01) hours are
-    /// productive; other overhead (99999-00) is not.</summary>
+    /// <summary>Ian 19 Dec: BD counts, "but not with the same weight as project work that is directly billable". BD
+    /// (99999-10) and marketing (99999-01) hours earn BdCreditWeight (half) of a project hour; other overhead earns none.</summary>
     [Fact]
-    public void Build_BdAndMarketingHoursCountAsBillable_OtherOverheadDoesNot()
+    public void Build_BdAndMarketingHoursCountAtHalfWeight_OtherOverheadDoesNot()
     {
-        // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = 750 / 1000 = 75%.
+        // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = (600 + 0.5 x 150) / 1000.
+        Assert.Equal(0.5, EmployeePerformanceService.BdCreditWeight);
         var rows = EmployeePerformanceService.Build(
             [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
             [
@@ -156,11 +157,16 @@ public sealed class EmployeePerformanceServiceTests
 
         var row = Assert.Single(rows);
         Assert.Equal(1000.0, row.TotalAllHrs, 6);
-        Assert.Equal(0.75, row.BillablePct, 6);
+        Assert.Equal(0.675, row.BillablePct, 6);
         // The BD rows carry no billable hours of their own (as Deltek's Admin / NonBillable labour codes would leave them);
-        // they count anyway, all 150 h, and are shown apart (review 5743).
+        // they count anyway, at half weight, and are shown apart in full (review 5743).
         Assert.Equal(150.0, row.BdHrs, 6);
-        Assert.Equal(750.0, row.TotalBillableHrs, 6);
+        Assert.Equal(675.0, row.TotalBillableHrs, 6);
+        // Where the rest went, for the improvement points: the 250 h of general overhead, by name.
+        Assert.Equal(250.0, row.NonBillableHrs, 6);
+        Assert.Equal("overhead 99999-00", row.TopNonBillable[0].Code);   // no Deltek name in this fixture
+        Assert.Equal("General Overhead (99999-00)", EmployeePerformanceService.OverheadKey("99999-00", false, " General Overhead "));
+        Assert.Equal("non-billable time on projects", EmployeePerformanceService.OverheadKey("30847-01", true, "Cambie"));
         Assert.True(EmployeePerformanceService.IsBd(" 99999-10 "));
         Assert.False(EmployeePerformanceService.IsBd("99999-00"));
     }

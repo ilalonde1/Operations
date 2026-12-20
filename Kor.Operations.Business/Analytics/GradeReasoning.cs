@@ -77,7 +77,61 @@ public static class GradeReasoning
             bullets.Add("The likely range crosses typical, so the data cannot yet say this person is clearly above or below it.");
         if (r.ValueExposure < 10)
             bullets.Add($"Thin evidence: {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020, so the value figure leans toward typical.");
-        return string.Join("\n", bullets.Select(b => "• " + b));
+
+        var text = string.Join("\n", bullets.Select(b => "• " + b));
+        var improve = Improvements(r, typicalBillable, byBand, jobs);
+        return improve.Count == 0 ? text : text + "\nTo improve:\n" + string.Join("\n", improve.Select(b => "• " + b));
+    }
+
+    /// <summary>
+    /// Specific points for improvement, each from the person's own figures (Ian 19 Dec: "I'm gonna get a lot of moaning
+    /// about this - though I think it's accurate. Can we add some bullet points for improvement - specific?"). How many
+    /// project hours a month close the billable gap and where the non-billable time went; which job size and which job
+    /// pulled the value down; points are "about" because the typical moves when anyone's figures do.
+    /// </summary>
+    public static List<string> Improvements(EmployeeSummaryRow r, double typicalBillable,
+        IReadOnlyList<(string Band, double Hours, double Index)> byBand,
+        IReadOnlyList<GradeWorkingLine> jobs)
+    {
+        var list = new List<string>();
+        if (!r.HasGrade) return list;
+        var months = (double)EmployeePerformanceService.ReviewWindowMonths;
+
+        if (typicalBillable > 0 && r.BillablePct < typicalBillable - 0.005 && r.TotalAllHrs > 0)
+        {
+            var perMonth = (typicalBillable - r.BillablePct) * r.TotalAllHrs / months;
+            var pts = PerformanceScoring.BillableWeight * (100 - r.BillableRateScore);
+            var where = r.TopNonBillable.Count == 0 ? ""
+                : " Most non-billable time went to " + string.Join(" and ", r.TopNonBillable.Select(o =>
+                    $"{o.Code} (about {(o.Hours / months).ToString("N0", Ic)} h a month)")) + ".";
+            list.Add($"Billable time: about {perMonth.ToString("N0", Ic)} more project hours a month would bring it from {Pct(r.BillablePct)} " +
+                     $"to the typical {Pct(typicalBillable)}, worth about {pts.ToString("N0", Ic)} points.{where}");
+        }
+
+        if (r.EfficiencyScore < 100 - SynopsisMargin)
+        {
+            var pts = PerformanceScoring.EfficiencyWeight * (100 - r.EfficiencyScore);
+            var weakBand = byBand.Count >= 2 && byBand[^1].Index <= 0.95 ? byBand[^1] : default;
+            var lead = weakBand.Band is null
+                ? "Value of work: jobs earn less per hour than typical for their size"
+                : $"Value of work: {weakBand.Band} jobs are the biggest lever, billing {Signed(weakBand.Index * 100 - 100)} against typical for their size ({weakBand.Hours.ToString("N0", Ic)} h)";
+            var job = jobs.Count >= 2 && jobs[^1].ProjectIndex <= 0.9
+                ? $" Start with {jobs[^1].Wbs1} {jobs[^1].ProjectName} ({Signed(jobs[^1].ProjectIndex * 100 - 100)}): compare its fee with the hours spent, and where scope grew without a fee change."
+                : " Compare fee with hours spent on those jobs, and where scope grew without a fee change.";
+            list.Add($"{lead}; reaching typical is worth about {pts.ToString("N0", Ic)} points.{job}");
+        }
+
+        if (list.Count == 0)
+        {
+            var bestBand = byBand.Count >= 2 && byBand[0].Index >= 1.05 ? byBand[0] : default;
+            list.Add(bestBand.Band is null
+                ? "At or above typical on both measures: the aim is to hold it."
+                : $"At or above typical on both measures: the aim is to hold it. {bestBand.Band} jobs bill {Signed(bestBand.Index * 100 - 100)} against typical for their size; how those are run is worth sharing.");
+        }
+
+        if (r.ValueExposure < 10)
+            list.Add("More project hours across more jobs will firm up the value figure, which leans toward typical until then.");
+        return list;
     }
 
     /// <summary>A part this far from typical (100), in either direction, is named as more or less in the synopsis; closer is

@@ -93,12 +93,54 @@ public sealed class GradeSynopsisTests
         var r = Row(96, 100 - 16.6 / 0.6, "Below typical", 57);
         r.ScoreLow = 50; r.ScoreHigh = 66; r.ValueLow = 0.6; r.ValueHigh = 0.85;
         var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 0.92);
-        var lines = text.Split('\n');
+        var lines = text.Split('\n').Where(l => l != "To improve:").ToArray();   // the one heading line is not a bullet
         Assert.All(lines, l => Assert.StartsWith("• ", l));
         Assert.StartsWith("• Score 57 (D+), below typical for an engineer", lines[0]);
         Assert.Contains(lines, l => l.Contains("(−2 pts)"));
         Assert.Contains(lines, l => l.Contains("(−17 pts)"));
         Assert.Contains("• Together that brought the overall down by 19 points.", lines);
+    }
+
+    /// <summary>Ian 19 Dec: "Can we add some bullet points for improvement - specific?". Below typical on billable time:
+    /// the hours a month that close the gap, the points it is worth, and where the non-billable time went.</summary>
+    [Fact]
+    public void Improvements_BillableGap_GivesHoursAMonthPointsAndWhereTheTimeWent()
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, Band = "Typical", ProductivityScore = 72,
+            BillableRateScore = 79 / 0.9, EfficiencyScore = 100, ValueExposure = 40,
+            TotalAllHrs = 3000, TotalBillableHrs = 2370,                       // 79% against a typical 90%
+            TopNonBillable = new List<(string, double)> { ("general overhead (99999-00)", 480) },
+        };
+        var list = GradeReasoning.Improvements(r, 0.90, Array.Empty<(string, double, double)>(), Array.Empty<GradeWorkingLine>());
+        var line = Assert.Single(list);
+        // (90% - 79%) x 3000 h / 24 months = 13.75 h a month -> "14"; 0.4 x (100 - 87.8) = 4.9 -> "5".
+        Assert.StartsWith("Billable time: about 14 more project hours a month would bring it from 79% to the typical 90%, worth about 5 points.", line);
+        Assert.Contains("general overhead (99999-00) (about 20 h a month)", line);
+    }
+
+    [Fact]
+    public void Improvements_AtOrAboveTypicalOnBoth_SaysHoldIt()
+    {
+        var r = Row(104, 106, "Typical", 79);
+        var list = GradeReasoning.Improvements(r, 0.90, Array.Empty<(string, double, double)>(), Array.Empty<GradeWorkingLine>());
+        Assert.Equal("At or above typical on both measures: the aim is to hold it.", Assert.Single(list));
+    }
+
+    [Fact]
+    public void Reasoning_EndsWithAToImproveBlock()
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, Band = "Below typical", ProductivityScore = 60,
+            BillableRateScore = 96, EfficiencyScore = 80, ValueExposure = 40, TotalAllHrs = 3000, TotalBillableHrs = 2592,
+        };
+        var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 1.0);
+        var parts = text.Split("\nTo improve:\n");
+        Assert.Equal(2, parts.Length);
+        Assert.All(parts[1].Split('\n'), l => Assert.StartsWith("• ", l));
+        Assert.Contains("Value of work:", parts[1]);
     }
 
     private static string GradeSynopsis(EmployeeSummaryRow r) => GradeReasoning.Synopsis(r);

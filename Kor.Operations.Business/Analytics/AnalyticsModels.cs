@@ -48,6 +48,9 @@ public sealed class EmployeeProjectHours
     /// <summary>Leave in the review period (EmployeePerformanceService.LeaveWbs1): not available time, so it is taken
     /// out of billable % (row 10365: Jason's 241 h of holiday and vacation counted against him).</summary>
     public double RecentLeaveHrs { get; init; }
+    /// <summary>The project's (or overhead code's) name in Deltek PR, top level; empty if not read. Used to name where
+    /// non-billable time went in the improvement points (e.g. 99999-07), so no code list is typed into the app.</summary>
+    public string Wbs1Name { get; init; } = "";
 }
 
 public sealed class QuarterlyEmployeeHours

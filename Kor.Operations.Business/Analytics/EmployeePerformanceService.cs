@@ -10,7 +10,8 @@ namespace Kor.Operations.PMTools;
 /// HOW A GRADE IS CALCULATED (the evidence for each step is in HistoricalEmployeeSummaryLiveTests, live 19 Dec):
 ///  1. Period: the last <see cref="ReviewWindowMonths"/> months of Deltek time. Career figures are shown beside it,
 ///     never mixed in.
-///  2. Billable % = hours on real project numbers and on BD / marketing (<see cref="BdWbs1"/>) ÷ AVAILABLE hours (all
+///  2. Billable % = hours on real project numbers, plus BD / marketing hours (<see cref="BdWbs1"/>) at
+///     <see cref="BdCreditWeight"/>, ÷ AVAILABLE hours (all
 ///     hours minus leave: <see cref="LeaveWbs1"/>).
 ///     Leave is not performance (Jason Stuart had 241 h of holiday, vacation and time off counted against him).
 ///  3. Value, like with like and teammates held constant: each project's billed fee (posted + unposted) ÷ its
@@ -43,11 +44,26 @@ public static class EmployeePerformanceService
     public static readonly IReadOnlyList<string> LeaveWbs1 = new[] { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
 
     /// <summary>Deltek overhead codes for Business Development (99999-10) and Promotional &amp; Marketing (99999-01). Their
-    /// hours count as productive in billable % (Ian 19 Dec, asked whether BD should weigh more, said "yes" to counting it
-    /// instead of against the person; live then: 1,028 h firm-wide in 24 months, Jim 293, Conor 153, Omar 108).</summary>
+    /// hours count in billable % at <see cref="BdCreditWeight"/> (Ian 19 Dec: "yes" to counting them instead of against the
+    /// person, then "not with the same weight as project work that is directly billable"; live then: 1,028 h firm-wide in
+    /// 24 months, Jim 293, Conor 153, Omar 108).</summary>
     public static readonly IReadOnlyList<string> BdWbs1 = new[] { "99999-10", "99999-01" };
 
     public static bool IsBd(string wbs1) => BdWbs1.Contains((wbs1 ?? "").Trim(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What one BD or marketing hour earns in billable %, as a share of a project hour. Ian 19 Dec: BD should be
+    /// "weighed but not with the same weight as project work that is directly billable". Half: it wins the work the
+    /// billable hours come from, but earns no fee itself. One number to change if the partners settle on another.</summary>
+    public const double BdCreditWeight = 0.5;
+
+    /// <summary>A plain name for where non-billable time went: project numbers as "non-billable time on projects", an
+    /// overhead code by its Deltek name with the code ("General Overhead (99999-00)"), or the code alone if unnamed.</summary>
+    public static string OverheadKey(string wbs1, bool isProject, string? name = null)
+    {
+        var w = (wbs1 ?? "").Trim();
+        if (isProject) return "non-billable time on projects";
+        return string.IsNullOrWhiteSpace(name) ? "overhead " + w : $"{name.Trim()} ({w})";
+    }
 
     /// <summary>Fee sizes for "like with like" (the same bands as Historical's Fee Band view).</summary>
     public static readonly (string Label, double Min, double Max)[] FeeBands =
@@ -102,13 +118,24 @@ public static class EmployeePerformanceService
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
                 var engHrs = recent.Sum(e => e.RecentEngHrs);
                 var draftHrs = recent.Sum(e => e.RecentDraftHrs);
-                // BD and marketing time counts as productive, never against the person (Ian 19 Dec, "yes"). Deliberately
-                // ALL hours on those codes, whatever the labour code (project hours drop Admin / NonBillable codes): BD is
-                // never a project's admin, and Ian's rule is that BD time does not count against anyone.
+                // BD and marketing time earns credit at BdCreditWeight of a project hour (Ian 19 Dec: "yes" to counting it,
+                // then "should biz dev be weighed but not with the same weight as project work that is directly billable").
+                // Deliberately ALL hours on those codes, whatever the labour code (project hours drop Admin / NonBillable
+                // codes): BD is never a project's admin.
                 var bdHrs = allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.RecentTotalHrs);
-                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs) + bdHrs;
+                var projectBillable = allEntries.Sum(e => e.RecentBillableHrs);
+                var ownBillable = projectBillable + BdCreditWeight * bdHrs;
                 var leave = allEntries.Sum(e => e.RecentLeaveHrs);
                 var available = allEntries.Sum(e => e.RecentTotalHrs) - leave;
+                // Where the rest of the available time went (for the improvement points): hours that are neither project
+                // billable, BD nor leave, by code; the largest is named.
+                var otherTime = allEntries
+                    .Where(e => !IsBd(e.Wbs1) && !LeaveWbs1.Contains(e.Wbs1, StringComparer.OrdinalIgnoreCase))
+                    .GroupBy(e => OverheadKey(e.Wbs1, projectLookup.ContainsKey(e.Wbs1), e.Wbs1Name), StringComparer.OrdinalIgnoreCase)
+                    .Select(og => (Code: og.Key, Hours: og.Sum(e => e.RecentTotalHrs - e.RecentBillableHrs)))
+                    .Where(o => o.Hours > 0.5)
+                    .OrderByDescending(o => o.Hours)
+                    .ToList();
 
                 // One line per project (a person with two Deltek IDs can have a row under each, row 10364).
                 var working = recent
@@ -151,7 +178,7 @@ public static class EmployeePerformanceService
                 var careerProd = onProjects.Sum(e => e.EngHrs + e.DraftHrs);
                 var careerBilled = onProjects.Sum(e => BilledPerHour(projectLookup[e.Wbs1]) * (e.EngHrs + e.DraftHrs));
                 var careerAll = allEntries.Sum(e => e.TotalHrs);
-                var careerOwnBillable = allEntries.Sum(e => e.BillableHrs) + allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.TotalHrs);
+                var careerOwnBillable = allEntries.Sum(e => e.BillableHrs) + BdCreditWeight * allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.TotalHrs);
 
                 var id = g.Key;
                 var prod = engHrs + draftHrs;
@@ -168,6 +195,8 @@ public static class EmployeePerformanceService
                     TotalDraftHrs = draftHrs,
                     TotalBillableHrs = ownBillable,
                     BdHrs = bdHrs,
+                    NonBillableHrs = otherTime.Sum(o => o.Hours),
+                    TopNonBillable = otherTime.Take(2).Select(o => (o.Code, o.Hours)).ToList(),
                     TotalAllHrs = Math.Max(0, available),
                     LeaveHrs = leave,
                     AttributedFee = working.Sum(w => w.BilledShare),

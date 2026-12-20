@@ -65,10 +65,12 @@ SELECT
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentBillableHrs,
     SUM(CASE WHEN {recent} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentTotalHrs,
-    SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs
+    SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs,
+    MAX(pr.Name) AS Wbs1Name
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
+LEFT JOIN [{_catalog}].dbo.PR pr ON pr.WBS1 = t.WBS1 AND pr.WBS2 = ' ' AND pr.WBS3 = ' '
 WHERE t.Employee IS NOT NULL
   AND (UPPER(COALESCE(ec.Status, 'A')) = 'A'{foldedClause})
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
@@ -97,6 +99,7 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
                 RecentBillableHrs = GetDouble(r, 11),
                 RecentTotalHrs = GetDouble(r, 12),
                 RecentLeaveHrs = GetDouble(r, 13),
+                Wbs1Name = GetTrimmed(r, 14),
             });
         }
 
