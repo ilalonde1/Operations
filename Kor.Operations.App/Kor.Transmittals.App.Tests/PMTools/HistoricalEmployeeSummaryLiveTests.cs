@@ -476,6 +476,77 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine($"  billable % (leave out): 2020-24 predicts 2025-26 rho {Spearman(pb.Select(p => p.A!.Value), pb.Select(p => p.B!.Value)),5:N2} (n {pb.Count})");
     }
 
+    /// <summary>
+    /// Jim X39, Ian 20 Dec: "Workload Pattern" shows Erratic for most people. Read-only: for each person on the Performance
+    /// Summary, the measure as built (PerformanceScoring.ScoreEmployeesSecondPass: coefficient of variation of the review
+    /// window's production hours ACROSS PROJECTS; Steady &lt; 0.3, Variable &lt; 0.6, Erratic otherwise), recomputed here and
+    /// checked against the row, beside two candidates: how concentrated the hours are (top job's share; jobs holding 80%)
+    /// and the week-to-week spread of billable hours over the loader's 12 weeks (EmployeeAnalyticsService weekly query).
+    /// Prints the label counts and the quartiles of each. Asserts only that the recomputation matches the row.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveWorkloadPattern()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, weekly, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var known = rows.Select(r => r.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        static double Cv(IReadOnlyList<double> v)
+        {
+            if (v.Count == 0) return 0;
+            var mean = v.Average();
+            return mean > 0 ? Math.Sqrt(v.Sum(h => (h - mean) * (h - mean)) / v.Count) / mean : 0;
+        }
+        static string Q(IEnumerable<double> v)
+        {
+            var s = v.OrderBy(x => x).ToList();
+            if (s.Count == 0) return "n/a";
+            double At(double p) => s[Math.Min(s.Count - 1, (int)Math.Floor(p * (s.Count - 1)))];
+            return $"min {s[0]:0.00} p25 {At(0.25):0.00} median {At(0.5):0.00} p75 {At(0.75):0.00} max {s[^1]:0.00} (n {s.Count})";
+        }
+
+        var weeks = weekly.Select(w => w.WeekStart).Distinct().OrderBy(d => d).ToList();
+        _out.WriteLine($"LIVE {summary.Count} summary rows; weekly data {weeks.Count} weeks {weeks.FirstOrDefault():yyyy-MM-dd}..{weeks.LastOrDefault():yyyy-MM-dd}");
+        _out.WriteLine("name                     role        grade  jobs  CV-across-jobs label     top-job%  jobs-for-80%  weekly-bill-CV  weeks");
+        var lines = new List<(EmployeeSummaryRow R, int Jobs, double Cv, double Top, int J80, double WeekCv, int Weeks)>();
+        foreach (var r in summary)
+        {
+            var perJob = hours.Where(h => h.EmployeeId.Equals(r.EmployeeId, StringComparison.OrdinalIgnoreCase)
+                                          && known.Contains(h.Wbs1) && (h.RecentEngHrs + h.RecentDraftHrs) > 0)
+                .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Sum(h => h.RecentEngHrs + h.RecentDraftHrs)).OrderByDescending(x => x).ToList();
+            var cv = perJob.Count >= 3 ? Cv(perJob) : 0;
+            Assert.Equal(r.ConsistencyScore, cv, 9);
+            var total = perJob.Sum();
+            var top = total > 0 ? perJob[0] / total : 0;
+            var j80 = 0; var run = 0.0;
+            foreach (var h in perJob) { if (total <= 0 || run >= 0.8 * total) break; run += h; j80++; }
+            var ids = r.DeltekIds.Count > 0 ? r.DeltekIds.ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { r.EmployeeId };
+            var byWeek = weeks.Select(wk => weekly.Where(w => w.WeekStart == wk && ids.Contains(w.EmployeeId)).Sum(w => w.BillableHrs)).ToList();
+            var worked = weeks.Where(wk => weekly.Any(w => w.WeekStart == wk && ids.Contains(w.EmployeeId) && w.TotalHrs > 0)).ToList();
+            var workedBill = worked.Select(wk => weekly.Where(w => w.WeekStart == wk && ids.Contains(w.EmployeeId)).Sum(w => w.BillableHrs)).ToList();
+            lines.Add((r, perJob.Count, cv, top, j80, Cv(workedBill), worked.Count));
+        }
+        foreach (var x in lines.OrderBy(x => x.R.GradeRole).ThenByDescending(x => x.R.ProductivityScore))
+            _out.WriteLine($"{x.R.EmployeeName,-24} {x.R.GradeRole,-11} {(x.R.HasGrade ? x.R.ProductivityScore.ToString("0") : "n/a"),5}  {x.Jobs,4}  {x.Cv,14:0.00} {x.R.ConsistencyLabel,-9} {x.Top,8:P0}  {x.J80,12}  {x.WeekCv,14:0.00}  {x.Weeks,5}");
+
+        var graded = lines.Where(x => x.R.HasGrade).ToList();
+        _out.WriteLine($"GRADED {graded.Count}: labels " + string.Join(", ", graded.GroupBy(x => x.R.ConsistencyLabel).OrderBy(g => g.Key).Select(g => $"{g.Key} {g.Count()}")));
+        _out.WriteLine("  CV across jobs:       " + Q(graded.Select(x => x.Cv)));
+        _out.WriteLine("  jobs (3+ needed):     " + Q(graded.Select(x => (double)x.Jobs)));
+        _out.WriteLine("  top job share:        " + Q(graded.Select(x => x.Top)));
+        _out.WriteLine("  jobs holding 80%:     " + Q(graded.Select(x => (double)x.J80)));
+        _out.WriteLine("  weekly billable CV:   " + Q(graded.Select(x => x.WeekCv)));
+    }
+
     /// <summary>Weighted ridge regression: y = ln(project index) for each project; x = each person's share of the
     /// project's hours; weight = min(team hours, 1000) / 1000; penalty lambda on every coefficient (shrinks to typical).
     /// Exposure = sum of a person's shares (how many whole projects' worth of evidence they have).</summary>
