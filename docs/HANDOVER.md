@@ -1,6 +1,13 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 17:51 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 19 Dec 19:34 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+
+**19:34 adds (origin/develop e04cf3d5, reviews 5746-5748; #157045):** each person gets "Actions to improve" in its own
+green card under a bold heading (GradeReasoning.WriteActions: project hours a month to typical + points, where other time
+went by Deltek name, weakest job size / job to look at first). BD / marketing hours now count at BdCreditWeight = 0.5 of a
+project hour (Ian: BD "not with the same weight as project work that is directly billable"; live Jim 80, Islam 80, Conor
+56). Standard Details (99999-14) stays non-billable (Ian). The Ask box ("What The Heck Does All This Mean!?!") is removed
+from all 5 windows that had it (Financials, Historical, Staff Utilization, PM Capacity, Workload Meeting). PDF v4.
 
 **17:51 adds (origin/develop 8f1d7772, reviews 5739-5744):** Employee Summary has a "How to read the grades" box (typical =
 the median on EACH measure; methods: utilization per Deltek Clarity A&E study, ridge "adjusted plus-minus"), built from the
