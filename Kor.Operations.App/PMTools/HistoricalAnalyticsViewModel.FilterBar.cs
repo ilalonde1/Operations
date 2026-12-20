@@ -40,8 +40,8 @@ namespace Kor.Operations.PMTools
         {
             new QuickPick("active", "Active jobs", "Only jobs that are still active in Deltek"),
             new QuickPick("closed", "Closed jobs", "Only jobs that are closed"),
-            new QuickPick("thisyear", "Opened this year", "Only jobs opened in the latest year on record"),
-            new QuickPick("lastyear", "Opened last year", "Only jobs opened the year before"),
+            new QuickPick("thisyear", "Latest year", "Only jobs opened in the latest year that has any jobs on record (usually this year)"),
+            new QuickPick("lastyear", "Year before", "Only jobs opened in the year before the latest year on record"),
             new QuickPick("fee25k", "Fee $25K+", "Only jobs with a fee of $25,000 or more and logged hours"),
             new QuickPick("everything", "Every job", "Clear every filter and include jobs with no hours or no fee"),
         };
@@ -60,6 +60,9 @@ namespace Kor.Operations.PMTools
 
         /// <summary>The Data filter's default: the list opens on jobs with hours and a fee, so that is not shown as a tag.</summary>
         public const string DefaultHoursFilter = "Has Hours + Fee";
+
+        /// <summary>The Data filter for fee $25K+ with hours; the option list and the quick pick share it (review 5756).</summary>
+        public const string Fee25KHoursFilter = "Fee ≥ $25K + Hours";
 
         /// <summary>Rebuilds the tags and the count; called at the end of every filter pass.</summary>
         private void RefreshFilterChips()
@@ -116,7 +119,7 @@ namespace Kor.Operations.PMTools
                 case "closed": SetFilters(status: "Closed", data: DefaultHoursFilter, year: "All"); break;
                 case "thisyear": SetFilters(status: "All", data: DefaultHoursFilter, year: years.Count > 0 ? years[0] : "All"); break;
                 case "lastyear": SetFilters(status: "All", data: DefaultHoursFilter, year: years.Count > 1 ? years[1] : "All"); break;
-                case "fee25k": SetFilters(status: "All", data: "Fee ≥ $25K + Hours", year: "All"); break;
+                case "fee25k": SetFilters(status: "All", data: Fee25KHoursFilter, year: "All"); break;
                 case "everything": SetFilters(status: "All", data: "All", year: "All"); break;
             }
         }
