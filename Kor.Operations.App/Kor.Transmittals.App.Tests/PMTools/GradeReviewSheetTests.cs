@@ -62,8 +62,9 @@ public sealed class GradeReviewSheetTests
     }
 
     [Theory]
-    [InlineData(74.6, 91.6, 60.8, "Score = 75 − 10 for billable time − 4 for value of work = 61.")]   // parts round on their own
-    [InlineData(150, 150, 100, "Score = 75 + 20 for billable time + 5 for value of work = 100.")]    // held at 100
+    [InlineData(74.6, 91.6, 59.8, "Score = 75 − 10 for billable time − 5 for value of work = 60.")]   // parts round on their own (−10.16, −5.04)
+    [InlineData(150, 150, 100, "Score = 75 + 20 for billable time + 30 for value of work = 125, held within 0 to 100 at 100.")]   // held at 100
+    [InlineData(99.9, 100, 75, "Score = 75 + 0 for billable time + 0 for value of work = 75.")]   // never "-0"
     [InlineData(100, 100, 75, "Score = 75 + 0 for billable time + 0 for value of work = 75.")]
     public void TheScorePointsAlwaysAddUpToTheScorePrinted(double billable, double value, double score, string expected)
     {
