@@ -41,13 +41,6 @@ public sealed class PerformanceScoringTests
             Employee("E3", feePerHour: 300, constructionType: "Tower", value: 1.1, billable: 0.88),
             Employee("D1", feePerHour: 400, constructionType: "Retail", value: 1.3, role: "Drafting"),
         };
-        var hours = new List<EmployeeProjectHours>
-        {
-            ProjectHours("E1", "P1", 10),
-            ProjectHours("E1", "P2", 20),
-            ProjectHours("E1", "P3", 30),
-        };
-
         PerformanceScoring.ScoreEmployeesSecondPass(rows);
 
         Assert.Equal(90.0, rows[0].EfficiencyScore, 6);
@@ -152,15 +145,5 @@ public sealed class PerformanceScoringTests
             HasGrade = graded,
             ProjectHealthScore = 80.0,
             PrimaryConstructionType = constructionType,
-        };
-
-    private static EmployeeProjectHours ProjectHours(string employeeId, string wbs1, double hours)
-        => new()
-        {
-            EmployeeId = employeeId,
-            Wbs1 = wbs1,
-            EngHrs = hours,
-            DraftHrs = 0.0,
-            RecentEngHrs = hours,
         };
 }
