@@ -100,6 +100,60 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     }
 
     /// <summary>
+    /// Ian, 19 Dec: "why is conor so low?". Read-only: does the Okanagan earn less per hour for everyone (a market effect
+    /// the grade would wrongly charge to the person), or is it the person? Projects whose Deltek name holds an Okanagan town
+    /// are compared, size for size, with the rest (project index = billed $/hr ÷ the fee band's median, since 2020, 50+
+    /// production hours); then each named person's index on Okanagan jobs and on the rest. Asserts nothing.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveRegionEffect()
+    {
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+
+        var towns = new[] { "Kelowna", "Vernon", "Penticton", "Okanagan", "Lake Country", "Peachland", "Summerland", "Salmon Arm", "Kamloops" };
+        bool Okanagan(HistoricalProjectRow p) => towns.Any(t => (p.Name ?? "").Contains(t, StringComparison.OrdinalIgnoreCase));
+        var medians = EmployeePerformanceService.BandMedians(rows);
+        var scored = rows.Where(p => p.TotalEngDraft >= 50 && int.TryParse((p.Wbs1 ?? "").Split('-')[0], out _))
+            .Select(p => (P: p, Idx: EmployeePerformanceService.ProjectIndex(p, medians)))
+            .Where(x => x.Idx.HasValue).Select(x => (x.P, Idx: x.Idx!.Value)).ToList();
+        var ok = scored.Where(x => Okanagan(x.P)).ToList();
+        var rest = scored.Where(x => !Okanagan(x.P)).ToList();
+        double HoursWeighted(IEnumerable<(HistoricalProjectRow P, double Idx)> xs) { var l = xs.ToList(); var h = l.Sum(x => x.P.TotalEngDraft); return h > 0 ? l.Sum(x => x.Idx * x.P.TotalEngDraft) / h : 0; }
+        _out.WriteLine($"PROJECTS (50+ prod h, index = billed $/hr / fee-band median): Okanagan-named {ok.Count}, others {rest.Count}");
+        _out.WriteLine($"  median index: Okanagan {PerformanceScoring.Median(ok.Select(x => x.Idx).ToList()):0.00}, others {PerformanceScoring.Median(rest.Select(x => x.Idx).ToList()):0.00}");
+        _out.WriteLine($"  hours-weighted index: Okanagan {HoursWeighted(ok):0.00}, others {HoursWeighted(rest):0.00}");
+        foreach (var band in scored.GroupBy(x => EmployeePerformanceService.FeeBandOf(x.P)).OrderBy(g => g.Key))
+        {
+            var o = band.Where(x => Okanagan(x.P)).ToList(); var r = band.Where(x => !Okanagan(x.P)).ToList();
+            _out.WriteLine($"  {band.Key,-14} Okanagan n {o.Count,3} median {(o.Count > 0 ? PerformanceScoring.Median(o.Select(x => x.Idx).ToList()) : 0):0.00} | others n {r.Count,4} median {(r.Count > 0 ? PerformanceScoring.Median(r.Select(x => x.Idx).ToList()) : 0):0.00}");
+        }
+
+        // Deltek Org (office / company) as a second, wider region test than names.
+        _out.WriteLine("BY DELTEK ORG (projects, hours-weighted index):");
+        foreach (var org in scored.GroupBy(x => string.IsNullOrWhiteSpace(x.P.Org) ? "(blank)" : x.P.Org.Trim()).OrderByDescending(g => g.Count()))
+            _out.WriteLine($"  {org.Key,-16} n {org.Count(),4}  hours-weighted {HoursWeighted(org):0.00}  median {PerformanceScoring.Median(org.Select(x => x.Idx).ToList()):0.00}");
+        var lookup = scored.ToDictionary(x => x.P.Wbs1, x => x, StringComparer.OrdinalIgnoreCase);
+        _out.WriteLine("CONOR'S jobs by Deltek Org (his production hours):");
+        foreach (var og in hours.Where(h => h.EmployeeName.StartsWith("Conor", StringComparison.OrdinalIgnoreCase) && lookup.ContainsKey(h.Wbs1))
+                     .GroupBy(h => string.IsNullOrWhiteSpace(lookup[h.Wbs1].P.Org) ? "(blank)" : lookup[h.Wbs1].P.Org.Trim()))
+            _out.WriteLine($"  {og.Key,-16} {og.Sum(h => h.EngHrs + h.DraftHrs),7:N0} h on {og.Count(),3} jobs, his hours-weighted index {og.Sum(h => lookup[h.Wbs1].Idx * (h.EngHrs + h.DraftHrs)) / Math.Max(1, og.Sum(h => h.EngHrs + h.DraftHrs)):0.00}");
+        _out.WriteLine("PEOPLE with 300+ production hours on Okanagan-named jobs since 2020 (hours-weighted index, Okanagan | others):");
+        foreach (var person in hours.GroupBy(h => h.EmployeeName))
+        {
+            var on = person.Where(h => lookup.ContainsKey(h.Wbs1)).Select(h => (X: lookup[h.Wbs1], H: h.EngHrs + h.DraftHrs)).Where(t => t.H > 0).ToList();
+            var okH = on.Where(t => Okanagan(t.X.P)).ToList(); var reH = on.Where(t => !Okanagan(t.X.P)).ToList();
+            if (okH.Sum(t => t.H) < 300) continue;
+            double W(List<((HistoricalProjectRow P, double Idx) X, double H)> l) => l.Sum(t => t.H) > 0 ? l.Sum(t => t.X.Idx * t.H) / l.Sum(t => t.H) : 0;
+            _out.WriteLine($"  {person.Key,-24} Okanagan {W(okH),4:0.00} ({okH.Sum(t => t.H),6:N0} h on {okH.Count,3} jobs) | others {W(reH),4:0.00} ({reH.Sum(t => t.H),6:N0} h on {reH.Count,3} jobs)");
+        }
+    }
+
+    /// <summary>
     /// Ian, 18 Dec: "make the grading more accurate ... rock solid empirical evidence". Read-only evidence of what
     /// drives each person's grade today, printed per person and firm-wide: the share of their production hours on
     /// ACTIVE projects (full contract fee over hours so far), their fee/hr on all projects vs closed projects only vs
