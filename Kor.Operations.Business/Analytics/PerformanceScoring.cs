@@ -84,7 +84,11 @@ public static class PerformanceScoring
     /// <summary>The score from its two parts (each 100 = typical for the role): TypicalScore + 0.40 × (billable − 100)
     /// + 0.60 × (value − 100), within 0..100. Also the check that a stored snapshot was scored by this rule.</summary>
     public static double ScoreFromParts(double billablePart, double valuePart)
-        => Math.Round(Math.Clamp(TypicalScore + BillableWeight * (billablePart - 100) + EfficiencyWeight * (valuePart - 100), 0, 100), 0);
+        => Math.Round(Math.Clamp(UnclampedFromParts(billablePart, valuePart), 0, 100), 0);
+
+    /// <summary>The score before it is held within 0-100 and rounded (the review sheet says when it was held).</summary>
+    public static double UnclampedFromParts(double billablePart, double valuePart)
+        => TypicalScore + BillableWeight * (billablePart - 100) + EfficiencyWeight * (valuePart - 100);
 
     /// <summary>
     /// The one grading rule (row 10365), used by the live summary (the quarterly backfill was removed in d667904b). Within each

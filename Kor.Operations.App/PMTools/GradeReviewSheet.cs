@@ -81,16 +81,16 @@ namespace Kor.Operations.PMTools
         {
             var score = Math.Round(r.ProductivityScore);
             var billablePts = Math.Round(PerformanceScoring.BillableWeight * (r.BillableRateScore - 100)) + 0.0;   // + 0.0: never "-0" (review 5816)
-            var raw = PerformanceScoring.TypicalScore + PerformanceScoring.BillableWeight * (r.BillableRateScore - 100)
-                      + PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100);
+            var raw = PerformanceScoring.UnclampedFromParts(r.BillableRateScore, r.EfficiencyScore);   // the one formula (review 5817)
             var clamped = Math.Abs(raw - r.ProductivityScore) > 0.5;
             // Unclamped: value of work takes what is left after rounding, so the line adds up. Clamped: both parts as
             // worked out, and the line says the score is held within 0-100 (review 5816).
             var valuePts = clamped ? Math.Round(PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100)) + 0.0
                                    : score - PerformanceScoring.TypicalScore - billablePts + 0.0;
             static string Signed(double v) => v < 0 ? $"− {-v:0}" : $"+ {v:0}";
+            static string Num(double v) => v < 0 ? $"−{-v:0}" : $"{v:0}";
             return $"Score = {PerformanceScoring.TypicalScore:0} {Signed(billablePts)} for billable time {Signed(valuePts)} for value of work" +
-                   (clamped ? $" = {PerformanceScoring.TypicalScore + billablePts + valuePts:0}, held within 0 to 100 at {score:0}." : $" = {score:0}.");
+                   (clamped ? $" = {Num(PerformanceScoring.TypicalScore + billablePts + valuePts)}, held within 0 to 100 at {score:0}." : $" = {score:0}.");
         }
 
         /// <summary>The sheet's file name: the person's name with characters Windows refuses replaced.</summary>
