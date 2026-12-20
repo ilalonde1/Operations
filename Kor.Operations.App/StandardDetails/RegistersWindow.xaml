@@ -135,28 +135,28 @@
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                            <ComboBox x:Name="ProposalsShowCombo" Width="190" Height="32" Margin="0,0,12,0" VerticalContentAlignment="Center"
+                        <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="True"><!-- not a horizontal StackPanel: the summary wraps inside the window (as the hint below) -->
+                            <ComboBox DockPanel.Dock="Left" x:Name="ProposalsShowCombo" Width="190" Height="32" Margin="0,0,12,0" VerticalContentAlignment="Center"
                                       SelectionChanged="ProposalsShow_Changed">
                                 <ComboBoxItem x:Name="ShowOpenItem" Content="Open - to decide" Tag="open"/>
                                 <ComboBoxItem Content="My proposals" Tag="mine"/>
                                 <ComboBoxItem x:Name="ShowAllItem" Content="All proposals" Tag="all"/>
                             </ComboBox>
                             <TextBlock x:Name="ProposalsSummary" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap"/>
-                        </StackPanel>
+                        </DockPanel>
                         <DataGrid x:Name="ProposalsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
                                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                   SelectionChanged="ProposalsGrid_SelectionChanged">
                             <DataGrid.Columns>
                                 <!-- On-screen check 20 Dec: fixed widths ran past the window and cut Outcome off (the proposer had to scroll
                                      sideways to read it); star widths keep every column in view, and a cut cell shows its whole text on hover. -->
-                                <DataGridTextColumn Header="What" Binding="{Binding KindText}" Width="125"/>
+                                <DataGridTextColumn Header="What" Binding="{Binding KindText}" Width="125" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="1.4*" MinWidth="120" ElementStyle="{StaticResource TrimmedCell}"/>
-                                <DataGridTextColumn Header="Set" Binding="{Binding SetName}" Width="65"/>
+                                <DataGridTextColumn Header="Set" Binding="{Binding SetName}" Width="65" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Drawing at" Binding="{Binding DrawingAt}" Width="*" MinWidth="80" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Why" Binding="{Binding Why}" Width="*" MinWidth="80" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Proposed by" Binding="{Binding ProposedBy}" Width="0.8*" MinWidth="80" ElementStyle="{StaticResource TrimmedCell}"/>
-                                <DataGridTextColumn Header="Proposed" Binding="{Binding ProposedText}" Width="78"/>
+                                <DataGridTextColumn Header="Proposed" Binding="{Binding ProposedText}" Width="78" ElementStyle="{StaticResource TrimmedCell}"/>
                                 <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="1.6*" MinWidth="150" ElementStyle="{StaticResource TrimmedCell}"/>
                             </DataGrid.Columns>
                         </DataGrid>

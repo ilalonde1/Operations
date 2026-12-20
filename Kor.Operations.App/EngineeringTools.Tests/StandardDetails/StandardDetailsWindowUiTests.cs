@@ -327,6 +327,42 @@ public sealed class StandardDetailsWindowUiTests
             + "|True|open|Visible|Visible|True|mine|Collapsed|Collapsed", seen);
     }
 
+    /// <summary>Lead 20 Dec (#157055, Ian "please fix if something is broken"): every Proposals column cuts with "..." and shows its whole
+    /// text on hover (TrimmedCell), and the summary and the hint sit in DockPanels so they wrap inside the window instead of being cut.
+    /// Does not cover how wide the window is drawn (looked at in the running app, shots 14-16).</summary>
+    [Fact]
+    public void Every_proposals_column_shows_its_whole_text_and_the_lines_wrap()
+    {
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var registers = new RegistersWindow(new KorStandardsReadRepository("Server=none;Database=none"), new StandardDetailsRepository("Server=none;Database=none"),
+                    new KorStandardsPromoterRepository("Server=none;Database=none"), true, "jd@korstructural.com", showProposals: true);
+                var trimmed = registers.FindResource("TrimmedCell");
+                var columns = registers.ProposalsGrid.Columns.OfType<System.Windows.Controls.DataGridTextColumn>().ToList();
+                seen = $"{columns.Count}|{string.Join(",", columns.Where(c => !ReferenceEquals(c.ElementStyle, trimmed)).Select(c => c.Header))}"
+                    + $"|{registers.ProposalsSummary.Parent?.GetType().Name}|{registers.ProposalHint.Parent?.GetType().Name}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.Equal("8||DockPanel|DockPanel", seen);
+    }
+
     /// <summary>Before db 211 is applied the app reads no proposal table: the list and the count come back null (the tab says so in
     /// words), never an exception. After 211 they come back as rows. Read-only on live KorStandards.</summary>
     [LiveProposalsReadFact]
