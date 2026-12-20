@@ -3,6 +3,8 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Kor.Operations.StandardDetails;
 
@@ -26,35 +28,140 @@ public partial class EditDetailWindow : Window
     /// <summary>Row 10369: true when this window proposes a detail instead of editing one (<see cref="ForProposal"/>).</summary>
     internal bool IsProposal { get; private set; }
 
-    /// <summary>A proposal's answers, set by Propose: the title, the discipline/set (null = none) and where the drawing is.</summary>
-    internal (string Title, string? Set, string DrawingAt)? Proposal { get; private set; }
+    /// <summary>The catalogue detail a Suggest a change is about; null for a new detail.</summary>
+    internal string? ProposalDetailNumber { get; private set; }
+
+    /// <summary>A proposal's answers, set by Propose: the title and the discipline/set (null = none). For a change these are the detail's own.</summary>
+    internal (string Title, string? Set)? Proposal { get; private set; }
+
+    /// <summary>The attached drawing: a file the person picked (this PC's path, copied to the share by the caller) or a pasted screenshot as PNG.</summary>
+    internal string? AttachedFile { get; private set; }
+
+    internal byte[]? AttachedPng { get; private set; }
+
+    internal bool HasAttachment => AttachedFile is not null || AttachedPng is { Length: > 0 };
 
     /// <summary>
-    /// Row 10369 (Ian #157049): the same form proposes a detail. Tools > Propose a detail passes no detail number (a new detail);
-    /// Suggest a change on a detail passes its number, title and discipline. It asks the title, the set, where the drawing is and why
-    /// (all but the set required) and changes nothing itself: the caller sends it to detail.ProposeDetail.
+    /// Row 10369, simplified on Ian's word (#157077, 20 Dec: "Shouldn't the interface KNOW that???"). One form, two uses, changing nothing
+    /// itself (the caller sends it to detail.ProposeDetail):
+    ///  - Suggest a change (a detail's right-click, <paramref name="detailNumber"/> given): the detail shown read-only (number, title, its
+    ///    picture) and ONE required question, "What should change?", with an optional markup attached. No title, set or location to type.
+    ///  - Propose a new detail (Tools): title, set, why, and the drawing ATTACHED (required): a PDF, DWG or picture, or a pasted screenshot.
     /// </summary>
-    internal static EditDetailWindow ForProposal(string? detailNumber, string title, string discipline)
+    internal static EditDetailWindow ForProposal(string? detailNumber, string title, string discipline, ImageSource? picture = null)
     {
-        var window = new EditDetailWindow(detailNumber ?? string.Empty, title, discipline) { IsProposal = true };
-        window.Title = detailNumber is null ? "Propose a detail" : "Suggest a change";
-        window.WindowTitleText.Text = detailNumber is null ? "Propose a standard detail" : $"Suggest a change to {detailNumber}";
-        window.PromptText.Text = detailNumber is null
-            ? "A drawing you keep redrawing that is not in the catalogue? Say where it is and why; the gatekeeper decides, and you see the outcome under Registers > Proposals."
-            : "What should change in this detail? Say where your drawing is and why; the gatekeeper decides, and you see the outcome under Registers > Proposals.";
-        window.DisciplineLabel.Text = "Set (discipline)";
-        window.DrawingAtPanel.Visibility = Visibility.Visible;
-        window.WhyBox.ToolTip = "One line on why: it is what the gatekeeper reads first.";
+        var window = new EditDetailWindow(detailNumber ?? string.Empty, title, discipline) { IsProposal = true, ProposalDetailNumber = detailNumber };
+        window.AttachPanel.Visibility = Visibility.Visible;
         window.SaveButton.Content = "Propose";
+        window.WhyBox.ToolTip = "It is what the gatekeeper reads first.";
+        window.PreviewKeyDown += window.PasteKey;
+        if (detailNumber is null)
+        {
+            window.Title = "Propose a detail";
+            window.WindowTitleText.Text = "Propose a standard detail";
+            window.PromptText.Text = "A drawing you keep redrawing that is not in the catalogue? Attach it and say why; the gatekeeper decides, and you see the outcome under Registers > Proposals.";
+            window.DisciplineLabel.Text = "Set (discipline)";
+            window.AttachLabel.Text = "Attach the drawing (required)";
+        }
+        else
+        {
+            window.Title = "Suggest a change";
+            window.WindowTitleText.Text = $"Suggest a change to {detailNumber}";
+            window.PromptText.Text = "The gatekeeper decides, and you see the outcome under Registers > Proposals.";
+            window.TitlePanel.Visibility = Visibility.Collapsed;
+            window.DetailPanel.Visibility = Visibility.Visible;
+            window.DetailNumberText.Text = detailNumber;
+            window.DetailTitleText.Text = title;
+            window.DetailPicture.Source = picture;
+            window.DetailPicture.Visibility = picture is null ? Visibility.Collapsed : Visibility.Visible;
+            window.WhyLabel.Text = "What should change?";
+            window.AttachLabel.Text = "Attach a markup (optional)";
+            window.Loaded += (_, _) => window.WhyBox.Focus();
+        }
+
         return window;
     }
 
-    /// <summary>What stops a proposal being sent, in the form's words; null when it can be sent.</summary>
-    internal static string? ProposalRefusal(string? title, string? drawingAt, string? why)
-        => string.IsNullOrWhiteSpace(title) ? "A title is required."
-            : string.IsNullOrWhiteSpace(drawingAt) ? "Say where the drawing is: the Revit job file and view, or a PDF or snip."
+    /// <summary>What stops a proposal being sent, in the form's words; null when it can be sent. A new detail needs a title, its drawing
+    /// attached and why; a change needs only what should change.</summary>
+    internal static string? ProposalRefusal(bool isChange, string? title, bool hasAttachment, string? why)
+        => isChange
+            ? (string.IsNullOrWhiteSpace(why) ? "Say what should change." : null)
+            : string.IsNullOrWhiteSpace(title) ? "A title is required."
+            : !hasAttachment ? "Attach the drawing: Browse for a PDF, DWG or picture, or paste a screenshot."
             : string.IsNullOrWhiteSpace(why) ? "Say why, in a line: it is what the gatekeeper reads first."
             : null;
+
+    /// <summary>What detail.Proposal.DrawingAt keeps when a change has no markup: the catalogue detail itself (Ian #157077).</summary>
+    internal static string CatalogueDetailLocation(string detailNumber) => $"{detailNumber} (the catalogue detail)";
+
+    private void BrowseAttachment_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Attach the drawing",
+            Filter = "Drawings (*.pdf;*.dwg;*.png;*.jpg;*.jpeg)|*.pdf;*.dwg;*.png;*.jpg;*.jpeg",
+        };
+        if (picker.ShowDialog(this) != true) return;
+        Attach(picker.FileName, null);
+    }
+
+    private void PasteAttachment_Click(object sender, RoutedEventArgs e) => PasteFromClipboard();
+
+    private void PasteKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        // Ctrl+V pastes a screenshot only when the clipboard holds a picture or a file; text still pastes into the box with the caret.
+        if (e.Key == System.Windows.Input.Key.V && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control
+            && (Clipboard.ContainsImage() || ClipboardFile() is not null)) // review 5791: a copied .docx still pastes as text
+        {
+            PasteFromClipboard();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>A pasted screenshot (a picture on the clipboard, saved as PNG) or a copied file of a kind a proposal takes.</summary>
+    private void PasteFromClipboard()
+    {
+        if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } image)
+        {
+            Attach(null, ToPng(image));
+            return;
+        }
+
+        var file = ClipboardFile();
+        if (file is not null) { Attach(file, null); return; }
+        MessageBox.Show(this, "The clipboard holds no screenshot. Take a snip (Windows + Shift + S), then paste.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>The first copied file of a kind a proposal takes (.pdf .dwg .png .jpg), or null.</summary>
+    private static string? ClipboardFile()
+        => Clipboard.ContainsFileDropList()
+            ? Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(f => StandardDetailsFileStore.ProposalFileExtensions.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant()))
+            : null;
+
+    /// <summary>A picture as PNG bytes (what a pasted screenshot is saved as).</summary>
+    internal static byte[] ToPng(BitmapSource image)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new System.IO.MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>Takes one attachment (the last one given wins). Internal so a UI test attaches without a dialog.</summary>
+    internal void Attach(string? file, byte[]? png)
+    {
+        AttachedFile = file;
+        AttachedPng = png;
+        AttachedText.Text = AttachedDescription(file, png);
+    }
+
+    internal static string AttachedDescription(string? file, byte[]? png)
+        => png is { Length: > 0 } ? $"Pasted screenshot attached ({png.Length / 1024 + 1} KB). It is copied to the office share when you propose."
+            : file is not null ? $"Attached: {System.IO.Path.GetFileName(file)}. It is copied to the office share when you propose."
+            : "Nothing attached yet.";
+
 
     internal EditDetailWindow(string detailNumber, string title, string discipline)
     {
@@ -85,7 +192,8 @@ public partial class EditDetailWindow : Window
     {
         if (IsProposal)
         {
-            var refusal = ProposalRefusal(TitleBox.Text, DrawingAtBox.Text, WhyBox.Text);
+            var isChange = ProposalDetailNumber is not null;
+            var refusal = ProposalRefusal(isChange, TitleBox.Text, HasAttachment, WhyBox.Text);
             if (refusal is not null)
             {
                 MessageBox.Show(this, refusal, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -93,7 +201,10 @@ public partial class EditDetailWindow : Window
             }
 
             var set = (DisciplineCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-            Proposal = (TitleBox.Text.Trim(), string.IsNullOrWhiteSpace(set) ? null : set, DrawingAtBox.Text.Trim());
+            // A change keeps the detail's own title and discipline (Ian #157077); a new detail takes what was typed.
+            Proposal = isChange
+                ? (_originalTitle, string.IsNullOrWhiteSpace(_originalDiscipline) ? null : _originalDiscipline)
+                : (TitleBox.Text.Trim(), string.IsNullOrWhiteSpace(set) ? null : set);
             Why = WhyBox.Text.Trim();
             DialogResult = true;
             return;

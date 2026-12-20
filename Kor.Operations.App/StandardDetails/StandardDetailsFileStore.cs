@@ -207,6 +207,53 @@ internal sealed class StandardDetailsFileStore
         return new StandardDetailsOpenFileResult(false, string.IsNullOrWhiteSpace(note) ? null : note);
     }
 
+    // -------------------------------------------------------------------------- proposals (row 10369, Ian #157077)
+
+    /// <summary>What a proposal's drawing may be: a PDF, a DWG or a picture (a pasted screenshot is saved as PNG).</summary>
+    internal static readonly string[] ProposalFileExtensions = { ".pdf", ".dwg", ".png", ".jpg", ".jpeg" };
+
+    /// <summary>Where proposal drawings are kept: KOR-Standards\proposals under the configured storage root (App.config
+    /// StandardDetails.FileStorageRootPath), the folder every staff member may create files in and gatekeepers read.</summary>
+    internal string ProposalFolder => Path.Combine(_storageRoot, "KOR-Standards", "proposals");
+
+    /// <summary>True for a path other PCs can open: a UNC share path (\\server\share\...). A drive path (C:\...) is this PC's only.</summary>
+    internal static bool IsSharedPath(string? path)
+        => !string.IsNullOrWhiteSpace(path) && path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith(@"\\?\", StringComparison.Ordinal);
+
+    /// <summary>A proposal file's name: when, who (safe for a file name), a random part so two files never share a name, and the type.</summary>
+    internal static string ProposalFileName(string user, string ext, DateTime nowUtc, Guid unique)
+    {
+        var who = ToSafeFolderSegment(user.Split('@')[0]).Replace(' ', '_');
+        return $"{nowUtc:yyyyMMdd-HHmmss}-{who}-{unique:N}{ext.ToLowerInvariant()}";
+    }
+
+    /// <summary>
+    /// Copies a proposal's drawing into <see cref="ProposalFolder"/> and returns its shared path (what detail.Proposal.DrawingAt keeps).
+    /// Give either a file the person picked (<paramref name="sourcePath"/>, .pdf .dwg .png .jpg) or a pasted screenshot as PNG bytes.
+    /// Refuses, and writes nothing, when the storage root is not a share: a C:\ path would open on this PC only.
+    /// </summary>
+    internal async Task<string> PrepareProposalFileAsync(string? sourcePath, byte[]? pastedPng, string user)
+    {
+        if (!IsSharedPath(_storageRoot))
+            throw new InvalidOperationException($"Proposal drawings are kept on the office share, and the storage root '{_storageRoot}' is not one (StandardDetails.FileStorageRootPath). Nothing was saved.");
+        string ext;
+        if (pastedPng is { Length: > 0 }) ext = ".png";
+        else if (!string.IsNullOrWhiteSpace(sourcePath) && File.Exists(sourcePath)) ext = Path.GetExtension(sourcePath).ToLowerInvariant();
+        else throw new InvalidOperationException("Attach the drawing: pick a file or paste a screenshot.");
+        if (!ProposalFileExtensions.Contains(ext))
+            throw new InvalidOperationException($"A proposal's drawing is a PDF, DWG, PNG or JPG; '{ext}' is not one of them.");
+
+        var folder = ProposalFolder;
+        var target = Path.Combine(folder, ProposalFileName(user, ext, DateTime.UtcNow, Guid.NewGuid()));
+        await Task.Run(() =>
+        {
+            Directory.CreateDirectory(folder);
+            if (pastedPng is { Length: > 0 }) { using var fs = new FileStream(target, FileMode.CreateNew); fs.Write(pastedPng); } // never over another file
+            else File.Copy(sourcePath!, target, overwrite: false);
+        });
+        return target;
+    }
+
     internal static string ToSafeFolderSegment(string value)
     {
         if (string.IsNullOrWhiteSpace(value))

@@ -22,9 +22,9 @@ public partial class RegistersWindow : Window
     /// <summary>Row 10369: the reason a proposal's Decline asks for (null = cancelled, nothing declined). Settable so a UI test can answer it.</summary>
     internal Func<string, string?> AskDeclineReason { get; set; }
 
-    /// <summary>Row 10369: Accept on a NEW proposal runs the existing Add detail (the owner's) and gets the number it minted (null = none
+    /// <summary>Row 10369: Accept on a NEW proposal runs the existing Add detail (the owner's), given the proposal so it opens filled in (Ian #157077), and gets the number it minted (null = none
     /// added, the proposal stays open). Null when the owner cannot add (then a new proposal cannot be accepted from here).</summary>
-    private readonly Func<Task<string?>>? _addDetailForProposal;
+    private readonly Func<ProposalRow, Task<string?>>? _addDetailForProposal;
     private readonly bool _showProposals;
 
     internal RegistersWindow(
@@ -34,7 +34,7 @@ public partial class RegistersWindow : Window
         bool canApproveReject,
         string actorIdentity,
         StandardDetailsMasterPublishOptions? approvalOptions = null,
-        Func<Task<string?>>? addDetailForProposal = null,
+        Func<ProposalRow, Task<string?>>? addDetailForProposal = null,
         bool showProposals = false)
     {
         _addDetailForProposal = addDetailForProposal;
@@ -150,6 +150,7 @@ public partial class RegistersWindow : Window
         var open = _canApproveReject && _promoter != null && ProposalsGrid.SelectedItem is ProposalDisplayRow { Row.Status: "open" };
         AcceptProposalButton.IsEnabled = open;
         DeclineProposalButton.IsEnabled = open;
+        ProposalsGrid_CanOpenDrawing();
     }
 
     private async void AcceptProposal_Click(object sender, RoutedEventArgs e)
@@ -172,9 +173,9 @@ public partial class RegistersWindow : Window
             }
 
             if (MessageBox.Show(this, $"Accept \"{row.Title}\"?" + Environment.NewLine + Environment.NewLine
-                    + $"Bring the drawing into AUTHORING first (it is at: {row.DrawingAt}). Add detail opens next: pick the drawing there and it gets its number. "
+                    + $"Bring the drawing into AUTHORING first ({AttachedDrawingWords(row)}). Add detail opens next, filled in from the proposal: pick the drawing there and it gets its number. "
                     + "If you add nothing, the proposal stays open.", Caption, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-            added = await _addDetailForProposal();
+            added = await _addDetailForProposal(row);
             if (added is null)
             {
                 ProposalsSummary.Text = "Nothing was added, so the proposal is still open.";
@@ -198,6 +199,28 @@ public partial class RegistersWindow : Window
         }
 
         await DecideAsync(row, accept: false, reason, null, Caption);
+    }
+
+    /// <summary>Where the proposal's drawing is, in the Accept message's words (Ian #157077: the attached file, not a typed location).</summary>
+    internal static string AttachedDrawingWords(ProposalRow row)
+        => StandardDetailsFileStore.IsSharedPath(row.DrawingAt)
+            ? $"the proposer attached it: {System.IO.Path.GetFileName(row.DrawingAt)}, opened with Open the drawing, and from Add detail"
+            : $"it is at: {row.DrawingAt}";
+
+    private void ProposalsGrid_CanOpenDrawing() =>
+        OpenProposalDrawingButton.IsEnabled = ProposalsGrid.SelectedItem is ProposalDisplayRow { Row: var r } && StandardDetailsFileStore.IsSharedPath(r.DrawingAt);
+
+    /// <summary>Ian #157077: any proposal with a file on the share opens it (proposer and gatekeeper alike).</summary>
+    private void OpenProposalDrawing_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProposalsGrid.SelectedItem is not ProposalDisplayRow { Row: var row } || !StandardDetailsFileStore.IsSharedPath(row.DrawingAt)) return;
+        if (!System.IO.File.Exists(row.DrawingAt))
+        {
+            MessageBox.Show(this, $"The attached drawing is not there any more:{Environment.NewLine}{row.DrawingAt}", "Standards Registers - Proposals", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        Kor.Operations.Shared.ShellOpen.Path(row.DrawingAt);
     }
 
     /// <summary>The shortest decline reason detail.DecideProposal takes (db 211).</summary>

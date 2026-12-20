@@ -236,12 +236,97 @@ public sealed class StandardDetailsWindowUiTests
     // A same-class fault these would NOT catch: the Proposals tab listing another person's proposals under "My proposals".
 
     [Fact]
-    public void A_proposal_needs_a_title_where_the_drawing_is_and_why()
+    public void A_new_proposal_needs_a_title_its_drawing_attached_and_why_a_change_only_what_should_change()
     {
-        Assert.Equal("A title is required.", EditDetailWindow.ProposalRefusal(" ", "C:\\snips\\a.pdf", "Redrawn five times"));
-        Assert.StartsWith("Say where the drawing is", EditDetailWindow.ProposalRefusal("Sill angle", "", "Redrawn five times"));
-        Assert.StartsWith("Say why", EditDetailWindow.ProposalRefusal("Sill angle", "31097 central, view SK-12", "  "));
-        Assert.Null(EditDetailWindow.ProposalRefusal("Sill angle", "31097 central, view SK-12", "Redrawn five times"));
+        // Ian #157077: a new detail attaches its drawing (no typed location); a change asks one thing.
+        Assert.Equal("A title is required.", EditDetailWindow.ProposalRefusal(false, " ", true, "Redrawn five times"));
+        Assert.StartsWith("Attach the drawing", EditDetailWindow.ProposalRefusal(false, "Sill angle", false, "Redrawn five times"));
+        Assert.StartsWith("Say why", EditDetailWindow.ProposalRefusal(false, "Sill angle", true, "  "));
+        Assert.Null(EditDetailWindow.ProposalRefusal(false, "Sill angle", true, "Redrawn five times"));
+        Assert.Equal("Say what should change.", EditDetailWindow.ProposalRefusal(true, "", false, " "));
+        Assert.Null(EditDetailWindow.ProposalRefusal(true, "", false, "The hook bar is missing at the end"));
+        Assert.Equal("KOR-D-01008 (the catalogue detail)", EditDetailWindow.CatalogueDetailLocation("KOR-D-01008"));
+    }
+
+    [Fact]
+    public void A_proposal_file_is_kept_on_the_share_under_a_name_that_never_repeats()
+    {
+        Assert.True(StandardDetailsFileStore.IsSharedPath(@"\\Kor-fs01\Drafting\KOR-Standards\proposals\a.png"));
+        foreach (var local in new[] { @"C:\Users\jd\Desktop\a.png", @"\\?\C:\a.png", @"D:\a.pdf", "", null })
+            Assert.False(StandardDetailsFileStore.IsSharedPath(local));
+
+        Assert.Equal(@"\\Kor-fs01\Drafting\KOR-Standards\proposals", new StandardDetailsFileStore(@"\\Kor-fs01\Drafting").ProposalFolder);
+        var at = new DateTime(2026, 12, 20, 15, 30, 0, DateTimeKind.Utc);
+        var names = Enumerable.Range(0, 1000).Select(_ => StandardDetailsFileStore.ProposalFileName("jd@korstructural.com", ".PNG", at, Guid.NewGuid())).ToList();
+        Assert.Equal(1000, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(names, n => Assert.Matches(@"^20261220-153000-jd-[0-9a-f]{32}\.png$", n));
+        Assert.Equal("20261220-153000-J_Doe-00000000000000000000000000000001.pdf",
+            StandardDetailsFileStore.ProposalFileName("J Doe", ".pdf", at, new Guid("00000000-0000-0000-0000-000000000001")));
+    }
+
+    [Fact]
+    public async Task A_proposal_file_is_never_stored_on_this_PC()
+    {
+        // A store whose root is a C:\ folder refuses, and writes nothing: DrawingAt never holds a path only this PC can open.
+        var root = Path.Combine(Path.GetTempPath(), "kor-proposal-root-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(Path.GetTempPath(), "kor-proposal-src-" + Guid.NewGuid().ToString("N") + ".png");
+        await File.WriteAllBytesAsync(source, new byte[] { 1, 2, 3 });
+        try
+        {
+            var store = new StandardDetailsFileStore(root);
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => store.PrepareProposalFileAsync(source, null, "jd"));
+            Assert.Contains("not one", refused.Message);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => store.PrepareProposalFileAsync(null, new byte[] { 1 }, "jd"));
+            Assert.False(Directory.Exists(root));
+            // A shared root still refuses a file of another kind, before anything is written.
+            var shared = new StandardDetailsFileStore(@"\\example.invalid\share");
+            var txt = Path.ChangeExtension(source, ".txt");
+            await File.WriteAllBytesAsync(txt, new byte[] { 1 });
+            try { Assert.Contains("PDF, DWG, PNG or JPG", (await Assert.ThrowsAsync<InvalidOperationException>(() => shared.PrepareProposalFileAsync(txt, null, "jd"))).Message); }
+            finally { File.Delete(txt); }
+        }
+        finally { File.Delete(source); }
+    }
+
+    [Fact]
+    public void Accept_names_the_attached_drawing_and_Add_detail_opens_filled_in()
+    {
+        var at = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.FromHours(-7));
+        var attached = new ProposalRow(3, "new", "", "zz Sill angle", "Steel", @"\\Kor-fs01\Drafting\KOR-Standards\proposals\20261220-170000-jd-ab.png",
+            "Redrawn five times", "jd@korstructural.com", at, "open", "", null, "", "");
+        Assert.StartsWith("the proposer attached it: 20261220-170000-jd-ab.png", RegistersWindow.AttachedDrawingWords(attached));
+        Assert.Equal("it is at: 31097 central, view SK-12", RegistersWindow.AttachedDrawingWords(attached with { DrawingAt = "31097 central, view SK-12" }));
+
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var options = new StandardDetailsMasterPublishOptions(@"\\example\AUTHORING\a.rvt", @"\\example\MASTER\m.rvt", @"\\example\bridge");
+                var add = new AddDetailWindow(new KorStandardsPromoterRepository("Server=none;Database=none"), new KorStandardsReadRepository("Server=none;Database=none"),
+                    new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options), "gk@korstructural.com"); // built, never shown
+                add.FillFrom(attached);
+                seen = $"{add.TitleBox.Text}|{(add.DisciplineCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag}|{add.BasisBox.Text}|{add.ProposalDrawingLink.Visibility}";
+                var plain = new AddDetailWindow(new KorStandardsPromoterRepository("Server=none;Database=none"), new KorStandardsReadRepository("Server=none;Database=none"),
+                    new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options), "gk@korstructural.com");
+                seen += $"|{plain.TitleBox.Text}|{plain.ProposalDrawingLink.Visibility}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.Equal("zz Sill angle|Steel|Proposed by jd@korstructural.com: Redrawn five times|Visible||Collapsed", seen);
     }
 
     [Fact]
@@ -295,9 +380,9 @@ public sealed class StandardDetailsWindowUiTests
                 var edit = new EditDetailWindow("KOR-D-01001", "Sill angle", "Steel");
                 var propose = EditDetailWindow.ForProposal(null, "", "");
                 var suggest = EditDetailWindow.ForProposal("KOR-D-01001", "Sill angle", "Steel");
-                seen = $"{edit.DrawingAtPanel.Visibility}|{edit.SaveButton.Content}|{edit.IsProposal}"
-                    + $"|{propose.DrawingAtPanel.Visibility}|{propose.SaveButton.Content}|{propose.Title}|{propose.IsProposal}"
-                    + $"|{suggest.Title}|{suggest.WindowTitleText.Text}|{suggest.TitleBox.Text}";
+                seen = $"{edit.AttachPanel.Visibility}|{edit.DetailPanel.Visibility}|{edit.SaveButton.Content}|{edit.IsProposal}"
+                    + $"|{propose.AttachPanel.Visibility}|{propose.TitlePanel.Visibility}|{propose.DetailPanel.Visibility}|{propose.AttachLabel.Text}|{propose.SaveButton.Content}|{propose.Title}|{propose.IsProposal}"
+                    + $"|{suggest.Title}|{suggest.WindowTitleText.Text}|{suggest.TitlePanel.Visibility}|{suggest.DetailPanel.Visibility}|{suggest.DetailNumberText.Text}|{suggest.DetailTitleText.Text}|{suggest.WhyLabel.Text}|{suggest.AttachLabel.Text}";
 
                 var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
                 window.ShowProposalCount(2);
@@ -322,7 +407,8 @@ public sealed class StandardDetailsWindowUiTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The windows were not built within a minute.");
         Assert.True(failure is null, $"A window failed: {failure}");
-        Assert.Equal("Collapsed|Save|False|Visible|Propose|Propose a detail|True|Suggest a change|Suggest a change to KOR-D-01001|Sill angle"
+        Assert.Equal("Collapsed|Collapsed|Save|False|Visible|Visible|Collapsed|Attach the drawing (required)|Propose|Propose a detail|True"
+            + "|Suggest a change|Suggest a change to KOR-D-01001|Collapsed|Visible|KOR-D-01001|Sill angle|What should change?|Attach a markup (optional)"
             + "|Gatekeeper (2)  \u25BE|2 open|Gatekeeper  \u25BE|"
             + "|True|open|Visible|Visible|True|mine|Collapsed|Collapsed", seen);
     }

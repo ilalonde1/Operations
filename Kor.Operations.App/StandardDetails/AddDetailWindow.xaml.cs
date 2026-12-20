@@ -218,6 +218,39 @@ public partial class AddDetailWindow : Window
     private static string? SelectedTag(Selector combo)
         => (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
 
+    /// <summary>The proposal this window was opened from (Accept on a new proposal), or null.</summary>
+    internal ProposalRow? FromProposal { get; private set; }
+
+    /// <summary>
+    /// Ian #157077: Accept on a new proposal opens this window with the proposal's title, discipline and why already filled in, and a link to
+    /// the drawing the proposer attached (on the office share). The gatekeeper still picks the drawing in AUTHORING; the title then stays
+    /// (TitleBox is only offered the view's name while empty).
+    /// </summary>
+    internal void FillFrom(ProposalRow proposal)
+    {
+        FromProposal = proposal;
+        Title = $"Add a Standard Detail - accepting \"{proposal.Title}\"";
+        TitleBox.Text = proposal.Title;
+        var discipline = DisciplineCombo.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(x => string.Equals(x.Tag?.ToString(), proposal.SetName, StringComparison.OrdinalIgnoreCase));
+        if (discipline is not null) DisciplineCombo.SelectedItem = discipline;
+        BasisBox.Text = $"Proposed by {proposal.ProposedBy}: {proposal.Why}";
+        ProposalDrawingLink.Visibility = StandardDetailsFileStore.IsSharedPath(proposal.DrawingAt) ? Visibility.Visible : Visibility.Collapsed;
+        ProposalDrawingLink.ToolTip = proposal.DrawingAt;
+    }
+
+    private void OpenProposalDrawing_Click(object sender, RoutedEventArgs e)
+    {
+        if (FromProposal is not { } proposal || !StandardDetailsFileStore.IsSharedPath(proposal.DrawingAt)) return;
+        if (!System.IO.File.Exists(proposal.DrawingAt))
+        {
+            MessageBox.Show(this, $"The attached drawing is not there any more:{Environment.NewLine}{proposal.DrawingAt}", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        Kor.Operations.Shared.ShellOpen.Path(proposal.DrawingAt);
+    }
+
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = AddedDetailNumbers.Count > 0;
