@@ -365,8 +365,23 @@
                 </StackPanel>
                 <!-- Performance Summary only: what "typical" means and which methods (Ian 19 Dec: "state what 'typical' means!!! nip questions in the bud"). -->
                 <!-- Performance Summary: how to read it, three plain lines (Ian 20 Dec "idiot proof"); the method is in Help. -->
-                <Border Background="#F0F9FF" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="4" Padding="10,6"
-                        Visibility="{Binding IsPerformanceSummaryView, Converter={StaticResource BoolToVisibility}}">
+                <Grid Visibility="{Binding IsPerformanceSummaryView, Converter={StaticResource BoolToVisibility}}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                <!-- Why you can trust this grade (Ian 20 Dec, #157092): the tests it passed, in short; the full text is in Help and on the review sheet -->
+                <Border Grid.Column="1" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="6,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{Binding GradeTrustHeading, Mode=OneWay}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,3"/>
+                        <ItemsControl ItemsSource="{Binding GradeTrustShortPoints, Mode=OneWay}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <BulletDecorator Margin="0,1"><BulletDecorator.Bullet><TextBlock Text="✓" FontWeight="Bold" Foreground="#16A34A" Width="16"/></BulletDecorator.Bullet>
+                                        <TextBlock Text="{Binding}" FontSize="11.5" TextWrapping="Wrap" Foreground="{StaticResource Text.Primary}"/></BulletDecorator>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="0" Background="#F0F9FF" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="4" Padding="10,6">
                     <StackPanel>
                         <TextBlock Text="How to read the grades" FontSize="12" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,3"/>
                         <BulletDecorator Margin="0,1"><BulletDecorator.Bullet><TextBlock Text="1." FontWeight="Bold" Width="16"/></BulletDecorator.Bullet>
@@ -379,6 +394,7 @@
                             <TextBlock Text="{Binding GradePlainTrend, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Primary}"/></BulletDecorator>
                     </StackPanel>
                 </Border>
+                </Grid>
             </StackPanel>
         </Border>
 
@@ -1067,8 +1083,15 @@
                     </Grid.RowDefinitions>
 
                     <!-- Branded header bar -->
-                    <Border Grid.Row="0" Background="{StaticResource Brand.Primary.Brush}" Padding="16,10" CornerRadius="10,10,0,0">
-                        <TextBlock Text="D E T A I L S" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                    <Border Grid.Row="0" Background="{StaticResource Brand.Primary.Brush}" Padding="16,6" CornerRadius="10,10,0,0">
+                        <DockPanel LastChildFill="False">
+                            <TextBlock DockPanel.Dock="Left" Text="D E T A I L S" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                            <!-- A review sheet per person for a review conversation (Ian 20 Dec, #157092) -->
+                            <Button DockPanel.Dock="Right" Content="Review sheet (PDF)" Click="ReviewSheet_Click" Height="24" Padding="10,0" FontSize="11"
+                                    Style="{StaticResource Button.Secondary}" AutomationProperties.Name="Review sheet (PDF)"
+                                    ToolTip="A PDF of this person's grade, the reasons, the actions to improve and the evidence behind it, for a review conversation."
+                                    Visibility="{Binding HasSelectedEmployee, Converter={StaticResource BoolToVisibility}}"/>
+                        </DockPanel>
                     </Border>
 
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

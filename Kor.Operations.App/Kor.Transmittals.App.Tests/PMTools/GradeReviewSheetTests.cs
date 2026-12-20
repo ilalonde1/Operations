@@ -1,0 +1,88 @@
+#nullable enable
+using System;
+using System.Linq;
+using Kor.Operations.PMTools;
+using Xunit;
+
+namespace Kor.Operations.App.Tests.PMTools;
+
+/// <summary>
+/// The per-person review sheet (Ian 20 Dec #157092). COVERS: the page is built from the row (grade, range, reasons,
+/// actions, trend, working, the score line adding up), names are escaped, the trust points appear, a person with no grade
+/// gets the reason. DOES NOT COVER: the Edge PDF render (looked at on screen) or the button. A same-class fault it would
+/// NOT catch: a reason line the grade writer (GradeReasoning) gets wrong - the sheet only repeats it.
+/// </summary>
+public sealed class GradeReviewSheetTests
+{
+    private static EmployeeSummaryRow Kevin() => new()
+    {
+        EmployeeId = "E0099", EmployeeName = "Kevin <Test> & Co", GradeRole = "Engineering", RoleGroupSize = 13,
+        TotalEngHrs = 2500, TotalDraftHrs = 64, TotalAllHrs = 3852, LeaveHrs = 488, ProjectCount = 75, AttributedFee = 398154,
+        TotalBillableHrs = 2619,
+        BillableRateScore = 75, EfficiencyScore = 92, ProductivityScore = 60.2, ScoreLow = 51, ScoreHigh = 71,
+        Synopsis = "Below typical (60): less time on projects than the typical engineer.",
+        Reasoning = "• Score 60 (C-), below typical for an engineer.\n• Weaker on billable time: 68% of available hours.",
+        Actions = "• Billable time: about 35 more project hours a month would bring it to the typical 90%.",
+        BillableTrend = EmployeeTrend.Improving, BillableEarlierVsTypical = 71, BillableRecentVsTypical = 83, TrendBand = 3.1,
+        Working = Enumerable.Range(1, 10).Select(i => new GradeWorkingLine($"3000{i}-01", $"Job {i}", "A", 100 - i, 150, 15000, "$25K - $50K", 160, 0.9)).ToList(),
+    };
+
+    [Fact]
+    public void TheSheetCarriesTheRowsGradeReasonsActionsTrendAndTrust()
+    {
+        var html = GradeReviewSheet.Html(Kevin(), new DateTime(2026, 12, 20));
+
+        Assert.Contains("Kevin &lt;Test&gt; &amp; Co", html);            // escaped, never raw markup
+        Assert.DoesNotContain("Kevin <Test>", html);
+        Assert.Contains("C- (60)", html);
+        Assert.Contains("51 to 71", html);
+        Assert.Contains("Typical engineer (13 graded)", html);
+        Assert.Contains("Weaker on billable time: 68% of available hours.", html);
+        Assert.DoesNotContain("• Weaker", html);                          // bullets come from the list, not the text
+        Assert.Contains("about 35 more project hours a month", html);
+        Assert.Contains("Trend: Improving (not part of the score)", html);
+        Assert.Contains("71 in the 4 quarters before, 83 in the last 4 quarters", html);
+        Assert.Contains(GradeTrust.Heading, html);
+        Assert.All(GradeTrust.Points, p => Assert.Contains(System.Net.WebUtility.HtmlEncode(p), html));
+        Assert.Contains("…and 2 more projects", html);                    // 8 jobs listed, the rest counted
+        Assert.Contains("Last 24 months to 20 Dec 2026", html);
+    }
+
+    [Fact]
+    public void TheScoreLineAddsUpToTheScoreShown()
+    {
+        var r = Kevin();
+        var expected = PerformanceScoring.TypicalScore + PerformanceScoring.BillableWeight * (r.BillableRateScore - 100)
+                       + PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100);
+        Assert.Equal(Math.Round(r.ProductivityScore), Math.Round(expected));   // the fixture is consistent: 75 - 10 - 4.8 = 60.2
+
+        var html = GradeReviewSheet.Html(r, new DateTime(2026, 12, 20));
+
+        Assert.Contains(System.Net.WebUtility.HtmlEncode("Score = 75 + 0.4 × (75 − 100) + 0.6 × (92 − 100) = 60."), html);
+    }
+
+    [Fact]
+    public void APersonWithNoGradeGetsTheReasonAndNoScoreLine()
+    {
+        var r = Kevin();
+        r.HasGrade = false;
+        r.NoGradeReason = "under 500 production hours";
+
+        var html = GradeReviewSheet.Html(r, new DateTime(2026, 12, 20));
+
+        Assert.Contains("No grade is given: under 500 production hours.", html);
+        Assert.DoesNotContain("Score = ", html);
+        Assert.Contains(GradeTrust.Heading, html);
+    }
+
+    [Fact]
+    public void TheTrustPointsAreFourOnScreenAndFourInFull()
+    {
+        Assert.Equal(4, GradeTrust.Points.Count);
+        Assert.Equal(4, GradeTrust.ShortPoints.Count);
+        Assert.Contains("0.91", GradeTrust.Points[0]);   // the measured figures (#157021, #157026, #157047)
+        Assert.Contains("0.80", GradeTrust.Points[1]);
+        Assert.Contains("0.65", GradeTrust.Points[1]);
+        Assert.Contains("0.82 vs 0.82", GradeTrust.Points[2]);
+    }
+}

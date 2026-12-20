@@ -154,7 +154,7 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(HasSelectedEmployee)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
@@ -343,8 +343,23 @@ namespace Kor.Operations.PMTools
             });
         }
 
+        // "Why you can trust this grade" and the per-person review sheet (Ian 20 Dec, #157092).
+        public string GradeTrustHeading => GradeTrust.Heading;
+        public IReadOnlyList<string> GradeTrustShortPoints => GradeTrust.ShortPoints;
+        public IReadOnlyList<string> GradeTrustPoints => GradeTrust.Points;
+        public string GradeTrustMeasuredOn => GradeTrust.MeasuredOn;
+        private EmployeeSummaryRow? _selectedEmployee;
+        /// <summary>The person whose details are open on Performance Summary (the review sheet is theirs).</summary>
+        public EmployeeSummaryRow? SelectedEmployee
+        {
+            get => _selectedEmployee;
+            private set { if (SetField(ref _selectedEmployee, value)) OnPropertyChanged(nameof(HasSelectedEmployee)); }
+        }
+        public bool HasSelectedEmployee => _selectedEmployee is not null && IsPerformanceSummaryView;
+
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)
         {
+            SelectedEmployee = row;
             if (row == null) { DetailMetrics.ReplaceAll(Array.Empty<DetailMetric>()); DetailTitle = ""; DetailSubtitle = ""; return; }
             DetailTitle = row.EmployeeName;
             DetailSubtitle = row.PrimaryRole;

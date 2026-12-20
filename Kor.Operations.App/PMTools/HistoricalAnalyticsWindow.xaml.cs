@@ -51,6 +51,7 @@ namespace Kor.Operations.PMTools
             {
                 // View mode changed — clear both selections
                 _vm.SelectedRow = null;
+                _ = _vm.SetEmployeeSummaryDetail(null);   // no person open: the review-sheet button hides (null returns at once)
                 _vm.DetailMetrics.ReplaceAll(System.Array.Empty<DetailMetric>());
                 _vm.DetailTitle = "";
                 _vm.DetailSubtitle = "";
@@ -148,6 +149,24 @@ namespace Kor.Operations.PMTools
             _vm.SetYearTrendDetail(YoYGrid.SelectedItem as YearTrendRow);
             _vm.SelectedRow = null;
             UpdateDetailVisibility();
+        }
+
+        /// <summary>The open person's review sheet (Ian 20 Dec, #157092): written to Documents\KOR Review Sheets and opened.</summary>
+        private async void ReviewSheet_Click(object sender, RoutedEventArgs e)
+        {
+            if (_vm.SelectedEmployee is not { } person) return;
+            var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KOR Review Sheets");
+            StatusText.Text = $"Writing {person.EmployeeName}'s review sheet...";
+            string? error = null;
+            var path = await System.Threading.Tasks.Task.Run(() => GradeReviewSheet.WritePdf(person, folder, out error));
+            if (path is null)
+            {
+                StatusText.Text = "The review sheet was not written.";
+                MessageBox.Show(this, $"The review sheet was not written: {error}", "Review sheet", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            StatusText.Text = $"Review sheet saved: {path}";
+            Kor.Operations.Shared.ShellOpen.Path(path);
         }
 
         private void HelpBtn_Click(object sender, RoutedEventArgs e)

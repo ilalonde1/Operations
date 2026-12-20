@@ -678,6 +678,36 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine($"  label kind agrees on two disjoint halves of the jobs: {agree} of {both}");
     }
 
+    /// <summary>
+    /// Ian 20 Dec (#157092): one person's review sheet from live data, the screen's own path (grade, then the trend from the
+    /// quarterly hours, then GradeReviewSheet.WritePdf). KOR_GRADE_PERSON = part of the name; KOR_SHEET_DIR = where to
+    /// write (default the temp folder). Read-only on Deltek; asserts the PDF was written and is not empty.
+    /// </summary>
+    [Fact]
+    public async System.Threading.Tasks.Task LiveReviewSheet()
+    {
+        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON");
+        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1" || string.IsNullOrWhiteSpace(who)) return;
+
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (rows, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        EmployeeTrend.Apply(summary, svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None));
+        var person = summary.Single(r => r.EmployeeName.Contains(who, StringComparison.OrdinalIgnoreCase));
+
+        var dir = Environment.GetEnvironmentVariable("KOR_SHEET_DIR") is { Length: > 0 } d ? d : System.IO.Path.GetTempPath();
+        var path = GradeReviewSheet.WritePdf(person, dir, out var error);
+        _out.WriteLine($"{person.EmployeeName}: {(path ?? "NOT WRITTEN: " + error)}");
+        Assert.NotNull(path);
+        Assert.True(new System.IO.FileInfo(path!).Length > 1000);
+    }
+
     /// <summary>Weighted ridge regression: y = ln(project index) for each project; x = each person's share of the
     /// project's hours; weight = min(team hours, 1000) / 1000; penalty lambda on every coefficient (shrinks to typical).
     /// Exposure = sum of a person's shares (how many whole projects' worth of evidence they have).</summary>

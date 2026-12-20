@@ -1,0 +1,85 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Kor.Operations.App.BusinessDevelopment.Briefs;
+
+namespace Kor.Operations.PMTools
+{
+    /// <summary>
+    /// A review sheet per person for a review conversation (Ian 20 Dec, #157092: "Kevin ... is going to demand an explanation";
+    /// "yes" to a sheet per person). Built only from the person's Performance Summary row - the same grade, reasons,
+    /// actions, trend and working the screen shows - on the house brief page (HtmlBriefPdfGenerator.HtmlDoc), printed by
+    /// the app's one HTML-to-PDF route. Nothing on it is computed here except formatting.
+    /// </summary>
+    internal static class GradeReviewSheet
+    {
+        /// <summary>The page's HTML for one graded (or not graded) person.</summary>
+        public static string Html(EmployeeSummaryRow r, DateTime asOf)
+        {
+            var doc = new HtmlBriefPdfGenerator.HtmlDoc($"Review sheet - {r.EmployeeName}");
+            var facts = new List<(string, string)>
+            {
+                ("Grade", r.HasGrade ? $"{r.ProductivityGrade} ({r.ProductivityScore:0})" : "n/a"),
+                ("Likely range", r.HasGrade ? $"{r.ScoreLow:0} to {r.ScoreHigh:0}" : "-"),
+                ("Compared with", r.HasGrade ? $"Typical {(r.GradeRole == "Drafting" ? "drafter" : "engineer")} ({r.RoleGroupSize} graded)" : r.NoGradeReason),
+                ("Period", $"Last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),
+                ("Trend (not scored)", string.IsNullOrEmpty(r.BillableTrend) ? "-" : r.BillableTrendDisplay),
+            };
+            doc.Hero("KOR Structural · Performance review sheet", r.EmployeeName, r.Synopsis, facts);
+
+            if (!r.HasGrade)
+            {
+                doc.ParagraphSection("No grade", $"No grade is given: {r.NoGradeReason}. A grade needs at least {EmployeePerformanceService.MinGradeProductionHours:N0} production hours in the period.");
+                doc.BulletSection(GradeTrust.Heading, GradeTrust.Points);
+                return doc.Finish();
+            }
+
+            doc.BulletSection("The grade in plain words", Lines(r.Reasoning));
+            doc.BulletSection("How the score is made", new[]
+            {
+                $"Typical for the role on both measures scores {PerformanceScoring.TypicalScore:0}. Above that is better than typical; below has room to improve.",
+                $"Billable time (the share of available hours, leave taken out, spent on project work; business development and marketing count at {Pct(EmployeePerformanceService.BdCreditWeight)} of a project hour): {r.BillablePct.ToString("0%", CultureInfo.InvariantCulture)}, which is {r.BillableRateScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.BillableWeight)}.",
+                $"Value of work (how the person's jobs earn per hour against jobs of the same fee size, with their own share separated from their teammates'): {r.EfficiencyScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.EfficiencyWeight)}.",
+                $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", CultureInfo.InvariantCulture)} × ({r.BillableRateScore:0} − 100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", CultureInfo.InvariantCulture)} × ({r.EfficiencyScore:0} − 100) = {r.ProductivityScore:0}.",
+            });
+            if (!string.IsNullOrWhiteSpace(r.Actions)) doc.BulletSection("Actions to improve", Lines(r.Actions));
+            if (!string.IsNullOrEmpty(r.BillableTrend)) doc.ParagraphSection($"Trend: {r.BillableTrend} (not part of the score)", r.BillableTrendExplained);
+
+            // Rounded once, so the parts add up on the page (3,852 + 489 = 4,341).
+            var available = Math.Round(r.TotalAllHrs);
+            var leave = Math.Round(r.LeaveHrs);
+            var evidence = new List<string>
+            {
+                $"{r.ProjectCount} projects with this person's engineering or drafting hours; {r.TotalEngHrs + r.TotalDraftHrs:N0} production hours.",
+                $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave taken out).",
+                $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}.",
+            };
+            evidence.AddRange(r.Working.Take(8).Select(w =>
+                $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
+            if (r.Working.Count > 8) evidence.Add($"…and {r.Working.Count - 8} more projects ({r.Working.Skip(8).Sum(w => w.Hours):N0} h). The full list is in the app.");
+            doc.BulletSection("The evidence behind it (largest jobs first)", evidence);
+
+            doc.BulletSection(GradeTrust.Heading, GradeTrust.Points.Append(GradeTrust.MeasuredOn));
+            return doc.Finish();
+        }
+
+        /// <summary>Writes the person's sheet as a PDF; returns the path, or null with the reason.</summary>
+        public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error)
+        {
+            var asOf = DateTime.Today;
+            var safe = string.Concat(r.EmployeeName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+            var path = Path.Combine(folder, $"Review sheet - {safe} - {asOf:yyyy-MM-dd}.pdf");
+            var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, asOf), path, out error);
+            return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
+        }
+
+        /// <summary>The bullet lines of a reasons / actions block, without their "• " marks.</summary>
+        internal static IEnumerable<string> Lines(string text) =>
+            (text ?? "").Split('\n').Select(l => l.Trim().TrimStart('•').Trim()).Where(l => l.Length > 0);
+
+        private static string Pct(double share) => share.ToString("0%", CultureInfo.InvariantCulture);
+    }
+}

@@ -455,7 +455,8 @@ public sealed class HtmlBriefPdfGenerator : IBriefPdfGenerator
 
     // ===== The canonical template, brief-sized =====
 
-    private sealed class HtmlDoc
+    /// <summary>The house brief page (hero, sections, boxes, footer); internal so the PM Tools review sheet uses the same page (20 Dec).</summary>
+    internal sealed class HtmlDoc
     {
         private readonly StringBuilder _sb = new();
         private int _sectionNo;
