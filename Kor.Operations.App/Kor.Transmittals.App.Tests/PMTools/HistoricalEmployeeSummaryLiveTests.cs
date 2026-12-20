@@ -89,9 +89,9 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%-BD  score if BD did NOT count");
         foreach (var role in summary.GroupBy(r => r.GradeRole))
         {
-            var withBd = role.Select(r => (Row: r, BdH: r.BdHrs, Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs - r.BdHrs) / r.TotalAllHrs : 0)).ToList();
-            var typAlt = PerformanceScoring.Median(withBd.Select(x => x.Alt).ToList());
-            foreach (var x in withBd.OrderByDescending(x => x.BdH))
+            var withoutBd = role.Select(r => (Row: r, BdH: r.BdHrs, Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs - r.BdHrs) / r.TotalAllHrs : 0)).ToList();
+            var typAlt = PerformanceScoring.Median(withoutBd.Select(x => x.Alt).ToList());
+            foreach (var x in withoutBd.OrderByDescending(x => x.BdH))
             {
                 var altScore = PerformanceScoring.ScoreFromParts(typAlt > 0 ? x.Alt / typAlt * 100 : 100, x.Row.EfficiencyScore);
                 _out.WriteLine($"{x.Row.EmployeeName,-24} {role.Key,-11} {x.Row.ProductivityScore,5:N0}  {x.Row.BillablePct,5:P0}  {x.BdH,5:N0}  {(x.Row.TotalAllHrs > 0 ? x.BdH / x.Row.TotalAllHrs : 0),7:P1}  {x.Alt,7:P0}  {altScore,6:N0} ({altScore - x.Row.ProductivityScore:+0;-0;0})");

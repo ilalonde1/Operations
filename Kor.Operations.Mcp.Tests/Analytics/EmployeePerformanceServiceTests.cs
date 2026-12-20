@@ -157,6 +157,10 @@ public sealed class EmployeePerformanceServiceTests
         var row = Assert.Single(rows);
         Assert.Equal(1000.0, row.TotalAllHrs, 6);
         Assert.Equal(0.75, row.BillablePct, 6);
+        // The BD rows carry no billable hours of their own (as Deltek's Admin / NonBillable labour codes would leave them);
+        // they count anyway, all 150 h, and are shown apart (review 5743).
+        Assert.Equal(150.0, row.BdHrs, 6);
+        Assert.Equal(750.0, row.TotalBillableHrs, 6);
         Assert.True(EmployeePerformanceService.IsBd(" 99999-10 "));
         Assert.False(EmployeePerformanceService.IsBd("99999-00"));
     }
