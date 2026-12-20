@@ -154,7 +154,7 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
@@ -173,6 +173,21 @@ namespace Kor.Operations.PMTools
             "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
             $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0} × (% above or below typical on utilization) + " +
             $"{PerformanceScoring.EfficiencyWeight:0.0} × (% above or below typical on fee per hour).";
+        // Ian 20 Dec: "make this idiot proof". The grades use every job, so on Performance Summary the project filters,
+        // quick picks and project totals are hidden (they changed nothing there), and three plain lines say how to read it;
+        // the method above (GradeLegendTypical / GradeLegendMeasures) moves to the Help window.
+        public bool ShowProjectFilters => !IsPerformanceSummaryView;
+        public string GradePlainTypical =>
+            $"{PerformanceScoring.TypicalScore:0} = typical for the person's role (engineering or drafting). Above {PerformanceScoring.TypicalScore:0} is better than typical; below has room to improve.";
+        public string GradePlainMeasures =>
+            $"Two things count, over the last {EmployeePerformanceService.ReviewWindowMonths} months: how much of the person's available time is billable ({PerformanceScoring.BillableWeight:P0} of the score), " +
+            $"and how much their jobs earn per hour for their size ({PerformanceScoring.EfficiencyWeight:P0}).";
+        public string EmptyDetailText => IsPerformanceSummaryView
+            ? "← Click a person's name in the list to see their grade explained and the actions to improve it."
+            : "Click a row in the list to view details here.";
+        public string GradePlainNext => "Click a name to see why, and what to do to improve. The full method is under Help (top right).";
+        public string GradesUseEveryJobText =>
+            $"Grades use every job from the last {EmployeePerformanceService.ReviewWindowMonths} months, so the project filters don't apply here. Pick another view above to filter projects.";
         public bool IsFeeBandView => _viewMode == "Fee Bands";
         public bool IsConstructionTypeView => _viewMode == "Construction Type";
         public bool IsYoYTrendView => _viewMode == "YoY Trend";
@@ -395,6 +410,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billable %", row.BillablePct.ToString("P0"), $"Hours on real project numbers, plus BD / marketing hours at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
                 new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
                 new DetailMetric("Billed Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Billed fee credited ÷ production hours, in dollars. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
+                new DetailMetric("Average Project Fee", row.AvgProjectFee.ToString("$#,##0"), "Average fee of the projects this person worked on. Higher = they tend to work on bigger projects."),
                 new DetailMetric("Value (Own Effect)", $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})", $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, estimated over every project since 2020 ({row.ValueExposure:N0} projects' worth of hours; 80% range in brackets). The plain average over the review period's jobs is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),

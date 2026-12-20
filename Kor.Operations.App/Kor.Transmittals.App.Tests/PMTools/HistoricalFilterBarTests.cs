@@ -205,6 +205,31 @@ public sealed class HistoricalFilterBarTests
     }
 
     [Fact]
+    public void PerformanceSummaryHidesTheProjectFiltersAndSaysWhereToStart()
+    {
+        // Ian 20 Dec, "idiot proof": the grades use every job, so the project filters are hidden on that view only.
+        var vm = Loaded();
+        var changed = new List<string>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName ?? "");
+        Assert.True(vm.ShowProjectFilters);
+        Assert.StartsWith("Click a row", vm.EmptyDetailText);
+
+        foreach (var card in vm.ViewCards)
+        {
+            vm.ViewMode = card.Name;
+            Assert.Equal(card.Name != HistoricalAnalyticsViewModel.PerformanceSummaryView, vm.ShowProjectFilters);
+        }
+        Assert.Contains(nameof(HistoricalAnalyticsViewModel.ShowProjectFilters), changed);
+
+        vm.ViewMode = HistoricalAnalyticsViewModel.PerformanceSummaryView;
+        Assert.Contains("person's name", vm.EmptyDetailText);
+        Assert.Contains($"{PerformanceScoring.TypicalScore:0} = typical", vm.GradePlainTypical);
+        Assert.Contains($"{PerformanceScoring.BillableWeight:P0}", vm.GradePlainMeasures);
+        Assert.Contains($"{PerformanceScoring.EfficiencyWeight:P0}", vm.GradePlainMeasures);
+        Assert.Contains($"last {EmployeePerformanceService.ReviewWindowMonths} months", vm.GradesUseEveryJobText);
+    }
+
+    [Fact]
     public void YearPicksFallBackToAllWhenTooFewYearsAreOnRecord()
     {
         var vm = new HistoricalAnalyticsViewModel();

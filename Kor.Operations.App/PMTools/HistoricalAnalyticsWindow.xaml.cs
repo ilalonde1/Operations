@@ -63,6 +63,7 @@ namespace Kor.Operations.PMTools
             var hasProject = _vm.SelectedRow != null;
             var hasSummary = _vm.DetailMetrics.Count > 0;
             EmptyStateText.Visibility = (hasProject || hasSummary) ? Visibility.Collapsed : Visibility.Visible;
+            EmptyStateText.Text = _vm.EmptyDetailText;   // Performance Summary says where to start (Ian 20 Dec, "idiot proof")
             DetailContent.Visibility = hasProject ? Visibility.Visible : Visibility.Collapsed;
             SummaryDetailContent.Visibility = (!hasProject && hasSummary) ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -137,7 +138,7 @@ namespace Kor.Operations.PMTools
         }
 
         private void HelpBtn_Click(object sender, RoutedEventArgs e)
-            => new HistoricalAnalyticsHelpWindow { Owner = this }.Show();
+            => new HistoricalAnalyticsHelpWindow { Owner = this, DataContext = _vm }.Show();   // the grading method binds to the view model
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
 
         // The filter bar (Ian 19 Dec): a quick pick sets the filters, a tag's × removes its filter, Clear all resets them.

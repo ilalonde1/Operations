@@ -140,7 +140,17 @@
                     <Run FontWeight="SemiBold">DM Summary</Run> — same as PM Summary but grouped by drafting manager.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">Performance Summary</Run> — shows every person who logged hours. Total hours includes ALL time (including overhead, vacation, sick). Billable % shows what share of their time went to real projects vs overhead. The "Fee Attributed" column gives each person credit proportional to their share of each project's production hours. $/Hr shows how much fee revenue they generate per hour of work.
+                    <Run FontWeight="SemiBold">Performance Summary</Run> — a grade for each engineer and drafter, built from every job (the project filters do not apply). Click a name for the reasons and the actions to improve.
+                </TextBlock>
+                <!-- The grading method in full (moved here from the screen, Ian 20 Dec "idiot proof"); built from the grading constants. -->
+                <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="16,0,0,4">
+                    <Run FontWeight="SemiBold" Text="Typical "/><Run Text="{Binding GradeLegendTypical, Mode=OneWay}"/>
+                </TextBlock>
+                <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="16,0,0,4">
+                    <Run FontWeight="SemiBold" Text="{Binding GradeLegendMeasuresHead, Mode=OneWay}"/> <Run Text="{Binding GradeLegendMeasures, Mode=OneWay}"/>
+                </TextBlock>
+                <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="16,0,0,4">
+                    <Run FontWeight="SemiBold" Text="Above / Below typical"/> only when the person's whole likely range is on that side; otherwise Typical. Partners are graded the same way. Hours, billed fee, $/hr and average job fee are in each person's details, for reference; the grade does not use $/hr.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Fee Bands</Run> — groups projects by fee size ($0-$25K, $25K-$50K, etc). Shows how metrics change with project size. The "Med $/Hr" column shows the median billing rate for each band.
