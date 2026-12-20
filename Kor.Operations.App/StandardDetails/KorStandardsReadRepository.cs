@@ -578,6 +578,9 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
 
     // -------------------------------------------------------------------------- proposals (db 211, row 10369)
 
+    /// <summary>What the app says, in words, before db 211 is installed (one text: the Proposals tab and, with "Nothing was sent.", a proposal action).</summary>
+    internal const string ProposalsNotInstalled = "Proposals are not switched on in the catalogue yet (database update 211).";
+
     /// <summary>Proposals, newest first: the open ones (a gatekeeper's list) or one person's (My proposals). Null when db 211 is
     /// not installed yet (no detail.vw_Proposal), so the window says so instead of failing.</summary>
     internal async Task<IReadOnlyList<ProposalRow>?> LoadProposalsAsync(bool openOnly, string? proposedBy)

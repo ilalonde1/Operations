@@ -88,8 +88,6 @@ public partial class RegistersWindow : Window
         ? "Accept on a new detail opens Add detail; on a change it records that you accept it (redraw the detail in AUTHORING as usual). Decline needs a reason."
         : "You see your own proposals and how each was decided. Propose one under Tools, or right-click a detail and Suggest a change.";
 
-    /// <summary>What the tab says when db 211 is not installed yet: a plain line, never an error box.</summary>
-    internal const string ProposalsNotInstalled = "Proposals are not switched on in the catalogue yet (database update 211).";
 
     internal static string KindText(ProposalRow row) => row.Kind == "change" ? $"Change {row.DetailNumber}" : "New detail";
 
@@ -133,7 +131,7 @@ public partial class RegistersWindow : Window
         if (rows is null)
         {
             ProposalsGrid.ItemsSource = null;
-            ProposalsSummary.Text = ProposalsNotInstalled;
+            ProposalsSummary.Text = KorStandardsReadRepository.ProposalsNotInstalled;
             return;
         }
 
@@ -210,7 +208,9 @@ public partial class RegistersWindow : Window
         AcceptProposalButton.IsEnabled = false;
         DeclineProposalButton.IsEnabled = false;
         var (ok, message) = await _promoter!.DecideProposalAsync(row.Id, accept, reason, added, _actorIdentity);
-        if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+        // Review 5772: Add detail has already committed its number; if the decision then fails, say the detail is in the catalogue.
+        if (!ok) MessageBox.Show(this, message + (added is null ? "" : Environment.NewLine + Environment.NewLine
+                + $"{added} was added to the catalogue; the proposal is still open and does not name it."), caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         await LoadProposalsAsync();
         if (ok) ProposalsSummary.Text = message + " " + ProposalsSummary.Text;
     }

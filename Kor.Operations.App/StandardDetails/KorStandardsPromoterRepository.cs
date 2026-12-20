@@ -448,7 +448,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
     // -------------------------------------------------------------------------- proposals (db 211, row 10369)
 
     /// <summary>What a proposal action says before db 211 is installed (the procedure is not there yet): a plain message, not SQL's.</summary>
-    internal const string ProposalsNotInstalled = "Proposals are not switched on in the catalogue yet (database update 211). Nothing was sent.";
+    internal const string ProposalsNotInstalled = KorStandardsReadRepository.ProposalsNotInstalled + " Nothing was sent.";
 
     /// <summary>Row 10369: a new detail (detailNumber null) or a change to a live detail, through detail.ProposeDetail.</summary>
     internal async Task<(bool ok, string message)> ProposeDetailAsync(string? detailNumber, string title, string? setName, string drawingAt, string why, string changedBy)

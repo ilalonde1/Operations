@@ -231,7 +231,7 @@ public sealed class StandardDetailsWindowUiTests
     // Row 10369 (Ian #157049, #157063): Propose a detail / Suggest a change (EditDetailWindow.ForProposal), the gatekeeper's Proposals
     // list (the Registers' Proposals tab), Accept and Decline, the outcome the proposer reads, the count on the Gatekeeper button, and
     // the app before db 211 is installed. The database half (propose, refuse without a reason, record who and when, the reader sees the
-    // outcome) is proven by db 211's own 12 probes on live KorStandards. Not covered here: a proposal sent and decided end to end from
+    // outcome) is proven by db 211's own probes on live KorStandards (12, or 11 when no retired detail exists to probe with). Not covered here: a proposal sent and decided end to end from
     // the app (that writes live rows; it is the on-screen check once 211 is applied), and what Add detail does (its own tests).
     // A same-class fault these would NOT catch: the Proposals tab listing another person's proposals under "My proposals".
 
