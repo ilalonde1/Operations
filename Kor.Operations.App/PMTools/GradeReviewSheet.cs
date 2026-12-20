@@ -43,12 +43,12 @@ namespace Kor.Operations.PMTools
                 $"Typical for the role on both measures scores {PerformanceScoring.TypicalScore:0}. Above that is better than typical; below has room to improve.",
                 $"Billable time (the share of available hours, leave taken out, spent on project work; business development and marketing count at {Pct(EmployeePerformanceService.BdCreditWeight)} of a project hour): {r.BillablePct.ToString("0%", CultureInfo.InvariantCulture)}, which is {r.BillableRateScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.BillableWeight)}.",
                 $"Value of work (how the person's jobs earn per hour against jobs of the same fee size, with their own share separated from their teammates'): {r.EfficiencyScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.EfficiencyWeight)}.",
-                $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", CultureInfo.InvariantCulture)} × ({r.BillableRateScore:0} − 100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", CultureInfo.InvariantCulture)} × ({r.EfficiencyScore:0} − 100) = {r.ProductivityScore:0}.",
+                ScoreLine(r),
             });
             if (!string.IsNullOrWhiteSpace(r.Actions)) doc.BulletSection("Actions to improve", Lines(r.Actions));
             if (!string.IsNullOrEmpty(r.BillableTrend)) doc.ParagraphSection($"Trend: {r.BillableTrend} (not part of the score)", r.BillableTrendExplained);
 
-            // Rounded once, so the parts add up on the page (3,852 + 489 = 4,341).
+            // Rounded once, so the parts printed add up to the total printed.
             var available = Math.Round(r.TotalAllHrs);
             var leave = Math.Round(r.LeaveHrs);
             var evidence = new List<string>
@@ -70,10 +70,27 @@ namespace Kor.Operations.PMTools
         public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error)
         {
             var asOf = DateTime.Today;
-            var safe = string.Concat(r.EmployeeName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
-            var path = Path.Combine(folder, $"Review sheet - {safe} - {asOf:yyyy-MM-dd}.pdf");
+            var path = Path.Combine(folder, FileName(r.EmployeeName, asOf));
             var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, asOf), path, out error);
             return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
+        }
+
+        /// <summary>The score as points that add up to the score printed (review 5815): billable time's points rounded, value
+        /// of work takes the rest, so rounding and the 0-100 limit never leave the sum one point off.</summary>
+        internal static string ScoreLine(EmployeeSummaryRow r)
+        {
+            var score = Math.Round(r.ProductivityScore);
+            var billablePts = Math.Round(PerformanceScoring.BillableWeight * (r.BillableRateScore - 100));
+            var valuePts = score - PerformanceScoring.TypicalScore - billablePts;
+            static string Signed(double v) => v < 0 ? $"− {-v:0}" : $"+ {v:0}";
+            return $"Score = {PerformanceScoring.TypicalScore:0} {Signed(billablePts)} for billable time {Signed(valuePts)} for value of work = {score:0}.";
+        }
+
+        /// <summary>The sheet's file name: the person's name with characters Windows refuses replaced.</summary>
+        internal static string FileName(string employeeName, DateTime asOf)
+        {
+            var safe = string.Concat((employeeName ?? "").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+            return $"Review sheet - {(safe.Length > 0 ? safe : "unnamed")} - {asOf:yyyy-MM-dd}.pdf";
         }
 
         /// <summary>The bullet lines of a reasons / actions block, without their "• " marks.</summary>

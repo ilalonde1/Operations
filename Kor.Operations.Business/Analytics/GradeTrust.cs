@@ -24,7 +24,7 @@ public static class GradeTrust
 
     public static readonly IReadOnlyList<string> Points = new[]
     {
-        "It is steady, not luck. Split a person's time into alternate quarters and the billable-time measure puts people in almost the same order both times (agreement 0.91 out of 1). Split their jobs into two separate halves and fee per hour agrees at 0.76 to 0.82.",
+        "It is steady, not luck. Split a person's time into alternate quarters and the billable-time measure puts people in almost the same order both times (agreement 0.91 out of 1). Split their jobs into two separate halves and the per-job earnings the value score is built from agree at 0.76 to 0.82.",
         "It predicts. Grades worked out from 2020-24 picked out who did better on 76 new jobs in 2025-26 (agreement 0.80 for billable time, 0.65 for the value of work).",
         "It is the same rule for everyone. Each person, partners included, is compared with the typical person in their own role. Location does not drag a grade down: jobs named for Okanagan towns earn the same per hour for their size as the rest (0.82 vs 0.82).",
         "It says how sure it is. Every grade shows a likely range. Anything that failed these tests is left out: on-budget (the budget is a formula), planned hours (none recorded), timesheet notes (too few), and trends in value of work.",

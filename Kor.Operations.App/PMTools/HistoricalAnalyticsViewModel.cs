@@ -356,6 +356,8 @@ namespace Kor.Operations.PMTools
             private set { if (SetField(ref _selectedEmployee, value)) OnPropertyChanged(nameof(HasSelectedEmployee)); }
         }
         public bool HasSelectedEmployee => _selectedEmployee is not null && IsPerformanceSummaryView;
+        /// <summary>No person open (a view change): the review-sheet button hides.</summary>
+        public void ClearSelectedEmployee() => SelectedEmployee = null;
 
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)
         {

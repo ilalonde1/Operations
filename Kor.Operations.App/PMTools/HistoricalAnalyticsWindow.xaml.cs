@@ -51,7 +51,7 @@ namespace Kor.Operations.PMTools
             {
                 // View mode changed — clear both selections
                 _vm.SelectedRow = null;
-                _ = _vm.SetEmployeeSummaryDetail(null);   // no person open: the review-sheet button hides (null returns at once)
+                _vm.ClearSelectedEmployee();   // no person open: the review-sheet button hides
                 _vm.DetailMetrics.ReplaceAll(System.Array.Empty<DetailMetric>());
                 _vm.DetailTitle = "";
                 _vm.DetailSubtitle = "";

@@ -58,7 +58,26 @@ public sealed class GradeReviewSheetTests
 
         var html = GradeReviewSheet.Html(r, new DateTime(2026, 12, 20));
 
-        Assert.Contains(System.Net.WebUtility.HtmlEncode("Score = 75 + 0.4 × (75 − 100) + 0.6 × (92 − 100) = 60."), html);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode("Score = 75 − 10 for billable time − 5 for value of work = 60."), html);
+    }
+
+    [Theory]
+    [InlineData(74.6, 91.6, 60.8, "Score = 75 − 10 for billable time − 4 for value of work = 61.")]   // parts round on their own
+    [InlineData(150, 150, 100, "Score = 75 + 20 for billable time + 5 for value of work = 100.")]    // held at 100
+    [InlineData(100, 100, 75, "Score = 75 + 0 for billable time + 0 for value of work = 75.")]
+    public void TheScorePointsAlwaysAddUpToTheScorePrinted(double billable, double value, double score, string expected)
+    {
+        var r = Kevin();
+        r.BillableRateScore = billable; r.EfficiencyScore = value; r.ProductivityScore = score;
+        Assert.Equal(expected, GradeReviewSheet.ScoreLine(r));
+    }
+
+    [Fact]
+    public void TheFileNameHasNoCharacterWindowsRefuses()
+    {
+        var name = GradeReviewSheet.FileName("A/B: C*D?", new DateTime(2026, 12, 20));
+        Assert.Equal("Review sheet - A_B_ C_D_ - 2026-12-20.pdf", name);
+        Assert.Equal("Review sheet - unnamed - 2026-12-20.pdf", GradeReviewSheet.FileName("  ", new DateTime(2026, 12, 20)));
     }
 
     [Fact]
