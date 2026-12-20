@@ -147,6 +147,7 @@ public sealed class HistoricalFilterBarTests
     public void EachTagKeyClearsItsOwnFilter(string key, string chip)
     {
         var vm = Loaded();
+        var unfiltered = vm.FilterCountText;
         switch (key)
         {
             case "status": vm.SelectedStatus = "Active"; break;
@@ -160,7 +161,7 @@ public sealed class HistoricalFilterBarTests
             case "search": vm.SearchText = " Tower "; break;
         }
         Assert.Equal(new[] { chip }, Chips(vm));
-        Assert.NotEqual("3 of 5 projects shown", vm.FilterCountText);   // the filter really narrowed (or widened) the list
+        Assert.NotEqual(unfiltered, vm.FilterCountText);   // the filter really narrowed (or widened) the list (review 5783)
         Assert.Equal(key, vm.ActiveFilterChips.Single().Key);
 
         vm.ClearFilter(key);
