@@ -14,33 +14,50 @@
                        Foreground="{StaticResource Text.Secondary}"
                        Text="The title is what an engineer searches on; the discipline is the filter they browse by."/>
 
-            <TextBlock Text="Title" Margin="0,0,0,4" FontWeight="SemiBold"/>
-            <TextBox x:Name="TitleBox" Height="34" MaxLength="400" Padding="10,0" FontSize="13"
-                     Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111"
-                     VerticalContentAlignment="Center" Margin="0,0,0,12"/>
+            <!-- Ian #157077: Suggest a change shows the detail itself, read-only - the app knows which drawing it is. -->
+            <Border x:Name="DetailPanel" Visibility="Collapsed" Background="#FFF6F7F9" BorderBrush="#FFE6E8EB" BorderThickness="1"
+                    CornerRadius="6" Padding="10" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock x:Name="DetailNumberText" FontWeight="SemiBold" FontSize="13"/>
+                    <TextBlock x:Name="DetailTitleText" TextWrapping="Wrap" Margin="0,2,0,6" Foreground="{StaticResource Text.Secondary}"/>
+                    <Image x:Name="DetailPicture" MaxHeight="220" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </StackPanel>
+            </Border>
 
-            <TextBlock x:Name="DisciplineLabel" Text="Discipline" Margin="0,0,0,4" FontWeight="SemiBold"/>
-            <ComboBox x:Name="DisciplineCombo" Height="34" FontSize="13" VerticalContentAlignment="Center" Margin="0,0,0,12">
-                <ComboBoxItem Content="Concrete" Tag="Concrete"/>
-                <ComboBoxItem Content="Steel" Tag="Steel"/>
-                <ComboBoxItem Content="Wood Frame" Tag="Wood Frame"/>
-                <ComboBoxItem Content="General" Tag="General"/>
-                <ComboBoxItem Content="(none)" Tag=""/>
-            </ComboBox>
+            <StackPanel x:Name="TitlePanel">
+                <TextBlock Text="Title" Margin="0,0,0,4" FontWeight="SemiBold"/>
+                <TextBox x:Name="TitleBox" Height="34" MaxLength="400" Padding="10,0" FontSize="13"
+                         Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111"
+                         VerticalContentAlignment="Center" Margin="0,0,0,12"/>
 
-            <!-- Row 10369: shown only when the window proposes a detail (ForProposal). -->
-            <StackPanel x:Name="DrawingAtPanel" Visibility="Collapsed">
-                <TextBlock Text="Where is the drawing?" Margin="0,0,0,4" FontWeight="SemiBold"/>
-                <TextBox x:Name="DrawingAtBox" Height="34" MaxLength="1000" Padding="10,0" FontSize="13"
-                         Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" VerticalContentAlignment="Center" Margin="0,0,0,12"
-                         ToolTip="The Revit job file and view (for example 31097 central model, view SK-12), or the path of a PDF or a snip."/>
+                <TextBlock x:Name="DisciplineLabel" Text="Discipline" Margin="0,0,0,4" FontWeight="SemiBold"/>
+                <ComboBox x:Name="DisciplineCombo" Height="34" FontSize="13" VerticalContentAlignment="Center" Margin="0,0,0,12">
+                    <ComboBoxItem Content="Concrete" Tag="Concrete"/>
+                    <ComboBoxItem Content="Steel" Tag="Steel"/>
+                    <ComboBoxItem Content="Wood Frame" Tag="Wood Frame"/>
+                    <ComboBoxItem Content="General" Tag="General"/>
+                    <ComboBoxItem Content="(none)" Tag=""/>
+                </ComboBox>
             </StackPanel>
 
-            <TextBlock Text="Why" Margin="0,0,0,4" FontWeight="SemiBold"/>
+            <TextBlock x:Name="WhyLabel" Text="Why" Margin="0,0,0,4" FontWeight="SemiBold"/>
             <TextBox x:Name="WhyBox" Height="64" MaxLength="1000" Padding="10,6" FontSize="12.5"
                      Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111"
                      AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                      ToolTip="Recorded in the governance log beside the change."/>
+
+            <!-- Row 10369 / Ian #157077: a proposal attaches its drawing (a file or a pasted screenshot) instead of typing where it is. -->
+            <StackPanel x:Name="AttachPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                <TextBlock x:Name="AttachLabel" Text="Attach the drawing" Margin="0,0,0,4" FontWeight="SemiBold"/>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="BrowseButton" Content="Browse..." Height="30" Padding="12,0" Margin="0,0,8,0" Style="{StaticResource Button.Secondary}"
+                            Click="BrowseAttachment_Click" ToolTip="A PDF, a DWG or a picture (PNG, JPG)."/>
+                    <Button x:Name="PasteButton" Content="Paste a screenshot" Height="30" Padding="12,0" Style="{StaticResource Button.Secondary}"
+                            Click="PasteAttachment_Click" ToolTip="Take a snip (Windows + Shift + S), then press this or Ctrl+V."/>
+                </StackPanel>
+                <TextBlock x:Name="AttachedText" Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Text.Secondary}"
+                           Text="Nothing attached yet."/>
+            </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                 <Button Width="90" Height="34" Margin="0,0,8,0" Content="Cancel" Style="{StaticResource Button.Secondary}" Click="Cancel_Click"/>

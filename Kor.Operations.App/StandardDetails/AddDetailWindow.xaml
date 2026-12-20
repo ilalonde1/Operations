@@ -144,7 +144,13 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Grid.Row="3" Style="{StaticResource FieldLabel}" Text="WHY IT IS BEING MADE A STANDARD"/>
+                    <DockPanel Grid.Row="3">
+                        <!-- Ian #157077: Accept on a new proposal fills this window in and links the drawing the proposer attached. -->
+                        <TextBlock x:Name="ProposalDrawingLink" DockPanel.Dock="Right" Visibility="Collapsed" FontSize="12" Margin="0,0,0,4">
+                            <Hyperlink Click="OpenProposalDrawing_Click">Open the attached drawing</Hyperlink>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="WHY IT IS BEING MADE A STANDARD"/>
+                    </DockPanel>
                     <TextBox x:Name="BasisBox" Grid.Row="4" Height="70" Padding="10,6" FontSize="12.5"
                              Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111"
                              AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"

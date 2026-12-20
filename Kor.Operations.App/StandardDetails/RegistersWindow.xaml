@@ -161,6 +161,8 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <DockPanel Grid.Row="2" Margin="0,8,0,0" LastChildFill="True"><!-- a DockPanel, not a horizontal StackPanel: the hint wraps instead of running off the window (on-screen check 20 Dec) -->
+                            <Button DockPanel.Dock="Left" x:Name="OpenProposalDrawingButton" Content="Open the drawing" Height="34" Padding="14,0" Margin="0,0,8,0" IsEnabled="False" Style="{StaticResource Button.Secondary}" Click="OpenProposalDrawing_Click"
+                                    ToolTip="Opens the drawing the proposer attached (kept on the office share)."/>
                             <Button DockPanel.Dock="Left" x:Name="AcceptProposalButton" Content="Accept" Height="34" Padding="14,0" Margin="0,0,8,0" IsEnabled="False" Style="{StaticResource Button.Primary}" Click="AcceptProposal_Click"/>
                             <Button DockPanel.Dock="Left" x:Name="DeclineProposalButton" Content="Decline" Height="34" Padding="14,0" Margin="0,0,12,0" IsEnabled="False" Style="{StaticResource Button.Secondary}" Click="DeclineProposal_Click"/>
                             <TextBlock x:Name="ProposalHint" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}"/>

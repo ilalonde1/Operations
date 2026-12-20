@@ -861,7 +861,7 @@ public partial class StandardDetailsWindow
 
     /// <summary>The existing Add detail; returns the numbers minted (none when refused or nothing was added). Row 10369: Accept on a new
     /// proposal runs this same path from the Registers' Proposals tab.</summary>
-    private async Task<IReadOnlyList<string>> AddDetailsAsync()
+    private async Task<IReadOnlyList<string>> AddDetailsAsync(ProposalRow? fromProposal = null)
     {
         if (!EnsureCanApproveReject("add a standard detail")) return Array.Empty<string>();
         if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning); return Array.Empty<string>(); }
@@ -875,6 +875,7 @@ public partial class StandardDetailsWindow
 
         var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
         var dlg = new AddDetailWindow(_promoterRepo, _korStandardsRepo, intake, _userIdentity) { Owner = this };
+        if (fromProposal is not null) dlg.FillFrom(fromProposal); // Ian #157077: Accept on a new proposal opens Add detail filled in
         dlg.ShowDialog();
 
         if (dlg.AddedDetailNumbers.Count > 0)
@@ -1464,7 +1465,7 @@ public partial class StandardDetailsWindow
         }
 
         var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions,
-            MayDecide ? async () => (await AddDetailsAsync()).FirstOrDefault() : null, showProposals) { Owner = this };
+            MayDecide ? async proposal => (await AddDetailsAsync(proposal)).FirstOrDefault() : null, showProposals) { Owner = this };
         dlg.ShowDialog();
         await ShowProposalCountAsync();
     }
@@ -1487,22 +1488,43 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        await ProposeAsync(row.DetailNumber, row.Title, row.Discipline);
+        // Ian #157077: the form shows the detail itself. Its picture is the one the window shows for the selected detail (LoadPreviewAsync).
+        if (!ReferenceEquals(DocumentsGrid.SelectedItem, row)) DocumentsGrid.SelectedItem = row;
+        await LoadPreviewAsync(row);
+        await ProposeAsync(row.DetailNumber, row.Title, row.Discipline, PreviewImage.Source);
     }
 
-    private async Task ProposeAsync(string? detailNumber, string title, string discipline)
+    private async Task ProposeAsync(string? detailNumber, string title, string discipline, System.Windows.Media.ImageSource? picture = null)
     {
         var caption = detailNumber is null ? "Standard Details - Propose a detail" : "Standard Details - Suggest a change";
-        if (_promoterRepo == null)
+        if (_promoterRepo == null || _fileStore == null)
         {
-            MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "KorStandards promoter or the file store is not configured (App.config: KorStandardsPromoterDb, StandardDetails.FileStorageRootPath).", caption, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        var dlg = EditDetailWindow.ForProposal(detailNumber, title, discipline);
+        var dlg = EditDetailWindow.ForProposal(detailNumber, title, discipline, picture);
         dlg.Owner = this;
         if (dlg.ShowDialog() != true || dlg.Proposal is not { } proposal) return;
-        var (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, proposal.DrawingAt, dlg.Why, _userIdentity);
+
+        // The attached drawing is copied to the office share first; DrawingAt keeps that shared path, or for a change with no markup the
+        // catalogue detail itself. Never a path on this PC (StandardDetailsFileStore.PrepareProposalFileAsync refuses one).
+        string drawingAt;
+        try
+        {
+            drawingAt = dlg.HasAttachment
+                ? await _fileStore.PrepareProposalFileAsync(dlg.AttachedFile, dlg.AttachedPng, _userIdentity)
+                : EditDetailWindow.CatalogueDetailLocation(detailNumber!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Log.Warning(ex, "Standard Details: a proposal's drawing was not copied to the share.");
+            MessageBox.Show(this, $"The drawing could not be copied to the office share, so nothing was proposed.{Environment.NewLine}{Environment.NewLine}{ex.Message}", caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, drawingAt, dlg.Why, _userIdentity);
+        if (!ok && dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); // nothing was proposed, so its copied drawing goes too
         SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
         if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         await ShowProposalCountAsync();
