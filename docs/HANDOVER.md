@@ -34,9 +34,13 @@ NOTE: the server runs MCP 0.5.1+ce8b9e5e (November) - its grading is the OLD rul
 **Waiting on Ian:** (1) release (app AND an MCP redeploy per docs/runbooks/Kor.Operations.Mcp.deploy.md); (3) who sees grades (Jim X26)
 before the PDF is shared - it names the five left out; (4) main branch far behind develop; (5) optional rule-version column on
 dbo.EmployeeScoreSnapshots.
-**Owed by me (not started):** a view-model unit test for the filter bar (only an on-screen run checks it); "Workload
-Pattern" shows Erratic for most people (Jim X39) - threshold unreviewed; YoY Trend 2026 shows $729/hr vs $270-330 other
-years - unexplained; App.config holds McpServer.Password in plain text (pre-existing, flagged by review 5733).
+**20 Dec 15:0x (session b52e9c92), Ian's four, origin/develop 8e9b1b24, every commit reviewed (5782-5787) and pushed:**
+(1) DONE filter-bar VM test HistoricalFilterBarTests (22 facts, mutation-checked; on screen: Active jobs -> 264 of 10,019
++ tag, Clear all -> 1,183). (2) WAITS ON IAN, row 10371: Workload Pattern = CV of hours ACROSS PROJECTS, 20 of 20 graded
+Erratic (1.29-2.61, LiveWorkloadPattern); proposal: weekly billable CV over the 12 loaded weeks. (3) DONE YoY $729/hr is
+real (94% of 2026's fee on active jobs, lump sums barely started): labelled - Fee Active column, amber $/Hr over 50%,
+detail note, MCP tool + Ask prompt; one ProjectStatus.IsActive rule (HistoricalYoYTrendLiveTests). (4) WAITS ON IAN,
+row 10372: App.config passwords -> per-login machine variables via EnvironmentSecretOverrides; rotation vs his D7.
 **Traps:** single-instance app; the Historical window is owned by Financials (find it by process + exact title through UIA
 Descendants); a UIA Select on a WPF ComboBox / ListBox item can silently not take - read the selection back after every
 pick; run the live tests alone; a stray `cat` waits on stdin forever.
