@@ -2,7 +2,7 @@
 
 ## STATE NOW - 20 Dec 14:29 (session 458ed34b, Operations lead, financials; handover before Ian's reboot). Read first.
 
-**Where it stands.** origin/develop = d273f998 (includes the SD session's 10369/10370 work); none of my commits unpushed;
+**Where it stands.** origin/develop = 22b3dba4 at 20 Dec 15:0x (d273f998 at 14:29 held the SD session's 10369/10370 work); none unpushed;
 the working tree holds only other sessions' untracked docs. **NO RELEASE until Ian says** (#157032): his desktop shortcut
 runs the INSTALLED app (C:/KOR-Operations, 18 Dec 20:28), so he sees none of 19 Dec's work there; show it from a Debug
 build of develop (close any other copy first - single instance; the SD session asked for the window on 20 Dec, closed 11:30).
@@ -31,7 +31,7 @@ Historical > Performance Summary, then close it with his words. The grade as bui
 EmployeeSummaryExcludedIds = E0036,E0050,E0044,E0003,C0062,P0015 (backup beside it: appsettings.Production.json.bak-20261220-
 exclusions; file parses; service Kor.Operations.Mcp stopped/started over CIM, /health 200). Not checked through a tool call.
 NOTE: the server runs MCP 0.5.1+ce8b9e5e (November) - its grading is the OLD rule until MCP is redeployed with the release.
-**Waiting on Ian:** (1) release (app AND an MCP redeploy per docs/runbooks/Kor.Operations.Mcp.deploy.md); (3) who sees grades (Jim X26)
+**Waiting on Ian:** (1) release (app AND an MCP redeploy per docs/runbooks/Kor.Operations.Mcp.deploy.md); (2) done above; (3) who sees grades (Jim X26)
 before the PDF is shared - it names the five left out; (4) main branch far behind develop; (5) optional rule-version column on
 dbo.EmployeeScoreSnapshots.
 **20 Dec 15:0x (session b52e9c92), Ian's four, origin/develop 8e9b1b24, every commit reviewed (5782-5787) and pushed:**
