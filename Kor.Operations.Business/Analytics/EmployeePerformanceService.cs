@@ -235,7 +235,7 @@ public static class EmployeePerformanceService
             .OrderByDescending(r => r.AttributedFee)
             .ToList();
 
-        PerformanceScoring.ScoreEmployeesSecondPass(groups, employeeProjectHours, wbs1 => projectLookup.ContainsKey(wbs1));
+        PerformanceScoring.ScoreEmployeesSecondPass(groups);
         return groups;
     }
 }

@@ -48,7 +48,7 @@ public sealed class PerformanceScoringTests
             ProjectHours("E1", "P3", 30),
         };
 
-        PerformanceScoring.ScoreEmployeesSecondPass(rows, hours, wbs1 => wbs1 is "P1" or "P2" or "P3");
+        PerformanceScoring.ScoreEmployeesSecondPass(rows);
 
         Assert.Equal(90.0, rows[0].EfficiencyScore, 6);
         Assert.Equal(100.0, rows[1].EfficiencyScore, 6);
@@ -73,7 +73,7 @@ public sealed class PerformanceScoringTests
             Employee("E3", feePerHour: 100, constructionType: "", value: 9.0, graded: false),
         };
 
-        PerformanceScoring.ScoreEmployeesSecondPass(rows, [], _ => true);
+        PerformanceScoring.ScoreEmployeesSecondPass(rows);
 
         Assert.Equal(0.0, rows[2].ProductivityScore, 6);
         Assert.Equal("n/a", rows[2].ProductivityGrade);
@@ -94,7 +94,7 @@ public sealed class PerformanceScoringTests
     public void ScoreMethods_EmptyInputs_DoNotThrow()
     {
         PerformanceScoring.ScorePmDmGroups([]);
-        PerformanceScoring.ScoreEmployeesSecondPass([], [], _ => true);
+        PerformanceScoring.ScoreEmployeesSecondPass([]);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class PerformanceScoringTests
             Employee("E4", feePerHour: 400, constructionType: "Retail"),
         };
 
-        PerformanceScoring.ScoreEmployeesSecondPass(rows, [], _ => true);
+        PerformanceScoring.ScoreEmployeesSecondPass(rows);
 
         Assert.Equal(250.0, rows[0].PeerGroupMedianFeePerHr, 6);
         Assert.Equal(40.0, rows[0].VsPeerPct, 6);

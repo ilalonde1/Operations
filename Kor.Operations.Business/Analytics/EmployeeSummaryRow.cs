@@ -70,7 +70,6 @@ namespace Kor.Operations.PMTools
               " Shown for reviews; it does not change the score."
             : "Not enough hours in one of the two years to compare.";
 
-
         // ── Peer Comparison ──
         /// <summary>Median Fee/Hr of employees in the same primary construction type.</summary>
         public double PeerGroupMedianFeePerHr { get; set; }

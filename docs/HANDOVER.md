@@ -36,8 +36,8 @@ before the PDF is shared - it names the five left out; (4) main branch far behin
 dbo.EmployeeScoreSnapshots.
 **20 Dec 15:0x (session b52e9c92), Ian's four, origin/develop 8e9b1b24, every commit reviewed (5782-5787) and pushed:**
 item 1 DONE filter-bar VM test HistoricalFilterBarTests (22 facts, mutation-checked; on screen: Active jobs -> 264 of 10,019
-+ tag, Clear all -> 1,183). item 2 WAITS ON IAN, row 10371: Workload Pattern = CV of hours ACROSS PROJECTS, 20 of 20 graded
-Erratic (1.29-2.61, LiveWorkloadPattern); proposal: weekly billable CV over the 12 loaded weeks. item 3 DONE YoY $729/hr is
++ tag, Clear all -> 1,183). item 2 DONE 16:0x - Ian "Remove the row" (#157089): Workload Pattern was CV of hours ACROSS PROJECTS, 20 of 20 graded
+Erratic (1.29-2.61, LiveWorkloadPattern); removed everywhere (screen, MCP, Ask prompt). item 3 DONE YoY $729/hr is
 real (94% of 2026's fee on active jobs, lump sums barely started): labelled - Fee Active column, amber $/Hr over 50%,
 detail note, MCP tool + Ask prompt; one ProjectStatus.IsActive rule (HistoricalYoYTrendLiveTests). item 4 WAITS ON IAN,
 row 10372: App.config passwords -> per-login machine variables via EnvironmentSecretOverrides; rotation vs his D7.

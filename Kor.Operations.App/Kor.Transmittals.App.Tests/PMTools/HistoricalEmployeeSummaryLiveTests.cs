@@ -478,9 +478,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
 
     /// <summary>
     /// Jim X39, Ian 20 Dec: "Workload Pattern" shows Erratic for most people. Read-only: for each person on the Performance
-    /// Summary, the measure as built (PerformanceScoring.ScoreEmployeesSecondPass: coefficient of variation of the review
+    /// Summary, the measure as it was built until 20 Dec (in PerformanceScoring: coefficient of variation of the review
     /// window's production hours ACROSS PROJECTS; Steady &lt; 0.3, Variable &lt; 0.6, Erratic otherwise), recomputed here and
-    /// labelled with the removed row's thresholds (the row was removed 20 Dec on Ian's word, #157089), beside two candidates: how concentrated the hours are (top job's share; jobs holding 80%)
+    /// labelled with those thresholds (the row was removed 20 Dec on Ian's word, #157089), beside two candidates:
+    /// how concentrated the hours are (top job's share; jobs holding 80%)
     /// and the week-to-week spread of billable hours over the loader's 12 weeks (EmployeeAnalyticsService weekly query).
     /// Prints the label counts and the quartiles of each. Asserts nothing.
     /// </summary>

@@ -42,10 +42,7 @@ public static class PerformanceScoring
         }
     }
 
-    public static void ScoreEmployeesSecondPass(
-        List<EmployeeSummaryRow> groups,
-        IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
-        Func<string, bool> projectIsKnown)
+    public static void ScoreEmployeesSecondPass(List<EmployeeSummaryRow> groups)
     {
         if (groups.Count > 0)
         {
@@ -54,7 +51,6 @@ public static class PerformanceScoring
             {
                 // "Workload Pattern" (CV of hours across projects) was removed 20 Dec on Ian's word "Remove the row" (#157089):
                 // it labelled 20 of 20 graded people Erratic (LiveWorkloadPattern).
-
                 // Peer comparison: compare Fee/Hr against employees with the same primary construction type
                 if (row.FeePerHr > 0 && !string.IsNullOrWhiteSpace(row.PrimaryConstructionType))
                 {
