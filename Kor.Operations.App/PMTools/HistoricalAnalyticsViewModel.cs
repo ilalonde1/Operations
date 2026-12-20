@@ -434,7 +434,7 @@ namespace Kor.Operations.PMTools
                 "2. Billable % = hours on real project numbers ÷ available hours (leave taken out).\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant, estimated over every project since 2020 (it predicted each person's results on new 2025-26 jobs better than any simpler measure). It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. No ranking.\n" +
-                $"5. Score = 75 + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = 75 (B).\n" +
+                $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
                 "Partners are graded by the same rule as everyone. Project health is shown, not graded: it belongs to the PM.\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
