@@ -793,7 +793,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billable time" Binding="{Binding BillablePct, StringFormat='\{0:P0\}'}" Width="90">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers plus BD and marketing (99999-10, 99999-01) at part weight (see Help) (not admin, non-billable or other 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role: 40% of the grade."/></Style>
+                            <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers plus BD and marketing (99999-10, 99999-01) at part weight (see Help) (not admin, non-billable or other 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role; its weight in the grade is in Help."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

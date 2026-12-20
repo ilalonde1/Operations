@@ -231,6 +231,21 @@ public sealed class HistoricalFilterBarTests
     }
 
     [Fact]
+    public void GradeWeightsReadTheSameInAFrenchCulture()
+    {
+        // review 5794: '{x:P0}' prints "40 %" under fr-FR; the plain lines must say "40%" on every PC.
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+            var vm = Loaded();
+            Assert.Contains("(40% of the score)", vm.GradePlainMeasures);
+            Assert.Contains("(60%)", vm.GradePlainMeasures);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
     public void YearPicksFallBackToAllWhenTooFewYearsAreOnRecord()
     {
         var vm = new HistoricalAnalyticsViewModel();

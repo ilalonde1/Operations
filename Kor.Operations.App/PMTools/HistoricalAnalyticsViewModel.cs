@@ -423,8 +423,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Projects", row.CareerProjectCount.ToString(), "Projects with production hours, whole history"),
 
                 DetailMetric.Header(row.HasGrade ? $"GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
-                new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.BillableWeight:P0}."),
-                new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {PerformanceScoring.EfficiencyWeight:P0}."),
+                new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.BillableWeight)}."),
+                new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.EfficiencyWeight)}."),
                 new DetailMetric("How the Score Is Made", row.HasGrade ? $"{PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.BillableRateScore:N0}−100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.EfficiencyScore:N0}−100)" : "—", $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
