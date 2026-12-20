@@ -506,20 +506,24 @@ public sealed class StandardDetailsEngineerWalkTests
         }
     }
 
-    /// <summary>The Tools menu each person sees, line by line: a line for every right they have and none they would be refused.</summary>
+    /// <summary>The Tools and Gatekeeper menus each person sees, line by line: a line for every right they have and none they would be refused
+    /// (row 10370: the gatekeeper's tasks under their own button, shown only to approvers, publishers and admins).</summary>
     private void CheckMenu(StandardDetailsWindow window, string who)
     {
-        var menu = window.ToolsButton.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
-            .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();
-        Say($"{who} Tools: {string.Join(" | ", menu)}");
+        var tools = Lines(window.ToolsButton);
+        var gatekeeper = window.GatekeeperButton.Visibility == Visibility.Visible ? Lines(window.GatekeeperButton) : new List<string>();
+        Say($"{who} Tools: {string.Join(" | ", tools)}; Gatekeeper: {string.Join(" | ", gatekeeper)}");
+        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" }, tools);
         Assert.Equal(who switch
         {
-            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "Publish to Master", "Save layout from Master", "-", "Sync Part Images", "Update Bluebeam tool sets", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
-            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
-            _ => new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" },
-        }, menu);
-        Assert.Equal(who == "publisher", ((string)window.ToolsButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
-        Assert.False(window.UpdateBluebeamMenuItem.IsEnabled); // N15: shown to a publisher, greyed until its fix (after the pilot)
+            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" },
+            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" },
+            _ => Array.Empty<string>(),
+        }, gatekeeper);
+        Assert.Equal(who == "publisher", ((string)window.GatekeeperButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
+
+        static List<string> Lines(Button button) => button.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
+            .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();
     }
 
     private static readonly (string Who, string[] Roles)[] People =

@@ -413,11 +413,14 @@ public partial class StandardDetailsWindow
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
     private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
 
-    private void ToolsButton_Click(object sender, RoutedEventArgs e)
+    private void ToolsButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(ToolsButton);
+    private void GatekeeperButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(GatekeeperButton);
+
+    private static void OpenMenuUnder(Button button)
     {
-        if (ToolsButton.ContextMenu is { } menu)
+        if (button.ContextMenu is { } menu)
         {
-            menu.PlacementTarget = ToolsButton;
+            menu.PlacementTarget = button;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;
         }
@@ -576,78 +579,6 @@ public partial class StandardDetailsWindow
         if (PreviewImage.Source is null) return;
         var zoom = new DetailZoomWindow(PreviewImage.Source, DetailTitleText.Text) { Owner = this };
         zoom.ShowDialog();
-    }
-
-    // Tools ▸ Sync Part Images: reads every Quick Insert thumbnail (fastener/bolt .png + QuickPick .bmp)
-    // and upserts it into the DB art store the app shows. Production Quick Insert reads the files, not the
-    // store, so this never touches production — it just refreshes what reviewers see.
-    private async void SyncPartImages_Click(object sender, RoutedEventArgs e)
-    {
-        if (!EnsureCanPublishAction()) return;
-        if (_korStandardsRepo == null || _promoterRepo == null)
-        {
-            MessageBox.Show(this, "KorStandards is not fully configured (reader + promoter required).", "Standard Details — Sync Part Images", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        if (MessageBox.Show(this, "Re-sync all Quick Insert part thumbnails into the image store?" + Environment.NewLine + Environment.NewLine + "Reads the current thumbnails and refreshes the DB store the app shows. Production Quick Insert is not affected.", "Standard Details — Sync Part Images", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-
-        SetActivityMessage("Syncing part images...", BannerTone.Info);
-        ShowLongRunning("Syncing part images into the image store.");
-        try
-        {
-            var (total, done, missing, failed) = await Task.Run(SyncPartImagesCoreAsync);
-            SetActivityMessage($"Part images synced: {done} updated, {missing} missing, {failed} failed (of {total}).", failed > 0 ? BannerTone.Warning : BannerTone.Success);
-            if (_partsMode) await LoadDocumentsUiAsync();
-        }
-        catch (Exception ex)
-        {
-            SetActivityMessage("Part image sync failed.", BannerTone.Error);
-            Log.Warning(ex, "Standard Details: part image sync failed.");
-            MessageBox.Show(this, ex.Message, "Standard Details — Sync Part Images Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            EndLongRunning();
-        }
-    }
-
-    private async Task<(int total, int done, int missing, int failed)> SyncPartImagesCoreAsync()
-    {
-        var root = string.IsNullOrWhiteSpace(_partImageRoot) ? @"\\Kor-fs01\Drafting\2026\QuickPick\BMP" : _partImageRoot;
-        var refs = await _korStandardsRepo!.LoadComponentImageRefsAsync();
-        int done = 0, missing = 0, failed = 0;
-        foreach (var cr in refs)
-        {
-            try
-            {
-                var path = System.IO.Path.IsPathRooted(cr.ImageFile) ? cr.ImageFile : System.IO.Path.Combine(root, cr.ImageFile);
-                if (!System.IO.File.Exists(path)) { missing++; continue; }
-                var (png, w, h) = LoadImageAsPng(path);
-                if (png.Length == 0) { failed++; continue; }
-                var (ok, _) = await _promoterRepo!.SetRenderedImageAsync("component", $"{cr.FamilyName}|{cr.TypeName}", png, w, h, "sync-thumb", _userIdentity, "Sync Part Images");
-                if (ok) done++; else failed++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                Log.Warning(ex, "Standard Details: sync image failed for {Family}/{Type}.", cr.FamilyName, cr.TypeName);
-            }
-        }
-        return (refs.Count, done, missing, failed);
-    }
-
-    // Loads any WPF-decodable image (BMP/PNG/…) and re-encodes it as PNG bytes for the store.
-    private static (byte[] png, int w, int h) LoadImageAsPng(string path)
-    {
-        var bytes = System.IO.File.ReadAllBytes(path);
-        using var ms = new System.IO.MemoryStream(bytes);
-        var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(ms, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-        var frame = decoder.Frames[0];
-        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
-        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame));
-        using var outMs = new System.IO.MemoryStream();
-        encoder.Save(outMs);
-        return (outMs.ToArray(), frame.PixelWidth, frame.PixelHeight);
     }
 
     // Parts ride the same confidence ladder as details, so the same status vocabulary applies.
@@ -1202,48 +1133,6 @@ public partial class StandardDetailsWindow
         if (result.Failure is null) Log.Information("Standard Details: Bluebeam tool sets written. {Summary}", result.Summary());
         else Log.Warning("Standard Details: Bluebeam tool sets not written. {Summary}", result.Summary());
         return result;
-    }
-
-    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is off until its fix (after the KOR Tools pilot): run by hand it passes
-    /// no list of the details the last publish could not capture, so it can count a missing or stale drawing as written, swap in a reduced set
-    /// and print "Approved" on an older PDF. Publish to Master still writes the tool sets, with that list.</summary>
-    internal static bool ManualBluebeamUpdateAllowed => false;
-
-    internal const string ManualBluebeamUpdateOff = "Switched off until it is fixed, after the KOR Tools pilot: run by hand it could write the tool sets "
-        + "without a detail the last publish could not capture, or label an older drawing Approved. Publish to Master still writes the tool sets.";
-
-    private async void UpdateBluebeam_Click(object sender, RoutedEventArgs e)
-    {
-        if (!EnsureCanPublishAction()) return;
-        if (!ManualBluebeamUpdateAllowed)
-        {
-            MessageBox.Show(this, ManualBluebeamUpdateOff, "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        if (_korStandardsRepo == null || _masterPublishOptions is not { IsConfigured: true } options)
-        {
-            MessageBox.Show(this, "Update Bluebeam tool sets needs the KorStandards catalogue and StandardDetails.MasterPath in App.config.",
-                "Standard Details - Bluebeam tool sets", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        UpdateBluebeamMenuItem.IsEnabled = false;
-        ShowLongRunning("Writing the four Bluebeam tool sets from the approved details: about a minute.");
-        try
-        {
-            var result = await WriteBluebeamToolSetsAsync(options);
-            SetActivityMessage(result.Failure is null ? $"Bluebeam tool sets written: {result.Files.Sum(f => f.Tools)} tool(s)." : "Bluebeam tool sets were NOT updated.",
-                result.Failure is null ? BannerTone.Success : BannerTone.Warning);
-            EndLongRunning();
-            MessageBox.Show(this, result.Summary(), "Standard Details - Bluebeam tool sets", MessageBoxButton.OK,
-                result.Failure is null ? MessageBoxImage.Information : MessageBoxImage.Warning);
-        }
-        finally
-        {
-            UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
-            EndLongRunning();
-        }
     }
 
     /// <summary>

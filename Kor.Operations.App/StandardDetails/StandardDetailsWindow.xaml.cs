@@ -46,7 +46,6 @@ public partial class StandardDetailsWindow : Window
     private bool _openingReviewSet;        // guards against re-entering the review-set build
     private int _previewToken;             // guards against a slow image load landing after the selection moved on
     private bool _uiReady;                 // true after Loaded — chip/tab Checked events fire during XAML init and must no-op until then
-    private string _partImageRoot = "";    // Quick Insert imageRoot (QuickPick\BMP) — bare thumbnail names resolve here
     private StandardDetailsFileStore? _fileStore;
     private StandardDetailsMasterPublishOptions? _masterPublishOptions;
     private enum BannerTone { Info, Success, Warning, Error }
@@ -54,9 +53,6 @@ public partial class StandardDetailsWindow : Window
     public StandardDetailsWindow()
     {
         InitializeComponent();
-        // N15 (audit 18 Dec): the manual tool-set update stays switched off until its fix (after the pilot); its menu line says why.
-        UpdateBluebeamMenuItem.IsEnabled = ManualBluebeamUpdateAllowed;
-        if (!ManualBluebeamUpdateAllowed) UpdateBluebeamMenuItem.ToolTip = ManualBluebeamUpdateOff;
         ShowRefusal =(message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
         _askRejectReason = what => RejectReason.Ask(this, what);
         Loaded += StandardDetailsWindow_Loaded;
@@ -83,7 +79,6 @@ public partial class StandardDetailsWindow : Window
             storageOptions.StandardDetailsMasterPath,
             storageOptions.StandardDetailsBridgeRoot);
         _ = CheckCadFolderOnceAsync(storageOptions.StandardDetailsBridgeRoot); // #156977: off the UI thread; the window does not wait for it
-        _partImageRoot = storageOptions.StandardDetailsPartImageRoot;
         _userIdentity = StandardDetailsAccessPolicy.ResolveCurrentUserIdentity(Kor.Operations.Services.AppServices.Get<UserOptions>(), HeaderBar?.UserEmail);
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
         ShowForRole();
@@ -100,20 +95,26 @@ public partial class StandardDetailsWindow : Window
 
     /// <summary>The buttons this person can use (16 Dec call: engineers met grey Approve and Reject, and asked how to approve). Each is
     /// shown by the right its own handler asks for, so nobody is offered what they would be refused: approving for most, publishing
-    /// for Publish and Sync Part Images (and Save layout, UpdateActionStates). The rest is for everyone.</summary>
+    /// for Publish and Save layout. Tools is for everyone; the gatekeeper's tasks are under their own button (row 10370, StandardDetailsMenu).</summary>
     private void ShowForRole()
     {
         PurposeText.Text = Purpose(MayDecide);
-        var mayPublish = _policy?.CanPublish() == true;
-        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton,
-            EditDetailMenuItem, RetireDetailMenuItem, ReconcileSeparator, ReconcileMenuItem, ComposeSeparator);
-        Show(mayPublish, PublishMenuItem, SyncPartsSeparator, SyncPartImagesMenuItem, UpdateBluebeamMenuItem);
-        if (!mayPublish) ToolsButton.ToolTip = MayDecide ? "Edit, retire, reconcile, compose a sheet" : "Compose a sheet, see the registers, refresh the list";
+        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton);
+        ShowMenusFor(StandardDetailsMenu.Rights(_policy).MayApprove, CanSeeSaveLayout(_policy));
+    }
 
-        static void Show(bool shown, params UIElement[] elements)
-        {
-            foreach (var element in elements) element.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-        }
+    /// <summary>The Gatekeeper button and its publisher section for these rights (StandardDetailsMenu). Internal so a UI test sets each role
+    /// on a built window and reads the lines shown.</summary>
+    internal void ShowMenusFor(bool mayApprove, bool mayPublish)
+    {
+        Show(StandardDetailsMenu.ShowsGatekeeper(mayApprove, mayPublish), GatekeeperButton);
+        Show(StandardDetailsMenu.ShowsPublisherSection(mayPublish), PublisherSeparator, PublishMenuItem, SaveLayoutMenuItem);
+        GatekeeperButton.ToolTip = mayPublish ? "The gatekeeper's tasks: edit, retire, reconcile, publish to the MASTER" : "The gatekeeper's tasks: edit, retire, reconcile";
+    }
+
+    private static void Show(bool shown, params UIElement[] elements)
+    {
+        foreach (var element in elements) element.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static Guid CreateStableUserGuid(string input)
@@ -446,11 +447,11 @@ public partial class StandardDetailsWindow : Window
         ApproveButton.ToolTip = DecideTip(true, ApproveButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         RejectButton.ToolTip = DecideTip(false, RejectButton.IsEnabled, MayDecide, _promoterRepo is not null, selectedDoc?.StatusLabel, selectedDoc?.IsPart == true, selectedDoc?.IsSheet == true);
         DetailTypeCombo.IsEnabled = selectedDoc is { IsDetail: true } && _promoterRepo is not null && _policy?.CanApproveOrReject() == true;
-        SaveLayoutMenuItem.Visibility = CanSeeSaveLayout(_policy) ? Visibility.Visible : Visibility.Collapsed;
         OpenSheetPdfButton.IsEnabled = selectedDoc is { IsDetail: true } && _korStandardsRepo is not null && !_openingCatalogPdf && !_exportingCad;
         UpdateExportCadButton();
         // While Publish or Save layout runs, no second Tools action and no Add detail can start (both go to the one bridge).
         ToolsButton.IsEnabled = !IsLongRunning;
+        GatekeeperButton.IsEnabled = !IsLongRunning;
         AddDetailButton.IsEnabled = !IsLongRunning;
     }
 

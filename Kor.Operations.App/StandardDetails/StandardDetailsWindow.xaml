@@ -212,26 +212,32 @@
                             ToolTip="Take a drawing from the AUTHORING model and make it a numbered standard detail">
                         <TextBlock Text="&#43;  Add detail" Foreground="#FFE8ECEF" FontSize="13"/>
                     </Button>
-                    <Button x:Name="ToolsButton"
-                            Style="{StaticResource ToolsButtonStyle}" Click="ToolsButton_Click"
-                            ToolTip="Advanced actions: edit, retire, reconcile, compose a sheet, publish to master">
-                        <TextBlock Text="Tools  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
+                    <!-- Row 10370 (Ian 19 Dec): the gatekeeper's tasks in their own menu, shown only to approvers, publishers and
+                         admins (StandardDetailsMenu), with a publisher-only section at its foot. Tools is the same for everyone. -->
+                    <Button x:Name="GatekeeperButton" Margin="0,0,10,0" Visibility="Collapsed"
+                            Style="{StaticResource ToolsButtonStyle}" Click="GatekeeperButton_Click"
+                            ToolTip="The gatekeeper's tasks: edit, retire, reconcile">
+                        <TextBlock Text="Gatekeeper  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
                         <Button.ContextMenu>
                             <ContextMenu>
                                 <MenuItem x:Name="EditDetailMenuItem" Header="Edit title / discipline..." Click="EditDetail_Click"/>
                                 <MenuItem x:Name="RetireDetailMenuItem" Header="Retire detail..." Click="RetireDetail_Click"/>
-                                <Separator x:Name="ReconcileSeparator"/>
+                                <Separator/>
                                 <MenuItem x:Name="ReconcileMenuItem" Header="Reconcile with the model..." Click="Reconcile_Click"/>
-                                <Separator x:Name="ComposeSeparator"/>
-                                <MenuItem Header="Compose Sheet..." Click="ComposeSheet_Click"/>
-                                <MenuItem x:Name="PublishMenuItem" Header="Publish to Master..." Click="PublishToMaster_Click"/>
+                                <Separator x:Name="PublisherSeparator" Visibility="Collapsed"/>
+                                <MenuItem x:Name="PublishMenuItem" Header="Publish to Master..." Click="PublishToMaster_Click" Visibility="Collapsed"/>
                                 <MenuItem x:Name="SaveLayoutMenuItem" Header="Save layout from Master..." Click="SaveLayout_Click" Visibility="Collapsed"
                                           ToolTip="Brings viewports and titles you moved on the MASTER in Revit back into the office sets (publishers only)."/>
-                                <Separator x:Name="SyncPartsSeparator"/>
-                                <MenuItem x:Name="SyncPartImagesMenuItem" Header="Sync Part Images" Click="SyncPartImages_Click"/>
-                                <MenuItem x:Name="UpdateBluebeamMenuItem" Header="Update Bluebeam tool sets" Click="UpdateBluebeam_Click"
-                                          IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-                                          ToolTip="Writes the four KOR Standard Details tool sets beside the MASTER from the approved details, as a publish does (publishers only)."/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button x:Name="ToolsButton"
+                            Style="{StaticResource ToolsButtonStyle}" Click="ToolsButton_Click"
+                            ToolTip="Compose a sheet, add the KOR details to your Bluebeam, see the registers, refresh the list">
+                        <TextBlock Text="Tools  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
+                        <Button.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Compose Sheet..." Click="ComposeSheet_Click"/>
                                 <Separator/>
                                 <MenuItem Header="Add KOR details to my Bluebeam" Click="AddToMyBluebeam_Click"
                                           ToolTip="Puts the four KOR Standard Details tool sets into your own Bluebeam, or brings yours up to date. Bluebeam must be closed."/>

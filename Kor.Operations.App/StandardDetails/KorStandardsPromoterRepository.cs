@@ -206,33 +206,6 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         }
     }
 
-    // Upsert one image into the governed art store (detail.SetRenderedImage). Used by the in-app
-    // "Sync Part Images" tool; standards_promoter holds EXECUTE.
-    internal async Task<(bool ok, string message)> SetRenderedImageAsync(string entityKind, string entityKey, byte[] png, int width, int height, string source, string changedBy, string basis)
-    {
-        try
-        {
-            await using var cn = new SqlConnection(_connectionString);
-            await cn.OpenAsync();
-            await using var cmd = new SqlCommand("detail.SetRenderedImage", cn);
-            cmd.CommandType = CommandType.StoredProcedure;
-            cmd.CommandTimeout = SqlTimeouts.UiFacing;
-            AddGovernanceParameters(cmd, changedBy, basis);
-            AddNVarChar(cmd, "@EntityKind", 16, entityKind);
-            AddNVarChar(cmd, "@EntityKey", 410, entityKey);
-            cmd.Parameters.Add("@Png", SqlDbType.VarBinary, -1).Value = png;
-            cmd.Parameters.Add("@Width", SqlDbType.Int).Value = width;
-            cmd.Parameters.Add("@Height", SqlDbType.Int).Value = height;
-            AddNVarChar(cmd, "@Source", 64, source);
-            await cmd.ExecuteNonQueryAsync();
-            return (true, "ok");
-        }
-        catch (SqlException ex)
-        {
-            return (false, ex.Message);
-        }
-    }
-
     internal async Task<(bool ok, bool stored, string message)> SetRenderedPdfAsync(string entityKind, string entityKey, byte[] pdf, string changedBy, string basis)
     {
         // F35: an empty PDF would overwrite the stored one; refused here, before the database is asked.

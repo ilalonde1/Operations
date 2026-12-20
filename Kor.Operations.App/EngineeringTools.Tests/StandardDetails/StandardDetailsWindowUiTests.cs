@@ -22,7 +22,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// searches at once), the Approve rule, the caption format, and the busy band's state on a built window (rendered to
 /// standard-details-busy.png; Publish and Save layout are never run). Does not cover: the database search itself, the band
 /// during a real Publish or Save layout (they write the MASTER and the office sets), or column widths (looked at in the
-/// app's render). A same-class fault it would NOT catch: a long action other than Publish, Save layout and Sync Part Images
+/// app's render). A same-class fault it would NOT catch: a long action other than Publish and Save layout
 /// that does not call ShowLongRunning.
 /// </summary>
 [Collection("One WPF Application per test process")]
@@ -147,23 +147,62 @@ public sealed class StandardDetailsWindowUiTests
     public void An_empty_sheet_list_names_the_type_filter()
         => Assert.StartsWith("There are no Concrete sheets of the chosen type.", StandardDetailsWindow.EmptySheets(3, "Concrete", "", ofOneType: true).Text);
 
-    /// <summary>N15 (audit 18 Dec): the manual "Update Bluebeam tool sets" is switched off until its fix (after the pilot): the menu line keeps its
-    /// words (the engineer walk checks them), is greyed, and says why on hover even though greyed. Does not cover a publisher's menu (the
-    /// walk does, live) or the click refusal (unreachable on a greyed line; it repeats the same text). A same-class fault it would miss: the tool
-    /// sets written by hand through another path.</summary>
+    // Row 10370 (Ian 19 Dec): the gatekeeper's tasks under their own button, seen only by the gatekeeper; Update Bluebeam tool sets and
+    // Sync Part Images cut. These cover the role helper (StandardDetailsMenu) and the lines each role sees in the Tools and Gatekeeper
+    // menus of a BUILT window (the xaml, set through ShowMenusFor). They do not cover the rights themselves (StandardDetailsAccessPolicy
+    // reads the security groups; the engineer walk sets them live) or what each handler does. A same-class fault they would NOT catch:
+    // a line shown to the right role whose Click is wired to the wrong handler.
+    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" };
+    private static readonly string[] ApproverGatekeeper = { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
+    private static readonly string[] PublisherGatekeeper = { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
+
     [Fact]
-    public void The_manual_Bluebeam_update_is_off_and_says_why()
+    public void A_contributor_sees_tools_and_no_gatekeeper_button()
     {
-        string? seen = null;
+        Assert.Equal(EveryonesTools, StandardDetailsMenu.Tools);
+        Assert.False(StandardDetailsMenu.ShowsGatekeeper(mayApprove: false, mayPublish: false));
+        Assert.Empty(StandardDetailsMenu.Gatekeeper(mayApprove: false, mayPublish: false));
+        Assert.Equal((false, false), StandardDetailsMenu.Rights(null));
+        Assert.Equal((false, false), StandardDetailsMenu.Rights(new StandardDetailsAccessPolicy("nobody-10370@example.invalid")));
+    }
+
+    [Fact]
+    public void An_approver_sees_the_gatekeeper_button_without_its_publisher_section()
+    {
+        Assert.True(StandardDetailsMenu.ShowsGatekeeper(mayApprove: true, mayPublish: false));
+        Assert.False(StandardDetailsMenu.ShowsPublisherSection(mayPublish: false));
+        Assert.Equal(ApproverGatekeeper, StandardDetailsMenu.Gatekeeper(mayApprove: true, mayPublish: false));
+    }
+
+    [Fact]
+    public void A_publisher_sees_all_of_the_gatekeeper_menu()
+    {
+        Assert.True(StandardDetailsMenu.ShowsGatekeeper(mayApprove: true, mayPublish: true));
+        Assert.Equal(PublisherGatekeeper, StandardDetailsMenu.Gatekeeper(mayApprove: true, mayPublish: true));
+    }
+
+    [Fact]
+    public void The_built_window_shows_each_role_what_the_helper_says_and_loses_no_line()
+    {
+        var seen = new Dictionary<string, (bool Button, string[] Tools, string[] Gatekeeper, string[] AllLines)>();
         Exception? failure = null;
         var thread = new Thread(() =>
         {
             try
             {
                 if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
                 var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
-                var item = window.UpdateBluebeamMenuItem;
-                seen = $"{item.Header}|{item.IsEnabled}|{System.Windows.Controls.ToolTipService.GetShowOnDisabled(item)}|{item.ToolTip}";
+                foreach (var (who, approve, publish) in new[] { ("contributor", false, false), ("approver", true, false), ("publisher", true, true) })
+                {
+                    window.ShowMenusFor(approve, publish);
+                    seen[who] = (window.GatekeeperButton.Visibility == Visibility.Visible, MenuLines(window.ToolsButton, visibleOnly: true),
+                        MenuLines(window.GatekeeperButton, visibleOnly: true),
+                        MenuLines(window.ToolsButton, visibleOnly: false).Concat(MenuLines(window.GatekeeperButton, visibleOnly: false)).ToArray());
+                }
             }
             catch (Exception ex)
             {
@@ -174,9 +213,23 @@ public sealed class StandardDetailsWindowUiTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
         Assert.True(failure is null, $"The window failed: {failure}");
-        Assert.False(StandardDetailsWindow.ManualBluebeamUpdateAllowed);
-        Assert.Equal("Update Bluebeam tool sets|False|True|" + StandardDetailsWindow.ManualBluebeamUpdateOff, seen);
+
+        Assert.Equal((false, true, true), (seen["contributor"].Button, seen["approver"].Button, seen["publisher"].Button));
+        foreach (var who in seen.Keys) Assert.Equal(StandardDetailsMenu.Tools, seen[who].Tools);
+        Assert.Equal(StandardDetailsMenu.Gatekeeper(true, false), seen["approver"].Gatekeeper);
+        Assert.Equal(StandardDetailsMenu.Gatekeeper(true, true), seen["publisher"].Gatekeeper);
+
+        // No line a role had is lost: the 9 kept of the old Tools menu's 11 (Update Bluebeam tool sets and Sync Part Images cut).
+        var kept = new[] { "Edit title / discipline", "Retire detail", "Reconcile with the model", "Compose Sheet", "Publish to Master", "Save layout from Master",
+            "Add KOR details to my Bluebeam", "Registers and catalogue history", "Refresh" };
+        Assert.Empty(kept.Except(seen["publisher"].Tools.Concat(seen["publisher"].Gatekeeper)));
+        Assert.DoesNotContain("Update Bluebeam tool sets", seen["publisher"].AllLines);
+        Assert.DoesNotContain("Sync Part Images", seen["publisher"].AllLines);
     }
+
+    private static string[] MenuLines(System.Windows.Controls.Button button, bool visibleOnly)
+        => button.ContextMenu!.Items.Cast<System.Windows.Controls.Control>().Where(x => !visibleOnly || x.Visibility == Visibility.Visible)
+            .Select(x => x is System.Windows.Controls.MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToArray();
 
     [Fact]
     public void A_long_tools_action_shows_a_busy_band_and_turns_tools_off()

@@ -407,7 +407,6 @@ public sealed class StandardDetailsLiveRenderTests
                 // Reconcile rewrote the live lock (\\Kor-fs01\...\MASTER\*.publish.lock, 18 Dec 13:19:48 = walk-roles.txt's second).
                 StandardDetailsMasterPath = TestMasterPath(Setting(AppConfigKeys.StandardDetailsMasterPath)),
                 StandardDetailsBridgeRoot = Setting(AppConfigKeys.StandardDetailsBridgeRoot),
-                StandardDetailsPartImageRoot = Setting(AppConfigKeys.StandardDetailsPartImageRoot),
             })
             .AddSingleton(new UserOptions())
             .BuildServiceProvider();

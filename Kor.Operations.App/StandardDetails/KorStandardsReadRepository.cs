@@ -26,8 +26,6 @@ internal sealed record ComponentRegisterRow(string Palette, string Label, string
 // The Quick Insert catalog: the placeable, governed parts (family+type) production reads. Same
 // confidence ladder as details, so a part is Approved/Pending exactly like a detail.
 internal sealed record QuickInsertPartRow(string Palette, string Label, string FamilyName, string TypeName, string Confidence, bool IsPlaceable);
-// (family, type, ImageFile) for syncing the Quick Insert thumbnails into the DB art store.
-internal sealed record ComponentImageRef(string FamilyName, string TypeName, string ImageFile);
 
 internal sealed class KorStandardsReadRepository : IMasterPublishCatalogue
 {
@@ -572,30 +570,6 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
         {
             return (null, null);
         }
-    }
-
-    // Every component that carries a thumbnail reference, for the "Sync Part Images" tool. ImageFile is
-    // either a rooted path (the fastener/bolt .png) or a bare name resolved against the QuickPick image root.
-    internal async Task<IReadOnlyList<ComponentImageRef>> LoadComponentImageRefsAsync()
-    {
-        const string sql = @"
-SELECT FamilyName, TypeName, ImageFile
-FROM detail.vw_QuickInsertCatalog
-WHERE NULLIF(LTRIM(ImageFile), '') IS NOT NULL
-ORDER BY FamilyName, TypeName;";
-
-        var rows = new List<ComponentImageRef>();
-        await using var cn = new SqlConnection(_connectionString);
-        await cn.OpenAsync();
-        await using var cmd = new SqlCommand(sql, cn);
-        cmd.CommandTimeout = SqlTimeouts.UiFacing;
-        await using var r = await cmd.ExecuteReaderAsync();
-        while (await r.ReadAsync())
-        {
-            rows.Add(new ComponentImageRef(r.GetStringOrEmpty(0), r.GetStringOrEmpty(1), r.GetStringOrEmpty(2)));
-        }
-
-        return rows;
     }
 
     // -------------------------------------------------------------------------- project detail sets (db 197/198)
