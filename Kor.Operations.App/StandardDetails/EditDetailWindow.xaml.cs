@@ -23,6 +23,39 @@ public partial class EditDetailWindow : Window
 
     internal string Why { get; private set; } = string.Empty;
 
+    /// <summary>Row 10369: true when this window proposes a detail instead of editing one (<see cref="ForProposal"/>).</summary>
+    internal bool IsProposal { get; private set; }
+
+    /// <summary>A proposal's answers, set by Propose: the title, the discipline/set (null = none) and where the drawing is.</summary>
+    internal (string Title, string? Set, string DrawingAt)? Proposal { get; private set; }
+
+    /// <summary>
+    /// Row 10369 (Ian #157049): the same form proposes a detail. Tools > Propose a detail passes no detail number (a new detail);
+    /// Suggest a change on a detail passes its number, title and discipline. It asks the title, the set, where the drawing is and why
+    /// (all but the set required) and changes nothing itself: the caller sends it to detail.ProposeDetail.
+    /// </summary>
+    internal static EditDetailWindow ForProposal(string? detailNumber, string title, string discipline)
+    {
+        var window = new EditDetailWindow(detailNumber ?? string.Empty, title, discipline) { IsProposal = true };
+        window.Title = detailNumber is null ? "Propose a detail" : "Suggest a change";
+        window.WindowTitleText.Text = detailNumber is null ? "Propose a standard detail" : $"Suggest a change to {detailNumber}";
+        window.PromptText.Text = detailNumber is null
+            ? "A drawing you keep redrawing that is not in the catalogue? Say where it is and why; the gatekeeper decides, and you see the outcome under Registers > Proposals."
+            : "What should change in this detail? Say where your drawing is and why; the gatekeeper decides, and you see the outcome under Registers > Proposals.";
+        window.DisciplineLabel.Text = "Set (discipline)";
+        window.DrawingAtPanel.Visibility = Visibility.Visible;
+        window.WhyBox.ToolTip = "One line on why: it is what the gatekeeper reads first.";
+        window.SaveButton.Content = "Propose";
+        return window;
+    }
+
+    /// <summary>What stops a proposal being sent, in the form's words; null when it can be sent.</summary>
+    internal static string? ProposalRefusal(string? title, string? drawingAt, string? why)
+        => string.IsNullOrWhiteSpace(title) ? "A title is required."
+            : string.IsNullOrWhiteSpace(drawingAt) ? "Say where the drawing is: the Revit job file and view, or a PDF or snip."
+            : string.IsNullOrWhiteSpace(why) ? "Say why, in a line: it is what the gatekeeper reads first."
+            : null;
+
     internal EditDetailWindow(string detailNumber, string title, string discipline)
     {
         InitializeComponent();
@@ -50,6 +83,22 @@ public partial class EditDetailWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (IsProposal)
+        {
+            var refusal = ProposalRefusal(TitleBox.Text, DrawingAtBox.Text, WhyBox.Text);
+            if (refusal is not null)
+            {
+                MessageBox.Show(this, refusal, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var set = (DisciplineCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+            Proposal = (TitleBox.Text.Trim(), string.IsNullOrWhiteSpace(set) ? null : set, DrawingAtBox.Text.Trim());
+            Why = WhyBox.Text.Trim();
+            DialogResult = true;
+            return;
+        }
+
         var title = TitleBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(title))
         {

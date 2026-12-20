@@ -126,6 +126,45 @@
                                   AutoGeneratingColumn="ReviewHistoryGrid_AutoGeneratingColumn"/>
                     </DockPanel>
                 </TabItem>
+                <!-- Row 10369 (Ian #157049): proposals (db 211). A gatekeeper sees the open ones to decide, with Accept and Decline;
+                     everyone sees their own and how each was decided (My proposals). -->
+                <TabItem x:Name="ProposalsTab" Header="Proposals">
+                    <Grid Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                            <ComboBox x:Name="ProposalsShowCombo" Width="190" Height="32" Margin="0,0,12,0" VerticalContentAlignment="Center"
+                                      SelectionChanged="ProposalsShow_Changed">
+                                <ComboBoxItem x:Name="ShowOpenItem" Content="Open - to decide" Tag="open"/>
+                                <ComboBoxItem Content="My proposals" Tag="mine"/>
+                                <ComboBoxItem x:Name="ShowAllItem" Content="All proposals" Tag="all"/>
+                            </ComboBox>
+                            <TextBlock x:Name="ProposalsSummary" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <DataGrid x:Name="ProposalsGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  SelectionChanged="ProposalsGrid_SelectionChanged">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="What" Binding="{Binding KindText}" Width="110"/>
+                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="150" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn Header="Set" Binding="{Binding SetName}" Width="80"/>
+                                <DataGridTextColumn Header="Drawing at" Binding="{Binding DrawingAt}" Width="150" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn Header="Why" Binding="{Binding Why}" Width="150" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn Header="Proposed by" Binding="{Binding ProposedBy}" Width="120" ElementStyle="{StaticResource TrimmedCell}"/>
+                                <DataGridTextColumn Header="Proposed" Binding="{Binding ProposedText}" Width="110"/>
+                                <DataGridTextColumn Header="Outcome" Binding="{Binding OutcomeText}" Width="200" ElementStyle="{StaticResource TrimmedCell}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="AcceptProposalButton" Content="Accept" Height="34" Padding="14,0" Margin="0,0,8,0" IsEnabled="False" Style="{StaticResource Button.Primary}" Click="AcceptProposal_Click"/>
+                            <Button x:Name="DeclineProposalButton" Content="Decline" Height="34" Padding="14,0" Margin="0,0,12,0" IsEnabled="False" Style="{StaticResource Button.Secondary}" Click="DeclineProposal_Click"/>
+                            <TextBlock x:Name="ProposalHint" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}"/>
+                        </StackPanel>
+                    </Grid>
+                </TabItem>
             </TabControl>
 
             <Border Grid.Row="2" BorderBrush="#FFE6E8EB" BorderThickness="0,1,0,0" Padding="14,10">

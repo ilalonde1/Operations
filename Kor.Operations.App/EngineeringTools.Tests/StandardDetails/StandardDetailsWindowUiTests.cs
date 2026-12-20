@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Xml.Linq;
 using Kor.Operations.StandardDetails;
 using Xunit;
 
@@ -152,9 +153,9 @@ public sealed class StandardDetailsWindowUiTests
     // menus of a BUILT window (the xaml, set through ShowMenusFor). They do not cover the rights themselves (StandardDetailsAccessPolicy
     // reads the security groups; the engineer walk sets them live) or what each handler does. A same-class fault they would NOT catch:
     // a line shown to the right role whose Click is wired to the wrong handler.
-    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" };
-    private static readonly string[] ApproverGatekeeper = { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
-    private static readonly string[] PublisherGatekeeper = { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
+    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh", "-", "Propose a detail" };
+    private static readonly string[] ApproverGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
+    private static readonly string[] PublisherGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
 
     [Fact]
     public void A_contributor_sees_tools_and_no_gatekeeper_button()
@@ -225,6 +226,135 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Empty(kept.Except(seen["publisher"].Tools.Concat(seen["publisher"].Gatekeeper)));
         Assert.DoesNotContain("Update Bluebeam tool sets", seen["publisher"].AllLines);
         Assert.DoesNotContain("Sync Part Images", seen["publisher"].AllLines);
+    }
+
+    // Row 10369 (Ian #157049, #157063): Propose a detail / Suggest a change (EditDetailWindow.ForProposal), the gatekeeper's Proposals
+    // list (the Registers' Proposals tab), Accept and Decline, the outcome the proposer reads, the count on the Gatekeeper button, and
+    // the app before db 211 is installed. The database half (propose, refuse without a reason, record who and when, the reader sees the
+    // outcome) is proven by db 211's own 12 probes on live KorStandards. Not covered here: a proposal sent and decided end to end from
+    // the app (that writes live rows; it is the on-screen check once 211 is applied), and what Add detail does (its own tests).
+    // A same-class fault these would NOT catch: the Proposals tab listing another person's proposals under "My proposals".
+
+    [Fact]
+    public void A_proposal_needs_a_title_where_the_drawing_is_and_why()
+    {
+        Assert.Equal("A title is required.", EditDetailWindow.ProposalRefusal(" ", "C:\\snips\\a.pdf", "Redrawn five times"));
+        Assert.StartsWith("Say where the drawing is", EditDetailWindow.ProposalRefusal("Sill angle", "", "Redrawn five times"));
+        Assert.StartsWith("Say why", EditDetailWindow.ProposalRefusal("Sill angle", "31097 central, view SK-12", "  "));
+        Assert.Null(EditDetailWindow.ProposalRefusal("Sill angle", "31097 central, view SK-12", "Redrawn five times"));
+    }
+
+    [Fact]
+    public void The_proposer_reads_the_outcome_in_words()
+    {
+        var at = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.FromHours(-7));
+        var open = new ProposalRow(1, "new", "", "Sill angle", "Steel", "C:\\snips\\a.pdf", "Redrawn five times", "jd@korstructural.com", at, "open", "", null, "", "");
+        Assert.Equal("Open - waiting for the gatekeeper", RegistersWindow.OutcomeText(open));
+        Assert.Equal("New detail", RegistersWindow.KindText(open));
+        Assert.Equal("Accepted by gk 2026-12-20 - added as KOR-D-01400",
+            RegistersWindow.OutcomeText(open with { Status = "accepted", DecidedBy = "gk", DecidedAtUtc = at, ResultDetailNumber = "KOR-D-01400" }));
+        var change = open with { Kind = "change", DetailNumber = "KOR-D-01001" };
+        Assert.Equal("Change KOR-D-01001", RegistersWindow.KindText(change));
+        Assert.Equal("Accepted by gk 2026-12-20", RegistersWindow.OutcomeText(change with { Status = "accepted", DecidedBy = "gk", DecidedAtUtc = at }));
+        Assert.Equal("Declined by gk 2026-12-20: Already a typical", RegistersWindow.OutcomeText(change with { Status = "declined", DecidedBy = "gk", DecidedAtUtc = at, DecidedBecause = "Already a typical" }));
+        Assert.Equal("1 proposal to decide", RegistersWindow.ProposalsSummaryText("open", new[] { open }));
+        Assert.Equal("2 of yours · 1 open", RegistersWindow.ProposalsSummaryText("mine", new[] { open, change with { Status = "declined" } }));
+        Assert.Contains("Decline needs a reason", RegistersWindow.ProposalsHint(canDecide: true));
+        Assert.Contains("your own proposals", RegistersWindow.ProposalsHint(canDecide: false));
+        Assert.Equal(10, RegistersWindow.MinDeclineReason);
+        Assert.Contains("declined", RejectReason.DeclineQuestion("\"Sill angle\""));
+    }
+
+    [Fact]
+    public void A_proposal_call_says_what_happened_in_words_also_before_db_211()
+    {
+        Assert.Equal((true, "Proposal sent to the gatekeeper."), KorStandardsPromoterRepository.InWords("Proposal sent to the gatekeeper.", (true, "change")));
+        Assert.Equal((false, KorStandardsPromoterRepository.ProposalsNotInstalled),
+            KorStandardsPromoterRepository.InWords("x", (false, "Could not find stored procedure 'detail.ProposeDetail'.")));
+        Assert.Equal((false, "DecideProposal: a decline needs a reason of at least 10 characters."),
+            KorStandardsPromoterRepository.InWords("x", (false, "DecideProposal: a decline needs a reason of at least 10 characters.")));
+        Assert.Equal("Gatekeeper  \u25BE", StandardDetailsWindow.GatekeeperLabel(null));
+        Assert.Equal("Gatekeeper  \u25BE", StandardDetailsWindow.GatekeeperLabel(0));
+        Assert.Equal("Gatekeeper (3)  \u25BE", StandardDetailsWindow.GatekeeperLabel(3));
+    }
+
+    [Fact]
+    public void The_proposal_form_and_the_proposals_tab_are_built_for_each_role()
+    {
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var edit = new EditDetailWindow("KOR-D-01001", "Sill angle", "Steel");
+                var propose = EditDetailWindow.ForProposal(null, "", "");
+                var suggest = EditDetailWindow.ForProposal("KOR-D-01001", "Sill angle", "Steel");
+                seen = $"{edit.DrawingAtPanel.Visibility}|{edit.SaveButton.Content}|{edit.IsProposal}"
+                    + $"|{propose.DrawingAtPanel.Visibility}|{propose.SaveButton.Content}|{propose.Title}|{propose.IsProposal}"
+                    + $"|{suggest.Title}|{suggest.WindowTitleText.Text}|{suggest.TitleBox.Text}";
+
+                var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
+                window.ShowProposalCount(2);
+                seen += $"|{window.GatekeeperButtonText.Text}|{window.ProposalsMenuItem.InputGestureText}";
+                window.ShowProposalCount(null);
+                seen += $"|{window.GatekeeperButtonText.Text}|{window.ProposalsMenuItem.InputGestureText}";
+
+                var reader = new KorStandardsReadRepository("Server=none;Database=none");
+                foreach (var gatekeeper in new[] { true, false })
+                {
+                    var registers = new RegistersWindow(reader, new StandardDetailsRepository("Server=none;Database=none"),
+                        new KorStandardsPromoterRepository("Server=none;Database=none"), gatekeeper, "jd@korstructural.com", showProposals: true);
+                    seen += $"|{registers.ProposalsTab.IsSelected}|{registers.ProposalsShowing}|{registers.AcceptProposalButton.Visibility}|{registers.DeclineProposalButton.Visibility}";
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The windows were not built within a minute.");
+        Assert.True(failure is null, $"A window failed: {failure}");
+        Assert.Equal("Collapsed|Save|False|Visible|Propose|Propose a detail|True|Suggest a change|Suggest a change to KOR-D-01001|Sill angle"
+            + "|Gatekeeper (2)  \u25BE|2 open|Gatekeeper  \u25BE|"
+            + "|True|open|Visible|Visible|True|mine|Collapsed|Collapsed", seen);
+    }
+
+    /// <summary>Before db 211 is applied the app reads no proposal table: the list and the count come back null (the tab says so in
+    /// words), never an exception. After 211 they come back as rows. Read-only on live KorStandards.</summary>
+    [LiveProposalsReadFact]
+    public async Task Proposals_read_as_not_installed_or_as_rows_never_as_an_error()
+    {
+        var reader = new KorStandardsReadRepository(OfficeConn("KorStandardsDb"));
+        var rows = await reader.LoadProposalsAsync(openOnly: true, proposedBy: null);
+        var count = await reader.CountOpenProposalsAsync();
+        Assert.Equal(rows is null, count is null);
+        if (rows is not null) Assert.Equal(rows.Count, count);
+    }
+
+    private static string OfficeConn(string name)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
+        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
+        return XDocument.Load(Path.Combine(dir!.FullName, "App.config")).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
+    }
+
+    private sealed class LiveProposalsReadFactAttribute : FactAttribute
+    {
+        public LiveProposalsReadFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("KOR_PROPOSALS_LIVE") != "1")
+                Skip = "Reads live KorStandards (read-only); set KOR_PROPOSALS_LIVE=1 to run.";
+        }
     }
 
     private static string[] MenuLines(System.Windows.Controls.Button button, bool visibleOnly)

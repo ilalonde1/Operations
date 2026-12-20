@@ -513,11 +513,11 @@ public sealed class StandardDetailsEngineerWalkTests
         var tools = Lines(window.ToolsButton);
         var gatekeeper = window.GatekeeperButton.Visibility == Visibility.Visible ? Lines(window.GatekeeperButton) : new List<string>();
         Say($"{who} Tools: {string.Join(" | ", tools)}; Gatekeeper: {string.Join(" | ", gatekeeper)}");
-        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh" }, tools);
+        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh", "-", "Propose a detail" }, tools);
         Assert.Equal(who switch
         {
-            "publisher" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" },
-            "approver" => new[] { "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" },
+            "publisher" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" },
+            "approver" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" },
             _ => Array.Empty<string>(),
         }, gatekeeper);
         Assert.Equal(who == "publisher", ((string)window.GatekeeperButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));

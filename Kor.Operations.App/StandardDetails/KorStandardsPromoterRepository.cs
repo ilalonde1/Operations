@@ -445,6 +445,44 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
             AddNVarCharDistinguishingEmpty(cmd, "@Discipline", 32, discipline);
         });
 
+    // -------------------------------------------------------------------------- proposals (db 211, row 10369)
+
+    /// <summary>What a proposal action says before db 211 is installed (the procedure is not there yet): a plain message, not SQL's.</summary>
+    internal const string ProposalsNotInstalled = "Proposals are not switched on in the catalogue yet (database update 211). Nothing was sent.";
+
+    /// <summary>Row 10369: a new detail (detailNumber null) or a change to a live detail, through detail.ProposeDetail.</summary>
+    internal async Task<(bool ok, string message)> ProposeDetailAsync(string? detailNumber, string title, string? setName, string drawingAt, string why, string changedBy)
+        => InWords("Proposal sent to the gatekeeper.", await CallAndReportAsync("detail.ProposeDetail", "Proposal sent to the gatekeeper.", cmd =>
+        {
+            AddNVarChar(cmd, "@Kind", 8, detailNumber is null ? "new" : "change");
+            AddNVarChar(cmd, "@DetailNumber", 24, detailNumber ?? string.Empty);
+            AddNVarChar(cmd, "@Title", 200, title);
+            AddNVarChar(cmd, "@SetName", 100, setName ?? string.Empty);
+            AddNVarChar(cmd, "@DrawingAt", 1000, drawingAt);
+            AddNVarChar(cmd, "@Why", 1000, why);
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        }));
+
+    /// <summary>Accepts or declines an open proposal through detail.DecideProposal (a decline needs its reason; an accepted NEW one may name
+    /// the detail Add detail made; an accepted change only records who and when, Ian #157063).</summary>
+    internal async Task<(bool ok, string message)> DecideProposalAsync(int proposalId, bool accept, string? reason, string? addedDetailNumber, string changedBy)
+        => InWords(accept ? "Proposal accepted." : "Proposal declined.", await CallAndReportAsync("detail.DecideProposal", "", cmd =>
+        {
+            cmd.Parameters.Add("@ProposalId", SqlDbType.Int).Value = proposalId;
+            AddNVarChar(cmd, "@Outcome", 10, accept ? "accepted" : "declined");
+            AddNVarChar(cmd, "@Reason", 700, reason ?? string.Empty);
+            AddNVarChar(cmd, "@DetailNumber", 24, addedDetailNumber ?? string.Empty);
+            AddNVarChar(cmd, "@ChangedBy", 150, changedBy);
+        }));
+
+    /// <summary>A proposal call's result in words: the procedures return the proposal row (not a count and a message, as
+    /// CallAndReportAsync otherwise reads), so success says <paramref name="done"/>; a missing procedure (db 211 not installed,
+    /// SQL error 2812) says <see cref="ProposalsNotInstalled"/>; any other refusal keeps the procedure's own words.</summary>
+    internal static (bool ok, string message) InWords(string done, (bool ok, string message) result)
+        => result.ok ? (true, done)
+            : result.message.Contains("Could not find stored procedure", StringComparison.OrdinalIgnoreCase) ? (false, ProposalsNotInstalled)
+            : result;
+
     /// <summary>Upsert on (DocumentName, ViewElementId). N06 (audit 18 Dec): NOT a rename - detail.RecordOccurrence (db 102) also writes
     /// SizeToken, ViewGroup, DrawingType and OnSheet, NULL here, so a renamed view re-bound through it leaves its sheet. Publish no longer
     /// offers that re-bind; a rename-only procedure is KOR.Drafter's (after the pilot).</summary>

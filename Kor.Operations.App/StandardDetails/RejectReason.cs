@@ -39,6 +39,15 @@ internal static class RejectReason
     /// <summary>Asks for the reason over <paramref name="owner"/>; null when the person cancels or leaves it blank.</summary>
     internal static string? Ask(Window owner, string what)
         => TextPrompt.Ask(owner, Caption, Question(what), "Reject", MaxLength, multiline: true) is { } typed ? Clean(typed) : null;
+
+    /// <summary>Row 10369: a proposal's Decline asks why the same way (required, kept: detail.DecideProposal's @Reason, shown to the proposer).</summary>
+    internal const string DeclineCaption = "Standard Details - Reason for declining";
+
+    internal static string DeclineQuestion(string what) => $"Why is {what} declined? A reason is required; the person who proposed it sees it.";
+
+    /// <summary>Asks the reason a proposal is declined; null when the person cancels or leaves it blank.</summary>
+    internal static string? AskDecline(Window owner, string what)
+        => TextPrompt.Ask(owner, DeclineCaption, DeclineQuestion(what), "Decline", MaxLength, multiline: true) is { } typed ? Clean(typed) : null;
 }
 
 /// <summary>One line (or a few) of text asked over a window: the OK button is grey until something other than spaces is typed. Used by

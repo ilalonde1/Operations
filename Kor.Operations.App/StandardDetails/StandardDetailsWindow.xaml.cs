@@ -90,6 +90,7 @@ public partial class StandardDetailsWindow : Window
         await LoadDocumentsUiAsync();
         UpdateActionStates();
         _uiReady = true;
+        await ShowProposalCountAsync(); // row 10369: open proposals on the Gatekeeper button
         SetActivityMessage("Ready.", BannerTone.Info);
     }
 

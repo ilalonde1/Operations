@@ -19,7 +19,7 @@
                      Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111"
                      VerticalContentAlignment="Center" Margin="0,0,0,12"/>
 
-            <TextBlock Text="Discipline" Margin="0,0,0,4" FontWeight="SemiBold"/>
+            <TextBlock x:Name="DisciplineLabel" Text="Discipline" Margin="0,0,0,4" FontWeight="SemiBold"/>
             <ComboBox x:Name="DisciplineCombo" Height="34" FontSize="13" VerticalContentAlignment="Center" Margin="0,0,0,12">
                 <ComboBoxItem Content="Concrete" Tag="Concrete"/>
                 <ComboBoxItem Content="Steel" Tag="Steel"/>
@@ -27,6 +27,14 @@
                 <ComboBoxItem Content="General" Tag="General"/>
                 <ComboBoxItem Content="(none)" Tag=""/>
             </ComboBox>
+
+            <!-- Row 10369: shown only when the window proposes a detail (ForProposal). -->
+            <StackPanel x:Name="DrawingAtPanel" Visibility="Collapsed">
+                <TextBlock Text="Where is the drawing?" Margin="0,0,0,4" FontWeight="SemiBold"/>
+                <TextBox x:Name="DrawingAtBox" Height="34" MaxLength="1000" Padding="10,0" FontSize="13"
+                         Background="#FFFFFFFF" Foreground="#FF111111" CaretBrush="#FF111111" VerticalContentAlignment="Center" Margin="0,0,0,12"
+                         ToolTip="The Revit job file and view (for example 31097 central model, view SK-12), or the path of a PDF or a snip."/>
+            </StackPanel>
 
             <TextBlock Text="Why" Margin="0,0,0,4" FontWeight="SemiBold"/>
             <TextBox x:Name="WhyBox" Height="64" MaxLength="1000" Padding="10,6" FontSize="12.5"
@@ -38,7 +46,7 @@
                 <Button Width="90" Height="34" Margin="0,0,8,0" Content="Cancel" Style="{StaticResource Button.Secondary}" Click="Cancel_Click"/>
                 <!-- Explicitly Primary: the theme's implicit Button style is Secondary, so an
                      unstyled Save was indistinguishable from Cancel. -->
-                <Button Width="90" Height="34" Content="Save" Style="{StaticResource Button.Primary}" Click="Save_Click"/>
+                <Button x:Name="SaveButton" Width="90" Height="34" Content="Save" Style="{StaticResource Button.Primary}" Click="Save_Click"/>
             </StackPanel>
         </StackPanel>
     </Border>

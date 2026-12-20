@@ -26,6 +26,10 @@ internal sealed record ComponentRegisterRow(string Palette, string Label, string
 // The Quick Insert catalog: the placeable, governed parts (family+type) production reads. Same
 // confidence ladder as details, so a part is Approved/Pending exactly like a detail.
 internal sealed record QuickInsertPartRow(string Palette, string Label, string FamilyName, string TypeName, string Confidence, bool IsPlaceable);
+/// <summary>Row 10369: one proposal (db 211 detail.vw_Proposal). Kind is "new" or "change"; DetailNumber is the detail a change is to.</summary>
+internal sealed record ProposalRow(int Id, string Kind, string DetailNumber, string Title, string SetName, string DrawingAt, string Why,
+    string ProposedBy, DateTimeOffset ProposedAtUtc, string Status, string DecidedBy, DateTimeOffset? DecidedAtUtc, string DecidedBecause,
+    string ResultDetailNumber);
 
 internal sealed class KorStandardsReadRepository : IMasterPublishCatalogue
 {
@@ -569,6 +573,59 @@ FROM detail.GovernanceLog WHERE EntityKind=N'detail' ORDER BY ChangedAtUtc DESC"
         catch (SqlException ex) when (ex.Number is 208 or 207)
         {
             return (null, null);
+        }
+    }
+
+    // -------------------------------------------------------------------------- proposals (db 211, row 10369)
+
+    /// <summary>Proposals, newest first: the open ones (a gatekeeper's list) or one person's (My proposals). Null when db 211 is
+    /// not installed yet (no detail.vw_Proposal), so the window says so instead of failing.</summary>
+    internal async Task<IReadOnlyList<ProposalRow>?> LoadProposalsAsync(bool openOnly, string? proposedBy)
+    {
+        const string sql = @"
+SELECT Id, Kind, DetailNumber, Title, SetName, DrawingAt, Why, ProposedBy, ProposedAtUtc, Status, DecidedBy, DecidedAtUtc, DecidedBecause, ResultDetailNumber
+FROM detail.vw_Proposal
+WHERE (@open = 0 OR Status = N'open') AND (@by IS NULL OR ProposedBy = @by)
+ORDER BY ProposedAtUtc DESC, Id DESC;";
+        try
+        {
+            var rows = new List<ProposalRow>();
+            await using var cn = new SqlConnection(_connectionString);
+            await cn.OpenAsync();
+            await using var cmd = new SqlCommand(sql, cn);
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            cmd.Parameters.Add("@open", SqlDbType.Bit).Value = openOnly;
+            AddNullableNVarChar(cmd, "@by", 150, proposedBy);
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync())
+            {
+                rows.Add(new ProposalRow(r.GetInt32(0), r.GetStringOrEmpty(1), r.GetStringOrEmpty(2), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
+                    r.GetStringOrEmpty(5), r.GetStringOrEmpty(6), r.GetStringOrEmpty(7), r.GetDateTimeOffset(8), r.GetStringOrEmpty(9),
+                    r.GetStringOrEmpty(10), r.IsDBNull(11) ? null : r.GetDateTimeOffset(11), r.GetStringOrEmpty(12), r.GetStringOrEmpty(13)));
+            }
+
+            return rows;
+        }
+        catch (SqlException ex) when (ex.Number is 208 or 207)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>How many proposals wait for a gatekeeper; null when db 211 is not installed yet.</summary>
+    internal async Task<int?> CountOpenProposalsAsync()
+    {
+        try
+        {
+            await using var cn = new SqlConnection(_connectionString);
+            await cn.OpenAsync();
+            await using var cmd = new SqlCommand("SELECT COUNT(*) FROM detail.Proposal WHERE Status = N'open';", cn);
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            return (int)(await cmd.ExecuteScalarAsync() ?? 0);
+        }
+        catch (SqlException ex) when (ex.Number is 208 or 207)
+        {
+            return null;
         }
     }
 

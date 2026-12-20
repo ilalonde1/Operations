@@ -18,13 +18,13 @@ internal static class StandardDetailsMenu
     /// <summary>The Tools menu: the same for every role.</summary>
     internal static IReadOnlyList<string> Tools { get; } = new[]
     {
-        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Registers and catalogue history", "Refresh",
+        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Registers and catalogue history", "Refresh", Separator, "Propose a detail",
     };
 
     /// <summary>The Gatekeeper menu's lines for an approver (no publisher section).</summary>
     internal static IReadOnlyList<string> GatekeeperForApprovers { get; } = new[]
     {
-        "Edit title / discipline", "Retire detail", Separator, "Reconcile with the model",
+        "Proposals", Separator, "Edit title / discipline", "Retire detail", Separator, "Reconcile with the model",
     };
 
     /// <summary>The publisher-only section at the foot of the Gatekeeper menu (Ian 19 Dec 21:4x: Publish to Master and Save layout from Master only).</summary>
@@ -41,7 +41,7 @@ internal static class StandardDetailsMenu
 
     /// <summary>The Gatekeeper menu's lines this person sees; empty when the button is not shown.</summary>
     internal static IReadOnlyList<string> Gatekeeper(bool mayApprove, bool mayPublish)
-        => !ShowsGatekeeper(mayApprove, mayPublish) ? new string[0]
+        => !ShowsGatekeeper(mayApprove, mayPublish) ? System.Array.Empty<string>()
             : ShowsPublisherSection(mayPublish) ? GatekeeperForApprovers.Concat(PublisherSection).ToArray()
             : GatekeeperForApprovers;
 

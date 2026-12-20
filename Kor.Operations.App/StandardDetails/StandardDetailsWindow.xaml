@@ -39,7 +39,13 @@
 
         <!-- ===== new visible design ===== -->
         <!-- clean list row -->
+        <!-- Row 10369: a detail's right-click (a list row and a tile): Suggest a change, for everyone. Not shared: one per row. -->
+        <ContextMenu x:Key="DetailContextMenu" x:Shared="False">
+            <MenuItem Header="Suggest a change..." Click="SuggestChange_Click"
+                      ToolTip="Tell the gatekeeper what should change in this detail and where your drawing is."/>
+        </ContextMenu>
         <Style x:Key="ListRow" TargetType="DataGridRow">
+            <Setter Property="ContextMenu" Value="{StaticResource DetailContextMenu}"/>
             <Setter Property="MinHeight" Value="48"/>
             <Setter Property="Background" Value="White"/>
             <Setter Property="BorderBrush" Value="#FFF1F3F5"/>
@@ -217,9 +223,13 @@
                     <Button x:Name="GatekeeperButton" Margin="0,0,10,0" Visibility="Collapsed"
                             Style="{StaticResource ToolsButtonStyle}" Click="GatekeeperButton_Click"
                             ToolTip="The gatekeeper's tasks: edit, retire, reconcile">
-                        <TextBlock Text="Gatekeeper  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
+                        <TextBlock x:Name="GatekeeperButtonText" Text="Gatekeeper  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
                         <Button.ContextMenu>
                             <ContextMenu>
+                                <!-- Row 10369: what people proposed; the count waiting is on the button and beside this line. -->
+                                <MenuItem x:Name="ProposalsMenuItem" Header="Proposals..." Click="Proposals_Click"
+                                          ToolTip="New details and changes people proposed: accept or decline each."/>
+                                <Separator/>
                                 <MenuItem x:Name="EditDetailMenuItem" Header="Edit title / discipline..." Click="EditDetail_Click"/>
                                 <MenuItem x:Name="RetireDetailMenuItem" Header="Retire detail..." Click="RetireDetail_Click"/>
                                 <Separator/>
@@ -244,6 +254,9 @@
                                 <Separator/>
                                 <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <MenuItem Header="Refresh" Click="Refresh_Click"/>
+                                <Separator/>
+                                <MenuItem x:Name="ProposeMenuItem" Header="Propose a detail..." Click="ProposeDetail_Click"
+                                          ToolTip="A drawing you keep redrawing that is not in the catalogue? Propose it to the gatekeeper."/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -381,6 +394,7 @@
                                         <DataTemplate>
                                             <Grid>
                                             <Button Click="Thumbnail_Click" Width="{Binding Tag.Width, ElementName=ThumbnailList}" Margin="0,0,10,10" Cursor="Hand"
+                                                    ContextMenu="{StaticResource DetailContextMenu}"
                                                     ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Number}">
                                                 <Button.Template>
                                                     <ControlTemplate TargetType="Button">

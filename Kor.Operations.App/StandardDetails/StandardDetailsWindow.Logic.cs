@@ -411,7 +411,7 @@ public partial class StandardDetailsWindow
     private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); }
+    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); await ShowProposalCountAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(ToolsButton);
     private void GatekeeperButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(GatekeeperButton);
@@ -857,17 +857,21 @@ public partial class StandardDetailsWindow
     // from one migration in August, and the seven procedures it could call all edited rows that
     // already existed. These four handlers are the missing verbs.
 
-    private async void AddDetail_Click(object sender, RoutedEventArgs e)
+    private async void AddDetail_Click(object sender, RoutedEventArgs e) => await AddDetailsAsync();
+
+    /// <summary>The existing Add detail; returns the numbers minted (none when refused or nothing was added). Row 10369: Accept on a new
+    /// proposal runs this same path from the Registers' Proposals tab.</summary>
+    private async Task<IReadOnlyList<string>> AddDetailsAsync()
     {
-        if (!EnsureCanApproveReject("add a standard detail")) return;
-        if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        if (!EnsureCanApproveReject("add a standard detail")) return Array.Empty<string>();
+        if (_promoterRepo == null) { MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning); return Array.Empty<string>(); }
         if (_masterPublishOptions is not { IsConfigured: true } options)
         {
             MessageBox.Show(this, "App.config must define StandardDetails.AuthoringPath, StandardDetails.MasterPath and StandardDetails.BridgeRoot before a detail can be added — the number is bound to a Revit view, so the model has to be reachable.", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return Array.Empty<string>();
         }
 
-        if (_korStandardsRepo == null) { MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
+        if (_korStandardsRepo == null) { MessageBox.Show(this, "KorStandards catalog is not configured.", "Standard Details — Add detail", MessageBoxButton.OK, MessageBoxImage.Warning); return Array.Empty<string>(); }
 
         var intake = new DetailIntake(new DrafterBridgeClient(options.BridgeRoot), options);
         var dlg = new AddDetailWindow(_promoterRepo, _korStandardsRepo, intake, _userIdentity) { Owner = this };
@@ -880,6 +884,8 @@ public partial class StandardDetailsWindow
                 : $"Added {dlg.AddedDetailNumbers.Count} details: {string.Join(", ", dlg.AddedDetailNumbers)}.", BannerTone.Success);
             await LoadDocumentsUiAsync();
         }
+
+        return dlg.AddedDetailNumbers;
     }
 
     private async void EditDetail_Click(object sender, RoutedEventArgs e)
@@ -1443,7 +1449,13 @@ public partial class StandardDetailsWindow
         return text.ToString();
     }
 
-    private void Registers_Click(object sender, RoutedEventArgs e)
+    private async void Registers_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: false);
+
+    /// <summary>Row 10369: the gatekeeper's Proposals list is the Registers' Proposals tab (the window that already lists, approves and
+    /// rejects with a reason); Accept on a new detail runs the existing Add detail from here.</summary>
+    private async void Proposals_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: true);
+
+    private async Task OpenRegistersAsync(bool showProposals)
     {
         if (_repo == null || _korStandardsRepo == null)
         {
@@ -1451,9 +1463,70 @@ public partial class StandardDetailsWindow
             return;
         }
 
-        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions) { Owner = this };
+        var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions,
+            MayDecide ? async () => (await AddDetailsAsync()).FirstOrDefault() : null, showProposals) { Owner = this };
         dlg.ShowDialog();
+        await ShowProposalCountAsync();
     }
+
+    /// <summary>Row 10369: Tools > Propose a detail, for everyone (the row's "for anyone"): a new detail.</summary>
+    private async void ProposeDetail_Click(object sender, RoutedEventArgs e) => await ProposeAsync(null, "", _selectedDiscipline ?? "");
+
+    /// <summary>Row 10369: a detail's right-click > Suggest a change, for everyone: the same form, naming the detail.</summary>
+    private async void SuggestChange_Click(object sender, RoutedEventArgs e)
+    {
+        var row = (sender as FrameworkElement)?.DataContext switch
+        {
+            DocumentRow r => r,
+            ThumbnailTile t => t.Row as DocumentRow,
+            _ => null,
+        };
+        if (row is not { IsDetail: true } || string.IsNullOrWhiteSpace(row.DetailNumber))
+        {
+            MessageBox.Show(this, "Right-click a detail to suggest a change to it.", "Standard Details - Suggest a change", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        await ProposeAsync(row.DetailNumber, row.Title, row.Discipline);
+    }
+
+    private async Task ProposeAsync(string? detailNumber, string title, string discipline)
+    {
+        var caption = detailNumber is null ? "Standard Details - Propose a detail" : "Standard Details - Suggest a change";
+        if (_promoterRepo == null)
+        {
+            MessageBox.Show(this, "KorStandards promoter is not configured (App.config: KorStandardsPromoterDb).", caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = EditDetailWindow.ForProposal(detailNumber, title, discipline);
+        dlg.Owner = this;
+        if (dlg.ShowDialog() != true || dlg.Proposal is not { } proposal) return;
+        var (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, proposal.DrawingAt, dlg.Why, _userIdentity);
+        SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
+        if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+        await ShowProposalCountAsync();
+    }
+
+    /// <summary>Row 10369: the count of open proposals on the Gatekeeper button and beside Proposals (gatekeepers only; nothing shown
+    /// before db 211 is installed, or when none waits).</summary>
+    private async Task ShowProposalCountAsync()
+    {
+        if (!MayDecide || _korStandardsRepo is null) return;
+        int? open;
+        try { open = await _korStandardsRepo.CountOpenProposalsAsync(); }
+        catch (Exception ex) { Log.Warning(ex, "Standard Details: the proposal count was not read."); open = null; }
+        ShowProposalCount(open);
+    }
+
+    internal void ShowProposalCount(int? open)
+    {
+        GatekeeperButtonText.Text = GatekeeperLabel(open);
+        ProposalsMenuItem.InputGestureText = open is > 0 ? $"{open} open" : "";
+    }
+
+    /// <summary>The Gatekeeper button's words: the open proposals in brackets when any wait.</summary>
+    internal static string GatekeeperLabel(int? openProposals) => openProposals is > 0 ? $"Gatekeeper ({openProposals})  \u25BE" : "Gatekeeper  \u25BE";
 
     private void OpenFile_Click(object sender, RoutedEventArgs e)
     {

@@ -19,14 +19,27 @@ public partial class RegistersWindow : Window
     /// <summary>Build 3: the reason a Reject asks for (null = cancelled, nothing rejected). Settable so a UI test can answer it.</summary>
     internal Func<string, string?> AskRejectReason { get; set; }
 
+    /// <summary>Row 10369: the reason a proposal's Decline asks for (null = cancelled, nothing declined). Settable so a UI test can answer it.</summary>
+    internal Func<string, string?> AskDeclineReason { get; set; }
+
+    /// <summary>Row 10369: Accept on a NEW proposal runs the existing Add detail (the owner's) and gets the number it minted (null = none
+    /// added, the proposal stays open). Null when the owner cannot add (then a new proposal cannot be accepted from here).</summary>
+    private readonly Func<Task<string?>>? _addDetailForProposal;
+    private readonly bool _showProposals;
+
     internal RegistersWindow(
         KorStandardsReadRepository korRepo,
         StandardDetailsRepository txRepo,
         KorStandardsPromoterRepository? promoter,
         bool canApproveReject,
         string actorIdentity,
-        StandardDetailsMasterPublishOptions? approvalOptions = null)
+        StandardDetailsMasterPublishOptions? approvalOptions = null,
+        Func<Task<string?>>? addDetailForProposal = null,
+        bool showProposals = false)
     {
+        _addDetailForProposal = addDetailForProposal;
+        _showProposals = showProposals;
+        AskDeclineReason = what => RejectReason.AskDecline(this, what);
         _approvalOptions = approvalOptions; // N01: where an Approve reads the drawing it approves; none set up = Approve refuses
         _korRepo = korRepo ?? throw new ArgumentNullException(nameof(korRepo));
         _txRepo = txRepo ?? throw new ArgumentNullException(nameof(txRepo));
@@ -43,6 +56,17 @@ public partial class RegistersWindow : Window
         ApprovalHint.Text = canAct
             ? "Select a detail, then Approve (sets human-confirmed) or Reject."
             : "Read-only — approve/reject needs the Approver, Publisher, or Admin role.";
+
+        // Row 10369: a gatekeeper decides proposals; everyone else sees only their own (My proposals).
+        AcceptProposalButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
+        DeclineProposalButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
+        ShowOpenItem.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
+        ShowAllItem.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
+        _loadingProposals = true;
+        ProposalsShowCombo.SelectedIndex = canAct ? 0 : 1;
+        _loadingProposals = false;
+        ProposalHint.Text = ProposalsHint(canAct);
+        if (_showProposals) ProposalsTab.IsSelected = true;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -50,6 +74,159 @@ public partial class RegistersWindow : Window
         await LoadDetailsAsync(string.Empty);
         await LoadComponentsAsync(string.Empty);
         await LoadReviewHistoryAsync();
+        await LoadProposalsAsync();
+    }
+
+    // -------------------------------------------------------------------------- proposals (row 10369, db 211)
+
+    private bool _loadingProposals;
+
+    /// <summary>What the Proposals tab shows: "open" (a gatekeeper's list), "mine" or "all".</summary>
+    internal string ProposalsShowing => (ProposalsShowCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? "mine";
+
+    internal static string ProposalsHint(bool canDecide) => canDecide
+        ? "Accept on a new detail opens Add detail; on a change it records that you accept it (redraw the detail in AUTHORING as usual). Decline needs a reason."
+        : "You see your own proposals and how each was decided. Propose one under Tools, or right-click a detail and Suggest a change.";
+
+    /// <summary>What the tab says when db 211 is not installed yet: a plain line, never an error box.</summary>
+    internal const string ProposalsNotInstalled = "Proposals are not switched on in the catalogue yet (database update 211).";
+
+    internal static string KindText(ProposalRow row) => row.Kind == "change" ? $"Change {row.DetailNumber}" : "New detail";
+
+    /// <summary>The outcome as the proposer reads it.</summary>
+    internal static string OutcomeText(ProposalRow row) => row.Status switch
+    {
+        "accepted" => $"Accepted by {row.DecidedBy} {When(row.DecidedAtUtc)}" + (row.ResultDetailNumber.Length > 0 ? $" - added as {row.ResultDetailNumber}" : ""),
+        "declined" => $"Declined by {row.DecidedBy} {When(row.DecidedAtUtc)}: {row.DecidedBecause}",
+        _ => "Open - waiting for the gatekeeper",
+    };
+
+    private static string When(DateTimeOffset? at) => at is { } t ? t.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
+
+    /// <summary>The line beside the list: how many, of what.</summary>
+    internal static string ProposalsSummaryText(string showing, IReadOnlyList<ProposalRow> rows)
+    {
+        var open = rows.Count(r => r.Status == "open");
+        return showing switch
+        {
+            "open" => open == 1 ? "1 proposal to decide" : $"{open} proposals to decide",
+            "mine" => $"{rows.Count} of yours · {open} open",
+            _ => $"{rows.Count} proposals · {open} open",
+        };
+    }
+
+    private async Task LoadProposalsAsync()
+    {
+        IReadOnlyList<ProposalRow>? rows;
+        try
+        {
+            var showing = ProposalsShowing;
+            rows = await _korRepo.LoadProposalsAsync(openOnly: showing == "open", proposedBy: showing == "mine" ? _actorIdentity : null);
+        }
+        catch (Exception ex)
+        {
+            ProposalsGrid.ItemsSource = null;
+            ProposalsSummary.Text = "Proposals unavailable: " + ex.Message;
+            return;
+        }
+
+        if (rows is null)
+        {
+            ProposalsGrid.ItemsSource = null;
+            ProposalsSummary.Text = ProposalsNotInstalled;
+            return;
+        }
+
+        ProposalsGrid.ItemsSource = rows.Select(r => new ProposalDisplayRow(r)).ToList();
+        ProposalsSummary.Text = ProposalsSummaryText(ProposalsShowing, rows);
+    }
+
+    private async void ProposalsShow_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loadingProposals || !IsLoaded) return;
+        await LoadProposalsAsync();
+    }
+
+    private void ProposalsGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        var open = _canApproveReject && _promoter != null && ProposalsGrid.SelectedItem is ProposalDisplayRow { Row.Status: "open" };
+        AcceptProposalButton.IsEnabled = open;
+        DeclineProposalButton.IsEnabled = open;
+    }
+
+    private async void AcceptProposal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_promoter is null || !_canApproveReject || ProposalsGrid.SelectedItem is not ProposalDisplayRow { Row: var row }) return;
+        const string Caption = "Standards Registers - Accept a proposal";
+        string? added = null;
+        if (row.Kind == "change")
+        {
+            if (MessageBox.Show(this, $"Accept the change to {row.DetailNumber}: {row.Title}?" + Environment.NewLine + Environment.NewLine
+                    + "This records that you accept it. Redraw the detail in AUTHORING as usual: a changed drawing goes back to pending until it is approved again.",
+                    Caption, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        }
+        else
+        {
+            if (_addDetailForProposal is null)
+            {
+                MessageBox.Show(this, "A new detail is accepted by adding it: open the Registers from Standard Details' Gatekeeper > Proposals.", Caption, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (MessageBox.Show(this, $"Accept \"{row.Title}\"?" + Environment.NewLine + Environment.NewLine
+                    + $"Bring the drawing into AUTHORING first (it is at: {row.DrawingAt}). Add detail opens next: pick the drawing there and it gets its number. "
+                    + "If you add nothing, the proposal stays open.", Caption, MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            added = await _addDetailForProposal();
+            if (added is null)
+            {
+                ProposalsSummary.Text = "Nothing was added, so the proposal is still open.";
+                return;
+            }
+        }
+
+        await DecideAsync(row, accept: true, reason: null, added, Caption);
+    }
+
+    private async void DeclineProposal_Click(object sender, RoutedEventArgs e)
+    {
+        if (_promoter is null || !_canApproveReject || ProposalsGrid.SelectedItem is not ProposalDisplayRow { Row: var row }) return;
+        const string Caption = "Standards Registers - Decline a proposal";
+        var reason = AskDeclineReason($"\"{row.Title}\"");
+        if (reason is null) return;
+        if (reason.Length < MinDeclineReason)
+        {
+            MessageBox.Show(this, $"Say a little more: a reason of at least {MinDeclineReason} characters. Nothing was declined.", Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        await DecideAsync(row, accept: false, reason, null, Caption);
+    }
+
+    /// <summary>The shortest decline reason detail.DecideProposal takes (db 211).</summary>
+    internal const int MinDeclineReason = 10;
+
+    private async Task DecideAsync(ProposalRow row, bool accept, string? reason, string? added, string caption)
+    {
+        AcceptProposalButton.IsEnabled = false;
+        DeclineProposalButton.IsEnabled = false;
+        var (ok, message) = await _promoter!.DecideProposalAsync(row.Id, accept, reason, added, _actorIdentity);
+        if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+        await LoadProposalsAsync();
+        if (ok) ProposalsSummary.Text = message + " " + ProposalsSummary.Text;
+    }
+
+    private sealed class ProposalDisplayRow
+    {
+        public ProposalDisplayRow(ProposalRow row) => Row = row;
+        public ProposalRow Row { get; }
+        public string KindText => RegistersWindow.KindText(Row);
+        public string Title => Row.Title;
+        public string SetName => Row.SetName;
+        public string DrawingAt => Row.DrawingAt;
+        public string Why => Row.Why;
+        public string ProposedBy => Row.ProposedBy;
+        public string ProposedText => When(Row.ProposedAtUtc);
+        public string OutcomeText => RegistersWindow.OutcomeText(Row);
     }
 
     private async Task LoadDetailsAsync(string query)
@@ -217,6 +394,7 @@ public partial class RegistersWindow : Window
         await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
         await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
         await LoadReviewHistoryAsync();
+        await LoadProposalsAsync();
     }
 
     private void DetailsGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
