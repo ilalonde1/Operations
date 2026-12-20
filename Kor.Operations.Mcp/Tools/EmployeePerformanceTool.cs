@@ -13,7 +13,7 @@ namespace Kor.Operations.Mcp.Tools;
 /// <summary>
 /// Structured KOR-canonical employee grade (each person against the typical of their role, no ranking). Wraps Business
 /// Historical Analytics services + EmployeePerformanceService, so rows and
-/// scores match the WPF Historical Analytics Employee Summary tab.
+/// scores match the WPF Historical Analytics Performance Summary view.
 /// </summary>
 [McpServerToolType]
 public sealed class EmployeePerformanceTool
@@ -42,7 +42,7 @@ public sealed class EmployeePerformanceTool
     [Description(
         "Get KOR-canonical per-employee grade from Historical Analytics (each person against the typical of their own role; no ranking). Wraps " +
         "ProjectAnalyticsService + EmployeeAnalyticsService + EmployeePerformanceService (same row construction and scoring " +
-        "as the WPF Employee Summary tab). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
+        "as the WPF Performance Summary view). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
         "BillableRateScore = billable % of available hours (project hours plus BD/marketing 99999-10/-01 at bdCreditWeight of a project hour (given in each row), so totalBillableHrs includes bdCreditWeight x bdHrs; leave out; last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant, ridge over every project since 2020) vs the role's typical x100; Band and an 80% score range; Reasoning = plain-language why. Partners are graded like everyone (Engineering or Drafting by their hours); under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, grades and their reasoning, fee-per-hour, peer comparison, " +
         "consistency and project health. Compare people only within a role.")]
     public async Task<string> GetEmployeePerformanceAsync(

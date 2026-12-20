@@ -80,7 +80,11 @@ namespace Kor.Operations.PMTools
         private List<EmployeeWeeklyHours> _employeeWeeklyHours = new();
         private List<EmployeeRate> _employeeRates = new();
         private App.Options.DeltekOdbcOptions? _opts;
-        public ObservableCollection<string> ViewModeOptions { get; } = new() { "Projects", "PM Summary", "DM Summary", "Employee Summary", "Fee Bands", "Construction Type", "YoY Trend" };
+        /// <summary>The graded people's view, named "Performance Summary" (Ian 19 Dec: "rename the dropdown to Performance
+        /// Summary rather than Employee Summary"). One constant: the dropdown and every check below use it.</summary>
+        public const string PerformanceSummaryView = "Performance Summary";
+
+        public ObservableCollection<string> ViewModeOptions { get; } = new() { "Projects", "PM Summary", "DM Summary", PerformanceSummaryView, "Fee Bands", "Construction Type", "YoY Trend" };
 
         public ObservableCollection<string> StatusOptions { get; } = new() { "All", "Active", "Closed" };
         public ObservableCollection<string> HoursFilterOptions { get; } = new() { "All", "Has Hours", "Has Fee", "Has Hours + Fee", "Fee ≥ $25K", "Fee ≥ $25K + Hours" };
@@ -159,7 +163,7 @@ namespace Kor.Operations.PMTools
         public bool IsProjectView => _viewMode == "Projects";
         public bool IsPmSummaryView => _viewMode == "PM Summary";
         public bool IsDmSummaryView => _viewMode == "DM Summary";
-        public bool IsEmployeeSummaryView => _viewMode == "Employee Summary";
+        public bool IsEmployeeSummaryView => _viewMode == PerformanceSummaryView;
 
         // The Employee Summary "How to read the grades" box (Ian 19 Dec: "state what 'typical' means!!! nip questions in the
         // bud"). Built from the grading constants so the box cannot drift from the rule (review 5739).
@@ -178,7 +182,7 @@ namespace Kor.Operations.PMTools
 
         public string KpiCountLabel => _viewMode switch
         {
-            "Employee Summary" => "EMPLOYEES SHOWN",
+            PerformanceSummaryView => "EMPLOYEES SHOWN",
             "PM Summary" => "PMs SHOWN",
             "DM Summary" => "DMs SHOWN",
             _ => "PROJECTS SHOWN"
@@ -186,7 +190,7 @@ namespace Kor.Operations.PMTools
 
         public int KpiCount => _viewMode switch
         {
-            "Employee Summary" => EmployeeSummaryRows.Count,
+            PerformanceSummaryView => EmployeeSummaryRows.Count,
             "PM Summary" => PmSummaryRows.Count,
             "DM Summary" => DmSummaryRows.Count,
             _ => VisibleCount
@@ -194,7 +198,7 @@ namespace Kor.Operations.PMTools
 
         public string KpiCountUnit => _viewMode switch
         {
-            "Employee Summary" => "employees ·",
+            PerformanceSummaryView => "employees ·",
             "PM Summary" => "PMs ·",
             "DM Summary" => "DMs ·",
             _ => "projects ·"

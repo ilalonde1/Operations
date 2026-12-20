@@ -140,7 +140,7 @@
                     <Run FontWeight="SemiBold">DM Summary</Run> — same as PM Summary but grouped by drafting manager.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">Employee Summary</Run> — shows every person who logged hours. Total hours includes ALL time (including overhead, vacation, sick). Billable % shows what share of their time went to real projects vs overhead. The "Fee Attributed" column gives each person credit proportional to their share of each project's production hours. $/Hr shows how much fee revenue they generate per hour of work.
+                    <Run FontWeight="SemiBold">Performance Summary</Run> — shows every person who logged hours. Total hours includes ALL time (including overhead, vacation, sick). Billable % shows what share of their time went to real projects vs overhead. The "Fee Attributed" column gives each person credit proportional to their share of each project's production hours. $/Hr shows how much fee revenue they generate per hour of work.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Fee Bands</Run> — groups projects by fee size ($0-$25K, $25K-$50K, etc). Shows how metrics change with project size. The "Med $/Hr" column shows the median billing rate for each band.
@@ -180,7 +180,7 @@
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Net Fee" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="1" Grid.Column="1" Text="Fee minus subconsultant costs. What the firm actually keeps." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="$/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Fee ÷ production hours (eng + draft). NOTE: In PM/DM Summary this uses the FULL project fee. In Employee Summary it uses PROPORTIONAL fee (based on each person's share of hours). In the portfolio summary bar it's the MEDIAN across all projects." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Fee ÷ production hours (eng + draft). NOTE: In PM/DM Summary this uses the FULL project fee. In Performance Summary it uses PROPORTIONAL fee (based on each person's share of hours). In the portfolio summary bar it's the MEDIAN across all projects." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Net $/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="3" Grid.Column="1" Text="Net fee ÷ production hours. The real rate after paying subs." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Eng / Draft" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
