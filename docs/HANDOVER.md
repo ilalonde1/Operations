@@ -1,6 +1,44 @@
 # Operations - HANDOVER
 
-## STATE NOW - 19 Dec 22:06 (session 458ed34b: row 10364 closed; grading changed all afternoon, below; the rest as session 0370f7ac left it at 13:59). Read first.
+## STATE NOW - 20 Dec 14:29 (session 458ed34b, Operations lead, financials; handover before Ian's reboot). Read first.
+
+**Where it stands.** origin/develop = d273f998 (includes the SD session's 10369/10370 work); none of my commits unpushed;
+the working tree holds only other sessions' untracked docs. **NO RELEASE until Ian says** (#157032): his desktop shortcut
+runs the INSTALLED app (C:/KOR-Operations, 18 Dec 20:28), so he sees none of 19 Dec's work there; show it from a Debug
+build of develop (close any other copy first - single instance; the SD session asked for the window on 20 Dec, closed 11:30).
+BD stays off (#156700); financials only.
+
+**Row 10364 DONE** (closed 19 Dec 14:31:52). **Row 10365 OPEN - the only thing owed: Ian's look at the grades** in
+Historical > Performance Summary, then close it with his words. The grade as built (all live, all reviewed, all pushed):
+- Score = 75 + 0.4 x (billable % vs typical) + 0.6 x (value vs typical); typical = the MEDIAN graded person of the role on
+  EACH measure; 24-month window; Engineering / Drafting by hours; partners graded like everyone (#157036); n/a under 500 h.
+- Billable % = project hours + BD/marketing hours (99999-10/-01) at BdCreditWeight 0.5 (#157043, Ian "not the same weight")
+  over available hours (leave out). Standard Details 99999-14 stays non-billable (Ian). No regional adjustment (#157048).
+- Value = ridge "adjusted plus-minus" (ContributionModel) of project billed $/hr vs fee-band median, since 2020.
+- Left out (App.config EmployeeSummaryExcludedIds): Ian E0036, Daler E0050, Tyler E0044, Ken E0003, Jeremy C0062/P0015.
+- Each person: bold one-line synopsis, bullet explanation, green "Actions to improve" card (hours a month to typical +
+  points, where other time went by Deltek name, weakest job size / job first). "How to read the grades" box defines
+  typical and the methods. Live 20 graded: JB 86, JM 85, Omar 83, Jim 80, Islam 80, Rory 74, ... Kevin 60, Conor 56.
+- View renamed "Performance Summary" (#157051). Historical filter bar rebuilt (#157054): view cards, quick picks, grouped
+  filters, search hint, removable tags + Clear all + "N of M projects shown" (HistoricalAnalyticsViewModel.FilterBar.cs).
+- Ask box ("What The Heck Does All This Mean!?!") removed from all 5 windows (#157045).
+- Plain-English one-pager: docs/KOR-Staff-Grading-HowItWorks-2026-12-19-v5-web.pdf (v1-v4 kept beside it).
+- Evidence (read-only, KOR_FINANCIALS_RENDER_LIVE=1, run each test ALONE - config is read once per process):
+  HistoricalEmployeeSummaryLiveTests: LiveEmployeeSummaryHasOneRowPerPerson (scores, synopsis, actions), LiveBdHours,
+  LiveRegionEffect, LivePredictiveValidity, LiveSplitHalfReliability.
+
+**Waiting on Ian:** (1) release; (2) KOR-APP01 McpOptions.EmployeeSummaryExcludedIds still IANLALONDE,DALERSINGH (matches
+nobody) -> E0036,E0050,E0044,E0003,C0062,P0015 (live server; Ask AI grades everyone until then); (3) who sees grades (Jim X26)
+before the PDF is shared - it names the five left out; (4) main branch far behind develop; (5) optional rule-version column on
+dbo.EmployeeScoreSnapshots.
+**Owed by me (not started):** a view-model unit test for the filter bar (only an on-screen run checks it); "Workload
+Pattern" shows Erratic for most people (Jim X39) - threshold unreviewed; YoY Trend 2026 shows $729/hr vs $270-330 other
+years - unexplained; App.config holds McpServer.Password in plain text (pre-existing, flagged by review 5733).
+**Traps:** single-instance app; the Historical window is owned by Financials (find it by process + exact title through UIA
+Descendants); a UIA Select on a WPF ComboBox / ListBox item can silently not take - read the selection back after every
+pick; run the live tests alone; a stray `cat` waits on stdin forever.
+
+## STATE at 19 Dec 22:06 (session 458ed34b, history of the 19 Dec grading work - superseded by STATE NOW above)
 
 **22:06 adds (origin/develop 6ec6815f, reviews 5750-5757):** "Employee Summary" view renamed "Performance Summary" (Ian,
 #157051; PDF v5). No regional adjustment to grades (Ian #157048; LiveRegionEffect readout: Conor 0.57 Okanagan-named vs 0.58
