@@ -20,18 +20,23 @@ public sealed class HistoricalFilterBarTests
     // Five jobs: three with hours and a fee (the default view), one with no fee, one with no hours.
     private static List<HistoricalProjectRow> Jobs() => new()
     {
-        Job("26001", "Alpha Tower",  "A", 2026, fee: 50_000, eng: 80, pm: "Alice"),
+        Job("26001", "Alpha Tower",  "A", 2026, fee: 50_000, eng: 80, pm: "Alice", dm: "Dana", construction: "Concrete", category: "Residential", drafting: "Revit"),
         Job("26002", "Beta House",   "C", 2026, fee: 10_000, eng: 40, pm: "Bob"),
         Job("25001", "Gamma Mall",   "C", 2025, fee: 30_000, eng: 70, pm: "Alice"),
         Job("25002", "Delta No Fee", "A", 2025, fee: 0,      eng: 20, pm: "Bob"),
         Job("24001", "Echo No Hours","C", 2024, fee: 40_000, eng: 0,  pm: "Alice"),
     };
 
-    private static HistoricalProjectRow Job(string wbs1, string name, string status, int year, double fee, double eng, string pm) => new()
+    private static HistoricalProjectRow Job(string wbs1, string name, string status, int year, double fee, double eng, string pm,
+                                            string dm = "", string construction = "", string category = "", string drafting = "") => new()
     {
         Wbs1 = wbs1, Name = name, Status = status, OpenDate = new DateTime(year, 3, 1),
         Fee = fee, EngHrs = eng, DraftHrs = eng > 0 ? 10 : 0, Pm = pm,
+        DraftingManager = dm, ConstructionType = construction, ProjectCategory = category, DraftingType = drafting,
     };
+
+    /// <summary>The keys the per-pick theory below covers; a new quick pick must be added there too.</summary>
+    private static readonly string[] PicksCovered = { "active", "closed", "thisyear", "lastyear", "fee25k", "everything" };
 
     private static HistoricalAnalyticsViewModel Loaded()
     {
@@ -74,15 +79,20 @@ public sealed class HistoricalFilterBarTests
     }
 
     [Fact]
-    public void EveryQuickPickOnTheBarIsHandled()
+    public void EveryQuickPickOnTheBarIsHandledAndCoveredByTheTheory()
     {
-        // A pick added to QuickPicks without a case in ApplyQuickPick would do nothing when clicked.
+        // The bar's picks are exactly the ones the theory above checks row by row and tag by tag (review 5782).
+        Assert.Equal(PicksCovered.OrderBy(k => k), Loaded().QuickPicks.Select(p => p.Key).OrderBy(k => k));
+
+        // A pick with no case in ApplyQuickPick would leave every other filter as it was when clicked.
         foreach (var pick in Loaded().QuickPicks)
         {
             var vm = Loaded();
-            vm.SelectedPm = "Bob";   // a state every pick must change
+            vm.SelectedPm = "Bob";
+            vm.SelectedDraftingMgr = "Dana";
+            vm.SearchText = "x";
             vm.ApplyQuickPick(pick.Key);
-            Assert.DoesNotContain("PM: Bob", Chips(vm));
+            Assert.DoesNotContain(Chips(vm), c => c.StartsWith("PM:") || c.StartsWith("Drafting Mgr:") || c.StartsWith("Search:"));
         }
     }
 
@@ -127,14 +137,30 @@ public sealed class HistoricalFilterBarTests
     [Theory]
     [InlineData("status", "Status: Active")]
     [InlineData("data", "Data: All")]
+    [InlineData("year", "Year: 2026")]
+    [InlineData("pm", "PM: Alice")]
+    [InlineData("dm", "Drafting Mgr: Dana")]
+    [InlineData("construction", "Construction: Concrete")]
+    [InlineData("category", "Category: Residential")]
+    [InlineData("drafting", "Drafting: Revit")]
     [InlineData("search", "Search: \"Tower\"")]
     public void EachTagKeyClearsItsOwnFilter(string key, string chip)
     {
         var vm = Loaded();
-        if (key == "status") vm.SelectedStatus = "Active";
-        if (key == "data") vm.SelectedHoursFilter = "All";
-        if (key == "search") vm.SearchText = " Tower ";
+        switch (key)
+        {
+            case "status": vm.SelectedStatus = "Active"; break;
+            case "data": vm.SelectedHoursFilter = "All"; break;
+            case "year": vm.SelectedYear = "2026"; break;
+            case "pm": vm.SelectedPm = "Alice"; break;
+            case "dm": vm.SelectedDraftingMgr = "Dana"; break;
+            case "construction": vm.SelectedConstructionType = "Concrete"; break;
+            case "category": vm.SelectedProjectCategory = "Residential"; break;
+            case "drafting": vm.SelectedDraftingType = "Revit"; break;
+            case "search": vm.SearchText = " Tower "; break;
+        }
         Assert.Equal(new[] { chip }, Chips(vm));
+        Assert.NotEqual("3 of 5 projects shown", vm.FilterCountText);   // the filter really narrowed (or widened) the list
         Assert.Equal(key, vm.ActiveFilterChips.Single().Key);
 
         vm.ClearFilter(key);
