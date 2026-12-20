@@ -241,6 +241,19 @@
                     <TextBlock Text="= overdue invoices (90+ days)" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
                                ToolTip="Red text means this project has invoices more than 90 days past due. Client may need a follow-up call."/>
                 </StackPanel>
+                <!-- Employee Summary only: what "typical" means and which methods (Ian 19 Dec: "state what 'typical' means!!! nip questions in the bud"). -->
+                <Border Background="#F0F9FF" BorderBrush="#BAE6FD" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,6,0,0"
+                        Visibility="{Binding IsEmployeeSummaryView, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock FontSize="10.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap">
+                        <Run Text="How to read the grades. " FontWeight="Bold" Foreground="{StaticResource Text.Primary}"/>
+                        <Run Text="Typical" FontWeight="Bold" Foreground="{StaticResource Text.Primary}"/>
+                        <Run Text="= the median graded person in the same role: the middle engineer (or drafter), with half above and half below. Typical scores 75."/>
+                        <Run Text="Two measures, last 24 months:" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                        <Run Text="utilization (billable % of available hours, leave taken out; the A&amp;E industry's standard productivity measure, as in Deltek's Clarity A&amp;E study) and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression (&quot;adjusted plus-minus&quot;, the standard statistical method for crediting individuals on shared work). Score = 75 + 0.4 × (% above or below typical on utilization) + 0.6 × (% above or below typical on fee per hour)."/>
+                        <Run Text="Above / Below typical" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                        <Run Text="only when the person's whole likely range is on that side; otherwise Typical. Partners are graded the same way. Click a person for their own working."/>
+                    </TextBlock>
+                </Border>
             </StackPanel>
         </Border>
 
