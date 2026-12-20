@@ -16,7 +16,11 @@ namespace Kor.Operations.PMTools
 
         public double TotalEngHrs { get; init; }
         public double TotalDraftHrs { get; init; }
+        /// <summary>Billable hours in the review period: project hours PLUS BD and marketing hours (<see cref="BdHrs"/>;
+        /// Ian 19 Dec: BD time never counts against anyone). Not project hours alone.</summary>
         public double TotalBillableHrs { get; init; }
+        /// <summary>The review period's hours on BD (99999-10) and marketing (99999-01), already inside <see cref="TotalBillableHrs"/>.</summary>
+        public double BdHrs { get; init; }
         public double TotalAllHrs { get; init; }
 
         public double EngPct => (TotalEngHrs + TotalDraftHrs) > 0

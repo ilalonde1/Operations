@@ -66,8 +66,9 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// <summary>
     /// Ian, 19 Dec: "should there be more weight given to people doing bd work in the evaluation. Conor and Jim and Omar
     /// do a lot. Kevin and Jason do little". Read-only: each graded person's last-24-month hours on Business Development
-    /// (99999-10) and Promotional &amp; Marketing (99999-01), which today count as NOT billable; and what their billable % and
-    /// score would be if those hours counted as productive (each role's typical recomputed). Asserts nothing.
+    /// (99999-10) and Promotional &amp; Marketing (99999-01), which count as productive since Ian's "yes" that day (they are
+    /// inside TotalBillableHrs as BdHrs); and what their billable % and score would be WITHOUT them (each role's typical
+    /// recomputed), so the effect of the rule can be read off. Asserts nothing.
     /// </summary>
     [Fact]
     public async System.Threading.Tasks.Task LiveBdHours()
@@ -83,15 +84,12 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var summary = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
 
-        var bdCodes = new[] { "99999-10", "99999-01" };
-        double Bd(EmployeeSummaryRow r) => hours.Where(h => h.EmployeeId.Equals(r.EmployeeId, StringComparison.OrdinalIgnoreCase)
-            && bdCodes.Contains(h.Wbs1)).Sum(h => h.RecentTotalHrs);
-        var firmBd = hours.Where(h => bdCodes.Contains(h.Wbs1)).Sum(h => h.RecentTotalHrs);
+        var firmBd = hours.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.RecentTotalHrs);
         _out.WriteLine($"BD+marketing hours, last {EmployeePerformanceService.ReviewWindowMonths} months: all staff {firmBd:N0} h; graded people below.");
-        _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%+BD  score if BD counted");
+        _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%-BD  score if BD did NOT count");
         foreach (var role in summary.GroupBy(r => r.GradeRole))
         {
-            var withBd = role.Select(r => (Row: r, BdH: Bd(r), Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs + Bd(r)) / r.TotalAllHrs : 0)).ToList();
+            var withBd = role.Select(r => (Row: r, BdH: r.BdHrs, Alt: r.TotalAllHrs > 0 ? (r.TotalBillableHrs - r.BdHrs) / r.TotalAllHrs : 0)).ToList();
             var typAlt = PerformanceScoring.Median(withBd.Select(x => x.Alt).ToList());
             foreach (var x in withBd.OrderByDescending(x => x.BdH))
             {

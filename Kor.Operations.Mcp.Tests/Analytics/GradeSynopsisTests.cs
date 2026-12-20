@@ -89,7 +89,8 @@ public sealed class GradeSynopsisTests
     [Fact]
     public void Reasoning_IsBullets_AndTheTotalAddsUpAsShown()
     {
-        var r = Row(94.6, 71.5, "Below typical", 57);   // −2.16 pts and −17.1 pts
+        // −1.6 pts and −16.6 pts: shown as −2 and −17, which add to 19; the unrounded total 18.2 would print 18 (review 5742).
+        var r = Row(96, 100 - 16.6 / 0.6, "Below typical", 57);
         r.ScoreLow = 50; r.ScoreHigh = 66; r.ValueLow = 0.6; r.ValueHigh = 0.85;
         var text = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 0.92);
         var lines = text.Split('\n');

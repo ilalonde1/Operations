@@ -102,8 +102,11 @@ public static class EmployeePerformanceService
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
                 var engHrs = recent.Sum(e => e.RecentEngHrs);
                 var draftHrs = recent.Sum(e => e.RecentDraftHrs);
-                // BD and marketing time counts as productive, never against the person (Ian 19 Dec, "yes", #157043).
-                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs) + allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.RecentTotalHrs);
+                // BD and marketing time counts as productive, never against the person (Ian 19 Dec, "yes"). Deliberately
+                // ALL hours on those codes, whatever the labour code (project hours drop Admin / NonBillable codes): BD is
+                // never a project's admin, and Ian's rule is that BD time does not count against anyone.
+                var bdHrs = allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.RecentTotalHrs);
+                var ownBillable = allEntries.Sum(e => e.RecentBillableHrs) + bdHrs;
                 var leave = allEntries.Sum(e => e.RecentLeaveHrs);
                 var available = allEntries.Sum(e => e.RecentTotalHrs) - leave;
 
@@ -164,6 +167,7 @@ public static class EmployeePerformanceService
                     TotalEngHrs = engHrs,
                     TotalDraftHrs = draftHrs,
                     TotalBillableHrs = ownBillable,
+                    BdHrs = bdHrs,
                     TotalAllHrs = Math.Max(0, available),
                     LeaveHrs = leave,
                     AttributedFee = working.Sum(w => w.BilledShare),
