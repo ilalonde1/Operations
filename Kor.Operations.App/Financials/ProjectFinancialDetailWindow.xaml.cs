@@ -14,7 +14,8 @@ namespace Kor.Operations.Financials
     public partial class ProjectFinancialDetailWindow : Window
     {
         private readonly string _wbs1;
-        private readonly double _projectHoursSpent;
+        // D86 (Codex 20 Dec): the Overview's Total Fee for this row, to show when the breakdown does not tie to it.
+        private readonly double _projectTotalFee;
         private bool _teamLoaded;
         private bool _teamLoading;
         private bool _feeBreakdownExpanded;
@@ -25,14 +26,7 @@ namespace Kor.Operations.Financials
             project ??= new FinancialsProjectRow();
             InitializeComponent();
             _wbs1 = (project.Wbs1 ?? string.Empty).Trim();
-            _projectHoursSpent =
-                (project.EngHrs) +
-                (project.DraftHrs) +
-                (project.InspHrs) +
-                (project.DocPrepHrs) +
-                (project.GenHrs) +
-                (project.AdminHrs) +
-                (project.NonBillHrs);
+            _projectTotalFee = project.TotalFee;
 
             TeamBreakdownGrid.ItemsSource = _teamRows;
             DataContext = new ProjectFinancialDetailVm(project);
@@ -147,62 +141,13 @@ ORDER BY WBS2, WBS3";
                     }
                 }
 
-                // Classify elements into breakdown categories
-                var initialPhases = new ObservableCollection<FeeBreakdownRow>();
-                var fixedExtras = new ObservableCollection<FeeBreakdownRow>();
-                var absorbedExtras = new ObservableCollection<FeeBreakdownRow>();
-                var hourlyExtras = new ObservableCollection<FeeBreakdownRow>();
-
-                foreach (var row in prRows)
-                {
-                    bool isExtra = row.Wbs2.StartsWith("X", StringComparison.OrdinalIgnoreCase);
-
-                    // Look up hours for every row (keys use empty string for blank WBS3)
-                    hrsLookup.TryGetValue((row.Wbs2, row.Wbs3), out var rowHrs);
-
-                    if (!isExtra && string.IsNullOrEmpty(row.Wbs3))
-                    {
-                        // Initial contract phase (WBS2-level, e.g. 1.PD, 2.SD)
-                        initialPhases.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = rowHrs });
-                    }
-                    else if (isExtra && string.IsNullOrEmpty(row.Wbs3))
-                    {
-                        // X-group rollup row — skip to avoid double-counting
-                        continue;
-                    }
-                    else if (isExtra && row.Fee > 0)
-                    {
-                        // Fixed fee extra (WBS3-level with fee, e.g. X.4/03 Restart Fee)
-                        fixedExtras.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = rowHrs });
-                    }
-                    else if (isExtra && row.Fee == 0)
-                    {
-                        revLookup.TryGetValue((row.Wbs2, row.Wbs3), out var rv);
-                        if (rv > 0)
-                        {
-                            // Hourly extra — actual revenue billed
-                            hourlyExtras.Add(new FeeBreakdownRow
-                            {
-                                Wbs2 = row.Wbs2,
-                                Wbs3 = row.Wbs3,
-                                Name = row.Name,
-                                Revenue = rv,
-                                Hours = rowHrs,
-                            });
-                        }
-                        else if (rowHrs > 0)
-                        {
-                            // Absorbed extra — contract work tracked separately, covered by fixed fee
-                            absorbedExtras.Add(new FeeBreakdownRow
-                            {
-                                Wbs2 = row.Wbs2,
-                                Wbs3 = row.Wbs3,
-                                Name = row.Name,
-                                Hours = rowHrs,
-                            });
-                        }
-                    }
-                }
+                // Classify elements into breakdown categories (D86: one rule, ClassifyFeeElements)
+                var targetRate = options.TargetBillingRate > 0 ? options.TargetBillingRate : AnalyticsThresholds.DefaultTargetBillingRate;
+                var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, targetRate);
+                var initialPhases = new ObservableCollection<FeeBreakdownRow>(classified.Initial);
+                var fixedExtras = new ObservableCollection<FeeBreakdownRow>(classified.FixedExtras);
+                var absorbedExtras = new ObservableCollection<FeeBreakdownRow>(classified.Absorbed);
+                var hourlyExtras = new ObservableCollection<FeeBreakdownRow>(classified.Hourly);
 
                 // Calculate subtotals
                 double initialFeeTotal = 0, initialHrsTotal = 0;
@@ -216,7 +161,9 @@ ORDER BY WBS2, WBS3";
 
                 double fixedFeeTotal = parentFee;
                 double fixedFeeHrsTotal = initialHrsTotal + fixedExtrasHrsTotal + absorbedHrsTotal;
-                double grandTotal = fixedFeeTotal + hourlyRevTotal;
+                // D86: the total uses the Overview's hourly rule (signed, counted when the job's total is above zero),
+                // so Total Value here ties to the Overview's Total Fee.
+                double grandTotal = fixedFeeTotal + classified.OverviewHourly;
                 double grandHrsTotal = fixedFeeHrsTotal + hourlyHrsTotal;
 
                 // Populate UI — Initial Contract
@@ -262,12 +209,15 @@ ORDER BY WBS2, WBS3";
                 }
 
                 GrandTotal.Text = $"${grandTotal:#,##0}";
+                // D86: say so when this does not tie to the Overview row it was opened from (read at another time).
+                if (Math.Abs(grandTotal - _projectTotalFee) > 1.0)
+                    GrandTotal.Text += $"  (Overview: ${_projectTotalFee:#,##0})";
                 GrandTotalHours.Text = $"{grandHrsTotal:N1} hrs";
                 if (grandHrsTotal > 0)
                     GrandTotalFeePerHr.Text = $"${grandTotal / grandHrsTotal:N0}/hr";
 
                 // Populate summary card with hourly + total
-                if (hourlyRevTotal > 0 || hourlyHrsTotal > 0)
+                if (hourlyRevTotal != 0 || hourlyHrsTotal != 0)
                 {
                     HourlyRevenueSummaryValue.Text = $"${hourlyRevTotal:#,##0}";
                     HourlyRevenueSummaryHours.Text = $"({hourlyHrsTotal:N1} hrs)";
@@ -279,7 +229,7 @@ ORDER BY WBS2, WBS3";
 
                 // Summary line for collapsed view
                 var summaryParts = $"Fixed: ${fixedFeeTotal:#,##0}";
-                if (hourlyRevTotal > 0)
+                if (hourlyRevTotal != 0)
                     summaryParts += $"  +  Hourly: ${hourlyRevTotal:#,##0} ({hourlyHrsTotal:N1} hrs)";
                 FeeBreakdownSummaryText.Text = summaryParts;
                 FeeBreakdownSummaryTotal.Text = $"${grandTotal:#,##0}";
@@ -296,6 +246,99 @@ ORDER BY WBS2, WBS3";
             {
                 Serilog.Log.Warning(ex, "Failed to load fee elements for {Wbs1}", _wbs1);
             }
+        }
+
+        /// <summary>
+        /// D86 (Codex 20 Dec): sorts the job's Deltek elements into the fee breakdown. The hourly rule is the Overview's
+        /// (LoadHourlyRevenueSync): any task (WBS2 and WBS3 set) with fee 0 and billings, X or not, signed; the job's
+        /// hourly total counts only when above zero. Hours on a phase's own tasks roll into the phase; hours charged to
+        /// the job itself or to tasks not listed are kept as one line (they used to vanish). An X header's fee is listed
+        /// when none of its tasks carries a fee (the tasks' fees are listed otherwise), so neither is lost or doubled.
+        /// </summary>
+        internal static (List<FeeBreakdownRow> Initial, List<FeeBreakdownRow> FixedExtras, List<FeeBreakdownRow> Absorbed,
+            List<FeeBreakdownRow> Hourly, double OverviewHourly) ClassifyFeeElements(
+            IReadOnlyList<(string Wbs2, string Wbs3, string ChargeType, string RevMethod, double Fee, string Name)> prRows,
+            IReadOnlyDictionary<(string, string), double> revLookup,
+            IReadOnlyDictionary<(string, string), double> hrsLookup,
+            double targetRate)
+        {
+            var initial = new List<FeeBreakdownRow>();
+            var fixedExtras = new List<FeeBreakdownRow>();
+            var absorbed = new List<FeeBreakdownRow>();
+            var hourly = new List<FeeBreakdownRow>();
+            var claimed = new HashSet<(string, string)>();
+
+            double Hrs(string w2, string w3) => hrsLookup.TryGetValue((w2, w3), out var h) ? h : 0;
+            double Rev(string w2, string w3) => revLookup.TryGetValue((w2, w3), out var v) ? v : 0;
+            static bool IsExtra(string w2) => w2.StartsWith("X", StringComparison.OrdinalIgnoreCase);
+            bool SameWbs2(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+            var hourlyKeys = prRows
+                .Where(r => r.Wbs3.Length > 0 && r.Fee == 0 && Rev(r.Wbs2, r.Wbs3) != 0)
+                .Select(r => (r.Wbs2, r.Wbs3))
+                .ToHashSet();
+            var phases = prRows.Where(r => !IsExtra(r.Wbs2) && r.Wbs3.Length == 0).Select(r => r.Wbs2)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in prRows)
+            {
+                var key = (row.Wbs2, row.Wbs3);
+                var isExtra = IsExtra(row.Wbs2);
+                var isTask = row.Wbs3.Length > 0;
+
+                if (hourlyKeys.Contains(key))
+                {
+                    hourly.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Revenue = Rev(row.Wbs2, row.Wbs3), Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                    claimed.Add(key);
+                }
+                else if (!isExtra && !isTask)
+                {
+                    // Initial contract phase (WBS2-level, e.g. 1.PD, 2.SD), with the hours on its own tasks.
+                    var tasks = prRows.Where(t => SameWbs2(t.Wbs2, row.Wbs2) && t.Wbs3.Length > 0 && !hourlyKeys.Contains((t.Wbs2, t.Wbs3))).ToList();
+                    var hours = Hrs(row.Wbs2, row.Wbs3) + tasks.Sum(t => Hrs(t.Wbs2, t.Wbs3));
+                    initial.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = hours, TargetRate = targetRate });
+                    claimed.Add(key);
+                    foreach (var t in tasks) claimed.Add((t.Wbs2, t.Wbs3));
+                }
+                else if (!isExtra && isTask)
+                {
+                    // A task under a listed phase is counted in that phase; one with no phase row is kept on its own.
+                    if (phases.Contains(row.Wbs2)) continue;
+                    if (Hrs(row.Wbs2, row.Wbs3) != 0)
+                        absorbed.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                    claimed.Add(key);
+                }
+                else if (isExtra && !isTask)
+                {
+                    // X header: listed with its fee only when none of its tasks carries a fee.
+                    var taskHasFee = prRows.Any(t => SameWbs2(t.Wbs2, row.Wbs2) && t.Wbs3.Length > 0 && t.Fee != 0);
+                    if (row.Fee != 0 && !taskHasFee)
+                    {
+                        fixedExtras.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                        claimed.Add(key);
+                    }
+                }
+                else if (row.Fee != 0)
+                {
+                    // Fixed fee extra (WBS3-level with fee, e.g. X.4/03 Restart Fee); a credit (negative) is kept.
+                    fixedExtras.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                    claimed.Add(key);
+                }
+                else
+                {
+                    // Absorbed extra — contract work tracked separately, covered by fixed fee
+                    if (Hrs(row.Wbs2, row.Wbs3) != 0)
+                        absorbed.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                    claimed.Add(key);
+                }
+            }
+
+            var unlisted = hrsLookup.Where(kv => !claimed.Contains(kv.Key)).Sum(kv => kv.Value);
+            if (unlisted != 0)
+                absorbed.Add(new FeeBreakdownRow { Name = "Hours on the job itself or on tasks not listed", Hours = unlisted, TargetRate = targetRate });
+
+            var hourlyTotal = hourly.Sum(h => h.Revenue);
+            return (initial, fixedExtras, absorbed, hourly, hourlyTotal > 0 ? hourlyTotal : 0);
         }
 
         private void MetricDictionaryBtn_Click(object sender, RoutedEventArgs e)
@@ -317,8 +360,8 @@ ORDER BY WBS2, WBS3";
             if (sender is not FrameworkElement fe || fe.DataContext is not FeeBreakdownRow row)
                 return;
 
-            // No drill-down if no hours logged
-            if (row.Hours <= 0)
+            // No drill-down if no hours logged, or for the "not listed" line (it has no single task to read)
+            if (row.Hours == 0 || string.IsNullOrEmpty(row.Wbs2))
                 return;
 
             // Toggle visibility if already loaded
@@ -328,6 +371,11 @@ ORDER BY WBS2, WBS3";
                     ? Visibility.Collapsed : Visibility.Visible;
                 return;
             }
+
+            // D89 (Codex 20 Dec): a second click while the first read is running is ignored (it used to append twice).
+            if (row.IsDetailLoading)
+                return;
+            row.IsDetailLoading = true;
 
             // Query tkDetail joined with EMMain for employee names + detail
             try
@@ -346,47 +394,56 @@ ORDER BY WBS2, WBS3";
                 cmd.CommandText = $@"
 SELECT tk.Employee,
        COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,'') AS EmployeeName,
-       tk.Category,
+       COALESCE(tk.Category,'') AS Category,
        SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) AS TotalHrs,
        MIN(tk.TransDate) AS FirstEntry,
        MAX(tk.TransDate) AS LastEntry
 FROM [{catalog}].dbo.tkDetail tk
 LEFT JOIN [{catalog}].dbo.EMMain em ON em.Employee = tk.Employee
-WHERE tk.WBS1 = ? AND tk.WBS2 = ? AND tk.WBS3 = ?
+WHERE tk.WBS1 = ? AND LTRIM(RTRIM(COALESCE(tk.WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(tk.WBS3,''))) = ?
   AND COALESCE(tk.LineItemApprovalStatus,'') <> 'R'
-GROUP BY tk.Employee, COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,''), tk.Category
-HAVING SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) > 0
+GROUP BY tk.Employee, COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,''), COALESCE(tk.Category,'')
+HAVING SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) <> 0
 ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) DESC";
+                // D89 (Codex 20 Dec): category coalesced the same way here and in the timesheet read (a NULL category
+                // used to become "" and then match nothing); signed sums kept (a negative correction used to vanish).
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = row.Wbs2 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = row.Wbs3 });
 
-                using var r = await Task.Run(() => cmd.ExecuteReader());
-                while (r.Read())
+                var loaded = new List<EmployeeHoursRow>();
+                using (var r = await Task.Run(() => cmd.ExecuteReader()))
                 {
-                    var empCode = r.GetString(0).Trim();
-                    var name = r.GetString(1).Trim();
-                    var category = r.IsDBNull(2) ? "" : r.GetString(2).Trim();
-                    var hrs = Convert.ToDouble(r.GetValue(3));
-                    var firstDate = r.IsDBNull(4) ? (DateTime?)null : r.GetDateTime(4);
-                    var lastDate = r.IsDBNull(5) ? (DateTime?)null : r.GetDateTime(5);
-                    row.EmployeeBreakdown.Add(new EmployeeHoursRow
+                    while (r.Read())
                     {
-                        EmployeeCode = empCode,
-                        Employee = name,
-                        Category = category,
-                        Hours = hrs,
-                        FirstEntry = firstDate,
-                        LastEntry = lastDate,
-                    });
+                        loaded.Add(new EmployeeHoursRow
+                        {
+                            EmployeeCode = r.IsDBNull(0) ? "" : r.GetString(0).Trim(),
+                            Employee = r.GetString(1).Trim(),
+                            Category = r.GetString(2).Trim(),
+                            Hours = r.IsDBNull(3) ? 0 : Convert.ToDouble(r.GetValue(3), CultureInfo.InvariantCulture),
+                            FirstEntry = r.IsDBNull(4) ? (DateTime?)null : r.GetDateTime(4),
+                            LastEntry = r.IsDBNull(5) ? (DateTime?)null : r.GetDateTime(5),
+                        });
+                    }
                 }
 
+                // D89: put on screen only once the whole read succeeded.
+                row.EmployeeBreakdown.Clear();
+                foreach (var emp in loaded) row.EmployeeBreakdown.Add(emp);
                 row.IsDetailLoaded = true;
                 row.DrillDownVisibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Failed to load employee drill-down for {Wbs1}/{Wbs2}/{Wbs3}", _wbs1, row.Wbs2, row.Wbs3);
+                // D89: the failure is shown, not only logged; clicking again tries again.
+                MessageBox.Show(this, $"The hours for {row.Name} could not be read from Deltek: {ex.Message}\n\nClick the row again to try again.",
+                    "Project detail", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                row.IsDetailLoading = false;
             }
         }
 
@@ -421,6 +478,11 @@ ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.Special
                 return;
             }
 
+            // D89 (Codex 20 Dec): one read at a time per row.
+            if (empRow.IsDetailLoading)
+                return;
+            empRow.IsDetailLoading = true;
+
             try
             {
                 var options = Kor.Operations.Services.AppServices.Get<DeltekOdbcOptions>();
@@ -435,9 +497,9 @@ ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.Special
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = 30;
                 cmd.CommandText = $@"
-SELECT TransDate, Category, RegHrs, OvtHrs, SpecialOvtHrs, TransComment
+SELECT TransDate, COALESCE(Category,''), COALESCE(RegHrs,0), COALESCE(OvtHrs,0), COALESCE(SpecialOvtHrs,0), TransComment
 FROM [{catalog}].dbo.tkDetail
-WHERE WBS1 = ? AND WBS2 = ? AND WBS3 = ? AND Employee = ? AND Category = ?
+WHERE WBS1 = ? AND LTRIM(RTRIM(COALESCE(WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(WBS3,''))) = ? AND Employee = ? AND COALESCE(Category,'') = ?
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
 ORDER BY TransDate";
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
@@ -446,28 +508,32 @@ ORDER BY TransDate";
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = empRow.EmployeeCode });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = empRow.Category });
 
-                var rawEntries = new System.Collections.Generic.List<(DateTime Date, double Reg, double Ovt, double SpecialOvt, string? Comment)>();
-                using var r = await Task.Run(() => cmd.ExecuteReader());
-                while (r.Read())
+                var rawEntries = new List<(DateTime? Date, double Reg, double Ovt, double SpecialOvt, string? Comment)>();
+                using (var r = await Task.Run(() => cmd.ExecuteReader()))
                 {
-                    var date = r.GetDateTime(0);
-                    var reg = Convert.ToDouble(r.GetValue(2));
-                    var ovt = Convert.ToDouble(r.GetValue(3));
-                    var specialOvt = Convert.ToDouble(r.GetValue(4));
-                    var comment = r.IsDBNull(5) ? null : r.GetString(5).Trim();
-                    rawEntries.Add((date, reg, ovt, specialOvt, string.IsNullOrWhiteSpace(comment) ? null : comment));
+                    while (r.Read())
+                    {
+                        // D89: an undated line no longer aborts the read; it is listed under "No date".
+                        var date = r.IsDBNull(0) ? (DateTime?)null : r.GetDateTime(0);
+                        var reg = Convert.ToDouble(r.GetValue(2), CultureInfo.InvariantCulture);
+                        var ovt = Convert.ToDouble(r.GetValue(3), CultureInfo.InvariantCulture);
+                        var specialOvt = Convert.ToDouble(r.GetValue(4), CultureInfo.InvariantCulture);
+                        var comment = r.IsDBNull(5) ? null : r.GetString(5).Trim();
+                        rawEntries.Add((date, reg, ovt, specialOvt, string.IsNullOrWhiteSpace(comment) ? null : comment));
+                    }
                 }
 
-                // Group by month
-                var grouped = new System.Collections.Generic.SortedDictionary<(int Year, int Month), System.Collections.Generic.List<(DateTime Date, double Reg, double Ovt, double SpecialOvt, string? Comment)>>();
+                // Group by month (undated lines first, under "No date")
+                var grouped = new SortedDictionary<(int Year, int Month), List<(DateTime? Date, double Reg, double Ovt, double SpecialOvt, string? Comment)>>();
                 foreach (var entry in rawEntries)
                 {
-                    var key = (entry.Date.Year, entry.Date.Month);
+                    var key = entry.Date is DateTime dt ? (dt.Year, dt.Month) : (0, 0);
                     if (!grouped.ContainsKey(key))
                         grouped[key] = new();
                     grouped[key].Add(entry);
                 }
 
+                var groups = new List<TimesheetMonthGroup>();
                 foreach (var kvp in grouped)
                 {
                     var days = new ObservableCollection<TimesheetDayEntry>();
@@ -478,20 +544,23 @@ ORDER BY TransDate";
                         monthTotal += total;
                         days.Add(new TimesheetDayEntry
                         {
-                            Date = d.Date,
+                            Date = d.Date ?? DateTime.MinValue,
                             Hours = total,
                             OvtHrs = d.Ovt + d.SpecialOvt,
                             Comment = d.Comment,
                         });
                     }
-                    empRow.MonthGroups.Add(new TimesheetMonthGroup
+                    groups.Add(new TimesheetMonthGroup
                     {
-                        MonthLabel = new DateTime(kvp.Key.Year, kvp.Key.Month, 1).ToString("MMM yyyy"),
+                        MonthLabel = kvp.Key.Year == 0 ? "No date" : new DateTime(kvp.Key.Year, kvp.Key.Month, 1).ToString("MMM yyyy"),
                         TotalHours = monthTotal,
                         Days = days,
                     });
                 }
 
+                // D89: put on screen only once the whole read succeeded.
+                empRow.MonthGroups.Clear();
+                foreach (var g in groups) empRow.MonthGroups.Add(g);
                 empRow.IsDetailLoaded = true;
                 empRow.DrillDownVisibility = Visibility.Visible;
             }
@@ -499,6 +568,12 @@ ORDER BY TransDate";
             {
                 Serilog.Log.Warning(ex, "Failed to load timesheet entries for {Employee} on {Wbs1}/{Wbs2}/{Wbs3}",
                     empRow.EmployeeCode, _wbs1, feeRow.Wbs2, feeRow.Wbs3);
+                MessageBox.Show(this, $"The timesheet lines for {empRow.Employee} could not be read from Deltek: {ex.Message}\n\nClick the name again to try again.",
+                    "Project detail", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                empRow.IsDetailLoading = false;
             }
         }
 
@@ -531,15 +606,17 @@ ORDER BY TransDate";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.UiFacing;
                 cmd.CommandText = $@"
-SELECT 
-    e.FirstName + ' ' + e.LastName AS EmployeeName,
+SELECT
+    COALESCE(e.FirstName,'') + ' ' + COALESCE(e.LastName,'') AS EmployeeName,
     SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHours
 FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.EMMain e ON t.Employee = e.Employee
 WHERE t.WBS1 = ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
-GROUP BY e.FirstName, e.LastName
+GROUP BY t.Employee, COALESCE(e.FirstName,'') + ' ' + COALESCE(e.LastName,'')
 ORDER BY TotalHours DESC";
+                // D88 (Codex 20 Dec): grouped by employee ID (two people with one name stay two rows); each share is of
+                // the total of these same rows (it used to be the Overview row's seven-code total, read at another time).
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = _wbs1 });
 
 #if NET6_0_OR_GREATER
@@ -547,7 +624,7 @@ ORDER BY TotalHours DESC";
 #else
                 using var r = cmd.ExecuteReader();
 #endif
-                _teamRows.Clear();
+                var read = new List<(string Name, double Hours)>();
                 while (r.Read())
                 {
                     var name = r.IsDBNull(0) ? "" : (Convert.ToString(r.GetValue(0)) ?? "");
@@ -562,34 +639,44 @@ ORDER BY TotalHours DESC";
                         if (v is double d) hrs = d;
                         else if (v is float f) hrs = f;
                         else if (v is decimal m) hrs = (double)m;
-                        else if (double.TryParse(Convert.ToString(v), out var parsed)) hrs = parsed;
+                        else if (double.TryParse(Convert.ToString(v, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)) hrs = parsed;
                     }
-
-                    _teamRows.Add(new TeamMemberHoursRow
-                    {
-                        EmployeeName = name,
-                        TotalHours = hrs,
-                        PercentOfProject = SafeDiv(hrs, _projectHoursSpent)
-                    });
+                    read.Add((name, hrs));
                 }
+
+                _teamRows.Clear();
+                foreach (var row in TeamShares(read))
+                    _teamRows.Add(row);
 
                 if (_teamRows.Count == 0)
                     ShowTeamStatus("No team hours found for this project.");
                 else
                     HideTeamStatus();
 
+                // D88 (Codex 20 Dec): loaded only on success; a failed read is tried again on the next expand.
                 _teamLoaded = true;
             }
             catch (Exception ex)
             {
                 _teamRows.Clear();
-                ShowTeamStatus($"Unable to load team breakdown: {ex.Message}");
+                ShowTeamStatus($"Unable to load team breakdown: {ex.Message}. Collapse and expand to try again.");
             }
             finally
             {
-                _teamLoaded = true;
                 _teamLoading = false;
             }
+        }
+
+        /// <summary>D88 (Codex 20 Dec): one row per person as read, each share of the total of these rows.</summary>
+        internal static List<TeamMemberHoursRow> TeamShares(IReadOnlyList<(string Name, double Hours)> rows)
+        {
+            var total = rows.Sum(x => x.Hours);
+            return rows.Select(x => new TeamMemberHoursRow
+            {
+                EmployeeName = x.Name,
+                TotalHours = x.Hours,
+                PercentOfProject = SafeDiv(x.Hours, total),
+            }).ToList();
         }
 
         private void ShowTeamStatus(string msg)
@@ -605,7 +692,7 @@ ORDER BY TotalHours DESC";
         }
 
 
-        private sealed class ProjectFinancialDetailVm
+        internal sealed class ProjectFinancialDetailVm
         {
             public string ProjectName { get; }
             public string Wbs1 { get; }
@@ -705,14 +792,17 @@ ORDER BY TotalHours DESC";
                 BacklogDollars = Fee - FeeBilledWithUnposted;
                 BacklogPercent = SafeDiv(BacklogDollars, Fee);
 
-                AddDiscipline("Eng", eng, HoursSpent);
-                AddDiscipline("Draft", draft, HoursSpent);
+                // D85 (Codex 20 Dec): each share is of the hours in this grid (all seven codes), so they sum to 100%.
+                // Budget burn above stays production-only (Eng + Draft).
+                var gridHours = eng + draft + insp + docPrep + gen + admin + nonBill;
+                AddDiscipline("Eng", eng, gridHours);
+                AddDiscipline("Draft", draft, gridHours);
                 // Chk merged into Eng
-                AddDiscipline("Insp", insp, HoursSpent);
-                AddDiscipline("DocPrep", docPrep, HoursSpent);
-                AddDiscipline("Gen", gen, HoursSpent);
-                AddDiscipline("Admin", admin, HoursSpent);
-                AddDiscipline("NonBill", nonBill, HoursSpent);
+                AddDiscipline("Insp", insp, gridHours);
+                AddDiscipline("DocPrep", docPrep, gridHours);
+                AddDiscipline("Gen", gen, gridHours);
+                AddDiscipline("Admin", admin, gridHours);
+                AddDiscipline("NonBill", nonBill, gridHours);
 
                 BurnRiskVisibility = PercentHoursSpent > PercentBilledWithUnposted ? Visibility.Visible : Visibility.Collapsed;
                 OverBudgetVisibility = HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -729,7 +819,7 @@ ORDER BY TotalHours DESC";
                     dc.Status == "Watch" ? DeliveryConfidenceLevel.Watch :
                     DeliveryConfidenceLevel.HighConfidence;
 
-                BuildRiskDrivers(p!, HoursSpent, HoursBudgeted, HoursRemaining, BacklogDollars);
+                BuildRiskDrivers(p!, HoursSpent, HoursBudgeted, HoursRemaining, BacklogDollars, dc);
                 RiskDriversVisibility = RiskDrivers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 NoRiskDriversVisibility = RiskDrivers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -747,9 +837,14 @@ ORDER BY TotalHours DESC";
             }
 
 
-            private void BuildRiskDrivers(FinancialsProjectRow p, double hoursSpent, double hoursBudgeted, double hoursRemaining, double backlogDollars)
+            private void BuildRiskDrivers(FinancialsProjectRow p, double hoursSpent, double hoursBudgeted, double hoursRemaining, double backlogDollars, DeliveryConfidenceCalculator.Result dc)
             {
                 var candidates = new List<(int Severity, double Magnitude, string Text)>(8);
+
+                // D87 (Codex 20 Dec): the badge's own rule is the first driver, so a Critical / At Risk / Watch badge never
+                // shows "no risk drivers" (20/100 eng + 100/100 draft, nothing billed, was Critical with no driver listed).
+                if (dc.Status != "High Confidence" && !string.IsNullOrWhiteSpace(dc.Summary))
+                    candidates.Add((-1, 0, dc.Summary));
 
                 // 0 = most severe, higher is less severe.
                 var engBudget = p?.EngBudget ?? 0.0;
@@ -759,11 +854,19 @@ ORDER BY TotalHours DESC";
                     var pctOver = SafeDiv(engHours - engBudget, engBudget);
                     candidates.Add((0, pctOver, $"Engineering hours are {pctOver:P0} over budget."));
                 }
-
-                if (Fee > 0.0 && FeeBilled > Fee)
+                var draftBudget = p?.DraftBudget ?? 0.0;
+                var draftHours = p?.DraftHrs ?? 0.0;
+                if (draftBudget > 0.0 && draftHours > draftBudget)
                 {
-                    var pctOver = SafeDiv(FeeBilled - Fee, Fee);
-                    candidates.Add((0, pctOver, $"Billed amount is {pctOver:P0} more than the total project fee."));
+                    var pctOverDraft = SafeDiv(draftHours - draftBudget, draftBudget);
+                    candidates.Add((0, pctOverDraft, $"Drafting hours are {pctOverDraft:P0} over budget."));
+                }
+
+                // D87 (Codex 20 Dec): the same test as the Overbilled badge (posted + pending), not posted only.
+                if (Fee > 0.0 && FeeBilledWithUnposted > Fee)
+                {
+                    var pctOver = SafeDiv(FeeBilledWithUnposted - Fee, Fee);
+                    candidates.Add((0, pctOver, $"Billed (incl. pending) is {pctOver:P0} more than the total project fee."));
                 }
 
                 if (hoursBudgeted > 0.0)
@@ -791,14 +894,14 @@ ORDER BY TotalHours DESC";
             }
         }
 
-        private sealed class DisciplineRow
+        internal sealed class DisciplineRow
         {
             public string Discipline { get; set; } = "";
             public double Hours { get; set; }
             public double PercentOfTotal { get; set; }
         }
 
-        private sealed class TeamMemberHoursRow
+        internal sealed class TeamMemberHoursRow
         {
             public string EmployeeName { get; set; } = "";
             public double TotalHours { get; set; }
@@ -834,7 +937,9 @@ ORDER BY TotalHours DESC";
             }
         }
 
-        public bool IsBelowTarget => FeePerHour > 0 && FeePerHour < AnalyticsThresholds.DefaultTargetBillingRate;
+        /// <summary>D87 (Codex 20 Dec): the committed target fee per hour (Recalculate), not always the 185 default.</summary>
+        public double TargetRate { get; init; } = AnalyticsThresholds.DefaultTargetBillingRate;
+        public bool IsBelowTarget => FeePerHour > 0 && FeePerHour < TargetRate;
         public System.Windows.Media.Brush FeePerHourForeground => IsBelowTarget
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38))   // red-600
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(107, 114, 128)); // gray-500
@@ -845,6 +950,8 @@ ORDER BY TotalHours DESC";
         public Visibility HasHoursVisibility => Hours > 0 ? Visibility.Visible : Visibility.Hidden;
         public ObservableCollection<EmployeeHoursRow> EmployeeBreakdown { get; } = new();
         public bool IsDetailLoaded { get; set; }
+        /// <summary>D89 (Codex 20 Dec): a read is running; a second click waits for it.</summary>
+        public bool IsDetailLoading { get; set; }
 
         private Visibility _drillDownVisibility = Visibility.Collapsed;
         public Visibility DrillDownVisibility
@@ -883,6 +990,8 @@ ORDER BY TotalHours DESC";
 
         public ObservableCollection<TimesheetMonthGroup> MonthGroups { get; } = new();
         public bool IsDetailLoaded { get; set; }
+        /// <summary>D89 (Codex 20 Dec): a read is running; a second click waits for it.</summary>
+        public bool IsDetailLoading { get; set; }
 
         private Visibility _drillDownVisibility = Visibility.Collapsed;
         public Visibility DrillDownVisibility
