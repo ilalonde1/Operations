@@ -12,6 +12,18 @@ namespace Kor.Operations.Financials
         public static string MaxPostedPeriodSql(string catalog) => $@"SELECT MAX(Period) FROM [{catalog}].dbo.PRSummaryMain
 WHERE WBS1 NOT LIKE '[A-Z]%' AND WBS1 NOT LIKE '9[A-Z]%' AND WBS1 NOT LIKE '99%';";
 
+        /// <summary>
+        /// The same rule for a row already read: true for client work; false for a blank number and for the intercompany,
+        /// staff, partner and overhead jobs (XICRV-CA, STAFF-01, 9OHVA-00, 99999-00). PRSummaryMain holds money on those: on
+        /// 21 Dec 2026, 200,380 of the 509,376 posted in 202605 was intercompany, not billing (row 10464, Codex E7/E13).
+        /// </summary>
+        public static bool IsClientJob(string? wbs1)
+        {
+            var w = wbs1?.Trim() ?? string.Empty;
+            if (w.Length == 0 || char.IsAsciiLetter(w[0])) return false;
+            return !(w[0] == '9' && w.Length > 1 && (w[1] == '9' || char.IsAsciiLetter(w[1])));
+        }
+
         /// <summary>"202609" → "Sep 2026"; anything else comes back trimmed, unchanged.</summary>
         public static string Label(string? period)
         {

@@ -68,6 +68,7 @@ public sealed class EarnedVsInvoicedTool
                     unbilledGap = result.Earned90 - result.Billed90,
                 },
                 methodology =
+                    "Client jobs only: the intercompany, staff, partner and overhead jobs (WBS1 starting with a letter, 9 + a letter, or 99) are left out. " +
                     "Canonical KOR Earned vs Invoiced per RecentBilledService. Earned = SUM(CASE " +
                     "WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) " +
                     "per period (legacy Revenue fallback for pre-2024 projects). Invoiced = " +

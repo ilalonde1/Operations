@@ -80,6 +80,7 @@ public sealed class WipTool
                 }),
                 methodology =
                     "Canonical KOR WIP per WipFinancialsService. " +
+                    "Client jobs only: the intercompany, staff, partner and overhead jobs (WBS1 starting with a letter, 9 + a letter, or 99) are left out. " +
                     "Two paths auto-selected: (a) if PRSummaryMain.Unbilled column is populated " +
                     "(Deltek Revenue Generation = ON, KOR's current config), use SUM(COALESCE(Unbilled,0)) " +
                     "cumulative <= asOfPeriod. (b) if not populated (Revenue Generation = OFF), " +
