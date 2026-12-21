@@ -402,6 +402,42 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Equal($"{0.6:P0} / {0.4:P0}", HistoricalAnalyticsViewModel.SplitText(0.6, 0.4));
     }
 
+    [Fact]
+    public void D103_GridCells_ForAGroupWithNoProductionHours_AreADash_InEveryGrid()
+    {
+        // Round 2: the detail line was fixed by W2; the grid CELLS (fee band, type, year) still showed 0% and 0%.
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.ApplyQuickPick("everything");
+        vm.SetRows(new List<HistoricalProjectRow>
+        {
+            Typed("1", "Steel", fee: 10_000, eng: 0, open: new DateTime(2024, 3, 1)),
+            Typed("2", "Concrete", fee: 2_000_000, eng: 100, open: new DateTime(2025, 3, 1)),
+        });
+        vm.ApplyQuickPick("everything");
+
+        var steel = vm.ConstructionTypeRows.Single(r => r.ConstructionType == "Steel");
+        var concrete = vm.ConstructionTypeRows.Single(r => r.ConstructionType == "Concrete");
+        Assert.False(steel.HasProduction);
+        Assert.Null(steel.EngPctCell);
+        Assert.Null(steel.DraftPctCell);
+        Assert.True(concrete.HasProduction);
+        Assert.Equal(concrete.WeightedEngPct, concrete.EngPctCell);
+
+        var year2024 = vm.YearTrendRows.Single(r => r.Year == 2024);
+        Assert.False(year2024.HasProduction);
+        Assert.Null(year2024.EngPctCell);
+        Assert.Equal(vm.YearTrendRows.Single(r => r.Year == 2025).WeightedDraftPct, vm.YearTrendRows.Single(r => r.Year == 2025).DraftPctCell);
+
+        Assert.Contains(vm.FeeBandRows, r => r.ProjectCount > 0 && !r.HasProduction && r.EngPctCell is null && r.DraftPctCell is null);
+        Assert.Contains(vm.FeeBandRows, r => r.HasProduction && r.EngPctCell == r.WeightedEngPct);
+
+        // The three grids show the cell values with a dash for none, and sort on the share itself.
+        var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        Assert.DoesNotMatch(new Regex(@"Binding=""\{Binding Weighted(Eng|Draft)Pct\b"), xaml);
+        Assert.Equal(3, Regex.Matches(xaml, @"Binding=""\{Binding EngPctCell, StringFormat='\\\{0:P0\\\}', TargetNullValue='—'\}"" SortMemberPath=""WeightedEngPct""").Count);
+        Assert.Equal(3, Regex.Matches(xaml, @"Binding=""\{Binding DraftPctCell, StringFormat='\\\{0:P0\\\}', TargetNullValue='—'\}"" SortMemberPath=""WeightedDraftPct""").Count);
+    }
+
     // ── D105: Help names every view and puts no number on them ──────────────────────────────────
 
     [Fact]

@@ -12,6 +12,13 @@ public sealed class YearTrendRow
     public double WeightedEngPct { get; init; }
     /// <summary>Drafting as a share of production hours (eng + draft); 0 when there are none. Jim, 18 Dec (X33).</summary>
     public double WeightedDraftPct { get; init; }
+    /// <summary>D103 (Codex 20 Dec): false when the year has no production hours (both shares 0; they add to 1 otherwise),
+    /// the rule HistoricalAnalyticsViewModel.SplitText uses. The Eng% / Draft% cells then show a dash, not 0% / 0%.</summary>
+    public bool HasProduction => WeightedEngPct != 0 || WeightedDraftPct != 0;
+    /// <summary>The Eng% cell: null (a dash) without production hours.</summary>
+    public double? EngPctCell => HasProduction ? WeightedEngPct : null;
+    /// <summary>The Draft% cell: null (a dash) without production hours.</summary>
+    public double? DraftPctCell => HasProduction ? WeightedDraftPct : null;
     public double WeightedBillablePct { get; init; }
     public double AvgSubPct { get; init; }
     public double WeightedOverheadRatio { get; init; }
