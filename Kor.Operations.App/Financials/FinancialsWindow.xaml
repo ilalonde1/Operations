@@ -1845,7 +1845,7 @@
                                     <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="70">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Lifetime billed (including unposted invoicing) as % of lifetime fee. Italic + amber when unposted billings are folded in."/>
+                                                <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Client_PercentBilled}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                         <DataGridTextColumn.ElementStyle>
