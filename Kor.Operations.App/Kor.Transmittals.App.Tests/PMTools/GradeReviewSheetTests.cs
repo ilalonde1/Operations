@@ -45,7 +45,7 @@ public sealed class GradeReviewSheetTests
         Assert.Contains(GradeTrust.Heading, html);
         Assert.All(GradeTrust.Points, p => Assert.Contains(System.Net.WebUtility.HtmlEncode(p), html));
         Assert.Contains("…and 2 more projects", html);                    // 8 jobs listed, the rest counted
-        Assert.Contains("Last 24 months to 20 Dec 2026", html);
+        Assert.Contains("Work done in the last 24 months to 20 Dec 2026", html);
     }
 
     [Fact]
@@ -120,10 +120,11 @@ public sealed class GradeReviewSheetTests
     }
 
     [Fact]
-    public void TheTrustPointsAreFourOnScreenAndFourInFull()
+    public void TheTrustPointsAreFourInFull_AndFourOnScreenWithWhenTheyWereMeasured()
     {
         Assert.Equal(4, GradeTrust.Points.Count);
-        Assert.Equal(4, GradeTrust.ShortPoints.Count);
+        Assert.Equal(5, GradeTrust.ShortPoints.Count);
+        Assert.Equal(GradeTrust.MeasuredOn, GradeTrust.ShortPoints[4]);
         Assert.Contains("0.91", GradeTrust.Points[0]);   // the measured figures (#157021, #157026, #157047)
         Assert.Contains("0.80", GradeTrust.Points[1]);
         Assert.Contains("0.65", GradeTrust.Points[1]);

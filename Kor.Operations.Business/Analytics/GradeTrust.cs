@@ -22,10 +22,11 @@ public static class GradeTrust
     public const string Heading = "Why you can trust this grade";
     /// <summary>
     /// D28 (Codex 20 Dec): the figures below were measured on 19 Dec on the earlier fit (value of work over all jobs
-    /// since 2020). On 20 Dec the fit moved to the last 24 months (Ian #157824), so they are restated as measured on
+    /// since 2020). On 20 Dec the fit moved to the jobs, hours and shares of the last 24 months (Ian #157824; each job's
+    /// rate stays its whole-life one, Ian 21 Dec #157883), so they are restated as measured on
     /// the earlier fit until HistoricalEmployeeSummaryLiveTests is run again on this one and the numbers replaced.
     /// </summary>
-    public const string MeasuredOn = "Tested on KOR's own Deltek data on 19 Dec 2026, on the earlier version of the value measure (all jobs since 2020); being re-tested on the 24-month version.";
+    public const string MeasuredOn = "Tested on KOR's own Deltek data on 19 Dec 2026, on the earlier version of the value measure (all jobs since 2020); being re-tested on the current version, which counts the jobs worked on in the last 24 months.";
 
     public static readonly IReadOnlyList<string> Points = new[]
     {
@@ -35,13 +36,15 @@ public static class GradeTrust
         "It says how sure it is. Every grade shows a likely range. Anything that failed these tests is left out: on-budget (the budget is a formula), planned hours (none recorded), timesheet notes (too few), and trends in value of work.",
     };
 
-    /// <summary>The same four points, one line each, for the Performance Summary screen.</summary>
+    /// <summary>The same four points, one line each, then when and on what they were measured, for the Performance Summary
+    /// screen.</summary>
     public static readonly IReadOnlyList<string> ShortPoints = new[]
     {
         "Steady, not luck: a person measured on alternate quarters, or on two separate halves of their jobs, lands in nearly the same place (agreement 0.76 to 0.91 out of 1).",
         "It predicts: grades from 2020-24 picked out who did better on 76 new jobs in 2025-26 (agreement 0.80 and 0.65).",
         "One rule for everyone, partners included; location makes no difference (Okanagan jobs 0.82 of typical, the rest 0.82).",
         "It says how sure it is: every grade has a likely range, and data that failed these tests is not used. Details in Help.",
+        MeasuredOn,
     };
 
     /// <summary>The points as one block of text, for a tooltip or a plain-text answer.</summary>

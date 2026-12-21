@@ -52,8 +52,9 @@ namespace Kor.Operations.PMTools
             // ── Summary of the rows in view ─────────────────────────────
             var headcount = rows.Length;
             var measured = rows.Where(r => r.UtilizationPct.HasValue).ToArray();
-            var avgUtil = measured.Length > 0 ? measured.Average(r => r.UtilizationPct!.Value) : 0.0;
-            var avgBillable = rows.Where(r => r.HasTime).Select(r => r.BillablePct).DefaultIfEmpty(0).Average();
+            string Pct(double? v) => v?.ToString("P0", ic) ?? "n/a";   // nobody measured is unknown, not 0%
+            var avgUtil = Pct(measured.Average(r => r.UtilizationPct));
+            var avgBillable = Pct(rows.Average(r => r.BillablePct));   // Average skips the people with nothing logged
             var totalOt = rows.Sum(r => r.PeriodOvtHrs);
             var lowCount = rows.Count(r => r.Status == "Low");
             var highCount = rows.Count(r => r.Status == "High");
@@ -63,7 +64,7 @@ namespace Kor.Operations.PMTools
 
             sb.AppendFormat(ic,
                 "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0} (of {1} loaded). " +
-                "Avg utilization {2:P0} (worked / available, leave out), avg billable {3:P0}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
+                "Avg utilization {2} (worked / available, leave out), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
                 "Total OT hours across the team: {9:N1}.",
                 headcount, loadedCount, avgUtil, avgBillable,
                 highCount, normalCount, lowCount, onLeave, noTime, totalOt).AppendLine();
@@ -81,13 +82,13 @@ namespace Kor.Operations.PMTools
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2} ({3}) | Leave {10:N1} h | Billable {4:P0} ({5}) | " +
-                    "OT " + r.PeriodShortLabel + " {6:N1} | Projects {7} | Cost/billable-hr ${8:N0} | Trend {9}",
+                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2} ({3}) | Leave {9:N1} h | Billable {4} | " +
+                    "OT " + r.PeriodShortLabel + " {5:N1} | Projects {6} | Cost/billable-hr {7} | Trend {8}",
                     r.EmployeeName,
-                    r.PeriodAvg, r.UtilizationPct.HasValue ? r.UtilizationPct.Value.ToString("P0", ic) : "n/a", r.Status,
-                    r.BillablePct, r.BillableStatus,
+                    r.PeriodAvg, Pct(r.UtilizationPct), r.Status,
+                    r.BillablePct.HasValue ? $"{Pct(r.BillablePct)} ({r.BillableStatus})" : "n/a",
                     r.PeriodOvtHrs, r.ProjectCount,
-                    r.CostPerBillableHr, r.Trend, r.LeaveHrs).AppendLine();
+                    r.CostPerBillableHr is double cost ? "$" + cost.ToString("N0", ic) : "n/a", r.Trend, r.LeaveHrs).AppendLine();
             }
 
             if (rows.Length > ordered.Count)

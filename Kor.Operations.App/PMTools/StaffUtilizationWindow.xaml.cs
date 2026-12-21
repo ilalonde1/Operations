@@ -36,6 +36,7 @@ namespace Kor.Operations.PMTools
         private StaffUtilizationPeriod _period = StaffUtilizationPeriod.Weeks12;
         private StaffUtilizationPeriod? _shownPeriod;
         private int _loadVersion;
+        private string _loadError = "";   // the last load's failure; stays in the status line while the user searches
         private bool _periodReady;
 
         public StaffUtilizationWindow(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
@@ -143,15 +144,18 @@ namespace Kor.Operations.PMTools
                     PeriodBox.SelectedItem = shown;
                     _periodReady = true;
                 }
-                StatusText.Text = shown == null
-                    ? $"Could not load {period.Label} from Deltek: {ex.Message}. Nothing is shown; press Refresh to try again."
-                    : $"Could not load {period.Label} from Deltek: {ex.Message}. Still showing {shown.Label}; press Refresh to try again.";
+                var next = shown == null ? "Nothing is shown; press Refresh to try again."
+                    : ReferenceEquals(shown, period) ? $"Still showing the {shown.Label} loaded before; press Refresh to try again."
+                    : $"Still showing {shown.Label}; pick {period.Label} again to retry.";
+                _loadError = $"Could not load {period.Label} from Deltek: {ex.Message}. {next}";
+                StatusText.Text = _loadError;
                 return;
             }
 
             if (version != _loadVersion)
                 return; // the user picked another period while this ran; its load fills the grid
 
+            _loadError = "";
             _rows.Clear();
             _rows.AddRange(rows);
             _shownPeriod = period;
@@ -165,6 +169,7 @@ namespace Kor.Operations.PMTools
 
         private List<StaffUtilizationRow> ReadRows(StaffUtilizationPeriod period, DateTime asOf)
         {
+            period = period.On(asOf);
             var loaded = new List<StaffUtilizationRow>();
             var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
             var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
@@ -226,8 +231,9 @@ namespace Kor.Operations.PMTools
         private void UpdateStatus()
         {
             var view = CollectionViewSource.GetDefaultView(UtilGrid.ItemsSource);
-            if (view == null) { StatusText.Text = "Loading..."; return; }
+            if (view == null) { StatusText.Text = _loadError.Length > 0 ? _loadError : "Loading..."; return; }
             _visible = view.Cast<StaffUtilizationRow>().ToArray(); // D45: what the AI context describes
+            if (_loadError.Length > 0) { StatusText.Text = _loadError; return; }
             StatusText.Text = _visible.Length == _rows.Count
                 ? $"{_visible.Length:N0} staff members  ·  double-click a row for details"
                 : $"{_visible.Length:N0} of {_rows.Count:N0} staff members  ·  double-click a row for details";
@@ -316,11 +322,13 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         public string PeriodSpan { get; set; } = "the last 12 weeks";
         public string PeriodShortLabel { get; set; } = "12-Wk";
         public double PeriodOvtHrs    { get; set; }
-        public double BillablePct   { get; set; }
+        /// <summary>Billable hours over the hours logged; null (blank) when nothing was logged.</summary>
+        public double? BillablePct  { get; set; }
         public int    ProjectCount  { get; set; }
         public double PeriodLaborCost    { get; set; }
         public double PeriodOvertimeCost { get; set; }
-        public double CostPerBillableHr    { get; set; }
+        /// <summary>Null (blank) when there is no billable hour to divide by.</summary>
+        public double? CostPerBillableHr   { get; set; }
         public string Trend         { get; set; } = "→";
         /// <summary>Worked hours over the hours available (the 37.5 h week less leave); null when it cannot be said
         /// (no time logged, or on leave for the whole period).</summary>
@@ -328,7 +336,7 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         public double LeaveHrs { get; set; }
         public bool HasTime { get; set; } = true;
         public string Status        { get; set; } = "";
-        public string BillableStatus => BillablePct >= 0.85 ? "Good" : BillablePct >= 0.65 ? "Fair" : "Low";
+        public string BillableStatus => BillablePct is not double pct ? "" : pct >= 0.85 ? "Good" : pct >= 0.65 ? "Fair" : "Low";
 
         /// <summary>One person's row from the summed hours the query returns (out of LoadAsync so it can be tested).
         /// D41 (Codex 20 Dec): a person with no time in the period is "No time" (unknown), not Low; leave is not work:
@@ -338,14 +346,15 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
             double weekHrs, double fourWkHrs, double periodRegHrs, double periodOvtHrs, double billableHrs, double leaveHrs,
             int projectCount, double periodLaborCost, double periodOvtCost, bool hasEntries)
         {
+            period             = period.On(asOf);
             var periodHrs      = periodRegHrs + periodOvtHrs;
             var fourWkAvg      = fourWkHrs / 4.0;
             var periodAvg      = periodHrs / period.Weeks;
             var availableHrs   = StaffUtilizationPeriod.WeekTarget * period.Weeks - leaveHrs;
             var onLeave        = hasEntries && availableHrs < StaffUtilizationPeriod.WeekTarget;
             double? utilizationPct = !hasEntries || onLeave ? null : (periodHrs - leaveHrs) / availableHrs;
-            var billablePct    = periodHrs > 0 ? billableHrs / periodHrs : 0.0;
-            var costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : 0.0;
+            double? billablePct = periodHrs > 0 ? billableHrs / periodHrs : null;
+            double? costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : null;
 
             // Trend: is the 4-wk pace meaningfully above/below the period average? Not when the period IS the 4 weeks.
             var trend = !hasEntries || period.Days <= 28 ? "—"

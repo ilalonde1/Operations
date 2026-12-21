@@ -68,7 +68,7 @@ namespace Kor.Operations.PMTools
 
             ProjectGrid.ItemsSource = projectRows;
             WeekGrid.ItemsSource    = weekRows;
-            StatusText.Text = $"{projectRows.Count} projects  ·  {weekRows.Count} weeks shown ({_staff.PeriodSpan})";
+            StatusText.Text = $"{projectRows.Count} jobs and overhead codes  ·  {weekRows.Count} weeks shown ({_staff.PeriodSpan})";
 
             _calendarPanel = new CalendarHeatmapPanel(_staff, _odbcOptions);
             CalendarHost.Content = _calendarPanel;
@@ -87,9 +87,9 @@ namespace Kor.Operations.PMTools
             {
                 $"{r.PeriodShortLabel} total: {r.PeriodHrs:0.0} hrs",
                 $"Avg: {r.PeriodAvg:0.0} hrs/wk", // D43 (Codex 20 Dec): was 0.1, a literal 1
-                $"Utilization: {r.UtilizationPct:P0}",
+                $"Utilization: {(r.UtilizationPct is double util ? util.ToString("P0") : r.Status)}",   // "No time" or "On leave"
                 $"Projects: {r.ProjectCount}",
-                $"Billable: {r.BillablePct:P0}",
+                $"Billable: {r.BillablePct?.ToString("P0") ?? "—"}",
             };
             if (r.PeriodOvtHrs > 0.5)
                 parts.Add($"Overtime: {r.PeriodOvtHrs:0.0} hrs");

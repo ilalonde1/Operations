@@ -146,8 +146,17 @@ public sealed class HistoricalProjectRow
     public double EngHrs { get; init; }
     public double DraftHrs { get; init; }
     public double TotalEngDraft => EngHrs + DraftHrs;
+    /// <summary>The jobs Analytics shows by default (its Data filter "Has Hours + Fee"): production hours and a fee.</summary>
+    public bool HasHoursAndFee => TotalEngDraft > 0 && TotalFee > 0;
     public double EngPct => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? EngHrs / TotalEngDraft : 0;
     public double DraftPct => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? DraftHrs / TotalEngDraft : 0;
+
+    /// <summary>D103 (Codex 20 Dec): the eng / draft split. The two shares add to 1 whenever there are production hours,
+    /// so both 0 means none: a dash, not "0% / 0%". Each share is rounded on its own, so they can show 1 point off 100%.</summary>
+    public static string Split(double engPct, double draftPct)
+        => engPct == 0 && draftPct == 0 ? "— (no production hours)" : $"{engPct:P0} / {draftPct:P0}";
+    /// <summary>This job's split, as shown in its detail.</summary>
+    public string SplitText => Split(EngPct, DraftPct);
 
     public int TotalInspections { get; init; }
     public int LastMonthInspections { get; init; }
@@ -182,6 +191,11 @@ public sealed class HistoricalProjectRow
     public double Ar31To60 { get; init; }
     public double Ar61To90 { get; init; }
     public double Ar90Plus { get; init; }
+    /// <summary>D23: what is owed on this job, each invoice netted first (its phases and its credits) and an invoice in
+    /// credit counted as nothing. The figures above are net balances, where one invoice's credit hides another's debt.</summary>
+    public double ArOpenDebit { get; init; }
+    /// <summary>D23: the part of <see cref="ArOpenDebit"/> on invoices more than 90 days past due.</summary>
+    public double ArAgedDebit { get; init; }
 
     public double FeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? TotalFee / TotalEngDraft : 0;
     public double NetFee => TotalFee - SubCost;

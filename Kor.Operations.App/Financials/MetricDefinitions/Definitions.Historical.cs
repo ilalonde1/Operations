@@ -77,7 +77,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_EngPct", Category = "Analytics & Insights",
             DisplayName = "Eng %",
-            Description = "Engineering hours as a percentage of total (eng + draft). The peer-based budget uses actual splits from similar projects.",
+            Description = "Engineering hours as a percentage of total (eng + draft).",
             Formula = "Eng Hrs / (Eng Hrs + Draft Hrs)"
         };
         d["Hist_DraftPct"] = new FinancialMetricDefinition
@@ -100,10 +100,10 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Est Eng Budget",
             Description =
                 "Estimated engineering hours for this project, shown in purple.\n\n" +
-                "Primary: Peer-based — median eng hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee).\n" +
-                "Fallback: Formula — (Fee / Target) × (Combined / EngRate). Only used when fewer than 3 peers found.\n\n" +
+                "By default: the formula — (Fee / Target) × (Combined / EngRate).\n" +
+                "In peer mode (the Financials budget mode): the median eng hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee), and the formula where fewer than 3 are found.\n\n" +
                 "Compare to actual Eng Hrs to see how accurate the estimate is. The Eng Δ column shows the difference.",
-            Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / EngRate)"
+            Formula = "(Fee / Target) × (Combined / EngRate); in peer mode: peer median"
         };
         d["Hist_EstDraftBgt"] = new FinancialMetricDefinition
         {
@@ -111,10 +111,10 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Est Draft Budget",
             Description =
                 "Estimated drafting hours for this project, shown in purple.\n\n" +
-                "Primary: Peer-based — median draft hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee).\n" +
-                "Fallback: Formula — (Fee / Target) × (Combined / DraftRate). Only used when fewer than 3 peers found.\n\n" +
+                "By default: the formula — (Fee / Target) × (Combined / DraftRate).\n" +
+                "In peer mode (the Financials budget mode): the median draft hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee), and the formula where fewer than 3 are found.\n\n" +
                 "Compare to actual Draft Hrs to see how accurate the estimate is. The Draft Δ column shows the difference.",
-            Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / DraftRate)"
+            Formula = "(Fee / Target) × (Combined / DraftRate); in peer mode: peer median"
         };
         d["Hist_EngDelta"] = new FinancialMetricDefinition
         {

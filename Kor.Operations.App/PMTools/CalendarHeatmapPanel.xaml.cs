@@ -108,7 +108,9 @@ ORDER BY t.TransDate";
                 var wbs1 = GetTrimmed(r, 1);
                 var name = GetTrimmed(r, 2);
                 var totalHours = GetDouble(r, 3);
-                if (Math.Abs(totalHours) < 0.005) continue; // D44: a net negative (a correction) is kept, signed
+                var billableHours = GetDouble(r, 4);
+                // D44: a net negative (a correction) is kept, signed; so is +4 billable against -4 admin on one job and day.
+                if (Math.Abs(totalHours) < 0.005 && Math.Abs(billableHours) < 0.005) continue;
 
                 if (!result.TryGetValue(date, out var entries))
                 {
@@ -121,7 +123,7 @@ ORDER BY t.TransDate";
                     Wbs1 = wbs1,
                     ProjectName = string.IsNullOrWhiteSpace(name) ? wbs1 : name,
                     Hours = totalHours,
-                    BillableHours = GetDouble(r, 4),
+                    BillableHours = billableHours,
                 });
             }
 
@@ -135,6 +137,7 @@ ORDER BY t.TransDate";
             var maxProjectHours = _allDayData.Values
                 .SelectMany(e => e)
                 .Select(e => Math.Abs(e.Hours))
+                .Where(h => h > 0)   // the bars divide by it
                 .DefaultIfEmpty(1)
                 .Max();
 

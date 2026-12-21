@@ -230,7 +230,7 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid Width="82" Height="20">
-                                            <Polyline Points="{Binding MonthlyBilled, Converter={StaticResource Sparkline}}"
+                                            <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"
                                                       Stretch="None"/>
@@ -282,7 +282,7 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid Width="82" Height="20">
-                                            <Polyline Points="{Binding MonthlyBilled, Converter={StaticResource Sparkline}}"
+                                            <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"
                                                       Stretch="None"/>
@@ -326,7 +326,7 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Grid Width="82" Height="20">
-                                            <Polyline Points="{Binding MonthlyBilled, Converter={StaticResource Sparkline}}"
+                                            <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"
                                                       Stretch="None"/>

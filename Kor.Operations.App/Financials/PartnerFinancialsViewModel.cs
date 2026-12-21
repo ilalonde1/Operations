@@ -33,6 +33,9 @@ namespace Kor.Operations.Financials
         public double LastMo { get; }
         public double TwoMoAgo { get; }
         public double[] MonthlyBilled { get; }
+        /// <summary>The months the small line plots: to the last billed month while the year is still being billed (the
+        /// months to come are not zeros), all twelve for a finished year.</summary>
+        public double[] PlottedMonths { get; }
         public int Streak { get; }
         public string StreakText { get; }
         public double YoyDelta { get; }
@@ -70,6 +73,7 @@ namespace Kor.Operations.Financials
             double lastMo,
             double twoMoAgo,
             double[] monthlyBilled,
+            int plottedMonths,
             int streak,
             string streakText,
             double yoyDelta,
@@ -90,6 +94,7 @@ namespace Kor.Operations.Financials
             LastMo = lastMo;
             TwoMoAgo = twoMoAgo;
             MonthlyBilled = monthlyBilled;
+            PlottedMonths = monthlyBilled.Take(plottedMonths).ToArray();
             Streak = streak;
             StreakText = streakText;
             YoyDelta = yoyDelta;
@@ -103,7 +108,7 @@ namespace Kor.Operations.Financials
             IsStale = isStale;
         }
 
-        public static PartnerFinancialsFlatRow Header(string partnerName, int projectCount, double[] monthly12, double priorYearTotal, int lastMoPeriodIdx)
+        public static PartnerFinancialsFlatRow Header(string partnerName, int projectCount, double[] monthly12, double priorYearTotal, int lastMoPeriodIdx, int plottedMonths)
         {
             var total = monthly12.Sum();
             var lastMo = lastMoPeriodIdx >= 0 ? monthly12[lastMoPeriodIdx] : 0.0;
@@ -125,6 +130,7 @@ namespace Kor.Operations.Financials
                 lastMo,
                 twoMo,
                 monthly12,
+                plottedMonths,
                 // D74 (Codex 20 Dec): the STREAK column is a streak on header rows too (Jan and Mar read "2 mo" here and
                 // "1 mo" on the project); the active-month count stays in INFO.
                 ComputeStreak(monthly12, lastMoPeriodIdx),
@@ -140,7 +146,7 @@ namespace Kor.Operations.Financials
                 false);
         }
 
-        public static PartnerFinancialsFlatRow Detail(string wbs1, string projectName, double[] monthly12, double priorYearTotal, int lastMoPeriodIdx)
+        public static PartnerFinancialsFlatRow Detail(string wbs1, string projectName, double[] monthly12, double priorYearTotal, int lastMoPeriodIdx, int plottedMonths)
         {
             var total = monthly12.Sum();
             var lastMo = lastMoPeriodIdx >= 0 ? monthly12[lastMoPeriodIdx] : 0.0;
@@ -164,6 +170,7 @@ namespace Kor.Operations.Financials
                 lastMo,
                 twoMo,
                 monthly12,
+                plottedMonths,
                 streak,
                 streak == 0 ? "-" : $"{streak} mo",
                 yoyDelta,
@@ -190,7 +197,7 @@ namespace Kor.Operations.Financials
 
         private static (string arrow, bool positive, bool neutral) ComputeTrend(double[] m, int lastIdx)
         {
-            if (lastIdx < 5) return ("->", false, true);
+            if (lastIdx < 5) return ("", false, true);   // before June there are not six months to compare: no mark
             var last3 = (m[lastIdx] + m[lastIdx - 1] + m[lastIdx - 2]) / 3.0;
             var prev3 = (m[lastIdx - 3] + m[lastIdx - 4] + m[lastIdx - 5]) / 3.0;
             if (prev3 < 0.01)
@@ -276,7 +283,8 @@ namespace Kor.Operations.Financials
             Month = month;
             LastYear = lastYear;
             CurrentYear = currentYear;
-            ChangePercentText = Math.Abs(lastYear) < AnalyticsThresholds.RoundingDollarFloor
+            // A share of nothing, or of a net credit, means nothing (-100 to +100 read "-200%").
+            ChangePercentText = lastYear < AnalyticsThresholds.RoundingDollarFloor
                 ? "-"
                 : ((currentYear - lastYear) / lastYear).ToString("P0", CultureInfo.CurrentCulture);
         }
@@ -424,35 +432,42 @@ namespace Kor.Operations.Financials
                 ApplyRows(rows, year);
                 _shownYear = year;
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                if (version == _loadVersion)
+                    GoBackToShownYear();
+            }
             catch (Exception ex)
             {
                 if (version != _loadVersion)
                     return; // superseded: the newer request reports its own result
                 Log.Error(ex, "PartnerFinancials load for {Year} failed.", year);
-                if (_shownYear is int shown && shown != _selectedYear)
-                {
-                    // The rows on screen are still `shown`'s: the picker, the titles and the FX go back to it.
-                    _selectedYear = shown;
-                    ResolveFx();
-                    OnPropertyChanged(nameof(SelectedYear));
-                    OnPropertyChanged(nameof(IsFxProvisional));
-                    OnPropertyChanged(nameof(FxTooltip));
-                    OnPropertyChanged(nameof(CombinedGridTitle));
-                    OnPropertyChanged(nameof(CadGridTitle));
-                    OnPropertyChanged(nameof(UsdGridTitle));
-                    ErrorMessage = $"Failed to load partner financials for {year}: {ex.Message}. Still showing {shown}.";
-                }
-                else
-                {
-                    ErrorMessage = $"Failed to load partner financials: {ex.Message}";
-                }
+                ErrorMessage = GoBackToShownYear()
+                    ? $"Failed to load partner financials for {year}: {ex.Message}. Still showing {_shownYear}."
+                    : $"Failed to load partner financials: {ex.Message}";
             }
             finally
             {
                 if (version == _loadVersion)
                     IsLoading = false;
             }
+        }
+
+        /// <summary>After a load that did not land, the rows on screen are still the shown year's: the picker, the titles
+        /// and the FX go back to it. False when nothing is shown yet or the year did not change.</summary>
+        private bool GoBackToShownYear()
+        {
+            if (_shownYear is not int shown || shown == _selectedYear)
+                return false;
+            _selectedYear = shown;
+            ResolveFx();
+            OnPropertyChanged(nameof(SelectedYear));
+            OnPropertyChanged(nameof(IsFxProvisional));
+            OnPropertyChanged(nameof(FxTooltip));
+            OnPropertyChanged(nameof(CombinedGridTitle));
+            OnPropertyChanged(nameof(CadGridTitle));
+            OnPropertyChanged(nameof(UsdGridTitle));
+            return true;
         }
 
         public void TogglePartner(PartnerFinancialsFlatRow header)
@@ -499,11 +514,12 @@ namespace Kor.Operations.Financials
             // D73 (Ian 21 Dec, #157839): a year still being billed is compared with the SAME months of the prior year
             // (January to the last billed month); a finished year with the whole prior year. One choice, used by the
             // grids' YoY, the headers and the YoY page alike. It used to compare the year to date with all of the prior year.
-            var stillBilling = lastIdx >= 0 && lastIdx < 11 && y >= _today().Year;
-            var comparedSelected = stillBilling ? selectedPeriods.Take(lastIdx + 1).ToArray() : selectedPeriods;
-            var comparedPrior = stillBilling ? priorPeriods.Take(lastIdx + 1).ToArray() : priorPeriods;
-            YoyBasisText = stillBilling
-                ? $"{y} is billed through {MonthAbbr[lastIdx]}: Jan-{MonthAbbr[lastIdx]} {y} is compared with Jan-{MonthAbbr[lastIdx]} {y - 1}."
+            // Before the year's first bill there is nothing to compare yet: no months, not a decline from the prior year.
+            var months = y >= _today().Year ? lastIdx + 1 : 12;
+            var comparedSelected = selectedPeriods.Take(months).ToArray();
+            var comparedPrior = priorPeriods.Take(months).ToArray();
+            YoyBasisText = months == 0 ? $"Nothing is billed in {y} yet, so it is not compared with {y - 1}."
+                : months < 12 ? $"{y} is billed through {MonthAbbr[lastIdx]}: Jan-{MonthAbbr[lastIdx]} {y} is compared with Jan-{MonthAbbr[lastIdx]} {y - 1}."
                 : $"All of {y} compared with all of {y - 1}.";
             OnPropertyChanged(nameof(AsOfLabel));
             OnPropertyChanged(nameof(AsOfVisibility));
@@ -512,9 +528,9 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyBasisText));
 
             _detailsByHeader.Clear();
-            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
-            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
-            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
+            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
+            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
+            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
 
             ReplaceRows(CombinedRows, combinedGroups);
             ReplaceRows(CadRows, cadGroups);
@@ -551,6 +567,7 @@ namespace Kor.Operations.Financials
             IReadOnlyList<int> priorPeriods,
             IReadOnlyList<int> comparedPriorPeriods,
             int lastIdx,
+            int plottedMonths,
             Func<BilledFinancialsService.PartnerBilledRevenueRow, double> fx,
             Func<BilledFinancialsService.PartnerBilledRevenueRow, bool> include)
         {
@@ -576,12 +593,12 @@ namespace Kor.Operations.Financials
                         // year nets to zero but was active, and it used to vanish.
                         if (!AnyMonth(monthly) && !AnyMonth(Monthly(projectSource, priorPeriods, fx)))
                             continue;
-                        projectRows.Add(PartnerFinancialsFlatRow.Detail(p.Key, p.Value, monthly, priorTotal, lastIdx));
+                        projectRows.Add(PartnerFinancialsFlatRow.Detail(p.Key, p.Value, monthly, priorTotal, lastIdx, plottedMonths));
                     }
 
                     var headerMonthly = Monthly(g, selectedPeriods, fx);
                     var headerPrior = Total(g, comparedPriorPeriods, fx);                // D73
-                    var header = PartnerFinancialsFlatRow.Header(g.Key.Name, projectRows.Count, headerMonthly, headerPrior, lastIdx);
+                    var header = PartnerFinancialsFlatRow.Header(g.Key.Name, projectRows.Count(p => AnyMonth(p.MonthlyBilled)), headerMonthly, headerPrior, lastIdx, plottedMonths);   // the selected year's jobs, as the tooltip says
                     return (Key: g.Key.Id, Header: header, Projects: projectRows.OrderByDescending(r => r.TotalBilled).ToList());
                 })
                 .Where(g => g.Projects.Count > 0) // D72: any month billed in either year (a project row exists), not a net total

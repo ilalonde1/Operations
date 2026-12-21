@@ -79,7 +79,8 @@ namespace Kor.Operations.PMTools
         public int PeerCount { get; set; }
 
         // ── Grade (row 10365, Ian 19 Dec: "as accurate as possible so we can actually use it as a tool for reviews") ──
-        // Every figure above (hours, fee, fee/hr, billable %) is the REVIEW PERIOD (last ReviewWindowMonths months);
+        // Every hour and billable % above is the REVIEW PERIOD (last ReviewWindowMonths months); the fee credited is the
+        // person's hours in it at each job's WHOLE-LIFE billed $/hr (Ian 21 Dec, #157883);
         // TotalAllHrs is AVAILABLE hours (leave taken out, LeaveHrs). The Career* figures are the whole history.
         /// <summary>The group this person is compared within: Engineering or Drafting (by their production hours);
         /// partners included (Ian 19 Dec). Inspector rows (no production hours) carry no grade.</summary>
@@ -94,7 +95,8 @@ namespace Kor.Operations.PMTools
         /// available hours.</summary>
         public double LeaveHrs { get; init; }
 
-        /// <summary>Value per hour, teammates held constant (ContributionModel, all hours since 2020): multiplier on billed $/hr
+        /// <summary>Value per hour, teammates held constant (ContributionModel: jobs, hours and shares of the last
+        /// 24 months, each job at its whole-life billed $/hr; Ian 21 Dec, #157883): multiplier on billed $/hr
         /// vs the typical for the job's fee size when this person does the whole job; 1.00 = typical.</summary>
         public double ValueIndex { get; set; } = 1.0;
         /// <summary>The plain review-period figure, for comparison only: the hours-weighted average over the person's
@@ -104,7 +106,7 @@ namespace Kor.Operations.PMTools
         /// <summary>80% range of <see cref="ValueIndex"/> (ContributionModel), and the evidence behind it.</summary>
         public double ValueLow { get; set; } = 1.0;
         public double ValueHigh { get; set; } = 1.0;
-        /// <summary>Projects' worth of evidence since 2020 (the sum of the person's shares of each project's hours).</summary>
+        /// <summary>Projects' worth of evidence in the last 24 months (the sum of the person's shares of each project's hours).</summary>
         public double ValueExposure { get; set; }
         public int ValueProjects { get; set; }
 

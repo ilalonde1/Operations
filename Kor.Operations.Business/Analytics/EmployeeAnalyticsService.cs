@@ -38,9 +38,9 @@ public sealed class EmployeeAnalyticsService
     /// </summary>
     public List<EmployeeProjectHours> LoadEmployeeProjectHoursSync(IReadOnlyDictionary<string, string> approvedLinks, CancellationToken ct)
     {
-        var result = new List<EmployeeProjectHours>();
         using var cn = CreateConnection();
         cn.Open();
+        var activeIds = LoadEmployeeIds(cn, ct).Where(i => i.IsActive).Select(i => i.EmployeeId).ToList();
 
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -120,11 +120,24 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
             }, isActive));
         }
 
-        // A person is graded when their own ID is current; an approved earlier ID takes on its current person's status.
-        var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId), StringComparer.OrdinalIgnoreCase);
+        return MarkGradable(rows, activeIds);
+    }
+
+    /// <summary>
+    /// D30: who is graded. A person is graded when their own (current) Deltek ID is active; an approved earlier ID takes
+    /// on its current person's status, so a linked person who has left is not graded.
+    /// </summary>
+    /// <param name="rows">Each hours row with whether the ID it was booked under is active.</param>
+    /// <param name="activeIds">Every active Deltek ID, with time or not (LoadEmployeeIds): a new ID may have no time yet.</param>
+    public static List<EmployeeProjectHours> MarkGradable(
+        IReadOnlyList<(EmployeeProjectHours Row, bool Active)> rows,
+        IEnumerable<string> activeIds)
+    {
+        var result = new List<EmployeeProjectHours>();
+        var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId).Concat(activeIds), StringComparer.OrdinalIgnoreCase);
         foreach (var (row, active) in rows)
         {
-            var gradable = active || currentIds.Contains(row.EmployeeId) || approvedLinks.ContainsKey(row.SourceEmployeeId);
+            var gradable = active || currentIds.Contains(row.EmployeeId);
             result.Add(gradable ? row : new EmployeeProjectHours
             {
                 EmployeeId = row.EmployeeId, SourceEmployeeId = row.SourceEmployeeId, EmployeeName = row.EmployeeName,
@@ -193,11 +206,16 @@ SELECT
     SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
-LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
+LEFT JOIN (
+    SELECT Employee, MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) AS IsActive
+    FROM [{_catalog}].dbo.EMCompany
+    GROUP BY Employee
+) co ON co.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
-  AND t.TransDate IS NOT NULL
-  AND t.TransDate >= DATEADD(week, -12, CAST(GETDATE() AS date))
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
+  -- 12 weeks = the 84 dates ending today; one company row per ID, so two rows cannot double the hours
+  AND t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, CAST(GETDATE() AS date)))
+  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+  AND COALESCE(co.IsActive, 1) = 1
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName,
          DATEADD(day, -DATEDIFF(day, '18991231', CAST(t.TransDate AS date)) % 7, CAST(t.TransDate AS date))
@@ -296,6 +314,7 @@ FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
   AND t.TransDate >= '2020-01-01'
+  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- nothing dated after today (D31)
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1,
          DATEPART(YEAR, t.TransDate), DATEPART(QUARTER, t.TransDate);";

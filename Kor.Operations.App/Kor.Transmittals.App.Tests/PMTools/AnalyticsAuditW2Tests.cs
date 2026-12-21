@@ -166,6 +166,7 @@ public sealed class AnalyticsAuditW2Tests
     {
         Wbs1 = Guid.NewGuid().ToString("N"), Pm = pm, DraftingManager = pm, Status = "C", Fee = fee, OpenDate = Jan1,
         EngHrs = eng, EstEngBudget = estEng, DraftHrs = draft, EstDraftBudget = estDraft, ArTotal = ar, ArCurrent = arCurrent, Ar90Plus = ar90,
+        ArOpenDebit = Math.Max(0, arCurrent) + Math.Max(0, ar90), ArAgedDebit = Math.Max(0, ar90),   // one invoice per bucket
         RevenueTimeline = timeline is null ? null : timeline.Select(t => new PeriodRevenue(t.Period, t.Revenue, t.Revenue)).ToList(),
     };
 
@@ -319,7 +320,7 @@ public sealed class AnalyticsAuditW2Tests
         vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 60) });
 
         Assert.Equal(1.0, vm.BudgetAccuracyPct);           // 60 is within 50%-150% of the estimate
-        Assert.Equal(0.40, vm.MedianAbsError, 6);          // 40% OF THE ESTIMATE
+        Assert.Equal(0.40, vm.MedianAbsError!.Value, 6);          // 40% OF THE ESTIMATE
         Assert.Equal(1, vm.BudgetAccuracySample);
 
         var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
@@ -543,7 +544,7 @@ public sealed class AnalyticsAuditW2Tests
             Assert.DoesNotMatch(new Regex(@"% of projects (NOT|not) over budget"), text);   // D22: budgeted jobs only
             Assert.DoesNotContain("not over it", text);                    // the 1.35 factor is said
             Assert.DoesNotMatch(new Regex(@"\|Avg(Eng|Draft)Delta\|"), text);   // D22 round 2: the mean ABSOLUTE error is ranked
-            Assert.Contains("aged 90+ debit / open debit", text);
+            Assert.Contains("debit 90+ days past due / open debit", text);
         }
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", pmTool);
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", dmTool);

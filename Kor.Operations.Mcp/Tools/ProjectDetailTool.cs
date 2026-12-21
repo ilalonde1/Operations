@@ -127,8 +127,8 @@ public sealed class ProjectDetailTool
                 methodology =
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                     "Pm/DraftingManager, Fee/FeeBilled (currency-normalized via OrgFx, USA->CAD applied), " +
-                    "hours by LaborCode bucket, AR aging from the AR table, EstEngBudget from target-rate or " +
-                    "peer-budget estimator, and per-period revenue timeline from PRSummaryMain (BilledFee falls " +
+                    "hours by LaborCode bucket, AR aging from the AR table, EstEngBudget from the target-rate " +
+                    "formula, and per-period revenue timeline from PRSummaryMain (BilledFee falls " +
                     "back to Revenue when zero, matching the canonical Historical Analytics revenue accounting).",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
