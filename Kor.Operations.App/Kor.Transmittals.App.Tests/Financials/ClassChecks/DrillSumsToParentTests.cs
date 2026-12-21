@@ -574,7 +574,6 @@ public sealed class DrillSumsToParentLiveTests
     private readonly Xunit.Abstractions.ITestOutputHelper _out;
     public DrillSumsToParentLiveTests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
 
-    private static bool Live => Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") == "1";
 
     private static (DateTime From, DateTime To, int Period) LastClosedMonth()
     {
@@ -585,10 +584,9 @@ public sealed class DrillSumsToParentLiveTests
     private static T Service<T>(IServiceProvider sp) where T : notnull
         => Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<T>(sp);
 
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveBilledPnl_EveryLineEqualsItsMonthDrill()
     {
-        if (!Live) return;
         using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
         using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
         var svc = Service<BilledFinancialsService>(sp);
@@ -614,10 +612,9 @@ public sealed class DrillSumsToParentLiveTests
         Assert.True(failures.Count == 0, $"{failures.Count} of {checkedLines} Billed P&L lines do not equal their month drill (D75 class):\n" + string.Join("\n", failures));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveGlPnl_EveryLineEqualsItsMonthDrill()
     {
-        if (!Live) return;
         using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
         using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
         var svc = Service<GlProfitLossService>(sp);
@@ -668,10 +665,9 @@ public sealed class DrillSumsToParentLiveTests
         Assert.True(failures.Count == 0, $"{failures.Count} of {checkedLines} GL P&L lines do not equal their month drill (D81 class):\n" + string.Join("\n", failures));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task D84_LiveBilledReconciliation_CoversTheMonthsSelected()
     {
-        if (!Live) return;
         using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(5));
         using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
         var (_, to, _) = LastClosedMonth();

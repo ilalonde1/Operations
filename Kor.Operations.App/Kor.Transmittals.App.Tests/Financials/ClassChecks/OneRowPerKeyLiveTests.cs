@@ -51,10 +51,9 @@ public sealed class OneRowPerKeyLiveTests
 
     private static bool Live => Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") == "1";
 
-    [Fact]
+    [LiveFinancialsFact]
     public async Task PerInvoice_ArInvoiceRows_And_CollectionsPicker_HoldOneRowPerInvoice()
     {
-        if (!Live) return;
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var ar = await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None);
@@ -109,10 +108,9 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         Assert.True(failures.Count == 0, $"{failures.Count} picker rows break one-row-per-invoice:\n  " + string.Join("\n  ", failures.Take(30)));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public async Task PerWbs1_ArProjectRows_And_SnapshotRows_HoldOneRowPerJob()
     {
-        if (!Live) return;
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var ar = await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None);
@@ -161,10 +159,9 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         Assert.True(rowDupes.Count == 0, "Financials snapshot rows repeat a WBS1 (D101 class): " + string.Join(", ", rowDupes.Take(20)));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public async Task PerClient_ClientRollups_HoldOneRowPerClient_AndTheArOfTheirOwnInvoices()
     {
-        if (!Live) return;
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var twoClients = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.AR WHERE ABS(COALESCE(InvBalanceSourceCurrency,0)) > 0.004 AND LTRIM(RTRIM(COALESCE(ClientID,''))) <> '' GROUP BY WBS1 HAVING COUNT(DISTINCT LTRIM(RTRIM(ClientID))) > 1) x");
@@ -211,10 +208,9 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         Assert.True(off.Count == 0, $"{off.Count} client rows do not carry the AR of the invoices billed to them (D11: AR summed per WBS1 under one client):\n  " + string.Join("\n  ", off.Take(20)));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public void PerEmployee_RatesAndHours_HoldOneRowPerEmployee_AndTheirOwnHours()
     {
-        if (!Live) return;
         var (sp, factory, catalog, odbc, _) = Deltek();
         using var _sp = sp;
         var twoRows = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT Employee FROM [{catalog}].dbo.EMCompany GROUP BY Employee HAVING COUNT(*) > 1) x");
@@ -241,10 +237,9 @@ GROUP BY Employee").ToDictionary(r => Convert.ToString(r["Employee"], CultureInf
         Assert.True(off.Count == 0, $"{off.Count} employees' hours do not equal their timesheet lines (a repeated line - D30 class - or a different population of lines, e.g. future-dated time):\n  " + string.Join("\n  ", off.Take(20)));
     }
 
-    [Fact]
+    [LiveFinancialsFact]
     public async Task PerGlLine_ProfitAndLossDetail_HoldsOneRowPerLineGroup()
     {
-        if (!Live) return;
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var service = new GlProfitLossService(odbc, fin);
