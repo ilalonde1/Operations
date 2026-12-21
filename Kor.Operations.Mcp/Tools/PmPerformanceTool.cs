@@ -77,9 +77,11 @@ public sealed class PmPerformanceTool
                 methodology =
                     "Canonical KOR PM performance per PmPerformanceService. Groups visible firmwide historical projects by PM, " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
-                    "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20. DeliveryHealthScore = % of projects not over budget; " +
-                    "EstimationAccuracyScore = inverted percentile of |AvgEngDelta|; RevenueEfficiencyScore = percentile of AvgFeePerHr; " +
-                    "ArManagementScore = 100*(1-Ar90Plus/ArTotal), clamped 0-100 by source calculation.",
+                    "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
+                    "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +
+                    "it times AnalyticsThresholds.OverBudgetFactor (EngHrs <= EstEngBudget * OverBudgetFactor; no budgeted job = 50); EstimationAccuracyScore = inverted percentile of |AvgEngDelta|; RevenueEfficiencyScore = " +
+                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - aged 90+ debit / open debit), credits never offsetting an " +
+                    "aged debt, 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

@@ -438,6 +438,26 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Equal(3, Regex.Matches(xaml, @"Binding=""\{Binding DraftPctCell, StringFormat='\\\{0:P0\\\}', TargetNullValue='—'\}"" SortMemberPath=""WeightedDraftPct""").Count);
     }
 
+    // ── D23 (round 2): the MCP tool and /ask prompt describe the AR and delivery parts as PmPerformanceService computes ─
+
+    [Fact]
+    public void D23_ToolAndPromptText_DescribeTheScoreAsTheServiceComputesIt()
+    {
+        var pmTool = Source("Kor.Operations.Mcp", "Tools", "PmPerformanceTool.cs");
+        var ask = Source("Kor.Operations.Mcp", "Ai", "AskService.cs");
+        foreach (var text in new[] { pmTool, ask })
+        {
+            Assert.DoesNotMatch(new Regex(@"Ar90Plus ?/ ?ArTotal"), text);   // D23: aged debit over open debit
+            Assert.DoesNotMatch(new Regex(@"% of projects (NOT|not) over budget"), text);   // D22: budgeted jobs only
+            Assert.Contains("aged 90+ debit / open debit", text);
+        }
+        Assert.Contains("no budgeted job = 50", pmTool);
+        Assert.Contains("no budgeted project = 50", ask);
+        // be5d58ad: drafting managers are scored on drafting hours, so their line no longer says "same definitions".
+        Assert.DoesNotContain("component definitions as PM Performance", ask);
+        Assert.Contains("|AvgDraftDelta|", ask);
+    }
+
     // ── D105: Help names every view and puts no number on them ──────────────────────────────────
 
     [Fact]
