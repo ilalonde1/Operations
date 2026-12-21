@@ -120,7 +120,8 @@ public static class EmployeePerformanceService
 
                 // ── Review period ──
                 // D31 (Codex 20 Dec): production hours are summed SIGNED over every project before the role and the
-                // 500-hour test, so a correction on one job is netted; the project lines list jobs with hours left.
+                // 500-hour test, so a correction on one job is netted. The project lines (working, below) keep a job left
+                // net negative too, so the fee credited drops with the hours; it is not counted as a project worked on.
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
                 var engHrs = Math.Max(0, onProjects.Sum(e => e.RecentEngHrs));
                 var draftHrs = Math.Max(0, onProjects.Sum(e => e.RecentDraftHrs));
@@ -144,8 +145,9 @@ public static class EmployeePerformanceService
                     .ToList();
 
                 // One line per project (a person with two Deltek IDs can have a row under each, row 10364).
-                var working = recent
+                var working = onProjects
                     .GroupBy(e => e.Wbs1, StringComparer.OrdinalIgnoreCase)
+                    .Where(pg => Math.Abs(pg.Sum(e => e.RecentEngHrs + e.RecentDraftHrs)) > 0.004)
                     .Select(pg =>
                     {
                         var p = projectLookup[pg.Key];
@@ -157,7 +159,8 @@ public static class EmployeePerformanceService
                     })
                     .OrderByDescending(w => w.Hours)
                     .ToList();
-                var indexed = working.Where(w => w.BandMedianPerHour > 0).ToList();
+                var worked = working.Where(w => w.Hours > 0).ToList();
+                var indexed = worked.Where(w => w.BandMedianPerHour > 0).ToList();
                 var indexedHrs = indexed.Sum(w => w.Hours);
                 var weightedSum = indexed.Sum(w => w.Hours * w.ProjectIndex);
 
@@ -202,7 +205,7 @@ public static class EmployeePerformanceService
                 {
                     EmployeeId = id,
                     EmployeeName = allEntries.First().EmployeeName,
-                    ProjectCount = working.Count,
+                    ProjectCount = worked.Count,
                     TotalEngHrs = engHrs,
                     TotalDraftHrs = draftHrs,
                     TotalBillableHrs = ownBillable,
@@ -212,7 +215,7 @@ public static class EmployeePerformanceService
                     TotalAllHrs = Math.Max(0, available),
                     LeaveHrs = leave,
                     AttributedFee = working.Sum(w => w.BilledShare),
-                    AvgProjectFee = working.Count > 0 ? working.Average(w => projectLookup[w.Wbs1].TotalFee) : 0,
+                    AvgProjectFee = worked.Count > 0 ? worked.Average(w => projectLookup[w.Wbs1].TotalFee) : 0,
                     PrimaryRole = role,
                     GradeRole = role,
                     HasGrade = reason.Length == 0,
