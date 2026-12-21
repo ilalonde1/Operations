@@ -99,7 +99,7 @@ public sealed class ArAgingRule : IAlertRule
             LEFT JOIN InvoiceAmounts ia
                 ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.PR pr
-                ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = ''
+                ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = '' AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
             LEFT JOIN Clients cl
                 ON cl.ClientID = a.ClientID
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.EMMain em
