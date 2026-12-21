@@ -584,6 +584,123 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
     }
 
     /// <summary>
+    /// Row 10464 (D28): the trust figures on the CURRENT grade. Every number comes out of the grade's own builder
+    /// (EmployeePerformanceService.Build), fed quarterly hours for a chosen set of quarters as its review period, so there is
+    /// no second copy of the method here (the 19 Dec tests above hold their own, on all years since 2020).
+    ///  - STABLE: the last 8 quarters. Billable %: alternate quarters. Value: the person's jobs dealt at random into two
+    ///    halves, 200 seeded deals, the median agreement (one deal is luck). People graded on the full 8 quarters, with half the
+    ///    grade's minimum hours in each half.
+    ///  - PREDICTS: graded on 2023-24 (8 quarters) vs 2025-26: billable %, and the plain hours-weighted job index on jobs nobody
+    ///    worked on before 2025 (50+ hours, 200+ hours per person).
+    /// COVERS: the measures behind the grade. DOES NOT COVER: the 0-100 score itself, or people who have since left (only
+    /// current staff are graded). A same-class fault it would NOT show: a job's whole-life rate used in both periods is
+    /// today's, not the rate known at the end of 2024.
+    /// </summary>
+    [LiveFinancialsFact]
+    [Trait("Kind", "Report")]
+    public async System.Threading.Tasks.Task LiveTrustOnTheCurrentGrade()
+    {
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var links = (Environment.GetEnvironmentVariable("KOR_GRADE_LINKS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('>')).ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (rows, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None, links);
+        var quarterly = svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var who = hours.GroupBy(h => h.SourceEmployeeId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (g.First().EmployeeId, g.First().EmployeeName, Gradable: g.Any(h => h.IsGradable)), StringComparer.OrdinalIgnoreCase);
+
+        static int Q(QuarterlyEmployeeHours h) => h.Year * 4 + h.Quarter;
+        Dictionary<string, EmployeeSummaryRow> Grade(IEnumerable<QuarterlyEmployeeHours> period)
+            => EmployeePerformanceService.Build(rows, period.GroupBy(h => (Id: h.EmployeeId.ToUpperInvariant(), Job: h.Wbs1.ToUpperInvariant())).Select(g =>
+            {
+                var first = g.First();
+                var p = who.TryGetValue(first.EmployeeId, out var w) ? w : (EmployeeId: first.EmployeeId, EmployeeName: first.EmployeeName, Gradable: false);
+                double eng = g.Sum(h => h.EngHrs), draft = g.Sum(h => h.DraftHrs), bill = g.Sum(h => h.BillableHrs), total = g.Sum(h => h.TotalHrs);
+                var leave = EmployeePerformanceService.LeaveWbs1.Contains(first.Wbs1, StringComparer.OrdinalIgnoreCase) ? total : 0;
+                return new EmployeeProjectHours
+                {
+                    EmployeeId = p.EmployeeId, SourceEmployeeId = first.EmployeeId, EmployeeName = p.EmployeeName, IsGradable = p.Gradable, Wbs1 = first.Wbs1,
+                    EngHrs = eng, DraftHrs = draft, BillableHrs = bill, TotalHrs = total, LeaveHrs = leave,
+                    RecentEngHrs = eng, RecentDraftHrs = draft, RecentBillableHrs = bill, RecentTotalHrs = total, RecentLeaveHrs = leave,
+                };
+            }).ToList(), excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        static double Prod(EmployeeSummaryRow r) => r.TotalEngHrs + r.TotalDraftHrs;
+        (double Rho, int N) Agree(IEnumerable<string> ids, Dictionary<string, EmployeeSummaryRow> a, Dictionary<string, EmployeeSummaryRow> b,
+            double minA, double minB, Func<EmployeeSummaryRow, double?> fa, Func<EmployeeSummaryRow, double?> fb)
+        {
+            var pairs = ids.Where(id => a.ContainsKey(id) && b.ContainsKey(id) && Prod(a[id]) >= minA && Prod(b[id]) >= minB)
+                .Select(id => (A: fa(a[id]), B: fb(b[id]))).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+            return (Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)), pairs.Count);
+        }
+        static double? Value(EmployeeSummaryRow r) => r.ValueProjects > 0 ? r.ValueIndex : null;
+        static double? Billable(EmployeeSummaryRow r) => r.TotalAllHrs > 0 ? r.BillablePct : null;
+        const double half = EmployeePerformanceService.MinGradeProductionHours / 2;
+
+        var last = quarterly.Max(Q);
+        var window = quarterly.Where(h => Q(h) > last - 8).ToList();
+        var full = Grade(window);
+        var graded = full.Values.Where(r => r.HasGrade).Select(r => r.EmployeeId).ToList();
+        // The quarters stand in for the screen's 24 months to the day: the two must grade nearly the same.
+        var screen = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        LiveReport.RequireSample("people graded on the last 8 quarters", graded.Count, 10);
+        var both = graded.Where(screen.ContainsKey).ToList();
+        _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: graded on the last 8 quarters {graded.Count}, on the screen {screen.Count}, in both {both.Count}; largest score difference {both.Max(id => Math.Abs(full[id].ProductivityScore - screen[id].ProductivityScore)):N0}");
+
+        var odd = Grade(window.Where(h => Q(h) % 2 == 1)); var even = Grade(window.Where(h => Q(h) % 2 == 0));
+        var b1 = Agree(graded, odd, even, half, half, Billable, Billable);
+        var v1 = Agree(graded, odd, even, half, half, Value, Value);
+        _out.WriteLine($"STABLE, alternate quarters: billable {b1.Rho:N2} (n {b1.N}); value {v1.Rho:N2} (n {v1.N}; the same jobs sit in both halves)");
+        var jobs = window.Select(h => h.Wbs1.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var deals = Enumerable.Range(0, 200).Select(seed =>
+        {
+            var rnd = new Random(seed);
+            var left = jobs.Where(_ => rnd.Next(2) == 0).ToHashSet(StringComparer.Ordinal);
+            var a = Grade(window.Where(h => left.Contains(h.Wbs1.ToUpperInvariant()))); var b = Grade(window.Where(h => !left.Contains(h.Wbs1.ToUpperInvariant())));
+            var fit = Agree(graded, a, b, half, half, Value, Value);
+            var raw = Agree(graded, a, b, half, half, r => r.RawValueIndex, r => r.RawValueIndex);
+            return (Fit: fit.Rho, Raw: raw.Rho, fit.N);
+        }).ToList();
+        static string Spread(IEnumerable<double> xs) { var s = xs.OrderBy(x => x).ToList(); return $"median {PerformanceScoring.Median(s):N2}, middle half {s[s.Count / 4]:N2} to {s[s.Count * 3 / 4]:N2}"; }
+        _out.WriteLine($"STABLE, jobs in two halves, 200 deals: value {Spread(deals.Select(d => d.Fit))}; plain job average {Spread(deals.Select(d => d.Raw))}; people {deals.Min(d => d.N)}-{deals.Max(d => d.N)}");
+
+        var before2025 = quarterly.Where(h => h.Year < 2025 && h.EngHrs + h.DraftHrs > 0).Select(h => h.Wbs1.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
+        var train = Grade(quarterly.Where(h => h.Year is 2023 or 2024));
+        var later = Grade(quarterly.Where(h => h.Year >= 2025));
+        var newJobs = quarterly.Where(h => h.Year >= 2025 && h.EngHrs + h.DraftHrs > 0 && !before2025.Contains(h.Wbs1.ToUpperInvariant()))
+            .GroupBy(h => h.Wbs1.ToUpperInvariant()).Where(g => g.Sum(h => h.EngHrs + h.DraftHrs) >= EmployeePerformanceService.BandMedianMinHours
+                && rows.Any(p => p.Wbs1.Equals(g.Key, StringComparison.OrdinalIgnoreCase) && p.FeeBilledWithUnposted > 0)).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var onNew = Grade(quarterly.Where(h => h.Year >= 2025 && newJobs.Contains(h.Wbs1.ToUpperInvariant())));
+        var trained = train.Values.Where(r => r.HasGrade).Select(r => r.EmployeeId).ToList();
+        LiveReport.RequireSample("people graded on 2023-24", trained.Count, 3);
+        var pb = Agree(trained, train, later, 0, half, Billable, Billable);
+        var pv = Agree(trained, train, onNew, 0, 200, Value, r => r.RawValueIndex);
+        var pr = Agree(trained, train, onNew, 0, 200, r => r.RawValueIndex, r => r.RawValueIndex);
+        _out.WriteLine($"PREDICTS, 2023-24 to 2025-26: billable {pb.Rho:N2} (n {pb.N}); value on {newJobs.Count} new jobs {pv.Rho:N2} (n {pv.N}); plain job average {pr.Rho:N2} (n {pr.N}); graded on 2023-24 {trained.Count}");
+
+        // LIKE FOR LIKE: the same people, builder and new jobs, with the value fitted on every year since 2020 instead of 24
+        // months (what the grade did until 20 Dec), and how often the longer period agrees better when the people are redrawn.
+        var trainAll = Grade(quarterly.Where(h => h.Year < 2025));
+        var same = trained.Where(id => trainAll.ContainsKey(id) && onNew.ContainsKey(id) && Prod(onNew[id]) >= 200
+            && Value(train[id]).HasValue && Value(trainAll[id]).HasValue).ToList();
+        double Rho(IReadOnlyList<string> ids, Dictionary<string, EmployeeSummaryRow> t) => Spearman(ids.Select(id => t[id].ValueIndex), ids.Select(id => onNew[id].RawValueIndex));
+        var draw = new Random(1);
+        var gaps = Enumerable.Range(0, 5000).Select(_ => { var ids = same.Select(_ => same[draw.Next(same.Count)]).ToList(); return Rho(ids, trainAll) - Rho(ids, train); }).OrderBy(x => x).ToList();
+        _out.WriteLine($"SAME {same.Count} PEOPLE, value predicts new jobs: 24 months {Rho(same, train):N2}, all years since 2020 {Rho(same, trainAll):N2}; difference, 80% of redraws {gaps[500]:N2} to {gaps[4500]:N2}, longer period better in {gaps.Count(g => g > 0) / 5000.0:P0}");
+        var allJobs = quarterly.Select(h => h.Wbs1.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var allDeals = Enumerable.Range(0, 200).Select(seed =>
+        {
+            var rnd = new Random(seed);
+            var left = allJobs.Where(_ => rnd.Next(2) == 0).ToHashSet(StringComparer.Ordinal);
+            return Agree(graded, Grade(quarterly.Where(h => left.Contains(h.Wbs1.ToUpperInvariant()))), Grade(quarterly.Where(h => !left.Contains(h.Wbs1.ToUpperInvariant()))), half, half, Value, Value).Rho;
+        }).ToList();
+        _out.WriteLine($"SAME PEOPLE, jobs in two halves, all years since 2020: value {Spread(allDeals)}");
+    }
+
+    /// <summary>
     /// Jim X39, Ian 20 Dec: "Workload Pattern" shows Erratic for most people. Read-only: for each person on the Performance
     /// Summary, the measure as it was built until 20 Dec (in PerformanceScoring: coefficient of variation of the review
     /// window's production hours ACROSS PROJECTS; Steady &lt; 0.3, Variable &lt; 0.6, Erratic otherwise), recomputed here and
