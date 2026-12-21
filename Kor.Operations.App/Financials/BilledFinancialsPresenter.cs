@@ -62,7 +62,23 @@ namespace Kor.Operations.Financials
             _netTrendLabelGrid = netTrendLabelGrid ?? throw new ArgumentNullException(nameof(netTrendLabelGrid));
             _revExpLabelGrid = revExpLabelGrid ?? throw new ArgumentNullException(nameof(revExpLabelGrid));
             ViewModel = new BilledFinancialsViewModel(_financialsOptions);
+            // D78 (Codex 20 Dec): Hide zeros applies to the grid at once (it used to wait for the next load while the
+            // export already used the new setting).
+            ViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(BilledFinancialsViewModel.HideZeroRows) && _boundTable != null)
+                    _boundTable.DefaultView.RowFilter = ViewModel.HideZeroRows ? "IsAllZero = 0" : "";
+            };
         }
+
+        private DataTable? _boundTable;
+        private int _requestId;
+
+        /// <summary>
+        /// D78 (Codex 20 Dec): the filters the result on screen was built with. Export captions and the drill use these,
+        /// not the pickers, which may have been edited since without a refresh.
+        /// </summary>
+        public (DateTime From, DateTime To, string? Org)? AppliedFilters { get; private set; }
 
         public BilledFinancialsViewModel ViewModel { get; }
 
@@ -85,6 +101,9 @@ namespace Kor.Operations.Financials
         {
             _cts?.Cancel();
             _cts = new CancellationTokenSource();
+            // D80 (Codex 20 Dec): only the newest request may write the grid, charts and buttons; an earlier one that
+            // completes late is dropped.
+            var requestId = ++_requestId;
 
             ViewModel.ClearMessages();
             ViewModel.CanRefresh = false;
@@ -97,6 +116,8 @@ namespace Kor.Operations.Financials
                 var to = (ViewModel.ToDate ?? DateTime.Today).Date;
                 if (to < from)
                 {
+                    // D78 (Codex 20 Dec): an invalid range clears the old numbers instead of leaving them under it.
+                    ClearStaleData();
                     ViewModel.SetError("Invalid date range: 'To' must be on or after 'From'.");
                     return;
                 }
@@ -108,15 +129,23 @@ namespace Kor.Operations.Financials
                     orgFilter: org,
                     forceRefresh: forceRefresh,
                     ct: _cts.Token).ConfigureAwait(true);
+                if (requestId != _requestId)
+                    return;
 
                 ViewModel.ApplySummary(result);
                 BindGrid(result);
                 _lastResult = result;
+                AppliedFilters = (from, to, org);
                 ViewModel.CanExport = true;
             }
             catch (OperationCanceledException)
             {
                 // ignore
+            }
+            catch (Exception ex) when (requestId != _requestId)
+            {
+                // D80: a superseded request's failure is not shown over the newer one.
+                _ = ex;
             }
             catch (Exception ex)
             {
@@ -129,13 +158,27 @@ namespace Kor.Operations.Financials
             }
             finally
             {
-                ViewModel.CanRefresh = true;
+                if (requestId == _requestId)
+                    ViewModel.CanRefresh = true;
             }
+        }
+
+        /// <summary>
+        /// D80 (Codex 20 Dec): the P&L view calls this on the presenter it is leaving, so a load still running for the
+        /// old mode cannot write the shared grid, charts or buttons when it completes.
+        /// </summary>
+        public void Cancel()
+        {
+            _requestId++;
+            _cts?.Cancel();
+            ViewModel.CanRefresh = true;
         }
 
         private void ClearStaleData()
         {
             _lastResult = null;
+            AppliedFilters = null;
+            _boundTable = null;
             _lastNetTrend = Array.Empty<decimal>();
             _lastRevenueTrend = Array.Empty<decimal>();
             _lastExpenseTrend = Array.Empty<decimal>();
@@ -163,11 +206,14 @@ namespace Kor.Operations.Financials
             if (result == null || !ViewModel.CanExport)
                 return;
 
-            var from = (ViewModel.FromDate ?? DateTime.Today).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var to = (ViewModel.ToDate ?? DateTime.Today).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var fromDisplay = (ViewModel.FromDate ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var toDisplay = (ViewModel.ToDate ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var org = ViewModel.OrgFilter ?? "";
+            // D78 (Codex 20 Dec): the caption and file name are the filters the result was BUILT with, not the pickers.
+            if (AppliedFilters is not { } applied)
+                return;
+            var from = applied.From.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var to = applied.To.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var fromDisplay = applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var toDisplay = applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var org = applied.Org ?? "";
             var export = BuildExportSnapshot(BuildDataTable(result), result.PeriodColumnNames, ViewModel.HideZeroRows);
 
             var sfd = new SaveFileDialog
@@ -219,12 +265,12 @@ namespace Kor.Operations.Financials
             public string RowKind { get; init; } = "";
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
             public decimal Current { get; init; }
-            public decimal Prior { get; init; }
-            public decimal MoM { get; init; }
-            public decimal MoMPct { get; init; }
-            public decimal YTD { get; init; }
-            public decimal TTM { get; init; }
-            public decimal PctOfRevenue { get; init; }
+            public decimal? Prior { get; init; }
+            public decimal? MoM { get; init; }
+            public decimal? MoMPct { get; init; }
+            public decimal? YTD { get; init; }
+            public decimal? TTM { get; init; }
+            public decimal? PctOfRevenue { get; init; }
         }
 
         private static ExportSnapshot BuildExportSnapshot(DataTable table, string[] periodHeaders, bool hideZeros)
@@ -246,16 +292,26 @@ namespace Kor.Operations.Financials
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
                     Current = r["Current"] is decimal cur ? cur : 0m,
-                    Prior = r["Prior"] is decimal prior ? prior : 0m,
-                    MoM = r["MoM"] is decimal mom ? mom : 0m,
-                    MoMPct = r["MoMPct"] is decimal mp ? mp : 0m,
-                    YTD = r["YTD"] is decimal ytd ? ytd : 0m,
-                    TTM = r["TTM"] is decimal ttm ? ttm : 0m,
-                    PctOfRevenue = r["PctOfRevenue"] is decimal pr ? pr : 0m
+                    Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
+                    MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
+                    MoMPct = r["MoMPct"] is decimal mp ? mp : (decimal?)null,
+                    YTD = r["YTD"] is decimal ytd ? ytd : (decimal?)null,
+                    TTM = r["TTM"] is decimal ttm ? ttm : (decimal?)null,
+                    PctOfRevenue = r["PctOfRevenue"] is decimal pr ? pr : (decimal?)null
                 });
             }
 
             return new ExportSnapshot { PeriodHeaders = periodHeaders, Rows = rows.ToArray() };
+        }
+
+        /// <summary>
+        /// D83 (Codex 20 Dec): a comparison the grid leaves blank (no prior, zero denominator, partial window) is a blank
+        /// cell in the workbook, not 0 / 0%. Used by both P&amp;L workbooks (Billed and GL).
+        /// </summary>
+        internal static void SetNullable(IXLCell cell, decimal? value)
+        {
+            if (value.HasValue)
+                cell.Value = value.Value;
         }
 
         private static void ExportToExcel(string path, ExportSnapshot snap, string fromDisplay, string toDisplay, string org)
@@ -305,12 +361,12 @@ namespace Kor.Operations.Financials
                     ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
 
                 ws.Cell(row, colIndex++).Value = r.Current;
-                ws.Cell(row, colIndex++).Value = r.Prior;
-                ws.Cell(row, colIndex++).Value = r.MoM;
-                ws.Cell(row, colIndex++).Value = r.MoMPct;
-                ws.Cell(row, colIndex++).Value = r.YTD;
-                ws.Cell(row, colIndex++).Value = r.TTM;
-                ws.Cell(row, colIndex++).Value = r.PctOfRevenue;
+                SetNullable(ws.Cell(row, colIndex++), r.Prior);
+                SetNullable(ws.Cell(row, colIndex++), r.MoM);
+                SetNullable(ws.Cell(row, colIndex++), r.MoMPct);
+                SetNullable(ws.Cell(row, colIndex++), r.YTD);
+                SetNullable(ws.Cell(row, colIndex++), r.TTM);
+                SetNullable(ws.Cell(row, colIndex++), r.PctOfRevenue);
 
                 if (string.Equals(r.RowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
                 {
@@ -359,6 +415,7 @@ namespace Kor.Operations.Financials
         private void BindGrid(BilledFinancialsResult result)
         {
             var table = BuildDataTable(result);
+            _boundTable = table;
             _pnlGrid.Columns.Clear();
             _pnlGrid.ItemsSource = null;
 
@@ -440,40 +497,32 @@ namespace Kor.Operations.Financials
             if (result.Periods.Length == 0)
                 return;
 
-            var curIdx = result.Periods.Length - 1;
-            if (result.MaxBilledPeriod.HasValue)
-            {
-                var clamped = Array.FindLastIndex(result.Periods, p => p <= result.MaxBilledPeriod.Value);
-                if (clamped >= 0)
-                    curIdx = clamped;
-            }
-
-            var priorIdx = curIdx >= 1 ? curIdx - 1 : -1;
+            // D77 (Codex 20 Dec): the same comparison windows as the GL P&L (one rule, GlProfitLossService.ExecutiveWindow):
+            // TTM is the 12 months ending at Current, not the last 12 displayed; YTD / TTM / Prior are blank when the range
+            // does not hold them, instead of a partial sum or an assumed zero prior.
+            var fyStartMonth = Math.Clamp(ReadInt(_financialsOptions.FiscalYearStartMonth, 1), 1, 12);
+            var window = GlProfitLossService.ExecutiveWindow(result.Periods, result.MaxBilledPeriod, fyStartMonth);
+            var curIdx = window.CurrentIndex;
+            var priorIdx = window.PriorIndex;
             var curCol = result.PeriodColumnNames[curIdx];
             var priorCol = priorIdx >= 0 ? result.PeriodColumnNames[priorIdx] : null;
             var revenueCurrent = FindGrandValue(dt, "Total Revenue", curCol);
-            var fyStartMonth = Math.Clamp(ReadInt(_financialsOptions.FiscalYearStartMonth, 1), 1, 12);
-            var ytdStart = FiscalYearStartPeriod(result.Periods[curIdx], fyStartMonth);
-            var ytdIndexes = result.Periods
-                .Select((p, idx) => new { p, idx })
-                .Where(x => x.p >= ytdStart && x.idx <= curIdx)
-                .Select(x => x.idx)
-                .ToList();
-            var ttmStart = Math.Max(0, result.Periods.Length - 12);
-            var ttmIndexes = Enumerable.Range(ttmStart, result.Periods.Length - ttmStart).ToList();
 
             foreach (DataRow row in dt.Rows)
             {
                 var cur = ReadDecimal(row, curCol);
-                var prior = priorCol == null ? 0m : ReadDecimal(row, priorCol);
-                var mom = cur - prior;
                 row["Current"] = cur;
-                row["Prior"] = prior;
-                row["MoM"] = mom;
-                if (prior != 0m)
-                    row["MoMPct"] = mom / prior;
-                row["YTD"] = Sum(row, ytdIndexes, result.PeriodColumnNames);
-                row["TTM"] = Sum(row, ttmIndexes, result.PeriodColumnNames);
+                if (priorCol != null)
+                {
+                    var prior = ReadDecimal(row, priorCol);
+                    var mom = cur - prior;
+                    row["Prior"] = prior;
+                    row["MoM"] = mom;
+                    if (prior != 0m)
+                        row["MoMPct"] = mom / prior;
+                }
+                if (window.YtdIndexes != null) row["YTD"] = Sum(row, window.YtdIndexes.ToList(), result.PeriodColumnNames);
+                if (window.TtmIndexes != null) row["TTM"] = Sum(row, window.TtmIndexes.ToList(), result.PeriodColumnNames);
                 if (revenueCurrent != 0m)
                     row["PctOfRevenue"] = cur / revenueCurrent;
                 row["IsAllZero"] = result.PeriodColumnNames.All(c => ReadDecimal(row, c) == 0m);
@@ -902,14 +951,29 @@ namespace Kor.Operations.Financials
             // ratio is sign-stable). |revenue|>0.01 guards both zero and floating-point noise.
             var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
 
-            SummaryRevenue = Math.Abs(revenue).ToString("C0", CultureInfo.CurrentCulture);
-            SummaryExpenses = Math.Abs(expenses).ToString("C0", CultureInfo.CurrentCulture);
+            // D82 (Codex 20 Dec): signed, as Net Income is (Revenue + Other Income - Expenses); Math.Abs showed a net -100
+            // revenue adjustment as +100 and an expense reversal as spend.
+            SummaryRevenue = revenue.ToString("C0", CultureInfo.CurrentCulture);
+            SummaryExpenses = expenses.ToString("C0", CultureInfo.CurrentCulture);
             SummaryNet = net.ToString("C0", CultureInfo.CurrentCulture);
             SummaryMargin = margin.HasValue ? margin.Value.ToString("P1", CultureInfo.CurrentCulture) : "";
-            AsOfLabel = FinancialPostingPeriodLabels.BilledThrough(result.MaxBilledPeriod);
+            // D84 (Codex 20 Dec): the label says which whole months the report covers (a one-day range is its whole
+            // month) and "billed through" is capped at the range's last month; a historical report used to say "Billed
+            // through" the firm's latest invoice month.
+            var lastInRange = result.Periods.Length > 0 ? result.Periods[^1] : (int?)null;
+            var billedThrough = result.MaxBilledPeriod.HasValue && lastInRange.HasValue
+                ? Math.Min(result.MaxBilledPeriod.Value, lastInRange.Value)
+                : result.MaxBilledPeriod;
+            AsOfLabel = FinancialPostingPeriodLabels.BilledThrough(billedThrough)
+                + (result.Periods.Length > 0
+                    ? $" Whole months {PrSummaryPeriod.Label(result.Periods[0].ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(result.Periods[^1].ToString(CultureInfo.InvariantCulture))}."
+                    : "");
 
             var rec = result.Reconciliation;
-            ReconciliationBanner = $"Billed (range): {rec.BilledRangeCad:C0} | Posted to GL: {rec.PostedRangeCad:C0} | Δ {rec.DeltaCad:C0}";
+            var recWindow = rec.FromPeriod > 0 && rec.ToPeriod > 0
+                ? $" ({PrSummaryPeriod.Label(rec.FromPeriod.ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(rec.ToPeriod.ToString(CultureInfo.InvariantCulture))})"
+                : "";
+            ReconciliationBanner = $"Billed (range){recWindow}: {rec.BilledRangeCad:C0} | Posted to GL: {rec.PostedRangeCad:C0} | Δ {rec.DeltaCad:C0}";
             ReconciliationBrush = rec.PostedRangeCad > rec.BilledRangeCad ? FrozenBrush("#FFB91C1C") : FrozenBrush("#FF065F46");
         }
 

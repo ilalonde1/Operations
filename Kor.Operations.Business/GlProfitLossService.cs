@@ -183,8 +183,11 @@ namespace Kor.Operations.Financials
                 }
                 else
                 {
-                    foreach (var line in lines.OrderBy(l => l.SortOrder).ThenBy(l => l.Description))
-                        AddLine(dt, "P&L", 0, (short)0, line.Description, line.SortOrder, line.Code, colByPeriod, amounts);
+                    // D81 (Codex 20 Dec): with no section (parent group) mapping nothing says which lines are revenue
+                    // and which are expense; every line used to get group type 0, so the totals read $0 beside real
+                    // detail. Refuse with the reason instead of showing zero totals.
+                    throw new InvalidOperationException(
+                        $"GL table {tableNo} has no section mapping (GLParentDetail / GLParentGroup), so its lines cannot be classified as revenue or expense. Pick another table or set up the mapping in Deltek.");
                 }
 
                 AddSectionTotals(dt, periodColumnNames);
@@ -272,6 +275,9 @@ namespace Kor.Operations.Financials
             }
         }
 
+        /// <summary>D81: the column naming the grand total a detail line is counted in ("Income", "Expense" or blank).</summary>
+        public const string TotalBucketColumn = "TotalBucket";
+
         private static void AddGrandTotals(
             DataTable dt,
             string[] periodColumnNames,
@@ -286,6 +292,14 @@ namespace Kor.Operations.Financials
 
             var incomeRows = detailRows.Where(r => incomeGroupTypes.Contains(GtOf(r))).ToList();
             var expenseRows = detailRows.Where(r => expenseGroupTypes.Contains(GtOf(r))).ToList();
+
+            // D81 (Codex 20 Dec): each detail line carries the total it is counted in, so a grand-total drill lists the
+            // SAME lines (by group type), not lines whose section name says "revenue" / "expense". A revenue group
+            // named "Fees" used to vanish from the drill, and unclassified lines entered the Net Income drill.
+            if (!dt.Columns.Contains(TotalBucketColumn))
+                dt.Columns.Add(TotalBucketColumn, typeof(string));
+            foreach (var r in incomeRows) r[TotalBucketColumn] = "Income";
+            foreach (var r in expenseRows) r[TotalBucketColumn] = "Expense";
 
             AddGrand("Total Revenue", incomeRows);
             AddGrand("Total Expenses", expenseRows);
@@ -324,14 +338,11 @@ namespace Kor.Operations.Financials
             if (periods.Length == 0)
                 return;
 
-            var curIdx = periods.Length - 1;
-            if (maxPostedPeriod.HasValue)
-            {
-                var clampedIdx = Array.FindLastIndex(periods, p => p <= maxPostedPeriod.Value);
-                if (clampedIdx >= 0)
-                    curIdx = clampedIdx;
-            }
-            var priorIdx = curIdx >= 1 ? curIdx - 1 : -1;
+            var fyStartMonth = ReadInt("Financials.PnL.FiscalYearStartMonth", 1);
+            fyStartMonth = Math.Clamp(fyStartMonth, 1, 12);
+            var window = ExecutiveWindow(periods, maxPostedPeriod, fyStartMonth);
+            var curIdx = window.CurrentIndex;
+            var priorIdx = window.PriorIndex;
 
             var curCol = periodColumnNames[curIdx];
             var priorCol = priorIdx >= 0 ? periodColumnNames[priorIdx] : null;
@@ -348,34 +359,25 @@ namespace Kor.Operations.Financials
                 break;
             }
 
-            var fyStartMonth = ReadInt("Financials.PnL.FiscalYearStartMonth", 1);
-            fyStartMonth = Math.Clamp(fyStartMonth, 1, 12);
-
-            var curFy = FiscalYear(periods[curIdx], fyStartMonth);
-            var ytdIdx = periods
-                .Select((p, idx) => new { p, idx })
-                .Where(x => FiscalYear(x.p, fyStartMonth) == curFy && x.idx <= curIdx)
-                .Select(x => x.idx)
-                .ToList();
-
-            var ttmStart = Math.Max(0, periods.Length - 12);
-            var ttmIdx = Enumerable.Range(ttmStart, periods.Length - ttmStart).ToList();
-
             foreach (DataRow r in dt.Rows)
             {
                 var cur = r[curCol] is decimal cd ? cd : 0m;
-                var prior = (priorCol != null && r[priorCol] is decimal pd) ? pd : 0m;
-                var mom = cur - prior;
-
                 r["Current"] = cur;
-                r["Prior"] = prior;
-                r["MoM"] = mom;
 
-                if (prior != 0m)
-                    r["MoMPct"] = mom / prior;
+                // D77 (Codex 20 Dec): with no prior month in the range, Prior / MoM / MoM % are blank, not "prior = 0".
+                if (priorCol != null)
+                {
+                    var prior = r[priorCol] is decimal pd ? pd : 0m;
+                    var mom = cur - prior;
+                    r["Prior"] = prior;
+                    r["MoM"] = mom;
+                    if (prior != 0m)
+                        r["MoMPct"] = mom / prior;
+                }
 
-                r["YTD"] = Sum(r, ytdIdx);
-                r["TTM"] = Sum(r, ttmIdx);
+                // D77: YTD and TTM only over complete windows ending at the current month; otherwise blank.
+                if (window.YtdIndexes != null) r["YTD"] = Sum(r, window.YtdIndexes.ToList());
+                if (window.TtmIndexes != null) r["TTM"] = Sum(r, window.TtmIndexes.ToList());
 
                 if (revenueCurrent != 0m)
                     r["PctOfRevenue"] = cur / revenueCurrent;
@@ -428,6 +430,39 @@ namespace Kor.Operations.Financials
 
             var slice = (periods.Count <= 12) ? periods : periods.Skip(periods.Count - 12).ToList();
             return slice.Select(PeriodChartLabel).ToArray();
+        }
+
+        /// <summary>
+        /// D77 (Codex 20 Dec): the comparison windows of the P&amp;L executive columns, shared by the GL and Billed P&amp;L
+        /// (BilledFinancialsPresenter used its own copy). Current = the last month on or before the last posted / billed
+        /// month. Prior = the month before it, -1 if not in the range. YTD = fiscal-year start through Current, null if
+        /// the range does not reach back to the fiscal-year start. TTM = the 12 months ending at Current, null if the
+        /// range holds fewer. The old code took TTM as the last 12 DISPLAYED months (two unposted months in, two posted
+        /// out) and treated a missing prior or year start as zero.
+        /// </summary>
+        public static (int CurrentIndex, int PriorIndex, IReadOnlyList<int>? YtdIndexes, IReadOnlyList<int>? TtmIndexes)
+            ExecutiveWindow(IReadOnlyList<int> periods, int? lastPostedPeriod, int fyStartMonth)
+        {
+            var curIdx = periods.Count - 1;
+            if (lastPostedPeriod.HasValue)
+            {
+                var clampedIdx = -1;
+                for (var i = 0; i < periods.Count; i++)
+                    if (periods[i] <= lastPostedPeriod.Value) clampedIdx = i;
+                if (clampedIdx >= 0)
+                    curIdx = clampedIdx;
+            }
+
+            var priorIdx = curIdx >= 1 ? curIdx - 1 : -1;
+
+            var curFy = FiscalYear(periods[curIdx], fyStartMonth);
+            var fyStartPeriod = (fyStartMonth <= periods[curIdx] % 100 ? periods[curIdx] / 100 : (periods[curIdx] / 100) - 1) * 100 + fyStartMonth;
+            IReadOnlyList<int>? ytd = periods.Take(curIdx + 1).Contains(fyStartPeriod)
+                ? Enumerable.Range(0, curIdx + 1).Where(i => FiscalYear(periods[i], fyStartMonth) == curFy).ToList()
+                : null;
+
+            IReadOnlyList<int>? ttm = curIdx >= 11 ? Enumerable.Range(curIdx - 11, 12).ToList() : null;
+            return (curIdx, priorIdx, ytd, ttm);
         }
 
         private static int FiscalYear(int yyyymm, int fyStartMonth)
@@ -679,10 +714,13 @@ SELECT gd.GLGroup,
        s.Org,
        SUM(s.Amount) AS Amount
 FROM [{catalog}].dbo.GLSummary s
-JOIN [{catalog}].dbo.GLGroupDetail gd
-  ON gd.TableNo = ?
- AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
- AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
+-- D81 (Codex 20 Dec): one row per (account, group) however many of the group's ranges overlap, the same EXISTS
+-- membership the line drill uses. A plain JOIN on the ranges counted an account once per overlapping range.
+JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE TableNo = ?) gd
+  ON EXISTS (SELECT 1 FROM [{catalog}].dbo.GLGroupDetail rg
+             WHERE rg.TableNo = gd.TableNo AND rg.GLGroup = gd.GLGroup
+               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + rg.StartAccount, 13)
+               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
 WHERE s.Period >= ? AND s.Period <= ?
 {whereOrg}
 GROUP BY gd.GLGroup, s.Period, s.Org;";

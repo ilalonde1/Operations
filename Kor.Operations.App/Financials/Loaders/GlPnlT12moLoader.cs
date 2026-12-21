@@ -174,10 +174,11 @@ SELECT
     pg.GroupType,
     SUM(s.Amount) AS Total
 FROM [{catalog}].dbo.GLSummary s
-JOIN [{catalog}].dbo.GLGroupDetail gd
-  ON gd.TableNo = ?
- AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
- AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
+JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE TableNo = ?) gd
+  ON EXISTS (SELECT 1 FROM [{catalog}].dbo.GLGroupDetail rg
+             WHERE rg.TableNo = gd.TableNo AND rg.GLGroup = gd.GLGroup
+               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + rg.StartAccount, 13)
+               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
 JOIN [{catalog}].dbo.GLParentDetail pd
   ON pd.TableNo = gd.TableNo
  AND pd.DetailGroupID = gd.GLGroup
@@ -218,7 +219,9 @@ GROUP BY
         var income = incomeCad + (incomeUsa * usdToCadRate);
         var expense = expenseCad + (expenseUsa * usdToCadRate);
         var net = income + expense;
-        return (Math.Abs(income), Math.Abs(expense), net);
+        // D82 (Codex 20 Dec): signed so the Executive caption "Revenue X - Expenses Y" reproduces Net: X = income,
+        // Y = -expense (Net = income + expense). Math.Abs of each could not be reconciled to the net it sat beside.
+        return (income, -expense, net);
     }
 
     private static HashSet<short> ParseGroupTypeSet(string raw, HashSet<short> fallback)

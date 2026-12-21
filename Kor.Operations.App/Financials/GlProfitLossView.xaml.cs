@@ -22,6 +22,8 @@ namespace Kor.Operations.Financials
         private readonly BilledFinancialsPresenter _billedPresenter;
         private readonly GlProfitLossPresenter _presenter;
         private readonly GlProfitLossPresenter _sideBySidePostedPresenter;
+        private GlProfitLossPresenter _postedDrillPresenter = null!;
+        private int _modeSwitchId;
         private bool _initialized;
         private bool _billedInitialized;
         private bool _postedInitialized;
@@ -76,6 +78,9 @@ namespace Kor.Operations.Financials
                 NetTrendLabelGrid,
                 RevExpLabelGrid);
 
+            _postedDrillPresenter = _presenter;
+            PostedPnLGrid.MouseDoubleClick += PnLGrid_MouseDoubleClick;
+
             DataContext = _billedPresenter.ViewModel;
 
             AppServices.GetOptional<AppAiContextBuilder>()?.Register(_billedPresenter.ViewModel);
@@ -107,8 +112,26 @@ namespace Kor.Operations.Financials
             if (!_initialized)
                 return;
 
+            // D80 (Codex 20 Dec): one mode switch at a time. Each switch is numbered; a switch overtaken by a newer click
+            // stops after its await, and the presenters of the other modes are cancelled so a late completion cannot
+            // write the shared grid, charts or buttons.
+            var switchId = ++_modeSwitchId;
             var nextMode = GetSelectedMode();
+            if (nextMode == PnlViewMode.Posted)
+            {
+                _billedPresenter.Cancel();
+                _sideBySidePostedPresenter.Cancel();
+            }
+            else
+            {
+                _presenter.Cancel();
+                if (nextMode == PnlViewMode.Billed)
+                    _sideBySidePostedPresenter.Cancel();
+            }
+
             await EnsureModeInitializedAsync(nextMode).ConfigureAwait(true);
+            if (switchId != _modeSwitchId)
+                return;
             CopyFilters(_currentMode, nextMode);
             _currentMode = nextMode;
             ApplyViewMode();
@@ -139,9 +162,10 @@ namespace Kor.Operations.Financials
             DataContext = _billedPresenter.ViewModel;
             BilledExpander.Header = "Billed P&L (LedgerAR)";
             BilledExpander.Visibility = Visibility.Visible;
-            BilledExpander.IsExpanded = !IsSideBySideMode;
+            // D79 (Codex 20 Dec): "Both" shows both grids open; it used to start with both collapsed.
+            BilledExpander.IsExpanded = true;
             PostedExpander.Visibility = IsSideBySideMode ? Visibility.Visible : Visibility.Collapsed;
-            PostedExpander.IsExpanded = false;
+            PostedExpander.IsExpanded = IsSideBySideMode;
             FlipSignCheckBox.Visibility = Visibility.Collapsed;
             ReconciliationPanel.Visibility = _billedPresenter.ViewModel.ReconciliationVisibility;
             PostedLagPanel.Visibility = Visibility.Collapsed;
@@ -163,6 +187,8 @@ namespace Kor.Operations.Financials
                 _sideBySidePostedPresenter.ViewModel.ToDate = _presenter.ViewModel.ToDate;
                 _sideBySidePostedPresenter.ViewModel.OrgFilter = _presenter.ViewModel.OrgFilter;
                 _sideBySidePostedPresenter.ViewModel.HideZeroRows = _presenter.ViewModel.HideZeroRows;
+                // D79 (Codex 20 Dec): the side-by-side posted grid follows the posted sign setting.
+                _sideBySidePostedPresenter.ViewModel.FlipSign = _presenter.ViewModel.FlipSign;
                 return;
             }
 
@@ -174,6 +200,7 @@ namespace Kor.Operations.Financials
             _sideBySidePostedPresenter.ViewModel.ToDate = _billedPresenter.ViewModel.ToDate;
             _sideBySidePostedPresenter.ViewModel.OrgFilter = _billedPresenter.ViewModel.OrgFilter;
             _sideBySidePostedPresenter.ViewModel.HideZeroRows = _billedPresenter.ViewModel.HideZeroRows;
+            _sideBySidePostedPresenter.ViewModel.FlipSign = _presenter.ViewModel.FlipSign;
         }
 
         private void CopyFilters(PnlViewMode fromMode, PnlViewMode toMode)
@@ -220,6 +247,15 @@ namespace Kor.Operations.Financials
             {
                 await _billedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
                 await _sideBySidePostedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
+                // D79 (Codex 20 Dec): the screen shows the Billed view model, so a posted failure was invisible. Show it.
+                var postedError = _sideBySidePostedPresenter.ViewModel.ErrorMessage;
+                if (!string.IsNullOrWhiteSpace(postedError))
+                {
+                    var billedError = _billedPresenter.ViewModel.ErrorMessage;
+                    _billedPresenter.ViewModel.SetError(string.IsNullOrWhiteSpace(billedError)
+                        ? "Posted GL P&L: " + postedError
+                        : billedError + "\nPosted GL P&L: " + postedError);
+                }
             }
             else
             {
@@ -294,6 +330,9 @@ namespace Kor.Operations.Financials
 
             if (IsSideBySideMode)
             {
+                // D79 (Codex 20 Dec): "Both" exports both, each to its own named workbook (PnL_Billed_..., PnL_GL_...).
+                // The button is enabled by the Billed result; it used to write only the posted one.
+                await _billedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
                 await _sideBySidePostedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
                 return;
             }
@@ -364,9 +403,10 @@ namespace Kor.Operations.Financials
             {
                 Mouse.OverrideCursor = Cursors.Wait;
                 var service = AppServices.Get<BilledFinancialsService>();
-                var orgFilter = string.IsNullOrWhiteSpace(_billedPresenter.ViewModel.OrgFilter)
-                    ? null
-                    : _billedPresenter.ViewModel.OrgFilter.Trim();
+                // D78 (Codex 20 Dec): drill with the org the grid was built with, not an edited-but-not-refreshed picker.
+                if (_billedPresenter.AppliedFilters is not { } applied)
+                    return;
+                var orgFilter = applied.Org;
                 var detail = await service.LoadLedgerTransactionsAsync(
                     periodRow.Account,
                     periodRow.PeriodInt,
@@ -460,8 +500,11 @@ namespace Kor.Operations.Financials
 
         private void PnLGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (PnLGrid.SelectedItem is not DataRowView rowView)
+            // D79 (Codex 20 Dec): the side-by-side posted grid drills too (it had no handler); the drill reads the
+            // presenter of the grid that was clicked.
+            if (sender is not DataGrid grid || grid.SelectedItem is not DataRowView rowView)
                 return;
+            _postedDrillPresenter = ReferenceEquals(grid, PostedPnLGrid) ? _sideBySidePostedPresenter : _presenter;
 
             if (!IsDataGridRowDoubleClick(e))
                 return;
@@ -507,7 +550,7 @@ namespace Kor.Operations.Financials
 
         private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
         {
-            var result = _presenter.CurrentResult;
+            var result = _postedDrillPresenter.CurrentResult;
             if (result == null)
                 return new List<PnLContributorRow>();
 
@@ -515,10 +558,12 @@ namespace Kor.Operations.Financials
                 .Where(r => string.Equals(Convert.ToString(r["RowKind"]), "Detail", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
-            static bool IsExpenseSection(string s) => s.IndexOf("expense", StringComparison.OrdinalIgnoreCase) >= 0;
-            static bool IsIncomeSection(string s)
-                => s.IndexOf("revenue", StringComparison.OrdinalIgnoreCase) >= 0
-                   || (s.IndexOf("income", StringComparison.OrdinalIgnoreCase) >= 0 && s.IndexOf("expense", StringComparison.OrdinalIgnoreCase) < 0);
+            // D81 (Codex 20 Dec): the grand-total drill lists the lines the total actually counts (the service tags each
+            // with its bucket by group type), not lines whose section NAME contains "revenue" / "expense".
+            string BucketOf(DataRow r)
+                => r.Table.Columns.Contains(GlProfitLossService.TotalBucketColumn)
+                    ? Convert.ToString(r[GlProfitLossService.TotalBucketColumn]) ?? string.Empty
+                    : string.Empty;
 
             IEnumerable<DataRow> src = detailRows;
             if (string.Equals(rowKind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
@@ -528,11 +573,11 @@ namespace Kor.Operations.Financials
             else if (string.Equals(rowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.Equals(lineItem, "Total Revenue", StringComparison.OrdinalIgnoreCase))
-                    src = detailRows.Where(r => IsIncomeSection(Convert.ToString(r["Section"]) ?? string.Empty));
+                    src = detailRows.Where(r => BucketOf(r) == "Income");
                 else if (string.Equals(lineItem, "Total Expenses", StringComparison.OrdinalIgnoreCase))
-                    src = detailRows.Where(r => IsExpenseSection(Convert.ToString(r["Section"]) ?? string.Empty));
+                    src = detailRows.Where(r => BucketOf(r) == "Expense");
                 else
-                    src = detailRows;
+                    src = detailRows.Where(r => BucketOf(r) is "Income" or "Expense");
             }
 
             return src
@@ -549,7 +594,7 @@ namespace Kor.Operations.Financials
 
         private List<PnLPeriodAmountRow> BuildPeriodRows(DataRow row)
         {
-            var result = _presenter.CurrentResult;
+            var result = _postedDrillPresenter.CurrentResult;
             if (result == null || result.PeriodColumnNames == null || result.PeriodColumnNames.Length == 0)
                 return new List<PnLPeriodAmountRow>();
 
@@ -662,18 +707,19 @@ namespace Kor.Operations.Financials
 
         private async Task OpenPeriodDetailDrilldownAsync(PnLPeriodAmountRow row)
         {
-            if (row == null || row.LineGroupCode == null || row.Period <= 0 || _presenter.ViewModel.SelectedTable == null)
+            // D78 (Codex 20 Dec): drill with the table, org and sign the grid was built with, not the edited pickers.
+            if (row == null || row.LineGroupCode == null || row.Period <= 0 || _postedDrillPresenter.AppliedFilters is not { } applied)
                 return;
 
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
-                var detail = await _presenter.LoadLineItemTransactionsAsync(
-                    tableNo: _presenter.ViewModel.SelectedTable.TableNo,
+                var detail = await _postedDrillPresenter.LoadLineItemTransactionsAsync(
+                    tableNo: applied.TableNo,
                     glGroup: row.LineGroupCode.Value,
                     period: row.Period,
-                    orgFilter: _presenter.ViewModel.OrgFilter,
-                    flipSign: _presenter.ViewModel.FlipSign,
+                    orgFilter: applied.Org,
+                    flipSign: applied.FlipSign,
                     cancelToken: CancellationToken.None).ConfigureAwait(true);
 
                 if (detail == null || detail.Count == 0)

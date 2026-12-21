@@ -127,9 +127,9 @@ namespace Kor.Operations.Financials
                     .ToArray();
                 var trendLabels = TrendLabels(periods);
                 var maxBilledPeriod = LoadMaxBilledPeriod(cn, org, revenueAccounts, ct);
-                var reconciliationEndPeriod = maxBilledPeriod.HasValue
-                    ? Math.Min(maxPeriod, maxBilledPeriod.Value)
-                    : maxPeriod;
+                // D84 (Codex 20 Dec): the reconciliation covers the WHOLE selected range (like for like with the grid). It
+                // used to stop at the last billed month, so a later GL-only correction inside the range was left out.
+                var reconciliationEndPeriod = maxPeriod;
                 var reconciliation = LoadReconciliation(
                     cn,
                     org,
@@ -355,7 +355,7 @@ GROUP BY Account, Period, Org;";
             var maxPostedPeriod = LoadMaxPostedPeriod(cn, orgFilter, ct);
             var prefixes = ExtractAccountPrefixes(revenueAccounts);
             if (prefixes.Count == 0)
-                return new BilledPostedReconciliation(billedRange, 0m, billedRange, maxPostedPeriod);
+                return new BilledPostedReconciliation(billedRange, 0m, billedRange, maxPostedPeriod, rangeStartPeriod, rangeEndPeriod);
 
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -374,7 +374,7 @@ GROUP BY Account, Period, Org;";
             AddNullableOrgParameters(cmd, orgFilter);
 
             var posted = ReadAmountRows(cmd, ct).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
-            return new BilledPostedReconciliation(billedRange, posted, billedRange - posted, maxPostedPeriod);
+            return new BilledPostedReconciliation(billedRange, posted, billedRange - posted, maxPostedPeriod, rangeStartPeriod, rangeEndPeriod);
         }
 
         private static IReadOnlyList<BilledLine> BuildLines(
@@ -897,5 +897,8 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         decimal BilledRangeCad,
         decimal PostedRangeCad,
         decimal DeltaCad,
-        int? MaxPostedPeriod);
+        int? MaxPostedPeriod,
+        // D84 (Codex 20 Dec): the months the reconciliation compares (yyyyMM, inclusive).
+        int FromPeriod = 0,
+        int ToPeriod = 0);
 }

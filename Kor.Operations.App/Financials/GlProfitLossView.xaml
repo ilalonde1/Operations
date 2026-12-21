@@ -278,7 +278,7 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_RevVsExpTrend}" Cursor="Hand" Margin="0,0,10,0">
-                                        <TextBlock Text="Rev vs Exp (Last 12)" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Top"/>
+                                        <TextBlock Text="Rev vs Exp (Last 12, sizes only)" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Top"/>
                                         <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                             <TextBlock Style="{StaticResource InfoIconText}"/>
                                         </Border>

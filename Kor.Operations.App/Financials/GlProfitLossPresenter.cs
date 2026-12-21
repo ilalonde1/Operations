@@ -66,7 +66,21 @@ namespace Kor.Operations.Financials
             _netTrendLabelGrid = netTrendLabelGrid ?? throw new ArgumentNullException(nameof(netTrendLabelGrid));
             _revExpLabelGrid = revExpLabelGrid ?? throw new ArgumentNullException(nameof(revExpLabelGrid));
             ViewModel = new GlProfitLossViewModel(_financialsOptions);
+            // D78 (Codex 20 Dec): Hide zeros applies to the grid at once, as in the Billed presenter.
+            ViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(GlProfitLossViewModel.HideZeroRows) && _lastResult?.Table is { } t)
+                    t.DefaultView.RowFilter = ViewModel.HideZeroRows ? "IsAllZero = 0" : "";
+            };
         }
+
+        private int _requestId;
+
+        /// <summary>
+        /// D78 (Codex 20 Dec): the filters the result on screen was built with; export and drill use these, not the
+        /// pickers.
+        /// </summary>
+        public (short TableNo, string TableDisplay, DateTime From, DateTime To, string? Org, bool FlipSign)? AppliedFilters { get; private set; }
 
         public GlProfitLossViewModel ViewModel { get; }
 
@@ -112,6 +126,8 @@ namespace Kor.Operations.Financials
         {
             _cts?.Cancel();
             _cts = new CancellationTokenSource();
+            // D80 (Codex 20 Dec): only the newest request writes the grid, charts and buttons.
+            var requestId = ++_requestId;
 
             ViewModel.ClearMessages();
             ViewModel.CanRefresh = false;
@@ -124,33 +140,47 @@ namespace Kor.Operations.Financials
                 var to = (ViewModel.ToDate ?? DateTime.Today).Date;
                 if (to < from)
                 {
+                    // D78 (Codex 20 Dec): an invalid range clears the old numbers instead of leaving them under it.
+                    ClearStaleData();
                     ViewModel.SetError("Invalid date range: 'To' must be on or after 'From'.");
                     return;
                 }
 
                 if (ViewModel.SelectedTable == null)
                 {
+                    ClearStaleData();
                     ViewModel.SetError("No GL table selected.");
                     return;
                 }
 
+                var table = ViewModel.SelectedTable;
+                var org = ViewModel.OrgFilter;
+                var flip = ViewModel.FlipSign;
                 var result = await _service.BuildProfitLossAsync(
-                    tableNo: ViewModel.SelectedTable.TableNo,
+                    tableNo: table.TableNo,
                     fromDate: from,
                     toDate: to,
-                    orgFilter: ViewModel.OrgFilter,
-                    flipSign: ViewModel.FlipSign,
+                    orgFilter: org,
+                    flipSign: flip,
                     forceRefresh: forceRefresh,
                     cancelToken: _cts.Token).ConfigureAwait(true);
+                if (requestId != _requestId)
+                    return;
 
                 ViewModel.ApplySummary(result);
                 BindGrid(result);
                 _lastResult = result;
+                AppliedFilters = (table.TableNo, table.Display ?? "", from, to, org, flip);
                 ViewModel.CanExport = true;
             }
             catch (OperationCanceledException)
             {
                 // ignore
+            }
+            catch (Exception ex) when (requestId != _requestId)
+            {
+                // D80: a superseded request's failure is not shown over the newer one.
+                _ = ex;
             }
             catch (Exception ex)
             {
@@ -163,13 +193,26 @@ namespace Kor.Operations.Financials
             }
             finally
             {
-                ViewModel.CanRefresh = true;
+                if (requestId == _requestId)
+                    ViewModel.CanRefresh = true;
             }
+        }
+
+        /// <summary>
+        /// D80 (Codex 20 Dec): the P&L view calls this on the presenter it is leaving, so a load still running for the
+        /// old mode cannot write the shared grid, charts or buttons when it completes.
+        /// </summary>
+        public void Cancel()
+        {
+            _requestId++;
+            _cts?.Cancel();
+            ViewModel.CanRefresh = true;
         }
 
         private void ClearStaleData()
         {
             _lastResult = null;
+            AppliedFilters = null;
             _lastNetTrend = Array.Empty<decimal>();
             _lastRevenueTrend = Array.Empty<decimal>();
             _lastExpenseTrend = Array.Empty<decimal>();
@@ -208,13 +251,16 @@ namespace Kor.Operations.Financials
             if (result == null || !ViewModel.CanExport)
                 return;
 
-            var tableNo = ViewModel.SelectedTable?.TableNo ?? (short)0;
-            var from = (ViewModel.FromDate ?? DateTime.Today).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var to = (ViewModel.ToDate ?? DateTime.Today).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var fromDisplay = (ViewModel.FromDate ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var toDisplay = (ViewModel.ToDate ?? DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var tableDisplay = ViewModel.SelectedTable?.Display ?? "";
-            var org = ViewModel.OrgFilter ?? "";
+            // D78 (Codex 20 Dec): caption and file name from the filters the result was BUILT with.
+            if (AppliedFilters is not { } applied)
+                return;
+            var tableNo = applied.TableNo;
+            var from = applied.From.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var to = applied.To.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var fromDisplay = applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var toDisplay = applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var tableDisplay = applied.TableDisplay;
+            var org = applied.Org ?? "";
             var hideZeros = ViewModel.HideZeroRows;
 
             var export = BuildExportSnapshot(result, hideZeros);
@@ -445,12 +491,12 @@ namespace Kor.Operations.Financials
             public string RowKind { get; init; } = "";
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
             public decimal Current { get; init; }
-            public decimal Prior { get; init; }
-            public decimal MoM { get; init; }
-            public decimal MoMPct { get; init; }
-            public decimal YTD { get; init; }
-            public decimal TTM { get; init; }
-            public decimal PctOfRevenue { get; init; }
+            public decimal? Prior { get; init; }
+            public decimal? MoM { get; init; }
+            public decimal? MoMPct { get; init; }
+            public decimal? YTD { get; init; }
+            public decimal? TTM { get; init; }
+            public decimal? PctOfRevenue { get; init; }
         }
 
         private static ExportSnapshot BuildExportSnapshot(GlProfitLossService.BuildResult result, bool hideZeros)
@@ -474,12 +520,12 @@ namespace Kor.Operations.Financials
                     RowKind = Convert.ToString(r["RowKind"]) ?? "",
                     PeriodValues = periodValues,
                     Current = r["Current"] is decimal cur ? cur : 0m,
-                    Prior = r["Prior"] is decimal prior ? prior : 0m,
-                    MoM = r["MoM"] is decimal mom ? mom : 0m,
-                    MoMPct = r["MoMPct"] is decimal mp ? mp : 0m,
-                    YTD = r["YTD"] is decimal ytd ? ytd : 0m,
-                    TTM = r["TTM"] is decimal ttm ? ttm : 0m,
-                    PctOfRevenue = r["PctOfRevenue"] is decimal pr ? pr : 0m,
+                    Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
+                    MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
+                    MoMPct = r["MoMPct"] is decimal mp ? mp : (decimal?)null,
+                    YTD = r["YTD"] is decimal ytd ? ytd : (decimal?)null,
+                    TTM = r["TTM"] is decimal ttm ? ttm : (decimal?)null,
+                    PctOfRevenue = r["PctOfRevenue"] is decimal pr ? pr : (decimal?)null,
                 });
             }
 
@@ -539,12 +585,12 @@ namespace Kor.Operations.Financials
                     ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
 
                 ws.Cell(row, colIndex++).Value = r.Current;
-                ws.Cell(row, colIndex++).Value = r.Prior;
-                ws.Cell(row, colIndex++).Value = r.MoM;
-                ws.Cell(row, colIndex++).Value = r.MoMPct;
-                ws.Cell(row, colIndex++).Value = r.YTD;
-                ws.Cell(row, colIndex++).Value = r.TTM;
-                ws.Cell(row, colIndex++).Value = r.PctOfRevenue;
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.Prior);
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoM);
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoMPct);
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.YTD);
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.TTM);
+                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.PctOfRevenue);
 
                 if (string.Equals(r.RowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
                 {
@@ -990,8 +1036,11 @@ namespace Kor.Operations.Financials
             // (revenue and net pick up the same sign convention so the ratio is stable).
             var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
 
-            SummaryRevenue = Math.Abs(revenue).ToString("C0", CultureInfo.CurrentCulture);
-            SummaryExpenses = Math.Abs(expenses).ToString("C0", CultureInfo.CurrentCulture);
+            // D82 (Codex 20 Dec): signed, so Revenue - Expenses = Net on the cards under either sign setting. Net Income is
+            // income rows + expense rows, so the expense card shows -(Total Expenses). Math.Abs turned a net -100 revenue
+            // month into +100 while net and margin kept the sign.
+            SummaryRevenue = revenue.ToString("C0", CultureInfo.CurrentCulture);
+            SummaryExpenses = (-expenses).ToString("C0", CultureInfo.CurrentCulture);
             SummaryNet = net.ToString("C0", CultureInfo.CurrentCulture);
             SummaryMargin = margin.HasValue ? margin.Value.ToString("P1", CultureInfo.CurrentCulture) : "";
             MaxPostedPeriod = result.MaxPostedPeriod;
