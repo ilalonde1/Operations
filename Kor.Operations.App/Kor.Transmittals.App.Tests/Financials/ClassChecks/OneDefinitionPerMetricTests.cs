@@ -1,0 +1,484 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Kor.Operations.App.Options;
+using Kor.Operations.Financials;
+using Kor.Operations.PMTools;
+using Xunit;
+using PartnerRow = Kor.Operations.Financials.BilledFinancialsService.PartnerBilledRevenueRow;
+
+namespace Kor.Operations.App.Tests.Financials.ClassChecks;
+
+/// <summary>
+/// Financials class check C2 (board row 10469, office rule 11): ONE METRIC, ONE DEFINITION. The class: one metric is
+/// computed or described in two places (two formulas, a copied method, a tooltip or dictionary text written apart from
+/// the code) and the two drift, so the screen, its detail, its tooltip and the KPI Dictionary disagree. Codex 20 Dec:
+/// D17 D18 D20 D22 D24 D74 D77 D86 D87 D92 D95 D96.
+///
+/// COMPARES, part (a), the dictionary and the screens:
+///  - every metric Key a screen names (every <c>FinancialMetricTooltip Key=</c> in every app XAML, every prefixed key
+///    literal in app C#) resolves through the production <c>TryGetTooltipText</c>;
+///  - no two definitions share a display name (the 8 found on 21 Dec are a known list the test asserts on, row 10464);
+///  - no DataGrid column on a Financials / PM Tools screen whose header IS a dictionary display name carries its own
+///    literal tooltip (known list, so a new one fails);
+///  - the Overview's Budget Src tooltip and the HoursBudgeted entry name exactly the budget sources FinancialsService
+///    writes (D96; read from the source, the service needs Deltek).
+/// COMPARES, part (b), metrics computed by two code paths, the same synthetic input through both production paths:
+///  - every column of the PM and DM summary grids (from the XAML) against the figure the detail panel shows for the
+///    same row (D20);
+///  - the Partner Financials header streak against the project streak, over every subset of six months (D74);
+///  - the project detail badge against its risk drivers, over a sweep of hours, budgets and billing (D87);
+///  - every method name declared in two or more Financials / PM Tools types (found by reflection) must be classified:
+///    both copies call one shared rule (read from the IL), or a stated reason they are different things (D77, D22);
+///  - D18 (Overview vs Analytics budget): one budget method called by both - SKIPPED until the lead lands Ian's ruling.
+/// DOES NOT COMPARE: what any description SAYS against what the code does, beyond the budget sources (D24, D92, D96's
+/// other entries are their own tests in AnalyticsAuditW2Tests / FinancialsSharedAuditFixesTests); D17 and D86 (the
+/// Overview half is SQL only Deltek runs: no offline path, not covered here); literal tooltips on columns whose header
+/// is not a display name; template columns of the PM / DM grids; the WPF rendering.
+/// SAME-CLASS FAULTS IT WOULD NOT CATCH: a detail panel or tooltip that restates a metric under a different name with
+/// its own wording (e.g. the PM grid's "Billed" tooltip still says "Weighted % of fee billed" while the detail says
+/// unposted invoices are included); an inline copy of a formula inside a larger method (D18's Analytics budget is
+/// inline in a SQL reader loop, so the copy detector cannot see it by name).
+/// </summary>
+public sealed class OneDefinitionPerMetricTests
+{
+    private static string Root => XamlStaticResourceOrderTests.GetRepoRoot();
+    private static string App => Path.Combine(Root, "Kor.Operations.App");
+
+    private static IEnumerable<string> AppFiles(string pattern) => Directory
+        .EnumerateFiles(App, pattern, SearchOption.AllDirectories)
+        .Where(f => !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)
+                 && !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)
+                 && !f.Contains("Kor.Transmittals.App.Tests", StringComparison.OrdinalIgnoreCase));
+
+    private static string Rel(string f) => Path.GetRelativePath(Root, f).Replace('\\', '/');
+
+    // ── (a) the dictionary and the screens ─────────────────────────────────────────────────────
+
+    [Fact]
+    public void EveryMetricKeyAScreenNames_ResolvesInTheDictionary()
+    {
+        var named = new List<(string Key, string Where)>();
+        foreach (var f in AppFiles("*.xaml"))
+            foreach (Match m in Regex.Matches(File.ReadAllText(f), @"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)"))
+                named.Add((m.Groups[1].Value, Rel(f)));
+
+        // Key literals in C#: a quoted word whose prefix (before the first _) is a prefix the dictionary uses 3+ times.
+        var prefixes = FinancialMetricDefinitions.Definitions.Keys.Where(k => k.Contains('_'))
+            .GroupBy(k => k[..k.IndexOf('_')], StringComparer.Ordinal).Where(g => g.Count() >= 3).Select(g => g.Key).ToHashSet();
+        var literal = new Regex("\"(" + string.Join("|", prefixes.Select(Regex.Escape)) + @")_[A-Za-z0-9_]+""");
+        foreach (var f in AppFiles("*.cs").Where(f => !f.Replace('\\', '/').Contains("/MetricDefinitions/", StringComparison.Ordinal)))
+            foreach (Match m in literal.Matches(File.ReadAllText(f)))
+                named.Add((m.Value.Trim('"'), Rel(f)));
+
+        Assert.True(named.Count > 100, $"only {named.Count} keys found on screens: the scan is broken");
+        var missing = named.Where(n => FinancialMetricDefinitions.TryGetTooltipText(n.Key) is null)
+            .Select(n => $"{n.Key} ({n.Where})").Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0,
+            $"{missing.Count} of {named.Count} metric keys named by a screen have no dictionary text: " + string.Join("; ", missing));
+    }
+
+    /// <summary>D95's remaining instances (21 Dec, the same 8 on the old and the new code): one name, two definitions.
+    /// The lookup now refuses them (W1); the dictionary still shows two entries under one name. Row 10464.</summary>
+    private static readonly string[] KnownSharedDisplayNames =
+    {
+        "% Billed", "AR Outstanding", "Backlog", "Billable %", "Delivery Risk", "Fee", "Inspection Hours", "Project Manager",
+    };
+
+    [Fact]
+    public void NoTwoDefinitionsShareADisplayName_BeyondTheKnownList()
+    {
+        var shared = FinancialMetricDefinitions.Definitions.Values
+            .GroupBy(d => d.DisplayName.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .ToDictionary(g => g.Key, g => string.Join(" / ", g.Select(d => d.Key)), StringComparer.OrdinalIgnoreCase);
+
+        var added = shared.Keys.Except(KnownSharedDisplayNames, StringComparer.OrdinalIgnoreCase).Select(k => $"{k} = {shared[k]}").ToList();
+        Assert.True(added.Count == 0, "D95 class: a display name now names two definitions: " + string.Join("; ", added));
+        var gone = KnownSharedDisplayNames.Except(shared.Keys, StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.True(gone.Count == 0, "Fixed, take it off KnownSharedDisplayNames: " + string.Join("; ", gone));
+    }
+
+    /// <summary>A Financials / PM Tools grid column headed with a dictionary display name and carrying its own literal
+    /// tooltip: two texts for one metric. Known on 21 Dec (file|header), row 10464.</summary>
+    private static readonly string[] KnownLiteralTooltipsOnDictionaryColumns =
+    {
+        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice).
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|% Billed",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Total Fee",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Drafting Hours",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Engineering Hours",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Total Fee",
+        // Identity fields, not figures (allowed: a field's name, nothing computed).
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Drafting Manager",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Opened",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Phase",
+        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Project #",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Drafting Manager",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Project Manager",
+    };
+
+    private static IEnumerable<string> ScreenXaml() => AppFiles("*.xaml").Where(f =>
+    {
+        var r = f.Replace('\\', '/');
+        return r.Contains("/Financials/", StringComparison.Ordinal) || r.Contains("/PMTools/", StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void NoGridColumnNamedByTheDictionary_CarriesItsOwnTooltipText()
+    {
+        var names = FinancialMetricDefinitions.Definitions.Values.Select(d => d.DisplayName.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var found = new List<string>();
+        var columns = 0;
+        foreach (var f in ScreenXaml())
+        {
+            var doc = XDocument.Load(f);
+            foreach (var col in doc.Descendants().Where(e => e.Name.LocalName.StartsWith("DataGrid", StringComparison.Ordinal)
+                                                          && e.Name.LocalName.EndsWith("Column", StringComparison.Ordinal)))
+            {
+                columns++;
+                var header = (string?)col.Attribute("Header");
+                if (header is null || !names.Contains(header.Trim())) continue;
+                var tip = col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value;
+                if (tip is null || tip.TrimStart().StartsWith("{", StringComparison.Ordinal)) continue;
+                found.Add($"{Rel(f)}|{header.Trim()}");
+            }
+        }
+        Assert.True(columns > 50, $"only {columns} grid columns found: the scan is broken");
+        var added = found.Except(KnownLiteralTooltipsOnDictionaryColumns, StringComparer.Ordinal).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList();
+        Assert.True(added.Count == 0,
+            $"{added.Count} grid columns (of {columns}) are headed with a dictionary name but say their own text: " + string.Join("; ", added));
+        var gone = KnownLiteralTooltipsOnDictionaryColumns.Except(found, StringComparer.Ordinal).ToList();
+        Assert.True(gone.Count == 0, "Fixed, take it off the known list: " + string.Join("; ", gone));
+    }
+
+    [Fact]
+    public void TheBudgetSourceTooltipAndTheDictionary_NameExactlyTheSourcesTheOverviewWrites()
+    {
+        // The sources FinancialsService writes into BudgetSource (it needs Deltek to run, so read from its source).
+        var service = File.ReadAllText(Path.Combine(App, "Financials", "FinancialsService.cs"));
+        var written = Regex.Matches(service, @"budgetSource\s*=\s*\$?""([A-Za-z ]+?)(?:\s*\(\{[^""]*)?""")
+            .Select(m => m.Groups[1].Value.Trim()).Distinct().ToList();
+        Assert.True(written.Count >= 2, "budget sources not found in FinancialsService: " + string.Join(", ", written));
+
+        var xaml = XDocument.Load(Path.Combine(App, "Financials", "FinancialsWindow.xaml"));
+        var col = xaml.Descendants().Single(e => (string?)e.Attribute("Header") == "Budget Src");
+        var tip = col.Attributes().First(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal)).Value;
+        var entry = FinancialMetricDefinitions.Definitions["HoursBudgeted"].Description;
+
+        var faults = new List<string>();
+        foreach (var s in written)
+        {
+            if (!tip.Contains(s, StringComparison.Ordinal)) faults.Add($"Budget Src tooltip does not name '{s}'");
+            if (!entry.Contains(s, StringComparison.Ordinal)) faults.Add($"HoursBudgeted entry does not name '{s}'");
+        }
+        // A source the code never writes, offered as one: "Deltek (entered ...)" / "Deltek budget if entered".
+        foreach (var (text, where) in new[] { (tip, "Budget Src tooltip"), (entry, "HoursBudgeted entry") })
+            if (Regex.IsMatch(text, @"Deltek \(entered|Deltek budget if entered", RegexOptions.IgnoreCase))
+                faults.Add($"{where} offers a Deltek-entered budget, which FinancialsService never writes (sources: {string.Join(", ", written)})");
+        Assert.True(faults.Count == 0, "D96: " + string.Join("; ", faults));
+    }
+
+    // ── (b) one metric, two code paths ─────────────────────────────────────────────────────────
+
+    /// <summary>PM / DM grid header to the detail label showing the same figure. A grid column missing here fails.
+    /// "Contains": the detail shows the figure inside a longer text (the split).</summary>
+    private static readonly Dictionary<string, (string? Label, bool Contains)> GridToDetail = new(StringComparer.Ordinal)
+    {
+        ["Project Manager"] = (null, false),   // the row's identity: the detail title
+        ["Drafting Manager"] = (null, false),
+        ["#"] = ("Projects", false),
+        ["Total Fee"] = ("Total Fee", false),
+        ["Billed"] = ("% Billed", false),
+        ["Eng"] = ("Engineering Hours", false),
+        ["Draft"] = ("Drafting Hours", false),
+        ["E%"] = ("Eng / Draft Split", true),
+        ["$/Hr"] = ("Fee Per Hour", false),
+        ["Sub%"] = ("Subconsultant %", false),
+        ["AR 90+"] = ("AR 90+ Days", false),
+    };
+
+    [Theory]
+    [InlineData("PmSummaryRows", "PM")]
+    [InlineData("DmSummaryRows", "DM")]
+    public void EverySummaryGridColumn_ShowsTheSameFigureInTheDetail(string itemsSource, string role)
+    {
+        // Every number distinct, and unposted billing present, so a column bound to a sibling property shows.
+        var row = new PmPerformanceSummaryRow
+        {
+            Pm = "Alice", ProjectCount = 3, TotalFee = 100_000, TotalFeeBilled = 40_000, TotalUnpostedFeeBilled = 20_000,
+            TotalEngHrs = 700, TotalDraftHrs = 300, TotalSubCost = 7_000, TotalArOutstanding = 9_000, TotalAr90Plus = 1_234,
+        };
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetPmSummaryDetail(row, role);
+        var detail = vm.DetailMetrics.Where(m => !m.IsHeader).ToDictionary(m => m.Label, m => m.Value, StringComparer.Ordinal);
+
+        var xaml = XDocument.Load(Path.Combine(App, "PMTools", "HistoricalAnalyticsWindow.xaml"));
+        var grid = xaml.Descendants().Single(e => e.Name.LocalName == "DataGrid" && (string?)e.Attribute("ItemsSource") == "{Binding " + itemsSource + "}");
+        var columns = grid.Descendants().Where(e => e.Name.LocalName == "DataGridTextColumn").ToList();
+        Assert.True(columns.Count >= 8, $"{itemsSource}: only {columns.Count} columns found");
+
+        var faults = new List<string>();
+        foreach (var col in columns)
+        {
+            var header = (string?)col.Attribute("Header") ?? "";
+            if (!GridToDetail.TryGetValue(header, out var map)) { faults.Add($"column '{header}' is not mapped to a detail figure"); continue; }
+            if (map.Label is null) continue;
+            var shown = GridText(row, (string?)col.Attribute("Binding") ?? "");
+            if (!detail.TryGetValue(map.Label, out var inDetail)) { faults.Add($"'{header}' {shown}: the detail has no '{map.Label}'"); continue; }
+            var same = map.Contains ? inDetail.Contains(shown, StringComparison.Ordinal) : inDetail == shown;
+            if (!same) faults.Add($"'{header}' shows {shown}, the detail's '{map.Label}' shows {inDetail}");
+        }
+        Assert.True(faults.Count == 0, $"D20 class, {role} grid vs detail ({columns.Count} columns): " + string.Join("; ", faults));
+    }
+
+    /// <summary>The text a DataGridTextColumn shows: its binding path read off the row, through its StringFormat.</summary>
+    private static string GridText(object row, string binding)
+    {
+        var m = Regex.Match(binding, @"^\{Binding\s+(?:Path=)?([A-Za-z0-9_]+)\s*(?:,\s*StringFormat=(.+))?\}$");
+        Assert.True(m.Success, $"binding not understood: {binding}");
+        var value = row.GetType().GetProperty(m.Groups[1].Value)!.GetValue(row);
+        if (!m.Groups[2].Success) return Convert.ToString(value, CultureInfo.CurrentCulture) ?? "";
+        var fmt = m.Groups[2].Value.Trim().Trim('\'').Replace("\\{", "{").Replace("\\}", "}");
+        if (fmt.StartsWith("{}", StringComparison.Ordinal)) fmt = fmt[2..];
+        if (!fmt.Contains("{0", StringComparison.Ordinal)) fmt = "{0:" + fmt + "}";
+        return string.Format(CultureInfo.CurrentCulture, fmt, value);
+    }
+
+    [Fact]
+    public void ThePartnerHeaderStreak_IsTheProjectStreak_ForEveryPatternOfSixMonths()
+    {
+        // One partner, one project: the header's streak and the project's must be the same number for any months.
+        var year = DateTime.Today.Year;
+        var faults = new List<string>();
+        for (var mask = 1; mask < 64; mask++)
+        {
+            var rows = Enumerable.Range(0, 6).Where(i => (mask & (1 << i)) != 0)
+                .Select(i => new PartnerRow("E1", "Pat", "30001", "Project 30001", year * 100 + i + 1, "CAD", 100m)).ToList();
+            var vm = new PartnerFinancialsViewModel(new BilledFinancialsService(new DeltekOdbcOptions(), new FinancialsOptions()), new FinancialsOptions());
+            vm.ApplyRows(rows);
+            var header = vm.CombinedRows.Single(r => r.IsHeader);
+            vm.TogglePartner(header);
+            var project = vm.CombinedRows.Single(r => r.Wbs1 == "30001");
+            if (header.StreakText != project.StreakText)
+                faults.Add($"months {string.Join(",", rows.Select(r => r.Period % 100))}: header {header.StreakText}, project {project.StreakText}");
+        }
+        Assert.True(faults.Count == 0, $"D74 class, {faults.Count} of 63 month patterns: " + string.Join("; ", faults.Take(8)));
+    }
+
+    [Fact]
+    public void TheDetailBadge_AndItsRiskDrivers_AgreeOverASweep()
+    {
+        var faults = new List<string>();
+        var cases = 0;
+        foreach (var eng in new[] { 0.0, 20, 60, 95, 110, 200 })
+        foreach (var draft in new[] { 0.0, 50, 100, 130 })
+        foreach (var (billed, unposted) in new[] { (0.0, 0.0), (40.0, 0.0), (90.0, 20.0), (120.0, 0.0) })
+        {
+            cases++;
+            var p = new FinancialsProjectRow { Wbs1 = "S" + cases, Fee = 100, EngHrs = eng, EngBudget = 100, DraftHrs = draft, DraftBudget = 100, FeeBilled = billed, UnpostedFeeBilled = unposted };
+            // Reached by reflection: the view model is internal on the new code and private on the audited code, and
+            // the same file runs on both (the only allowance for the old code in this file).
+            var vm = Activator.CreateInstance(DetailVmType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { p }, null)!;
+            T Get<T>(string name) => (T)DetailVmType.GetProperty(name)!.GetValue(vm)!;
+            var badge = Get<string>("DeliveryConfidence");
+            var drivers = Get<System.Collections.ObjectModel.ObservableCollection<string>>("RiskDrivers").Count;
+            var at = $"eng {eng}/100 draft {draft}/100 billed {billed}+{unposted}/100";
+            if (badge != "High Confidence" && drivers == 0)
+                faults.Add($"{at}: badge {badge}, no driver listed");
+            if (Get<System.Windows.Visibility>("OverbilledVisibility") == System.Windows.Visibility.Visible && drivers == 0)
+                faults.Add($"{at}: Overbilled shown, no driver listed");
+        }
+        Assert.True(faults.Count == 0, $"D87 class, {faults.Count} of {cases} projects: " + string.Join("; ", faults.Take(8)));
+    }
+
+    private static Type DetailVmType => typeof(ProjectFinancialDetailWindow)
+        .GetNestedType("ProjectFinancialDetailVm", BindingFlags.Public | BindingFlags.NonPublic)!;
+
+    // ── a copied method: every method name declared in two Financials / PM Tools types ──────────
+
+    /// <summary>A method name declared in two or more types: either every copy calls one shared rule (the IL says so),
+    /// or they compute different things (the reason says what). A new copied name fails until it is classified here.</summary>
+    private static readonly Dictionary<string, (string? SharedRule, string? Different)> Classified = new(StringComparer.Ordinal)
+    {
+        // D77: the GL and Billed executive columns, one comparison-window rule.
+        ["ComputeExecutiveColumns"] = ("GlProfitLossService.ExecutiveWindow", null),
+        // D22: the DM summary is the PM builder grouped by drafting manager.
+        // The other Build methods (StaffUtilizationRow, InspectionsSummary, ExecutiveSummaryService, SparklineBuilder,
+        // EmployeePerformanceService, YearTrendService, ImpactHistory) each build their own result: see SharedRuleOnlyFor.
+        ["Build"] = ("PmPerformanceService.BuildBy", "every other Build builds its own result type"),
+
+        // KNOWN COPIES, 21 Dec, row 10464 (NEW INSTANCES in the C2 ledger): one rule in two or more places.
+        ["FromProject"] = (null, KnownCopy + "UtilizationRow / DraftUtilizationRow each hold the 'At risk' rule (remaining < 15% of budget) and the confidence mapping"),
+        ["MatchesUtilizationFilters"] = (null, KnownCopy + "the utilization scope filter, once in FinancialsViewModel and once in PmToolsViewModel"),
+        ["BuildUtilizationPmOptions"] = (null, KnownCopy + "the utilization PM list, once in FinancialsViewModel and once in PmToolsViewModel"),
+        ["AppendTrendBlock"] = (null, KnownCopy + "the trend text for Ask AI, identical in the Billed and GL P&L presenters"),
+        ["BuildSparklinePoints"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ, 21 Dec)"),
+        ["RenderBarsBehindLine"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (34 lines differ)"),
+        ["RenderLabelGrid"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (6 lines differ)"),
+        ["RenderRevExpTrend"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (35 lines differ)"),
+        ["MakeNumericTemplateColumn"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ)"),
+        ["MakeLineItemColumn"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (6 lines differ)"),
+        ["ExportToExcel"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (24 lines differ)"),
+        ["BuildExportSnapshot"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (22 lines differ)"),
+        ["BindGrid"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (32 lines differ)"),
+        ["ApplySummary"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies over different results (52 lines differ)"),
+        ["BuildEmployeeDisplay"] = (null, KnownCopy + "a person's display name, identical in the AR, Backlog and WIP services (not a figure)"),
+        ["PeriodColumnHeader"] = (null, KnownCopy + "the MMM-yy (yyyymm) period label, identical in BilledFinancialsService and GlProfitLossService (not a figure)"),
+
+        // DIFFERENT THINGS under one name (read 21 Dec: different inputs and purpose).
+        ["Apply"] = (null, "InspectionsViewModel, ExecutiveSummaryViewModel and EmployeeTrend each apply their own loaded result"),
+        ["BuildSummary"] = (null, "two drill windows' text summaries of different rows (project-week vs staff)"),
+        ["Compute"] = (null, "DeliveryConfidenceCalculator (the badge) vs FinancialsHeadlineCalculator (the Overview tiles)"),
+        ["CreateConnection"] = (null, "an ODBC connection per service"),
+        ["GetDate"] = (null, "a data-reader cell read"),
+        ["Load"] = (null, "UnpagedGrid paging vs the GL T12 and revenue loaders"),
+        ["LoadCore"] = (null, "each Executive service's own Deltek read"),
+    };
+
+    private const string KnownCopy = "KNOWN COPY (row 10464): ";
+
+    /// <summary>A shared rule that binds only some of the types declaring the name (a common name like Build).</summary>
+    private static readonly Dictionary<string, string[]> SharedRuleOnlyFor = new(StringComparer.Ordinal)
+    {
+        ["Build"] = new[] { "PmPerformanceService", "DmPerformanceService" },
+    };
+
+    private const int MinIlBytes = 120;
+
+    [Fact]
+    public void EveryMethodDeclaredInTwoMetricTypes_CallsOneSharedRule_OrSaysWhyItDiffers()
+    {
+        var groups = MetricMethods()
+            .GroupBy(m => m.Name, StringComparer.Ordinal)
+            .Where(g => g.Select(m => m.DeclaringType).Distinct().Count() > 1)
+            .OrderBy(g => g.Key, StringComparer.Ordinal).ToList();
+
+        var faults = new List<string>();
+        foreach (var g in groups)
+        {
+            var who = string.Join(", ", g.Select(m => m.DeclaringType!.Name).Distinct());
+            if (!Classified.ContainsKey(g.Key)) faults.Add($"{g.Key} declared in {who}: not classified");
+        }
+
+        // A shared rule binds every method of that name, of any size (a delegating copy is small): each must call it,
+        // and there must be at least two, or the entry is stale.
+        var everyMethod = MetricMethods(minIlBytes: 0).ToList();
+        var rules = 0;
+        foreach (var (name, c) in Classified.Where(kv => kv.Value.SharedRule is not null))
+        {
+            SharedRuleOnlyFor.TryGetValue(name, out var only);
+            var members = everyMethod.Where(m => m.Name == name && (only is null || only.Contains(m.DeclaringType!.Name))).ToList();
+            var who = string.Join(", ", members.Select(m => m.DeclaringType!.Name).Distinct());
+            if (members.Select(m => m.DeclaringType).Distinct().Count() < 2) { faults.Add($"{name}: fewer than two declarations ({who}), stale entry"); continue; }
+            foreach (var m in members)
+            {
+                rules++;
+                var self = $"{m.DeclaringType!.Name}.{m.Name}";
+                if (self == c.SharedRule) continue;
+                if (!Calls(m).Contains(c.SharedRule!))
+                    faults.Add($"{self} does not call the shared rule {c.SharedRule}: a second copy of {name} ({who})");
+            }
+        }
+        Assert.True(faults.Count == 0,
+            $"D77 / D22 class, {groups.Count} method names declared in two metric types, {rules} shared-rule members: " + string.Join("; ", faults));
+    }
+
+    [Fact(Skip = "D18 - lead builds Ian's ruling 21 Dec")]
+    public void TheAnalyticsBudget_CallsTheOverviewsBudgetMethod()
+    {
+        // Ian 21 Dec: Analytics follows the Overview. Once built, the Analytics loader calls the Overview's budget rule.
+        var overview = typeof(FinancialsService).GetMethod("CalcBudget", BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+        Assert.NotNull(overview);
+        var analytics = typeof(Kor.Operations.PMTools.ProjectAnalyticsService);
+        var callers = analytics.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(m => Calls(m).Contains("FinancialsService.CalcBudget")).ToList();
+        Assert.True(callers.Count > 0, "D18: ProjectAnalyticsService computes its own budget (fee ÷ target inline, peers in any mode)");
+    }
+
+    private static IEnumerable<MethodInfo> MetricMethods(int minIlBytes = MinIlBytes)
+    {
+        var assemblies = new[] { typeof(FinancialsService).Assembly, typeof(GlProfitLossService).Assembly }.Distinct();
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        foreach (var a in assemblies)
+        foreach (var t in a.GetTypes())
+        {
+            var ns = t.Namespace ?? "";
+            if (!(ns.StartsWith("Kor.Operations.Financials", StringComparison.Ordinal) || ns.StartsWith("Kor.Operations.PMTools", StringComparison.Ordinal))) continue;
+            if (t.Name.Contains('<') || t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) continue;
+            var implementsInterface = t.IsInterface ? new HashSet<MethodInfo>() : t.GetInterfaces()
+                .SelectMany(i => t.GetInterfaceMap(i).TargetMethods).Where(m => m.DeclaringType == t).ToHashSet();
+            foreach (var m in t.GetMethods(all))
+            {
+                if (m.IsSpecialName || m.Name.Contains('<') || m.Name.Contains('.') || m.IsAbstract) continue;
+                if (m.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) continue; // record members
+                if (implementsInterface.Contains(m)) continue;                              // an interface's member (Convert, ...)
+                if (m.GetBaseDefinition() != m) continue;                                   // an override
+                var ps = m.GetParameters();
+                if (ps.Length == 2 && ps[0].ParameterType == typeof(object) && typeof(EventArgs).IsAssignableFrom(ps[1].ParameterType)) continue; // an event handler
+                if ((m.GetMethodBody()?.GetILAsByteArray()?.Length ?? 0) < minIlBytes) continue;
+                yield return m;
+            }
+        }
+    }
+
+    // ── a small IL reader: the methods a method calls (call, callvirt, newobj, ldftn), lambdas and state machines included ──
+
+    private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value);
+
+    private static HashSet<string> Calls(MethodInfo method)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<MethodBase>();
+        void Walk(MethodBase m, int depth)
+        {
+            if (!seen.Add(m) || depth > 3) return;
+            var il = m.GetMethodBody()?.GetILAsByteArray();
+            if (il is null) return;
+            var i = 0;
+            while (i < il.Length)
+            {
+                short v = il[i] == 0xFE ? (short)(0xFE00 | il[i + 1]) : il[i];
+                i += il[i] == 0xFE ? 2 : 1;
+                if (!OpCodesByValue.TryGetValue(v, out var op)) break;
+                var size = op.OperandType switch
+                {
+                    OperandType.InlineNone => 0,
+                    OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+                    OperandType.InlineVar => 2,
+                    OperandType.InlineI8 or OperandType.InlineR => 8,
+                    OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, i),
+                    _ => 4,
+                };
+                if (op.OperandType == OperandType.InlineMethod)
+                {
+                    try
+                    {
+                        var target = m.Module.ResolveMethod(BitConverter.ToInt32(il, i),
+                            m.DeclaringType?.IsGenericType == true ? m.DeclaringType.GetGenericArguments() : null,
+                            m.IsGenericMethod ? m.GetGenericArguments() : null);
+                        if (target?.DeclaringType is { } dt)
+                        {
+                            result.Add($"{dt.Name}.{target.Name}");
+                            // A lambda, local function or state machine of this type: follow it.
+                            if (target.Name.Contains('<') || dt.Name.Contains('<')) Walk(target, depth + 1);
+                            if (dt.Name.Contains('<') && dt.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public) is { } mn) Walk(mn, depth + 1);
+                        }
+                    }
+                    catch (ArgumentException) { }
+                }
+                i += size;
+            }
+        }
+        Walk(method, 0);
+        return result;
+    }
+}
