@@ -54,8 +54,8 @@ public sealed class ToolDefinitionDriftTests
 
         // ── Cash (CashTool) ──
         // Cash position has a posted layer (cumulative GLSummary) plus an
-        // unposted sub-ledger overlay (LedgerAR/AP/EX/Misc, TransDate > last
-        // closed period). Removing the overlay on either side regresses the
+        // unposted sub-ledger overlay (LedgerAR/AP/EX/Misc, less what the
+        // summary holds). Removing the overlay on either side regresses the
         // headline by months of activity (Deltek's posting lag at KOR).
         new("Exec_CashPosition", "CashTool.cs",
             new[] { "CFGBanks", "GLSummary", "LedgerAR", "LedgerAP", "LedgerEX", "LedgerMisc" }),

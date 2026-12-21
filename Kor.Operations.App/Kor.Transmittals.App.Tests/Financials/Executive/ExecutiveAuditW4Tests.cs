@@ -83,6 +83,23 @@ public sealed class ExecutiveAuditW4Tests
         Assert.Contains("GL ONLY", T.Kpi(T.Build(deltek: deltek), "Cash Position").SubText, StringComparison.Ordinal);
     }
 
+    /// <summary>E5 (Codex second review): December was partly in the GL summary, so the app looked only for lines dated after
+    /// December and left out the rest of it (live 21 Dec 2026: 17,062.50). What the summary lacks is added, never twice.</summary>
+    [Fact]
+    public void E5_APartlySummarisedMonth_StillCountsItsUnpostedCash()
+    {
+        (string, string) cad = ("1110.00", "CAD"), usa = ("1170.00", "USA"), old = ("1120.00", "CAD");
+        var add = CashFinancialsService.UnpostedCash(
+            new System.Collections.Generic.Dictionary<(string Account, string Org), double> { [cad] = 80_132.57, [usa] = 500.10 },
+            new System.Collections.Generic.Dictionary<(string Account, string Org), double> { [cad] = 63_070.07, [usa] = 500.10, [old] = 25.0 });
+        Assert.Equal(17_062.50, add[cad], 2);
+        Assert.False(add.ContainsKey(usa));   // fully in the summary: nothing to add
+        Assert.Equal(-25.0, add[old], 2);     // in the summary but not (or not yet dated) in the ledgers
+        Assert.Equal("202610", CashFinancialsService.OverlayFromPeriod("202612"));
+        Assert.Equal("202511", CashFinancialsService.OverlayFromPeriod("202601"));
+        Assert.Equal("", CashFinancialsService.OverlayFromPeriod("n/a"));
+    }
+
     [Fact]
     public void D60_TwoAccountsSharingAPrefix_AreToldApart()
     {

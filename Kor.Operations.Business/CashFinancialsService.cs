@@ -66,9 +66,9 @@ namespace Kor.Operations.Financials
 
             var (history, perAccount) = LoadCashHistory(cn, banks, targetPeriod, usdAccounts, ct);
 
-            // Sub-ledger overlay: GLSummary lags real activity by ~3 months at KOR.
-            // Add per-account sums from Ledger* tables for TransDate > end of
-            // targetPeriod so the headline cash position matches the accountant's
+            // Sub-ledger overlay: GLSummary lags the ledgers, and the newest month is often only PARTLY in it (live 21 Dec
+            // 2026: December held 63,070.07 of the ledgers' 80,132.57). Add per account what the Ledger* tables hold and
+            // GLSummary does not, by period (LoadUnpostedCashOverlay), so the headline cash position matches the accountant's
             // real-time balance sheet. Same posting-lag pattern BacklogService
             // uses for UnpostedFeeBilled. Posted history (older period points)
             // remain untouched — only the latest snapshot picks up the overlay.
@@ -134,7 +134,8 @@ namespace Kor.Operations.Financials
             OdbcConnection cn, List<BankAcct> banks, string targetPeriod, CancellationToken ct)
         {
             var result = new Dictionary<(string, string), double>();
-            if (!TryParsePeriodEnd(targetPeriod, out var lastClosedEnd)) return result;
+            var fromPeriod = OverlayFromPeriod(targetPeriod);
+            if (fromPeriod.Length == 0) return result;
 
             // Reduce CFGBanks rows to the set of 4-char account prefixes we need
             // to query. KOR's Account column is varchar 'NNNN.00' but other
@@ -157,8 +158,11 @@ namespace Kor.Operations.Financials
                 .ToHashSet();
 
             // Query each sub-ledger that can touch a cash account. Filter by
-            // account prefix and by TransDate > last closed period end. The
-            // sum is the net cash delta not yet rolled up into GLSummary.
+            // account prefix and by period, from fromPeriod on. What GLSummary
+            // already holds for those periods is taken off after the loop, so the
+            // rest is the net cash not yet in it. E5 (Codex second review, 21 Dec):
+            // it used to take only lines DATED after the latest summary period, so
+            // the lines of a partly summarised month were in neither.
             var ledgers = new[] { "LedgerAR", "LedgerAP", "LedgerEX", "LedgerMisc" };
             foreach (var ledger in ledgers)
             {
@@ -172,12 +176,12 @@ SELECT LTRIM(RTRIM(COALESCE(Account,''))) AS Acct,
        COALESCE(Org,'') AS Org,
        SUM(COALESCE(Amount,0)) AS Amt
 FROM [{_catalog}].dbo.{ledger}
-WHERE TransDate > ?
+WHERE Period >= ?
   AND TransDate < ?
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({placeholders})
 GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,'');";
 
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = lastClosedEnd });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
                 foreach (var p in prefixes)
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = p });
@@ -213,7 +217,55 @@ GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,'');";
                     "CashFinancialsService overlay {Ledger}: rowsRead={Read}, rowsKept={Kept}",
                     ledger, rowsRead, rowsKept);
             }
-            return result;
+            return UnpostedCash(result, LoadPostedCash(cn, banks, fromPeriod, targetPeriod, ct));
+        }
+
+        /// <summary>How many summary periods, ending at the latest, are compared with the ledgers: the newest month is
+        /// often part-posted, and an entry can still be posted to the two before it.</summary>
+        public const int OverlayPeriods = 3;
+
+        /// <summary>The first period of that comparison (yyyyMM), or empty when the period is not a month.</summary>
+        public static string OverlayFromPeriod(string latestPeriod)
+            => TryParsePeriodEnd(latestPeriod, out var end)
+                ? end.AddMonths(1 - OverlayPeriods).ToString("yyyyMM", CultureInfo.InvariantCulture)
+                : string.Empty;
+
+        /// <summary>Per bank account: what the ledgers hold less what GLSummary holds, for the same periods, to the cent.
+        /// An account in only one of the two counts in full.</summary>
+        public static Dictionary<(string Account, string Org), double> UnpostedCash(
+            IReadOnlyDictionary<(string Account, string Org), double> ledger,
+            IReadOnlyDictionary<(string Account, string Org), double> posted)
+            => ledger.Keys.Union(posted.Keys)
+                .Select(k => (Key: k, Net: Math.Round(ledger.GetValueOrDefault(k) - posted.GetValueOrDefault(k), 2)))
+                .Where(x => x.Net != 0.0)
+                .ToDictionary(x => x.Key, x => x.Net);
+
+        /// <summary>GLSummary's net per bank account from <paramref name="fromPeriod"/> to <paramref name="toPeriod"/>.</summary>
+        private Dictionary<(string Account, string Org), double> LoadPostedCash(
+            OdbcConnection cn, List<BankAcct> banks, string fromPeriod, string toPeriod, CancellationToken ct)
+        {
+            var posted = new Dictionary<(string, string), double>();
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.Batch;
+            cmd.CommandText = $@"
+SELECT Account, Org, SUM(COALESCE(Amount,0)) AS Amt
+FROM [{_catalog}].dbo.GLSummary
+WHERE Period >= ? AND Period <= ?
+GROUP BY Account, Org;";
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = toPeriod });
+            using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var (account, org, amt) = (GetTrimmed(r, 0), GetTrimmed(r, 1), GetDouble(r, 2));
+                // The account and org exactly, as LoadCashHistory matches them.
+                var bank = banks.FirstOrDefault(b => string.Equals(b.Account, account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(b.Org, org, StringComparison.OrdinalIgnoreCase));
+                if (bank != null) posted[(bank.Account, bank.Org)] = posted.GetValueOrDefault((bank.Account, bank.Org)) + amt;
+            }
+            return posted;
         }
 
         private static string ExtractAccountPrefix(string account)

@@ -21,12 +21,12 @@ internal static partial class FinancialMetricDefinitions
                 "Two-layer canonical calc per CashFinancialsService. Posted layer = cumulative SUM(GLSummary.Amount) " +
                 "for each CFGBanks-registered (Account, Org) pair through the latest closed GL period, bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
-                "same (Account, Org) pairs with TransDate > end of the latest closed period, added to the matching " +
+                "same (Account, Org) pairs over the last three GL periods up to today, less what GLSummary already holds for them, added to the matching " +
                 "Org bucket so the headline reflects real activity (Deltek's GL has ~3-month posting lag at KOR; pure " +
                 "GLSummary cumulative would understate cash by months). USA bucket is FX-converted to CAD at " +
                 "Financials.Cash.UsdToCadRate. Deltek stores each bank account in its home-org functional currency, " +
                 "so no per-account FX reclassification is applied (Financials.Cash.UsdAccounts override is empty).",
-            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount WHERE TransDate > last closed period; bucket by CFGBanks.Org; USA bucket × UsdToCadRate"
+            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods; bucket by CFGBanks.Org; USA bucket × UsdToCadRate"
         };
         d["Exec_Liquidity"] = new FinancialMetricDefinition
         {

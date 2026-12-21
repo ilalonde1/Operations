@@ -36,7 +36,7 @@ public sealed class CashTool
         "+ unposted sub-ledger overlay), combined CAD-equivalent, 12-month posted history, and per-account " +
         "breakdown. Wraps CashFinancialsService (same code path as the WPF Cash tile). Always use this " +
         "instead of querying GLSummary+CFGBanks directly - the canonical version layers a LedgerAR+AP+EX+Misc " +
-        "overlay (TransDate > last closed GL period) onto cumulative GLSummary so the answer matches the " +
+        "overlay (ledger lines up to today that GLSummary does not hold yet) onto cumulative GLSummary so the answer matches the " +
         "accountant's real-time balance sheet; Deltek's GL has ~3-month posting lag at KOR and a pure " +
         "GLSummary cumulative would silently understate cash by months of activity.")]
     public async Task<string> GetCashPositionAsync(CancellationToken cancellationToken)
@@ -89,7 +89,7 @@ public sealed class CashTool
                     "Posted layer = cumulative GLSummary.Amount for CFGBanks-registered accounts through the " +
                     "latest closed period, bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +
                     "Financials.Cash.UsdToCadRate. Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
-                    "LedgerMisc).Amount with TransDate > end of the latest closed period, added to the headline " +
+                    "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
                     "buckets so the answer matches the accountant's real-time balance sheet (Deltek's GL ~3-month " +
                     "posting lag would otherwise miss months of activity). Deltek already records each bank " +
                     "account's GLSummary amount in its home-org functional currency, so no per-account FX " +
