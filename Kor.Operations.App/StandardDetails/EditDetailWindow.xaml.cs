@@ -111,8 +111,15 @@ public partial class EditDetailWindow : Window
     private void PasteKey(object sender, System.Windows.Input.KeyEventArgs e)
     {
         // Ctrl+V pastes a screenshot only when the clipboard holds a picture or a file; text still pastes into the box with the caret.
-        if (e.Key == System.Windows.Input.Key.V && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control
-            && (Clipboard.ContainsImage() || ClipboardFile() is not null)) // review 5791: a copied .docx still pastes as text
+        if (e.Key != System.Windows.Input.Key.V || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+        var pictureOrFile = false;
+        if (!ReadClipboard(() => pictureOrFile = Clipboard.ContainsImage() || ClipboardFile() is not null))
+        {
+            e.Handled = true; // review 5827: the form has said the clipboard is busy; the text box does not try a second read
+            return;
+        }
+
+        if (pictureOrFile) // review 5791: a copied .docx still pastes as text
         {
             PasteFromClipboard();
             e.Handled = true;
@@ -122,15 +129,41 @@ public partial class EditDetailWindow : Window
     /// <summary>A pasted screenshot (a picture on the clipboard, saved as PNG) or a copied file of a kind a proposal takes.</summary>
     private void PasteFromClipboard()
     {
-        if (Clipboard.ContainsImage() && Clipboard.GetImage() is { } image)
-        {
-            Attach(null, ToPng(image));
+        BitmapSource? image = null;
+        string? file = null;
+        if (!ReadClipboard(() =>
+            {
+                image = Clipboard.ContainsImage() ? Clipboard.GetImage() : null;
+                if (image is null) file = ClipboardFile();
+            }))
             return;
-        }
 
-        var file = ClipboardFile();
+        if (image is not null) { Attach(null, ToPng(image)); return; }
         if (file is not null) { Attach(file, null); return; }
         MessageBox.Show(this, "The clipboard holds no screenshot. Take a snip (Windows + Shift + S), then paste.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>What the form says when another program holds the clipboard open.</summary>
+    internal const string ClipboardBusyText = "The clipboard is in use by another program, so nothing was pasted. Wait a moment, then paste again.";
+
+    /// <summary>Review 5792: WPF's Clipboard calls throw a COMException (CLIPBRD_E_CANT_OPEN) while another program holds the clipboard
+    /// open. Runs <paramref name="read"/>; if the clipboard throws, the form says so under the attachment (<see cref="ClipboardBusyText"/>),
+    /// the failure is logged, and false comes back, so nothing leaves the Ctrl+V handler. Internal so a test throws without a real clipboard.</summary>
+    internal bool ReadClipboard(Action read)
+    {
+        try
+        {
+            read();
+            AttachedText.Text = AttachedDescription(AttachedFile, AttachedPng); // review 5827: a busy line from an earlier try goes away
+            return true;
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            Serilog.Log.Warning(ex, "Standard Details: the clipboard could not be read (another program holds it).");
+            // Review 5827: what is already attached stays said, with the busy line under it.
+            AttachedText.Text = HasAttachment ? AttachedDescription(AttachedFile, AttachedPng) + Environment.NewLine + ClipboardBusyText : ClipboardBusyText;
+            return false;
+        }
     }
 
     /// <summary>The first copied file of a kind a proposal takes (.pdf .dwg .png .jpg), or null.</summary>
