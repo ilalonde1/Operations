@@ -195,6 +195,7 @@ internal sealed class CollectionsViewModel : ObservableObject
     }
 
     private int _loadVersion;
+    private bool? _shownActiveOnly;   // the filter of the list on screen; null before the first load
 
     /// <summary>
     /// D51 (Codex 20 Dec): every request runs, and only the newest one is shown, with the header of the filter it
@@ -221,6 +222,7 @@ internal sealed class CollectionsViewModel : ObservableObject
                 : await _client.GetAllAsync(ct).ConfigureAwait(true);
             if (version != _loadVersion) return;
 
+            _shownActiveOnly = activeOnly;
             Cases.Clear();
             foreach (var row in rows.OrderByDescending(r => r.openedAt))
             {
@@ -236,6 +238,12 @@ internal sealed class CollectionsViewModel : ObservableObject
             ErrorMessage = Cases.Count > 0
                 ? $"{ex.Message} The list below is from the last successful load ({LastUpdated})."
                 : ex.Message;
+            if (_shownActiveOnly is bool shown && shown != _activeOnly)
+            {
+                // The tick goes back to the list on screen, without asking for it again.
+                _activeOnly = shown;
+                OnPropertyChanged(nameof(ActiveOnly));
+            }
         }
         finally
         {

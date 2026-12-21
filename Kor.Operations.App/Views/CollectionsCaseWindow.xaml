@@ -352,7 +352,7 @@
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
-                        <DataGridTextColumn Header="Paid" Binding="{Binding PaidAmount, StringFormat={}{0:N0}}" Width="92" IsReadOnly="True">
+                        <DataGridTextColumn Header="Paid / credited" Binding="{Binding PaidAmount, StringFormat={}{0:N0}}" Width="104" IsReadOnly="True">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="HorizontalAlignment" Value="Right"/>

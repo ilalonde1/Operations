@@ -98,8 +98,11 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         }
     }
 
-    /// <summary>Friendly display: client name. Falls back to "(loading…)" while the lookup is in flight.</summary>
-    public string ClientDisplay => string.IsNullOrWhiteSpace(_clientName) ? "(loading…)" : _clientName;
+    private bool _nameLookupDone;
+
+    /// <summary>The client's name; "(loading…)" only while the lookup is in flight, then the client ID when it found no name.</summary>
+    public string ClientDisplay => !string.IsNullOrWhiteSpace(_clientName) ? _clientName
+        : _nameLookupDone ? $"{_clientId} (name not found)" : "(loading…)";
 
     public string WindowTitle
     {
@@ -251,7 +254,7 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
 
     private void UpdateWindowTitle()
     {
-        var who = string.IsNullOrWhiteSpace(_clientName) ? "(loading…)" : _clientName;
+        var who = ClientDisplay;
         WindowTitle = _caseId.HasValue
             ? $"Collections Case — {who} (#{_caseId})"
             : $"Collections Case — {who} (new)";
@@ -280,13 +283,16 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
                     if (resolved is not null)
                     {
                         ClientName = resolved.Name;
-                        UpdateWindowTitle();
                     }
                 }
                 catch
                 {
                     // Name resolution is cosmetic — fall through to ID-only display.
                 }
+
+                _nameLookupDone = true;
+                OnPropertyChanged(nameof(ClientDisplay));
+                UpdateWindowTitle();
             }
 
             IReadOnlyList<CollectionsCaseInvoiceDto> onThisCase = Array.Empty<CollectionsCaseInvoiceDto>();

@@ -39,7 +39,7 @@ internal sealed class InvoicePickerRow : ObservableObject
     /// <summary>Null when the invoice's amount is not in the ledger (D47: shown blank, never guessed).</summary>
     public decimal? OriginalAmount => Source.originalAmount;
 
-    /// <summary>Original less outstanding; null when the original is unknown.</summary>
+    /// <summary>Original less outstanding: payments, credits and write-offs together; null when the original is unknown.</summary>
     public decimal? PaidAmount => Source.originalAmount is decimal original ? original - Source.outstandingBalance : null;
 
     public bool IsChecked
