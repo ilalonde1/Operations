@@ -165,7 +165,7 @@ grid: 9 columns
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
-  sort by: 
+  sort by: SectionSort Ascending, LineSort Ascending
   filter: 'IsAllZero = 0'
   rows: 2
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=0 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
@@ -219,7 +219,7 @@ grid: 9 columns
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
-  sort by: 
+  sort by: SectionSort Ascending, LineSort Ascending
   filter: 'IsAllZero = 0'
   rows: 2
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=0 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1

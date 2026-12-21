@@ -49,10 +49,14 @@ namespace Kor.Operations.Financials
             var cvs = new CollectionViewSource { Source = table.DefaultView };
             cvs.GroupDescriptions.Clear();
             cvs.GroupDescriptions.Add(new PropertyGroupDescription("Section"));
-            cvs.SortDescriptions.Clear();
-            cvs.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
-            cvs.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
             grid.ItemsSource = cvs.View;
+            // Row 10464 (fin-r2f): the sort is set on the view AFTER the grid takes it. Set on the source before, it held
+            // for the first load only: on every later load the DataGrid cleared it as it changed ItemsSource, and the rows
+            // came in the table's order (PnlPresenterDifferentialTests.ASecondLoad_ShowsTheRowsInSectionAndLineOrder).
+            var view = grid.Items;
+            view.SortDescriptions.Clear();
+            view.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
+            view.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
