@@ -210,6 +210,8 @@ namespace Kor.Operations.Financials
             // KPIs (use only what we already compute today; placeholders for not-sourced items).
             kpis.Add(SafeKpi("Cash Position", () =>
 {
+                // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
+                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Cash Position", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
     if (deltek == null) return ExecutiveKpi.DataUnavailable("Cash Position", "Deltek cash/GL dataset unavailable.", ScopeKind.Firmwide);
 
     var usdCadEquivalent = deltek.CashUsa * deltek.CashUsdToCadRate;
@@ -248,6 +250,10 @@ namespace Kor.Operations.Financials
 
             kpis.Add(SafeKpi("Liquidity (Cash + AR)", () =>
             {
+                // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
+                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "Deltek cash/AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var cashCadEquiv = deltek.CashCombinedCadEquivalent;
@@ -282,6 +288,8 @@ namespace Kor.Operations.Financials
 
             kpis.Add(SafeKpi("AR Outstanding", () =>
             {
+                // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR Outstanding", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var arRows = deltek.ArProjectRows
@@ -354,6 +362,8 @@ namespace Kor.Operations.Financials
             }, "Deltek/ODBC AR"));
             kpis.Add(SafeKpi("AR > 60 Days", () =>
             {
+                // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var ar60Rows = deltek.ArProjectRows
@@ -669,6 +679,8 @@ namespace Kor.Operations.Financials
 
             kpis.Add(SafeKpi("Days Sales Outstanding", () =>
             {
+                // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null || !deltek.FirmHealthDataLoaded)
                     return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
                 if (deltek.NetServiceRevenue12Mo <= AnalyticsThresholds.RoundingDollarFloor)
@@ -1184,7 +1196,8 @@ namespace Kor.Operations.Financials
                 return new ExecutiveAlert(t, message);
             }
 
-            if (deltek == null)
+            // D55 (Codex 20 Dec): a failed AR read is "unavailable", never the all-clear "No open AR over 60 days".
+            if (deltek == null || !deltek.ArLoaded)
             {
                 list.Add(CreateAlert(
                     "AR > 60 Days",

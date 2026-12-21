@@ -69,6 +69,10 @@ public sealed record ExecutiveSummaryDeltekData(
     double DaysSalesOutstanding = 0.0,
     bool FirmHealthDataLoaded = false,
     IReadOnlyList<string>? LoaderFailureMessages = null,
+    // D55 (Codex 20 Dec): whether the AR and cash reads succeeded. A failed read used to arrive as zeros, so AR
+    // showed $0, liquidity was cash alone, DSO was 0 and the alert said there was no old AR.
+    bool ArLoaded = true,
+    bool CashLoaded = true,
     // Phase 12-5a: split the firmwide AR Outstanding into invoices currently
     // tied to a non-Resolved Mcp.CollectionsCase ("InCollections") vs the
     // rest ("Regular"). Both are CAD-equivalent. When the caller didn't
@@ -179,11 +183,13 @@ public sealed class ExecutiveSummaryDeltekLoader
             var loaderFailures = new List<string>();
 
             CashFinancialsResult cash;
+            var cashOk = true;
             try { cash = _cashService.Load(cn, ct); }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load cash data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
                 cash = CashFinancialsResult.Empty;
+                cashOk = false;
                 loaderFailures.Add($"Cash: {ex.GetType().Name}: {ex.Message}");
             }
 
@@ -215,11 +221,13 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             ArFinancialsResult ar;
+            var arOk = true;
             try { ar = _arService.Load(cn, wbs1, billedFxRate, activeCaseInvoices, ct); }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load AR data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
                 ar = ArFinancialsResult.Empty;
+                arOk = false;
                 loaderFailures.Add($"AR: {ex.GetType().Name}: {ex.Message}");
             }
 
@@ -241,7 +249,9 @@ public sealed class ExecutiveSummaryDeltekLoader
                 loaderFailures.Add($"GL Net Income: {ex.GetType().Name}: {ex.Message}");
             }
 
-            return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures);
+            // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
+            return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures)
+                with { ArLoaded = arOk, CashLoaded = cashOk };
         }, ct);
     }
 

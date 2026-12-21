@@ -144,9 +144,13 @@ LEFT JOIN (
             arP.Period,
             arP.ArAmt - COALESCE(prP.PostedAmt, 0) AS UnpostedAmt
         FROM (
-            SELECT WBS1, Period, SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS ArAmt
-            FROM [{_catalog}].dbo.AR
-            WHERE COALESCE(InvBalanceSourceCurrency, 0) > 0
+            -- D17 (Codex 20 Dec): issued invoices from LedgerAR (IN on the revenue accounts), the same basis as the
+            -- Financials Overview. It used to be the OPEN AR balance, which falls to zero when the client pays, so a
+            -- receipt shrank a job's billing, its fee band, its value index and the grades of the people on it.
+            SELECT WBS1, Period, SUM(-Amount) AS ArAmt
+            FROM [{_catalog}].dbo.LedgerAR
+            WHERE TransType = 'IN'
+              AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
             GROUP BY WBS1, Period
         ) arP
         LEFT JOIN (

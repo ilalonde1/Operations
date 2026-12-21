@@ -71,3 +71,10 @@ D29 (the approved ID list) is area 5b. Until it is applied, the loader folds NO 
 | D38 | CONFIRMED | No-grade sheet printed the trust points; "The full list is in the app" (the app lists 25); working lines called status "ACTIVE" closed (only "A" was active) | No trust points without a grade; promise removed; ProjectStatus.IsActive (A or ACTIVE) on the working lines | GradeReviewSheetTests (changed) |
 
 Owed for the grades before anything ships (Ian 20 Dec): the before/after grade per person (live run, develop vs this branch); the list of same-name pairs for Ian to approve; the trust figures re-measured on the 24-month fit (HistoricalEmployeeSummaryLiveTests, KOR_FINANCIALS_RENDER_LIVE=1). D39 (how the score is explained: weights and rounding) is still open.
+
+## Blockers D17 and D55
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D17 | CONFIRMED | ProjectAnalyticsService unposted billing = per-period OPEN AR (AR.InvBalanceSourceCurrency > 0) less posted; open AR falls to 0 when paid, so a receipt removed billing from the job; the Overview uses issued invoices (LedgerAR IN, revenue accounts 4001/4003/4210/4220/4240) | Analytics uses the Overview's basis. Live read-only, 21 Dec 00:2x, firm-wide unposted on the two bases: LedgerAR $286,998 vs old open-AR $107,529 - Analytics was leaving about $179k of issued, unposted billing off past jobs, their fee bands, value indexes and the grades built on them | read in code + the live comparison (SQL in Deltek, no unit fake) |
+| D55 | CONFIRMED | ExecutiveSummaryDeltekLoader replaced a failed AR / cash read with Empty (zeros); FirmHealth computed DSO from that zero; tiles and the AR > 60 alert read the zeros ("No open AR over 60 days") | ArLoaded / CashLoaded on the data (set in the two catch blocks); Cash Position, Liquidity, AR Outstanding, AR > 60 Days and DSO show "unavailable ... the read failed"; the alert says unavailable, never the all-clear | FailedReadIsUnavailableTests (6) |
