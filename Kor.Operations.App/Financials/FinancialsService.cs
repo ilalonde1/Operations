@@ -263,25 +263,12 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             // is "unknown" (null split); no active cases is a known zero (empty split). They used to look the same.
             var inCollectionsTask = Task.Run<(Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? Split, string? UnknownReason)>(async () =>
             {
-                if (_activeCollectionsProvider is null)
-                {
-                    return (null, "the collections cases are not configured on this machine");
-                }
-
-                IReadOnlySet<(string Wbs1, string Invoice)>? activeSet;
-                try
-                {
-                    activeSet = await _activeCollectionsProvider(ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Serilog.Log.ForContext<FinancialsService>().Warning(ex, "Active collections invoice fetch failed; Clients view will not show split.");
-                    return (null, "the collections cases could not be read");
-                }
-
+                // D12 (row 10464, round 2): the one lookup rule the Executive Summary uses too (missing / null /
+                // failed provider -> unknown with its reason; an empty set is a known zero).
+                var (activeSet, unknownReason) = await ExecutiveSummaryService.ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
                 if (activeSet is null)
                 {
-                    return (null, "the collections cases are not configured on this machine");
+                    return (null, unknownReason);
                 }
 
                 if (activeSet.Count == 0)
