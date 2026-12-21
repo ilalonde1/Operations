@@ -102,7 +102,10 @@ public sealed record ExecutiveSummaryDeltekData(
     int? GlPnlMaxPostedPeriod = null,
     bool GlPnlDataLoaded = false,
     // The period of the series' last point: the last CLOSED period, so the open month's activity is not in it.
-    string SeriesLatestPeriod = "");
+    string SeriesLatestPeriod = "",
+    // D12 (Codex 20 Dec): set (by ExecutiveSummaryService) when the active-collections-case lookup did not run, so the
+    // in-collections split above is unknown, not zero. Null = the lookup ran (an empty set is a known zero).
+    string? CollectionsSplitUnknownReason = null);
 
 public sealed record TrendPayerAmountRow(
     string Wbs1,
@@ -184,10 +187,13 @@ public sealed class ExecutiveSummaryDeltekLoader
                     .ValidateAsync(cn, _catalog, ct)
                     .GetAwaiter().GetResult();
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Schema validation failed in {Loader}; assuming clean.", nameof(ExecutiveSummaryDeltekLoader));
-                schemaDrift = Array.Empty<string>();
+                // D91 (Codex 20 Dec): a check that could not run is UNKNOWN - the validator's own "(schema check could not
+                // run" entry, which the banner shows as such - never an empty list (clean).
+                Log.Warning(ex, "Schema validation could not run in {Loader}; status unknown.", nameof(ExecutiveSummaryDeltekLoader));
+                schemaDrift = new[] { $"{DeltekSchemaValidator.CheckFailedPrefix}: {ex.GetType().Name}: {ex.Message})" };
             }
 
             // Two FX rates are tracked separately so cash-on-hand FX can diverge from

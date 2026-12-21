@@ -14,7 +14,7 @@ using Kor.Operations.Tests.Financials.Executive;
 using Xunit;
 using AppFin = Kor.Operations.Financials;
 
-namespace Kor.Operations.Tests.Financials.ClassChecks;
+namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 
 /// <summary>
 /// Class check C3 (board row 10469, office rule 11): A FAILED READ REACHES THE EXECUTIVE SUMMARY AS "UNAVAILABLE",
@@ -98,10 +98,11 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
     };
 
-    /// <summary>Fields no read failure zeroes: configured FX rates and the two message lists that REPORT failures.</summary>
+    /// <summary>Fields no read failure zeroes: configured FX rates, the two message lists that REPORT failures, and the
+    /// reason the collections-case lookup did not run (D12: it reports a failure, of an HTTP lookup, not a Deltek read).</summary>
     internal static readonly string[] Unguarded =
     {
-        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages",
+        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
     };
 
     private static readonly Regex FailureWords = new("fail|unavailable|could not|not loaded", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -174,15 +175,6 @@ public sealed class FailedReadExecutiveSummaryClassTests
     /// (remove it); an unlisted one fails it too.</summary>
     internal static readonly HashSet<string> KnownNewInstances = new(StringComparer.Ordinal)
     {
-        // C3-N1: "Collection exposure: AR / last-3-period billing 0.0%" and "Top collection risk ... AR $0" from
-        // ArScopedOutstanding / ArPayerRows with no ArLoaded check (ExecutiveSummaryService.cs ~944-967).
-        "ArLoaded | Trend 'Billings (Invoiced) (latest 1 / 3 periods)'",
-        // C3-N2: its per-project rows carry ArOutstandingAmount 0 from ArPayerRows (PayerRowsByProject, ~857-880), no note.
-        "ArLoaded | Trend 'Revenue (Earned) (latest 1 / 3 periods)'",
-        // C3-N3: "Top AR projects (today)" and the drill rows vanish with no note when the AR read failed (~974-1018).
-        "ArLoaded | Trend 'AR Outstanding (Recent Months)'",
-        // C3-N4: the AR trend's rows show RevenueAmount / BilledAmount 0 when the payer breakdown read failed, no note (~981-1003).
-        "RevenuePayerRowsLoaded | Trend 'AR Outstanding (Recent Months)'",
     };
 
     [Fact]
@@ -482,12 +474,18 @@ public sealed class FailedReadLoaderProbeTests
                 var ctor = m.DeclaringType!.GetConstructors().OrderBy(c => c.GetParameters().Length).First(c => c.GetParameters().Any(p => p.ParameterType == typeof(Kor.Operations.App.Options.DeltekOdbcOptions)));
                 target = ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
             }
-            var args = m.GetParameters().Select(Arg).ToArray();
+            // Review 5891: the member gets a token this probe owns, so a member that hangs is cancelled on the timeout
+            // instead of running on in the background of the test run.
+            using var cts = new CancellationTokenSource();
+            var args = m.GetParameters().Select(p => p.ParameterType == typeof(CancellationToken) ? cts.Token : Arg(p)).ToArray();
             result = m.Invoke(target, args);
             if (result is Task task)
             {
                 if (!task.Wait(TimeSpan.FromSeconds(60)))
-                    return "did not finish within 60 s on a failed connection";
+                {
+                    cts.Cancel();
+                    return "did not finish within 60 s on a failed connection (cancelled)";
+                }
                 result = task.GetType().GetProperty("Result")!.GetValue(task);
             }
         }

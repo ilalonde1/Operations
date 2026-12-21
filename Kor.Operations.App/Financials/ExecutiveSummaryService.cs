@@ -37,6 +37,9 @@ namespace Kor.Operations.Financials
         // too, so it does not run the WIP read for a tile nobody sees.
         internal static readonly bool HideUnbilledEarned = true;
 
+        // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
+        private const string ArReadFailed = "The AR read from Deltek failed";
+
         private readonly FinancialsService _financials;
         private readonly SqlFinancialPortfolioSnapshotStore _portfolioStore;
         private readonly ExecutiveSummaryDeltekLoader _deltek;
@@ -126,27 +129,17 @@ namespace Kor.Operations.Financials
                 await Task.WhenAll(tasks).ConfigureAwait(false);
 
             // Fetch the Mcp active-collections-case invoice set via the
-            // composition-supplied provider. Best-effort: a Mcp outage
-            // degrades the AR tile to the legacy single number, never blocks
-            // the executive summary.
-            IReadOnlySet<(string Wbs1, string Invoice)>? activeCaseInvoices = null;
-            if (_activeCollectionsProvider is not null)
-            {
-                try
-                {
-                    activeCaseInvoices = await _activeCollectionsProvider(ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Log.ForContext<ExecutiveSummaryService>().Warning(ex, "Active collections invoice set fetch failed; AR tile will not show split.");
-                }
-            }
+            // composition-supplied provider. Best-effort: a Mcp outage never
+            // blocks the executive summary; D12 says the split is unknown then.
+            var (activeCaseInvoices, collectionsSplitUnknownReason) = await ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
 
             ExecutiveSummaryDeltekData? deltek = null;
             try
             {
                 if (snap != null)
                     deltek = await _deltek.TryLoadAsync(snap.Rows.Select(r => r.Wbs1), activeCaseInvoices, ct).ConfigureAwait(false);
+                if (deltek != null)
+                    deltek = deltek with { CollectionsSplitUnknownReason = collectionsSplitUnknownReason };
             }
             catch (Exception ex)
             {
@@ -168,6 +161,29 @@ namespace Kor.Operations.Financials
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// D12 (Codex 20 Dec, Executive half): the active-collections-case invoice set and, when it is not known, why.
+        /// A provider that is missing, returns null or throws gives (null, reason): the split is UNKNOWN. An empty set
+        /// is a known "no invoice on a case" (null reason). Same three outcomes and wording as the Clients view
+        /// (FinancialsService.LoadSnapshotAsync); a failed lookup used to read as 0 in collections.
+        /// </summary>
+        internal static async Task<(IReadOnlySet<(string Wbs1, string Invoice)>? Set, string? UnknownReason)> ActiveCaseInvoicesAsync(
+            ActiveCollectionsInvoiceProvider? provider, CancellationToken ct)
+        {
+            if (provider is null) return (null, "the collections cases are not configured on this machine");
+            try
+            {
+                var set = await provider(ct).ConfigureAwait(false);
+                return set is null ? (null, "the collections cases are not configured on this machine") : (set, null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                Log.ForContext<ExecutiveSummaryService>().Warning(ex, "Active collections invoice set fetch failed; the AR tile shows the split as unknown.");
+                return (null, "the collections cases could not be read");
+            }
         }
 
         internal static ExecutiveSummaryResult Build(
@@ -270,7 +286,7 @@ namespace Kor.Operations.Financials
                 // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
                 if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "Deltek cash/AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var cashCadEquiv = deltek.CashCombinedCadEquivalent;
@@ -306,7 +322,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("AR Outstanding", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR Outstanding", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR Outstanding", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var arRows = deltek.ArProjectRows
@@ -351,7 +367,13 @@ namespace Kor.Operations.Financials
                 // actually applied.
                 var collectionsDetail = string.Empty;
                 var collectionsInline = string.Empty;
-                if (deltek.ArFirmwideOutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor)
+                // D12 (Codex 20 Dec): a lookup that did not run is "unknown", never "none of it is in collections".
+                if (deltek.CollectionsSplitUnknownReason is { } unknownReason)
+                {
+                    collectionsDetail = $" Whether any of it is on active legal collections cases is unknown: {unknownReason}.";
+                    collectionsInline = "collections split unknown";
+                }
+                else if (deltek.ArFirmwideOutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor)
                 {
                     collectionsDetail = string.Format(
                         CultureInfo.CurrentCulture,
@@ -380,7 +402,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("AR > 60 Days", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR > 60 Days", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var ar60Rows = deltek.ArProjectRows
@@ -704,7 +726,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("Days Sales Outstanding", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null || !deltek.FirmHealthDataLoaded)
                     return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
                 if (deltek.NetServiceRevenue12Mo <= AnalyticsThresholds.RoundingDollarFloor)
@@ -925,6 +947,8 @@ namespace Kor.Operations.Financials
                             topGap.Gap)
                         : string.Format(CultureInfo.CurrentCulture, "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}", gap30, gap90);
                 if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so no rows are listed.";
+                // C3-N2 (row 10464): the rows' AR column comes from the AR read; a failed one is said, not shown as $0 AR.
+                if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the rows' AR column is not filled.";
                 return new ExecutiveTrend("Revenue (Earned) (latest 1 / 3 periods)", v, status, deltek.RevenueSeries, payerRows, Scope: ScopeKind.Scoped, IsAligned: isAligned);
             }, "Deltek/ODBC PRSummaryMain"));
 
@@ -948,10 +972,14 @@ namespace Kor.Operations.Financials
                     .Where(a => !payerRows.Any(p => string.Equals(p.Wbs1, (a.Wbs1 ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
                                                     && p.BilledAmount > AnalyticsThresholds.RoundingDollarFloor))
                     .ToList();
-                var exposureText = deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
+                // C3-N1 (row 10464): a failed AR read is "not shown", never "exposure 0.0%" or "AR $0" built on its zeros.
+                var exposureText = !deltek.ArLoaded
+                    ? ArReadFailed + ", so collection exposure is not shown. Try Refresh."
+                    : deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
                     ? string.Format(CultureInfo.CurrentCulture, "Collection exposure: AR / last-3-period billing {0:P1}", deltek.ArScopedOutstanding / deltek.Billed90)
                     : string.Format(CultureInfo.CurrentCulture, "Collection exposure: not measurable (no positive billing in the last 3 periods; open AR {0:C0})", deltek.ArScopedOutstanding);
                 var topExposure = payerRows
+                    .Where(_ => deltek.ArLoaded)
                     .Where(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor)
                     .Select(r => new { r.PayerName, Ratio = r.ArOutstandingAmount / r.BilledAmount, r.ArOutstandingAmount })
                     .OrderByDescending(x => x.Ratio)
@@ -1015,6 +1043,10 @@ namespace Kor.Operations.Financials
                 var status = topAr.Count == 0
                     ? asOf
                     : asOf + " Top AR projects (today): " + string.Join("; ", topAr);
+                // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
+                if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
+                // C3-N4 (row 10464): the rows' earned / invoiced columns come from the per-project breakdown; say when it failed.
+                if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so the rows' earned and invoiced columns are not filled.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
 
