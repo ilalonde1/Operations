@@ -25,25 +25,14 @@ namespace Kor.Operations.Financials
 {
     internal sealed class GlProfitLossPresenter
     {
-        private static readonly SignToBrushConverter SignToBrush = new();
-        private static readonly LineIndentConverter LineIndent = new();
-
         private readonly FrameworkElement _host;
         private readonly GlProfitLossService _service;
         private readonly FinancialsOptions _financialsOptions;
         private readonly DataGrid _pnlGrid;
-        private readonly Canvas _netTrendCanvas;
-        private readonly Polyline _netTrendLine;
-        private readonly Canvas _revExpCanvas;
-        private readonly UniformGrid _netTrendLabelGrid;
-        private readonly UniformGrid _revExpLabelGrid;
+        private readonly PnlCharts _charts;
 
         private CancellationTokenSource? _cts;
         private GlProfitLossService.BuildResult? _lastResult;
-        private decimal[] _lastNetTrend = Array.Empty<decimal>();
-        private decimal[] _lastRevenueTrend = Array.Empty<decimal>();
-        private decimal[] _lastExpenseTrend = Array.Empty<decimal>();
-        private string[] _lastTrendLabels = Array.Empty<string>();
 
         public GlProfitLossPresenter(
             FrameworkElement host,
@@ -60,17 +49,13 @@ namespace Kor.Operations.Financials
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
             _pnlGrid = pnlGrid ?? throw new ArgumentNullException(nameof(pnlGrid));
-            _netTrendCanvas = netTrendCanvas ?? throw new ArgumentNullException(nameof(netTrendCanvas));
-            _netTrendLine = netTrendLine ?? throw new ArgumentNullException(nameof(netTrendLine));
-            _revExpCanvas = revExpCanvas ?? throw new ArgumentNullException(nameof(revExpCanvas));
-            _netTrendLabelGrid = netTrendLabelGrid ?? throw new ArgumentNullException(nameof(netTrendLabelGrid));
-            _revExpLabelGrid = revExpLabelGrid ?? throw new ArgumentNullException(nameof(revExpLabelGrid));
+            _charts = new PnlCharts(netTrendCanvas, netTrendLine, revExpCanvas, netTrendLabelGrid, revExpLabelGrid);
             ViewModel = new GlProfitLossViewModel(_financialsOptions);
             // D78 (Codex 20 Dec): Hide zeros applies to the grid at once, as in the Billed presenter.
             ViewModel.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(GlProfitLossViewModel.HideZeroRows) && _lastResult?.Table is { } t)
-                    t.DefaultView.RowFilter = ViewModel.HideZeroRows ? "IsAllZero = 0" : "";
+                    t.DefaultView.RowFilter = PnlPresenterParts.RowFilter(ViewModel.HideZeroRows);
             };
         }
 
@@ -213,26 +198,16 @@ namespace Kor.Operations.Financials
         {
             _lastResult = null;
             AppliedFilters = null;
-            _lastNetTrend = Array.Empty<decimal>();
-            _lastRevenueTrend = Array.Empty<decimal>();
-            _lastExpenseTrend = Array.Empty<decimal>();
-            _lastTrendLabels = Array.Empty<string>();
 
             ViewModel.ClearSummary();
 
             _pnlGrid.Columns.Clear();
             _pnlGrid.ItemsSource = null;
 
-            RenderCharts();
+            _charts.Show(null, null, null, null);
         }
 
-        public void RenderCharts()
-        {
-            RenderNetTrend(_lastNetTrend);
-            RenderRevExpTrend(_lastRevenueTrend, _lastExpenseTrend);
-            RenderLabelGrid(_netTrendLabelGrid, _lastTrendLabels);
-            RenderLabelGrid(_revExpLabelGrid, _lastTrendLabels);
-        }
+        public void RenderCharts() => _charts.Render();
 
         public Task<IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>> LoadLineItemTransactionsAsync(
             short tableNo,
@@ -257,13 +232,7 @@ namespace Kor.Operations.Financials
             var tableNo = applied.TableNo;
             var from = applied.From.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var to = applied.To.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var fromDisplay = applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var toDisplay = applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var tableDisplay = applied.TableDisplay;
-            var org = applied.Org ?? "";
-            var hideZeros = ViewModel.HideZeroRows;
-
-            var export = BuildExportSnapshot(result, hideZeros);
+            var writeWorkbook = PrepareWorkbook(result, applied, ViewModel.HideZeroRows);
 
             var sfd = new SaveFileDialog
             {
@@ -282,7 +251,7 @@ namespace Kor.Operations.Financials
             try
             {
                 var path = sfd.FileName;
-                await Task.Run(() => ExportToExcel(path, export, fromDisplay, toDisplay, tableDisplay, org)).ConfigureAwait(true);
+                await Task.Run(() => writeWorkbook(path)).ConfigureAwait(true);
                 if (owner != null)
                     MessageBox.Show(owner, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
                 else
@@ -342,409 +311,28 @@ namespace Kor.Operations.Financials
 
         private void BindGrid(GlProfitLossService.BuildResult result)
         {
-            var table = result.Table;
-            var periodColumns = result.PeriodColumnNames;
+            PnlPresenterParts.BindGrid(_pnlGrid, result.Table, result.PeriodColumnNames, ViewModel.HideZeroRows, header: CreateHeaderWithInfo);
+            _charts.Show(result.NetIncomeTrendValues, result.RevenueTrendValues, result.ExpenseTrendValues, result.TrendLabels);
+        }
 
-            _pnlGrid.Columns.Clear();
-            _pnlGrid.ItemsSource = null;
-
-            table.DefaultView.RowFilter = ViewModel.HideZeroRows ? "IsAllZero = 0" : "";
-
-            var cvs = new CollectionViewSource { Source = table.DefaultView };
-            cvs.GroupDescriptions.Clear();
-            cvs.GroupDescriptions.Add(new PropertyGroupDescription("Section"));
-            cvs.SortDescriptions.Clear();
-            cvs.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
-            cvs.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
-            _pnlGrid.ItemsSource = cvs.View;
-
-            _pnlGrid.Columns.Add(MakeLineItemColumn());
-
-            foreach (var p in periodColumns)
+        /// <summary>
+        /// The workbook for a result, captioned with the filters it was built with. The rows are read now, on the UI thread
+        /// that owns the grid's table (Hide zeros as it is now); the returned call writes the file, off the UI thread.
+        /// </summary>
+        private static Action<string> PrepareWorkbook(
+            GlProfitLossService.BuildResult result,
+            (short TableNo, string TableDisplay, DateTime From, DateTime To, string? Org, bool FlipSign) applied,
+            bool hideZeros)
+        {
+            var export = PnlPresenterParts.BuildExportSnapshot(result.Table, result.PeriodColumnNames ?? Array.Empty<string>(), hideZeros);
+            var filters = new[]
             {
-                _pnlGrid.Columns.Add(MakeNumericTemplateColumn(
-                    header: CreateHeaderWithInfo(p, "GlPnL_PeriodColumn"),
-                    bindingPath: $"[{p}]",
-                    format: "{0:C0}",
-                    width: 120));
-            }
-
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("MoM", "GlPnL_MoM"), "[MoM]", "{0:C0}", 120));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("MoM %", "GlPnL_MoMPct"), "[MoMPct]", "{0:P1}", 90));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("YTD", "GlPnL_YTD"), "[YTD]", "{0:C0}", 120));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("TTM", "GlPnL_TTM"), "[TTM]", "{0:C0}", 120));
-            _pnlGrid.Columns.Add(MakeNumericTemplateColumn(CreateHeaderWithInfo("% Rev", "GlPnL_PctOfRevenue"), "[PctOfRevenue]", "{0:P1}", 90));
-
-            _lastNetTrend = result.NetIncomeTrendValues ?? Array.Empty<decimal>();
-            _lastRevenueTrend = result.RevenueTrendValues ?? Array.Empty<decimal>();
-            _lastExpenseTrend = result.ExpenseTrendValues ?? Array.Empty<decimal>();
-            _lastTrendLabels = result.TrendLabels ?? Array.Empty<string>();
-            RenderCharts();
-        }
-
-        private void RenderNetTrend(decimal[] values)
-        {
-            _netTrendLine.Points = BuildSparklinePoints(_netTrendCanvas, values);
-            RenderBarsBehindLine(_netTrendCanvas, _netTrendLine, values, pos: "#93C5FD", neg: "#FCA5A5");
-        }
-
-        private void RenderRevExpTrend(decimal[] revenue, decimal[] expense)
-        {
-            if (revenue == null || expense == null)
-                return;
-
-            var n = Math.Min(revenue.Length, expense.Length);
-            if (n <= 0)
-                return;
-
-            _revExpCanvas.Children.Clear();
-
-            var w = _revExpCanvas.ActualWidth;
-            if (w <= 10) w = 320;
-            var h = _revExpCanvas.Height;
-            if (h <= 10) h = 56;
-
-            var revAbs = revenue.Take(n).Select(v => (double)Math.Abs(v)).ToArray();
-            var expAbs = expense.Take(n).Select(v => (double)Math.Abs(v)).ToArray();
-            var max = 0d;
-            for (var i = 0; i < n; i++)
-                max = Math.Max(max, revAbs[i] + expAbs[i]);
-            if (max <= 0.000001)
-                return;
-
-            var gap = 2.0;
-            var barW = Math.Max(2.0, (w - (gap * (n - 1))) / n);
-            var padTop = 2.0;
-            var innerH = Math.Max(1.0, h - (padTop * 2));
-
-            var revBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#22C55E"));
-            var expBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F97316"));
-            revBrush.Freeze();
-            expBrush.Freeze();
-
-            for (var i = 0; i < n; i++)
-            {
-                var x = i * (barW + gap);
-                var expH = (expAbs[i] / max) * innerH;
-                var revH = (revAbs[i] / max) * innerH;
-
-                var expRect = new Rectangle
-                {
-                    Width = barW,
-                    Height = Math.Max(1.0, expH),
-                    RadiusX = 2,
-                    RadiusY = 2,
-                    Fill = expBrush,
-                    Opacity = 0.70
-                };
-                Canvas.SetLeft(expRect, x);
-                Canvas.SetTop(expRect, padTop + (innerH - expH));
-                _revExpCanvas.Children.Add(expRect);
-
-                var revRect = new Rectangle
-                {
-                    Width = barW,
-                    Height = Math.Max(1.0, revH),
-                    RadiusX = 2,
-                    RadiusY = 2,
-                    Fill = revBrush,
-                    Opacity = 0.75
-                };
-                Canvas.SetLeft(revRect, x);
-                Canvas.SetTop(revRect, padTop + (innerH - expH - revH));
-                _revExpCanvas.Children.Add(revRect);
-            }
-        }
-
-        private static void RenderLabelGrid(UniformGrid grid, string[] labels)
-        {
-            grid.Children.Clear();
-            if (labels == null || labels.Length == 0)
-                return;
-
-            grid.Columns = labels.Length;
-            foreach (var l in labels)
-            {
-                grid.Children.Add(new TextBlock
-                {
-                    Text = l ?? "",
-                    FontSize = 10,
-                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#6B7280")),
-                    TextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0)
-                });
-            }
-        }
-
-        private sealed class ExportSnapshot
-        {
-            public string[] PeriodHeaders { get; init; } = Array.Empty<string>();
-            public ExportRow[] Rows { get; init; } = Array.Empty<ExportRow>();
-        }
-
-        private sealed class ExportRow
-        {
-            public string Section { get; init; } = "";
-            public string LineItem { get; init; } = "";
-            public string RowKind { get; init; } = "";
-            public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
-            public decimal Current { get; init; }
-            public decimal? Prior { get; init; }
-            public decimal? MoM { get; init; }
-            public decimal? MoMPct { get; init; }
-            public decimal? YTD { get; init; }
-            public decimal? TTM { get; init; }
-            public decimal? PctOfRevenue { get; init; }
-        }
-
-        private static ExportSnapshot BuildExportSnapshot(GlProfitLossService.BuildResult result, bool hideZeros)
-        {
-            var periodHeaders = result.PeriodColumnNames ?? Array.Empty<string>();
-            var rows = new List<ExportRow>(Math.Max(32, result.Table.Rows.Count));
-
-            foreach (DataRow r in result.Table.Rows)
-            {
-                if (hideZeros && r.Table.Columns.Contains("IsAllZero") && r["IsAllZero"] is bool b && b)
-                    continue;
-
-                var periodValues = new decimal[periodHeaders.Length];
-                for (var i = 0; i < periodHeaders.Length; i++)
-                    periodValues[i] = r[periodHeaders[i]] is decimal d ? d : 0m;
-
-                rows.Add(new ExportRow
-                {
-                    Section = Convert.ToString(r["Section"]) ?? "",
-                    LineItem = Convert.ToString(r["LineItem"]) ?? "",
-                    RowKind = Convert.ToString(r["RowKind"]) ?? "",
-                    PeriodValues = periodValues,
-                    Current = r["Current"] is decimal cur ? cur : 0m,
-                    Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
-                    MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
-                    MoMPct = r["MoMPct"] is decimal mp ? mp : (decimal?)null,
-                    YTD = r["YTD"] is decimal ytd ? ytd : (decimal?)null,
-                    TTM = r["TTM"] is decimal ttm ? ttm : (decimal?)null,
-                    PctOfRevenue = r["PctOfRevenue"] is decimal pr ? pr : (decimal?)null,
-                });
-            }
-
-            return new ExportSnapshot
-            {
-                PeriodHeaders = periodHeaders,
-                Rows = rows.ToArray()
+                ("From", applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("To", applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("Table", applied.TableDisplay),
+                ("Org", applied.Org ?? ""),
             };
-        }
-
-        private static void ExportToExcel(string path, ExportSnapshot snap, string fromDisplay, string toDisplay, string tableDisplay, string org)
-        {
-            using var wb = new XLWorkbook();
-            var ws = wb.Worksheets.Add("P&L (GL)");
-
-            var row = 1;
-            ws.Cell(row, 1).Value = "Profit & Loss (GL)";
-            ws.Cell(row, 1).Style.Font.Bold = true;
-            ws.Cell(row, 1).Style.Font.FontSize = 16;
-            row++;
-
-            ws.Cell(row, 1).Value = "From";
-            ws.Cell(row, 2).Value = fromDisplay;
-            ws.Cell(row, 3).Value = "To";
-            ws.Cell(row, 4).Value = toDisplay;
-            ws.Cell(row, 5).Value = "Table";
-            ws.Cell(row, 6).Value = tableDisplay;
-            ws.Cell(row, 7).Value = "Org";
-            ws.Cell(row, 8).Value = org;
-            row += 2;
-
-            var headers = new List<string> { "Section", "Line Item" };
-            headers.AddRange(snap.PeriodHeaders);
-            headers.AddRange(new[] { "Current", "Prior", "MoM", "MoM %", "YTD", "TTM", "% Rev" });
-
-            for (var c = 0; c < headers.Count; c++)
-            {
-                var cell = ws.Cell(row, c + 1);
-                cell.Value = headers[c];
-                cell.Style.Font.Bold = true;
-                cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#F3F4F6");
-                cell.Style.Border.BottomBorder = XLBorderStyleValues.Thin;
-                cell.Style.Border.BottomBorderColor = XLColor.FromHtml("#E5E7EB");
-            }
-
-            ws.SheetView.FreezeRows(row);
-
-            var dataStart = row + 1;
-            row = dataStart;
-            foreach (var r in snap.Rows)
-            {
-                ws.Cell(row, 1).Value = r.Section;
-                ws.Cell(row, 2).Value = r.LineItem;
-
-                var colIndex = 3;
-                for (var i = 0; i < r.PeriodValues.Length; i++)
-                    ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
-
-                ws.Cell(row, colIndex++).Value = r.Current;
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.Prior);
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoM);
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoMPct);
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.YTD);
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.TTM);
-                BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.PctOfRevenue);
-
-                if (string.Equals(r.RowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
-                {
-                    ws.Range(row, 1, row, headers.Count).Style.Font.Bold = true;
-                    ws.Range(row, 1, row, headers.Count).Style.Fill.BackgroundColor = XLColor.FromHtml("#E5E7EB");
-                }
-                else if (string.Equals(r.RowKind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
-                {
-                    ws.Range(row, 1, row, headers.Count).Style.Font.Bold = true;
-                    ws.Range(row, 1, row, headers.Count).Style.Fill.BackgroundColor = XLColor.FromHtml("#F9FAFB");
-                }
-
-                row++;
-            }
-
-            var lastRow = row - 1;
-            if (lastRow >= dataStart)
-            {
-                var firstMoneyCol = 3;
-                var lastMoneyCol = 2 + snap.PeriodHeaders.Length + 3;
-                for (var c = firstMoneyCol; c <= lastMoneyCol; c++)
-                    ws.Column(c).Style.NumberFormat.Format = "$#,##0;-$#,##0;0";
-
-                var momPctCol = 2 + snap.PeriodHeaders.Length + 4;
-                ws.Column(momPctCol).Style.NumberFormat.Format = "0.0%";
-
-                var ytdCol = 2 + snap.PeriodHeaders.Length + 5;
-                var ttmCol = 2 + snap.PeriodHeaders.Length + 6;
-                ws.Column(ytdCol).Style.NumberFormat.Format = "$#,##0;-$#,##0;0";
-                ws.Column(ttmCol).Style.NumberFormat.Format = "$#,##0;-$#,##0;0";
-
-                var pctRevCol = 2 + snap.PeriodHeaders.Length + 7;
-                ws.Column(pctRevCol).Style.NumberFormat.Format = "0.0%";
-
-                ws.Columns(1, 2).AdjustToContents();
-                ws.Columns(3, headers.Count).Width = 14;
-
-                var rng = ws.Range(dataStart - 1, 1, lastRow, headers.Count);
-                var tbl = rng.CreateTable();
-                tbl.Theme = XLTableTheme.TableStyleLight9;
-            }
-
-            wb.SaveAs(path);
-        }
-
-        private static PointCollection BuildSparklinePoints(Canvas canvas, decimal[] values)
-        {
-            if (values == null || values.Length == 0)
-                return new PointCollection();
-
-            var w = canvas.ActualWidth;
-            if (w <= 10) w = 240;
-            var h = canvas.Height;
-            if (h <= 10) h = 44;
-
-            var min = values.Min();
-            var max = values.Max();
-            if (min == max)
-            {
-                var y = h / 2.0;
-                return new PointCollection(Enumerable.Range(0, values.Length)
-                    .Select(i => new Point(values.Length == 1 ? w : (w * i / (values.Length - 1)), y)));
-            }
-
-            var pad = 2.0;
-            var innerH = Math.Max(1.0, h - (pad * 2));
-            var pts = new PointCollection(values.Length);
-            for (var i = 0; i < values.Length; i++)
-            {
-                var x = values.Length == 1 ? w : (w * i / (values.Length - 1));
-                var t = (double)((values[i] - min) / (max - min));
-                var y = pad + (1.0 - t) * innerH;
-                pts.Add(new Point(x, y));
-            }
-
-            return pts;
-        }
-
-        private static void RenderBarsBehindLine(Canvas canvas, Polyline line, decimal[] values, string pos, string neg)
-        {
-            if (values == null || values.Length == 0)
-                return;
-
-            for (var i = canvas.Children.Count - 1; i >= 0; i--)
-            {
-                if (!ReferenceEquals(canvas.Children[i], line))
-                    canvas.Children.RemoveAt(i);
-            }
-
-            var w = canvas.ActualWidth;
-            if (w <= 10) w = 240;
-            var h = canvas.Height;
-            if (h <= 10) h = 44;
-
-            var min = values.Min();
-            var max = values.Max();
-            var maxAbs = (double)Math.Max(Math.Abs(min), Math.Abs(max));
-            if (maxAbs <= 0.000001)
-                return;
-
-            var barCount = values.Length;
-            var gap = 2.0;
-            var barW = Math.Max(1.0, (w - (gap * (barCount - 1))) / barCount);
-            var midY = h / 2.0;
-
-            var posBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(pos)) { Opacity = 0.55 };
-            var negBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(neg)) { Opacity = 0.55 };
-            posBrush.Freeze();
-            negBrush.Freeze();
-
-            for (var i = 0; i < barCount; i++)
-            {
-                var v = (double)values[i];
-                var mag = Math.Min(1.0, Math.Abs(v) / maxAbs);
-                var bh = mag * (h * 0.45);
-                var x = i * (barW + gap);
-                var y = v >= 0 ? (midY - bh) : midY;
-
-                var rect = new Rectangle
-                {
-                    Width = barW,
-                    Height = Math.Max(1.0, bh),
-                    RadiusX = 1,
-                    RadiusY = 1,
-                    Fill = v >= 0 ? posBrush : negBrush
-                };
-
-                Canvas.SetLeft(rect, x);
-                Canvas.SetTop(rect, y);
-                Panel.SetZIndex(rect, 0);
-                canvas.Children.Add(rect);
-            }
-        }
-
-        private DataGridTemplateColumn MakeLineItemColumn()
-        {
-            var root = new FrameworkElementFactory(typeof(StackPanel));
-            root.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
-            root.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-
-            var text = new FrameworkElementFactory(typeof(TextBlock));
-            text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-            text.SetBinding(TextBlock.TextProperty, new Binding("[LineItem]"));
-            text.SetBinding(TextBlock.MarginProperty, new Binding("[RowKind]") { Converter = LineIndent });
-            root.AppendChild(text);
-
-            var template = new DataTemplate { VisualTree = root };
-
-            return new DataGridTemplateColumn
-            {
-                Header = CreateHeaderWithInfo("Line Item", "GlPnL_LineItem"),
-                CellTemplate = template,
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
-            };
+            return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
         }
 
         private object CreateHeaderWithInfo(string text, string tooltipKey)
@@ -766,75 +354,6 @@ namespace Kor.Operations.Financials
 
             sp.ToolTip = tip;
             return sp;
-        }
-
-        private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width)
-        {
-            var text = new FrameworkElementFactory(typeof(TextBlock));
-            text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
-            text.SetValue(TextBlock.MarginProperty, new Thickness(0, 0, 6, 0));
-
-            var bText = new Binding(bindingPath) { StringFormat = format };
-            text.SetBinding(TextBlock.TextProperty, bText);
-
-            var bBrush = new Binding(bindingPath) { Converter = SignToBrush };
-            text.SetBinding(TextBlock.ForegroundProperty, bBrush);
-
-            var template = new DataTemplate { VisualTree = text };
-            return new DataGridTemplateColumn
-            {
-                Header = header,
-                CellTemplate = template,
-                Width = width
-            };
-        }
-
-        private sealed class SignToBrushConverter : IValueConverter
-        {
-            private static readonly Brush Pos = FrozenBrush("#166534");
-            private static readonly Brush Neg = FrozenBrush("#B91C1C");
-            private static readonly Brush Zero = FrozenBrush("#6B7280");
-
-            public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-            {
-                if (value == null || value == DBNull.Value)
-                    return Zero;
-
-                try
-                {
-                    var d = System.Convert.ToDecimal(value, CultureInfo.InvariantCulture);
-                    if (d > 0m) return Pos;
-                    if (d < 0m) return Neg;
-                    return Zero;
-                }
-                catch
-                {
-                    return Zero;
-                }
-            }
-
-            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-                => Binding.DoNothing;
-
-            private static Brush FrozenBrush(string hex)
-            {
-                var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-                b.Freeze();
-                return b;
-            }
-        }
-
-        private sealed class LineIndentConverter : IValueConverter
-        {
-            public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-            {
-                var kind = value?.ToString() ?? "";
-                var left = string.Equals(kind, "Detail", StringComparison.OrdinalIgnoreCase) ? 14.0 : 0.0;
-                return new Thickness(left, 0, 8, 0);
-            }
-
-            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-                => Binding.DoNothing;
         }
     }
 
@@ -1032,17 +551,10 @@ namespace Kor.Operations.Financials
             var revenue = SumRowRange("Total Revenue");
             var expenses = SumRowRange("Total Expenses");
             var net = SumRowRange("Net Income");
-            // Signed division: keeps margin sign correct whether FlipSign is on or off
-            // (revenue and net pick up the same sign convention so the ratio is stable).
-            var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
-
             // D82 (Codex 20 Dec): signed, so Revenue - Expenses = Net on the cards under either sign setting. Net Income is
-            // income rows + expense rows, so the expense card shows -(Total Expenses). Math.Abs turned a net -100 revenue
-            // month into +100 while net and margin kept the sign.
-            SummaryRevenue = revenue.ToString("C0", CultureInfo.CurrentCulture);
-            SummaryExpenses = (-expenses).ToString("C0", CultureInfo.CurrentCulture);
-            SummaryNet = net.ToString("C0", CultureInfo.CurrentCulture);
-            SummaryMargin = margin.HasValue ? margin.Value.ToString("P1", CultureInfo.CurrentCulture) : "";
+            // income rows + expense rows, so the expense card shows -(Total Expenses).
+            (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
+                PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true);
             MaxPostedPeriod = result.MaxPostedPeriod;
             OnPropertyChanged(nameof(MaxPostedPeriod));
             OnPropertyChanged(nameof(PostingLagBanner));
@@ -1074,9 +586,9 @@ namespace Kor.Operations.Financials
             // query the prompt should already know is slow. Trend arrays
             // live on the result; the Presenter caches them as _lastNetTrend
             // etc. on a sibling class but we read from the result here.
-            AppendTrendBlock(sb, "Net trend", result.NetIncomeTrendValues, result.TrendLabels);
-            AppendTrendBlock(sb, "Revenue trend", result.RevenueTrendValues, result.TrendLabels);
-            AppendTrendBlock(sb, "Expense trend", result.ExpenseTrendValues, result.TrendLabels);
+            PnlPresenterParts.AppendTrendBlock(sb, "Net trend", result.NetIncomeTrendValues, result.TrendLabels);
+            PnlPresenterParts.AppendTrendBlock(sb, "Revenue trend", result.RevenueTrendValues, result.TrendLabels);
+            PnlPresenterParts.AppendTrendBlock(sb, "Expense trend", result.ExpenseTrendValues, result.TrendLabels);
 
             // BuildContext stays scope-only: current filters, displayed totals,
             // posting status, and on-screen trend arrays.
@@ -1084,40 +596,5 @@ namespace Kor.Operations.Financials
         }
 
         string IAiContextProvider.BuildLocalContext() => ((IAiContextProvider)this).BuildContext();
-
-        private static void AppendTrendBlock(StringBuilder sb, string label, IReadOnlyList<decimal>? values, IReadOnlyList<string>? periodLabels)
-        {
-            if (values == null || values.Count < 2) return;
-            sb.Append(label);
-            sb.Append(" (oldest → newest): ");
-            for (int i = 0; i < values.Count; i++)
-            {
-                if (i > 0) sb.Append(", ");
-                if (periodLabels != null && i < periodLabels.Count && !string.IsNullOrWhiteSpace(periodLabels[i]))
-                {
-                    sb.Append(periodLabels[i]);
-                    sb.Append('=');
-                }
-                sb.Append(values[i].ToString("0", System.Globalization.CultureInfo.InvariantCulture));
-            }
-
-            var first = values[0];
-            var last = values[values.Count - 1];
-            if (Math.Abs(first) > 1e-9m)
-            {
-                var deltaPct = (double)((last - first) / Math.Abs(first)) * 100.0;
-                var direction = deltaPct > 2.0 ? "rising"
-                    : deltaPct < -2.0 ? "falling"
-                    : "flat";
-                sb.Append(" (Δ ");
-                if (deltaPct >= 0) sb.Append('+');
-                sb.Append(deltaPct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture));
-                sb.Append("% start→end; direction: ");
-                sb.Append(direction);
-                sb.Append(')');
-            }
-            sb.AppendLine();
-        }
-
     }
 }

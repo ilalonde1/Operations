@@ -59,10 +59,10 @@ grid: 12 columns
     Section=Net | LineItem=Net Income | RowKind=GrandTotal | Account=- | SectionSort=2 | LineSort=0 | IsAllZero=False | Jan-26 (202601)=60 | Feb-26 (202602)=70 | Mar-26 (202603)=-60 | Apr-26 (202604)=-10 | Current=-60 | Prior=70 | MoM=-130 | MoMPct=-1.8571428571428571428571428571 | YTD=70 | TTM=- | PctOfRevenue=-
 canvas net: 5 children
   Polyline z=1 points=0,5.0769 100,2 200,42 300,26.6154
-  Rect L=0 T=5.0286 W=73.5 H=16.9714 R=1,1 fill=#FF93C5FD@1 opacity=1 z=0
-  Rect L=75.5 T=2.2 W=73.5 H=19.8 R=1,1 fill=#FF93C5FD@1 opacity=1 z=0
-  Rect L=151 T=22 W=73.5 H=16.9714 R=1,1 fill=#FFFCA5A5@1 opacity=1 z=0
-  Rect L=226.5 T=22 W=73.5 H=2.8286 R=1,1 fill=#FFFCA5A5@1 opacity=1 z=0
+  Rect L=0 T=5.0286 W=73.5 H=16.9714 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
+  Rect L=75.5 T=2.2 W=73.5 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
+  Rect L=151 T=22 W=73.5 H=16.9714 R=1,1 fill=#FFFCA5A5@0.55 opacity=1 z=0
+  Rect L=226.5 T=22 W=73.5 H=2.8286 R=1,1 fill=#FFFCA5A5@0.55 opacity=1 z=0
 canvas revexp: 8 children
   Rect L=0 T=41.7647 W=78.5 H=12.2353 R=2,2 fill=#FFF97316@1 opacity=0.7 z=0
   Rect L=0 T=11.1765 W=78.5 H=30.5882 R=2,2 fill=#FF22C55E@1 opacity=0.75 z=0
@@ -180,9 +180,9 @@ grid: 9 columns
     Section=Expenses | LineItem=Total Expenses | RowKind=GrandTotal | Account=- | SectionSort=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
 canvas net: 4 children
   Polyline z=1 points=0,22 150,22 300,22
-  Rect L=0 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@1 opacity=1 z=0
-  Rect L=100.6667 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@1 opacity=1 z=0
-  Rect L=201.3333 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@1 opacity=1 z=0
+  Rect L=0 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
+  Rect L=100.6667 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
+  Rect L=201.3333 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
 canvas revexp: 0 children
 labels net: columns=3 children=3
   'A' size=10 fg=#FF6B7280@1 align=Center margin=0,0,0,0

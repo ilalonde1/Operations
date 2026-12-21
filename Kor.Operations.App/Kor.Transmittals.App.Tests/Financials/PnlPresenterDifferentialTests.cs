@@ -51,10 +51,24 @@ public sealed class PnlPresenterDifferentialTests
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     [Fact]
-    public void TheBilledPresenter_ShowsWhatItShowedBeforeTheMerge() => CompareWithGolden("billed", OnSta(DumpBilled));
+    public void TheBilledPresenter_ShowsWhatItShowedBeforeTheMerge() => CompareWithGolden("billed", OnSta(() => DumpBilled(withWorkbooks: true)));
 
     [Fact]
-    public void TheGlPresenter_ShowsWhatItShowedBeforeTheMerge() => CompareWithGolden("gl", OnSta(DumpGl));
+    public void TheGlPresenter_ShowsWhatItShowedBeforeTheMerge() => CompareWithGolden("gl", OnSta(() => DumpGl(withWorkbooks: true)));
+
+    /// <summary>The one change the merge makes, Ian 21 Dec (#157864): the Billed net-trend bars at the GL screen's 0.55
+    /// opacity (they were 1.0). The golden billed.txt changed in exactly those lines, nothing else.</summary>
+    [Fact]
+    public void TheNetTrendBars_AreAt055Opacity_OnBothScreens()
+    {
+        foreach (var (name, dump) in new[] { ("billed", OnSta(() => DumpBilled(withWorkbooks: false))), ("gl", OnSta(() => DumpGl(withWorkbooks: false))) })
+        {
+            var bars = NetTrendBars(dump);
+            Assert.True(bars.Count >= 7, $"{name}: only {bars.Count} net-trend bars drawn (the scenarios draw 4 + 3)");
+            var wrong = bars.Where(b => !b.Contains("@0.55 ", StringComparison.Ordinal)).ToList();
+            Assert.True(wrong.Count == 0, $"{name}: {wrong.Count} of {bars.Count} net-trend bars are not at 0.55 opacity, e.g. {wrong.FirstOrDefault()}");
+        }
+    }
 
     // ── the inputs ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -179,7 +193,7 @@ public sealed class PnlPresenterDifferentialTests
         }
     }
 
-    private static string DumpBilled()
+    private static string DumpBilled(bool withWorkbooks)
     {
         var s = new Screen();
         var opts = new FinancialsOptions();
@@ -200,7 +214,7 @@ public sealed class PnlPresenterDifferentialTests
                 "ReconciliationBanner", "ReconciliationBrush", "ReconciliationVisibility");
             sb.AppendLine("context:").AppendLine(((IAiContextProvider)vm).BuildContext());
             DumpScreen(sb, s);
-            if (name == "mixed")
+            if (withWorkbooks && name == "mixed")
                 foreach (var hide in new[] { true, false })
                     DumpWorkbook(sb, $"billed-hide{hide}", path => BilledWorkbook(p, result, hide, path));
         }
@@ -211,7 +225,7 @@ public sealed class PnlPresenterDifferentialTests
         return sb.ToString();
     }
 
-    private static string DumpGl()
+    private static string DumpGl(bool withWorkbooks)
     {
         var s = new Screen();
         var opts = new FinancialsOptions();
@@ -231,9 +245,9 @@ public sealed class PnlPresenterDifferentialTests
             DumpSummary(sb, vm, "SummaryRevenue", "SummaryExpenses", "SummaryNet", "SummaryMargin", "MaxPostedPeriod", "PostingLagBanner", "PostingLagVisibility");
             sb.AppendLine("context:").AppendLine(((IAiContextProvider)vm).BuildContext());
             DumpScreen(sb, s, s);
-            if (name == "mixed")
+            if (withWorkbooks && name == "mixed")
                 foreach (var hide in new[] { true, false })
-                    DumpWorkbook(sb, $"gl-hide{hide}", path => GlWorkbook(result, hide, path));
+                    DumpWorkbook(sb, $"gl-hide{hide}", path => GlWorkbook(p, result, hide, path));
         }
         sb.AppendLine("=== after ClearStaleData");
         Invoke(p, "ClearStaleData");
@@ -242,23 +256,37 @@ public sealed class PnlPresenterDifferentialTests
         return sb.ToString();
     }
 
-    // ── HOW THE TEST REACHES THE EXPORT: the only code here that may change with the merge (the expected text may not) ──
+    // ── HOW THE TEST REACHES THE EXPORT: the only code here that changed with the merge (the expected text did not) ──
+    // Before the merge (3a52943c) each presenter's own BuildExportSnapshot and ExportToExcel were called with the caption
+    // strings "2026-01-01", "2026-04-30", ["Income Statement",] "CAD". Since the merge each presenter's PrepareWorkbook is
+    // called with the applied filters those strings come from, so the presenter's own choice of captions is compared too.
 
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
     private static void BilledWorkbook(BilledFinancialsPresenter p, BilledFinancialsResult result, bool hide, string path)
+        => PrepareWorkbook(p, result, hide, new DateTime(2026, 1, 1), new DateTime(2026, 4, 30), "CAD")(path);
+
+    private static void GlWorkbook(GlProfitLossPresenter p, GlProfitLossService.BuildResult result, bool hide, string path)
+        => PrepareWorkbook(p, result, hide, (short)7, "Income Statement", new DateTime(2026, 1, 1), new DateTime(2026, 4, 30), "CAD", false)(path);
+
+    private static Action<string> PrepareWorkbook(object presenter, object result, bool hide, params object?[] applied)
     {
-        var t = typeof(BilledFinancialsPresenter);
-        var table = t.GetMethod("BuildDataTable", Any)!.Invoke(p, new object[] { result })!;
-        var snap = t.GetMethod("BuildExportSnapshot", Any)!.Invoke(null, new object[] { table, result.PeriodColumnNames, hide })!;
-        t.GetMethod("ExportToExcel", Any)!.Invoke(null, new object[] { path, snap, "2026-01-01", "2026-04-30", "CAD" });
+        var m = presenter.GetType().GetMethod("PrepareWorkbook", Any)!;
+        var filters = Activator.CreateInstance(m.GetParameters()[1].ParameterType, applied)!;
+        return (Action<string>)m.Invoke(m.IsStatic ? null : presenter, new[] { result, filters, hide })!;
     }
 
-    private static void GlWorkbook(GlProfitLossService.BuildResult result, bool hide, string path)
+    /// <summary>The net-trend canvas's bars in a dump (its Rect lines).</summary>
+    private static List<string> NetTrendBars(string dump)
     {
-        var t = typeof(GlProfitLossPresenter);
-        var snap = t.GetMethod("BuildExportSnapshot", Any)!.Invoke(null, new object[] { result, hide })!;
-        t.GetMethod("ExportToExcel", Any)!.Invoke(null, new object[] { path, snap, "2026-01-01", "2026-04-30", "Income Statement", "CAD" });
+        var bars = new List<string>();
+        var inNet = false;
+        foreach (var line in dump.Replace("\r\n", "\n").Split('\n'))
+        {
+            if (!line.StartsWith("  ", StringComparison.Ordinal)) inNet = line.StartsWith("canvas net:", StringComparison.Ordinal);
+            else if (inNet && line.StartsWith("  Rect ", StringComparison.Ordinal)) bars.Add(line);
+        }
+        return bars;
     }
 
     // ── the dump ────────────────────────────────────────────────────────────────────────────────────────────────
