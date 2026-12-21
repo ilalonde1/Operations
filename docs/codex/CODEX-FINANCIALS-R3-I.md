@@ -71,3 +71,18 @@ DONE 21 Dec 2026 14:58: 25 of 25 items with a verdict; 25 fixed; commits aa7abb0
   Either the words or the sign is wrong; the lead's call.
 
 DONE 21 Dec 2026 15:03: 26 of 26 items with a verdict; 26 fixed; commits aa7abb09..861a389f; App 767 of 767 (at 8cf4fcfe; after item 26 only ToolDefinitionDrift re-run, 52 of 52), Mcp 143 of 143
+
+## Item 27, added by the lead: get_gl_pnl's expenses
+| # | Item | Verdict | Read at | Fix | Test (failed before) |
+|---|---|---|---|---|---|
+| 27 | get_gl_pnl says expenses are positive and returns them negative | FIXED (a9037882) | GlPnLTool.cs:117, 122-147, 164-171 | totals.expenses and topExpenseAccounts are positive spend, a credit negative; net and margin unchanged; "Net = Revenue - Expenses" in the methodology | PnLToolAnswerTests.Expenses_ArePositiveSpend..., both tools (yes for get_gl_pnl: -380 for 380) |
+
+- No per-period expense series exists in this answer, so none was changed.
+- Ranking: by size without sign, unchanged and the same as get_billed_pnl; spends of 300 and 100 and a credit of 20 come back in that order. A credit
+  larger than every spend would still be listed first, in both tools.
+- AskService.cs (fin-r3k's, not touched): line 1016 says "revenue positive, expenses positive", which is now true. Nothing to change.
+- Kor.Operations.Mcp.Smoke GlPnLCadCalibrator takes the absolute value, so its expected figure is unchanged; the smoke run was not made.
+- My own fault, found while reading AskService.cs:1015: that text passes no org only when the screen says "all orgs", and 9aa196ed had changed the
+  words to "All (CAD, USA, BCC)". Fixed in 1cf6c1dc, "Org filter: all orgs (CAD, USA, BCC)"; the new assertion in T1.OtherIncome_IsNamed... failed before.
+
+DONE 21 Dec 2026 15:07: 27 of 27 items with a verdict; 27 fixed; commits aa7abb09..1cf6c1dc; App 767 of 767, Mcp 145 of 145
