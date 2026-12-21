@@ -238,6 +238,8 @@
                                     </Border>
                                 </StackPanel>
                                 <TextBlock Text="{Binding SummaryNet}" FontWeight="SemiBold" FontSize="18"/>
+                                <TextBlock Text="{Binding SummaryOtherIncome}" Foreground="{StaticResource Text.Secondary}" FontSize="11"
+                                           Visibility="{Binding SummaryOtherIncomeVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}"/>
                             </StackPanel>
                         </Border>
 
@@ -263,7 +265,7 @@
                                  <RowDefinition Height="Auto"/>
                              </Grid.RowDefinitions>
                                 <StackPanel Grid.Row="0" Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_NetIncomeTrend}" Cursor="Hand">
-                                    <TextBlock Text="Net Income Trend (Last 12)" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
+                                    <TextBlock Text="Net Income Trend (up to last 12)" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
                                     <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                         <TextBlock Style="{StaticResource InfoIconText}"/>
                                     </Border>
@@ -278,7 +280,7 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_RevVsExpTrend}" Cursor="Hand" Margin="0,0,10,0">
-                                        <TextBlock Text="Rev vs Exp (Last 12, sizes only)" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Top"/>
+                                        <TextBlock Text="Rev vs Exp (up to last 12, sizes only)" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Top"/>
                                         <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                             <TextBlock Style="{StaticResource InfoIconText}"/>
                                         </Border>

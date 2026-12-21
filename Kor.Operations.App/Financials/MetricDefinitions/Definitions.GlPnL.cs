@@ -18,7 +18,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Sets which months and executive rollups (current, YTD, trailing) are shown.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Converts the selected dates to Deltek periods (YYYYMM) and includes any periods found in GLSummary within that range.",
+                "Whole months: every month from the From date's month through the To date's month, whatever the days picked. A month with nothing posted (or billed) shows $0.",
             Formula = ""
         };
         d["GlPnL_Table"] = new FinancialMetricDefinition
@@ -40,11 +40,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Org Filter",
             Description =
                 "WHAT:\n" +
-                "Optional organization (Org) filter applied to the GL P&L.\n\n" +
+                "Optional organization (Org) filter applied to the P&L.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Lets leadership view a specific legal entity or org rollup (e.g., CAD, USA).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Filters GLSummary rows to the selected Org before line aggregation.",
+                "Keeps only the rows of the selected Org before the lines are added up, in that org's own currency (USA in USD). " +
+                "(All) adds CAD, USA and BCC, with USA converted to CAD at the configured rate.",
             Formula = ""
         };
         d["GlPnL_FlipSign"] = new FinancialMetricDefinition
@@ -96,7 +97,9 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Cost view that matches what the From/To pickers show in the grid.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the Total Expenses Summary row across all displayed period columns.",
+                "Sums the Total Expenses Summary row across all displayed period columns. On Posted (GL) that row carries the " +
+                "opposite sign to revenue, so the card shows it with its sign turned: Revenue - Expenses = Net Income on the cards. " +
+                "On Billed the row is already the amount spent and is shown as it is.",
             Formula = ""
         };
         d["GlPnL_NetIncomePeriod"] = new FinancialMetricDefinition
@@ -110,6 +113,7 @@ internal static partial class FinancialMetricDefinitions
                 "Single-number view of profitability over the displayed window.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Sums the Net Income Summary row across all displayed period columns. " +
+                "On Billed that row is Revenue + Other Income - Expenses; Other Income is named under the figure when there is any. " +
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
                 "signed Net Income directly.",
@@ -134,11 +138,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Net Income Trend",
             Description =
                 "WHAT:\n" +
-                "Net income across the last 12 available accounting periods.\n\n" +
+                "Net income by month, up to 12 months, for the selected range.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows momentum and volatility at a glance.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses the Summary Net Income row across the last 12 periods.",
+                "Uses the Summary Net Income row. On Posted (GL) the chart ends at the last posted month in the range; on Billed it " +
+                "ends at the range's last month. The line and the bars show the same figures on the same scale.",
             Formula = ""
         };
         d["GlPnL_RevVsExpTrend"] = new FinancialMetricDefinition
@@ -147,11 +152,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Revenue vs Expenses Trend",
             Description =
                 "WHAT:\n" +
-                "Stacked view of revenue and expenses across the last 12 periods.\n\n" +
+                "Stacked view of revenue and expenses by month, up to 12 months, for the selected range.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Makes margin compression and cost expansion visually obvious.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses magnitudes of Total Revenue and Total Expenses from the Summary rows.",
+                "Uses the sizes, without sign, of Total Revenue and Total Expenses from the Summary rows, over the same months as the Net Income Trend.",
             Formula = ""
         };
         d["GlPnL_LineItem"] = new FinancialMetricDefinition
@@ -186,11 +191,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Current",
             Description =
                 "WHAT:\n" +
-                "The value for the most recent period in the selected range.\n\n" +
+                "The value for the last month in the selected range that is posted (Posted GL) or billed (Billed).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Acts as the headline month for the report.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses the last period column in the selected range.",
+                "The latest month in the range that is not after the last posted (or billed) month. Later months in the range are " +
+                "not Current: they have nothing posted or billed yet.",
             Formula = ""
         };
         d["GlPnL_Prior"] = new FinancialMetricDefinition
@@ -199,11 +205,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Prior",
             Description =
                 "WHAT:\n" +
-                "The value for the period immediately before Current.\n\n" +
+                "The value for the month immediately before Current.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Provides a quick baseline for month-over-month change.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses the second-to-last period column in the selected range.",
+                "Uses the column just before Current. Blank when the range starts at Current.",
             Formula = ""
         };
         d["GlPnL_MoM"] = new FinancialMetricDefinition
@@ -216,7 +222,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Highlights the immediate drivers moving the latest month.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "MoM = Current - Prior.",
+                "MoM = Current - Prior. Blank when there is no Prior.",
             Formula = ""
         };
         d["GlPnL_MoMPct"] = new FinancialMetricDefinition
@@ -229,7 +235,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Normalizes changes so small and large lines are comparable.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "MoM % = (Current - Prior) / |Prior|.",
+                "MoM % = (Current - Prior) / Prior. Blank when there is no Prior or Prior is 0.",
             Formula = ""
         };
         d["GlPnL_YTD"] = new FinancialMetricDefinition
@@ -242,7 +248,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Used for leadership reporting and progress against annual expectations.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums period columns from fiscal-year start through Current (configured start month).",
+                "Sums period columns from fiscal-year start through Current (configured start month). Blank when the range does not " +
+                "reach back to the start of Current's fiscal year.",
             Formula = ""
         };
         d["GlPnL_TTM"] = new FinancialMetricDefinition
@@ -251,11 +258,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Trailing 12 Months (TTM)",
             Description =
                 "WHAT:\n" +
-                "Sum of the most recent 12 accounting periods.\n\n" +
+                "Sum of the 12 months ending at Current.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Smooths seasonality and provides a stable view of run-rate performance.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the last 12 period columns available in the selected range.",
+                "Sums the 12 period columns ending at Current. Blank when the range holds fewer than 12 months up to Current.",
             Formula = ""
         };
         d["GlPnL_PctOfRevenue"] = new FinancialMetricDefinition
@@ -268,7 +275,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Makes cost structure and overhead intensity immediately obvious.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Pct of Revenue = Current / |Total Revenue (Current)|.",
+                "Pct of Revenue = Current / Total Revenue (Current). Blank when that revenue is 0.",
             Formula = ""
         };
         d["GlPnL_Export"] = new FinancialMetricDefinition
@@ -277,11 +284,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Export to Excel",
             Description =
                 "WHAT:\n" +
-                "Exports the current GL P&L view to an Excel workbook.\n\n" +
+                "Exports the current P&L view to an Excel workbook.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Supports executive distribution, offline review, and retaining consistent formatting.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Writes the same table shown on-screen (respecting Hide Zeros) to a formatted .xlsx file.",
+                "Writes the same table shown on-screen (respecting Hide Zeros) to a formatted .xlsx file, with the months, the org " +
+                "and the currency above it. In Both, writes one workbook for Billed and one for Posted.",
             Formula = ""
         };
     }

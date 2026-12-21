@@ -28,7 +28,10 @@ namespace Kor.Operations.App.Tests.Financials;
 /// <summary>
 /// Row 10464 (fin-r2f, Ian 21 Dec #157864): what the Billed and the GL P&amp;L presenters produce, for fixed synthetic
 /// results, compared line by line with a golden text written from the code BEFORE the two presenters were merged
-/// (fin-audit-fixes 0ae462b8). The merge may change how the presenters are built, not what they show.
+/// (fin-audit-fixes 0ae462b8). The merge may change how the presenters are built, not what they show. Since then the golden
+/// text changed only where Ian or round 3 of the audit (fin-r3i, 21 Dec) changed what is shown: the bars' opacity; the net
+/// line's points (on the bars' scale); the org, currency, whole months, Other Income and Flip Sign named in the labels, the
+/// Ask-AI text and the workbook's second row.
 ///
 /// COMPARES, per presenter, for three results (mixed signs over four months; a flat trend; a one-month zero trend) and
 /// then after the stale-data clear: the summary cards and labels (ApplySummary); the Ask-AI context text with its trend
@@ -90,6 +93,31 @@ public sealed class PnlPresenterDifferentialTests
         Assert.Equal("net: Polyline (0 points); revexp: 0 children", Cleared(billed: false));
     }
 
+    /// <summary>Codex second review 21 Dec: the net line ran on its own scale (lowest month at the bottom), so 100 then 110
+    /// started at the bottom although both were gains. It now passes through the end of each month's bar.</summary>
+    [Fact]
+    public void TheNetLine_RunsThroughTheEndOfEachBar()
+    {
+        var faults = OnSta(() =>
+        {
+            var s = new Screen();
+            var values = new[] { 100m, 110m, -60m };
+            new PnlCharts(s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels).Show(values, values, values, new[] { "a", "b", "c" });
+            var bars = s.NetCanvas.Children.OfType<Rectangle>().ToList();
+            var list = new List<string>();
+            for (var i = 0; i < bars.Count; i++)
+            {
+                var edge = values[i] >= 0 ? Canvas.GetTop(bars[i]) : Canvas.GetTop(bars[i]) + bars[i].Height;
+                var centre = Canvas.GetLeft(bars[i]) + (bars[i].Width / 2);
+                var at = s.NetLine.Points[i];
+                if (Math.Abs(at.X - centre) > 0.001 || Math.Abs(at.Y - edge) > 0.001)
+                    list.Add($"{V(values[i])}: line {N(at.X)},{N(at.Y)} bar {N(centre)},{N(edge)}");
+            }
+            return bars.Count + " bars; " + string.Join("; ", list);
+        });
+        Assert.Equal("3 bars; ", faults);
+    }
+
     /// <summary>Codex second review 21 Dec, P1: "Both" copies the sign from the Posted screen's view model. Before Posted was
     /// ever opened that was false, not the configured sign, so posted net income showed reversed.</summary>
     [Theory]
@@ -122,9 +150,9 @@ public sealed class PnlPresenterDifferentialTests
         var cards = OnSta(() =>
         {
             var vm = new GlProfitLossViewModel(new FinancialsOptions());
-            vm.ApplySummary(GlResult(Scenarios[0].T, mixed: true));
+            vm.ApplySummary(GlResult(Scenarios[0].T, mixed: true), "CAD");
             var empty = GlResult(Scenarios[0].T, mixed: true) with { Periods = Array.Empty<int>(), PeriodColumnNames = Array.Empty<string>(), MaxPostedPeriod = 202604 };
-            vm.ApplySummary(empty);
+            vm.ApplySummary(empty, "CAD");
             return $"[{vm.SummaryRevenue}] [{vm.SummaryExpenses}] [{vm.SummaryNet}] [{vm.SummaryMargin}] posted={vm.MaxPostedPeriod}";
         });
         Assert.Equal("[] [] [] [] posted=202604", cards);
@@ -137,10 +165,10 @@ public sealed class PnlPresenterDifferentialTests
         var label = OnSta(() =>
         {
             var vm = new BilledFinancialsViewModel(new FinancialsOptions());
-            vm.ApplySummary(BilledResult(Scenarios[1].T, mixed: false));
+            vm.ApplySummary(BilledResult(Scenarios[1].T, mixed: false), "CAD");
             return vm.AsOfLabel;
         });
-        Assert.Equal("Whole months Jan 2026 - Jan 2026.", label);
+        Assert.Equal("Whole months Jan 2026 - Jan 2026. Org CAD, amounts in CAD.", label);
     }
 
     /// <summary>A second load on the same grid shows its rows in SectionSort, LineSort order, as the first did. The GL
@@ -315,7 +343,7 @@ public sealed class PnlPresenterDifferentialTests
         {
             var result = BilledResult(t, mixed: name == "mixed");
             sb.AppendLine($"=== scenario {name}");
-            vm.ApplySummary(result);
+            vm.ApplySummary(result, "CAD");
             Invoke(p, "BindGrid", result);
             DumpSummary(sb, vm, "SummaryRevenue", "SummaryExpenses", "SummaryNet", "SummaryMargin", "AsOfLabel", "AsOfVisibility",
                 "ReconciliationBanner", "ReconciliationBrush", "ReconciliationVisibility");
@@ -345,7 +373,7 @@ public sealed class PnlPresenterDifferentialTests
         {
             var result = GlResult(t, mixed: name == "mixed");
             sb.AppendLine($"=== scenario {name}");
-            vm.ApplySummary(result);
+            vm.ApplySummary(result, "CAD");
             Invoke(p, "BindGrid", result);
             DumpSummary(sb, vm, "SummaryRevenue", "SummaryExpenses", "SummaryNet", "SummaryMargin", "MaxPostedPeriod", "PostingLagBanner", "PostingLagVisibility");
             sb.AppendLine("context:").AppendLine(((IAiContextProvider)vm).BuildContext());

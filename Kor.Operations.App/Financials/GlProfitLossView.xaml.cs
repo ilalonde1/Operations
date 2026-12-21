@@ -80,6 +80,12 @@ namespace Kor.Operations.Financials
 
             _postedDrillPresenter = _presenter;
             PostedPnLGrid.MouseDoubleClick += PnLGrid_MouseDoubleClick;
+            // "Both" shows one Hide zeros box (the Billed one) over two grids: the posted grid and its export follow it at once.
+            _billedPresenter.ViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(BilledFinancialsViewModel.HideZeroRows))
+                    _sideBySidePostedPresenter.ViewModel.HideZeroRows = _billedPresenter.ViewModel.HideZeroRows;
+            };
 
             DataContext = _billedPresenter.ViewModel;
 
@@ -160,7 +166,14 @@ namespace Kor.Operations.Financials
             }
 
             DataContext = _billedPresenter.ViewModel;
-            BilledExpander.Header = "Billed P&L (LedgerAR)";
+            // "Both": the cards and charts above the grids are the Billed ones, and the posted grid carries its own months,
+            // org, currency and "GL posted through" notice (its unposted months read $0).
+            var posted = _sideBySidePostedPresenter.ViewModel;
+            BilledExpander.Header = IsSideBySideMode
+                ? "Billed P&L (LedgerAR). The cards and charts above are Billed."
+                : "Billed P&L (LedgerAR)";
+            PostedExpander.Header = string.Join(" ",
+                new[] { "Posted GL P&L (GLSummary).", posted.PostingLagBanner, posted.AsOfLabel }.Where(t => t.Length > 0));
             BilledExpander.Visibility = Visibility.Visible;
             // D79 (Codex 20 Dec): "Both" shows both grids open; it used to start with both collapsed.
             BilledExpander.IsExpanded = true;
@@ -237,7 +250,12 @@ namespace Kor.Operations.Financials
 
         private async Task RefreshActiveAsync(bool forceRefresh)
         {
+            // A mode switch during any of these loads leaves the screen to the newer mode's own refresh: this one stops, so
+            // it neither starts the other grid's load nor writes its error on the new screen.
+            var switchId = _modeSwitchId;
             await EnsureModeInitializedAsync(_currentMode).ConfigureAwait(true);
+            if (switchId != _modeSwitchId)
+                return;
             SyncFiltersFromActive();
             if (IsPostedMode)
             {
@@ -246,7 +264,11 @@ namespace Kor.Operations.Financials
             else if (IsSideBySideMode)
             {
                 await _billedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
+                if (switchId != _modeSwitchId)
+                    return;
                 await _sideBySidePostedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
+                if (switchId != _modeSwitchId)
+                    return;
                 // D79 (Codex 20 Dec): the screen shows the Billed view model, so a posted failure was invisible. Show it.
                 var postedError = _sideBySidePostedPresenter.ViewModel.ErrorMessage;
                 if (!string.IsNullOrWhiteSpace(postedError))
@@ -262,6 +284,8 @@ namespace Kor.Operations.Financials
                 await _billedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
             }
 
+            if (switchId != _modeSwitchId)
+                return;
             ApplyViewMode();
         }
 
@@ -332,6 +356,19 @@ namespace Kor.Operations.Financials
             {
                 // D79 (Codex 20 Dec): "Both" exports both, each to its own named workbook (PnL_Billed_..., PnL_GL_...).
                 // The button is enabled by the Billed result; it used to write only the posted one.
+                // With no posted result to export, say so first instead of writing one file of the two in silence.
+                if (_sideBySidePostedPresenter.CurrentResult == null)
+                {
+                    MessageBox.Show(
+                        Window.GetWindow(this) ?? Application.Current?.MainWindow,
+                        "The Posted GL P&L is still loading or could not be loaded, so only the Billed P&L will be exported (PnL_Billed_...). The posted workbook (PnL_GL_...) will not be written.",
+                        "Financials — Export To Excel",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    await _billedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
+                    return;
+                }
+
                 await _billedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
                 await _sideBySidePostedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
                 return;
@@ -386,7 +423,7 @@ namespace Kor.Operations.Financials
 
             var rangeTotal = periods.Sum(p => p.AmountRaw);
             var title = $"{lineItem} - Period Breakdown";
-            var subtitle = $"Range total {rangeTotal:C0} | Double-click a month to see invoices/transactions";
+            var subtitle = $"Range total {rangeTotal:C0} | {_billedPresenter.AppliedBasis} | Double-click a month to see invoices/transactions";
             ShowDrilldownWindow(
                 title,
                 subtitle,
@@ -407,6 +444,7 @@ namespace Kor.Operations.Financials
                 if (_billedPresenter.AppliedFilters is not { } applied)
                     return;
                 var orgFilter = applied.Org;
+                var basis = _billedPresenter.AppliedBasis;
                 var detail = await service.LoadLedgerTransactionsAsync(
                     periodRow.Account,
                     periodRow.PeriodInt,
@@ -430,7 +468,7 @@ namespace Kor.Operations.Financials
                     .ToList();
                 var total = detail.Sum(d => d.Amount);
                 var title = $"{lineItem} - {periodRow.PeriodLabel}";
-                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0}";
+                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0} | {basis}";
                 ShowDrilldownWindow(title, subtitle, rows);
             }
             catch (Exception ex)
@@ -522,7 +560,7 @@ namespace Kor.Operations.Financials
                     return;
 
                 var title = $"{lineItem} Breakdown";
-                var subtitle = $"{contributors.Count:N0} contributing line items";
+                var subtitle = $"{contributors.Count:N0} contributing line items | {_postedDrillPresenter.AppliedBasis}";
                 ShowDrilldownWindow(title, subtitle, contributors);
                 return;
             }
@@ -534,9 +572,10 @@ namespace Kor.Operations.Financials
                     return;
 
                 var current = ReadDecimal(row, "Current");
-                var ytd = ReadDecimal(row, "YTD");
+                // No YTD in the grid (the range does not reach back to the fiscal year's start): none here either.
+                var ytd = ReadNullable(row, "YTD") is { } y ? $"YTD {y:C0} | " : "";
                 var title = $"{lineItem} Period Breakdown";
-                var subtitle = $"Current {current:C0} | YTD {ytd:C0} | Double-click a month to drill into supporting entries";
+                var subtitle = $"Current {current:C0} | {ytd}{_postedDrillPresenter.AppliedBasis} | Double-click a month to drill into supporting entries";
                 ShowDrilldownWindow(
                     title,
                     subtitle,
@@ -584,10 +623,10 @@ namespace Kor.Operations.Financials
                 .Select(r => new PnLContributorRow(
                     lineItem: Convert.ToString(r["LineItem"]) ?? string.Empty,
                     current: ReadDecimal(r, "Current"),
-                    prior: ReadDecimal(r, "Prior"),
-                    ytd: ReadDecimal(r, "YTD"),
-                    ttm: ReadDecimal(r, "TTM"),
-                    pctRev: ReadDecimal(r, "PctOfRevenue")))
+                    prior: ReadNullable(r, "Prior"),
+                    ytd: ReadNullable(r, "YTD"),
+                    ttm: ReadNullable(r, "TTM"),
+                    pctRev: ReadNullable(r, "PctOfRevenue")))
                 .OrderByDescending(r => Math.Abs(r.CurrentRaw))
                 .ToList();
         }
@@ -611,8 +650,11 @@ namespace Kor.Operations.Financials
             return rows;
         }
 
-        private static decimal ReadDecimal(DataRow row, string col)
-            => row.Table.Columns.Contains(col) && row[col] is decimal d ? d : 0m;
+        private static decimal ReadDecimal(DataRow row, string col) => ReadNullable(row, col) ?? 0m;
+
+        /// <summary>A comparison the grid leaves blank (Prior, YTD, TTM, % of revenue the range does not hold) is null, not 0.</summary>
+        private static decimal? ReadNullable(DataRow row, string col)
+            => row.Table.Columns.Contains(col) && row[col] is decimal d ? d : null;
 
         private void ShowDrilldownWindow<T>(string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick = null)
         {
@@ -714,6 +756,7 @@ namespace Kor.Operations.Financials
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
+                var basis = _postedDrillPresenter.AppliedBasis;
                 var detail = await _postedDrillPresenter.LoadLineItemTransactionsAsync(
                     tableNo: applied.TableNo,
                     glGroup: row.LineGroupCode.Value,
@@ -735,7 +778,7 @@ namespace Kor.Operations.Financials
 
                 var total = detail.Sum(d => d.Amount);
                 var title = $"{row.LineItem} - {row.PeriodLabel}";
-                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0}";
+                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0} | {basis}";
                 ShowDrilldownWindow(title, subtitle, detail);
             }
             catch (Exception ex)
@@ -765,15 +808,15 @@ namespace Kor.Operations.Financials
             [Browsable(false)]
             public decimal CurrentRaw { get; }
 
-            public PnLContributorRow(string lineItem, decimal current, decimal prior, decimal ytd, decimal ttm, decimal pctRev)
+            public PnLContributorRow(string lineItem, decimal current, decimal? prior, decimal? ytd, decimal? ttm, decimal? pctRev)
             {
                 LineItem = lineItem ?? string.Empty;
                 CurrentRaw = current;
                 Current = current.ToString("C0", CultureInfo.CurrentCulture);
-                Prior = prior.ToString("C0", CultureInfo.CurrentCulture);
-                YTD = ytd.ToString("C0", CultureInfo.CurrentCulture);
-                TTM = ttm.ToString("C0", CultureInfo.CurrentCulture);
-                PercentOfRevenue = pctRev.ToString("P1", CultureInfo.CurrentCulture);
+                Prior = prior?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
+                YTD = ytd?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
+                TTM = ttm?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
+                PercentOfRevenue = pctRev?.ToString("P1", CultureInfo.CurrentCulture) ?? "";
             }
         }
 

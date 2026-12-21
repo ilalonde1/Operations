@@ -26,7 +26,7 @@ public sealed class FinancialAsOfLabelTests
             ExpenseTrendValues: [],
             TrendLabels: [],
             MaxBilledPeriod: 202605,
-            Reconciliation: new BilledPostedReconciliation(100m, 95m, 5m, 202605)));
+            Reconciliation: new BilledPostedReconciliation(100m, 95m, 5m, 202605)), "CAD");
 
         Assert.Contains("Billed through May 2026", vm.AsOfLabel);
     }

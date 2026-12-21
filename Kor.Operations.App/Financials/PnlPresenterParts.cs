@@ -31,6 +31,42 @@ namespace Kor.Operations.Financials
         /// <summary>The Hide-zeros row filter on the grid's table (both presenters, at bind and when the box is ticked).</summary>
         internal static string RowFilter(bool hideZeroRows) => hideZeroRows ? "IsAllZero = 0" : "";
 
+        // ── what the numbers are: whole months, org, currency ───────────────────────────────────────────────────
+
+        /// <summary>The report reads whole months: the first day of the From month to the last day of the To month.</summary>
+        internal static (DateTime First, DateTime Last) WholeMonths(DateTime from, DateTime to)
+            => (new DateTime(from.Year, from.Month, 1), new DateTime(to.Year, to.Month, 1).AddMonths(1).AddDays(-1));
+
+        /// <summary>"Whole months Jan 2026 - Apr 2026." for a result's months (yyyymm); blank when it has none.</summary>
+        internal static string MonthsLabel(int[] periods)
+            => periods.Length == 0 ? "" : $"Whole months {Month(periods[0])} - {Month(periods[^1])}.";
+
+        private static string Month(int period) => PrSummaryPeriod.Label(period.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>The org a result was built with; no org is the three orgs together.</summary>
+        internal static string OrgName(string? org) => string.IsNullOrWhiteSpace(org) ? "All (CAD, USA, BCC)" : org.Trim();
+
+        /// <summary>The currency a result is in: one org in its own; all orgs in CAD, USA converted at the rate the services use.</summary>
+        internal static string Currency(string? org, string usdToCadRateSetting)
+            => string.IsNullOrWhiteSpace(org)
+                ? $"CAD (USA converted at {OrgFx.ParseUsdToCadRate(usdToCadRateSetting).ToString("0.######", CultureInfo.InvariantCulture)} CAD per USD)"
+                : OrgFx.IsUsaOrg(org) ? "USD" : "CAD";
+
+        /// <summary>The org and currency in one phrase, for the labels and the drill captions.</summary>
+        internal static string Basis(string? org, string usdToCadRateSetting)
+            => $"Org {OrgName(org)}, amounts in {Currency(org, usdToCadRateSetting)}";
+
+        /// <summary>The two Ask-AI lines naming the filters the numbers were built with (not the pickers, which may have
+        /// been edited since).</summary>
+        internal static void AppendFilters(StringBuilder sb, int[] periods, string? org, string usdToCadRateSetting)
+        {
+            // "all orgs" word for word: Ask's instructions ask the P&L tools for every org only when this line says so.
+            sb.AppendLine($"Org filter: {(string.IsNullOrWhiteSpace(org) ? "all orgs (CAD, USA, BCC)" : org.Trim())}. Amounts in {Currency(org, usdToCadRateSetting)}.");
+            if (periods.Length == 0) return;
+            var (first, last) = WholeMonths(new DateTime(periods[0] / 100, periods[0] % 100, 1), new DateTime(periods[^1] / 100, periods[^1] % 100, 1));
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} (whole months)."));
+        }
+
         // ── the grid ────────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -219,7 +255,8 @@ namespace Kor.Operations.Financials
 
         /// <summary>
         /// Writes the P&amp;L workbook: sheet "P&amp;L (<paramref name="basis"/>)", its title, one row of the filters the result
-        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org; GL: From, To, Table, Org.
+        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: From, To,
+        /// Table, Org, Flip Sign, Currency.
         /// </summary>
         internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters)
         {
@@ -410,42 +447,35 @@ namespace Kor.Operations.Financials
         /// <summary>Draws the last series shown again (the view calls this when a canvas is resized).</summary>
         public void Render()
         {
-            _netTrendLine.Points = BuildSparklinePoints(_netTrendCanvas, _net);
+            _netTrendLine.Points = BuildNetLinePoints(_netTrendCanvas, _net);
             RenderBarsBehindLine(_netTrendCanvas, _netTrendLine, _net, pos: "#93C5FD", neg: "#FCA5A5");
             RenderRevExpTrend(_revExpCanvas, _revenue, _expense);
             RenderLabelGrid(_netTrendLabelGrid, _labels);
             RenderLabelGrid(_revExpLabelGrid, _labels);
         }
 
-        private static PointCollection BuildSparklinePoints(Canvas canvas, decimal[] values)
+        /// <summary>The net-trend chart's one scale, for the bars and the line over them: the bar width and gap, the zero
+        /// line, and the height of one dollar (0 when every value is 0).</summary>
+        private static (double BarWidth, double Gap, double ZeroY, double PerDollar) NetScale(Canvas canvas, decimal[] values)
         {
-            if (values == null || values.Length == 0)
-                return new PointCollection();
-
             var w = canvas.ActualWidth;
             if (w <= 10) w = 240;
             var h = canvas.Height;
             if (h <= 10) h = 44;
-            var min = values.Min();
-            var max = values.Max();
-            if (min == max)
-            {
-                var y = h / 2.0;
-                return new PointCollection(Enumerable.Range(0, values.Length)
-                    .Select(i => new Point(values.Length == 1 ? w : (w * i / (values.Length - 1)), y)));
-            }
+            var maxAbs = (double)Math.Max(Math.Abs(values.Min()), Math.Abs(values.Max()));
+            var gap = 2.0;
+            return (Math.Max(1.0, (w - (gap * (values.Length - 1))) / values.Length), gap, h / 2.0, maxAbs <= 0.000001 ? 0.0 : h * 0.45 / maxAbs);
+        }
 
-            var pad = 2.0;
-            var innerH = Math.Max(1.0, h - (pad * 2));
-            var points = new PointCollection(values.Length);
-            for (var i = 0; i < values.Length; i++)
-            {
-                var x = values.Length == 1 ? w : (w * i / (values.Length - 1));
-                var t = (double)((values[i] - min) / (max - min));
-                points.Add(new Point(x, pad + (1.0 - t) * innerH));
-            }
+        /// <summary>The net line, through the end of each month's bar. It used to run on its own scale (lowest month at the
+        /// bottom), so 100 then 110 started at the bottom although both were gains.</summary>
+        private static PointCollection BuildNetLinePoints(Canvas canvas, decimal[] values)
+        {
+            if (values == null || values.Length == 0)
+                return new PointCollection();
 
-            return points;
+            var (barW, gap, zeroY, perDollar) = NetScale(canvas, values);
+            return new PointCollection(values.Select((v, i) => new Point((i * (barW + gap)) + (barW / 2.0), zeroY - ((double)v * perDollar))));
         }
 
         private static void RenderBarsBehindLine(Canvas canvas, Polyline line, decimal[] values, string pos, string neg)
@@ -460,24 +490,17 @@ namespace Kor.Operations.Financials
             if (values == null || values.Length == 0)
                 return;
 
-            var w = canvas.ActualWidth;
-            if (w <= 10) w = 240;
-            var h = canvas.Height;
-            if (h <= 10) h = 44;
-            var maxAbs = (double)Math.Max(Math.Abs(values.Min()), Math.Abs(values.Max()));
-            if (maxAbs <= 0.000001)
+            var (barW, gap, zeroY, perDollar) = NetScale(canvas, values);
+            if (perDollar == 0.0)
                 return;
 
-            var gap = 2.0;
-            var barW = Math.Max(1.0, (w - (gap * (values.Length - 1))) / values.Length);
-            var midY = h / 2.0;
             var posBrush = PnlPresenterParts.FrozenBrush(pos, NetTrendBarOpacity);
             var negBrush = PnlPresenterParts.FrozenBrush(neg, NetTrendBarOpacity);
 
             for (var i = 0; i < values.Length; i++)
             {
                 var value = (double)values[i];
-                var height = Math.Min(1.0, Math.Abs(value) / maxAbs) * (h * 0.45);
+                var height = Math.Abs(value) * perDollar;
                 var rect = new Rectangle
                 {
                     Width = barW,
@@ -487,7 +510,7 @@ namespace Kor.Operations.Financials
                     Fill = value >= 0 ? posBrush : negBrush
                 };
                 Canvas.SetLeft(rect, i * (barW + gap));
-                Canvas.SetTop(rect, value >= 0 ? midY - height : midY);
+                Canvas.SetTop(rect, value >= 0 ? zeroY - height : zeroY);
                 Panel.SetZIndex(rect, 0);
                 canvas.Children.Add(rect);
             }
