@@ -55,3 +55,5 @@ SetNullable), so they do not compile on the old code; the old lines they contrad
 | D84 | CONFIRMED | BuildMonthPeriods turns any date range into whole months with no disclosure; reconciliation ended at min(range end, last billed month); AsOfLabel = BilledThrough(global max billed) | Billed label names the whole months and caps "billed through" at the range; reconciliation covers the whole selected range and its banner names the months (BilledPostedReconciliation From/ToPeriod). GL view: its month columns already show the effective months (no separate label added) | PnlAuditW4Tests D84 (RED->green) |
 
 Tests after area B (21 Dec 00:16): filter 311 of 311; Kor.Operations.Mcp.Tests 124 of 124.
+
+DONE 21 Dec 2026 00:17: 24 of 24 findings with a verdict (23 CONFIRMED and fixed, 1 DECISION FOR IAN: D76); 23 fixed; commits 709f4f12..57785afc (plus this ledger line); tests FullyQualifiedName~Financials|FullyQualifiedName~Executive|FullyQualifiedName~Billed|FullyQualifiedName~GlProfit (&Speed!=Slow) 311 of 311; Kor.Operations.Mcp.Tests 124 of 124. Not pushed, not reviewed.
