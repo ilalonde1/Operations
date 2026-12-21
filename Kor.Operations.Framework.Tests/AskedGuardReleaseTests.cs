@@ -99,14 +99,16 @@ public sealed class AskedGuardReleaseTests : IDisposable
     }
 
     [Fact]
-    public void V41Replay_RetypesForced_OneOfFourApprovalPrompts_ThenZero()
+    public void V41Replay_TheOneRetypeIsNoLongerOwed_TheNewBuildsLineStillIs()
     {
         // Ian's four approval prompts in faaa26e2: 19:23 (three lines), 20:33 (the retype), 21:09 (bridge 1.0.89), 21:11 (two new lines).
-        // Only 20:33 repeated an approval already given; 21:09 named a NEW build and 21:11 new steps, so both are still owed.
+        // Only 20:33 repeated an approval already given (1 of 4 forced by the window: the window alone refuses the swap, as
+        // the first replay test shows); 21:09 named a NEW build and 21:11 new steps, so both are still owed after the change.
         var entries = V41Until2032();
         var before = Transcript(entries.ToArray());
+        Assert.False(string.Join("\n", AskedGuard.RecentPrompts(Session, before, T2032)!).Contains("copy", StringComparison.OrdinalIgnoreCase));   // 1 forced before
         var retypes = Decide(SwapCopy, before, T2032) is null ? 0 : 1;
-        Assert.Equal(0, retypes);   // with the change
+        Assert.Equal(0, retypes);   // 0 with the change
 
         // a 1.0.89 install is a different build: the 1.0.88 line does not lift it, so the 21:09 line is still Ian's to type
         const string install89 = "Invoke-CimMethod -ComputerName KOR-302N -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'C:\\kor\\install-bridge.cmd 1.0.89.0-3d44470f' }";
@@ -185,8 +187,12 @@ public sealed class AskedGuardReleaseTests : IDisposable
     [InlineData("V41", "deploy V41 now", true)]
     [InlineData("V41", "deploy V410 now", false)]
     [InlineData("V41", "deploy XV41", false)]
+    [InlineData("V41", "deploy V41a", false)]
     [InlineData("1.0.88", "bridge 1.0.88.0-085732ae", true)]
     [InlineData("1.0.88", "bridge 1.0.88 only", true)]
+    [InlineData("1.0.88", "bridge 1.0.88.", true)]
+    [InlineData("1.0.88", "bridge 1.0.88.1", false)]
+    [InlineData("1.0.88.0", "bridge 1.0.88.0-085732ae", true)]
     [InlineData("1.0.88", "bridge 1.0.89.0", false)]
     [InlineData("1.0.88", "bridge 1.0.880", false)]
     [InlineData("1.0.88", "bridge 11.0.88", false)]

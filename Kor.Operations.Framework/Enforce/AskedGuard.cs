@@ -129,8 +129,11 @@ public static class AskedGuard
     // the session records a release shipped (a kor record whose --name says shipped, released or release-done: it ends EVERY
     // release approval typed before it, since a retyped line need not name the V<N>) or Ian types a withdrawal (withdraw, revoke,
     // cancel) naming one of the approving prompt's tokens, or naming none (then all of them end).
-    // COVERS: V<N> (V41 matches V41, never V410), a dotted build (1.0.88 matches 1.0.88 and 1.0.88.0, never 1.0.89 or 1.0.880),
-    // a hex hash of 8 to 40 characters with a letter and a digit (f85cce83 matches the full F85CCE83... hash, case ignored).
+    // COVERS: V<N> (V41 matches V41, never V410 or V41a), a dotted build (1.0.88 matches 1.0.88 and 1.0.88.0, never 1.0.88.1,
+    // 1.0.89 or 1.0.880), a hex hash of 8 to 40 characters with a letter and a digit (f85cce83 matches the full F85CCE83... hash,
+    // case ignored); the last ReleaseTail bytes of the transcript. STRICTER THAN IT NEEDS TO BE (stated, review 5835): a prompt
+    // with withdraw/revoke/cancel on ANY line is a withdrawal and approves nothing ('copy V42, cancel the old task' withdraws
+    // V42); a record --name holding shipped/released anywhere ('unreleased') ends every open approval.
     // DOES NOT COVER: a command that does the release's step without naming any of its tokens (it stays refused - the line must
     // be typed again, as before); a ship record made in a helper's own transcript (only the judged transcript is read); a token
     // named only inside a variable the command builds; two releases at once (the first one's ship record ends the second's
@@ -142,6 +145,9 @@ public static class AskedGuard
 
     /// <summary>One typed approval line naming a release, from <see cref="ReleaseApprovals"/>.</summary>
     public sealed record ReleaseApproval(string Line, IReadOnlyList<string> Tokens);
+
+    /// <summary>How much of the transcript's end <see cref="ReleaseApprovals"/> reads (twice RecentPrompts' 32 MB).</summary>
+    public const long ReleaseTail = 64L << 20;
 
     private const RegexOptions Ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     public static readonly Regex ReleaseToken = new(
@@ -160,8 +166,9 @@ public static class AskedGuard
     public static bool Names(string text, string token)
     {
         string pattern;
-        if (token[0] is 'V' or 'v' && token.Skip(1).All(char.IsAsciiDigit)) pattern = @"(?<![A-Za-z0-9])" + Regex.Escape(token) + @"(?!\d)";
-        else if (token.Contains('.')) pattern = @"(?<![\d.])" + Regex.Escape(token) + @"(?!\d)";
+        if (token[0] is 'V' or 'v' && token.Skip(1).All(char.IsAsciiDigit)) pattern = @"(?<![A-Za-z0-9])" + Regex.Escape(token) + @"(?![A-Za-z0-9])";
+        // review 5835: a three-part build also names its .0 form (1.0.88.0), never another fourth part (1.0.88.1)
+        else if (token.Contains('.')) pattern = @"(?<![\d.])" + Regex.Escape(token) + (token.Count(c => c == '.') == 2 ? @"(?:\.0)?" : "") + @"(?![\d.]\d|\d)";
         else pattern = @"(?<![0-9A-Fa-f])" + Regex.Escape(token) + @"[0-9A-Fa-f]*(?![0-9A-Za-z])";
         return Regex.IsMatch(text, pattern, Ci);
     }
@@ -175,7 +182,11 @@ public static class AskedGuard
         var open = new List<(ReleaseApproval Line, IReadOnlyList<string> Release)>();
         if (string.IsNullOrEmpty(session) || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return Array.Empty<ReleaseApproval>();
         using var f = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        // review 5835: the last ReleaseTail bytes only (the V41 session was 10 MB whole); an approval typed before them lifts nothing
+        var cut = f.Length > ReleaseTail;
+        if (cut) f.Seek(f.Length - ReleaseTail, SeekOrigin.Begin);
         using var reader = new StreamReader(f, Encoding.UTF8);
+        if (cut) reader.ReadLine();   // the tail's first line may be cut
         while (reader.ReadLine() is { } line)
         {
             var prompt = line.Contains("\"user\"", StringComparison.Ordinal) || line.Contains("queued_command", StringComparison.Ordinal);
