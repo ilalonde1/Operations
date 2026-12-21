@@ -50,20 +50,8 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Closed",
             Description = "Date the project was closed in Deltek (PR.CloseDate). Blank if still active."
         };
-        d["Hist_Fee"] = new FinancialMetricDefinition
-        {
-            Key = "Hist_Fee", Category = "Analytics & Insights",
-            DisplayName = "Fee",
-            Description = "Total project fee from Deltek PR.Fee.",
-            Formula = "PR.Fee"
-        };
-        d["Hist_PctBilled"] = new FinancialMetricDefinition
-        {
-            Key = "Hist_PctBilled", Category = "Analytics & Insights",
-            DisplayName = "% Billed",
-            Description = "Percentage of the fee that has been billed to date.",
-            Formula = "SUM(PRSummaryMain.BilledFee else Revenue) / PR.Fee"
-        };
+        // Hist_Fee and Hist_PctBilled are the same metrics as PmTools_Fee and PercentBilled (Analytics shows TotalFee and
+        // PercentBilledWithUnposted, as the Overview does): aliases in FinancialMetricDefinitions.Aliases (row 10464).
         d["Hist_EngHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_EngHrs", Category = "Analytics & Insights",
@@ -153,8 +141,8 @@ internal static partial class FinancialMetricDefinitions
         d["Hist_PM_Pm"] = new FinancialMetricDefinition
         {
             Key = "Hist_PM_Pm", Category = "Analytics & Insights",
-            DisplayName = "Project Manager",
-            Description = "Aggregated metrics across all visible projects for this PM. Filters (Status, Data, Search) are applied before grouping."
+            DisplayName = "PM Summary Row",
+            Description = "One row per project manager: aggregated metrics across all visible projects for this PM. Filters (Status, Data, Search) are applied before grouping."
         };
         d["Hist_PM_ProjectCount"] = new FinancialMetricDefinition
         {
@@ -180,8 +168,8 @@ internal static partial class FinancialMetricDefinitions
         d["Hist_ArTotal"] = new FinancialMetricDefinition
         {
             Key = "Hist_ArTotal", Category = "Analytics & Insights",
-            DisplayName = "AR Outstanding",
-            Description = "Total outstanding accounts receivable for this project — sum of all unpaid invoice balances where absolute balance is greater than $0.004.",
+            DisplayName = "Project AR Outstanding",
+            Description = "Total outstanding accounts receivable for this project (the firm-wide figure is AR Outstanding on the Executive Summary) — sum of all unpaid invoice balances where absolute balance is greater than $0.004.",
             Formula = "SUM(AR.InvBalanceSourceCurrency) WHERE ABS(balance) > 0.004"
         };
         d["Hist_ArCurrent"] = new FinancialMetricDefinition
@@ -231,13 +219,7 @@ internal static partial class FinancialMetricDefinitions
 
         // ── Historical: Full labor code breakdown ──
         // Hist_ChkHrs removed — Checking merged into Engineering
-        d["Hist_InspHrs"] = new FinancialMetricDefinition
-        {
-            Key = "Hist_InspHrs", Category = "Analytics & Insights",
-            DisplayName = "Inspection Hours",
-            Description = "Hours charged to inspection labor code (LaborCode = 40).",
-            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = 40"
-        };
+        // Hist_InspHrs is the same metric as PmTools_InspHrs (both LaborCodes.Inspection): an alias (row 10464).
         d["Hist_TotalInspections"] = new FinancialMetricDefinition
         {
             Key = "Hist_TotalInspections", Category = "Analytics & Insights",
@@ -304,8 +286,8 @@ internal static partial class FinancialMetricDefinitions
         d["Hist_BillablePct"] = new FinancialMetricDefinition
         {
             Key = "Hist_BillablePct", Category = "Analytics & Insights",
-            DisplayName = "Billable %",
-            Description = "Percentage of total hours that are on real billable projects.\n\nNon-billable = hours logged to overhead project numbers (99XXX — General Overhead, Vacation, Sick Leave, CPD, Stat Holidays, Business Development, etc.) OR hours with Admin/Non-Billable labor codes (70, 80).\n\nTotal hours includes everything. Low billable % means more time on overhead/admin vs revenue-generating project work.",
+            DisplayName = "Project Billable %",
+            Description = "Percentage of a project's total hours that are billable (a person's share over a period is Billable % on Staff Utilization).\n\nNon-billable = hours logged to overhead project numbers (99XXX — General Overhead, Vacation, Sick Leave, CPD, Stat Holidays, Business Development, etc.) OR hours with Admin/Non-Billable labor codes (70, 80).\n\nTotal hours includes everything. Low billable % means more time on overhead/admin vs revenue-generating project work.",
             Formula = "SUM(hrs on billable projects with LaborCode NOT IN (70,80)) / SUM(all hrs)"
         };
     }

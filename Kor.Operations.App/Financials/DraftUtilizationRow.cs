@@ -35,17 +35,10 @@ namespace Kor.Operations.Financials
             var budget = p?.DraftBudget ?? 0.0;
             var hrs = p?.DraftHrs ?? 0.0;
             var remaining = budget - hrs;
-
-            var atRiskThreshold = budget > 0 ? budget * 0.15 : 0.0;
-            var status = remaining < 0 ? "Over budget" : (budget > 0 && remaining < atRiskThreshold ? "At risk" : "Healthy");
-            var color = status == "Over budget" ? "Red" : (status == "At risk" ? "Amber" : "Green");
+            var (status, color) = UtilizationRow.RiskOf(budget, hrs);
 
             var dc = p?.DeliveryResult ?? DeliveryConfidenceCalculator.Compute(p);
-            var level =
-                dc.Status == "Critical" ? DeliveryConfidenceLevel.Critical :
-                dc.Status == "At Risk" ? DeliveryConfidenceLevel.AtRisk :
-                dc.Status == "Watch" ? DeliveryConfidenceLevel.Watch :
-                DeliveryConfidenceLevel.HighConfidence;
+            var level = DeliveryConfidenceCalculator.LevelOf(dc);
 
             return new DraftUtilizationRow
             {

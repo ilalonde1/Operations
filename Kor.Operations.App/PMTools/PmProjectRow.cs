@@ -237,11 +237,7 @@ namespace Kor.Operations.PMTools
             var engRemaining = p.EngBudget - p.EngHrs;
             var draftRemaining = p.DraftBudget - p.DraftHrs;
             var dc = p.DeliveryResult ?? DeliveryConfidenceCalculator.Compute(p);
-            var level =
-                dc.Status == "Critical" ? DeliveryConfidenceLevel.Critical :
-                dc.Status == "At Risk" ? DeliveryConfidenceLevel.AtRisk :
-                dc.Status == "Watch" ? DeliveryConfidenceLevel.Watch :
-                DeliveryConfidenceLevel.HighConfidence;
+            var level = DeliveryConfidenceCalculator.LevelOf(dc);
 
             // FX-convert dollar fields for USA-org rows so PmTools rollups don't mix CAD+USD.
             var fx = OrgFx.IsUsaOrg(p.Org) ? usdToCadRate : 1.0;

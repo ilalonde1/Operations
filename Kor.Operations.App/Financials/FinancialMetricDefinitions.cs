@@ -25,6 +25,28 @@ namespace Kor.Operations.Financials
     {
         internal static readonly Dictionary<string, FinancialMetricDefinition> Definitions = BuildDefinitions();
 
+        /// <summary>D95 / row 10464: a key that names the same metric as another entry. The dictionary holds the metric
+        /// once, under the key on the right; a caller keeps its own key and the lookups below resolve it.</summary>
+        internal static readonly IReadOnlyDictionary<string, string> Aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Hist_PctBilled"] = "PercentBilled",          // Analytics shows PercentBilledWithUnposted over TotalFee, as the Overview
+            ["Hist_Fee"] = "PmTools_Fee",                  // Analytics shows TotalFee (PR.Fee + hourly extras), as PM Tools
+            ["Hist_InspHrs"] = "PmTools_InspHrs",          // both LaborCodes.Inspection
+            ["DeliveryConfidence"] = "PmTools_DeliveryRisk", // one badge, DeliveryConfidenceCalculator
+        };
+
+        /// <summary>The entry for a key or its alias.</summary>
+        internal static bool TryGet(string? key, out FinancialMetricDefinition definition)
+        {
+            definition = null!;
+            if (string.IsNullOrWhiteSpace(key)) return false;
+            var k = key.Trim();
+            if (Aliases.TryGetValue(k, out var canonical)) k = canonical;
+            if (!Definitions.TryGetValue(k, out var def) || def == null) return false;
+            definition = def;
+            return true;
+        }
+
         private static Dictionary<string, FinancialMetricDefinition> BuildDefinitions()
         {
             var d = new Dictionary<string, FinancialMetricDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -94,8 +116,7 @@ namespace Kor.Operations.Financials
 
         internal static string? TryGetTooltipText(string key)
         {
-            if (string.IsNullOrWhiteSpace(key)) return null;
-            if (!Definitions.TryGetValue(key.Trim(), out var def) || def == null) return null;
+            if (!TryGet(key, out var def)) return null;
             if (string.IsNullOrWhiteSpace(def.Description) && string.IsNullOrWhiteSpace(def.Formula)) return null;
 
             var desc = (def.Description ?? string.Empty).Trim();
@@ -121,9 +142,8 @@ namespace Kor.Operations.Financials
         /// </summary>
         internal static string? TryGetAiMethodology(string key)
         {
-            if (string.IsNullOrWhiteSpace(key)) return null;
+            if (!TryGet(key, out var def)) return null;
             var trimmedKey = key.Trim();
-            if (!Definitions.TryGetValue(trimmedKey, out var def) || def == null) return null;
             var how = ExtractHowCalculated(def.Description);
             var formula = (def.Formula ?? string.Empty).Trim();
             bool hasFormula = formula.Length > 0
@@ -207,7 +227,7 @@ namespace Kor.Operations.Financials
             var sb = new System.Text.StringBuilder();
             foreach (var key in keys)
             {
-                if (!Definitions.TryGetValue(key, out var def) || def == null) continue;
+                if (!TryGet(key, out var def)) continue;
                 var block = TryGetAiMethodology(key);
                 if (block == null) continue;
                 sb.AppendLine($"  {def.DisplayName} ({key})");

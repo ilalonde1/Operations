@@ -1040,53 +1040,10 @@ namespace Kor.Operations.Financials
         }
 
         private bool MatchesUtilizationFilters(string pmValue, string riskValue, string projectName, string wbs1)
-        {
-            var pm = SelectedUtilizationPm;
-            if (!string.IsNullOrWhiteSpace(pm) && !pm.Equals("All", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!string.Equals(pmValue ?? "", pm, StringComparison.OrdinalIgnoreCase))
-                    return false;
-            }
-
-            var risk = SelectedUtilizationRisk;
-            if (!string.IsNullOrWhiteSpace(risk) && !risk.Equals("All", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!string.Equals(riskValue ?? "", risk, StringComparison.OrdinalIgnoreCase))
-                    return false;
-            }
-
-            var q = (UtilizationSearchText ?? "").Trim();
-            if (q.Length > 0)
-            {
-                if ((projectName ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 &&
-                    (wbs1 ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0)
-                    return false;
-            }
-
-            return true;
-        }
+            => UtilizationRow.MatchesFilters(SelectedUtilizationPm, SelectedUtilizationRisk, UtilizationSearchText, pmValue, riskValue, projectName, wbs1);
 
         private void BuildUtilizationPmOptions(List<FinancialsProjectRow> rows)
-        {
-            var keep = SelectedUtilizationPm;
-
-            var pms = rows
-                .Select(r => (r.Pm ?? "").Trim())
-                .Where(s => s.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            UtilizationPmOptions.Clear();
-            UtilizationPmOptions.Add("All");
-            foreach (var pm in pms)
-                UtilizationPmOptions.Add(pm);
-
-            if (string.IsNullOrWhiteSpace(keep) || !UtilizationPmOptions.Contains(keep))
-                SelectedUtilizationPm = "All";
-            else
-                SelectedUtilizationPm = keep;
-        }
+            => SelectedUtilizationPm = UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm);
 
         // ── IAiContextProvider ──────────────────────────────────────────
 

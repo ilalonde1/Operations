@@ -148,21 +148,25 @@ internal static partial class FinancialMetricDefinitions
             Key = "PmTools_InspHrs", Category = "PM",
             DisplayName = "Inspection Hours",
             Description =
-                "WHAT:\nHours charged to site inspection labor codes on this project.\n\n" +
+                "WHAT:\nHours charged to the site inspection labor code on this project (the Overview, PM Tools and Analytics read the same code).\n\n" +
                 "WHY IT MATTERS:\nInspection hours indicate Construction Administration workload and can signal scope creep if unusually high.\n\n" +
-                "HOW IT IS CALCULATED:\nSum of hours posted to inspection labor codes in Deltek."
+                $"HOW IT IS CALCULATED:\nSum of regular, overtime and special overtime hours posted to LaborCode {LaborCodes.Inspection} in Deltek, rejected entries left out.",
+            Formula = $"SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = {LaborCodes.Inspection}"
         };
+        // The one Delivery Risk entry (row 10464; DeliveryConfidence is its alias). The thresholds are read from
+        // AnalyticsThresholds, the constants DeliveryConfidenceCalculator uses, so the text cannot drift from the badge.
         d["PmTools_DeliveryRisk"] = new FinancialMetricDefinition
         {
             Key = "PmTools_DeliveryRisk", Category = "PM",
             DisplayName = "Delivery Risk",
             Description =
-                "WHAT:\nA four-level rating summarising how well a project's effort consumption aligns with its billing progress.\n\n" +
+                "WHAT:\nA four-level rating of whether a project's hours are running ahead of its billing.\n\n" +
                 "WHY IT MATTERS:\nProvides an at-a-glance signal for PMs to identify which projects are drifting toward overrun before it becomes a financial problem.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Critical  fee billed exceeds contracted fee, OR hours spent exceed budgeted hours.\n" +
-                "At Risk  hours-spent % exceeds fee-billed % by more than 15 percentage points.\n" +
-                "Watch  remaining engineering hours are below 15% of budget.\n" +
+                "Hours used % = (engineering + drafting hours) ÷ (engineering + drafting budget); billed % = (fee billed + unposted invoices) ÷ total fee; gap = hours used % − billed %.\n" +
+                $"Critical  the gap is more than {AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} percentage points.\n" +
+                $"At Risk  the gap is more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} percentage points.\n" +
+                $"Watch  remaining engineering hours are below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of the total budgeted hours (engineering + drafting).\n" +
                 "High Confidence  none of the above conditions apply."
         };
         d["PmTools_CapacityRisk"] = new FinancialMetricDefinition

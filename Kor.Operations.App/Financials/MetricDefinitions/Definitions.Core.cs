@@ -150,15 +150,15 @@ internal static partial class FinancialMetricDefinitions
         d["Backlog"] = new FinancialMetricDefinition
         {
             Key = "Backlog",
-            DisplayName = "Backlog",
+            DisplayName = "Project Backlog",
             Description =
                 "WHAT:\n" +
-                "Remaining contracted fee not yet billed for the project or selection.\n\n" +
+                "Fee on this project not yet billed (the Executive Summary's Backlog is the same rule summed over its scope).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on the work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Subtracts billed-to-date from contracted fee.",
-            Formula = ""
+                "Total fee (fixed contract + hourly extras) minus fee billed to date, including invoices issued in Deltek AR but not yet posted.",
+            Formula = "Backlog = TotalFee - (FeeBilled + UnpostedFeeBilled)"
         };
 
         // ── Revenue Forecast section metrics ──
@@ -249,14 +249,14 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "% Billed",
             Description =
                 "WHAT:\n" +
-                "How much of the total project fee has been billed so far.\n\n" +
+                "How much of the total project fee has been billed so far, counting invoices issued but not yet posted (the figure the Overview, the project detail and Analytics show).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Compare this to % Hours Spent. If you've used 80% of hours but only billed 50%, there's a problem.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Amount billed to date divided by total fee (fixed contract + hourly extras).\n\n" +
+                "(Fee billed posted to PRSummaryMain + invoices issued in Deltek AR but not yet posted) divided by total fee (fixed contract + hourly extras).\n\n" +
                 "NOTE:\n" +
-                "When the cell is italic + amber, the displayed percentage includes invoices issued in Deltek AR but not yet posted to PRSummaryMain. Once posting catches up the styling clears and the value matches the posted-only formula above.",
-            Formula = ""
+                "Italic + amber when not-yet-posted invoices are in the figure. Once posting catches up the styling clears; the figure is then posted billing only.",
+            Formula = "PercentBilledWithUnposted = (FeeBilled + UnpostedFeeBilled) / TotalFee"
         };
         d["HealthyProjects"] = new FinancialMetricDefinition
         {
@@ -297,18 +297,7 @@ internal static partial class FinancialMetricDefinitions
                 "Counts projects classified as Critical by Delivery Risk.",
             Formula = ""
         };
-        d["DeliveryConfidence"] = new FinancialMetricDefinition
-        {
-            Key = "DeliveryConfidence",
-            DisplayName = "Delivery Risk",
-            Description =
-                "WHAT:\n" +
-                "Predicts whether a project is likely to finish within its planned fee and engineering hours.\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Gives leadership early warning before budget or profitability problems occur.\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "Evaluates billing progress, hours consumed, and remaining budget to determine financial stability.",
-            Formula = ""
-        };
+        // DeliveryConfidence is the same metric as PmTools_DeliveryRisk (one badge, DeliveryConfidenceCalculator): an
+        // alias in FinancialMetricDefinitions.Aliases (row 10464).
     }
 }

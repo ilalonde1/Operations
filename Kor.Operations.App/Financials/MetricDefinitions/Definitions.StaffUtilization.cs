@@ -110,12 +110,12 @@ internal static partial class FinancialMetricDefinitions
             Key = "StaffUtil_BillablePct", Category = "Staff",
             DisplayName = "Billable %",
             Description =
-                "WHAT:\nPercentage of the period's hours posted to billable labor codes.\n\n" +
+                "WHAT:\nPercentage of this person's hours in the period posted to billable labor codes on real jobs (a project's share is Project Billable % in Analytics).\n\n" +
                 "WHY IT MATTERS:\nA high billable rate means most of this person's time is generating revenue. Low rates can indicate significant administrative overhead, leave, business development, or non-billable project phases.\n\n" +
-                "HOW IT IS CALCULATED:\nBillable hours = tkDetail hours where LaborCode NOT IN (70 Admin, 80 Non-Billable).\n" +
+                "HOW IT IS CALCULATED:\nBillable hours = tkDetail hours where LaborCode NOT IN (70 Admin, 80 Non-Billable) on a real job (the project number does not start with a letter, 9 then a letter, or 99: overhead, leave and business development numbers are left out).\n" +
                 "Billable % = Billable Hours / Period Total Hours.\n\n" +
                 "Bands: ≥ 85% = Good (green)  |  65–84% = Fair (amber)  |  < 65% = High overhead (red).",
-            Formula = "SUM(hours where LaborCode NOT IN (70,80)) / SUM(RegHrs + OvtHrs + SpecialOvtHrs)"
+            Formula = "SUM(hours where LaborCode NOT IN (70,80) AND WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%') / SUM(RegHrs + OvtHrs + SpecialOvtHrs)"
         };
         d["StaffUtil_Projects"] = new FinancialMetricDefinition
         {

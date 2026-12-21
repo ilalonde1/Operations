@@ -85,12 +85,44 @@ public sealed class OneDefinitionPerMetricTests
             $"{missing.Count} of {named.Count} metric keys named by a screen have no dictionary text: " + string.Join("; ", missing));
     }
 
-    /// <summary>D95's remaining instances (21 Dec, the same 8 on the old and the new code): one name, two definitions.
-    /// The lookup now refuses them (W1); the dictionary still shows two entries under one name. Row 10464.</summary>
-    private static readonly string[] KnownSharedDisplayNames =
+    /// <summary>D95's remaining instances: the 8 found 21 Dec were each folded (one metric, one entry, the second key an
+    /// alias) or renamed (two metrics, two names) by fin-r2c, row 10464. Empty: a shared name fails.</summary>
+    private static readonly string[] KnownSharedDisplayNames = Array.Empty<string>();
+
+    [Fact]
+    public void AFoldedKey_IsNotASecondEntry_AndReadsItsMetricsOneText()
     {
-        "% Billed", "AR Outstanding", "Backlog", "Billable %", "Delivery Risk", "Fee", "Inspection Hours", "Project Manager",
-    };
+        // Row 10464: a folded key keeps working for its caller but the dictionary shows the metric once.
+        var faults = new List<string>();
+        foreach (var (alias, canonical) in FinancialMetricDefinitions.Aliases)
+        {
+            if (FinancialMetricDefinitions.Definitions.ContainsKey(alias)) faults.Add($"{alias} is an alias and still an entry");
+            if (!FinancialMetricDefinitions.Definitions.ContainsKey(canonical)) faults.Add($"{alias} points at {canonical}, which is no entry");
+            else if (FinancialMetricDefinitions.TryGetTooltipText(alias) != FinancialMetricDefinitions.TryGetTooltipText(canonical))
+                faults.Add($"{alias} does not read {canonical}'s text");
+            if (FinancialMetricDefinitions.TryGetAiMethodology(alias) is null) faults.Add($"{alias} has no methodology");
+        }
+        Assert.True(FinancialMetricDefinitions.Aliases.Count >= 4, "the folded keys are gone: the test is stale");
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
+    }
+
+    [Fact]
+    public void TheDeliveryRiskEntry_SaysWhatTheBadgeComputes()
+    {
+        // The one Delivery Risk entry (row 10464): its levels are DeliveryConfidenceCalculator's, at its thresholds.
+        var text = FinancialMetricDefinitions.TryGetTooltipText("PmTools_DeliveryRisk") ?? "";
+        var faults = new List<string>();
+        foreach (var expected in new[]
+                 {
+                     $"more than {AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} percentage points",
+                     $"more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} percentage points",
+                     $"below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of the total budgeted hours",
+                 })
+            if (!text.Contains(expected, StringComparison.Ordinal)) faults.Add($"does not say '{expected}'");
+        if (text.Contains("exceeds contracted fee", StringComparison.OrdinalIgnoreCase))
+            faults.Add("says Critical is billing past the fee, which the badge never tests");
+        Assert.True(faults.Count == 0, "Delivery Risk entry: " + string.Join("; ", faults));
+    }
 
     [Fact]
     public void NoTwoDefinitionsShareADisplayName_BeyondTheKnownList()
@@ -110,11 +142,8 @@ public sealed class OneDefinitionPerMetricTests
     /// tooltip: two texts for one metric. Known on 21 Dec (file|header), row 10464.</summary>
     private static readonly string[] KnownLiteralTooltipsOnDictionaryColumns =
     {
-        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice).
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|% Billed",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Total Fee",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Drafting Hours",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Engineering Hours",
+        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice). FinancialsWindow's
+        // four were moved onto the dictionary by fin-r2c (row 10464); HistoricalAnalyticsWindow is not in its brief.
         "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Total Fee",
         // Identity fields, not figures (allowed: a field's name, nothing computed).
         "Kor.Operations.App/Financials/FinancialsWindow.xaml|Drafting Manager",
@@ -157,6 +186,29 @@ public sealed class OneDefinitionPerMetricTests
             $"{added.Count} grid columns (of {columns}) are headed with a dictionary name but say their own text: " + string.Join("; ", added));
         var gone = KnownLiteralTooltipsOnDictionaryColumns.Except(found, StringComparer.Ordinal).ToList();
         Assert.True(gone.Count == 0, "Fixed, take it off the known list: " + string.Join("; ", gone));
+    }
+
+    /// <summary>Row 10464: a grid column that shows a with-unposted figure (its binding ends in WithUnposted) and takes
+    /// its tooltip from the dictionary must get an entry whose HOW IT IS CALCULATED counts the unposted invoices, so the
+    /// key matches what the column shows. Would NOT catch: a header-template tooltip (only the column's own ToolTip
+    /// attribute is read), or a figure that includes unposted invoices under another binding name.</summary>
+    [Fact]
+    public void AColumnShowingUnpostedBilling_TakesAnEntryThatCountsIt()
+    {
+        var keyed = new List<(string Where, string Path, string Key)>();
+        foreach (var f in ScreenXaml())
+            foreach (var col in XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGridTextColumn"))
+            {
+                var tip = col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value ?? "";
+                var key = Regex.Match(tip, @"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)");
+                var path = Regex.Match((string?)col.Attribute("Binding") ?? "", @"^\{Binding\s+(?:Path=)?([A-Za-z0-9_]+)");
+                if (key.Success && path.Success && path.Groups[1].Value.EndsWith("WithUnposted", StringComparison.Ordinal))
+                    keyed.Add(($"{Rel(f)}|{col.Attribute("Header")?.Value}", path.Groups[1].Value, key.Groups[1].Value));
+            }
+        Assert.True(keyed.Count >= 2, $"only {keyed.Count} with-unposted columns take a dictionary tooltip (FinancialsWindow's two % Billed columns should)");
+        var faults = keyed.Where(k => !(FinancialMetricDefinitions.TryGetAiMethodology(k.Key) ?? "").Contains("not yet posted", StringComparison.OrdinalIgnoreCase))
+            .Select(k => $"{k.Where} shows {k.Path} but {k.Key}'s calculation does not count unposted invoices").ToList();
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
     }
 
     [Fact]
@@ -314,11 +366,14 @@ public sealed class OneDefinitionPerMetricTests
         // The other Build methods (StaffUtilizationRow, InspectionsSummary, ExecutiveSummaryService, SparklineBuilder,
         // EmployeePerformanceService, YearTrendService, ImpactHistory) each build their own result: see SharedRuleOnlyFor.
         ["Build"] = ("PmPerformanceService.BuildBy", "every other Build builds its own result type"),
+        // Row 10464 (C2 NEW INSTANCE 3): every row built from a project takes its confidence level from the badge's one
+        // mapping; the 'At risk' rule is held once (TheConfidenceLevel_AndTheAtRiskRule_AreEachHeldOnce).
+        ["FromProject"] = ("DeliveryConfidenceCalculator.LevelOf", null),
+        // Row 10464 (C2 NEW INSTANCE 4): the Overview's and PM Tools' utilization tabs filter and list PMs by one rule.
+        ["MatchesUtilizationFilters"] = ("UtilizationRow.MatchesFilters", null),
+        ["BuildUtilizationPmOptions"] = ("UtilizationRow.RebuildPmOptions", null),
 
         // KNOWN COPIES, 21 Dec, row 10464 (NEW INSTANCES in the C2 ledger): one rule in two or more places.
-        ["FromProject"] = (null, KnownCopy + "UtilizationRow / DraftUtilizationRow each hold the 'At risk' rule (remaining < 15% of budget) and the confidence mapping"),
-        ["MatchesUtilizationFilters"] = (null, KnownCopy + "the utilization scope filter, once in FinancialsViewModel and once in PmToolsViewModel"),
-        ["BuildUtilizationPmOptions"] = (null, KnownCopy + "the utilization PM list, once in FinancialsViewModel and once in PmToolsViewModel"),
         ["AppendTrendBlock"] = (null, KnownCopy + "the trend text for Ask AI, identical in the Billed and GL P&L presenters"),
         ["BuildSparklinePoints"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ, 21 Dec)"),
         ["RenderBarsBehindLine"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (34 lines differ)"),
@@ -389,6 +444,45 @@ public sealed class OneDefinitionPerMetricTests
             $"D77 / D22 class, {groups.Count} method names declared in two metric types, {rules} shared-rule members: " + string.Join("; ", faults));
     }
 
+    /// <summary>Row 10464 (C2 NEW INSTANCE 3). Every method and constructor of a Financials / PM Tools type (App assembly):
+    /// (1) one that reads a badge's Status and loads a level's word ("Critical", "At Risk", "Watch") maps the status to a
+    /// level itself - only DeliveryConfidenceCalculator may; (2) one that loads both "At risk" and its colour "Amber" holds
+    /// the remaining-hours rule - exactly one may (UtilizationRow.RiskOf).
+    /// Would NOT catch: a mapping written without those literals (an enum parse, a switch on another field), or an
+    /// 'At risk' rule that names no colour.</summary>
+    [Fact]
+    public void TheConfidenceLevel_AndTheAtRiskRule_AreEachHeldOnce()
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var members = typeof(FinancialsService).Assembly.GetTypes()
+            .Where(t => (t.Namespace ?? "").StartsWith("Kor.Operations.Financials", StringComparison.Ordinal)
+                     || (t.Namespace ?? "").StartsWith("Kor.Operations.PMTools", StringComparison.Ordinal))
+            .Where(t => !t.Name.Contains('<') && !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false))
+            .SelectMany(t => t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)))
+            .Where(m => !m.Name.Contains('<'))
+            .ToList();
+        Assert.True(members.Count > 500, $"only {members.Count} members found: the scan is broken");
+
+        var levelWords = new[] { "Critical", "At Risk", "Watch" };
+        var mappings = new List<string>();
+        var atRiskRules = new List<string>();
+        foreach (var m in members)
+        {
+            var (calls, strings) = Il(m);
+            var who = $"{m.DeclaringType!.Name}.{m.Name}";
+            if (m.DeclaringType != typeof(DeliveryConfidenceCalculator) && calls.Contains("Result.get_Status")
+                && levelWords.Any(strings.Contains))
+                mappings.Add(who);
+            if (strings.Contains("At risk") && strings.Contains("Amber")) atRiskRules.Add(who);
+        }
+        var faults = new List<string>();
+        if (mappings.Count > 0)
+            faults.Add($"{mappings.Count} map a badge's status to a level themselves (DeliveryConfidenceCalculator.LevelOf is the one mapping): " + string.Join(", ", mappings));
+        if (atRiskRules.Count != 1 || atRiskRules[0] != "UtilizationRow.RiskOf")
+            faults.Add($"the 'At risk' rule is held in {atRiskRules.Count} places ({string.Join(", ", atRiskRules)}); the one rule is UtilizationRow.RiskOf");
+        Assert.True(faults.Count == 0, $"Row 10464 (C2 NEW INSTANCE 3), {members.Count} members read: " + string.Join("; ", faults));
+    }
+
     [Fact]
     public void TheAnalyticsBudget_AndTheOverviewBudget_CallOneRule()
     {
@@ -454,9 +548,13 @@ public sealed class OneDefinitionPerMetricTests
     private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value);
 
-    private static HashSet<string> Calls(MethodInfo method)
+    private static HashSet<string> Calls(MethodBase method) => Il(method).Calls;
+
+    /// <summary>The methods a method calls and the string literals it loads (ldstr), lambdas and state machines included.</summary>
+    private static (HashSet<string> Calls, HashSet<string> Strings) Il(MethodBase method)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
+        var strings = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<MethodBase>();
         void Walk(MethodBase m, int depth)
         {
@@ -495,10 +593,15 @@ public sealed class OneDefinitionPerMetricTests
                     }
                     catch (ArgumentException) { }
                 }
+                else if (op.OperandType == OperandType.InlineString)
+                {
+                    try { strings.Add(m.Module.ResolveString(BitConverter.ToInt32(il, i))); }
+                    catch (ArgumentException) { }
+                }
                 i += size;
             }
         }
         Walk(method, 0);
-        return result;
+        return (result, strings);
     }
 }
