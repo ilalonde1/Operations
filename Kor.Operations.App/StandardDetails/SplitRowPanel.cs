@@ -10,12 +10,14 @@ namespace Kor.Operations.StandardDetails;
 /// the middle one takes a second row under them, so none is ever covered or cut (16 Dec: at the smallest window the Thumbnails
 /// button was behind Open list as PDF, and the hint beside Approve left no room for the drawing). The first and the last keep
 /// their own height. With <see cref="MiddleWraps"/> the middle is text: it goes where the whole takes the least height.
+/// When the first and the last do not fit side by side even with no middle, the last goes under the first, at the right (20 Dec, row
+/// 10411: on the Sheets tab, Open list as PDF and Sheet groups covered the Parts tab at every width, the middle being collapsed there).
 /// </summary>
 internal sealed class SplitRowPanel : Panel
 {
     private const double Beside = 12, Least = 4, AfterText = 16, LeastText = 120, Below = 8;
 
-    private bool _twoRows;
+    private bool _twoRows, _lastBelow;
 
     public bool MiddleWraps { get; set; }
 
@@ -47,6 +49,12 @@ internal sealed class SplitRowPanel : Panel
         }
 
         var size = middle.DesiredSize;
+        _lastBelow = !_twoRows && size.Width <= 0 && left.Width > 0 && right.Width > 0 && left.Width + Least + right.Width > availableSize.Width;
+        if (_lastBelow)
+        {
+            return new Size(Math.Min(availableSize.Width, Math.Max(left.Width, right.Width)), left.Height + Below + right.Height);
+        }
+
         return _twoRows
             ? new Size(Math.Min(availableSize.Width, Math.Max(left.Width + Least + right.Width, size.Width)), first + Below + size.Height)
             : new Size(Math.Min(availableSize.Width, MiddleLeft(left) + size.Width + Least + right.Width), Math.Max(first, size.Height));
@@ -55,6 +63,14 @@ internal sealed class SplitRowPanel : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         var (left, middle, right) = Parts();
+        if (_lastBelow)
+        {
+            InternalChildren[0].Arrange(new Rect(0, 0, left.Width, left.Height));
+            InternalChildren[1].Arrange(new Rect(0, 0, 0, 0));
+            InternalChildren[2].Arrange(new Rect(Math.Max(0, finalSize.Width - right.Width), left.Height + Below, right.Width, right.Height));
+            return finalSize;
+        }
+
         var first = _twoRows ? Math.Max(left.Height, right.Height) : finalSize.Height;
         InternalChildren[0].Arrange(new Rect(0, (first - left.Height) / 2, left.Width, left.Height));
         InternalChildren[1].Arrange(_twoRows

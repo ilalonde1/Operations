@@ -794,30 +794,35 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
 
     /// <summary>The refusal of the connector's own OfficeLayout (what publish asks before it builds the sheets) for one office placement
     /// of a new detail, or null when it accepts. The method is taken from the connector's own source file and compiled as it stands:
-    /// its assembly cannot be loaded without Revit, and the method itself uses nothing of Revit.</summary>
+    /// its assembly cannot be loaded without Revit, and the method itself uses nothing of Revit. The connector's JSON, layout and permit
+    /// files it calls are compiled with it from the same checkout - every file KOR.Drafter.BridgeClient.csproj links - never taken from a
+    /// built BridgeClient.dll: a build older than the source (15 Dec, before SheetLayout.OfficePlans of 1.0.86) failed this test with
+    /// CS0117 (row 10411). Does not cover: kor-drafter's cover rule (<see cref="CoversRefuse"/>) still runs from the newest build.</summary>
     private static string? ConnectorRefuses(string recordedName, string masterFile)
     {
-        var drafter = DrafterContext();
-        var bridge = drafter.LoadFromAssemblyName(new AssemblyName("KOR.Drafter.BridgeClient")); // the connector's JSON, layout and permit files, linked there
         var method = CSharpSyntaxTree.ParseText(File.ReadAllText(ConnectorSource()!)).GetRoot().DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "OfficeLayout");
+        var linked = BridgeClientLinkedSources();
+        Assert.Contains(linked, x => Path.GetFileName(x) == "SheetLayout.cs");
         var runtime = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(x => Path.GetFileName(x).StartsWith("System.", StringComparison.Ordinal));
         var compiled = CSharpCompilation.Create("OfficeLayoutRule " + Guid.NewGuid(),
-            [CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Collections.Generic; using System.Linq; using KOR.Drafter.Bridge.Json;\n"
-                + "namespace KOR.Drafter.Bridge { public static class Rule {\n" + method.ToFullString() + "\n} }")],
-            runtime.Append(bridge.Location).Select(x => MetadataReference.CreateFromFile(x)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            linked.Select(x => CSharpSyntaxTree.ParseText(File.ReadAllText(x), path: x))
+                .Append(CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Collections.Generic; using System.Linq; using KOR.Drafter.Bridge.Json;\n"
+                    + "namespace KOR.Drafter.Bridge { public static class Rule {\n" + method.ToFullString() + "\n} }")),
+            runtime.Select(x => MetadataReference.CreateFromFile(x)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var image = new MemoryStream();
         var emitted = compiled.Emit(image);
         Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
         image.Position = 0;
+        var bridge = new AssemblyLoadContext("office layout rule " + Guid.NewGuid()).LoadFromStream(image);
         var parse = bridge.GetType("KOR.Drafter.Bridge.Json.JsonValue", true)!.GetMethod("Parse", [typeof(string)])!;
         var catalogue = parse.Invoke(null, [JsonSerializer.Serialize(new
         {
             // N25 (audit 18 Dec): "set" and "sheetId", which the connector's rows carry since bridge 1.0.86 (a row without them is refused whole).
             layout = new[] { new { sheet = "D1.01", number = "KOR-D-01689", viewId = 500, document = recordedName, left = 10.0, top = 20.0, width = 100.0, height = 80.0, set = 1, sheetId = 1 } },
         })]);
-        var officeLayout = drafter.LoadFromStream(image).GetType("KOR.Drafter.Bridge.Rule", true)!.GetMethod("OfficeLayout", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var officeLayout = bridge.GetType("KOR.Drafter.Bridge.Rule", true)!.GetMethod("OfficeLayout", BindingFlags.NonPublic | BindingFlags.Static)!;
         object?[] approved = [catalogue, masterFile, new HashSet<string> { "KOR-D-01689" }, new HashSet<long> { 500 }];
         // N25: since bridge 1.0.86 OfficeLayout takes six (skipRefused, out refused): called as the publish calls it, refusing any bad row. The
         // connector beside this repository is compiled as it stands, so an older checkout (four) is still called by its own contract.
@@ -828,6 +833,19 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
             var n => throw new InvalidOperationException($"The connector's OfficeLayout takes {n} arguments; this test knows 4 (before 1.0.86) and 6."),
         };
         return Refusal(() => officeLayout.Invoke(null, arguments));
+    }
+
+    /// <summary>Every file KOR.Drafter.BridgeClient.csproj compiles from the bridge (its &lt;Compile Include&gt; links), read from the
+    /// project file itself so a newly linked file is compiled here too.</summary>
+    private static IReadOnlyList<string> BridgeClientLinkedSources()
+    {
+        var project = Path.Combine(DrafterSource()!, "KOR.Drafter.BridgeClient", "KOR.Drafter.BridgeClient.csproj");
+        var folder = Path.GetDirectoryName(project)!;
+        return System.Xml.Linq.XDocument.Load(project).Descendants("Compile")
+            .Select(x => (string?)x.Attribute("Include"))
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => Path.GetFullPath(Path.Combine(folder, x!)))
+            .ToList();
     }
 
     /// <summary>The same for a cover sheet: kor-drafter's ProjectSet.Parse on the row detail.vw_ProjectSetDetails gives.</summary>
@@ -1134,6 +1152,6 @@ public sealed class AddDetailAuthoringFileTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _revit.DisposeAsync();
-        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
+        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { /* best-effort test cleanup; a temp folder left behind fails nothing */ }
     }
 }

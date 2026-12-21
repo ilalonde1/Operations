@@ -108,7 +108,11 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="b" CornerRadius="7" Padding="22,7" Background="Transparent">
+                        <!-- 13 a side (was 22): on the Sheets tab the list column is held at its least, 470, and the three tabs (243 wide at
+                             22) beside Open list as PDF and Sheet groups (259) did not fit, so the buttons covered Parts at every width (row
+                             10411, measured in the small-window walk 20 Dec). Widening the column instead took the gatekeeper's sheet
+                             drawing under its least height. -->
+                        <Border x:Name="b" CornerRadius="7" Padding="13,7" Background="Transparent">
                             <TextBlock x:Name="t" Text="{TemplateBinding Content}" Foreground="#FF6B7480" FontSize="13"/>
                         </Border>
                         <ControlTemplate.Triggers>
