@@ -32,6 +32,14 @@ namespace Kor.Operations.PMTools
         /// <summary>Calendar days in the period, today included; the query reads [today + 1 - Days, today + 1).</summary>
         public int Days { get; }
 
+        /// <summary>This period as of <paramref name="today"/>: the year to date runs from 1 January to that day (a window
+        /// left open overnight used to keep yesterday's day count and start on 2 January); the others do not change.</summary>
+        public StaffUtilizationPeriod On(DateTime today) => ShortLabel == YtdShortLabel ? YearToDate(today) : this;
+
+        private const string YtdShortLabel = "YTD";
+        private static StaffUtilizationPeriod YearToDate(DateTime today)
+            => new("Year to date", YtdShortLabel, (today.Date - new DateTime(today.Year, 1, 1)).Days + 1, "the year to date"); // D40: 1 Jan to today, both read
+
         /// <summary>Weeks the average divides by: Days / 7 (84 days = 12, as before).</summary>
         public double Weeks => Days / 7.0;
 
@@ -73,9 +81,9 @@ namespace Kor.Operations.PMTools
                 new("26 weeks", "26-Wk", 182),
                 new("52 weeks", "52-Wk", 364),
             };
-            var ytdDays = (today.Date - new DateTime(today.Year, 1, 1)).Days + 1; // D40: 1 Jan to today, both read
-            if (ytdDays >= MinDays)
-                list.Add(new("Year to date", "YTD", ytdDays, "the year to date"));
+            var ytd = YearToDate(today);
+            if (ytd.Days >= MinDays)
+                list.Add(ytd);
             return list;
         }
     }

@@ -102,7 +102,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThe minimum hourly billing rate this person needs to break even on their fully-loaded cost. If this number is close to or above the project rate they bill at, that work is unprofitable. The metric absorbs admin / non-billable / leave time as overhead spread across the billable hours, so it answers \"what does an actual billable hour from this person cost the firm?\"\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Labor Cost / Period Billable Hours.\n" +
                 "Billable hours = tkDetail hours where LaborCode NOT IN (70 Admin, 80 Non-Billable) and WBS1 is a real project (not starting with letter / 9-letter / 99-).\n" +
-                "Returns 0 when billable hours = 0 (e.g., a period of pure admin/leave).",
+                "Blank when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).",
             Formula = "(SUM RegAmt + OvtAmt + SpecialOvtAmt) / (SUM billable RegHrs + OvtHrs + SpecialOvtHrs)"
         };
         d["StaffUtil_BillablePct"] = new FinancialMetricDefinition
@@ -113,7 +113,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\nPercentage of this person's hours in the period posted to billable labor codes on real jobs (a project's share is Project Billable % in Analytics).\n\n" +
                 "WHY IT MATTERS:\nA high billable rate means most of this person's time is generating revenue. Low rates can indicate significant administrative overhead, leave, business development, or non-billable project phases.\n\n" +
                 "HOW IT IS CALCULATED:\nBillable hours = tkDetail hours where LaborCode NOT IN (70 Admin, 80 Non-Billable) on a real job (the project number does not start with a letter, 9 then a letter, or 99: overhead, leave and business development numbers are left out).\n" +
-                "Billable % = Billable Hours / Period Total Hours.\n\n" +
+                "Billable % = Billable Hours / Period Total Hours. Blank when nothing was logged.\n\n" +
                 "Bands: ≥ 85% = Good (green)  |  65–84% = Fair (amber)  |  < 65% = High overhead (red).",
             Formula = "SUM(hours where LaborCode NOT IN (70,80) AND WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%') / SUM(RegHrs + OvtHrs + SpecialOvtHrs)"
         };
@@ -138,7 +138,7 @@ internal static partial class FinancialMetricDefinitions
                 "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\").\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
-                "Normal 60–89% — healthy billable workload\n" +
+                "Normal 60–89% — a normal workload (all work counts here, billable or not; see Billable %)\n" +
                 "Low < 60%      — bandwidth may be available",
             Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × PeriodDays / 7 - SUM(leave hours))"
         };
@@ -173,8 +173,8 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nOvertime hours logged to a specific project or week in the chosen period (12 weeks unless changed).\n\n" +
                 "WHY IT MATTERS:\nHighlighted in amber when non-zero. Consistent project-level overtime may indicate under-resourcing or an unrealistic schedule for that engagement.\n\n" +
-                "HOW IT IS CALCULATED:\nSum of tkDetail.OvtHrs for the employee and project/period.",
-            Formula = "SUM(tkDetail.OvtHrs)"
+                "HOW IT IS CALCULATED:\nSum of tkDetail.OvtHrs + SpecialOvtHrs (special overtime) for the employee and project/period.",
+            Formula = "SUM(tkDetail.OvtHrs + SpecialOvtHrs)"
         };
         d["StaffUtil_PctOfTotal"] = new FinancialMetricDefinition
         {
