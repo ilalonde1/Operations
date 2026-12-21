@@ -137,7 +137,7 @@ FROM (
              THEN COALESCE(ar.InvBalanceSourceCurrency,0) ELSE 0 END AS InvBalanceOver60
     FROM [{_catalog}].dbo.AR ar
     LEFT JOIN [{_catalog}].dbo.PR pr
-      ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+      ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
     WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency,0)) > 0.004
 ) x
 GROUP BY Bucket;";
@@ -219,7 +219,7 @@ SELECT
              THEN COALESCE(ar.InvBalanceSourceCurrency,0) ELSE 0 END) AS AmtUndated
 FROM [{_catalog}].dbo.AR ar
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.ProjMgr
 {inWbs1}ABS(COALESCE(ar.InvBalanceSourceCurrency,0)) > 0.004
@@ -313,7 +313,7 @@ SELECT
     COALESCE(em.LastName,'') AS PmLastName
 FROM [{_catalog}].dbo.AR ar
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.ProjMgr
 LEFT JOIN [{_catalog}].dbo.Clendor cc
