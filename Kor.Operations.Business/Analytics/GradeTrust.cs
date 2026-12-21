@@ -22,10 +22,11 @@ public static class GradeTrust
     public const string Heading = "Why you can trust this grade";
     /// <summary>
     /// D28 (Codex 20 Dec): the figures below were measured on 19 Dec on the earlier fit (value of work over all jobs
-    /// since 2020). On 20 Dec the fit moved to the last 24 months (Ian #157824), so they are restated as measured on
+    /// since 2020). On 20 Dec the fit moved to the jobs, hours and shares of the last 24 months (Ian #157824; each job's
+    /// rate stays its whole-life one, Ian 21 Dec #157883), so they are restated as measured on
     /// the earlier fit until HistoricalEmployeeSummaryLiveTests is run again on this one and the numbers replaced.
     /// </summary>
-    public const string MeasuredOn = "Tested on KOR's own Deltek data on 19 Dec 2026, on the earlier version of the value measure (all jobs since 2020); being re-tested on the 24-month version.";
+    public const string MeasuredOn = "Tested on KOR's own Deltek data on 19 Dec 2026, on the earlier version of the value measure (all jobs since 2020); being re-tested on the current version, which counts the jobs worked on in the last 24 months.";
 
     public static readonly IReadOnlyList<string> Points = new[]
     {

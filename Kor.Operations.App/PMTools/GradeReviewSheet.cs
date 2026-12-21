@@ -25,7 +25,7 @@ namespace Kor.Operations.PMTools
                 ("Grade", r.HasGrade ? $"{r.ProductivityGrade} ({r.ProductivityScore:0})" : "n/a"),
                 ("Likely range", r.HasGrade ? $"{r.ScoreLow:0} to {r.ScoreHigh:0}" : "-"),
                 ("Compared with", r.HasGrade ? $"Typical {(r.GradeRole == "Drafting" ? "drafter" : "engineer")} ({r.RoleGroupSize} graded)" : r.NoGradeReason),
-                ("Period", $"Last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),
+                ("Period", $"Work done in the last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),
                 ("Trend (not scored)", string.IsNullOrEmpty(r.BillableTrend) ? "-" : r.BillableTrendDisplay),
             };
             doc.Hero("KOR Structural · Performance review sheet", r.EmployeeName, r.Synopsis, facts);
@@ -43,6 +43,7 @@ namespace Kor.Operations.PMTools
                 $"Typical for the role on both measures scores {PerformanceScoring.TypicalScore:0}. Above that is better than typical; below has room to improve.",
                 $"Billable time (the share of available hours, leave taken out, spent on project work; business development and marketing count at {Pct(EmployeePerformanceService.BdCreditWeight)} of a project hour): {r.BillablePct.ToString("0%", CultureInfo.InvariantCulture)}, which is {r.BillableRateScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.BillableWeight)}.",
                 $"Value of work (how the person's jobs earn per hour against jobs of the same fee size, with their own share separated from their teammates'): {r.EfficiencyScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.EfficiencyWeight)}.",
+                EmployeePerformanceService.PeriodRule,
                 ScoreLine(r),
             });
             if (!string.IsNullOrWhiteSpace(r.Actions)) doc.BulletSection("Actions to improve", Lines(r.Actions));

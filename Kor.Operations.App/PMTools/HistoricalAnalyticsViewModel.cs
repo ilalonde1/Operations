@@ -167,13 +167,13 @@ namespace Kor.Operations.PMTools
         // bud"). Built from the grading constants so the box cannot drift from the rule (review 5739).
         public string GradeLegendTypical =>
             $"= the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. Typical scores {PerformanceScoring.TypicalScore:0}.";
-        public string GradeLegendMeasuresHead => $"Two measures, last {EmployeePerformanceService.ReviewWindowMonths} months:";
+        public string GradeLegendMeasuresHead => "Two measures:";
         public string GradeLegendMeasures =>
             $"utilization (billable % of available hours, leave taken out, BD and marketing hours counted at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
             "and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression " +
             "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
             $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0} × (% above or below typical on utilization) + " +
-            $"{PerformanceScoring.EfficiencyWeight:0.0} × (% above or below typical on fee per hour).";
+            $"{PerformanceScoring.EfficiencyWeight:0.0} × (% above or below typical on fee per hour). {EmployeePerformanceService.PeriodRule}";
         // Ian 20 Dec: "make this idiot proof". The grades use every job, so on Performance Summary the project filters,
         // quick picks and project totals are hidden (they changed nothing there), and three plain lines say how to read it;
         // the method above (GradeLegendTypical / GradeLegendMeasures) moves to the Help window.
@@ -181,8 +181,8 @@ namespace Kor.Operations.PMTools
         public string GradePlainTypical =>
             $"{PerformanceScoring.TypicalScore:0} = typical for the person's role (engineering or drafting). Above {PerformanceScoring.TypicalScore:0} is better than typical; below has room to improve.";
         public string GradePlainMeasures =>
-            $"Two things count, over the last {EmployeePerformanceService.ReviewWindowMonths} months: how much of the person's available time is billable ({Pct(PerformanceScoring.BillableWeight)} of the score), " +
-            $"and how much their jobs earn per hour for their size ({Pct(PerformanceScoring.EfficiencyWeight)}).";
+            $"Two things count: how much of the person's available time is billable ({Pct(PerformanceScoring.BillableWeight)} of the score), " +
+            $"and how much their jobs earn per hour for their size ({Pct(PerformanceScoring.EfficiencyWeight)}). {EmployeePerformanceService.PeriodRule}";
         /// <summary>"40%" in every culture, as GradeLegendMeasures writes BdCreditWeight (review 5793).</summary>
         internal static string Pct(double share) => share.ToString("0%", System.Globalization.CultureInfo.InvariantCulture);
         private static string Inv(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
@@ -203,7 +203,7 @@ namespace Kor.Operations.PMTools
             : "Click a row in the list to view details here.";
         public string GradePlainNext => "Click a name to see why, and what to do to improve. The full method is under Help (top right).";
         public string GradesUseEveryJobText =>
-            $"Grades use every job from the last {EmployeePerformanceService.ReviewWindowMonths} months, so the project filters don't apply here. Pick another view above to filter projects.";
+            $"Grades use every job worked on in the last {EmployeePerformanceService.ReviewWindowMonths} months, so the project filters don't apply here. Pick another view above to filter projects.";
         public bool IsFeeBandView => _viewMode == "Fee Bands";
         public bool IsConstructionTypeView => _viewMode == "Construction Type";
         public bool IsYoYTrendView => _viewMode == "YoY Trend";
@@ -486,10 +486,10 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("All Hours (incl. leave)", (row.TotalAllHrs + row.LeaveHrs).ToString("N0"), "Every hour in the period, every labor code, leave included"),
                 new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
                 new DetailMetric("Billable %", row.BillablePct.ToString("P0"), $"Hours on real project numbers, plus BD / marketing hours at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
-                new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours × this person's hours there, added up. See the working below."),
+                new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours, both over the project's whole life, × this person's hours there in the period, added up. See the working below."),
                 new DetailMetric("Billed Fee Per Hour", row.FeePerHr.ToString("$#,##0"), "Billed fee credited ÷ production hours, in dollars. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
                 new DetailMetric("Average Project Fee", row.AvgProjectFee.ToString("$#,##0"), "Average fee of the projects this person worked on. Higher = they tend to work on bigger projects."),
-                new DetailMetric("Value (Own Effect)", $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})", $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, estimated over the jobs of the last {EmployeePerformanceService.ReviewWindowMonths} months ({row.ValueExposure:N0} projects' worth of hours; 80% range in brackets). The plain average over the review period's jobs is {row.RawValueIndex:0.00}."),
+                new DetailMetric("Value (Own Effect)", $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})", $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the same jobs is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
                 new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start in 2020)"),
@@ -542,14 +542,14 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
             foreach (var w in row.Working.Take(25))
                 metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
-                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00} (D39). This person's hours here in the period: {w.Hours:N0}."));
+                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours, over its whole life = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00} (D39). This person's hours here in the period: {w.Hours:N0}."));
             if (row.Working.Count > 25)
                 metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
             metrics.Add(DetailMetric.Explanation(
                 "How the grade works (row 10365):\n\n" +
-                $"1. Period: the last {months} months. Whole history is shown for context only.\n" +
+                $"1. Period: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
                 $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave taken out). BD helps, but less than directly billable work.\n" +
-                "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant, estimated over the jobs of the last " + EmployeePerformanceService.ReviewWindowMonths + " months, the same period as billable time (an earlier all-history version predicted results on new jobs better than any simpler measure; this version is being re-tested). It comes with an 80% range.\n" +
+                "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant (an earlier version, over every job since 2020, predicted results on new jobs better than any simpler measure; this version is being re-tested). It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the median on each measure among the graded engineers (or drafters): half of them are above it on that measure, half below. No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +

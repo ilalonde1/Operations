@@ -8,8 +8,9 @@ namespace Kor.Operations.PMTools;
 /// possible so we can actually use it as a tool for reviews"; "We need to be VERY clear on HOW we do that".
 ///
 /// HOW A GRADE IS CALCULATED (the evidence for each step is in HistoricalEmployeeSummaryLiveTests, live 19 Dec):
-///  1. Period: the last <see cref="ReviewWindowMonths"/> months of Deltek time. Career figures are shown beside it,
-///     never mixed in.
+///  1. Period (Ian 21 Dec, #157883): which jobs count, each person's hours, their share of the team and their billable
+///     time are the last <see cref="ReviewWindowMonths"/> months of Deltek time; a job's billed $/hr is over its WHOLE
+///     LIFE (billing and production hours to date). Career figures are shown beside it, never mixed in.
 ///  2. Billable % = hours on real project numbers, plus BD / marketing hours (<see cref="BdWbs1"/>) at
 ///     <see cref="BdCreditWeight"/>, ÷ AVAILABLE hours (all
 ///     hours minus leave: <see cref="LeaveWbs1"/>).
@@ -33,6 +34,9 @@ namespace Kor.Operations.PMTools;
 public static class EmployeePerformanceService
 {
     public const int ReviewWindowMonths = 24;
+    /// <summary>The one sentence that says which period each part of a grade covers (Ian 21 Dec, #157883: "keep the
+    /// whole-job rate"); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> in words.</summary>
+    public const string PeriodRule = "The jobs that count, the person's hours on them, their share of each team and their billable time are from the last 24 months; what each job bills per hour of engineering and drafting is taken over the job's whole life.";
     public const double MinGradeProductionHours = 500;
     /// <summary>A single project's value index never counts for more than this.</summary>
     public const double ProjectIndexCap = 3.0;
@@ -106,7 +110,8 @@ public static class EmployeePerformanceService
         foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
         var medians = BandMedians(projectLookup.Values);
-        // Each person's own effect, teammates held constant, over the review period's projects (ContributionModel, D28).
+        // Each person's own effect, teammates held constant, over the jobs worked on in the review period, each at its
+        // whole-life billed $/hr (ContributionModel; Ian 21 Dec, #157883).
         var contribution = ContributionModel.Fit(projectLookup, employeeProjectHours, medians);
 
         var groups = employeeProjectHours
@@ -199,7 +204,7 @@ public static class EmployeePerformanceService
                 var role = prod == 0 ? "No recent production" : engHrs >= draftHrs ? "Engineering" : "Drafting";
                 var reason = prod == 0 ? "No engineering or drafting hours in the period"
                     : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
-                    : !hasEstimate ? $"No billed job with a team in the last {ReviewWindowMonths} months to measure the value of the work"
+                    : !hasEstimate ? $"No billed job with a team worked on in the last {ReviewWindowMonths} months to measure the value of the work"
                     : "";
                 return new EmployeeSummaryRow
                 {

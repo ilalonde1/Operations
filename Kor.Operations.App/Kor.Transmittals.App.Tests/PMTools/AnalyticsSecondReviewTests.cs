@@ -145,6 +145,26 @@ public sealed class AnalyticsSecondReviewTests
         Assert.True(actual == "A 75 100.0000 100.0000 | B 65 90.0000 90.7375 | C 76 100.0000 101.7662", actual);
     }
 
+    /// <summary>Ian 21 Dec (#157883): the legend, the review sheet and the server's text say one sentence on the period.</summary>
+    [Fact]
+    public void ThePeriodRule_IsSaidInTheSameWords_EverywhereAGradeIsExplained()
+    {
+        var rule = EmployeePerformanceService.PeriodRule;
+        Assert.Contains($"last {EmployeePerformanceService.ReviewWindowMonths} months", rule, StringComparison.Ordinal);
+        Assert.Contains("whole life", rule, StringComparison.Ordinal);
+        var vm = new HistoricalAnalyticsViewModel();
+        Assert.Contains(rule, vm.GradeLegendMeasures, StringComparison.Ordinal);
+        Assert.Contains(rule, vm.GradePlainMeasures, StringComparison.Ordinal);
+        Assert.DoesNotContain("months", vm.GradeLegendMeasuresHead, StringComparison.Ordinal);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode(rule),
+            GradeReviewSheet.Html(new EmployeeSummaryRow { EmployeeName = "A", GradeRole = "Engineering", ProductivityScore = 75 }, new DateTime(2026, 12, 21)), StringComparison.Ordinal);
+        // The tool's description and methodology hold the constant itself; the /ask prompt is one literal, so it repeats the words.
+        var tool = Source("Kor.Operations.Mcp", "Tools", "EmployeePerformanceTool.cs");
+        Assert.Equal(2, Regex.Matches(tool, @"EmployeePerformanceService\.PeriodRule").Count);
+        Assert.DoesNotContain("since 2020", tool, StringComparison.Ordinal);
+        Assert.Contains(rule, Source("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("PmPerformanceTool.cs")]
     [InlineData("DmPerformanceTool.cs")]

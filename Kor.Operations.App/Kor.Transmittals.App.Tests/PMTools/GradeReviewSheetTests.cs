@@ -45,7 +45,7 @@ public sealed class GradeReviewSheetTests
         Assert.Contains(GradeTrust.Heading, html);
         Assert.All(GradeTrust.Points, p => Assert.Contains(System.Net.WebUtility.HtmlEncode(p), html));
         Assert.Contains("…and 2 more projects", html);                    // 8 jobs listed, the rest counted
-        Assert.Contains("Last 24 months to 20 Dec 2026", html);
+        Assert.Contains("Work done in the last 24 months to 20 Dec 2026", html);
     }
 
     [Fact]

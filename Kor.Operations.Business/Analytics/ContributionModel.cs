@@ -13,9 +13,10 @@ public sealed record ContributionEstimate(double Effect, double Low, double High
 /// <summary>
 /// Row 10365 (Ian 19 Dec: "There must be a way for you to derive that"; "MIT guidance"). Fixed-fee work is billed by
 /// project, never by person (record #157020), so a person's own contribution is estimated across the projects and
-/// changing teams of the review period (since 20 Dec, Ian #157824: the last 24 months, like billable time; it was
-/// every project since 2020): a ridge regression ("adjusted plus-minus") of each project's
-/// ln(billed $/hr ÷ typical $/hr for its fee band) on each team member's share of the project's production hours.
+/// changing teams: a ridge regression ("adjusted plus-minus") of each project's ln(billed $/hr ÷ typical $/hr for its
+/// fee band) on each team member's share of the project's production hours. Periods (Ian 21 Dec, #157883, "keep the
+/// whole-job rate"): the projects, the teams and the shares are the last 24 months; each project's billed $/hr is over
+/// its whole life. (It was every project since 2020 until 20 Dec, #157824.)
 /// Ridge (lambda 8) pulls every estimate toward "no effect" until the evidence says otherwise.
 ///
 /// Evidence (HistoricalEmployeeSummaryLiveTests, live 19 Dec): estimated on 2020-24, it predicts each person's
@@ -39,9 +40,9 @@ public static class ContributionModel
         IReadOnlyList<EmployeeProjectHours> hours,
         IReadOnlyDictionary<string, double> bandMedians)
     {
-        // D28 (Codex 20 Dec; Ian 20 Dec #157824 "Both halves 24 months"): the fit uses each person's production hours in
-        // the review period (the last ReviewWindowMonths), the same period as billable time. It used to use all hours
-        // back to 2020, so an old job moved a grade that the screen said was about the last 24 months.
+        // D28 (Codex 20 Dec; Ian 20 Dec #157824, settled 21 Dec #157883): which jobs count and each person's hours and
+        // share are the review period's (the last ReviewWindowMonths); it used to use all hours back to 2020. The job's
+        // own result (ProjectIndex, below) stays its billed $/hr over its whole life.
         // D30: everyone who worked the job is in its team, current staff or not, so each share is the real share.
         var teams = hours
             .Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0 && projects.ContainsKey(h.Wbs1))
