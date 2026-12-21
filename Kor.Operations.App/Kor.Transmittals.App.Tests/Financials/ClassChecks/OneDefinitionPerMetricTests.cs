@@ -142,9 +142,8 @@ public sealed class OneDefinitionPerMetricTests
     /// tooltip: two texts for one metric. Known on 21 Dec (file|header), row 10464.</summary>
     private static readonly string[] KnownLiteralTooltipsOnDictionaryColumns =
     {
-        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice). FinancialsWindow's
-        // four were moved onto the dictionary by fin-r2c (row 10464); HistoricalAnalyticsWindow is not in its brief.
-        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Total Fee",
+        // Metrics: none. The C2 ledger's NEW INSTANCES were moved onto the dictionary by fin-r2c (FinancialsWindow's four)
+        // and fin-r2g (HistoricalAnalyticsWindow's "Total Fee"), row 10464.
         // Identity fields, not figures (allowed: a field's name, nothing computed).
         "Kor.Operations.App/Financials/FinancialsWindow.xaml|Drafting Manager",
         "Kor.Operations.App/Financials/FinancialsWindow.xaml|Opened",

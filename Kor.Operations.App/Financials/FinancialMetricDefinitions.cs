@@ -30,6 +30,7 @@ namespace Kor.Operations.Financials
         internal static readonly IReadOnlyDictionary<string, string> Aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Hist_PctBilled"] = "PercentBilled",          // Analytics shows PercentBilledWithUnposted over TotalFee, as the Overview
+            ["PmTools_PercentBilled"] = "PercentBilled",   // PM Tools' PmProjectRow too ((billed + unposted) / TotalFee); was "% Fee Billed"
             ["Hist_Fee"] = "PmTools_Fee",                  // Analytics shows TotalFee (PR.Fee + hourly extras), as PM Tools
             ["Hist_InspHrs"] = "PmTools_InspHrs",          // both LaborCodes.Inspection
             ["DeliveryConfidence"] = "PmTools_DeliveryRisk", // one badge, DeliveryConfidenceCalculator

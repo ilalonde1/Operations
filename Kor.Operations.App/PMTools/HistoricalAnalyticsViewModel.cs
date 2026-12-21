@@ -326,6 +326,17 @@ namespace Kor.Operations.PMTools
             DetailSubtitle = role;
             var isDrafting = role.Contains("Drafting", StringComparison.OrdinalIgnoreCase);
             var measureHours = isDrafting ? "drafting" : "eng";
+            // D22 round 2 (row 10464, fin-r2g): Estimation Accuracy ranks the mean ABSOLUTE per-job error (fin-r2e,
+            // PmPerformanceService.BuildBy picks drafting for DMs, engineering for PMs); the detail shows that figure and
+            // its job count beside the signed delta it ranks against, so +50 / -50 on two jobs no longer reads as 0.
+            var engDelta = new DetailMetric("Avg Eng Delta", row.AvgEngDelta.ToString("N0") + " hrs", "Avg estimated − actual eng hours. Positive = overestimate.");
+            var draftDelta = new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours");
+            var (rankedError, rankedJobs) = isDrafting ? (row.MeanAbsDraftError, row.EstimatedDraftJobs) : (row.MeanAbsEngError, row.EstimatedEngJobs);
+            var error = new DetailMetric(
+                isDrafting ? "Draft Estimate Error" : "Eng Estimate Error",
+                rankedJobs > 0 ? $"{rankedError:N0} hrs over {rankedJobs} job{(rankedJobs == 1 ? "" : "s")}" : "— (no estimated job)",
+                $"Mean of |estimated − actual| {measureHours} hours per job, over the jobs with a {measureHours} estimate: what Estimation Accuracy ranks (lower is better). An over- and an under-estimate add up here; in the signed delta they cancel.");
+            var budgetAccuracy = isDrafting ? new[] { engDelta, draftDelta, error } : new[] { engDelta, error, draftDelta };
             DetailMetrics.ReplaceAll(new[]
             {
                 DetailMetric.Header("PORTFOLIO", "#2563EB"),
@@ -357,18 +368,17 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back"),
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
-                new DetailMetric("Avg Eng Delta", row.AvgEngDelta.ToString("N0") + " hrs", "Avg estimated − actual eng hours. Positive = overestimate."),
-                new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours"),
-
+            }.Concat(budgetAccuracy).Concat(new[]
+            {
                 DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
                 new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%."),
-                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Budget accuracy percentile on the Avg {(isDrafting ? "Draft" : "Eng")} Delta — lower |delta| = higher score; equal values share the middle rank. Weight: 30%."),
+                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (the mean absolute per-job error) — lower error = higher score, 0 the best; equal values share the middle rank; no estimated job is not ranked (50). Weight: 30%."),
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
                     "% of open AR (money owed) NOT 90+ days overdue; a credit does not offset an overdue debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),
-            });
+            }));
         }
 
         // "Why you can trust this grade" and the per-person review sheet (Ian 20 Dec, #157092).

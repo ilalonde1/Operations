@@ -506,7 +506,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Total project fee (fixed contract + hourly extras revenue)"/></Style>
+                            <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Hist_Fee}"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -635,7 +635,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="100"
-                                        ToolTipService.ToolTip="Sum of all project fees managed by this PM">
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billed" Binding="{Binding WeightedPctBilledWithUnposted, StringFormat='\{0:P0\}'}" Width="55"
@@ -705,7 +705,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="100"
-                                        ToolTipService.ToolTip="Sum of all project fees for this drafting manager">
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billed" Binding="{Binding WeightedPctBilledWithUnposted, StringFormat='\{0:P0\}'}" Width="55"
@@ -871,7 +871,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="100"
-                                        ToolTipService.ToolTip="Sum of all project fees in this group">
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
@@ -965,7 +965,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="100"
-                                        ToolTipService.ToolTip="Sum of all project fees in this group">
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
@@ -1060,7 +1060,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="100"
-                                        ToolTipService.ToolTip="Sum of all project fees in this group">
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Avg Fee" Binding="{Binding AvgFee, StringFormat='$\{0:#,##0\}'}" Width="90"
@@ -1268,7 +1268,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Total Fee" Style="{StaticResource MetricLabel}" ToolTip="Total project fee (fixed contract + hourly extras revenue)."/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Total Fee" Style="{StaticResource MetricLabel}" ToolTip="{fin:FinancialMetricTooltip Key=Hist_Fee}"/>
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding TotalFee, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="% Billed" Style="{StaticResource MetricLabel}" ToolTip="How much of the fee has been invoiced. Includes invoices issued but not yet posted to Deltek (italic + amber when unposted billings are folded in)."/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding PercentBilledWithUnposted, StringFormat='\{0:P0\}', Mode=OneWay}">

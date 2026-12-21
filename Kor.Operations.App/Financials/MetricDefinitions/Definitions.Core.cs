@@ -258,6 +258,21 @@ internal static partial class FinancialMetricDefinitions
                 "Italic + amber when not-yet-posted invoices are in the figure. Once posting catches up the styling clears; the figure is then posted billing only.",
             Formula = "PercentBilledWithUnposted = (FeeBilled + UnpostedFeeBilled) / TotalFee"
         };
+        // Row 10464 (fin-r2g): the Clients grid's % Billed is the client's sums divided (ClientRollupRow, filled by
+        // FinancialsService.RollUpClients), not an average of its projects' % Billed.
+        d["Client_PercentBilled"] = new FinancialMetricDefinition
+        {
+            Key = "Client_PercentBilled",
+            DisplayName = "Client % Billed",
+            Description =
+                "WHAT:\n" +
+                "How much of a client's lifetime fee has been billed, across every project of the client in the Clients list (active and closed), counting invoices issued but not yet posted.\n\n" +
+                "HOW IT IS CALCULATED:\n" +
+                "The client's billing (posted fee billed + invoices issued in Deltek AR but not yet posted) divided by its Lifetime Fee (each project's total fee, fixed + hourly extras, CAD-equivalent), each summed over the client's projects first. A large project weighs more than a small one; it is not the average of the projects' % Billed.\n\n" +
+                "NOTE:\n" +
+                "Italic + amber when not-yet-posted invoices are in the figure.",
+            Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(TotalFee) over the client's projects"
+        };
         d["HealthyProjects"] = new FinancialMetricDefinition
         {
             Key = "HealthyProjects",

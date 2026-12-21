@@ -867,11 +867,12 @@ ORDER BY TotalHours DESC";
 
                 if (hoursBudgeted > 0.0)
                 {
-                    var thresh = 0.10 * hoursBudgeted;
+                    // Row 10464 (fin-r2g): the fraction the Watch badge and the utilization 'At risk' rule use, not its own 10%.
+                    var thresh = AnalyticsThresholds.WatchRemainingFraction * hoursBudgeted;
                     if (hoursRemaining >= 0.0 && hoursRemaining < thresh)
                     {
                         var pctRemain = SafeDiv(hoursRemaining, hoursBudgeted);
-                        candidates.Add((2, 1.0 - pctRemain, $"Remaining hours are below 10% of budget ({pctRemain:P0} remaining)."));
+                        candidates.Add((2, 1.0 - pctRemain, $"Remaining hours are below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of budget ({pctRemain:P0} remaining)."));
                     }
                 }
 
