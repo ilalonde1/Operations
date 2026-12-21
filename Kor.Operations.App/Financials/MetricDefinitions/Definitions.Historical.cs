@@ -154,7 +154,10 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_PM_TotalFee", Category = "Analytics & Insights",
             DisplayName = "Total Fee",
-            Description = "Sum of all project fees managed by this PM."
+            // Row 10464 (fin-r2g): the one text of every grouped Total Fee column in Analytics (PM, drafting manager, fee
+            // band, construction type, year); a project's own Total Fee is Hist_Fee (an alias of PmTools_Fee).
+            Description = "Sum of the Total Fee (fixed fee + hourly extras) of the projects in this row: one project manager, drafting manager, fee band, construction type or year, after the filters.",
+            Formula = "SUM(project Total Fee) over the row's projects"
         };
         d["Hist_PM_FeePerHr"] = new FinancialMetricDefinition
         {
