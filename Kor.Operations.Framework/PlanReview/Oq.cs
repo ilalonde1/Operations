@@ -16,8 +16,9 @@ public sealed class InputNotChecked(string message) : Exception(message);
 /// Write-Host/Get-Content/type, kor/git/grep/rg/findstr/Select-String and Python -c. Tracks literal cd/Set-Location
 /// (-Path/-LiteralPath), cd /d, pushd/popd and the payload cwd; a variable set to a literal by the same command; a .sql the
 /// same command writes with echo/printf &gt; or &gt;&gt;; a heredoc body is blanked unless it feeds a shell or python.
-/// DOES NOT CATCH aliases, generated commands/SQL, substitutions, functions or control flow; a path in a variable set any
-/// other way; a file written by anything else (cat &gt; f.sql &lt;&lt;EOF is not credited). Unknown path expressions refuse.
+/// DOES NOT CATCH aliases, generated commands/SQL, substitutions, functions or control flow (a for-loop's literal list
+/// excepted, row 10368); a path in a variable set any other way; a file written by anything but echo/printf &gt; and (row
+/// 10368) cat/tee from a heredoc. An unknown path expression refuses where oq.py runs (row 10368: elsewhere it is text).
 /// SAME-CLASS MISS: kor/git/grep run with an argument that IS a command (git -c alias.x='!python oq.py -i f' x) is data.
 /// ROW 10368 (Ian #157387, 20 Dec; 38 of 132 plan-review refusals in 7 days were this preflight failing to READ, not a
 /// plan fault): (1) a file the same command writes with cat/tee and a heredoc (cat &gt; f.sql &lt;&lt;'EOF') is credited with
@@ -30,8 +31,10 @@ public sealed class InputNotChecked(string message) : Exception(message);
 /// exist yet, named again elsewhere in the command (the command writes it), passes when the command never names
 /// Commitment and copies no file; (7) a segment the quote lexer cannot parse is read textually: each "python ... oq.py
 /// [--opt] -i &lt;path&gt;" in it is checked, and none means no run. DOES NOT COVER (new): a heredoc written by anything but
-/// cat/tee; a missing input built by a command that names the table only through a variable; in an unparsable segment, a
-/// python launcher with a valued option (python -X utf8 oq.py -i f) is not seen.
+/// cat/tee; under (6), a missing input a generator writes that is not on the copy/fetch list and whose output names the
+/// table only at run time (python gen.py &gt; o.sql; a variable holding the table name) passes unread; in an unparsable
+/// segment, a python launcher with a valued option (python -X utf8 oq.py -i f) is not seen. Under (3) only the
+/// <see cref="EnvNames"/> are read from the environment, and never a name the command itself assigns in any form.
 /// </summary>
 public static class Oq
 {
@@ -57,8 +60,18 @@ public static class Oq
     private static readonly Regex EnvRef = new(@"\$env:([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.IgnoreCase | C, T);
     private static readonly Regex MsysDrive = new(@"^/([A-Za-z])(?=/|$)", C, T);
     private static readonly Regex Cygpath = new(@"^\$\(cygpath(?:[ \t]+-[A-Za-z]+)*[ \t]+(.+?)\)$", C, T);
+    private static readonly Regex AnyAssign = new(@"(?<![\w$])([A-Za-z_][A-Za-z0-9_]*)=|\$([A-Za-z_][A-Za-z0-9_]*)[ \t]*=(?!=)|\bread[ \t]+(?:-\w+[ \t]+)*([A-Za-z_][A-Za-z0-9_]*)|\bfor[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+in\b", C, T);
+
+    /// <summary>row 10368: every name the command assigns in any form (bash, PowerShell, read, for).</summary>
+    public static HashSet<string> AssignedAnyForm(string command) =>
+        AnyAssign.Matches(command).Select(m => Enumerable.Range(1, 4).Select(g => m.Groups[g].Value).First(v => v.Length > 0)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     private static readonly Regex NamesCommitment = new(@"commitment", RegexOptions.IgnoreCase | C, T);
-    private static readonly Regex CopyVerb = new(@"(?<![\w-])(?:cp|copy|copy-item|mv|move|move-item|get-content|gc|type|cat|rsync|robocopy|xcopy)(?![\w-])", RegexOptions.IgnoreCase | C, T);
+    private static readonly Regex CopyVerb = new(@"(?<![\w-])(?:cp|copy|copy-item|mv|move|move-item|get-content|gc|type|cat|rsync|robocopy|xcopy" +
+                                                 @"|git|curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|sqlcmd|bcp|scp|ssh)(?![\w-])", RegexOptions.IgnoreCase | C, T);
+    /// <summary>row 10368 (3): the variables read from this process's environment when the command does not assign them.</summary>
+    public static readonly IReadOnlySet<string> EnvNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        { "TEMP", "TMP", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA" };
     private static readonly Regex TextRun = new(
         @"(?:^|[\s""'(;&|])(?:[^\s""';&|]*[\\/])?(?:python(?:\d+(?:\.\d+)?)?|py)(?:\.exe)?[""']?(?:[ \t]+-[A-Za-z][^\s]*)*[ \t]+" +
         @"(?:""[^""\r\n]*?oq\.py""|'[^'\r\n]*?oq\.py'|[^\s""';&|]*oq\.py)(?:[ \t]+--?[A-Za-z][\w-]*)*?[ \t]+(?-i:-i)[ \t]+(""[^""\r\n]*""|'[^'\r\n]*'|[^\s;&|""']+)",
@@ -220,9 +233,26 @@ public static class Oq
     /// rest of its line pipes into one. An unterminated heredoc is left as it is (it fails closed).</summary>
     public static string HeredocBodies(string command) => HeredocBodies(command, null);
 
-    /// <summary>heredoc_bodies(), and each heredoc's body in order into <paramref name="bodies"/> (row 10368: a cat/tee that
-    /// writes a file from a heredoc is credited with the body).</summary>
-    public static string HeredocBodies(string command, Queue<string>? bodies)
+    /// <summary>row 10368: true when a quote opened on this line text is still open at its end (Segments' quote rules).</summary>
+    private static bool InsideQuotes(string line)
+    {
+        char? q = null;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (q is not null)
+            {
+                if (ch == '\\' && q == '"' && i + 1 < line.Length) { i++; continue; }
+                if (ch == q) q = null;
+            }
+            else if (ch is '"' or '\'') q = ch;
+        }
+        return q is not null;
+    }
+
+    /// <summary>heredoc_bodies(), and each heredoc's (tag, body) in order into <paramref name="bodies"/> (row 10368: a cat/tee
+    /// that writes a file from a heredoc is credited with the body of the heredoc its own &lt;&lt;TAG names).</summary>
+    public static string HeredocBodies(string command, List<(string Tag, string Body)>? bodies)
     {
         var out_ = new StringBuilder();
         var pos = 0;
@@ -237,7 +267,7 @@ public static class Oq
             var split = Py.Split(clause);
             var first = split.Length > 0 ? Leaf(split[0]) : "";
             var body = command[(m.Index + m.Length)..end.Index];
-            bodies?.Enqueue(body);
+            if (bodies is not null && !InsideQuotes(line)) bodies.Add((m.Groups[2].Value, body));
             out_.Append(command, pos, m.Index + m.Length - pos);
             if (RunnerFull.IsMatch(first) || RunnerPipe.IsMatch(m.Value)) out_.Append(body);
             else out_.Append('\n', body.Count(c => c == '\n'));
@@ -248,17 +278,18 @@ public static class Oq
     }
 
     /// <summary>_expand(): $NAME / ${NAME} replaced by a literal the same command assigned; null when any is not one.</summary>
-    public static string? Expand(string word, IReadOnlyDictionary<string, string> assigned)
+    public static string? Expand(string word, IReadOnlyDictionary<string, string> assigned, IReadOnlySet<string>? blocked = null)
     {
         // row 10368: $env:NAME (PowerShell) and a $NAME the command does not assign are read from this process's environment,
-        // which the hook shares with the shell it guards (TEMP, TMP, USERPROFILE ...). Unset stays unresolved.
+        // which the hook shares with the shell it guards - only the EnvNames, and never a name the command assigns in any
+        // form (blocked: S=$(mktemp), read S, $S = Get-Item ...). Unset stays unresolved.
+        string? Env(string n) => EnvNames.Contains(n) && !(blocked?.Contains(n) ?? false) && Environment.GetEnvironmentVariable(n) is { Length: > 0 } e ? e : null;
         if (EnvRef.IsMatch(word))
         {
-            if (EnvRef.Matches(word).Any(m => string.IsNullOrEmpty(Environment.GetEnvironmentVariable(m.Groups[1].Value)))) return null;
-            word = EnvRef.Replace(word, m => Environment.GetEnvironmentVariable(m.Groups[1].Value)!);
+            if (EnvRef.Matches(word).Any(m => Env(m.Groups[1].Value) is null)) return null;
+            word = EnvRef.Replace(word, m => Env(m.Groups[1].Value)!);
         }
-        string? Value(string n) => assigned.TryGetValue(n, out var v) ? v
-            : n is not ("PWD" or "OLDPWD") && Environment.GetEnvironmentVariable(n) is { Length: > 0 } e ? e : null;
+        string? Value(string n) => assigned.TryGetValue(n, out var v) ? v : Env(n);
         var names = VarRef.Matches(word).Select(m => m.Groups[1].Value).ToList();
         if (names.Count == 0) return word;
         if (names.Any(n => Value(n) is null)) return null;
@@ -300,7 +331,7 @@ public static class Oq
     }
 
     /// <summary>row 10368: the input's path for each value of the ONE for-loop variable it names, or null.</summary>
-    private static List<string>? LoopPaths(string raw, Dictionary<string, string> assigned, Dictionary<string, List<string>> loops, string? here)
+    private static List<string>? LoopPaths(string raw, Dictionary<string, string> assigned, Dictionary<string, List<string>> loops, string? here, IReadOnlySet<string> blocked)
     {
         var names = VarRef.Matches(raw).Select(m => m.Groups[1].Value).Where(loops.ContainsKey).Distinct().ToList();
         if (names.Count != 1) return null;
@@ -308,7 +339,7 @@ public static class Oq
         foreach (var value in loops[names[0]])
         {
             var scope = new Dictionary<string, string>(assigned, StringComparer.Ordinal) { [names[0]] = value };
-            if (Expand(raw, scope) is not { } x || LiteralPath(x, here) is not { } p) return null;
+            if (Expand(raw, scope, blocked) is not { } x || LiteralPath(x, here) is not { } p) return null;
             out_.Add(p);
         }
         return out_;
@@ -320,12 +351,12 @@ public static class Oq
 
     /// <summary>row 10368 (7): a segment the quote lexer cannot read - each "python ... oq.py [--opt] -i &lt;path&gt;" in its
     /// text is checked with an absolute path; a relative or unknown path still refuses with the lexer's own words.</summary>
-    private static IEnumerable<string> TextualRuns(string seg, string message, Dictionary<string, string> assigned, Dictionary<string, string> made, string root)
+    private static IEnumerable<string> TextualRuns(string seg, string message, Dictionary<string, string> assigned, Dictionary<string, string> made, string root, IReadOnlySet<string> blocked)
     {
         foreach (Match m in TextRun.Matches(seg))
         {
             var raw = m.Groups[1].Value.Trim('"', '\'');
-            var path = Expand(raw, assigned) is { } x ? LiteralPath(x, null) : null;
+            var path = Expand(raw, assigned, blocked) is { } x ? LiteralPath(x, null) : null;
             if (path is null) throw new InputNotChecked(message);
             if (made.TryGetValue(path, out var written)) { yield return written; continue; }
             if (MadeHereNotABoardRow(root, raw, path)) continue;
@@ -338,13 +369,14 @@ public static class Oq
         if (!command.ToLowerInvariant().Contains("oq.py", StringComparison.Ordinal) || !command.Contains("-i", StringComparison.Ordinal)) yield break;
         if (depth > 16)
             throw new InputNotChecked("PLAN REVIEW: command nesting around oq.py is too deep to check. Use a direct literal command and an absolute input path.");
-        var bodies = new Queue<string>();
+        var bodies = new List<(string Tag, string Body)>();
         command = HeredocBodies(command, bodies);
         if (!command.ToLowerInvariant().Contains("oq.py", StringComparison.Ordinal)) yield break;
         var assigned = new Dictionary<string, string>(StringComparer.Ordinal);
         var made = new Dictionary<string, string>(madeBefore ?? new(), StringComparer.Ordinal);
         var stack = new Stack<string?>();
         var loops = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var blocked = AssignedAnyForm(root);
         foreach (var seg in Segments(command))
         {
             List<(string Value, bool Quoted)>? tokens = null;
@@ -353,7 +385,7 @@ public static class Oq
             catch (InputNotChecked e) { unparsed = e.Message; }
             if (tokens is null)
             {
-                foreach (var t in TextualRuns(seg, unparsed!, assigned, made, root)) yield return t;
+                foreach (var t in TextualRuns(seg, unparsed!, assigned, made, root, blocked)) yield return t;
                 continue;
             }
             var words = tokens.Select(t => t.Value).ToList();
@@ -382,8 +414,14 @@ public static class Oq
             // row 10368 (1): cat > f <<'EOF' / cat <<EOF >> f / tee [-a] f <<EOF - the file holds the heredoc's body
             for (var h = 0; h < words.Count; h++)
             {
-                if (!words[h].StartsWith("<<", StringComparison.Ordinal) || words[h].StartsWith("<<<", StringComparison.Ordinal) || bodies.Count == 0) continue;
-                var body = bodies.Dequeue();
+                if (!words[h].StartsWith("<<", StringComparison.Ordinal) || words[h].StartsWith("<<<", StringComparison.Ordinal)) continue;
+                // the tag this <<TAG (or << TAG, <<-TAG) names, matched to the next unclaimed heredoc with that tag; a heredoc
+                // whose << sits inside a quoted (nested) command is never claimed here, so it cannot shift another's body
+                var tag = words[h].Length > 2 ? words[h][2..].TrimStart('-').Trim() : h + 1 < words.Count ? words[h + 1] : "";
+                var claim = bodies.FindIndex(b => b.Tag == tag);
+                if (tag.Length == 0 || claim < 0) continue;
+                var body = bodies[claim].Body;
+                bodies.RemoveRange(0, claim + 1);
                 var tool = start < words.Count ? Leaf(words[start]) : "";
                 var targets = new List<(string Word, bool Append)>();
                 if (tool is "cat" or "cat.exe")
@@ -401,14 +439,14 @@ public static class Oq
                             targets.Add((words[r], append));
                 }
                 foreach (var (word, append) in targets)
-                    if (Expand(word, assigned) is { } target && LiteralPath(target, here) is { } key)
+                    if (Expand(word, assigned, blocked) is { } target && LiteralPath(target, here) is { } key)
                         made[key] = append ? (made.TryGetValue(key, out var was) ? was : File.Exists(key) ? Py.ReadText(key) : "") + body : body;
             }
             var verb = words[0].ToLowerInvariant();
             if (Leaf(verb) is "echo" or "printf" && words.Any(w => w is ">" or ">>"))
             {
                 var i = words.FindLastIndex(w => w is ">" or ">>");
-                var target = i + 1 < words.Count ? Expand(words[i + 1], assigned) : null;
+                var target = i + 1 < words.Count ? Expand(words[i + 1], assigned, blocked) : null;
                 if (target is not null && LiteralPath(target, here) is { } key)
                 {
                     var text = string.Join(" ", words.Skip(1).Take(i - 1));
@@ -426,7 +464,7 @@ public static class Oq
                     made[key] = text;
                 }
             }
-            words = words.Select(w => w.Contains('$') ? Expand(w, assigned) ?? w : w).ToList();
+            words = words.Select(w => w.Contains('$') ? Expand(w, assigned, blocked) ?? w : w).ToList();
             if (verb is "cd" or "set-location" or "pushd")
             {
                 var args = words.Skip(1).ToList();
@@ -452,7 +490,7 @@ public static class Oq
                     }
                     var raw = tokens[arg + 1].Value;
                     var path = LiteralPath(words[arg + 1], index == direct ? here : null);
-                    var paths = path is not null ? new List<string> { path } : LoopPaths(raw, assigned, loops, index == direct ? here : null);
+                    var paths = path is not null ? new List<string> { path } : LoopPaths(raw, assigned, loops, index == direct ? here : null, blocked);
                     if (paths is null)
                     {
                         if (!runs) continue;

@@ -131,7 +131,7 @@ public static class ReviewStore
         while (reader.ReadLine() is { } line)
         {
             var isUse = line.Contains("\"tool_use\"", StringComparison.Ordinal) && (line.Contains("\"name\":\"Agent\"", StringComparison.Ordinal) || line.Contains("\"name\":\"Task\"", StringComparison.Ordinal));
-            var isResult = useId is null && line.Contains(marker, StringComparison.Ordinal);
+            var isResult = useId is null && line.Contains(marker, StringComparison.Ordinal) && line.Contains("\"tool_result\"", StringComparison.Ordinal);
             if (!isUse && !isResult) continue;
             JsonNode? node;
             try { node = JsonNode.Parse(line); } catch (JsonException) { continue; }
@@ -142,7 +142,9 @@ public static class ReviewStore
                 if (type == "tool_use" && c?["name"]?.GetValue<string>() is "Agent" or "Task" && c?["id"]?.GetValue<string>() is { } id
                     && c["input"]?["prompt"] is JsonValue p && p.TryGetValue<string>(out var prompt))
                     prompts[id] = prompt;
-                else if (isResult && type == "tool_result" && c?["tool_use_id"]?.GetValue<string>() is { } rid && c.ToJsonString().Contains(marker, StringComparison.Ordinal))
+                // only the result of an Agent/Task call seen before it: a Bash or grep result echoing the text is not a launch
+                else if (isResult && type == "tool_result" && c?["tool_use_id"]?.GetValue<string>() is { } rid && prompts.ContainsKey(rid)
+                         && c.ToJsonString().Contains(marker, StringComparison.Ordinal))
                     useId = rid;
             }
             if (useId is not null && prompts.TryGetValue(useId, out var found)) return found;

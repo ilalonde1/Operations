@@ -123,7 +123,21 @@ public sealed class PlanReviewNarrowTests : IDisposable
         Case("a16 a later number on the Cost line's paragraph is not a new budget", Msg(Helper, FollowUp + " Then check the two logs, about 20 min of reading.", tx), "allow");
         Case("a17 'Cost: 1. 20 min.' numbered is a new budget", Msg(Helper, FollowUp.Replace("Cost: inside the brief's budget.", "Cost: 1. 20 min. 2. one worker."), tx), "deny");
         Case("a18 'Cost: 30 min more; one review' is a new budget", Msg(Helper, FollowUp.Replace("Cost: inside the brief's budget.", "Cost: 30 min more; one kor_review."), tx), "deny");
-        var why = PlanReviewGate.Decide(Msg(Helper, FollowUp + " Cost: 1 h more.", tx), new PlanReviewGate.Lookups { Ledger = false }).Reason ?? "";
+        // a19 THE STATED GAP (ReviewStore.GoBriefOf): any GO'd brief file named passes an order, related or not
+        var other = Path.Combine(_dir, "BRIEF-UNRELATED.md");
+        File.WriteAllText(other, "# BRIEF - another job\nCost: 1 h\n");
+        Go(File.ReadAllText(other));
+        Case("a19 THE STATED GAP: an order naming an unrelated GO'd brief passes", Msg("Lane Y", FollowUp + " See " + other + " for context.", cwd: _dir), "allow", "coordinator");
+        // a20 a Bash result that echoes 'agentId: <id>' before the real launch does not pin the lookup to the wrong call
+        const string helper3 = "a2222222222222222";
+        var tx3 = Path.Combine(_store, "session-echo.jsonl");
+        var echoUse = new { type = "assistant", message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_bash1", name = "Bash", input = new { command = "grep agentId x" } } } } };
+        var echoResult = new { type = "user", message = new { role = "user", content = new object[] { new { tool_use_id = "toolu_bash1", type = "tool_result", content = $"agentId: {helper3} (from an old log)" } } } };
+        File.WriteAllLines(tx3, new[] { JsonSerializer.Serialize(echoUse), JsonSerializer.Serialize(echoResult) });
+        File.AppendAllLines(tx3, File.ReadAllLines(Transcript(helper3, BriefPrompt)));
+        Case("a20 an echoed 'agentId:' before the launch does not hide the GO'd launch", Msg(helper3, FollowUp, tx3), "allow");
+
+        var why = PlanReviewGate.Decide(Msg(Helper, FollowUp + " Cost: 1 h more.", tx), new PlanReviewGate.Lookups { RoleOf = () => null, Assign = _ => null, Ledger = false }).Reason ?? "";
         _ran++;
         if (!why.Contains("FOLLOW-UP") || !why.Contains("new budget")) _fails.Add("a15 the refusal names the follow-up rule and why this order is new work: " + why);
         Done("row 10368 follow-ups");
@@ -148,6 +162,10 @@ public sealed class PlanReviewNarrowTests : IDisposable
         Case("b2 the same with a board-row INSERT owes its review", Bash($"S=\"{d}\"; cat > \"$S/new2.sql\" <<'EOF'\n{insert}\nEOF\npython -I oq.py -i \"$S/new2.sql\""), "deny");
         Case("b3 cat <<EOF > f form", Bash($"cd \"{d}\" && cat <<EOF > new3.sql\nSELECT 2;\nEOF\npython oq.py -i new3.sql"), "allow");
         Case("b4 tee f <<EOF form with an INSERT", Bash($"tee \"{d}/new4.sql\" <<'EOF'\n{insert}\nEOF\npython oq.py -i \"{d}/new4.sql\""), "deny");
+        Case("b4b a heredoc inside a quoted command does not lend its body to a later cat (INSERT still refused)",
+            Bash($"bash -c \"cat <<'EOF'\nSELECT 9;\nEOF\n\"; cat > \"{d}/new5.sql\" <<'EOF'\n{insert}\nEOF\npython oq.py -i \"{d}/new5.sql\""), "deny");
+        Case("b4c two heredocs, the INSERT one is the file run", Bash($"cat > \"{d}/a6.sql\" <<'A'\nSELECT 1;\nA\ncat > \"{d}/b6.sql\" <<'B'\n{insert}\nB\npython oq.py -i \"{d}/b6.sql\""), "deny");
+        Case("b4d ...and the SELECT one passes", Bash($"cat > \"{d}/a7.sql\" <<'A'\nSELECT 1;\nA\ncat > \"{d}/b7.sql\" <<'B'\n{insert}\nB\npython oq.py -i \"{d}/a7.sql\""), "allow");
         // (2) /c/ drive paths and cygpath
         Case("b5 a Git Bash /c/ path to a SELECT is read", Bash($"python -I oq.py -i \"{Msys(sel)}\""), "allow");
         Case("b6 a /c/ path to an INSERT is read and owes its review", Bash($"python -I oq.py -i \"{Msys(row)}\""), "deny");
@@ -156,9 +174,13 @@ public sealed class PlanReviewNarrowTests : IDisposable
         // (3) PowerShell and environment variables
         Case("b8 PowerShell $d='...' then -i \"$d\\sel.sql\"", Pwsh($"$d='{_dir}'\npython -I 'C:\\x\\oq.py' -i \"$d\\sel.sql\""), "allow");
         Case("b9 ...and \\row.sql owes its review", Pwsh($"$d = '{_dir}'; python -I 'C:\\x\\oq.py' -i \"$d\\row.sql\""), "deny");
-        Case("b10 an environment variable the command never sets", Bash($"python -I oq.py -i \"${EnvName}/sel.sql\""), "allow");
-        Case("b11 $env:NAME in PowerShell, INSERT", Pwsh($"python -I oq.py -i \"$env:{EnvName}\\row.sql\""), "deny");
-        Case("b12 printf > \"$ENV/f\" then -i the same", Bash($"printf '%s\\n' \"UPDATE oversight.Commitment SET State='done' WHERE Id = 1;\" > \"${EnvName}/upd.sql\"; python oq.py -i \"${EnvName}/upd.sql\""), "allow");
+        var tmp = Environment.GetEnvironmentVariable("TMP")!;
+        var underTmp = Path.GetRelativePath(tmp, _dir).Replace('\\', '/');
+        Case("b10 $TMP, which the command never sets, is read from the environment", Bash($"python -I oq.py -i \"$TMP/{underTmp}/sel.sql\""), "allow");
+        Case("b11 $env:TMP in PowerShell, INSERT", Pwsh($"python -I oq.py -i \"$env:TMP\\{underTmp.Replace('/', '\\')}\\row.sql\""), "deny");
+        Case("b12 printf > \"$TMP/f\" then -i the same", Bash($"printf '%s\\n' \"UPDATE oversight.Commitment SET State='done' WHERE Id = 1;\" > \"$TMP/{underTmp}/upd.sql\"; python oq.py -i \"$TMP/{underTmp}/upd.sql\""), "allow");
+        Case("b12b a variable outside the environment list stays unresolved (refused)", Bash($"python -I oq.py -i \"${EnvName}/sel.sql\""), "deny");
+        Case("b12c $TMP the command assigns by a substitution is not read from the environment (refused)", Bash($"TMP=$(mktemp -d); python -I oq.py -i \"$TMP/{underTmp}/sel.sql\""), "deny");
         // (4) for-loop values
         File.WriteAllText(Path.Combine(_dir, "ev.sql"), "SELECT 1;");
         Case("b13 for f in sel ev: every value read, all SELECTs", Bash($"S=\"{d}\"; for f in sel ev; do python -I oq.py -i \"$S/$f.sql\"; done"), "allow");
@@ -176,6 +198,7 @@ public sealed class PlanReviewNarrowTests : IDisposable
         Case("b22 the same naming oversight.Commitment is refused (cannot read)", Pwsh($"$out='{gen}'; [IO.File]::WriteAllLines($out, @('INSERT INTO oversight.Commitment VALUES (1);')); python -I oq.py -i $out"), "deny");
         Case("b23 a missing input named once is still refused", Bash($"python -I oq.py -i \"{d}/missing-{Guid.NewGuid():N}.sql\""), "deny");
         Case("b24 a missing input the command copies in is refused", Pwsh($"$out='{gen}'; Copy-Item '{row}' $out; python -I oq.py -i $out"), "deny");
+        Case("b24b a missing input written from git show is refused", Bash($"git show HEAD:db/row.sql > \"{gen.Replace('\\', '/')}\"; python -I oq.py -i \"{gen.Replace('\\', '/')}\""), "deny");
         // (7) a segment the quote lexer cannot parse
         Case("b25 unparsable segment with only -q runs (grep -iE elsewhere)", Bash("F=x.txt; echo \"n: $(grep -c \"Nelson's CAD block\" \"$F\")\"; grep -iE \"ian\" \"$F\"; python -I oq.py --wide -q \"SELECT 1\""), "allow");
         Case("b26 unparsable segment that runs oq.py -i on an absolute INSERT owes its review", Bash($"echo \"n: $(grep -c \"Nelson's CAD\" f)\"; python -I oq.py --wide -i \"{d}/row.sql\""), "deny");
