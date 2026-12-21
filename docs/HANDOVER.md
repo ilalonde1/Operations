@@ -1,6 +1,6 @@
 # Operations - HANDOVER
 
-## UPDATE - 20 Dec 19:12, date read (session a484950d, Operations lead, financials). Read first; the block below is the 18:26 state.
+## STATE NOW - 20 Dec 19:12, date read (session a484950d, Operations lead, financials). Read first.
 
 **Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
 launcher card, Ask provider, KPI Dictionary category 41 of 41) + the Financials Overview bar as cards (Which projects? /
@@ -12,7 +12,7 @@ Fast app suite: 1564 pass, 6 fail = the same 6 at 922b46db (5 repo scans flaggin
 **NEXT: row 10365** - Ian's look at the grades in Analytics & Insights > Performance Summary; close it with his words.
 Ian's PC still runs d95ed9f0 (the rename arrives with the next install, his call).
 
-## STATE NOW - 20 Dec 18:26, date read (session b52e9c92, Operations lead, financials; handover at ~730k context).
+## EARLIER TODAY - 20 Dec 18:26 (session b52e9c92; superseded above: row 10373 is done)
 
 **Where it stands.** origin/develop = afafe465 + this handover commit; nothing of mine unpushed; 0 tracked changes. Ian's PC
 runs develop d95ed9f0, installed by the SD lead at 16:43 (#157095): all of today's work except the review-sheet button
