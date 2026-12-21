@@ -79,12 +79,19 @@ namespace Kor.Operations.Financials
         private double UsdToCadRate => OrgFx.ParseUsdToCadRate(_financialsOptions?.BilledUsdToCadRate);
 
         private bool? _cacheWatchlistOnly;
+        private bool? _cacheTargetMode;
+
+        /// <summary>D04 (Codex 20 Dec): a cached snapshot is reused for this long, then read again from Deltek.</summary>
+        internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
 
         public async Task<FinancialsSnapshot> GetSnapshotAsync(bool forceRefresh, CancellationToken ct, bool watchlistOnly = true)
         {
             lock (_cacheLock)
             {
-                if (!forceRefresh && _cache != null && _cacheWatchlistOnly == watchlistOnly)
+                // The cache is reused only for the same scope and budget method, and only while it is fresh (D04).
+                if (!forceRefresh && _cache != null && _cacheWatchlistOnly == watchlistOnly
+                    && _cacheTargetMode == _odbcOptions.UseTargetRateBudget
+                    && DateTimeOffset.Now - _cache.RefreshedAt < CacheLifetime)
                     return _cache;
             }
 
@@ -94,6 +101,7 @@ namespace Kor.Operations.Financials
             {
                 _cache = snap;
                 _cacheWatchlistOnly = watchlistOnly;
+                _cacheTargetMode = _odbcOptions.UseTargetRateBudget;
             }
             return snap;
         }
@@ -241,7 +249,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
         private async Task<FinancialsSnapshot> LoadSnapshotAsync(CancellationToken ct, bool watchlistOnly = true)
         {
-            var refreshedAt = DateTimeOffset.Now;
+            // D04 (Codex 20 Dec): "Last refreshed" is when the load FINISHED (read at each return below), not when it started.
 
             var (factory, catalog) = Deltek();
             var overheadRate = FinancialsOverheadRate.ParseOrDefault(_financialsOptions.PnLOverheadRate);
@@ -287,7 +295,11 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
             // 1) Base project list + peer dataset — run in parallel (peer doesn't need wbs1List)
             var tBase = Task.Run(() => LoadBaseProjectsSync(factory, catalog, ct, watchlistOnly), ct);
-            var tPeers = Task.Run(() => LoadPeerProjectsSync(factory, catalog, ct), ct);
+            // D04 (Codex 20 Dec): the peer set is read only when budgets come from similar past jobs. In target-rate
+            // mode it is not used, and a failure reading it used to throw away a good Overview.
+            var tPeers = _odbcOptions.UseTargetRateBudget
+                ? Task.FromResult(new List<PeerBudgetEstimator.PeerProject>())
+                : Task.Run(() => LoadPeerProjectsSync(factory, catalog, ct), ct);
             await Task.WhenAll(tBase, tPeers).ConfigureAwait(false);
             var projects = tBase.Result;
             var peerDataset = tPeers.Result;
@@ -313,7 +325,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 await Task.WhenAll(emptyRollupsTask, emptyHistoryTask, emptyMaxPostedTask).ConfigureAwait(false);
                 return new FinancialsSnapshot
                 {
-                    RefreshedAt = refreshedAt,
+                    RefreshedAt = DateTimeOffset.Now,
                     Headline = new FinancialsHeadlineKpis(),
                     Rows = new List<FinancialsProjectRow>(),
                     ClientRollups = emptyRollupsTask.Result,
@@ -498,7 +510,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var headline = FinancialsHeadlineCalculator.Compute(rows, fxRate);
             return new FinancialsSnapshot
             {
-                RefreshedAt = refreshedAt,
+                RefreshedAt = DateTimeOffset.Now,
                 Headline = headline,
                 Rows = rows,
                 ClientRollups = clientRollups,
@@ -545,6 +557,7 @@ SELECT
  LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
      ON pctf.WBS1 = pr.WBS1
     AND (pctf.WBS2 IS NULL OR LTRIM(RTRIM(pctf.WBS2)) = '')
+    AND (pctf.WBS3 IS NULL OR LTRIM(RTRIM(pctf.WBS3)) = '')
  LEFT JOIN [{catalog}].dbo.EMMain em
      ON em.Employee = pr.ProjMgr
 LEFT JOIN [{catalog}].dbo.EMMain em2
@@ -553,6 +566,7 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
     ON em3.Employee = pr.Principal
  WHERE
      (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+     AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
      AND UPPER(LTRIM(RTRIM(pr.Status))) IN ('A', 'ACTIVE')
      AND pr.WBS1 NOT LIKE '[A-Z]%'
      AND pr.WBS1 NOT LIKE '9[A-Z]%'
@@ -586,7 +600,25 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
                     Org = GetTrimmed(r, 19),
                 });
             }
-            return projects;
+            return KeepOneRowPerProject(projects);
+        }
+
+        /// <summary>
+        /// D101 (Codex 20 Dec): one row per project whatever the joins return. Two master or custom-field rows for one
+        /// WBS1 used to repeat its fee and hours in every total; the duplicate check ran only in Debug builds. The
+        /// first row is kept and the repeat is logged with the job number.
+        /// </summary>
+        internal static List<ProjectBaseRow> KeepOneRowPerProject(List<ProjectBaseRow> projects)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var kept = new List<ProjectBaseRow>(projects.Count);
+            foreach (var p in projects)
+            {
+                if (seen.Add(p.Wbs1)) kept.Add(p);
+                else Serilog.Log.ForContext<FinancialsService>().Warning(
+                    "Financials: Deltek returned more than one master row for project {Wbs1}; only the first is counted.", p.Wbs1);
+            }
+            return kept;
         }
 
         private static Dictionary<string, double> LoadFeeBilledSync(
@@ -931,7 +963,7 @@ LEFT JOIN (
 LEFT JOIN [{catalog}].dbo.Clendor cc
     ON cc.ClientID = COALESCE(latest.ClientID, NULLIF(LTRIM(RTRIM(pr.ClientID)), ''))
 WHERE pr.WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-  AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '');";
+  AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '');";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
@@ -993,7 +1025,7 @@ SELECT
     ar.DueDate
 FROM [{catalog}].dbo.AR ar
 LEFT JOIN [{catalog}].dbo.PR pr
-  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -1203,7 +1235,7 @@ LEFT JOIN (
 -- never-invoiced or have AR rows missing ClientID get bucketed as ""(unknown)"".
 LEFT JOIN [{catalog}].dbo.Clendor cc
     ON cc.ClientID = COALESCE(latest.ClientID, NULLIF(LTRIM(RTRIM(pr.ClientID)), ''))
-WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
   AND pr.WBS1 NOT LIKE '[A-Z]%'
   AND pr.WBS1 NOT LIKE '9[A-Z]%'
   AND pr.WBS1 NOT LIKE '99%'";
@@ -1366,7 +1398,7 @@ SELECT
     SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS Revenue
 FROM [{catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{catalog}].dbo.PR pr
-  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -1690,7 +1722,7 @@ LEFT JOIN (
       AND COALESCE(LineItemApprovalStatus,'') <> 'R'
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
-WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
   AND UPPER(LTRIM(RTRIM(pr.Status))) NOT IN ('A', 'ACTIVE')
   AND pr.Fee > 0
   AND pr.WBS1 NOT LIKE '[A-Z]%'
@@ -1719,7 +1751,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             return peers;
         }
 
-        private sealed class ProjectBaseRow
+        internal sealed class ProjectBaseRow
         {
             public string Wbs1 { get; set; } = "";
             public string Name { get; set; } = "";

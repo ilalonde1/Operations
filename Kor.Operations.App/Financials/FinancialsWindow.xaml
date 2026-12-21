@@ -253,7 +253,7 @@
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource OverviewCardDesc}">
                                                     <Setter Property="Text" Value="Now: from similar past jobs"/>
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsTargetRateBudgetMode}" Value="True">
+                                                        <DataTrigger Binding="{Binding IsAppliedTargetRateBudget}" Value="True">
                                                             <Setter Property="Text" Value="Now: fee ÷ target rate"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
@@ -484,7 +484,14 @@
                                       HorizontalScrollBarVisibility="Disabled"
                                       Margin="0,0,0,8">
                             <StackPanel>
+                        <!-- D02 / X36 (Codex 20 Dec): loading, empty and not-loaded say so in words; the totals show only after a load finished. -->
                         <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
+                                Visibility="{Binding DataStateVisibility}">
+                            <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"
+                                       AutomationProperties.Name="Financials data state"/>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
+                                Visibility="{Binding TotalsVisibility}"
                                 ToolTipService.InitialShowDelay="250"
                                 ToolTipService.ShowDuration="20000">
                             <Grid>

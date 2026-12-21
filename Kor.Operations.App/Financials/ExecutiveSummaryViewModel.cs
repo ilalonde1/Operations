@@ -16,7 +16,7 @@ namespace Kor.Operations.Financials
     public sealed class ExecutiveSummaryViewModel : ObservableObject, IAiContextProvider
     {
         private readonly ExecutiveSummaryService _svc;
-        private bool _isLoading;
+        private int _requestVersion;
         private DateTimeOffset? _lastUpdated;
         private string _statusHint = "";
 
@@ -149,8 +149,8 @@ namespace Kor.Operations.Financials
             CancellationToken ct,
             string trendScope = Kor.Operations.Data.PortfolioSnapshotScope.Watchlist)
         {
-            if (_isLoading) return;
-            _isLoading = true;
+            // D03 (Codex 20 Dec): the newest request wins; a forced refresh while another load runs is no longer dropped.
+            var version = ++_requestVersion;
             _statusHint = "Loading...";
             OnPropertyChanged(nameof(StatusHint));
 
@@ -158,6 +158,7 @@ namespace Kor.Operations.Financials
             {
                 var result = await _svc.GetExecutiveSummaryAsync(forceRefresh, existingSnapshot, existingTrend, existingUtilRows, ct, trendScope)
                     .ConfigureAwait(true);
+                if (version != _requestVersion) return;
 
                 Apply(result);
                 _lastUpdated = result.GeneratedAt;
@@ -171,13 +172,14 @@ namespace Kor.Operations.Financials
             }
             catch (Exception ex)
             {
+                if (version != _requestVersion) return;
                 Serilog.Log.Error(ex, "ExecutiveSummaryViewModel.Refresh failed.");
                 _statusHint = "Data unavailable (summary refresh failed).";
                 OnPropertyChanged(nameof(StatusHint));
             }
             finally
             {
-                _isLoading = false;
+                // the newest request owns the status line; nothing else to reset
             }
         }
 

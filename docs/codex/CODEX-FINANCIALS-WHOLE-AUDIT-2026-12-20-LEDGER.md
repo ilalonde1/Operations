@@ -30,3 +30,18 @@ Correction to the lead's own earlier remark: the client ID in the open-AR SQL is
 before it is put in the text (CollectionsRepository.cs:108-112), so it is not an injection hole.
 Deploy note: the repository and alert changes are in Kor.Operations.Mcp; they reach users only with an MCP server
 deploy (Ian's word), and the app half with an app release (Ian's word).
+
+## Area 2 - Opening, scope and Overview (D01-D05, D10, D101, D102; X36)
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D01 | CONFIRMED | FinancialsViewModel.RefreshAsync returned at `if (_isLoading)`; the scope click cancelled the running load, so the old rows stayed under the new label | Every request numbered; only the newest commits rows, counts, trend key and summary scope (all taken from the request, not the buttons); a failed/cancelled newest request puts the scope buttons back to the rows on screen and says so | read in code (no fake for the sealed Deltek service) |
+| D02 / X36 | CONFIRMED | Totals bound to a new FinancialsHeadlineKpis() from the start: zeros before the first load; an empty hot list looked the same | Totals card shows only after a load finished; a state card says Loading / Not loaded / No projects on the hot list (pick All active) | FinancialsScopeAuditFixesTests D02 |
+| D03 | CONFIRMED | ShowExecutiveSummary_Click passed no snapshot; the service then loaded GetSnapshotAsync(forceRefresh, ct) = watchlist; one unkeyed 5-min cache; VM dropped a refresh while busy | Window passes the snapshot on screen and its scope; cache keyed by scope and snapshot, failed builds not cached; the service loads the caller's scope; newest summary request wins | read in code |
+| D04 | CONFIRMED | refreshedAt taken at load start; peer query always run and awaited with the base list; cache had no age limit | RefreshedAt read at completion; peers not read in target-rate mode; cache 15 min and keyed by budget method | read in code |
+| D05 | CONFIRMED | `_useTargetRateBudget = true` ignored DeltekOdbcOptions; the "Now:" line followed the radio button, not the rows; no check on 0 or negative rates | Method starts from options; "Now:" shows the method the rows were built with; Recalculate refuses a rate that is not a positive number | D05 theory (5 cases) |
+| D10 | CONFIRMED | ToggleAsync had no guard against a second click while pending; a confirmed change left membership, count and fees until Refresh | Second click while pending undone with a message; a confirmed change reloads the list | read in code |
+| D101 | NEEDS DATA (mechanism CONFIRMED) | PR and ProjectCustomTabFields joins held WBS2 blank but not WBS3; duplicate check only under #if DEBUG | WBS3 blank on all 7 master-row conditions; KeepOneRowPerProject keeps the first row per WBS1 and logs the repeat. Live read 20 Dec 23:3x: 841 of 841 active masters have WBS3 blank, 841 distinct; ProjectCustomTabFields 10,116 of 10,116 one per job, so nothing is duplicated today | D101 test |
+| D102 | CONFIRMED | Counts were ints shown only when > 0; a hot-list load left the old all-active count | Nullable counts: "(0)" is a real zero, blank is unknown; a hot-list load clears the all-active count | read in code |
+
+Found while fixing (goes to D96 and the how-to words): the Budget Src column tooltip says a budget can come from "Deltek (entered in Vantagepoint)", but FinancialsService only ever sets "Target Rate", "Peers (n)" or "Formula"; the budgets how-to script repeats the false Deltek line.

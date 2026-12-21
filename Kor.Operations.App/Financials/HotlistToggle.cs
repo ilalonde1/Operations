@@ -54,6 +54,16 @@ namespace Kor.Operations.Financials
             var desiredOn = row.IsOnHotlist;
             var previousState = !desiredOn;
 
+            // D10 (Codex 20 Dec): one change per row at a time. A second click while the first is still with Deltek
+            // is undone here; it used to start a second request whose older answer could overwrite the newer state.
+            if (row.HotlistSyncState == HotlistSyncState.Pending)
+            {
+                row.IsOnHotlist = previousState;
+                return new Result(Outcome.Unavailable,
+                    $"The hot-list change for {row.Wbs1} is still being applied in Deltek. Wait for it to finish.",
+                    "Hotlist Change In Progress");
+            }
+
             if (!sync.IsConfigured)
             {
                 row.IsOnHotlist = previousState;

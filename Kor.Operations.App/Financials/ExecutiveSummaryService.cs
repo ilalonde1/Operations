@@ -25,6 +25,8 @@ namespace Kor.Operations.Financials
     {
         private ExecutiveSummaryResult? _cache;
         private DateTimeOffset _cacheAt;
+        private string? _cacheScope;
+        private FinancialsSnapshot? _cacheSnapshot;
         private readonly object _cacheLock = new();
         // 5 min: long enough to make tab-switching instant (the dominant access
         // pattern for executives glancing at the dashboard) without serving
@@ -59,9 +61,14 @@ namespace Kor.Operations.Financials
             CancellationToken ct,
             string trendScope = PortfolioSnapshotScope.Watchlist)
         {
+            // D03 (Codex 20 Dec): the cache is reused only for the same scope and the same Financials snapshot. It used to
+            // be one unkeyed entry, so a watchlist summary could be served under "All Active", and a failed build was
+            // kept for five minutes like a good one.
             lock (_cacheLock)
             {
-                if (!forceRefresh && _cache != null && (DateTimeOffset.Now - _cacheAt) <= CacheTtl)
+                if (!forceRefresh && _cache != null && (DateTimeOffset.Now - _cacheAt) <= CacheTtl
+                    && string.Equals(_cacheScope, trendScope, StringComparison.Ordinal)
+                    && (existingSnapshot is null || ReferenceEquals(existingSnapshot, _cacheSnapshot)))
                     return _cache;
             }
 
@@ -78,7 +85,9 @@ namespace Kor.Operations.Financials
                 {
                     try
                     {
-                        var s = await _financials.GetSnapshotAsync(forceRefresh, ct).ConfigureAwait(false);
+                        // D03: the snapshot of the caller's scope (this used to default to the watchlist).
+                        var s = await _financials.GetSnapshotAsync(forceRefresh, ct,
+                            watchlistOnly: !string.Equals(trendScope, PortfolioSnapshotScope.AllActive, StringComparison.Ordinal)).ConfigureAwait(false);
                         snap = s;
                         util = s?.Rows?.Select(UtilizationRow.FromProject).ToArray();
                     }
@@ -142,10 +151,16 @@ namespace Kor.Operations.Financials
 
             var result = Build(snap, trend, util, deltek);
 
-            lock (_cacheLock)
+            // D03: only a build with its project snapshot is cached; a failed one is rebuilt next time.
+            if (snap is not null)
             {
-                _cache = result;
-                _cacheAt = DateTimeOffset.Now;
+                lock (_cacheLock)
+                {
+                    _cache = result;
+                    _cacheAt = DateTimeOffset.Now;
+                    _cacheScope = trendScope;
+                    _cacheSnapshot = snap;
+                }
             }
 
             return result;

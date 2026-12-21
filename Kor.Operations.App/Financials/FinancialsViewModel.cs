@@ -45,8 +45,17 @@ namespace Kor.Operations.Financials
         private double _draftRate = 655;
         private double _targetBilling = 185;
         private bool _useTargetRateBudget = true;   // default to Target Rate formula (peer-median retired as default — see DeltekOdbcOptions.UseTargetRateBudget)
-        private int _watchlistCount;
-        private int _allActiveCount;
+        // D05 (Codex 20 Dec): the method the rows on screen were built with (the "Now:" line); _useTargetRateBudget
+        // is only the choice in the panel until Recalculate applies it.
+        private bool _appliedTargetRateBudget = true;
+        // D102: null = not known (never counted, or counted in the other scope since), so "(0)" means a real zero.
+        private int? _watchlistCount;
+        private int? _allActiveCount;
+        // D01: every refresh gets a number; only the newest one is put on screen. _shownWatchlistOnly is the scope of
+        // the rows on screen (null before the first successful load).
+        private int _requestVersion;
+        private bool? _shownWatchlistOnly;
+        private bool _hasLoaded;
 
         public ObservableCollection<FinancialsProjectRow> Rows { get; } = new();
         public ObservableCollection<UtilizationRow> UtilizationRows { get; } = new();
@@ -384,8 +393,16 @@ namespace Kor.Operations.Financials
         public bool IsWatchlistOnly => _showWatchlistOnly;
         public bool IsAllActive => !_showWatchlistOnly;
         public string TrendScope => _showWatchlistOnly ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
-        public string WatchlistCountDisplay => _watchlistCount > 0 ? $"({_watchlistCount:N0})" : "";
-        public string AllActiveCountDisplay => _allActiveCount > 0 ? $"({_allActiveCount:N0})" : "";
+        public string WatchlistCountDisplay => _watchlistCount is int w ? $"({w:N0})" : "";
+        public string AllActiveCountDisplay => _allActiveCount is int a ? $"({a:N0})" : "";
+
+        /// <summary>D03: the snapshot on screen and its scope, handed to Executive Summary so it never loads its own default.</summary>
+        internal FinancialsSnapshot? LastSnapshot { get; private set; }
+        internal string ShownScopeKey => _shownWatchlistOnly == false ? PortfolioSnapshotScope.AllActive : PortfolioSnapshotScope.Watchlist;
+        internal string ShownScopeLabel => _shownWatchlistOnly == false ? "All Active" : "Watchlist";
+
+        /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
+        public bool IsAppliedTargetRateBudget => _appliedTargetRateBudget;
 
         public double EngRate { get => _engRate; set { if (SetField(ref _engRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
         public double DraftRate { get => _draftRate; set { if (SetField(ref _draftRate, value)) OnPropertyChanged(nameof(CombinedRate)); } }
@@ -427,6 +444,29 @@ namespace Kor.Operations.Financials
         public Visibility ErrorVisibility => string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
 
         public bool HasData => Rows.Count > 0;
+
+        /// <summary>
+        /// D02 / X36 (Codex 20 Dec): the totals show only once a load has finished. Before that the window showed the
+        /// empty headline's zeros ("every KPI $0 on first open"); an empty hot list looked the same as not loaded.
+        /// </summary>
+        public Visibility TotalsVisibility => _hasLoaded ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>What the window is showing, in words, whenever the totals cannot speak for themselves.</summary>
+        public string DataStateMessage
+        {
+            get
+            {
+                if (!_hasLoaded)
+                    return _isLoading ? "Loading projects from Deltek…" : (string.IsNullOrWhiteSpace(_errorMessage) ? "Not loaded yet." : "Not loaded: see the message above, then Refresh.");
+                if (Rows.Count == 0)
+                    return _shownWatchlistOnly == true
+                        ? "No projects are on the Deltek hot list. Pick All active to see every active job."
+                        : "No active projects were found in Deltek.";
+                return "";
+            }
+        }
+
+        public Visibility DataStateVisibility => string.IsNullOrEmpty(DataStateMessage) ? Visibility.Collapsed : Visibility.Visible;
 
         public int SectionIndex
         {
@@ -579,6 +619,9 @@ namespace Kor.Operations.Financials
                 _engRate = odbcOptions.EngRate;
                 _draftRate = odbcOptions.DraftRate;
                 _targetBilling = odbcOptions.TargetBillingRate > 0 ? odbcOptions.TargetBillingRate : 185;
+                // D05: start from the configured method, which is what the service builds with.
+                _useTargetRateBudget = odbcOptions.UseTargetRateBudget;
+                _appliedTargetRateBudget = odbcOptions.UseTargetRateBudget;
             }
             UtilizationView = CollectionViewSource.GetDefaultView(UtilizationRows);
             UtilizationView.Filter = UtilizationFilter;
@@ -604,27 +647,37 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(CanExportUtilization));
         }
 
+        /// <summary>
+        /// D01 (Codex 20 Dec): every request runs and gets a number; only the newest is put on screen, with the scope
+        /// it was asked for. A scope click during a load used to be dropped (the busy guard returned), and the
+        /// cancelled load left the old rows under the new label. If the newest request fails or is cancelled, the
+        /// scope buttons go back to the scope of the rows on screen.
+        /// </summary>
         public async Task RefreshAsync(bool forceRefresh, CancellationToken ct)
         {
-            if (_isLoading)
-                return;
+            var version = ++_requestVersion;
+            var watchlistOnly = _showWatchlistOnly;
+            var scopeKey = watchlistOnly ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
 
             _isLoading = true;
             ErrorMessage = "";
-            OnPropertyChanged(nameof(CanRefresh));
-            OnPropertyChanged(nameof(IsRefreshing));
-            OnPropertyChanged(nameof(StatusHint));
-            OnPropertyChanged(nameof(CanExportUtilization));
+            NotifyLoadState();
 
             try
             {
-                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: _showWatchlistOnly);
+                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: watchlistOnly);
+                if (version != _requestVersion) return; // a newer request owns the screen
 
                 Rows.Clear();
                 foreach (var r in snap.Rows)
                     Rows.Add(r);
-                UpdateScopeCounts(snap.Rows);
-                ExecutiveSummary.SetScope(IsWatchlistOnly ? "Watchlist" : "All Active", Rows.Count);
+                UpdateScopeCounts(snap.Rows, watchlistOnly);
+                _shownWatchlistOnly = watchlistOnly;
+                _hasLoaded = true;
+                LastSnapshot = snap;
+                _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
+                OnPropertyChanged(nameof(IsAppliedTargetRateBudget));
+                ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", Rows.Count);
 
                 Headline = snap.Headline;
                 MaxPostedPeriod = snap.MaxPostedPeriod;
@@ -666,7 +719,8 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(TopClientPercentOfTotal));
 
                 RecalcPortfolio();
-                await PersistSnapshotAndLoadTrendAsync(ct);
+                await PersistSnapshotAndLoadTrendAsync(scopeKey, ct);
+                if (version != _requestVersion) return;
                 BuildUtilizationPmOptions(snap.Rows);
                 UtilizationView.Refresh();
                 DraftUtilizationView.Refresh();
@@ -678,7 +732,8 @@ namespace Kor.Operations.Financials
                     existingTrend: PortfolioTrend.ToArray(),
                     existingUtilRows: UtilizationRows.ToArray(),
                     ct,
-                    TrendScope);
+                    scopeKey);
+                if (version != _requestVersion) return;
 
                 _ = PartnerFinancials.RefreshAsync(ct);
 
@@ -688,14 +743,17 @@ namespace Kor.Operations.Financials
             }
             catch (OperationCanceledException)
             {
-                // No-op: keep existing snapshot displayed.
+                // Cancelled by the window (a newer request, or closing): the rows of the last finished load stay.
+                if (version == _requestVersion) RevertScopeToShownRows(null);
             }
             catch (Exception ex)
             {
+                if (version != _requestVersion) return;
                 ErrorMessage =
                     "Unable to load financial data from Deltek. " +
                     "The window remains responsive; try Refresh.\n\n" +
                     $"{ex.GetType().Name}: {ex.Message}";
+                RevertScopeToShownRows(ErrorMessage);
 
                 // Executive Summary should still render per-card "Data unavailable" instead of hard-failing.
                 try
@@ -715,19 +773,46 @@ namespace Kor.Operations.Financials
             }
             finally
             {
-                _isLoading = false;
-                OnPropertyChanged(nameof(CanRefresh));
-                OnPropertyChanged(nameof(IsRefreshing));
-                OnPropertyChanged(nameof(StatusHint));
-                OnPropertyChanged(nameof(CanExportUtilization));
+                if (version == _requestVersion)
+                {
+                    _isLoading = false;
+                    NotifyLoadState();
+                }
             }
         }
 
-        private void UpdateScopeCounts(IReadOnlyList<FinancialsProjectRow> rows)
+        /// <summary>D01: after a failed or cancelled switch the scope buttons show the scope of the rows on screen.</summary>
+        private void RevertScopeToShownRows(string? error)
         {
-            if (_showWatchlistOnly)
+            if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
+            {
+                ShowWatchlistOnly = shown;
+                if (!string.IsNullOrEmpty(error))
+                    ErrorMessage = error + $"\n\nThe window still shows the {(shown ? "hot list" : "all active")} projects.";
+            }
+        }
+
+        private void NotifyLoadState()
+        {
+            OnPropertyChanged(nameof(CanRefresh));
+            OnPropertyChanged(nameof(IsRefreshing));
+            OnPropertyChanged(nameof(StatusHint));
+            OnPropertyChanged(nameof(CanExportUtilization));
+            OnPropertyChanged(nameof(TotalsVisibility));
+            OnPropertyChanged(nameof(DataStateMessage));
+            OnPropertyChanged(nameof(DataStateVisibility));
+        }
+
+        /// <summary>
+        /// D102 (Codex 20 Dec): a count is shown only while it is known. A hot-list load knows only the hot-list count,
+        /// so the all-active count is cleared (it used to keep an old figure); an all-active load knows both.
+        /// </summary>
+        private void UpdateScopeCounts(IReadOnlyList<FinancialsProjectRow> rows, bool watchlistOnly)
+        {
+            if (watchlistOnly)
             {
                 _watchlistCount = rows.Count;
+                _allActiveCount = null;
             }
             else
             {
@@ -815,7 +900,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(PortfolioRiskExposureFee));
         }
 
-        private async Task PersistSnapshotAndLoadTrendAsync(CancellationToken ct)
+        private async Task PersistSnapshotAndLoadTrendAsync(string scope, CancellationToken ct)
         {
             if (UtilizationRows.Count <= 0)
             {
@@ -827,8 +912,8 @@ namespace Kor.Operations.Financials
             {
                 await _portfolioStore.EnsureSchemaAsync(ct);
 
-                // The scope on screen is the scope written and read, so the watchlist and all-active series never mix.
-                var scope = TrendScope;
+                // The scope of THIS load is the scope written and read (D01: passed in, not read from the buttons, which
+                // a newer click may already have changed), so the watchlist and all-active series never mix.
                 var counts = PortfolioHealthCounts.From(UtilizationRows);
                 await _portfolioStore.TryInsertSnapshotAsync(DateTime.Today, scope, counts.Healthy, counts.Watch, counts.Critical, counts.Total, ct);
 

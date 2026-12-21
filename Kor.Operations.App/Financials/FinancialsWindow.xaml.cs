@@ -72,6 +72,16 @@ namespace Kor.Operations.Financials
 
         private async void RecalculateBtn_Click(object sender, RoutedEventArgs e)
         {
+            // D05 (Codex 20 Dec): a zero, negative or non-number rate is refused here. A zero rate used to collapse
+            // every budget, and a bad target silently fell back to the configured one.
+            if (!IsUsableRate(_vm.EngRate) || !IsUsableRate(_vm.DraftRate) || !IsUsableRate(_vm.TargetBilling))
+            {
+                MessageBox.Show(this,
+                    "Each rate must be a number above zero: fee per engineering hour, fee per drafting hour and target fee per hour. Nothing was recalculated.",
+                    "Financials — Budget assumptions", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             if (_vm._odbcOptions != null)
             {
                 _vm._odbcOptions.EngRate = _vm.EngRate;
@@ -83,6 +93,8 @@ namespace Kor.Operations.Financials
             _cts = new CancellationTokenSource();
             await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
         }
+
+        internal static bool IsUsableRate(double rate) => double.IsFinite(rate) && rate > 0;
 
         private async void ScopeWatchlist_Click(object sender, RoutedEventArgs e)
         {
@@ -148,13 +160,16 @@ namespace Kor.Operations.Financials
         private void ShowExecutiveSummary_Click(object sender, RoutedEventArgs e)
         {
             _vm.SectionIndex = 1;
-            _vm.ExecutiveSummary.SetScope(_vm.IsWatchlistOnly ? "Watchlist" : "All Active", _vm.Rows.Count);
+            // D03 (Codex 20 Dec): the summary is built from the rows on screen and labelled with THEIR scope. It used
+            // to pass no snapshot, so after five minutes it loaded its own default (the hot list) under "All Active".
+            _vm.ExecutiveSummary.SetScope(_vm.ShownScopeLabel, _vm.Rows.Count);
             _ = _vm.ExecutiveSummary.RefreshAsync(
                 forceRefresh: false,
-                existingSnapshot: null,
-                existingTrend: null,
-                existingUtilRows: null,
-                ct: CancellationToken.None);
+                existingSnapshot: _vm.LastSnapshot,
+                existingTrend: _vm.LastSnapshot is null ? null : _vm.PortfolioTrend.ToArray(),
+                existingUtilRows: _vm.LastSnapshot is null ? null : _vm.UtilizationRows.ToArray(),
+                ct: CancellationToken.None,
+                trendScope: _vm.ShownScopeKey);
         }
 
         private void UtilizationGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -508,6 +523,15 @@ namespace Kor.Operations.Financials
             if (result.Message is not null)
                 MessageBox.Show(this, result.Message, "Financials — " + result.Caption, MessageBoxButton.OK,
                     result.Outcome == HotlistToggle.Outcome.Unavailable ? MessageBoxImage.Warning : MessageBoxImage.Error);
+
+            // D10 (Codex 20 Dec): a confirmed change moves the job in or out of the hot list, so the list, its count
+            // and its fees are read again; they used to stay as they were until someone pressed Refresh.
+            if (result.Outcome == HotlistToggle.Outcome.Applied)
+            {
+                _cts?.Cancel();
+                _cts = new CancellationTokenSource();
+                await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
+            }
         }
     }
 }
