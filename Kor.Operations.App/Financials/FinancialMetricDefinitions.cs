@@ -281,8 +281,8 @@ namespace Kor.Operations.Financials
                 },
                 ["Billed_Net"] = new[]
                 {
-                    new KpiRelationship("Billed_Revenue", "numerator (Net = Revenue − Expenses)"),
-                    new KpiRelationship("Billed_Expenses", "subtractor (Net = Revenue − Expenses)"),
+                    new KpiRelationship("Billed_Revenue", "income side (Net = Revenue + Other Income − Expenses; Other Income has no card of its own)"),
+                    new KpiRelationship("Billed_Expenses", "subtractor (Net = Revenue + Other Income − Expenses)"),
                 },
                 ["Billed_Margin"] = new[]
                 {
