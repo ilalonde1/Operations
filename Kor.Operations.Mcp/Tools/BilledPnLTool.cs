@@ -39,8 +39,8 @@ public sealed class BilledPnLTool
         "LedgerAR/LedgerAP/LedgerEX/LedgerMisc directly - raw SQL will not reproduce KOR's canonical " +
         "predicates.")]
     public async Task<string> GetBilledPnLAsync(
-        [Description("Period start, inclusive. ISO 8601 (e.g. '2024-04-01').")] string periodStart,
-        [Description("Period end, inclusive. ISO 8601 (e.g. '2024-04-30').")] string periodEnd,
+        [Description("Period start, inclusive. ISO 8601 (e.g. '2024-04-01'). Whole months are read: any day means its whole month.")] string periodStart,
+        [Description("Period end, inclusive. ISO 8601 (e.g. '2024-04-30'). Whole months are read: any day means its whole month.")] string periodEnd,
         [Description("Org filter. MUST mirror the on-screen org filter when the user is asking from a Financials/Executive Summary window context (the BuildContext block will say 'Org filter: CAD' or similar - pass that EXACT value). Valid values: 'CAD' (Canadian entity, Vancouver), 'USA' (US entity, LA/San Diego), 'BCC' (third entity), or explicit null for combined CAD-equivalent firm-wide rollup. Empty string is REJECTED (returns an error) - do not pass empty as a shortcut for null. 'KOR' / 'KORUSA' are informal labels and will be rejected.")] string? org,
         [Description("How many top accounts to return in each section. Default 10, max 25.")] int? topN,
         CancellationToken cancellationToken)
@@ -78,7 +78,8 @@ public sealed class BilledPnLTool
             }
             else
             {
-                orgFilter = org.Trim();
+                // Upper case, so 'usa' is labelled USD like 'USA' (the validation below accepts either).
+                orgFilter = org.Trim().ToUpperInvariant();
                 if (!string.Equals(orgFilter, "CAD", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(orgFilter, "USA", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(orgFilter, "BCC", StringComparison.OrdinalIgnoreCase))
@@ -106,7 +107,11 @@ public sealed class BilledPnLTool
             var expenses = SumLine("Total Expenses");
             var otherIncome = SumLine("Total Other Income");
             var net = revenue + otherIncome - expenses;
-            var margin = revenue == 0m ? 0m : net / revenue;
+            // No margin without revenue, as on the screen (blank there), instead of 0%.
+            var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
+            // The months the service read, not the days asked for: 15 March alone reads all of March.
+            var firstDay = new DateTime(result.Periods[0] / 100, result.Periods[0] % 100, 1);
+            var lastDay = new DateTime(result.Periods[^1] / 100, result.Periods[^1] % 100, 1).AddMonths(1).AddDays(-1);
 
             IEnumerable<object> TopN(string section, int take) =>
                 result.Lines
@@ -124,9 +129,9 @@ public sealed class BilledPnLTool
 
             var payload = new
             {
-                period = new { start = fromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), end = toDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                period = new { start = firstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), end = lastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
                 org = orgFilter,
-                currency = orgFilter == "USA" ? "USD" : "CAD",
+                currency = OrgFx.IsUsaOrg(orgFilter) ? "USD" : "CAD",
                 totals = new { revenue, expenses, otherIncome, net, margin },
                 topExpenseAccounts = TopN("Expenses", n),
                 topRevenueAccounts = TopN("Revenue", n),
@@ -138,7 +143,10 @@ public sealed class BilledPnLTool
                     "Expenses = LedgerAP+LedgerEX+LedgerMisc over 5xxx+6xxx+7xxx+8200+8300, exclude 7290 (Deltek suspense) and 7970 (FX G&L). " +
                     "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970, credit-positive (a gain raises net). " +
                     "Net = Revenue + Other Income - Expenses. " +
-                    "USA-org rows FX-converted to CAD when org is null.",
+                    "Rows are taken by ledger accounting Period (whole months) and by the ledger row's own Org. " +
+                    "Org null is CAD + USA + BCC: ledger rows with a blank Org (LedgerAP payroll rows the GL never posts) are left out, and USA-org rows are FX-converted to CAD. " +
+                    "One org is in its own currency (USA in USD, not converted). " +
+                    "Margin = Net / Revenue, null when there is no revenue.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();
