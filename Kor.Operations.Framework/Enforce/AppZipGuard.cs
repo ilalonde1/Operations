@@ -168,6 +168,114 @@ public static class AppZipGuard
             ? $"It goes ahead only after Ian types, as its own line in this session, {Approval} V{v} (good for V{v} only, {Window.TotalHours:0} h). Ask him in one line."
             : $"The call names no version, so no approval can lift it: name -Version N (or the V<N>.zip) and ask Ian for {Approval} V<N>.");
 
+    // ---- row 10367: a release that changes the publish path runs it on a COPY of MASTER first --------------------------------
+    // Lesson of 18 Dec (#156998): the V41 Publish to Master was refused live at 20:49 by the NEW signature code - the release
+    // itself was the first run of that path. The publish is a click in the app, so no command marks it; the step this guard
+    // sees that comes BEFORE it in every release is building the package (deploy-newerforma-app.ps1, phase 3, -StageOnly or a
+    // full run) and after it sending it (-SkipPublish). So: when the release commit (HEAD of the checkout the script runs from)
+    // changed the publish path since the last release commit ("V<M> package", M below N) and brain.TestResult holds no PASSED
+    // run of the copy proof (<see cref="CopyRunTest"/>, the real MasterPublisher against KOR-302N on hash-checked COPIES of
+    // AUTHORING and MASTER) recorded for that commit by kor testrun record, the script is refused in every mode. Ian's
+    // IAN-APPROVED-APP-ZIP does not lift it; the copy run does.
+    // COVERS: deploy-newerforma-app.ps1 in command position (the zip copies and Compress-Archive this guard also refuses carry
+    // no checkout, so they are not judged here); the Operations-side publish path (<see cref="PublishPath"/>).
+    // DOES NOT COVER: a publish-path change made only in the bridge (KOR.Drafter) - the release names its bridge build, not a
+    // commit here; a change in a StandardDetails file the publish calls whose name lacks "Publish" (BridgeJson.cs,
+    // DrafterBridgeClient.cs, SheetComposer.cs); the script run by an absolute path from ANOTHER checkout (HEAD is read from the
+    // session's cwd, not the script's folder); a release commit with no earlier "V<M> package" commit in its history (judged
+    // changed: refused until the copy run); a checkout git cannot read (FAILS OPEN, as the guard does on a call it cannot
+    // read). The copy run is keyed to HEAD's exact sha: any commit after the proof run (even a doc commit) owes it again.
+    // SAME-CLASS FAULT IT WOULD
+    // MISS: the V41 failure itself had a bridge half (viewsignature in bridge 1.0.88); had MasterPublisher.cs not changed too,
+    // this rule would have passed it.
+
+    public const string CopyRunRule = "a release that changes the publish path runs it first on a copy of MASTER (row 10367, #156998)";
+    /// <summary>The copy proof, by its test name as a TRX records it (Kor.Operations.App EngineeringTools.Tests).</summary>
+    public const string CopyRunTest = "StandardDetailsPublishProof302NTests.Publish_builds_the_sheets_and_the_drift_check_stops_an_unrecorded_move_on_302N";
+    /// <summary>The Operations files that are the publish path.</summary>
+    public static readonly Regex PublishPath = new(@"\AKor\.Operations\.App/StandardDetails/[^/]*Publish[^/]*\.cs\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ReleaseSubject = new(@"\A([0-9a-f]{40}) V(\d{1,4}) package\b", RegexOptions.CultureInvariant);
+
+    /// <summary>What the copy-run rule found: the release commit, the last release commit (null = none in its history) and the
+    /// publish-path files that changed between them.</summary>
+    public sealed record CopyRunGap(int Version, string Sha, string? LastRelease, IReadOnlyList<string> Changed);
+
+    /// <summary>The git and brain reads the copy-run rule makes; tests pass stand-ins.</summary>
+    public sealed class CopyRunLookups
+    {
+        /// <summary>The full sha of HEAD of the checkout holding <c>cwd</c>, or null (not a checkout: the rule fails open).</summary>
+        public Func<string, string?> Head { get; init; } = cwd => Git.TopLevelFast(cwd) is { } top ? Git.Run(top, "rev-parse", "HEAD")?.Trim() : null;
+        /// <summary>The nearest commit before <c>sha</c> whose subject is "V&lt;M&gt; package" with M below the version, or null.</summary>
+        public Func<string, string, int, string?> LastRelease { get; init; } = (cwd, sha, version) =>
+        {
+            // review 5837: a git fault THROWS (CopyRunMissing fails open on it); only a readable log with no match is null
+            var log = Git.Run(cwd, TimeSpan.FromSeconds(10), "log", "--format=%H %s", "-E", "--grep=^V[0-9]+ package", sha + "~1")
+                ?? throw new InvalidOperationException($"git log of {sha}~1 could not be read in {cwd}");
+            foreach (var line in log.Split('\n'))
+                if (ReleaseSubject.Match(line.Trim()) is { Success: true } m && int.Parse(m.Groups[2].Value) < version) return m.Groups[1].Value;
+            return null;
+        };
+        /// <summary>The files changed from <c>from</c> to <c>to</c> (git diff --name-only); null when git cannot say.</summary>
+        public Func<string, string, string, IReadOnlyList<string>?> Changed { get; init; } = (cwd, from, to) =>
+            Git.Run(cwd, TimeSpan.FromSeconds(10), "diff", "--name-only", from, to) is { } names
+                ? names.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null;
+        /// <summary>True when brain.TestResult holds a Passed <see cref="CopyRunTest"/> for this commit.</summary>
+        public Func<string, bool> CopyRunPassed { get; init; } = sha => CopyRunRecorded(sha, null);
+    }
+
+    /// <summary>The copy-run gap for this refusal, or null (not the script, no version, not a checkout, the publish path
+    /// unchanged, or the copy run recorded). A git fault fails open (null); a brain fault refuses (the run is not shown).</summary>
+    public static CopyRunGap? CopyRunMissing(Refusal r, string? cwd, CopyRunLookups? look = null, Action<Exception>? log = null)
+    {
+        if (r.Version is not { } v || !r.How.StartsWith("runs " + Script, StringComparison.Ordinal) || cwd is null || !Directory.Exists(cwd)) return null;
+        look ??= new CopyRunLookups();
+        string? sha;
+        IReadOnlyList<string> changed;
+        string? last;
+        try
+        {
+            sha = look.Head(cwd);
+            if (sha is null) return null;
+            last = look.LastRelease(cwd, sha, v);
+            if (last is not null)
+            {
+                if (look.Changed(cwd, last, sha) is not { } files) return null;
+                changed = files.Where(f => PublishPath.IsMatch(f.Replace('\\', '/'))).ToList();
+                if (changed.Count == 0) return null;
+            }
+            else changed = new[] { "(no earlier V<M> package commit: the whole path counts as new)" };
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { log?.Invoke(e); return null; }
+        bool passed;
+        try { passed = look.CopyRunPassed(sha); }
+        catch (Exception e) when (e is not OutOfMemoryException) { log?.Invoke(e); passed = false; }
+        return passed ? null : new CopyRunGap(v, sha, last, changed);
+    }
+
+    /// <summary>brain.TestResult: a Passed <see cref="CopyRunTest"/> recorded (kor testrun record) for this full commit sha.</summary>
+    public static bool CopyRunRecorded(string sha, BrainDb? db)
+    {
+        bool Read(BrainDb d)
+        {
+            using var c = d.Command("SELECT TOP (1) 1 FROM brain.TestResult WHERE Repo=N'Operations' AND Sha=@s AND Outcome=N'Passed' AND TestName LIKE @n", 3);
+            c.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = sha;
+            c.Parameters.Add("@n", System.Data.SqlDbType.NVarChar, 400).Value = "%" + CopyRunTest;
+            return c.ExecuteScalar() is not null;
+        }
+        return db is not null ? Read(db) : BrainDb.Read3s(Read);
+    }
+
+    public static string SaysCopyRun(CopyRunGap g) =>
+        $"{CopyRunRule}: V{g.Version}'s commit {g.Sha[..Math.Min(8, g.Sha.Length)]} changes the publish path since " +
+        (g.LastRelease is { } l ? $"the last release commit {l[..Math.Min(8, l.Length)]}" : "no earlier release commit") +
+        $" ({string.Join(", ", g.Changed.Take(5))}), and no copy run is recorded for that exact commit (a commit made after the " +
+        "proof run owes it again). Run the copy proof first - " +
+        $"KOR_SD_PROOF_302N=1 dotnet test Kor.Operations.App/EngineeringTools.Tests --filter \"FullyQualifiedName~StandardDetailsPublishProof302NTests\" " +
+        $"--logger trx at that commit, on copies of AUTHORING and MASTER on KOR-302N, never the live files - read its result, then " +
+        $"kor testrun record <file.trx> --repo Operations --sha {g.Sha} --project Kor.Operations.EngineeringTools.Tests --filter <the filter>. " +
+        "IAN-APPROVED-APP-ZIP does not lift this; the recorded PASSED copy run does.";
+
     private static bool InShare(string path)
     {
         var p = Regex.Replace(path.Replace('\\', '/'), "/{2,}", "/").ToLowerInvariant();

@@ -272,24 +272,29 @@ public static partial class Program
 
     /// <summary>Board row 1215, <see cref="AppZipGuard"/>: true when it answered (deny, and one GuardRefusal row). A fault in
     /// DECIDING is logged and allows; the version-keyed lift is read from brain.Event only after a refusal is decided, and an
-    /// unreadable lift does not lift.</summary>
+    /// unreadable lift does not lift. Row 10367: before the lift, the copy-run rule (<see cref="AppZipGuard.CopyRunMissing"/>),
+    /// which no typed line lifts.</summary>
     private static bool AppZipRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook,
         BrainDb? board, Action<Exception> log, BrainDb? db = null, string? transcript = null)
     {
         AppZipGuard.Refusal? r;
         try { r = AppZipGuard.Decide(tool, input, cwd); }
         catch (Exception e) { log(e); return false; }
-        if (r is null || AppZipGuard.Approved(r, session, DateTimeOffset.UtcNow, db, transcript,
+        if (r is null) return false;
+        // row 10367: a release that changed the publish path is refused until its copy run is recorded; no typed line lifts it
+        var gap = AppZipGuard.CopyRunMissing(r, cwd, new AppZipGuard.CopyRunLookups { CopyRunPassed = sha => AppZipGuard.CopyRunRecorded(sha, db) }, log);
+        if (gap is null && AppZipGuard.Approved(r, session, DateTimeOffset.UtcNow, db, transcript,
                 o.Get("--cache-dir") ?? CheckCache.DefaultDir, log)) return false;
-        var reason = AppZipGuard.Says(r);
+        var reason = gap is not null ? AppZipGuard.SaysCopyRun(gap) : AppZipGuard.Says(r);
+        var rule = gap is not null ? AppZipGuard.CopyRunRule : AppZipGuard.RuleName;
         int? logged = null;
-        var matched = $"{tool}: V{r.Version?.ToString() ?? "?"}: {r.How}";
+        var matched = $"{tool}: V{r.Version?.ToString() ?? "?"}: {r.How}" + (gap is not null ? $" (no copy run for {gap.Sha[..Math.Min(8, gap.Sha.Length)]})" : "");
         try
         {
             var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
             logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, AppZipGuard.GuardName, AppZipGuard.RuleName, session, repo, matched)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, AppZipGuard.GuardName, AppZipGuard.RuleName, session, repo, matched));
+                ? Stall.StallStore.LogGuardRefusal(board, AppZipGuard.GuardName, rule, session, repo, matched)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, AppZipGuard.GuardName, rule, session, repo, matched));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
         output.WriteLine(hook
