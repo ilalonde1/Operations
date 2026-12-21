@@ -14,7 +14,7 @@ using Kor.Operations.Tests.Financials.Executive;
 using Xunit;
 using AppFin = Kor.Operations.Financials;
 
-namespace Kor.Operations.Tests.Financials.ClassChecks;
+namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 
 /// <summary>
 /// Class check C3 (board row 10469, office rule 11): A FAILED READ REACHES THE EXECUTIVE SUMMARY AS "UNAVAILABLE",
@@ -482,12 +482,18 @@ public sealed class FailedReadLoaderProbeTests
                 var ctor = m.DeclaringType!.GetConstructors().OrderBy(c => c.GetParameters().Length).First(c => c.GetParameters().Any(p => p.ParameterType == typeof(Kor.Operations.App.Options.DeltekOdbcOptions)));
                 target = ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
             }
-            var args = m.GetParameters().Select(Arg).ToArray();
+            // Review 5891: the member gets a token this probe owns, so a member that hangs is cancelled on the timeout
+            // instead of running on in the background of the test run.
+            using var cts = new CancellationTokenSource();
+            var args = m.GetParameters().Select(p => p.ParameterType == typeof(CancellationToken) ? cts.Token : Arg(p)).ToArray();
             result = m.Invoke(target, args);
             if (result is Task task)
             {
                 if (!task.Wait(TimeSpan.FromSeconds(60)))
-                    return "did not finish within 60 s on a failed connection";
+                {
+                    cts.Cancel();
+                    return "did not finish within 60 s on a failed connection (cancelled)";
+                }
                 result = task.GetType().GetProperty("Result")!.GetValue(task);
             }
         }
