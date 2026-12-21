@@ -41,7 +41,9 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// DOES NOT COMPARE: what any description SAYS against what the code does, beyond the budget sources (D24, D92, D96's
 /// other entries are their own tests in AnalyticsAuditW2Tests / FinancialsSharedAuditFixesTests); D17 and D86 (the
 /// Overview half is SQL only Deltek runs: no offline path, not covered here); literal tooltips on columns whose header
-/// is not a display name; template columns of the PM / DM grids; the WPF rendering.
+/// is not a display name exactly (e.g. "Billed/Hours" vs the entry's "Billed / Hours"); tooltips inside a header
+/// template (the column's ToolTip attribute and its HeaderStyle ToolTip setter are read); template columns of the PM /
+/// DM grids; the WPF rendering.
 /// SAME-CLASS FAULTS IT WOULD NOT CATCH: a detail panel or tooltip that restates a metric under a different name with
 /// its own wording (e.g. the PM grid's "Billed" tooltip still says "Weighted % of fee billed" while the detail says
 /// unposted invoices are included); an inline copy of a formula inside a larger method (D18's Analytics budget is
@@ -151,7 +153,21 @@ public sealed class OneDefinitionPerMetricTests
         "Kor.Operations.App/Financials/FinancialsWindow.xaml|Project #",
         "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Drafting Manager",
         "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Project Manager",
+        // Found when the check began reading HeaderStyle setters (fin-r2g, row 10464): identity fields too.
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Phase",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Project #",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Project Name",
+        "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Status",
     };
+
+    /// <summary>A grid column's header tooltip, wherever the column sets it: its own ToolTip attribute
+    /// (ToolTipService.ToolTip), else a ToolTip setter in its HeaderStyle (row 10464, fin-r2g: the setter form used to
+    /// get past these checks).</summary>
+    private static string? ColumnTooltip(XElement col)
+        => col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value
+           ?? col.Elements().Where(e => e.Name.LocalName.EndsWith(".HeaderStyle", StringComparison.Ordinal))
+                 .Descendants().Where(s => s.Name.LocalName == "Setter" && (string?)s.Attribute("Property") == "ToolTip")
+                 .Select(s => (string?)s.Attribute("Value")).FirstOrDefault();
 
     private static IEnumerable<string> ScreenXaml() => AppFiles("*.xaml").Where(f =>
     {
@@ -174,7 +190,7 @@ public sealed class OneDefinitionPerMetricTests
                 columns++;
                 var header = (string?)col.Attribute("Header");
                 if (header is null || !names.Contains(header.Trim())) continue;
-                var tip = col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value;
+                var tip = ColumnTooltip(col);
                 if (tip is null || tip.TrimStart().StartsWith("{", StringComparison.Ordinal)) continue;
                 found.Add($"{Rel(f)}|{header.Trim()}");
             }
@@ -189,8 +205,9 @@ public sealed class OneDefinitionPerMetricTests
 
     /// <summary>Row 10464: a grid column that shows a with-unposted figure (its binding ends in WithUnposted) and takes
     /// its tooltip from the dictionary must get an entry whose HOW IT IS CALCULATED counts the unposted invoices, so the
-    /// key matches what the column shows. Would NOT catch: a header-template tooltip (only the column's own ToolTip
-    /// attribute is read), or a figure that includes unposted invoices under another binding name.</summary>
+    /// key matches what the column shows. Reads the column's ToolTip attribute and its HeaderStyle ToolTip setter
+    /// (ColumnTooltip). Would NOT catch: a tooltip inside a header template (DataGridTemplateColumn.Header content), or a
+    /// figure that includes unposted invoices under another binding name.</summary>
     [Fact]
     public void AColumnShowingUnpostedBilling_TakesAnEntryThatCountsIt()
     {
@@ -198,8 +215,8 @@ public sealed class OneDefinitionPerMetricTests
         foreach (var f in ScreenXaml())
             foreach (var col in XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGridTextColumn"))
             {
-                var tip = col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value ?? "";
-                var key = Regex.Match(tip, @"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)");
+                var tip = ColumnTooltip(col) ?? "";
+                var key = Regex.Match(tip,@"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)");
                 var path = Regex.Match((string?)col.Attribute("Binding") ?? "", @"^\{Binding\s+(?:Path=)?([A-Za-z0-9_]+)");
                 if (key.Success && path.Success && path.Groups[1].Value.EndsWith("WithUnposted", StringComparison.Ordinal))
                     keyed.Add(($"{Rel(f)}|{col.Attribute("Header")?.Value}", path.Groups[1].Value, key.Groups[1].Value));

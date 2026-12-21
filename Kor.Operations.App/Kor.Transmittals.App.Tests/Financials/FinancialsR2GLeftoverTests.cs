@@ -37,6 +37,24 @@ public sealed class FinancialsR2GLeftoverTests
         Assert.Contains("SUM(", def.Formula, StringComparison.Ordinal);
     }
 
+    /// <summary>Lead's item 8: every "% Billed" grid column in FinancialsWindow says what it is from the dictionary (the
+    /// Clients tab's per-project grid, ~2169, had no tooltip at all).</summary>
+    [Fact]
+    public void EveryPercentBilledColumn_InTheOverview_TakesADictionaryTooltip()
+    {
+        var doc = XDocument.Load(Path.Combine(Root, "Kor.Operations.App", "Financials", "FinancialsWindow.xaml"), LoadOptions.SetLineInfo);
+        var columns =doc.Descendants().Where(c => c.Name.LocalName == "DataGridTextColumn" && (string?)c.Attribute("Header") == "% Billed").ToList();
+        var missing = columns.Where(c =>
+        {
+            var tip = c.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value
+                      ?? c.Descendants().Where(s => s.Name.LocalName == "Setter" && (string?)s.Attribute("Property") == "ToolTip")
+                              .Select(s => (string?)s.Attribute("Value")).FirstOrDefault();
+            return tip is null || !tip.Contains("FinancialMetricTooltip", StringComparison.Ordinal);
+        }).Select(c => "line " + ((System.Xml.IXmlLineInfo)c).LineNumber).ToList();
+        Assert.True(columns.Count >= 4, $"only {columns.Count} % Billed columns found");
+        Assert.True(missing.Count == 0, $"{missing.Count} of {columns.Count} % Billed columns take no dictionary tooltip: " + string.Join(", ", missing));
+    }
+
     [Fact]
     public void TheClientPercentBilled_IsTheClientsSums_NotAnAverageOfItsProjects()
     {
