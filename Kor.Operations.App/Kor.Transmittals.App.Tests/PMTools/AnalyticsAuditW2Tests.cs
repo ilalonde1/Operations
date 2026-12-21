@@ -507,8 +507,11 @@ public sealed class AnalyticsAuditW2Tests
     public void D97_EveryLiveReadout_HasASampleCheck_AndIsMarkedAReport()
     {
         var src = Source("Kor.Operations.App", "Kor.Transmittals.App.Tests", "PMTools", "HistoricalEmployeeSummaryLiveTests.cs");
-        var facts = Regex.Matches(src, @"\[Fact\]\s*(\[Trait\(""Kind"", ""Report""\)\][^\n]*\n\s*)?public async System\.Threading\.Tasks\.Task (\w+)\(\)");
-        var reports = facts.Where(m => m.Groups[1].Success).Select(m => m.Groups[2].Value).ToList();
+        // Round 2 (D97): every live fact is a [LiveFinancialsFact], reported skipped without the variable.
+        Assert.DoesNotContain("[Fact]", src);
+        var facts = Regex.Matches(src, @"\[LiveFinancialsFact(\([^)]*\))?\]\s*(\[Trait\(""Kind"", ""Report""\)\][^\n]*\n\s*)?public async System\.Threading\.Tasks\.Task (\w+)\(\)");
+        Assert.Equal(11, facts.Count);
+        var reports = facts.Where(m => m.Groups[2].Success).Select(m => m.Groups[3].Value).ToList();
         Assert.Equal(8, reports.Count);
         foreach (var name in reports)
         {
