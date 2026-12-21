@@ -47,8 +47,7 @@ said only months found in GLSummary are shown (every month in the range is); the
   as-of label's expected words in BilledAsOfLabel_HasNoLeadingSpace_WhenNothingIsBilled.
 
 ## Left for others
-- NEEDS Kor.Operations.Mcp/Tools/GlPnLTool.cs (lead; no round-3 brief names it): the same three faults as the Billed tool (org not upper-cased
-  before `orgFilter == "USA"`, margin 0 on no revenue, period echoed as the days asked for).
+- GlPnLTool.cs's same three faults: given to this worker by the lead, fixed as item 26 below.
 - Noted, not changed: the Billed trend still ends at the range's last month. Its expenses can be real after the last billed month, and the review
   lists only the posted trend.
 
@@ -56,3 +55,19 @@ Not checked: nothing here was seen in the running app (no app start) and no live
 look at a narrow window was not seen. A hook asked for `kor state`; not run, the common rules forbid it. No guard refused a step.
 
 DONE 21 Dec 2026 14:58: 25 of 25 items with a verdict; 25 fixed; commits aa7abb09..8cf4fcfe; App 767 of 767, Mcp 129 of 129
+
+## Item 26, added by the lead: get_gl_pnl, and one copy for both P&L tools
+| # | Item | Verdict | Read at | Fix | Test (failed before) |
+|---|---|---|---|---|---|
+| 26 | get_gl_pnl: 'usa' labelled CAD; margin 0 on no revenue; period is the days asked for | FIXED (861a389f) | GlPnLTool.cs:82, 139, 179-181 | new PnLToolRules (org check and spelling, currency, margin, whole-month period); both tools call it and keep no copy | Mcp.Tests PnLToolAnswerTests, 14 cases over both tools: 4 failed before, all get_gl_pnl; the get_billed_pnl cases passed (fixed in 38639219) |
+
+- Searched: KORUSA, ToUpperInvariant, IsUsaOrg, the month-end arithmetic and margin across Kor.Operations.Mcp: no shared helper; the org check was
+  written out in these two tools only. OrgFx.IsUsaOrg is reused.
+- How it is tested: the services are sealed and open Deltek, so they cannot be faked. Each tool got an internal constructor that takes its read
+  as a delegate; the public one passes the service's method. The tests call the real public tool method and read its JSON. The three get_billed_pnl
+  items above marked "read in code" are now covered by these tests. Not covered: the GL table lookup when no table is given.
+- NEW, not changed (outside the three faults): get_gl_pnl's description and methodology say "expenses positive", but it reads with flipSign: true, and
+  a flipped GL expense (a debit) is negative, so totals.expenses comes back negative (net = revenue + expenses). Read in code, not on live data.
+  Either the words or the sign is wrong; the lead's call.
+
+DONE 21 Dec 2026 15:03: 26 of 26 items with a verdict; 26 fixed; commits aa7abb09..861a389f; App 767 of 767 (at 8cf4fcfe; after item 26 only ToolDefinitionDrift re-run, 52 of 52), Mcp 143 of 143
