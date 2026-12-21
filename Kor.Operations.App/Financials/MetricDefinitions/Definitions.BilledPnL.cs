@@ -46,12 +46,14 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billed Net Income",
             Description =
                 "WHAT:\n" +
-                "Net income (revenue minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
+                "Net income (revenue plus other income minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows real margin earned on the work invoiced in the period. Often diverges from the Posted GL net because invoices land in AR immediately while GL posting lags.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Billed Revenue − Billed Expenses (both as defined above).",
-            Formula = "Billed_Revenue - Billed_Expenses"
+                "Billed Revenue + Other Income − Billed Expenses (revenue and expenses as defined above). Other Income is accounts " +
+                "8xxx (less 8200 and 8300, which count as expenses) plus 7970, counted credit-positive: a gain (a credit) raises " +
+                "Net Income and a loss lowers it.",
+            Formula = "Billed_Revenue + Other_Income (credit-positive) - Billed_Expenses"
         };
         d["Billed_Margin"] = new FinancialMetricDefinition
         {

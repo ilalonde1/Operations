@@ -103,4 +103,42 @@ public sealed class PnlAuditW4Tests
     }
 
     private static int[] Enumerable(int start, int count) => System.Linq.Enumerable.Range(start, count).ToArray();
+
+    // D76 (Ian 21 Dec, #157838): an Other Income credit counts as income, so a gain raises Net Income. Deltek stores
+    // ledger amounts debit-positive; Other Income is read with the same ledger query as Expenses, so it is turned
+    // credit-positive once, in BuildLines, and its drill the same way. Codex's example: 100 revenue, 40 costs and a
+    // credit of 10 on an Other Income account is a net of 70 (the old code gave 50).
+    [Fact]
+    public void D76_AnOtherIncomeCredit_RaisesNetIncome()
+    {
+        var svc = typeof(BilledFinancialsService);
+        var rowType = svc.GetNestedType("LedgerAmountRow", System.Reflection.BindingFlags.NonPublic)!;
+        System.Collections.IList Rows(params (string Account, decimal Amount)[] rows)
+        {
+            var list = (System.Collections.IList)System.Activator.CreateInstance(typeof(List<>).MakeGenericType(rowType))!;
+            foreach (var r in rows) list.Add(System.Activator.CreateInstance(rowType, r.Account, 202611, "CAD", r.Amount));
+            return list;
+        }
+
+        var lines = (IReadOnlyList<BilledLine>)svc.GetMethod("BuildLines", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, new object[]
+            {
+                new[] { 202611 },
+                Rows(("4001", 100m)),            // revenue rows are read credit-positive (SUM(-Amount))
+                Rows(("6000", 40m)),             // expense rows debit-positive
+                Rows(("7970", -10m)),            // a 10 credit (a gain) on an Other Income account, as Deltek stores it
+                false, 1.36m, new Dictionary<string, string>(),
+            })!;
+
+        decimal Line(string item) => System.Linq.Enumerable.First(lines, l => l.LineItem == item && l.RowKind == "GrandTotal").AmountsByPeriod[202611];
+        Assert.Equal(10m, Line("Total Other Income"));
+        Assert.Equal(70m, Line("Net Income"));
+    }
+
+    [Theory]
+    [InlineData("Other Income", "-l.Amount")]
+    [InlineData("Expenses", "l.Amount")]
+    [InlineData("Revenue", "-l.Amount")]
+    public void D76_EachDrill_IsSignedLikeTheLineItOpensFrom(string section, string expected)
+        => Assert.Equal(expected, BilledFinancialsService.DrillSignedAmountSql(section));
 }

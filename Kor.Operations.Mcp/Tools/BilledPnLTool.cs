@@ -136,7 +136,8 @@ public sealed class BilledPnLTool
                     "KOR canonical Billed P&L per BilledFinancialsService (Batch 73). " +
                     "Revenue = LedgerAR signed-inverted on accounts {4001,4003,4210,4220,4240}, exclude 4260. " +
                     "Expenses = LedgerAP+LedgerEX+LedgerMisc over 5xxx+6xxx+7xxx+8200+8300, exclude 7290 (Deltek suspense) and 7970 (FX G&L). " +
-                    "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970. " +
+                    "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970, credit-positive (a gain raises net). " +
+                    "Net = Revenue + Other Income - Expenses. " +
                     "USA-org rows FX-converted to CAD when org is null.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

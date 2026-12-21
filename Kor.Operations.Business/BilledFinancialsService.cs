@@ -394,7 +394,10 @@ GROUP BY Account, Period, Org;";
             AddDetailLines(lines, "Expenses", 1, expenseRows);
             AddSectionTotal(lines, "Expenses", "Total Expenses", 1);
 
-            AddDetailLines(lines, "Other Income", 2, otherIncomeRows);
+            // D76 (Ian 21 Dec, #157838): Other Income is read with the Expenses ledger query (debit-positive), so it is
+            // turned credit-positive here, once, for the grid, the totals, the trend and Net Income alike. A gain (a
+            // credit) used to lower Net Income by its amount.
+            AddDetailLines(lines, "Other Income", 2, otherIncomeRows, sign: IsCreditPositiveSection("Other Income") ? -1m : 1m);
             AddSectionTotal(lines, "Other Income", "Total Other Income", 2);
 
             var revenueTotal = FindAmounts(lines, "Total Revenue");
@@ -413,13 +416,13 @@ GROUP BY Account, Period, Org;";
                 .ThenBy(l => l.LineItem, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            void AddDetailLines(List<BilledLine> target, string section, int sectionSort, IReadOnlyList<LedgerAmountRow> rows)
+            void AddDetailLines(List<BilledLine> target, string section, int sectionSort, IReadOnlyList<LedgerAmountRow> rows, decimal sign = 1m)
             {
                 foreach (var group in rows.GroupBy(r => r.Account).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
                 {
                     var amounts = periods.ToDictionary(
                         p => p,
-                        p => group.Where(r => r.Period == p).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate)));
+                        p => sign * group.Where(r => r.Period == p).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate)));
                     target.Add(new BilledLine(section, FormatAccountLabel(group.Key, accountNames), "Detail", sectionSort, AccountSort(group.Key), amounts, group.Key));
                 }
             }
@@ -493,6 +496,23 @@ GROUP BY Account, Period, Org;";
                 ? $"CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(l.Org, '')))) = 'USA' THEN {usdToCadRate.ToString(CultureInfo.InvariantCulture)} ELSE 1 END"
                 : "1";
 
+        /// <summary>
+        /// The SQL sign of a drill line's amount, so the drill is signed like the line it opens from: Revenue is read
+        /// credit-positive (SUM(-Amount)), Expenses debit-positive.
+        /// </summary>
+        /// D76 (Ian 21 Dec, #157838): Other Income is credit-positive like its line, so a gain drills positive.
+        public static string DrillSignedAmountSql(string? section)
+            => IsCreditPositiveSection(section) ? "-l.Amount" : "l.Amount";
+
+        /// <summary>
+        /// D76 (Ian 21 Dec, #157838): the sections read credit-positive. Deltek stores ledger amounts debit-positive;
+        /// Revenue and Other Income are income, so a credit (a gain) on either raises Net Income. The one rule both the
+        /// lines (BuildLines) and the drill (DrillSignedAmountSql) use.
+        /// </summary>
+        private static bool IsCreditPositiveSection(string? section)
+            => string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase)
+               || string.Equals(section?.Trim(), "Other Income", StringComparison.OrdinalIgnoreCase);
+
         public async Task<IReadOnlyList<BilledLedgerTransaction>> LoadLedgerTransactionsAsync(
             string account,
             int period,
@@ -521,26 +541,27 @@ GROUP BY Account, Period, Org;";
                 var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND LTRIM(RTRIM(l.Org)) = ? ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
                 var fx = DrillCurrencyFactorSql(orgFilter, (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate));
+                var signed = DrillSignedAmountSql(section);
 
                 var sourceSql = isRevenue
                     ? $@"
     SELECT 'AR' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, -l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerAR l
     WHERE l.Period = ? AND l.Account = ? AND l.TransType = 'IN' {whereOrg}"
                     : $@"
     SELECT 'AP' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerAP l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}
     UNION ALL
     SELECT 'EX' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerEX l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}
     UNION ALL
     SELECT 'Misc' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerMisc l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}";
 
