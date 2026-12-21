@@ -52,4 +52,15 @@ public sealed class FinancialsR2GLeftoverTests
             new DateTime(2026, 12, 21));
         Assert.Equal(0.20, rows.Single().PercentBilledWithUnposted, 6);
     }
+
+    /// <summary>Item 4: PM Tools' "% Fee Billed" (WorkloadMeetingWindow, PmProjectRow.PercentBilledWithUnposted =
+    /// (billed + unposted) / TotalFee) is PercentBilled: one entry, the PM Tools key an alias (OneDefinitionPerMetricTests
+    /// .AFoldedKey_IsNotASecondEntry_AndReadsItsMetricsOneText then holds it to the one text).</summary>
+    [Fact]
+    public void PmToolsPercentBilled_IsFoldedIntoPercentBilled()
+    {
+        Assert.True(FinancialMetricDefinitions.Aliases.TryGetValue("PmTools_PercentBilled", out var canonical) && canonical == "PercentBilled",
+            "PmTools_PercentBilled is its own entry ('% Fee Billed'), a second text for PercentBilled");
+        Assert.Equal(FinancialMetricDefinitions.TryGetTooltipText("PercentBilled"), FinancialMetricDefinitions.TryGetTooltipText("PmTools_PercentBilled"));
+    }
 }

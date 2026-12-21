@@ -188,17 +188,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThis is the number all budget, billing, and profitability metrics are measured against. It reflects the true project value, not just the original contract.\n\n" +
                 "HOW IT IS CALCULATED:\nFixed fee from Deltek (PR.Fee) plus revenue from any hourly extras elements."
         };
-        d["PmTools_PercentBilled"] = new FinancialMetricDefinition
-        {
-            Key = "PmTools_PercentBilled", Category = "PM",
-            DisplayName = "% Fee Billed",
-            Description =
-                "WHAT:\nHow much of the total project fee has been invoiced to the client.\n\n" +
-                "WHY IT MATTERS:\nCompare this to % Hours Spent. If you've used most of the hours but billed a small share of the fee, the project is burning faster than it's earning.\n\n" +
-                "HOW IT IS CALCULATED:\nAmount billed to date divided by total fee (fixed + hourly).\n\n" +
-                "NOTE:\nWhen the cell is italic, the displayed percentage includes invoices issued in Deltek AR but not yet posted to PRSummaryMain. The bar color still reflects the unposted-inclusive % billed; once posting catches up the italic clears and the value matches the posted-only formula above.",
-            Formula = "Fee Billed / Total Fee"
-        };
+        // PmTools_PercentBilled ("% Fee Billed") is PercentBilled (Definitions.Core.cs): PmProjectRow shows
+        // (billed + unposted) / TotalFee, as the Overview does. An alias in FinancialMetricDefinitions.Aliases (row 10464).
         d["PmTools_Unbilled"] = new FinancialMetricDefinition
         {
             Key = "PmTools_Unbilled", Category = "PM",
