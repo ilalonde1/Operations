@@ -174,8 +174,6 @@ public sealed class FailedReadExecutiveSummaryClassTests
     /// (remove it); an unlisted one fails it too.</summary>
     internal static readonly HashSet<string> KnownNewInstances = new(StringComparer.Ordinal)
     {
-        // C3-N4: the AR trend's rows show RevenueAmount / BilledAmount 0 when the payer breakdown read failed, no note (~981-1003).
-        "RevenuePayerRowsLoaded | Trend 'AR Outstanding (Recent Months)'",
     };
 
     [Fact]

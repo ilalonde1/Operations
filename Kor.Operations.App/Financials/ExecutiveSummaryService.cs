@@ -1026,6 +1026,8 @@ namespace Kor.Operations.Financials
                     : asOf + " Top AR projects (today): " + string.Join("; ", topAr);
                 // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
                 if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
+                // C3-N4 (row 10464): the rows' earned / invoiced columns come from the per-project breakdown; say when it failed.
+                if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so the rows' earned and invoiced columns are not filled.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
 
