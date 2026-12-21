@@ -16,6 +16,7 @@ namespace Kor.Operations.Financials
         private readonly string _wbs1;
         // D86 (Codex 20 Dec): the Overview's Total Fee for this row, to show when the breakdown does not tie to it.
         private readonly double _projectTotalFee;
+        private readonly string _org;
         private bool _teamLoaded;
         private bool _teamLoading;
         private bool _feeBreakdownExpanded;
@@ -27,6 +28,7 @@ namespace Kor.Operations.Financials
             InitializeComponent();
             _wbs1 = (project.Wbs1 ?? string.Empty).Trim();
             _projectTotalFee = project.TotalFee;
+            _org = project.Org ?? "";
 
             TeamBreakdownGrid.ItemsSource = _teamRows;
             DataContext = new ProjectFinancialDetailVm(project);
@@ -143,7 +145,8 @@ ORDER BY WBS2, WBS3";
 
                 // Classify elements into breakdown categories (D86: one rule, ClassifyFeeElements)
                 var targetRate = options.TargetBillingRate > 0 ? options.TargetBillingRate : AnalyticsThresholds.DefaultTargetBillingRate;
-                var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, targetRate);
+                var usdToCad = OrgFx.ParseUsdToCadRate(Kor.Operations.Services.AppServices.GetOptional<FinancialsOptions>()?.BilledUsdToCadRate);
+                var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, TargetRateInJobCurrency(targetRate, _org, usdToCad));
                 var initialPhases = new ObservableCollection<FeeBreakdownRow>(classified.Initial);
                 var fixedExtras = new ObservableCollection<FeeBreakdownRow>(classified.FixedExtras);
                 var absorbedExtras = new ObservableCollection<FeeBreakdownRow>(classified.Absorbed);
@@ -212,6 +215,7 @@ ORDER BY WBS2, WBS3";
                 // D86: say so when this does not tie to the Overview row it was opened from (read at another time).
                 if (Math.Abs(grandTotal - _projectTotalFee) > 1.0)
                     GrandTotal.Text += $"  (Overview: ${_projectTotalFee:#,##0})";
+                GrandTotal.Text += HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
                 GrandTotalHours.Text = $"{grandHrsTotal:N1} hrs";
                 if (grandHrsTotal > 0)
                     GrandTotalFeePerHr.Text = $"${grandTotal / grandHrsTotal:N0}/hr";
@@ -224,6 +228,8 @@ ORDER BY WBS2, WBS3";
                     HourlyRevenueSummaryPanel.Visibility = Visibility.Visible;
 
                     TotalValueSummaryValue.Text = $"${grandTotal:#,##0}";
+                    if (HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly) is { Length: > 0 } leftOut)
+                        TotalValueSummaryValue.ToolTip = leftOut.Trim();
                     TotalValueSummaryPanel.Visibility = Visibility.Visible;
                 }
 
@@ -232,7 +238,7 @@ ORDER BY WBS2, WBS3";
                 if (hourlyRevTotal != 0)
                     summaryParts += $"  +  Hourly: ${hourlyRevTotal:#,##0} ({hourlyHrsTotal:N1} hrs)";
                 FeeBreakdownSummaryText.Text = summaryParts;
-                FeeBreakdownSummaryTotal.Text = $"${grandTotal:#,##0}";
+                FeeBreakdownSummaryTotal.Text = $"${grandTotal:#,##0}" + HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
 
                 // Start collapsed
                 _feeBreakdownExpanded = true;
@@ -247,6 +253,15 @@ ORDER BY WBS2, WBS3";
                 Serilog.Log.Warning(ex, "Failed to load fee elements for {Wbs1}", _wbs1);
             }
         }
+
+        /// <summary>R11a (second review 21 Dec): the target is a CAD rate and a USA job's fees are USD, so the target is put in
+        /// USD before a phase's fee per hour is held against it (USD 150/h is CAD 204/h, not under 185).</summary>
+        internal static double TargetRateInJobCurrency(double targetRateCad, string? org, double usdToCadRate)
+            => OrgFx.IsUsaOrg(org) && usdToCadRate > 0 ? targetRateCad / usdToCadRate : targetRateCad;
+
+        /// <summary>R10g: the total leaves out hourly billing that nets below zero (the Overview's rule); empty when it is in.</summary>
+        internal static string HourlyLeftOutNote(double hourlyRevenue, double countedInTotal)
+            => Math.Abs(hourlyRevenue - countedInTotal) > 0.5 ? $"  (hourly ${hourlyRevenue:#,##0} is below zero and not in this total, as on the Overview)" : "";
 
         /// <summary>
         /// D86 (Codex 20 Dec): sorts the job's Deltek elements into the fee breakdown. The hourly rule is the Overview's
@@ -296,7 +311,7 @@ ORDER BY WBS2, WBS3";
                     // Initial contract phase (WBS2-level, e.g. 1.PD, 2.SD), with the hours on its own tasks.
                     var tasks = prRows.Where(t => SameWbs2(t.Wbs2, row.Wbs2) && t.Wbs3.Length > 0 && !hourlyKeys.Contains((t.Wbs2, t.Wbs3))).ToList();
                     var hours = Hrs(row.Wbs2, row.Wbs3) + tasks.Sum(t => Hrs(t.Wbs2, t.Wbs3));
-                    initial.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = hours, TargetRate = targetRate });
+                    initial.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Wbs3Keys = tasks.Select(t => t.Wbs3).Prepend(row.Wbs3).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), Name = row.Name, Fee = row.Fee, Hours = hours, TargetRate = targetRate });
                     claimed.Add(key);
                     foreach (var t in tasks) claimed.Add((t.Wbs2, t.Wbs3));
                 }
@@ -355,6 +370,8 @@ ORDER BY WBS2, WBS3";
             FeeBreakdownChevron.Text = _feeBreakdownExpanded ? "\u25BC" : "\u25B6";
         }
 
+        private static string Placeholders(IReadOnlyList<string> values) => string.Join(", ", values.Select(_ => "?"));
+
         private async void HourlyExtra_DrillDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not FrameworkElement fe || fe.DataContext is not FeeBreakdownRow row)
@@ -400,7 +417,7 @@ SELECT tk.Employee,
        MAX(tk.TransDate) AS LastEntry
 FROM [{catalog}].dbo.tkDetail tk
 LEFT JOIN [{catalog}].dbo.EMMain em ON em.Employee = tk.Employee
-WHERE tk.WBS1 = ? AND LTRIM(RTRIM(COALESCE(tk.WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(tk.WBS3,''))) = ?
+WHERE tk.WBS1 = ? AND LTRIM(RTRIM(COALESCE(tk.WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(tk.WBS3,''))) IN ({Placeholders(row.Wbs3Keys)})
   AND COALESCE(tk.LineItemApprovalStatus,'') <> 'R'
 GROUP BY tk.Employee, COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,''), COALESCE(tk.Category,'')
 HAVING SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) <> 0
@@ -409,7 +426,8 @@ ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.Special
                 // used to become "" and then match nothing); signed sums kept (a negative correction used to vanish).
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = row.Wbs2 });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = row.Wbs3 });
+                foreach (var wbs3 in row.Wbs3Keys)
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = wbs3 });
 
                 var loaded = new List<EmployeeHoursRow>();
                 using (var r = await Task.Run(() => cmd.ExecuteReader()))
@@ -499,12 +517,13 @@ ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.Special
                 cmd.CommandText = $@"
 SELECT TransDate, COALESCE(Category,''), COALESCE(RegHrs,0), COALESCE(OvtHrs,0), COALESCE(SpecialOvtHrs,0), TransComment
 FROM [{catalog}].dbo.tkDetail
-WHERE WBS1 = ? AND LTRIM(RTRIM(COALESCE(WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(WBS3,''))) = ? AND Employee = ? AND COALESCE(Category,'') = ?
+WHERE WBS1 = ? AND LTRIM(RTRIM(COALESCE(WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(WBS3,''))) IN ({Placeholders(feeRow.Wbs3Keys)}) AND Employee = ? AND COALESCE(Category,'') = ?
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
 ORDER BY TransDate";
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = feeRow.Wbs2 });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = feeRow.Wbs3 });
+                foreach (var wbs3 in feeRow.Wbs3Keys)
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = wbs3 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = empRow.EmployeeCode });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = empRow.Category });
 
@@ -804,8 +823,9 @@ ORDER BY TotalHours DESC";
                 AddDiscipline("Admin", admin, gridHours);
                 AddDiscipline("NonBill", nonBill, gridHours);
 
-                BurnRiskVisibility = PercentHoursSpent > PercentBilledWithUnposted ? Visibility.Visible : Visibility.Collapsed;
-                OverBudgetVisibility = HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
+                // R11b: the badge's own gap, so the flag never stands beside "No active delivery risks detected".
+                BurnRiskVisibility = HoursBudgeted > 0 && PercentHoursSpent - PercentBilledWithUnposted > AnalyticsThresholds.DeliveryGapThreshold ? Visibility.Visible : Visibility.Collapsed;
+                OverBudgetVisibility = HoursBudgeted > 0 && HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
                 OverbilledVisibility = FeeBilledWithUnposted > Fee ? Visibility.Visible : Visibility.Collapsed;
                 SubconsultantCostVisibility = SubconsultantCost > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -910,17 +930,21 @@ ORDER BY TotalHours DESC";
     {
         public string Wbs2 { get; init; } = "";
         public string Wbs3 { get; init; } = "";
+        private readonly IReadOnlyList<string>? _wbs3Keys;
+        /// <summary>R10a: every WBS3 whose hours are in <see cref="Hours"/> (a phase holds its own tasks' hours too), so the
+        /// row opens on the same hours it shows.</summary>
+        public IReadOnlyList<string> Wbs3Keys { get => _wbs3Keys ?? new[] { Wbs3 }; init => _wbs3Keys = value; }
         public string Name { get; init; } = "";
         public double Fee { get; init; }
         public double Revenue { get; init; }
         public double Hours { get; init; }
-        public string DisplayAmount => Fee > 0 ? $"${Fee:#,##0}" : $"${Revenue:#,##0}";
-        public string DisplayHours => Hours > 0 ? $"{Hours:N1} hrs" : "";
+        public string DisplayAmount => Fee != 0 ? $"${Fee:#,##0}" : $"${Revenue:#,##0}";
+        public string DisplayHours => Hours != 0 ? $"{Hours:N1} hrs" : "";
         public string DisplayFeePerHour
         {
             get
             {
-                var amount = Fee > 0 ? Fee : Revenue;
+                var amount = Fee != 0 ? Fee : Revenue;
                 return (amount > 0 && Hours > 0) ? $"${amount / Hours:N0}/hr" : "";
             }
         }
@@ -929,7 +953,7 @@ ORDER BY TotalHours DESC";
         {
             get
             {
-                var amount = Fee > 0 ? Fee : Revenue;
+                var amount = Fee != 0 ? Fee : Revenue;
                 return (amount > 0 && Hours > 0) ? amount / Hours : 0;
             }
         }
@@ -944,7 +968,7 @@ ORDER BY TotalHours DESC";
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(254, 226, 226)) // red-100 #FEE2E2
             : System.Windows.Media.Brushes.Transparent;
 
-        public Visibility HasHoursVisibility => Hours > 0 ? Visibility.Visible : Visibility.Hidden;
+        public Visibility HasHoursVisibility => Hours != 0 ? Visibility.Visible : Visibility.Hidden;
         public ObservableCollection<EmployeeHoursRow> EmployeeBreakdown { get; } = new();
         public bool IsDetailLoaded { get; set; }
         /// <summary>D89 (Codex 20 Dec): a read is running; a second click waits for it.</summary>

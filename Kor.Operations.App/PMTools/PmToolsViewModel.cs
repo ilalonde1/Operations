@@ -76,6 +76,12 @@ namespace Kor.Operations.PMTools
         public double PortfolioWatchPct { get; private set; }
         public double PortfolioHighConfidencePct { get; private set; }
         public double PortfolioRiskExposureFee { get; private set; }
+        /// <summary>"2 with no budget (not rated)"; empty when none.</summary>
+        public string PortfolioNoBudgetNote { get; private set; } = "";
+        /// <summary>The method the budgets on screen were built with, in the Overview's words (it was a fixed "Peer Median",
+        /// though Target Rate is the default). Empty before a load.</summary>
+        public string BudgetMethodLabel { get; private set; } = "";
+        public string BudgetMethodTooltip { get; private set; } = "";
 
         // BulkObservableCollection fires one Reset notification on ReplaceAll instead of N Add events
         public BulkObservableCollection<PmProjectRow>      ProjectRows       { get; } = new();
@@ -83,7 +89,7 @@ namespace Kor.Operations.PMTools
         public BulkObservableCollection<UtilizationRow>    UtilizationRows   { get; } = new();
         public BulkObservableCollection<DraftUtilizationRow> DraftUtilizationRows { get; } = new();
         public ObservableCollection<string> UtilizationPmOptions { get; } = new();
-        public ObservableCollection<string> UtilizationRiskOptions { get; } = new() { "All", "Over budget", "At risk", "Healthy" };
+        public ObservableCollection<string> UtilizationRiskOptions { get; } = new() { "All", "Over budget", "At risk", "Healthy", "No budget" };
 
         public ICollectionView ProjectView { get; }
         public ICollectionView UtilizationView { get; }
@@ -442,7 +448,7 @@ namespace Kor.Operations.PMTools
             DraftUtilizationView.Filter = DraftUtilizationFilter;
 
             // ProjectView: Critical/AtRisk first, then highest fee.
-            // DeliveryConfidenceLevel enum: Critical=0, AtRisk=1, Watch=2, HighConfidence=3 — so Ascending puts Critical first.
+            // DeliveryConfidenceLevel enum: Critical=0, AtRisk=1, Watch=2, HighConfidence=3, NoBudget=4 — so Ascending puts Critical first.
             ProjectView.SortDescriptions.Add(new SortDescription(nameof(PmProjectRow.ConfidenceLevel), ListSortDirection.Ascending));
             ProjectView.SortDescriptions.Add(new SortDescription(nameof(PmProjectRow.Fee), ListSortDirection.Descending));
 
@@ -584,6 +590,7 @@ namespace Kor.Operations.PMTools
             var atRisk           = 0;
             var watch            = 0;
             var highConfidence   = 0;
+            var noBudget         = 0;
             var engRemaining     = 0.0;
             var draftRemaining   = 0.0;
             var feeRemaining     = 0.0;
@@ -601,9 +608,10 @@ namespace Kor.Operations.PMTools
                 else if (cl == DeliveryConfidenceLevel.AtRisk)    { atRisk++;         atRiskOrCritical++; }
                 else if (cl == DeliveryConfidenceLevel.Watch)    watch++;
                 else if (cl == DeliveryConfidenceLevel.HighConfidence) highConfidence++;
+                else if (cl == DeliveryConfidenceLevel.NoBudget) noBudget++;
 
-                if (r.RemainingEngHours < 0) overEngBudget++;
-                if (r.RemainingDraftHours < 0) overDraftBudget++;
+                if (r.IsEngOverBudget) overEngBudget++;
+                if (r.IsDraftOverBudget) overDraftBudget++;
 
                 engRemaining   += r.RemainingEngHours;
                 draftRemaining += r.RemainingDraftHours;
@@ -623,10 +631,13 @@ namespace Kor.Operations.PMTools
             PortfolioWatchCount     = watch;
             PortfolioHighConfidenceCount = highConfidence;
 
-            PortfolioCriticalPct       = total > 0 ? (double)critical / total : 0.0;
-            PortfolioAtRiskPct         = total > 0 ? (double)atRisk / total : 0.0;
-            PortfolioWatchPct         = total > 0 ? (double)watch / total : 0.0;
-            PortfolioHighConfidencePct = total > 0 ? (double)highConfidence / total : 0.0;
+            // Shares are of the rated jobs; a job with no hours budget is said apart, as on the Overview.
+            var rated = total - noBudget;
+            PortfolioNoBudgetNote      = PortfolioHealthCounts.NoBudgetNote(noBudget);
+            PortfolioCriticalPct       = rated > 0 ? (double)critical / rated : 0.0;
+            PortfolioAtRiskPct         = rated > 0 ? (double)atRisk / rated : 0.0;
+            PortfolioWatchPct         = rated > 0 ? (double)watch / rated : 0.0;
+            PortfolioHighConfidencePct = rated > 0 ? (double)highConfidence / rated : 0.0;
             PortfolioRiskExposureFee   = riskExposureFee;
 
             OnPropertyChanged(nameof(TotalProjects));
@@ -640,6 +651,15 @@ namespace Kor.Operations.PMTools
             OnPropertyChanged(nameof(PortfolioAtRiskCount));
             OnPropertyChanged(nameof(PortfolioWatchCount));
             OnPropertyChanged(nameof(PortfolioHighConfidenceCount));
+            var byTargetRate = ProjectRows.Any(r => r.Source.BudgetSource == BudgetSources.TargetRate);
+            BudgetMethodLabel = total == 0 ? "" : byTargetRate ? "Fee ÷ target rate" : "Similar past jobs";
+            BudgetMethodTooltip = (byTargetRate
+                ? "Budgets are the total fee ÷ the target fee per hour, split between engineering and drafting."
+                : "Budgets are the median hours of similar closed projects, or fee ÷ target rate where fewer than 3 were found.")
+                + " To change the method, use Budget assumptions in the Financials window.";
+            OnPropertyChanged(nameof(BudgetMethodLabel));
+            OnPropertyChanged(nameof(BudgetMethodTooltip));
+            OnPropertyChanged(nameof(PortfolioNoBudgetNote));
             OnPropertyChanged(nameof(PortfolioCriticalPct));
             OnPropertyChanged(nameof(PortfolioAtRiskPct));
             OnPropertyChanged(nameof(PortfolioWatchPct));

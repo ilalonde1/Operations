@@ -91,7 +91,7 @@ M7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 N7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 O7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 P7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
-Q7 [Healthy] fmt= font=FF166534 b=True i=False fill=FFEFF6FF merged=False
+Q7 [No budget] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 R7 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 B8 [31206-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 C8 [Name 31206-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
@@ -108,7 +108,7 @@ M8 [—] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
 N8 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 O8 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 P8 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
-Q8 [Watch] fmt= font=FFFFFFFF b=True i=False fill=FFD97706 merged=False
+Q8 [No budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 A10 [Overall Notes:] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
 B10 [] fmt= font=FF000000 b=True i=False fill=Color Index: 64 merged=True
 A11 [overall] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=True

@@ -58,4 +58,4 @@ J6 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 K6 [0%] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
 L6 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 M6 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
-N6 [Watch] fmt= font=FFFFFFFF b=True i=False fill=FFD97706 merged=False
+N6 [No budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False

@@ -7,6 +7,8 @@ namespace Kor.Operations.Financials
 {
     internal static class DeliveryConfidenceCalculator
     {
+        internal const string NoBudgetStatus = "No budget";
+
         internal sealed class Result
         {
             public string Status { get; init; } = "High Confidence";
@@ -22,6 +24,7 @@ namespace Kor.Operations.Financials
             "Critical" => DeliveryConfidenceLevel.Critical,
             "At Risk" => DeliveryConfidenceLevel.AtRisk,
             "Watch" => DeliveryConfidenceLevel.Watch,
+            NoBudgetStatus => DeliveryConfidenceLevel.NoBudget,
             _ => DeliveryConfidenceLevel.HighConfidence,
         };
 
@@ -37,8 +40,22 @@ namespace Kor.Operations.Financials
             var hoursBudgeted = p.DraftBudget + p.EngBudget;
             var remainingEng = p.EngBudget - p.EngHrs;
 
+            // D07 (second review 21 Dec): with no hours budget there is no "hours used %" to compare. It read as 0% used,
+            // so the job showed "Watch, -20 hours left" or a green "On track".
+            if (hoursBudgeted <= 0.0)
+            {
+                var spent = hoursSpent.ToString("N1", CultureInfo.CurrentCulture);
+                return new Result
+                {
+                    Status = NoBudgetStatus,
+                    ColorName = "",
+                    Summary = $"This job has no hours budget, so its delivery risk is not rated ({spent} engineering and drafting hours spent).",
+                    Tooltip = $"No hours budget: delivery risk is not rated.\nFee billed: {feeBilled.ToString("C0", CultureInfo.CurrentCulture)} of {fee.ToString("C0", CultureInfo.CurrentCulture)}\nEngineering and drafting hours spent: {spent}",
+                };
+            }
+
             var pctFeeBilled = fee <= 0.0 ? 0.0 : SafeDiv(feeBilled, fee);
-            var pctHoursSpent = hoursBudgeted <= 0.0 ? 0.0 : SafeDiv(hoursSpent, hoursBudgeted);
+            var pctHoursSpent = SafeDiv(hoursSpent, hoursBudgeted);
 
             var gap = pctHoursSpent - pctFeeBilled;
             var watchThreshold = AnalyticsThresholds.WatchRemainingFraction * hoursBudgeted;

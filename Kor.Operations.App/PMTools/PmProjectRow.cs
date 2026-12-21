@@ -111,8 +111,8 @@ namespace Kor.Operations.PMTools
         public double DraftPercent { get; private set; }
         public bool IsDraftBudgetEstimated { get; private set; }
 
-        public bool IsEngOverBudget => RemainingEngHours < 0;
-        public bool IsDraftOverBudget => RemainingDraftHours < 0;
+        public bool IsEngOverBudget => EngBudget > 0 && RemainingEngHours < 0;
+        public bool IsDraftOverBudget => DraftBudget > 0 && RemainingDraftHours < 0;
 
         public string EngBudgetDisplay => IsEngBudgetEstimated ? $"{EngBudget:N1} *" : $"{EngBudget:N1}";
         public string DraftBudgetDisplay => IsDraftBudgetEstimated ? $"{DraftBudget:N1} *" : $"{DraftBudget:N1}";

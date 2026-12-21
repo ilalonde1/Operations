@@ -101,7 +101,7 @@ namespace Kor.Operations.PMTools
                 WriteNumber(ws.Cell(ri, 13), group.TotalEngHrs, Hours);
                 WriteNumber(ws.Cell(ri, 16), group.TotalDraftBudget, Hours);
                 WriteNumber(ws.Cell(ri, 17), group.TotalDraftHrs, Hours);
-                WriteGroupRisk(ws.Cell(ri, 23), group.AtRiskOrCriticalCount);
+                WriteGroupRisk(ws.Cell(ri, 23), group);
                 ri++;
 
                 foreach (var p in group.Projects)
@@ -141,7 +141,7 @@ namespace Kor.Operations.PMTools
                 ws.Cell(ri, 2).Value = $"{group.ProjectCount} projects";
                 WriteNumber(ws.Cell(ri, 7), group.TotalFee, Money);
                 WriteNumber(ws.Cell(ri, 9), group.TotalUnbilled, Money);
-                WriteGroupRisk(ws.Cell(ri, 17), group.AtRiskOrCriticalCount);
+                WriteGroupRisk(ws.Cell(ri, 17), group);
                 ri++;
 
                 foreach (var p in group.Projects)
@@ -302,16 +302,21 @@ namespace Kor.Operations.PMTools
         private static void WriteRiskCell(IXLCell cell, string risk)
         {
             cell.Value = risk;
+            if (risk == DeliveryConfidenceCalculator.NoBudgetStatus) return;   // not rated: no colour
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontColor = XLColor.White;
             cell.Style.Fill.BackgroundColor = RiskColor(risk);
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         }
 
-        private static void WriteGroupRisk(IXLCell cell, int atRiskOrCriticalCount)
+        private static void WriteGroupRisk(IXLCell cell, PmGroupViewModel group)
         {
+            var atRiskOrCriticalCount = group.AtRiskOrCriticalCount;
+            var nothingRated = group.Projects.Count > 0 && group.Projects.All(p => p.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
             if (atRiskOrCriticalCount > 0)
                 WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk");
+            else if (nothingRated)
+                cell.Value = DeliveryConfidenceCalculator.NoBudgetStatus;
             else
             {
                 cell.Value = "Healthy";

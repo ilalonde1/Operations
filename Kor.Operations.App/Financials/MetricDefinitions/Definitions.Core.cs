@@ -170,7 +170,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Total firm-wide fee billed across the most recent 12 complete months.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "The most stable measure of firm scale. Smooths out monthly variation. Compare to Forecast Next 12 Months to see if existing backlog can sustain run rate.\n\n" +
+                "The most stable measure of firm scale. Smooths out monthly variation. Compare to Forecast Next 12 Months to see where the billing pace is heading; for how long existing backlog lasts, see Months of Runway.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the 12 most recent complete months. The history ends at the latest posted period (which can be the current month); recent months still being posted (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
             Formula = "SUM(PRSummaryMain.BilledFee else Revenue) for trailing 12 complete months"
@@ -220,7 +220,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Forecast — Next 3 Months",
             Description =
                 "WHAT:\n" +
-                "Projected revenue for the next 3 calendar months.\n\n" +
+                "Projected fee billed for the 3 months after the latest month in the billing history (the tile names them). Posting runs behind, so some of them may already be over.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Short-horizon cash visibility for billing-cycle planning and CFO conversations. The most reliable forecast window since seasonality and trend signals are strongest in the near term.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -236,7 +236,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Forecast — Next 12 Months",
             Description =
                 "WHAT:\n" +
-                "Projected revenue across the next 12 calendar months.\n\n" +
+                "Projected fee billed across the 12 months after the latest month in the billing history (the tile names them).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Annual revenue projection. Assumes the firm continues to win new work at historical pace (steady-state going-concern view). Use \"Months of Runway\" alongside this for the no-new-wins downside scenario.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -273,13 +273,50 @@ internal static partial class FinancialMetricDefinitions
                 "Italic + amber when not-yet-posted invoices are in the figure.",
             Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(TotalFee) over the client's projects"
         };
+        // R15a (second review 21 Dec): the Clients grid's labour is PRSummaryMain.LaborCost over the client's projects, not the
+        // Overview's time codes 10-60, so the three columns say what they are instead of borrowing the project entries.
+        d["Client_Multiplier"] = new FinancialMetricDefinition
+        {
+            Key = "Client_Multiplier",
+            DisplayName = "Client Multiplier",
+            Description =
+                "WHAT:\n" +
+                "Dollars billed for every dollar of labour cost, over every project of the client (active and closed).\n\n" +
+                "WHY IT MATTERS:\n" +
+                "Red below 2.0, amber from 2.0 to 3.0, green from 3.0. It does not subtract overhead or outside costs; Margin and Profit beside it do.\n\n" +
+                "HOW IT IS CALCULATED:\n" +
+                "The client's billing (posted + invoices issued but not yet posted) divided by its labour cost, each summed over the projects first, USA projects at the USD to CAD rate. Labour cost is the project labour cost Deltek posts (PRSummaryMain). The Overview adds up timesheet cost of time codes 10 to 60 instead, so the two can differ. Shows a dash when no labour cost is posted.",
+            Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(PRSummaryMain.LaborCost) over the client's projects"
+        };
+        d["Client_Margin"] = new FinancialMetricDefinition
+        {
+            Key = "Client_Margin",
+            DisplayName = "Client Net Margin",
+            Description =
+                "WHAT:\n" +
+                "The client's net profit as a share of what was billed, over every project of the client (active and closed).\n\n" +
+                "HOW IT IS CALCULATED:\n" +
+                "Client Net Profit divided by the client's billing (posted + invoices issued but not yet posted).",
+            Formula = "Client Net Profit / SUM(FeeBilled + UnpostedFeeBilled)"
+        };
+        d["Client_Profit"] = new FinancialMetricDefinition
+        {
+            Key = "Client_Profit",
+            DisplayName = "Client Net Profit",
+            Description =
+                "WHAT:\n" +
+                "What the client's projects made after labour, outside costs and a share of overhead, active and closed.\n\n" +
+                "HOW IT IS CALCULATED:\n" +
+                "The client's billing (posted + invoices issued but not yet posted) minus its labour cost (the project labour cost Deltek posts), minus every supplier invoice on its projects (subconsultants and any other), minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.",
+            Formula = "Billing - LaborCost - supplier invoices - LaborCost * OverheadRate"
+        };
         d["HealthyProjects"] = new FinancialMetricDefinition
         {
             Key = "HealthyProjects",
             DisplayName = "Healthy Projects",
             Description =
                 "WHAT:\n" +
-                "Number of projects currently assessed as High Confidence.\n\n" +
+                "Number of projects currently assessed as High Confidence. A project with no hours budget is not rated and not counted.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows how much of the portfolio is financially stable right now.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -297,6 +334,19 @@ internal static partial class FinancialMetricDefinitions
                 "Identifies the workload needing attention before it becomes critical.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Counts projects classified as Watch by Delivery Risk.",
+            Formula = ""
+        };
+        d["AtRiskProjects"] = new FinancialMetricDefinition
+        {
+            Key = "AtRiskProjects",
+            DisplayName = "At Risk Projects",
+            Description =
+                "WHAT:\n" +
+                "Number of projects currently assessed as At Risk.\n\n" +
+                "WHY IT MATTERS:\n" +
+                "Hours are running ahead of billing; the next step is Critical.\n\n" +
+                "HOW IT IS CALCULATED:\n" +
+                "Counts projects classified as At Risk by Delivery Risk.",
             Formula = ""
         };
         d["CriticalProjects"] = new FinancialMetricDefinition

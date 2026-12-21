@@ -153,12 +153,14 @@ public sealed class OverviewBarAndAnalyticsNameTests
                  })
             Assert.Single(Regex.Matches(financials, Regex.Escape(binding)));
 
+        // Row 10464: the peer fee band read ±50% (the estimator uses ±15%, then ±30%), and the split and the target were stated
+        // as fixed figures although both come from the boxes.
         // The rate explanation that was the bar's tooltip: its method detail kept, its "most projects use peer-based"
         // corrected, because Target Rate is the default (FinancialsViewModel._useTargetRateBudget = true) and under it the
         // formula sets every budget (FinancialsService: "Target Rate mode: formula for everything").
-        Assert.Contains("median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity).", financials, StringComparison.Ordinal);
+        Assert.Contains("the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found) and 50+ hours, best match on construction type, category and phase, the 8 closest in fee.", financials, StringComparison.Ordinal);
         Assert.Contains("(Fee / Target) × (Combined / Rate). Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found.", financials, StringComparison.Ordinal);
-        Assert.Contains("Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.", financials, StringComparison.Ordinal);
+        Assert.Contains("the engineering and drafting rates set how they are split (474 and 655 give 58% / 42%). The target is a setting you choose, not a measured figure.", financials, StringComparison.Ordinal);
         Assert.DoesNotContain("Most projects use peer-based estimates", financials, StringComparison.Ordinal);
         Assert.DoesNotContain("Most budgets come from", financials, StringComparison.Ordinal);
 
