@@ -147,7 +147,10 @@ public sealed class OverviewBarAndAnalyticsNameTests
         {
             var (start, end) = Span(heading);
             foreach (var figure in figures)
+            {
+                Assert.True(cells.ContainsKey(figure), $"no cell shows Headline.{figure}");
                 Assert.InRange(cells[figure], start, end);
+            }
         }
     }
 
