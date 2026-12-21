@@ -1,6 +1,6 @@
 # Operations - HANDOVER
 
-## STATE NOW - 20 Dec 20:53, date read (session a484950d, Operations lead; before Ian's reboot). Read first.
+## STATE NOW - 20 Dec 20:58, date read (session a484950d, Operations lead; before Ian's reboot). Read first.
 
 **Where it stands.** Nothing of mine unpushed or half-done; local develop fast-forwarded to origin 188d2fba (other leads'
 work). No Debug app or test host of mine running. Not released firm-wide (Ian's word, after Christmas).
@@ -12,7 +12,7 @@ work). No Debug app or test host of mine running. Not released firm-wide (Ian's 
   hard-coded org now empty; regionRollup test has the same weakness).
 - Omar US-entry dossier: Ian decided 18:2x "leave" - stays untracked, never to GitHub (#157101). Not waiting on him.
 
-**NEXT - Ian's choice, 20 Dec 21:0x (#157535): board row 10431, a how-to + videos for Financials so he can release it to
+**NEXT - Ian's choice, 20 Dec 20:5x, before the 20:58 commit (#157535): board row 10431, a how-to + videos for Financials so he can release it to
 partners.** "I think my next steps are a how to and some videos so I can release the financials to partners." Reuse the
 Standard Details V41 how-to method, do not build a new pipeline: Framework lanes/2026-12-18/ PLAN-SD-HOWTO-V41-FILMING.md,
 PROGRESS-SD-HOWTO-V41-FILM.md, BRIEF/PROMPT-SD-HOWTO-V41-PREP.md, BRIEF/PROMPT-SD-HOWTO-FRAME-CHECK.md,
