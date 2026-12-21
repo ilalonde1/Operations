@@ -29,6 +29,7 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
     private readonly string _dbName = "KorWorkloadGuardTest_" + Guid.NewGuid().ToString("N");
     private string _cs = string.Empty;
     private bool _available;
+    private const string LocalDbAbsent = "LocalDB (MSSQLLocalDB) did not open in this class's InitializeAsync, so the SQL guard was not exercised.";
 
     // T04 (row 2451): ONE store per fixture. EnsureTablesAsync sets AllowsNotesWithoutPriority on the
     // instance it runs on; a new store per access had it false, so the 0-5 (migration 013) paths never ran.
@@ -39,8 +40,8 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
     {
         // D100 (Codex 20 Dec): only "LocalDB is not there" makes these tests stand down - the master connection does not
         // open. It used to be ANY SqlException from CREATE DATABASE, so a real fault (permissions, a bad statement) also
-        // passed green. Once LocalDB answers, every failure is a failure. (Standing down is still an early return per test:
-        // xunit 2.9.2 has no runtime skip, and a real one needs a package in the csproj - ledger NEEDS, lead.)
+        // passed green. Once LocalDB answers, every failure is a failure. Standing down is reported SKIPPED, not passed
+        // ([StandDownFact] + StandDown.Unless, round 2), from what this method found - no second probe.
         try
         {
             await using var probe = new SqlConnection(MasterCs);
@@ -122,10 +123,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         }
     }
 
-    [Fact]
+    [StandDownFact]
     public async Task WriteToASupersededMeetingIsRefusedAndChangesNothing()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
 
         // The meeting a user had open, with a project already on it...
         var opened = await InsertMeetingAsync(new DateTime(2026, 8, 10), createdAt: new DateTime(2026, 8, 10, 16, 5, 0));
@@ -148,10 +149,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         Assert.Null(Assert.Single(meetings, m => m.Id == opened).Notes);
     }
 
-    [Fact]
+    [StandDownFact]
     public async Task WriteToTheLatestMeetingIsAccepted()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
 
         await InsertMeetingAsync(new DateTime(2026, 8, 10), createdAt: new DateTime(2026, 8, 10, 16, 5, 0));
         var latest = await InsertMeetingAsync(new DateTime(2026, 8, 24), createdAt: new DateTime(2026, 8, 24, 16, 45, 0));
@@ -167,10 +168,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
             await Store.GetAllMeetingsAsync(), m => m.Id == latest).Notes);
     }
 
-    [Fact]
+    [StandDownFact]
     public async Task LatestIsBrokenByCreatedAtWhenTwoMeetingsShareADate()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
 
         // Not hypothetical: 2026-07-27 carries two meetings in production, ten minutes apart.
         // The store must break the tie exactly as the UI's ORDER BY does, or the two disagree
@@ -183,10 +184,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         Assert.True(await Store.UpsertProjectPriorityAsync(later, "01809-01", 1, null));
     }
 
-    [Fact]
+    [StandDownFact]
     public async Task ClearingAPriorityOnASupersededMeetingIsAlsoRefused()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
 
         // Priority 0 takes the DELETE branch, which is a different statement from the MERGE
         // and therefore needs its own guard — a deletion is as destructive as a write.
@@ -199,10 +200,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         Assert.Single(await Store.GetProjectsForMeetingAsync(opened));
     }
 
-    [Fact]
+    [StandDownFact]
     public async Task CarryForwardIsExemptSoASecondCreatorCannotLeaveAnEmptyMeeting()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
 
         // CreateMeetingAsync and CarryForwardProjectsAsync are two calls. If somebody creates a
         // third meeting in the gap, guarding the copy would leave the new meeting empty. The
@@ -226,10 +227,10 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
     /// <summary>T04/C06 (row 2451): a fresh table has the 0-5 CHECK, so this fixture's one store runs the
     /// migration-013 paths: a note keeps a job at Priority 0, a whitespace-only note (CR/LF, tab) on a
     /// Priority 0 row deletes it, and carry-forward copies a P0 row only while it has a real note.</summary>
-    [Fact]
+    [StandDownFact]
     public async Task OnThe0To5Check_AWhitespaceOnlyNoteRemovesTheP0Row_AndOnlyRealNotesCarryForward()
     {
-        if (!_available) return;
+        StandDown.Unless(_available, LocalDbAbsent);
         Assert.True(Store.AllowsNotesWithoutPriority);
 
         var source = await InsertMeetingAsync(new DateTime(2026, 8, 10), createdAt: new DateTime(2026, 8, 10, 16, 5, 0));
