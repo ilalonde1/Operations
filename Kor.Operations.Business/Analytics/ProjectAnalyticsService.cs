@@ -88,6 +88,7 @@ FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
    AND (pctf.WBS2 IS NULL OR LTRIM(RTRIM(pctf.WBS2)) = '')
+   AND (pctf.WBS3 IS NULL OR LTRIM(RTRIM(pctf.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
     ON em.Employee = pr.ProjMgr
 LEFT JOIN [{_catalog}].dbo.EMMain em2
