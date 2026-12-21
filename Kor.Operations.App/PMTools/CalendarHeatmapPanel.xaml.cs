@@ -34,72 +34,97 @@ namespace Kor.Operations.PMTools
 
         public ObservableCollection<CalendarDayCell> CalendarDayCells { get; }
 
+        /// <summary>The calendar reads its own range, the 365 days to today, whatever the grid's period (D44: the
+        /// note under the month says so). D42 (Codex 20 Dec): a failed read is said in the panel, not thrown.</summary>
         public async Task LoadAsync()
         {
-            var startDate = DateTime.Today.AddDays(-365);
+            var startDate = DateTime.Today.AddDays(-364);
+            var endDate = StaffUtilizationPeriod.EndBefore(DateTime.Today); // D44: nothing dated after today
+            RangeNoteText.Text = $"Calendar: {startDate:d MMM yyyy} to {DateTime.Today:d MMM yyyy} (its own year, not the grid's period)";
 
-            _allDayData = await Task.Run(() =>
+            try
             {
-                var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-                var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-                var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
-                    _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
+                _allDayData = await Task.Run(() => ReadDays(startDate, endDate)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Staff calendar for {Employee} failed.", _staff.EmployeeId);
+                _allDayData = new Dictionary<DateTime, List<DayProjectEntry>>();
+                BuildMonth();
+                RangeNoteText.Text = $"Could not load the calendar from Deltek: {ex.Message}. Close and reopen to try again.";
+                return;
+            }
 
-                using var cn = factory.Create();
-                cn.Open();
+            BuildMonth();
+        }
 
-                using var cmd = cn.CreateCommand();
-                cmd.CommandTimeout = SqlTimeouts.UiFacing;
-                cmd.CommandText = $@"
+        private Dictionary<DateTime, List<DayProjectEntry>> ReadDays(DateTime startDate, DateTime endDate)
+        {
+            var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
+            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
+            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
+                _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
+
+            using var cn = factory.Create();
+            cn.Open();
+
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            // D44 (Codex 20 Dec): billable hours by the parent grid's test (StaffUtilizationWindow.UtilizationSql:
+            // labour code not admin / non-billable and WBS1 a real job), so the calendar's billable % matches the grid.
+            cmd.CommandText = $@"
 SELECT t.TransDate, t.WBS1, pr.Name,
-       SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs
+       SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs,
+       SUM(CASE WHEN t.LaborCode NOT IN ({LaborCodes.Admin}, {LaborCodes.NonBillable})
+                 AND t.WBS1 NOT LIKE '[A-Z]%' AND t.WBS1 NOT LIKE '9[A-Z]%' AND t.WBS1 NOT LIKE '99%'
+                THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs
 FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.PR pr
        ON pr.WBS1 = t.WBS1
       AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 WHERE t.Employee = ?
   AND t.TransDate >= ?
+  AND t.TransDate < ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.TransDate, t.WBS1, pr.Name
 ORDER BY t.TransDate";
 
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = _staff.EmployeeId });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = _staff.EmployeeId });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endDate });
 
-                var result = new Dictionary<DateTime, List<DayProjectEntry>>();
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
+            var result = new Dictionary<DateTime, List<DayProjectEntry>>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (r.IsDBNull(0)) continue;
+                var raw = r.GetValue(0);
+                DateTime date;
+                if (raw is DateTime dt) date = dt.Date;
+                else if (DateTime.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), out var p)) date = p.Date;
+                else continue;
+
+                var wbs1 = GetTrimmed(r, 1);
+                var name = GetTrimmed(r, 2);
+                var totalHours = GetDouble(r, 3);
+                if (Math.Abs(totalHours) < 0.005) continue; // D44: a net negative (a correction) is kept, signed
+
+                if (!result.TryGetValue(date, out var entries))
                 {
-                    if (r.IsDBNull(0)) continue;
-                    var raw = r.GetValue(0);
-                    DateTime date;
-                    if (raw is DateTime dt) date = dt.Date;
-                    else if (DateTime.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), out var p)) date = p.Date;
-                    else continue;
-
-                    var wbs1 = GetTrimmed(r, 1);
-                    var name = GetTrimmed(r, 2);
-                    var totalHours = GetDouble(r, 3);
-                    if (totalHours <= 0) continue;
-
-                    if (!result.TryGetValue(date, out var entries))
-                    {
-                        entries = new List<DayProjectEntry>();
-                        result[date] = entries;
-                    }
-
-                    entries.Add(new DayProjectEntry
-                    {
-                        Wbs1 = wbs1,
-                        ProjectName = string.IsNullOrWhiteSpace(name) ? wbs1 : name,
-                        Hours = totalHours,
-                    });
+                    entries = new List<DayProjectEntry>();
+                    result[date] = entries;
                 }
 
-                return result;
-            }).ConfigureAwait(true);
+                entries.Add(new DayProjectEntry
+                {
+                    Wbs1 = wbs1,
+                    ProjectName = string.IsNullOrWhiteSpace(name) ? wbs1 : name,
+                    Hours = totalHours,
+                    BillableHours = GetDouble(r, 4),
+                });
+            }
 
-            BuildMonth();
+            return result;
         }
 
         private void BuildMonth()
@@ -108,7 +133,7 @@ ORDER BY t.TransDate";
             var lastDay = firstDay.AddMonths(1).AddDays(-1);
             var maxProjectHours = _allDayData.Values
                 .SelectMany(e => e)
-                .Select(e => e.Hours)
+                .Select(e => Math.Abs(e.Hours))
                 .DefaultIfEmpty(1)
                 .Max();
 
@@ -132,35 +157,7 @@ ORDER BY t.TransDate";
                 };
 
                 if (!isOutsideMonth && _allDayData.TryGetValue(day, out var entries) && entries.Count > 0)
-                {
-                    var totalHours = entries.Sum(x => x.Hours);
-                    var ordered = entries
-                        .OrderBy(x => x.IsOverhead)
-                        .ThenByDescending(x => x.Hours)
-                        .ToList();
-                    var visibleSegments = ordered.Take(5).ToList();
-
-                    cell.Projects = ordered;
-                    cell.TotalHours = totalHours;
-                    cell.HasOverhead = ordered.Any(x => x.IsOverhead);
-                    var billableHours = ordered.Where(x => !x.IsOverhead).Sum(x => x.Hours);
-                    cell.BillablePct = totalHours > 0 ? billableHours / totalHours : 0;
-                    cell.BillablePctLabel = $"{cell.BillablePct:P0} billable";
-                    cell.BillableBarWidth = cell.BillablePct * 100.0;
-                    cell.UnbillableBarWidth = (1.0 - cell.BillablePct) * 100.0;
-                    cell.IsEmpty = false;
-                    cell.OverflowLabel = ordered.Count > 5 ? $"+{ordered.Count - 5} more" : "";
-                    cell.OverflowTooltip = string.Join("\n", ordered.Skip(5).Select(x => $"{TruncateName(x.ProjectName, 24)}  {x.Hours:0.0} hrs"));
-                    cell.Segments = visibleSegments.Select(x => new BarSegment
-                    {
-                        Proportion = totalHours <= 0 ? 0 : x.Hours / totalHours,
-                        Wbs1 = x.Wbs1,
-                        TooltipText = $"{x.ProjectName}: {x.Hours:0.0} hrs",
-                        IsOverhead = x.IsOverhead,
-                        WidthPx = (x.Hours / maxProjectHours) * 70.0,
-                        ShortLabel = $"{TruncateName(x.ProjectName, 18)}  {x.Hours:0.0}",
-                    }).ToList();
-                }
+                    cell.Fill(entries, maxProjectHours);
 
                 cells.Add(cell);
             }
@@ -196,11 +193,6 @@ ORDER BY t.TransDate";
             NextMonthButton.IsEnabled = _currentMonth < todayMonth;
         }
 
-        private static string TruncateName(string name, int max)
-        {
-            if (name.Length <= max) return name;
-            return name.Substring(0, max - 1) + "";
-        }
 
     }
 }

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Kor.Operations.PMTools
@@ -11,7 +12,11 @@ namespace Kor.Operations.PMTools
         public string Wbs1 { get; set; } = "";
         public string ProjectName { get; set; } = "";
         public double Hours { get; set; }
-        public bool IsOverhead => Wbs1.StartsWith("99999", StringComparison.Ordinal);
+        public double BillableHours { get; set; }
+        /// <summary>D44 (Codex 20 Dec): no billable hours by the parent grid's test (labour code not 70/80 and WBS1 a real
+        /// job, read in the calendar SQL), so admin on a real job and 99-, 9-letter and letter codes are overhead here too;
+        /// it used to be only WBS1 starting 99999.</summary>
+        public bool IsOverhead => Math.Abs(BillableHours) < 0.005;
     }
 
     public sealed class CalendarDayCell : INotifyPropertyChanged
@@ -114,6 +119,49 @@ namespace Kor.Operations.PMTools
         public string BillablePctLabel { get; set; } = "";
         public double BillableBarWidth { get; set; }
         public double UnbillableBarWidth { get; set; }
+
+        /// <summary>Fills this day from its project entries (out of BuildMonth so it can be tested).
+        /// D44 (Codex 20 Dec): hours are signed (a -2 correction nets against +8: the day shows 6, as the grid adds it);
+        /// billable % is the day's billable hours (the parent grid's test) over its net hours, held to 0-100%; bar
+        /// widths and shares use the size of each entry, so a correction never draws a negative width.</summary>
+        public void Fill(List<DayProjectEntry> entries, double maxProjectHours)
+        {
+            var totalHours = entries.Sum(x => x.Hours);
+            var sizeTotal = entries.Sum(x => Math.Abs(x.Hours));
+            if (maxProjectHours <= 0) maxProjectHours = 1;
+            var ordered = entries
+                .OrderBy(x => x.IsOverhead)
+                .ThenByDescending(x => x.Hours)
+                .ToList();
+            var visibleSegments = ordered.Take(5).ToList();
+
+            Projects = ordered;
+            TotalHours = totalHours;
+            HasOverhead = ordered.Any(x => x.IsOverhead);
+            var billableHours = ordered.Sum(x => x.BillableHours);
+            BillablePct = totalHours > 0 ? Math.Clamp(billableHours / totalHours, 0.0, 1.0) : 0;
+            BillablePctLabel = $"{BillablePct:P0} billable ({billableHours:0.0} of {totalHours:0.0} hrs)";
+            BillableBarWidth = BillablePct * 100.0;
+            UnbillableBarWidth = (1.0 - BillablePct) * 100.0;
+            IsEmpty = false;
+            OverflowLabel = ordered.Count > 5 ? $"+{ordered.Count - 5} more" : "";
+            OverflowTooltip = string.Join("\n", ordered.Skip(5).Select(x => $"{TruncateName(x.ProjectName, 24)}  {x.Hours:0.0} hrs"));
+            Segments = visibleSegments.Select(x => new BarSegment
+            {
+                Proportion = sizeTotal <= 0 ? 0 : Math.Abs(x.Hours) / sizeTotal,
+                Wbs1 = x.Wbs1,
+                TooltipText = $"{x.ProjectName}: {x.Hours:0.0} hrs",
+                IsOverhead = x.IsOverhead,
+                WidthPx = Math.Min(1.0, Math.Abs(x.Hours) / maxProjectHours) * 70.0,
+                ShortLabel = $"{TruncateName(x.ProjectName, 18)}  {x.Hours:0.0}",
+            }).ToList();
+        }
+
+        internal static string TruncateName(string name, int max)
+        {
+            if (name.Length <= max) return name;
+            return name.Substring(0, max - 1) + "";
+        }
 
         private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
         {

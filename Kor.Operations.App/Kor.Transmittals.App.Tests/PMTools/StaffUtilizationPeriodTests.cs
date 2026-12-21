@@ -20,7 +20,8 @@ public sealed class StaffUtilizationPeriodTests
         Assert.Equal(84, p.Days);
         Assert.Equal(12.0, p.Weeks, 9);
         Assert.Equal("12-Wk", p.ShortLabel);
-        Assert.Equal(new DateTime(2026, 9, 25), p.StartFrom(new DateTime(2026, 12, 18, 15, 30, 0)));
+        // D40 (Codex 20 Dec): 84 dates ending today, 26 Sep to 18 Dec (it was 25 Sep onward with no end: 85 dates).
+        Assert.Equal(new DateTime(2026, 9, 26), p.StartFrom(new DateTime(2026, 12, 18, 15, 30, 0)));
     }
 
     [Fact]
@@ -57,8 +58,8 @@ public sealed class StaffUtilizationPeriodTests
         Assert.DoesNotContain(StaffUtilizationPeriod.Options(new DateTime(2027, 1, 20)), o => o.ShortLabel == "YTD");
 
         var ytd = Assert.Single(StaffUtilizationPeriod.Options(new DateTime(2026, 12, 18)), o => o.ShortLabel == "YTD");
-        Assert.Equal(351, ytd.Days);              // 1 Jan to 18 Dec 2026
-        Assert.Equal(351 / 7.0, ytd.Weeks, 9);
+        Assert.Equal(352, ytd.Days);              // 1 Jan to 18 Dec 2026, both read (D40: it was 351, today left out of the divisor)
+        Assert.Equal(352 / 7.0, ytd.Weeks, 9);
         Assert.Equal(new DateTime(2026, 1, 1), ytd.StartFrom(new DateTime(2026, 12, 18)));
     }
 }
