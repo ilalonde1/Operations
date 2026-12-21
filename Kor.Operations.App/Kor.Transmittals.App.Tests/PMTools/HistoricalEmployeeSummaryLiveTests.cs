@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Kor.Operations.Data;
+using Kor.Operations.Financials;
 using Kor.Operations.PMTools;
 using Xunit;
 using Xunit.Abstractions;
@@ -67,6 +69,94 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         Assert.All(hours, h => Assert.True(string.IsNullOrWhiteSpace(h.SourceEmployeeId)
             || h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase),
             $"{h.SourceEmployeeId} was folded into {h.EmployeeId} with no approved link"));
+    }
+
+    /// <summary>
+    /// Ian 21 Dec ("yes to both", #157880): the value half of the grade measured BOTH ways, for him to choose. LIFETIME (the
+    /// grade today): a job's billed per production hour over its whole life. WINDOW: the same grade built from the last
+    /// ReviewWindowMonths only, billing and hours. Same builder, same people, same billable half; only the project rows
+    /// differ, and the fee bands stay on the whole contract fee. Read-only; prints; asserts the sample and that the unposted
+    /// billing rebuilt here equals the loader's.
+    /// LIMITS: billing is by month and hours by day, so the window's first month is whole for billing; bills follow the work,
+    /// so jobs started lately read low in WINDOW. No approved earlier-ID links are applied. A same-class fault it would NOT
+    /// show: billing posted to the wrong month.
+    /// </summary>
+    [LiveFinancialsFact]
+    [Trait("Kind", "Report")]
+    public async System.Threading.Tasks.Task LiveGradesBothWays()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
+        var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.FinancialsOptions>(sp);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var from = DateTime.Today.AddMonths(-EmployeePerformanceService.ReviewWindowMonths);
+        var fromPeriod = from.Year * 100 + from.Month;
+        // Invoices issued per job and month, on the loader's own basis (D17), in the job's currency.
+        var issued = new Dictionary<string, Dictionary<int, double>>(StringComparer.OrdinalIgnoreCase);
+        var factory = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<VpOdbcDsnFactory>(sp);
+        using (var cn = factory.Create())
+        {
+            cn.Open();
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = 300;
+            cmd.CommandText = $@"SELECT WBS1, Period, SUM(-Amount) FROM [{DeltekCatalogValidator.ResolveCatalog(odbc.Catalog)}].dbo.LedgerAR
+WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240') GROUP BY WBS1, Period";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                if (r.IsDBNull(0) || r.IsDBNull(1) || r.IsDBNull(2)) continue;
+                var job = Convert.ToString(r.GetValue(0), inv)!.Trim();
+                if (!issued.TryGetValue(job, out var m)) issued[job] = m = new Dictionary<int, double>();
+                var period = Convert.ToInt32(r.GetValue(1), inv);
+                m[period] = m.GetValueOrDefault(period) + Convert.ToDouble(r.GetValue(2), inv);
+            }
+        }
+
+        var usd = OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate);
+        var recent = hours.GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (Eng: g.Sum(h => h.RecentEngHrs), Draft: g.Sum(h => h.RecentDraftHrs)), StringComparer.OrdinalIgnoreCase);
+        static int Per(PeriodRevenue p) => int.TryParse(p.Period, out var v) ? v : 0;
+        double Unposted(HistoricalProjectRow p, int since)
+        {
+            if (!issued.TryGetValue(p.Wbs1, out var m)) return 0;
+            var fx = OrgFx.IsUsaOrg(p.Org) ? usd : 1.0;
+            var posted = (p.RevenueTimeline ?? new List<PeriodRevenue>()).GroupBy(Per).ToDictionary(g => g.Key, g => g.Sum(x => x.Revenue));
+            return m.Where(kv => kv.Key >= since).Sum(kv => Math.Max(0, kv.Value * fx - posted.GetValueOrDefault(kv.Key)));
+        }
+
+        var mine = rows.Sum(p => Unposted(p, 0));
+        var loader = rows.Sum(p => p.UnpostedFeeBilled);
+        _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {rows.Count} jobs; unposted billing, all time: here {mine:N0}, the loader {loader:N0}; window from {fromPeriod}.");
+        Assert.True(Math.Abs(mine - loader) < 1.0, $"unposted billing rebuilt as {mine:N2}, the loader says {loader:N2}");
+
+        var windowRows = rows.Select(p => new HistoricalProjectRow
+        {
+            Wbs1 = p.Wbs1, Name = p.Name, Pm = p.Pm, DraftingManager = p.DraftingManager, Phase = p.Phase, Status = p.Status, Org = p.Org,
+            OpenDate = p.OpenDate, CloseDate = p.CloseDate, ConstructionType = p.ConstructionType, Fee = p.Fee, HourlyRevenue = p.HourlyRevenue,
+            FeeBilled = (p.RevenueTimeline ?? new List<PeriodRevenue>()).Where(x => Per(x) >= fromPeriod).Sum(x => x.Revenue),
+            UnpostedFeeBilled = Unposted(p, fromPeriod),
+            EngHrs = recent.GetValueOrDefault(p.Wbs1).Eng, DraftHrs = recent.GetValueOrDefault(p.Wbs1).Draft,
+        }).ToList();
+
+        var life = EmployeePerformanceService.Build(rows, hours, excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var window = EmployeePerformanceService.Build(windowRows, hours, excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        LiveReport.RequireSample("graded people", life.Values.Count(r => r.HasGrade), 2);
+        static string G(EmployeeSummaryRow r) => r.HasGrade
+            ? $"{r.ProductivityScore,3:N0} {r.ProductivityGrade,-3} ({r.ScoreLow,3:N0}-{r.ScoreHigh,3:N0}) value {r.ValueIndex:0.00} vs typ {r.EfficiencyScore,3:N0}, {r.ValueProjects,3} jobs" : "n/a " + r.NoGradeReason;
+        foreach (var r in life.Values.OrderBy(r => r.GradeRole).ThenByDescending(r => r.HasGrade).ThenByDescending(r => r.ProductivityScore))
+        {
+            var w = window[r.EmployeeId];
+            _out.WriteLine($"{r.EmployeeName,-24} {r.GradeRole,-11} bill {r.BillableRateScore,3:N0} | LIFETIME {G(r)} | WINDOW {G(w)} | {(r.HasGrade && w.HasGrade ? (w.ProductivityScore - r.ProductivityScore).ToString("+0;-0;0", inv) : "-")}");
+        }
+
+        var counted = rows.Where(p => p.FeeBilledWithUnposted > 0 && recent.TryGetValue(p.Wbs1, out var h) && h.Eng + h.Draft > 0).ToList();
+        var old = counted.Count(p => p.TotalEngDraft - recent[p.Wbs1].Eng - recent[p.Wbs1].Draft > 0.1 * p.TotalEngDraft);
+        _out.WriteLine($"Jobs with billing and hours in the window: {counted.Count}; {old} of them had more than 10% of their production hours before it.");
     }
 
     /// <summary>
