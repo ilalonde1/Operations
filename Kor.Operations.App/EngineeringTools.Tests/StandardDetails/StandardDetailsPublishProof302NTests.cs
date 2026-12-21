@@ -446,6 +446,7 @@ WHERE Document = @d AND SheetNumber = @s AND ViewElementId = @v;", cn, tx))
     private static string Sha256(string path)
     {
         // The app's one file hasher (row 9674), so the proof compares what the publish records.
+        // sync-over-async OK: test helper on an xUnit worker thread with no synchronization context; the hash is a file read
         return StandardDetailsFileStore.Sha256OfFileAsync(path).GetAwaiter().GetResult();
     }
 

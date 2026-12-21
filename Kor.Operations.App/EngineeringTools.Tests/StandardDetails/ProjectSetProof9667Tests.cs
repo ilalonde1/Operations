@@ -70,7 +70,7 @@ public sealed class ProjectSetProof9667Tests
     [ProofFact("KOR_PROJECTSET_PROOF_RETIRE")]
     public async Task Retire_the_temporary_job_set()
     {
-        var id = int.Parse(Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_RETIRE")!.Trim());
+        var id = int.Parse(Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_RETIRE")!.Trim(), System.Globalization.CultureInfo.InvariantCulture);
         // review 4932: retire ONLY the TEST set - the id must be a live job set of KOR_PROJECTSET_PROOF_JOB named SetName, read first
         var job = (Environment.GetEnvironmentVariable("KOR_PROJECTSET_PROOF_JOB") ?? "").Trim();
         Assert.False(job.Length == 0, "set KOR_PROJECTSET_PROOF_JOB to the TEST set's job number: the set is read before it is retired");

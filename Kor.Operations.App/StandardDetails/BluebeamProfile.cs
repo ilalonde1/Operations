@@ -109,6 +109,7 @@ internal static class BluebeamProfile
         // the same file and leaves it as it was (review 5645). Older profiles are never read instead.
         if (ActiveProfile(profileFolder) is not { } bpx) return null;
         XDocument doc;
+        // silent-catch OK: an unreadable profile lists nothing by design (the comment above); AddMissing then fails on it and says so.
         try { doc = XDocument.Load(bpx); }
         catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { return null; }
 

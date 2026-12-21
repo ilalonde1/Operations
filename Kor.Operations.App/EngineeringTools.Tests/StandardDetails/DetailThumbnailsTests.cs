@@ -138,14 +138,14 @@ public sealed class DetailThumbnailsTests
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             var frame = new DispatcherFrame();
-            async void Run()
+            async Task Run()
             {
                 try { await test(); }
                 catch (Exception ex) { failure = ex; }
                 finally { frame.Continue = false; }
             }
 
-            Run();
+            _ = Run(); // never faults: every exception is kept in failure, and the frame below waits for the finally
             if (failure is null) Dispatcher.PushFrame(frame);
         });
         thread.SetApartmentState(ApartmentState.STA);

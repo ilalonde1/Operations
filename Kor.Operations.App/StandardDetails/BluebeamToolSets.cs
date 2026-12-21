@@ -226,7 +226,11 @@ internal static class BluebeamToolSets
         {
             if (!keepStaging && staging is not null && Directory.Exists(staging))
             {
-                try { Directory.Delete(staging, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                try { Directory.Delete(staging, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Serilog.Log.Warning(ex, "Standard Details: the Bluebeam staging folder {Staging} was not removed; delete it by hand.", staging);
+                }
             }
         }
     }

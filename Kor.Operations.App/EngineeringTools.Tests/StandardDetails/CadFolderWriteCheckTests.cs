@@ -83,6 +83,7 @@ public sealed class CadFolderWriteCheckTests : IDisposable
 
             if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
         }
+        // silent-catch OK: best-effort test cleanup; a temp folder left behind is not a test failure
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // a temp folder left behind is not a test failure

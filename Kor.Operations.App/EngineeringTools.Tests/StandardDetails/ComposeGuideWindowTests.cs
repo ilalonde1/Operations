@@ -1198,7 +1198,7 @@ public sealed class ComposeGuideWindowTests
             Window.SearchBox.Text = text;
             var load = Window.LoadDetailsAsync();
             Pump(() => load.IsCompleted);
-            load.GetAwaiter().GetResult();
+            load.GetAwaiter().GetResult(); // sync-over-async OK: the pump above waited until the task completed; this only surfaces its exception
         }
 
         internal void Add(int row)

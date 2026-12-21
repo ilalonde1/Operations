@@ -306,6 +306,8 @@ internal sealed class AuthoringFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // The caller says "cannot be reached" in its own words; the log keeps the cause that message leaves out.
+            Serilog.Log.Warning(ex, "Standard Details: the authoring file {File} could not be stamped", file);
             return null;
         }
     });

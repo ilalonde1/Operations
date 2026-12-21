@@ -207,6 +207,7 @@ internal sealed class DrafterBridgeClient
             var info = new FileInfo(commandPath);
             return info.Exists ? (long)(info.LastWriteTimeUtc - localUtcAfterWrite).TotalMilliseconds : null;
         }
+        // silent-catch OK: the skew is a timing note for the log line; a command file already gone or unreadable means "not known".
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null;
@@ -328,6 +329,7 @@ internal sealed class FileSystemReplyProbe : IBridgeReplyProbe
     // The name is the search pattern, so the server filters (Operations rule 4): one entry or none comes back, never the outbox.
     public bool Listed(string directory, string fileName)
     {
+        // silent-catch OK: polled while a reply is awaited; not listed this time is asked again, and the wait's timeout says what was lost.
         try { return Directory.EnumerateFiles(directory, fileName).Any(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
@@ -336,6 +338,7 @@ internal sealed class FileSystemReplyProbe : IBridgeReplyProbe
     {
         // File.GetLastWriteTimeUtc answers 1601-01-01 for a file that is not (yet) visible, which logged a reply noticed by
         // change notification before its name showed as a delay of 13,441,248,032,304 ms (8 Dec timed proof): not known instead.
+        // silent-catch OK: polled like Listed; a time that cannot be read is "not known", as the comment above says.
         try { var info = new FileInfo(path); return info.Exists ? info.LastWriteTimeUtc : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
