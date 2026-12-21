@@ -90,6 +90,31 @@ public sealed class PnlPresenterDifferentialTests
         Assert.Equal("net: Polyline (0 points); revexp: 0 children", Cleared(billed: false));
     }
 
+    /// <summary>Codex second review 21 Dec: the net line ran on its own scale (lowest month at the bottom), so 100 then 110
+    /// started at the bottom although both were gains. It now passes through the end of each month's bar.</summary>
+    [Fact]
+    public void TheNetLine_RunsThroughTheEndOfEachBar()
+    {
+        var faults = OnSta(() =>
+        {
+            var s = new Screen();
+            var values = new[] { 100m, 110m, -60m };
+            new PnlCharts(s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels).Show(values, values, values, new[] { "a", "b", "c" });
+            var bars = s.NetCanvas.Children.OfType<Rectangle>().ToList();
+            var list = new List<string>();
+            for (var i = 0; i < bars.Count; i++)
+            {
+                var edge = values[i] >= 0 ? Canvas.GetTop(bars[i]) : Canvas.GetTop(bars[i]) + bars[i].Height;
+                var centre = Canvas.GetLeft(bars[i]) + (bars[i].Width / 2);
+                var at = s.NetLine.Points[i];
+                if (Math.Abs(at.X - centre) > 0.001 || Math.Abs(at.Y - edge) > 0.001)
+                    list.Add($"{V(values[i])}: line {N(at.X)},{N(at.Y)} bar {N(centre)},{N(edge)}");
+            }
+            return bars.Count + " bars; " + string.Join("; ", list);
+        });
+        Assert.Equal("3 bars; ", faults);
+    }
+
     /// <summary>Codex second review 21 Dec, P1: "Both" copies the sign from the Posted screen's view model. Before Posted was
     /// ever opened that was false, not the configured sign, so posted net income showed reversed.</summary>
     [Theory]

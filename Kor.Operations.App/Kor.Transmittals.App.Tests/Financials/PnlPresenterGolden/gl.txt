@@ -54,7 +54,7 @@ grid: 12 columns
     Section=Expenses | LineItem=Total Expenses | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=1 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=-40 | Feb-26 (202602)=-50 | Mar-26 (202603)=-60 | Apr-26 (202604)=0 | Current=-60 | Prior=-50 | MoM=-10 | MoMPct=0.2 | YTD=-150 | TTM=- | PctOfRevenue=-
     Section=Net | LineItem=Net Income | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=2 | SectionGroupType=1 | LineSort=0 | IsAllZero=False | Jan-26 (202601)=60 | Feb-26 (202602)=70 | Mar-26 (202603)=-60 | Apr-26 (202604)=-10 | Current=-60 | Prior=70 | MoM=-130 | MoMPct=-1.857142857142857142857142857 | YTD=70 | TTM=- | PctOfRevenue=-
 canvas net: 5 children
-  Polyline z=1 points=0,5.0769 100,2 200,42 300,26.6154
+  Polyline z=1 points=36.75,5.0286 112.25,2.2 187.75,38.9714 263.25,24.8286
   Rect L=0 T=5.0286 W=73.5 H=16.9714 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
   Rect L=75.5 T=2.2 W=73.5 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
   Rect L=151 T=22 W=73.5 H=16.9714 R=1,1 fill=#FFFCA5A5@0.55 opacity=1 z=0
@@ -171,7 +171,7 @@ grid: 9 columns
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=0 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
     Section=Expenses | LineItem=Total Expenses | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=1 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=-50 | Current=-50 | Prior=- | MoM=- | MoMPct=- | YTD=-50 | TTM=- | PctOfRevenue=-1
 canvas net: 4 children
-  Polyline z=1 points=0,22 150,22 300,22
+  Polyline z=1 points=49.3333,2.2 150,2.2 250.6667,2.2
   Rect L=0 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
   Rect L=100.6667 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
   Rect L=201.3333 T=2.2 W=98.6667 H=19.8 R=1,1 fill=#FF93C5FD@0.55 opacity=1 z=0
@@ -225,7 +225,7 @@ grid: 9 columns
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=0 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
     Section=Expenses | LineItem=Total Expenses | RowKind=GrandTotal | LineGroupCode=0 | SectionSort=1 | SectionGroupType=1 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=-50 | Current=-50 | Prior=- | MoM=- | MoMPct=- | YTD=-50 | TTM=- | PctOfRevenue=-1
 canvas net: 1 children
-  Polyline z=1 points=300,22
+  Polyline z=1 points=150,22
 canvas revexp: 2 children
   Rect L=0 T=38.4 W=320 H=15.6 R=2,2 fill=#FFF97316@1 opacity=0.7 z=0
   Rect L=0 T=2 W=320 H=36.4 R=2,2 fill=#FF22C55E@1 opacity=0.75 z=0
