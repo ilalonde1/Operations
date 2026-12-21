@@ -321,6 +321,109 @@ public sealed class StandardDetailsLiveRenderTests
     }
 
     /// <summary>
+    /// Row 9677: the 9 Dec walk's screens again, on the real windows and the live catalogue, rendered to walk9-*.png to look at
+    /// (%TEMP%\kor-standard-details-live): the Parts header (9), the Standards Registers as an approver sees them - subtitle (3),
+    /// Details (4), Components (5) and Catalogue history (6) - and the composer's View column (7). Read only: the registers are
+    /// given a promoter object on the READ connection so their approver buttons show; nothing is pressed. The disabled Approve
+    /// (8) is StandardDetailsWindowUiTests.Off_looks_off_and_cut_text_says_so (approve-off-on.png): showing it here would need
+    /// the approver role, which a testhost has only by changing process-wide settings (StandardDetailsUiHostTests).
+    /// Does not cover: (1) and (2), which are data (vw_ProjectSetDetails, ProjectSet 1010), or any width but 1250x900.
+    /// A same-class fault it would NOT catch: a column cut at a narrower window, or a history row a later field adds.
+    /// </summary>
+    [Fact]
+    public void Walk_9_Dec_screens_live()
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(outputDirectory);
+        Exception? failure = null;
+        string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "";
+        int historyRows = 0, captureRows = 0, artRows = 0;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var theme = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute);
+                if (!Application.Current!.Resources.MergedDictionaries.Any(d => d.Source == theme))
+                    Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = theme });
+                var config = XDocument.Load(InstalledConfig);
+                AppServices.Initialize(BuildServices(config));
+                string Conn(string name) => config.Descendants("connectionStrings").Elements("add")
+                    .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
+                var read = Conn("KorStandardsDb");
+
+                var window = new StandardDetailsWindow
+                {
+                    Left = -20000, Top = -20000, Width = 1600, Height = 1000,
+                    ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+                };
+                window.Show();
+                Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
+                window.PartsTab.IsChecked = true;
+                var settled = DateTime.UtcNow.AddSeconds(2);
+                Pump(() => DateTime.UtcNow >= settled && window.DocumentsGrid.Items.Cast<object>().Any()
+                           && window.DocumentsGrid.Items.Cast<object>().All(r => Equals(r.GetType().GetProperty("IsPart")?.GetValue(r), true)), TimeSpan.FromSeconds(30));
+                parts = window.HeroSummaryText.Text;
+                Render(window, Path.Combine(outputDirectory, "walk9-08-parts.png"));
+                window.Close();
+
+                var transactions = Environment.GetEnvironmentVariable("KOR_FILESYNC_KORTRANSMITTALSDB") ?? Conn("KorTransmittalsDb");
+                var registers = new RegistersWindow(new KorStandardsReadRepository(read), new StandardDetailsRepository(transactions),
+                    new KorStandardsPromoterRepository(read), canApproveReject: true, actorIdentity: "test")
+                { Left = -20000, Top = -20000, Width = 1250, Height = 900, ShowInTaskbar = false, ShowActivated = false };
+                registers.Show();
+                Pump(() => registers.DetailsGrid.Items.Count > 0 && registers.ComponentsGrid.Items.Count > 0
+                           && registers.ReviewHistoryGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
+                subtitle = registers.SubtitleText.Text;
+                details = registers.DetailSummary.Text;
+                components = registers.ComponentSummary.Text;
+                hidden = string.Join(",", registers.DetailsGrid.Columns.Concat(registers.ComponentsGrid.Columns)
+                    .Where(c => c.Visibility != Visibility.Visible).Select(c => (string)c.Header));
+                Render(registers, Path.Combine(outputDirectory, "walk9-12-registers-details.png"));
+                var tabs = (TabControl)registers.HistoryTab.Parent;
+                tabs.SelectedIndex = 1;
+                Pump(() => true, TimeSpan.Zero);
+                Render(registers, Path.Combine(outputDirectory, "walk9-14-registers-components.png"));
+                registers.HistoryTab.IsSelected = true;
+                Pump(() => true, TimeSpan.Zero);
+                var rows = registers.ReviewHistoryGrid.Items.Cast<System.Data.DataRowView>().ToList();
+                historyRows = rows.Count;
+                history = ((System.Data.DataView)registers.ReviewHistoryGrid.ItemsSource).Table!.TableName;
+                headers = string.Join("|", registers.ReviewHistoryGrid.Columns.Select(c => (string)c.Header));
+                if (rows.Count > 0 && rows[0].Row.Table.Columns.Contains("Field"))
+                {
+                    captureRows = rows.Count(r => (string?)r["Field"] == "Drawing captured");
+                    artRows = rows.Count(r => (string?)r["Field"] is "Png" or "Pdf");
+                }
+                Render(registers, Path.Combine(outputDirectory, "walk9-15-registers-history.png"));
+                registers.Close();
+
+                var composer = new SheetComposerWindow(new KorStandardsReadRepository(read), null, canPublish: false)
+                { Left = -20000, Top = -20000, Width = 1600, Height = 1000, ShowInTaskbar = false, ShowActivated = false };
+                composer.Show();
+                Pump(() => composer.DetailsGrid.Items.Count > 1 && composer.SearchBox.IsEnabled, TimeSpan.FromSeconds(30));
+                Render(composer, Path.Combine(outputDirectory, "walk9-18-composer.png"));
+                composer.Close();
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
+        Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
+        var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\n" +
+                      $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}";
+        File.WriteAllText(Path.Combine(outputDirectory, "walk9.txt"), summary);
+        Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
+        Assert.DoesNotContain("Read-only", subtitle);
+        Assert.DoesNotContain("Utc", headers);
+        Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
+        Assert.Equal(0, artRows);
+    }
+
+    /// <summary>
     /// "Open list as PDF" on the real drawings: the Steel, Concrete and Sheets lists built as the window builds them, every page
     /// checked by ReviewSetLayout, and the cover plus the pages with the longest titles and the largest and narrowest drawings
     /// rendered to list-*.png to look at. Read only; no PDF is opened. Like every test here it passes doing nothing on a machine
