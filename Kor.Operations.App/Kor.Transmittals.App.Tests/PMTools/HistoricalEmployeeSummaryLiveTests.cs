@@ -78,7 +78,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// differ, and the fee bands stay on the whole contract fee. Read-only; prints; asserts the sample and that the unposted
     /// billing rebuilt here equals the loader's.
     /// LIMITS: billing is by month and hours by day, so the window's first month is whole for billing; bills follow the work,
-    /// so jobs started lately read low in WINDOW. No approved earlier-ID links are applied. A same-class fault it would NOT
+    /// so jobs started lately read low in WINDOW. Approved ID links are not read; KOR_GRADE_LINKS stands in. A fault it would NOT
     /// show: billing posted to the wrong month.
     /// </summary>
     [LiveFinancialsFact]
@@ -89,7 +89,11 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
         var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.FinancialsOptions>(sp);
-        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        // KOR_GRADE_LINKS=old>current;old>current grades as if those earlier IDs were approved (D29); the list itself is not touched.
+        var links = (Environment.GetEnvironmentVariable("KOR_GRADE_LINKS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('>')).ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
+        var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None, links);
+        _out.WriteLine($"earlier IDs treated as approved: {(links.Count == 0 ? "none" : string.Join(", ", links.Select(l => l.Key + " -> " + l.Value)))}");
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
