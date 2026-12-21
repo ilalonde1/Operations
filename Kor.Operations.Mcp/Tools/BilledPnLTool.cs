@@ -19,13 +19,21 @@ namespace Kor.Operations.Mcp.Tools;
 [McpServerToolType]
 public sealed class BilledPnLTool
 {
-    private readonly BilledFinancialsService _svc;
+    /// <summary>The Billed P&L read: from, to, org. The service's own; a test passes a fixed result instead.</summary>
+    internal delegate Task<BilledFinancialsResult> Read(DateTime from, DateTime to, string? org, CancellationToken ct);
+
+    private readonly Read _read;
     private readonly AuditLogger _audit;
     private readonly ILogger<BilledPnLTool> _logger;
 
     public BilledPnLTool(BilledFinancialsService svc, AuditLogger audit, ILogger<BilledPnLTool> logger)
+        : this((from, to, org, ct) => svc.BuildAsync(from, to, org, forceRefresh: false, ct), audit, logger)
     {
-        _svc = svc;
+    }
+
+    internal BilledPnLTool(Read read, AuditLogger audit, ILogger<BilledPnLTool> logger)
+    {
+        _read = read;
         _audit = audit;
         _logger = logger;
     }
@@ -39,8 +47,8 @@ public sealed class BilledPnLTool
         "LedgerAR/LedgerAP/LedgerEX/LedgerMisc directly - raw SQL will not reproduce KOR's canonical " +
         "predicates.")]
     public async Task<string> GetBilledPnLAsync(
-        [Description("Period start, inclusive. ISO 8601 (e.g. '2024-04-01'). Whole months are read: any day means its whole month.")] string periodStart,
-        [Description("Period end, inclusive. ISO 8601 (e.g. '2024-04-30'). Whole months are read: any day means its whole month.")] string periodEnd,
+        [Description("Period start, inclusive. ISO 8601 (e.g. '2024-04-01')." + PnLToolRules.WholeMonths)] string periodStart,
+        [Description("Period end, inclusive. ISO 8601 (e.g. '2024-04-30')." + PnLToolRules.WholeMonths)] string periodEnd,
         [Description("Org filter. MUST mirror the on-screen org filter when the user is asking from a Financials/Executive Summary window context (the BuildContext block will say 'Org filter: CAD' or similar - pass that EXACT value). Valid values: 'CAD' (Canadian entity, Vancouver), 'USA' (US entity, LA/San Diego), 'BCC' (third entity), or explicit null for combined CAD-equivalent firm-wide rollup. Empty string is REJECTED (returns an error) - do not pass empty as a shortcut for null. 'KOR' / 'KORUSA' are informal labels and will be rejected.")] string? org,
         [Description("How many top accounts to return in each section. Default 10, max 25.")] int? topN,
         CancellationToken cancellationToken)
@@ -62,39 +70,10 @@ public sealed class BilledPnLTool
             }
 
             var n = Math.Clamp(topN ?? 10, 1, 25);
-            // null = explicit firm-wide rollup; empty/whitespace = AI forgot to pass
-            // the on-screen org filter (Apr-2024 incident, 2026-05-13). Reject empty
-            // string so the model gets a tight loop-back error instead of a 2x
-            // firm-wide answer it then narrates as CAD-only.
-            string? orgFilter;
-            if (org is null)
-            {
-                orgFilter = null;
-            }
-            else if (string.IsNullOrWhiteSpace(org))
-            {
-                errorMessage = "org parameter is empty string. Pass the EXACT on-screen org filter ('CAD' / 'USA' / 'BCC') or explicit null for combined firm-wide rollup. Empty string is invalid.";
-                return ToolErrorEnvelope.Validation("get_billed_pnl", errorMessage, (int)sw.ElapsedMilliseconds);
-            }
-            else
-            {
-                // Upper case, so 'usa' is labelled USD like 'USA' (the validation below accepts either).
-                orgFilter = org.Trim().ToUpperInvariant();
-                if (!string.Equals(orgFilter, "CAD", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(orgFilter, "USA", StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(orgFilter, "BCC", StringComparison.OrdinalIgnoreCase))
-                {
-                    errorMessage = $"org value '{orgFilter}' is not a valid Deltek Org code. Use 'CAD', 'USA', 'BCC', or null. Values 'KOR'/'KORUSA' are informal labels and return zero rows.";
-                    return ToolErrorEnvelope.Validation("get_billed_pnl", errorMessage, (int)sw.ElapsedMilliseconds);
-                }
-            }
+            if (!PnLToolRules.TryOrg(org, out var orgFilter, out errorMessage))
+                return ToolErrorEnvelope.Validation("get_billed_pnl", errorMessage!, (int)sw.ElapsedMilliseconds);
 
-            var result = await _svc.BuildAsync(
-                fromDate,
-                toDate,
-                orgFilter,
-                forceRefresh: false,
-                cancellationToken).ConfigureAwait(false);
+            var result = await _read(fromDate, toDate, orgFilter, cancellationToken).ConfigureAwait(false);
 
             decimal SumLine(string lineItem) =>
                 result.Lines
@@ -107,11 +86,7 @@ public sealed class BilledPnLTool
             var expenses = SumLine("Total Expenses");
             var otherIncome = SumLine("Total Other Income");
             var net = revenue + otherIncome - expenses;
-            // No margin without revenue, as on the screen (blank there), instead of 0%.
-            var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
-            // The months the service read, not the days asked for: 15 March alone reads all of March.
-            var firstDay = new DateTime(result.Periods[0] / 100, result.Periods[0] % 100, 1);
-            var lastDay = new DateTime(result.Periods[^1] / 100, result.Periods[^1] % 100, 1).AddMonths(1).AddDays(-1);
+            var margin = PnLToolRules.Margin(net, revenue);
 
             IEnumerable<object> TopN(string section, int take) =>
                 result.Lines
@@ -129,9 +104,9 @@ public sealed class BilledPnLTool
 
             var payload = new
             {
-                period = new { start = firstDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), end = lastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                period = PnLToolRules.Period(result.Periods),
                 org = orgFilter,
-                currency = OrgFx.IsUsaOrg(orgFilter) ? "USD" : "CAD",
+                currency = PnLToolRules.Currency(orgFilter),
                 totals = new { revenue, expenses, otherIncome, net, margin },
                 topExpenseAccounts = TopN("Expenses", n),
                 topRevenueAccounts = TopN("Revenue", n),
