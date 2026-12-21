@@ -373,18 +373,14 @@ public sealed class OneDefinitionPerMetricTests
         ["MatchesUtilizationFilters"] = ("UtilizationRow.MatchesFilters", null),
         ["BuildUtilizationPmOptions"] = ("UtilizationRow.RebuildPmOptions", null),
 
+        // Row 10464 (C2 NEW INSTANCE 5, fin-r2f, Ian 21 Dec #157864): the Billed and GL P&L presenters were parallel copies;
+        // what they show the same way is now PnlPresenterParts / PnlCharts, and each presenter's own method of these names
+        // (its own result type, banners, captions) calls the one shared part (PnlPresenterDifferentialTests).
+        ["BindGrid"] = ("PnlPresenterParts.BindGrid", null),
+        ["ApplySummary"] = ("PnlPresenterParts.SummaryCards", null),
+        ["PrepareWorkbook"] = ("PnlPresenterParts.ExportToExcel", null),
+
         // KNOWN COPIES, 21 Dec, row 10464 (NEW INSTANCES in the C2 ledger): one rule in two or more places.
-        ["AppendTrendBlock"] = (null, KnownCopy + "the trend text for Ask AI, identical in the Billed and GL P&L presenters"),
-        ["BuildSparklinePoints"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ, 21 Dec)"),
-        ["RenderBarsBehindLine"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (34 lines differ)"),
-        ["RenderLabelGrid"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (6 lines differ)"),
-        ["RenderRevExpTrend"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (35 lines differ)"),
-        ["MakeNumericTemplateColumn"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ)"),
-        ["MakeLineItemColumn"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (6 lines differ)"),
-        ["ExportToExcel"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (24 lines differ)"),
-        ["BuildExportSnapshot"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (22 lines differ)"),
-        ["BindGrid"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (32 lines differ)"),
-        ["ApplySummary"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies over different results (52 lines differ)"),
 
         // DIFFERENT THINGS under one name (read 21 Dec: different inputs and purpose).
         ["Apply"] = (null, "InspectionsViewModel, ExecutiveSummaryViewModel and EmployeeTrend each apply their own loaded result"),
