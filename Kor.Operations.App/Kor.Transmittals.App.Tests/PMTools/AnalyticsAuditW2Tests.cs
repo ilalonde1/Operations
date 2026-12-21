@@ -166,6 +166,7 @@ public sealed class AnalyticsAuditW2Tests
     {
         Wbs1 = Guid.NewGuid().ToString("N"), Pm = pm, DraftingManager = pm, Status = "C", Fee = fee, OpenDate = Jan1,
         EngHrs = eng, EstEngBudget = estEng, DraftHrs = draft, EstDraftBudget = estDraft, ArTotal = ar, ArCurrent = arCurrent, Ar90Plus = ar90,
+        ArOpenDebit = Math.Max(0, arCurrent) + Math.Max(0, ar90), ArAgedDebit = Math.Max(0, ar90),   // one invoice per bucket
         RevenueTimeline = timeline is null ? null : timeline.Select(t => new PeriodRevenue(t.Period, t.Revenue, t.Revenue)).ToList(),
     };
 

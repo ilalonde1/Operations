@@ -86,8 +86,8 @@ namespace Kor.Operations.PMTools
         public double EstimationAccuracyScore { get; set; } = 50;
         /// <summary>Fee/Hr percentile rank vs peers. Weight: 20%.</summary>
         public double RevenueEfficiencyScore { get; set; } = 50;
-        /// <summary>100 × (1 − aged 90+ debit ÷ open debit), a credit never offsetting an aged debt; 100 when nothing is
-        /// owed (D23). Weight: 20%.</summary>
+        /// <summary>100 × (1 − debit 90+ days past due ÷ open debit), over invoices netted one by one, a credit never
+        /// offsetting a debt; 100 when nothing is owed (D23). Weight: 20%.</summary>
         public double ArManagementScore { get; set; } = 100;
         /// <summary>Weighted composite: Delivery 30% + Estimation 30% + Revenue 20% + AR 20%.</summary>
         public double PerformanceScore { get; set; }

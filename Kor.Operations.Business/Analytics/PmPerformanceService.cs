@@ -25,11 +25,11 @@ public static class PmPerformanceService
                 var draftComparable = rows.Where(r => r.EstDraftBudget > 0 && r.DraftHrs > 0).ToList();
                 var totalAr = rows.Sum(r => r.ArTotal);
                 var ar90 = rows.Sum(r => r.Ar90Plus);
-                // D23 (Codex 20 Dec): a credit never offsets an aged debt. Aged debit = each job's 90+ balance when it
-                // is owed (> 0); open debit = each job's net AR when owed, and never less than its aged debit. So an
-                // aged credit cannot push the score past 100, and net-credit AR with an aged debt is not an automatic 100.
-                var agedDebit = rows.Sum(r => Math.Max(0, r.Ar90Plus));
-                var openDebit = rows.Sum(r => Math.Max(Math.Max(0, r.ArTotal), Math.Max(0, r.Ar90Plus)));
+                // D23 (Codex 20 Dec): a credit never offsets an aged debt. Both sums are over invoices, each netted first
+                // and counted only when owed (ProjectAnalyticsService), so neither a credit on another job nor one on
+                // another invoice of the same job hides a debt.
+                var agedDebit = rows.Sum(r => r.ArAgedDebit);
+                var openDebit = rows.Sum(r => r.ArOpenDebit);
                 // D22 (Codex 20 Dec): a job with no budget estimate is not "healthy"; it is left out of delivery health.
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours against the drafting budget.
                 double Budget(HistoricalProjectRow r) => scoreOnDrafting ? r.EstDraftBudget : r.EstEngBudget;

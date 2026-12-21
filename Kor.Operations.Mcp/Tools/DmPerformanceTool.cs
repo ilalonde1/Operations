@@ -87,8 +87,8 @@ public sealed class DmPerformanceTool
                     "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsDraftError, the mean absolute " +
                     "per-job drafting error |estimate - actual| over estimatedDraftJobs jobs (0 = best; no estimated job = not ranked, 50); " +
                     "avgDraftDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
-                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - aged 90+ debit / open debit), credits never offsetting an " +
-                    "aged debt, 100 when nothing is owed.",
+                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - debit 90+ days past due / open debit) over invoices, " +
+                    "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

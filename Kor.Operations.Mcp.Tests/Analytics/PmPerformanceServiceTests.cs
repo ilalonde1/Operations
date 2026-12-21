@@ -94,6 +94,8 @@ public sealed class PmPerformanceServiceTests
             EstEngBudget = estEngBudget,
             ArTotal = arTotal,
             Ar90Plus = ar90Plus,
+            ArOpenDebit = arTotal,
+            ArAgedDebit = ar90Plus,
             ClientId = clientId,
         };
 }

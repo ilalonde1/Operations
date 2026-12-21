@@ -83,7 +83,9 @@ SELECT
     ISNULL(inspCnt.LastMonthInspections, 0) AS LastMonthInspections,
     pr.ClientID,
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
-    pr.Org
+    pr.Org,
+    ISNULL(owed.OpenDebit, 0) AS ArOpenDebit,
+    ISNULL(owed.AgedDebit, 0) AS ArAgedDebit
 FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -138,6 +140,21 @@ LEFT JOIN (
     WHERE ABS(COALESCE(InvBalanceSourceCurrency, 0)) > 0.004
     GROUP BY WBS1
 ) ar ON ar.WBS1 = pr.WBS1
+LEFT JOIN (
+    -- D23: what is owed. Each invoice is netted first (an AR row is a phase's share of the balance); an invoice left in
+    -- credit counts as nothing, so it never offsets another invoice's debt. The balances above are net.
+    SELECT inv.WBS1,
+        SUM(CASE WHEN inv.Balance > 0.004 THEN inv.Balance ELSE 0 END) AS OpenDebit,
+        SUM(CASE WHEN inv.Balance > 0.004 AND inv.DaysPastDue > 90 THEN inv.Balance ELSE 0 END) AS AgedDebit
+    FROM (
+        SELECT WBS1, Invoice,
+            SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS Balance,
+            DATEDIFF(day, MAX(COALESCE(DueDate, InvoiceDate)), CAST(GETDATE() AS date)) AS DaysPastDue
+        FROM [{_catalog}].dbo.AR
+        GROUP BY WBS1, Invoice
+    ) inv
+    GROUP BY inv.WBS1
+) owed ON owed.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT WBS1, SUM(UnpostedAmt) AS UnpostedFeeBilled
     FROM (
@@ -232,6 +249,8 @@ ORDER BY pr.Fee DESC;";
                 Ar31To60 = GetDouble(r, 23) * fx,
                 Ar61To90 = GetDouble(r, 24) * fx,
                 Ar90Plus = GetDouble(r, 25) * fx,
+                ArOpenDebit = GetDouble(r, 38) * fx,
+                ArAgedDebit = GetDouble(r, 39) * fx,
                 UnpostedFeeBilled = GetDouble(r, 26) * fx,
                 ConstructionType = GetTrimmed(r, 27),
                 ProjectCategory = GetTrimmed(r, 28),
