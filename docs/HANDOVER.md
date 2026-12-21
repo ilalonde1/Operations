@@ -1,6 +1,18 @@
 # Operations - HANDOVER
 
-## STATE NOW - 20 Dec 18:26, date read (session b52e9c92, Operations lead, financials; handover at ~730k context). Read first.
+## UPDATE - 20 Dec 19:12, date read (session a484950d, Operations lead, financials). Read first; the block below is the 18:26 state.
+
+**Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
+launcher card, Ask provider, KPI Dictionary category 41 of 41) + the Financials Overview bar as cards (Which projects? /
+Budget assumptions / views / OPEN IN ITS OWN WINDOW / totals under Money, Hours, Remaining work). Reviews 5826-5832
+approve, every minor fixed. Looked at in the Debug app (closed through its window after). Not released. The budget-rates
+tooltip was corrected, not kept word for word: it said most budgets are peer-based, but Target Rate is the default.
+Fast app suite: 1564 pass, 6 fail = the same 6 at 922b46db (5 repo scans flagging Standard Details files, IntelReadService)
+- the SD lead's area, not this work.
+**NEXT: row 10365** - Ian's look at the grades in Analytics & Insights > Performance Summary; close it with his words.
+Ian's PC still runs d95ed9f0 (the rename arrives with the next install, his call).
+
+## STATE NOW - 20 Dec 18:26, date read (session b52e9c92, Operations lead, financials; handover at ~730k context).
 
 **Where it stands.** origin/develop = afafe465 + this handover commit; nothing of mine unpushed; 0 tracked changes. Ian's PC
 runs develop d95ed9f0, installed by the SD lead at 16:43 (#157095): all of today's work except the review-sheet button
