@@ -1883,7 +1883,6 @@ LEFT JOIN (
 ) labor ON labor.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
   AND UPPER(LTRIM(RTRIM(pr.Status))) NOT IN ('A', 'ACTIVE')
-  AND pr.Fee > 0
   AND pr.WBS1 NOT LIKE '[A-Z]%'
   AND pr.WBS1 NOT LIKE '9[A-Z]%'
   AND pr.WBS1 NOT LIKE '99%'
@@ -1918,6 +1917,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
                 var fee = p.Fee + (hourly.TryGetValue(p.Wbs1, out var h) ? h : 0.0);
                 p.Fee = OrgFx.IsUsaOrg(orgByWbs1.GetValueOrDefault(p.Wbs1)) ? fee * usdToCadRate : fee;
             }
+            // A closed job billed only by the hour (PR.Fee 0) is a peer too, as in Analytics (ProjectAnalyticsService); the
+            // fee test is on fee + hourly.
+            peers.RemoveAll(p => p.Fee <= 0);
             return peers;
         }
 
