@@ -527,7 +527,12 @@ namespace Kor.Operations.Financials
             var table = result.Table;
             var periodColumns = result.PeriodColumnNames ?? Array.Empty<string>();
             if (periodColumns.Length == 0)
+            {
+                // Row 10464 (fin-r2f): a result with no months has no cards; the previous load's used to stay on screen.
+                ClearSummary();
+                SetMaxPostedPeriod(result.MaxPostedPeriod);
                 return;
+            }
 
             decimal SumRowRange(string lineItem)
             {
@@ -555,7 +560,12 @@ namespace Kor.Operations.Financials
             // income rows + expense rows, so the expense card shows -(Total Expenses).
             (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true);
-            MaxPostedPeriod = result.MaxPostedPeriod;
+            SetMaxPostedPeriod(result.MaxPostedPeriod);
+        }
+
+        private void SetMaxPostedPeriod(int? maxPostedPeriod)
+        {
+            MaxPostedPeriod = maxPostedPeriod;
             OnPropertyChanged(nameof(MaxPostedPeriod));
             OnPropertyChanged(nameof(PostingLagBanner));
             OnPropertyChanged(nameof(PostingLagVisibility));
