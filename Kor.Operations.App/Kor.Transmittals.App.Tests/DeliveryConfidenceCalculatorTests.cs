@@ -124,19 +124,22 @@ public sealed class DeliveryConfidenceCalculatorTests
     }
 
     [Fact]
-    public void Compute_WithNullRow_ReturnsHighConfidence()
+    public void Compute_WithNullRow_ReturnsNoBudget()
     {
         var result = DeliveryConfidenceCalculator.Compute(null);
 
-        Assert.Equal("High Confidence", result.Status);
+        Assert.Equal("No budget", result.Status);
     }
 
     [Fact]
-    public void Compute_WithZeroBudgetAndFee_ReturnsHighConfidence()
+    public void Compute_WithZeroBudgetAndFee_ReturnsNoBudget()
     {
         var result = DeliveryConfidenceCalculator.Compute(new FinancialsProjectRow());
 
-        Assert.Equal("High Confidence", result.Status);
+        // It read green "High Confidence": with no hours budget there is nothing to rate (row 10464).
+        Assert.Equal("No budget", result.Status);
+        Assert.Equal("", result.ColorName);
+        Assert.False(string.IsNullOrWhiteSpace(result.Tooltip));
     }
 
     // ── Tooltip always populated ──────────────────────────────────────────────

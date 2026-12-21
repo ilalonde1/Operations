@@ -36,13 +36,15 @@ namespace Kor.Operations.Financials
 
         /// <summary>The remaining-hours risk of one discipline, held once (row 10464; DraftUtilizationRow calls it):
         /// Over budget when hours pass the budget, At risk when what remains is under
-        /// <see cref="AnalyticsThresholds.WatchRemainingFraction"/> of the budget, else Healthy.</summary>
+        /// <see cref="AnalyticsThresholds.WatchRemainingFraction"/> of the budget, else Healthy. With no budget there is nothing to
+        /// be over or under: "No budget", no colour.</summary>
         internal static (string Status, string ColorName) RiskOf(double budget, double hours)
         {
+            if (budget <= 0) return (DeliveryConfidenceCalculator.NoBudgetStatus, "");
             var remaining = budget - hours;
             if (remaining < 0) return ("Over budget", "Red");
             // Same fraction as the Watch badge (AnalyticsThresholds.WatchRemainingFraction); the base here is this discipline's budget.
-            return budget > 0 && remaining < budget * AnalyticsThresholds.WatchRemainingFraction ? ("At risk", "Amber") : ("Healthy", "Green");
+            return remaining < budget * AnalyticsThresholds.WatchRemainingFraction ? ("At risk", "Amber") : ("Healthy", "Green");
         }
 
         /// <summary>The utilization tabs' filter, held once (row 10464): the Overview and PM Tools both call it. A PM or

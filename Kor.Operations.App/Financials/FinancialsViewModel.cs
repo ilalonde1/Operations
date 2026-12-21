@@ -48,6 +48,9 @@ namespace Kor.Operations.Financials
         // D05 (Codex 20 Dec): the method the rows on screen were built with (the "Now:" line); _useTargetRateBudget
         // is only the choice in the panel until Recalculate applies it.
         private bool _appliedTargetRateBudget = true;
+        // R4c (second review 21 Dec): the rates those rows were built with. Recalculate writes the typed rates to the shared
+        // options before it loads; a load that fails puts these back, so project detail and PM Tools keep the shown rates.
+        private (double Eng, double Draft, double Target)? _appliedRates;
         // D102: null = not known (never counted, or counted in the other scope since), so "(0)" means a real zero.
         private int? _watchlistCount;
         private int? _allActiveCount;
@@ -91,18 +94,23 @@ namespace Kor.Operations.Financials
         {
             get
             {
-                var visible = ClientView?.Cast<object>().Count() ?? 0;
-                return $"{visible:N0} clients";
+                // A row with no project is a client only owed on another client's job (or with nothing but AR): listed, said apart.
+                var visible = ClientView?.Cast<ClientRollupRow>().ToList() ?? new List<ClientRollupRow>();
+                var arOnly = visible.Count(c => c.ProjectCount == 0);
+                if (!_hasLoaded && visible.Count == 0) return ""; // not "0 clients" before a load has finished
+                return $"{visible.Count - arOnly:N0} client{(visible.Count - arOnly == 1 ? "" : "s")}" + (arOnly > 0 ? $" and {arOnly:N0} with open AR but no project of their own" : "");
             }
         }
 
         // ── Portfolio-level KPIs (computed from full ClientRows, not the filtered view) ──
-        public int ClientsTotalCount => ClientRows.Count;
+        // R5a (second review 21 Dec): a client is one with a project; a row that only holds AR is not counted.
+        public int ClientsTotalCount => ClientRows.Count(c => c.ProjectCount > 0);
         public int ClientsRepeatCount => ClientRows.Count(c => c.IsRepeatClient);
         public double ClientsRepeatPercent => ClientsTotalCount > 0
             ? (double)ClientsRepeatCount / ClientsTotalCount : 0;
         public double ClientsLifetimeFee => ClientRows.Sum(c => c.LifetimeFee);
-        public double ClientsLifetimeBilled => ClientRows.Sum(c => c.LifetimeBilled);
+        /// <summary>R5d: unposted invoices included, as in each client's own Billed.</summary>
+        public double ClientsLifetimeBilled => ClientRows.Sum(c => c.LifetimeBilledWithUnposted);
         public double ClientsOutstanding => ClientRows.Sum(c => c.Outstanding);
         public double ClientsOutstanding90Plus => ClientRows.Sum(c => c.Outstanding90Plus);
         // 2026-05 follow-up: Active vs In-Collections AR split for the headline
@@ -121,6 +129,8 @@ namespace Kor.Operations.Financials
             ? ClientsOutstandingRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string ClientsOutstanding90PlusRegularDisplay => ClientsCollectionsSplitKnown
             ? ClientsOutstanding90PlusRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string ClientsOutstanding90PlusInCollectionsDisplay => ClientsCollectionsSplitKnown
+            ? ClientsOutstanding90PlusInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string ClientsOutstandingInCollectionsDisplay => ClientsCollectionsSplitKnown
             ? ClientsOutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture)
             : $"unknown: {ClientsCollectionsSplitUnknownReason}. Total open AR {ClientsOutstanding.ToString("C0", CultureInfo.CurrentCulture)}";
@@ -160,6 +170,12 @@ namespace Kor.Operations.Financials
         public double ForecastNext3 { get; private set; }
         public double ForecastNext6 { get; private set; }
         public double ForecastNext12 { get; private set; }
+        /// <summary>The months the two forecast tiles add up, e.g. "Oct 2026 to Dec 2026": they start after the latest month
+        /// of the billing history, not after today. Empty when there is no forecast.</summary>
+        public string ForecastNext3Span { get; private set; } = "";
+        public string ForecastNext12Span { get; private set; } = "";
+        private static string MonthSpan(DateTime lastActual, int months)
+            => $"{lastActual.AddMonths(1):MMM yyyy} to {lastActual.AddMonths(months):MMM yyyy}";
         public double ForecastMonthsOfBacklog { get; private set; }
         public double ForecastChartMaxValue { get; private set; }
         // D94 (Codex 20 Dec): the chart's scale is the largest month of either sign; months below zero draw under a zero
@@ -215,6 +231,8 @@ namespace Kor.Operations.Financials
         private void RecomputeForecast(IReadOnlyList<RevenueMonthRow> history, IReadOnlyList<FinancialsProjectRow> activeRows, double usdToCadRate, bool backlogIsFirmWide)
         {
             ForecastTimeline.Clear();
+            ForecastNext3Span = "";
+            ForecastNext12Span = "";
             ForecastBacklogIsFirmWide = backlogIsFirmWide;
 
             if (history == null || history.Count == 0)
@@ -338,6 +356,8 @@ namespace Kor.Operations.Financials
             //    actual month in the chart (whether complete or partial). NO backlog cap —
             //    headline forecast assumes steady-state new business.
             var lastActualMonth = ordered[n - 1].MonthStart;
+            ForecastNext3Span = MonthSpan(lastActualMonth, 3);
+            ForecastNext12Span = MonthSpan(lastActualMonth, 12);
             ForecastNext3 = 0;
             ForecastNext6 = 0;
             ForecastNext12 = 0;
@@ -419,6 +439,8 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ForecastNext3));
             OnPropertyChanged(nameof(ForecastNext6));
             OnPropertyChanged(nameof(ForecastNext12));
+            OnPropertyChanged(nameof(ForecastNext3Span));
+            OnPropertyChanged(nameof(ForecastNext12Span));
             OnPropertyChanged(nameof(ForecastMonthsOfBacklog));
             OnPropertyChanged(nameof(ForecastChartMaxValue));
             OnPropertyChanged(nameof(ForecastChartNegativeAreaHeight));
@@ -431,7 +453,7 @@ namespace Kor.Operations.Financials
         }
         public ObservableCollection<PortfolioTrendPoint> PortfolioTrend { get; } = new();
         public ObservableCollection<string> UtilizationPmOptions { get; } = new();
-        public ObservableCollection<string> UtilizationRiskOptions { get; } = new() { "All", "Over budget", "At risk", "Healthy" };
+        public ObservableCollection<string> UtilizationRiskOptions { get; } = new() { "All", "Over budget", "At risk", "Healthy", "No budget" };
         public ICollectionView UtilizationView { get; }
         public ICollectionView DraftUtilizationView { get; }
 
@@ -448,8 +470,9 @@ namespace Kor.Operations.Financials
 
         /// <summary>D03: the snapshot on screen and its scope, handed to Executive Summary so it never loads its own default.</summary>
         internal FinancialsSnapshot? LastSnapshot { get; private set; }
-        internal string ShownScopeKey => _shownWatchlistOnly == false ? PortfolioSnapshotScope.AllActive : PortfolioSnapshotScope.Watchlist;
-        internal string ShownScopeLabel => _shownWatchlistOnly == false ? "All Active" : "Watchlist";
+        // Before any load has finished there are no rows to name, so it is the scope picked (it read Watchlist whatever was picked).
+        internal string ShownScopeKey => (_shownWatchlistOnly ?? _showWatchlistOnly) ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
+        internal string ShownScopeLabel => (_shownWatchlistOnly ?? _showWatchlistOnly) ? "Watchlist" : "All Active";
 
         /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
         public bool IsAppliedTargetRateBudget => _appliedTargetRateBudget;
@@ -500,6 +523,9 @@ namespace Kor.Operations.Financials
         /// empty headline's zeros ("every KPI $0 on first open"); an empty hot list looked the same as not loaded.
         /// </summary>
         public Visibility TotalsVisibility => _hasLoaded ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>The Clients and Forecast pages, which are firm-wide: no message for an empty hot list there.</summary>
+        public Visibility NotLoadedVisibility => _hasLoaded ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>What the window is showing, in words, whenever the totals cannot speak for themselves.</summary>
         public string DataStateMessage
@@ -665,6 +691,8 @@ namespace Kor.Operations.Financials
         public double PortfolioHighConfidencePct { get; private set; }
 
         public double PortfolioRiskExposureFee { get; private set; }
+        /// <summary>"2 with no budget (not rated)"; empty when none.</summary>
+        public string PortfolioNoBudgetNote { get; private set; } = "";
 
         public FinancialsViewModel(
             FinancialsService svc,
@@ -688,6 +716,7 @@ namespace Kor.Operations.Financials
                 // D05: start from the configured method, which is what the service builds with.
                 _useTargetRateBudget = odbcOptions.UseTargetRateBudget;
                 _appliedTargetRateBudget = odbcOptions.UseTargetRateBudget;
+                _appliedRates = (odbcOptions.EngRate, odbcOptions.DraftRate, odbcOptions.TargetBillingRate);
             }
             UtilizationView = CollectionViewSource.GetDefaultView(UtilizationRows);
             UtilizationView.Filter = UtilizationFilter;
@@ -742,6 +771,7 @@ namespace Kor.Operations.Financials
                 _hasLoaded = true;
                 LastSnapshot = snap;
                 _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
+                if (_odbcOptions is not null) _appliedRates = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate);
                 OnPropertyChanged(nameof(IsAppliedTargetRateBudget));
                 ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", Rows.Count);
 
@@ -752,6 +782,7 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(PostingLagVisibility));
                 OnPropertyChanged(nameof(BudgetModePillVisibility));
                 _lastRefreshed = snap.RefreshedAt;
+                OnPropertyChanged(nameof(LastRefreshedDisplay)); // with the rows, not after the trend and the summary
 
                 UtilizationRows.Clear();
                 foreach (var r in snap.Rows)
@@ -786,6 +817,7 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ClientsCollectionsSplitKnown));
                 OnPropertyChanged(nameof(ClientsOutstandingRegularDisplay));
                 OnPropertyChanged(nameof(ClientsOutstanding90PlusRegularDisplay));
+                OnPropertyChanged(nameof(ClientsOutstanding90PlusInCollectionsDisplay));
                 OnPropertyChanged(nameof(ClientsOutstandingInCollectionsDisplay));
                 OnPropertyChanged(nameof(ClientsCollectionsBlockVisible));
                 OnPropertyChanged(nameof(ClientsAtRiskCount));
@@ -813,14 +845,17 @@ namespace Kor.Operations.Financials
 
                 _ = PartnerFinancials.RefreshAsync(ct);
 
-                OnPropertyChanged(nameof(LastRefreshedDisplay));
                 OnPropertyChanged(nameof(HasData));
                 OnPropertyChanged(nameof(PortfolioVisibility));
             }
             catch (OperationCanceledException)
             {
                 // Cancelled by the window (a newer request, or closing): the rows of the last finished load stay.
-                if (version == _requestVersion) RevertScopeToShownRows(null);
+                if (version == _requestVersion)
+                {
+                    RestoreAppliedRates();
+                    RevertScopeToShownRows(null);
+                }
             }
             catch (Exception ex)
             {
@@ -829,6 +864,8 @@ namespace Kor.Operations.Financials
                     "Unable to load financial data from Deltek. " +
                     "The window remains responsive; try Refresh.\n\n" +
                     $"{ex.GetType().Name}: {ex.Message}";
+                if (RestoreAppliedRates())
+                    ErrorMessage += "\n\nThe budgets keep the earlier rates; press Recalculate to try the new ones again.";
                 RevertScopeToShownRows(ErrorMessage);
 
                 // Executive Summary should still render per-card "Data unavailable" instead of hard-failing.
@@ -857,6 +894,17 @@ namespace Kor.Operations.Financials
             }
         }
 
+        /// <summary>R4c: true when the options held rates or a method other than the ones the rows were built with.</summary>
+        private bool RestoreAppliedRates()
+        {
+            if (_odbcOptions is null || _appliedRates is not { } a) return false;
+            var changed = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate) != a
+                || _odbcOptions.UseTargetRateBudget != _appliedTargetRateBudget;
+            (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate) = a;
+            _odbcOptions.UseTargetRateBudget = _appliedTargetRateBudget;
+            return changed;
+        }
+
         /// <summary>D01: after a failed or cancelled switch the scope buttons show the scope of the rows on screen.</summary>
         private void RevertScopeToShownRows(string? error)
         {
@@ -875,6 +923,8 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(StatusHint));
             OnPropertyChanged(nameof(CanExportUtilization));
             OnPropertyChanged(nameof(TotalsVisibility));
+            OnPropertyChanged(nameof(NotLoadedVisibility));
+            OnPropertyChanged(nameof(ClientCountDisplay));
             OnPropertyChanged(nameof(DataStateMessage));
             OnPropertyChanged(nameof(DataStateVisibility));
         }
@@ -902,7 +952,12 @@ namespace Kor.Operations.Financials
 
         private void RecalcPortfolio()
         {
-            var total = UtilizationRows.Count;
+            // Shares are of the rated jobs; a job with no hours budget is said apart, not counted (row 10464).
+            var noBudget = UtilizationRows.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
+            PortfolioNoBudgetNote = PortfolioHealthCounts.NoBudgetNote(noBudget);
+            OnPropertyChanged(nameof(PortfolioNoBudgetNote));
+            var usdToCad = LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
+            var total = UtilizationRows.Count - noBudget;
             if (total <= 0)
             {
                 PortfolioCriticalCount = 0;
@@ -940,7 +995,8 @@ namespace Kor.Operations.Financials
                 {
                     case DeliveryConfidenceLevel.Critical:
                         critical++;
-                        riskExposureFee += r.Fee;
+                        // The row keeps its own currency; the exposure is CAD, like the Total Fees above it.
+                        riskExposureFee += OrgFx.IsUsaOrg(r.Project.Org) ? r.Fee * usdToCad : r.Fee;
                         break;
                     case DeliveryConfidenceLevel.AtRisk:
                         atRisk++;
@@ -948,7 +1004,7 @@ namespace Kor.Operations.Financials
                     case DeliveryConfidenceLevel.Watch:
                         watch++;
                         break;
-                    default:
+                    case DeliveryConfidenceLevel.HighConfidence:
                         high++;
                         break;
                 }
@@ -1040,6 +1096,9 @@ namespace Kor.Operations.Financials
         string Services.IAiContextProvider.ProviderName => "Financials (Active Projects)";
         bool Services.IAiContextProvider.HasData => Rows.Count > 0;
 
+        /// <summary>A project row keeps its own currency (only the totals are converted).</summary>
+        private static string CurrencyOf(FinancialsProjectRow r) => OrgFx.IsUsaOrg(r.Org) ? "USD" : "CAD";
+
         string Services.IAiContextProvider.BuildContext()
         {
             // Snapshot the ObservableCollection<T> properties up front.
@@ -1053,9 +1112,9 @@ namespace Kor.Operations.Financials
 
             var sb = new System.Text.StringBuilder();
             var headlineBilled = _headline.HasUnpostedBilling
-                ? $"Billed: ${_headline.TotalFeeBilled:N0} posted ({_headline.PercentFeeUnbilled:P0} unbilled posted), ${_headline.TotalFeeBilledWithUnposted:N0} all-in including ${_headline.TotalUnpostedFeeBilled:N0} unposted invoicing in AR not yet posted to PRSummaryMain"
+                ? $"Billed: ${_headline.TotalFeeBilled:N0} posted, ${_headline.TotalFeeBilledWithUnposted:N0} including ${_headline.TotalUnpostedFeeBilled:N0} of invoices issued but not yet posted ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
                 : $"Billed: ${_headline.TotalFeeBilled:N0} ({_headline.PercentFeeUnbilled:P0} unbilled)";
-            sb.AppendLine($"Active Portfolio: {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0}, " +
+            sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Watchlist: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
                 $"{headlineBilled}, " +
                 $"Hours Spent: {_headline.HoursSpent:N0}/{_headline.HoursBudgeted:N0} ({_headline.PercentHoursSpent:P0})");
             // Active vs In-Collections split — match the headline tile so AI
@@ -1072,8 +1131,9 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"Total 90+ AR: ${ClientsOutstanding90Plus:N0}");
             }
             sb.AppendLine($"Delivery Confidence: {PortfolioHighConfidencePct:P0} Healthy, {PortfolioWatchPct:P0} Watch, " +
-                $"{PortfolioAtRiskPct:P0} At Risk, {PortfolioCriticalPct:P0} Critical");
-            sb.AppendLine($"Risk Exposure Fee: ${PortfolioRiskExposureFee:N0}");
+                $"{PortfolioAtRiskPct:P0} At Risk, {PortfolioCriticalPct:P0} Critical" +
+                (PortfolioNoBudgetNote.Length > 0 ? $"; {PortfolioNoBudgetNote}" : ""));
+            sb.AppendLine($"Risk Exposure Fee: ${PortfolioRiskExposureFee:N0} CAD-equivalent");
             var cashKpi = execKpisSnapshot.FirstOrDefault(k => string.Equals(k.Title, "Cash Position", StringComparison.OrdinalIgnoreCase));
             if (cashKpi != null)
             {
@@ -1103,7 +1163,7 @@ namespace Kor.Operations.Financials
                 var rowBilled = r.HasUnpostedBilling
                     ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in (+${r.UnpostedFeeBilled:N0} unposted)"
                     : $"Billed: {r.PercentBilled:P0}";
-                sb.Append($"Fee: ${r.TotalFee:N0} | {rowBilled} | ");
+                sb.Append($"Fee: ${r.TotalFee:N0} {CurrencyOf(r)} | {rowBilled} | ");
                 sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercent:P0}) | ");
                 sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercent:P0})");
                 if (r.IsOnHotlist) sb.Append(" [HOTLIST]");
@@ -1152,7 +1212,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine("Selected project (user is asking about this row):");
                 sb.AppendLine($"  WBS1: {p.Wbs1}  Name: {p.Name}");
                 sb.AppendLine($"  PM: {p.Pm}  Drafting Manager: {p.DraftingManager}  Phase: {p.Phase}");
-                sb.AppendLine($"  Fee: ${p.TotalFee:N0}  (Fixed: ${p.Fee:N0}  Hourly: ${p.HourlyRevenue:N0})");
+                sb.AppendLine($"  Fee: ${p.TotalFee:N0} {CurrencyOf(p)}  (Fixed: ${p.Fee:N0}  Hourly: ${p.HourlyRevenue:N0}; every amount of this project is in {CurrencyOf(p)})");
                 var rowBilled = p.HasUnpostedBilling
                     ? $"posted ${p.FeeBilled:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledWithUnposted:N0} ({p.PercentBilledWithUnposted:P0}) including ${p.UnpostedFeeBilled:N0} unposted in AR"
                     : $"${p.FeeBilled:N0} ({p.PercentBilled:P0})";

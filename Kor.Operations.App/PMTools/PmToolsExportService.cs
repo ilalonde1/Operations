@@ -34,13 +34,13 @@ namespace Kor.Operations.PMTools
             if (isEngineering && engRows is not null)
             {
                 foreach (var r in engRows)
-                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilled,
+                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilledWithUnposted,
                         r.EngBudget, r.EngHours, r.RemainingEngHours, r.PercentEngUsed, r.Project, r.DeliveryConfidence);
             }
             else if (draftRows is not null)
             {
                 foreach (var r in draftRows)
-                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilled,
+                    WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilledWithUnposted,
                         r.DraftBudget, r.DraftHours, r.RemainingDraftHours, r.PercentDraftUsed, r.Project, r.DeliveryConfidence);
             }
 
@@ -65,7 +65,7 @@ namespace Kor.Operations.PMTools
             WriteNumber(ws.Cell(ri, 10), remaining, Hours, redWhenNegative: true);
             WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
             WriteNumber(ws.Cell(ri, 12), project.FeePerHours, Money);
-            WriteNumber(ws.Cell(ri, 13), project.BilledPerHours, Money);
+            WriteNumber(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted, Money);
             WriteRiskCell(ws.Cell(ri, 14), risk);
         }
 
@@ -101,7 +101,7 @@ namespace Kor.Operations.PMTools
                 WriteNumber(ws.Cell(ri, 13), group.TotalEngHrs, Hours);
                 WriteNumber(ws.Cell(ri, 16), group.TotalDraftBudget, Hours);
                 WriteNumber(ws.Cell(ri, 17), group.TotalDraftHrs, Hours);
-                WriteGroupRisk(ws.Cell(ri, 23), group.AtRiskOrCriticalCount);
+                WriteGroupRisk(ws.Cell(ri, 23), group);
                 ri++;
 
                 foreach (var p in group.Projects)
@@ -141,7 +141,7 @@ namespace Kor.Operations.PMTools
                 ws.Cell(ri, 2).Value = $"{group.ProjectCount} projects";
                 WriteNumber(ws.Cell(ri, 7), group.TotalFee, Money);
                 WriteNumber(ws.Cell(ri, 9), group.TotalUnbilled, Money);
-                WriteGroupRisk(ws.Cell(ri, 17), group.AtRiskOrCriticalCount);
+                WriteGroupRisk(ws.Cell(ri, 17), group);
                 ri++;
 
                 foreach (var p in group.Projects)
@@ -203,7 +203,7 @@ namespace Kor.Operations.PMTools
             ["Category"] = (c, p) => c.Value = p.ProjectCategory,
             ["Draft Type"] = (c, p) => c.Value = p.DraftingType,
             ["Fee"] = (c, p) => WriteNumber(c, p.Fee, Money),
-            ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilled, p.PercentBilledText),
+            ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilledWithUnposted, p.PercentBilledWithUnpostedText),
             ["Unbilled"] = (c, p) => WriteNumber(c, p.FeeRemaining, Money, redWhenNegative: true),
             ["Drafting Mgr"] = (c, p) => c.Value = p.DraftingManager,
             ["Eng Budget"] = (c, p) => WriteBudgetCell(c, p.EngBudget, p.IsEngBudgetEstimated),
@@ -216,7 +216,7 @@ namespace Kor.Operations.PMTools
             ["Draft Remaining"] = (c, p) => WriteNumber(c, p.RemainingDraftHours, Hours, redWhenNegative: true),
             ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
             ["Fee/Hrs"] = (c, p) => WriteNumber(c, p.FeePerHours, Money),
-            ["Billed/Hrs"] = (c, p) => WriteNumber(c, p.BilledPerHours, Money),
+            ["Billed/Hrs"] = (c, p) => WriteNumber(c, p.BilledPerHoursWithUnposted, Money),
             ["Delivery Risk"] = (c, p) => WriteRiskCell(c, p.DeliveryRisk),
         };
 
@@ -302,16 +302,21 @@ namespace Kor.Operations.PMTools
         private static void WriteRiskCell(IXLCell cell, string risk)
         {
             cell.Value = risk;
+            if (risk == DeliveryConfidenceCalculator.NoBudgetStatus) return;   // not rated: no colour
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontColor = XLColor.White;
             cell.Style.Fill.BackgroundColor = RiskColor(risk);
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         }
 
-        private static void WriteGroupRisk(IXLCell cell, int atRiskOrCriticalCount)
+        private static void WriteGroupRisk(IXLCell cell, PmGroupViewModel group)
         {
+            var atRiskOrCriticalCount = group.AtRiskOrCriticalCount;
+            var nothingRated = group.Projects.Count > 0 && group.Projects.All(p => p.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
             if (atRiskOrCriticalCount > 0)
                 WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk");
+            else if (nothingRated)
+                cell.Value = DeliveryConfidenceCalculator.NoBudgetStatus;
             else
             {
                 cell.Value = "Healthy";

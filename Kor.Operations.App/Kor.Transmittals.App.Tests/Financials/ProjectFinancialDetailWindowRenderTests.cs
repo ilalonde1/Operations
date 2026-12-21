@@ -93,7 +93,7 @@ public sealed class ProjectFinancialDetailWindowRenderTests
 
     /// <summary>App.xaml's &lt;Application.Resources&gt; dictionary, read from the app's own file with its root's
     /// namespaces (clr-namespaces pinned to the app assembly) and its relative Sources resolved against the app.</summary>
-    private static ResourceDictionary AppXamlResources()
+    internal static ResourceDictionary AppXamlResources()
     {
         var text = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "App.xaml"));
         const string open = "<Application.Resources>", close = "</Application.Resources>";

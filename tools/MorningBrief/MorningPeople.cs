@@ -92,13 +92,14 @@ public static class MorningPeople
                 Hours = g.Sum(r => r.EngHours), Budget = g.Sum(r => r.EngBudget),
                 Critical = g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.Critical),
                 AtRisk = g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.AtRisk),
+                NoBudget = PortfolioHealthCounts.NoBudgetNote(g.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget)),
                 Over = g.Count(r => r.RiskStatus == "Over budget"),
             })
             .OrderByDescending(p => p.Unbilled).ThenBy(p => p.Pm, StringComparer.Ordinal).ToArray();
-        var lines = new List<string> { "Each PM's active projects from the Financials snapshot. Unbilled = fee (incl. hourly) not yet billed, unposted included; hours are engineering hours against the peer-estimated budget." };
+        var lines = new List<string> { "Each PM's active projects from the Financials snapshot. Unbilled = fee (incl. hourly) not yet billed, unposted included; hours are engineering hours against the estimated budget (fee ÷ the target fee per hour, unless similar past jobs are chosen on the Overview)." };
         lines.AddRange(pms.Select(p =>
             $"{p.Pm}: {p.Projects} projects; fee ${N0(p.Fee)}, unbilled ${N0(p.Unbilled)}; engineering {N0(p.Hours)} of {N0(p.Budget)} budgeted h; "
-            + $"{p.Critical} critical, {p.AtRisk} at risk, {p.Over} over budget."));
+            + $"{p.Critical} critical, {p.AtRisk} at risk, {p.Over} over budget{(p.NoBudget.Length > 0 ? ", " + p.NoBudget : "")}."));
         return new MorningFact($"PM workload ({pms.Length} PMs, {rows.Count} active projects)", lines, pms.Length, pms.Length);
     }
 

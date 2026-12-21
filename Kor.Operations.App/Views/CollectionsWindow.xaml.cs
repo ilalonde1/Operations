@@ -9,6 +9,9 @@ internal partial class CollectionsWindow : Window
 {
     private readonly CollectionsViewModel _vm;
 
+    /// <summary>A case was saved from this window, so the Clients page's collections split is out of date.</summary>
+    internal bool CaseSaved { get; private set; }
+
     public CollectionsWindow(CollectionsViewModel vm)
     {
         _vm = vm;
@@ -53,6 +56,7 @@ internal partial class CollectionsWindow : Window
         var result = win.ShowDialog();
         if (result == true)
         {
+            CaseSaved = true;
             _vm.RefreshCommand.Execute(null);
             _vm.ClearClientSearch();
         }

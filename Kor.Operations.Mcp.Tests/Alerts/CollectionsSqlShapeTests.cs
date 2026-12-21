@@ -41,7 +41,37 @@ public sealed class CollectionsSqlShapeTests
     {
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "Kor.Operations.Mcp", "Alerts", "Rules", "Cash", "ArAgingRule.cs"));
         Assert.DoesNotContain("cci.Id IS NULL OR cc.Status = N'Resolved'", source, StringComparison.Ordinal);
-        Assert.Equal(2, Regex.Matches(source, @"NOT EXISTS \(\s*SELECT 1 FROM Mcp\.CollectionsCaseInvoice").Count);
+        // One: the alert rows and the client totals beside them come from the same OpenAr rows (they were two reads, two checks).
+        Assert.Single(Regex.Matches(source, @"NOT EXISTS \(\s*SELECT 1 FROM Mcp\.CollectionsCaseInvoice"));
+        Assert.Matches(@"FROM OpenAr a\s", source);
+    }
+
+    /// <summary>R8b (second review 21 Dec): a client's CAD and USD invoices are never added into one figure. Text only: the
+    /// query was run live by hand (ledger CODEX-FINANCIALS-R3-J), not here.</summary>
+    [Fact]
+    public void R8b_TheAgingAlertsClientTotals_ArePerCurrency()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "Kor.Operations.Mcp", "Alerts", "Rules", "Cash", "ArAgingRule.cs"));
+        var totals = Regex.Matches(source, @"PARTITION BY (?<by>[^)]*\))");
+        Assert.Equal(3, totals.Count);
+        Assert.All(totals, m => Assert.Contains("Currency", m.Groups["by"].Value, StringComparison.Ordinal));
+        Assert.DoesNotMatch(@"GROUP BY a\.ClientID\s", source);
+    }
+
+    /// <summary>R8a: an invoice the ledger does not hold says so; it read "original face value 0" with no currency.</summary>
+    [Fact]
+    public void R8a_AnInvoiceNotInTheLedger_SaysSo_InsteadOfZero()
+    {
+        var rule = new Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule(
+            Microsoft.Extensions.Options.Options.Create(new Kor.Operations.Mcp.Options.McpOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule>.Instance);
+        var unknown = rule.Build("0001", "31000", "Job", "CL1", "Client", "Pat", "", null, 50_000m, new DateTime(2026, 1, 1), 354, 1, 50_000m, 50_000m);
+        Assert.Contains("original face value not in the ledger", unknown.Body, StringComparison.Ordinal);
+        Assert.Contains("currency not in the ledger", unknown.Title, StringComparison.Ordinal);
+        Assert.DoesNotContain("face value 0", unknown.Body, StringComparison.Ordinal);
+        var known = rule.Build("0002", "31000", "Job", "CL1", "Client", "Pat", "USD", 60_000m, 50_000m, new DateTime(2026, 1, 1), 354, 2, 80_000m, 50_000m);
+        Assert.Contains("Outstanding balance: USD 50,000 (original face value USD 60,000)", known.Body, StringComparison.Ordinal);
+        Assert.Contains("2 open USD invoices totalling USD 80,000", known.Body, StringComparison.Ordinal);
     }
 
     [Fact]

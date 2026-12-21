@@ -300,30 +300,30 @@
                                     <StackPanel MaxWidth="380">
                                         <TextBlock Text="Budget Estimation" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                            <Run FontWeight="SemiBold">Peer-based:</Run><Run Text=" median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity)."/>
+                                            <Run FontWeight="SemiBold">Peer-based:</Run><Run Text=" the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found) and 50+ hours, best match on construction type, category and phase, the 8 closest in fee."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
                                             <Run FontWeight="SemiBold">Formula:</Run><Run Text=" (Fee / Target) × (Combined / Rate). Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#6B7280" Margin="0,0,0,4">
-                                            These rates feed the formula only. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.
+                                            These rates feed the formula only. The target fee per hour sets the total hours; the engineering and drafting rates set how they are split (474 and 655 give 58% / 42%). The target is a setting you choose, not a measured figure.
                                         </TextBlock>
                                     </StackPanel>
                                 </StackPanel.ToolTip>
                                 <TextBlock Text="Fee per engineering hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                         AutomationProperties.Name="Fee per engineering hour"
+                                         x:Name="EngRateBox" AutomationProperties.Name="Fee per engineering hour"
                                          Text="{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
                                 <TextBlock Text="Fee per drafting hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                         AutomationProperties.Name="Fee per drafting hour"
+                                         x:Name="DraftRateBox" AutomationProperties.Name="Fee per drafting hour"
                                          Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0">
                                     <Run Text="= both together $"/><Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}" FontWeight="SemiBold"/><Run Text=" per hour"/>
                                 </TextBlock>
                                 <TextBlock Text="Target fee per hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="16,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                         AutomationProperties.Name="Target fee per hour"
+                                         x:Name="TargetRateBox" AutomationProperties.Name="Target fee per hour"
                                          Text="{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
                             </StackPanel>
 
@@ -423,7 +423,7 @@
                             </Button>
                             <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsForecastSelected}"
                                     Click="ShowForecast_Click" AutomationProperties.Name="Revenue Forecast" Margin="0,0,6,4"
-                                    ToolTip="24 months of revenue history plus a 12-month forecast based on current pace and active project backlog.">
+                                    ToolTip="24 months of revenue history plus a 12-month forecast from the firm's own billing pace, trend and season. Backlog is shown beside it but is not used in the forecast.">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource OverviewCardName}" Text="Revenue Forecast"/>
                                     <TextBlock Style="{StaticResource OverviewCardDesc}" Text="24 months billed, 12 months ahead"/>
@@ -542,7 +542,7 @@
                                     <Style TargetType="Border">
                                         <Setter Property="Background" Value="#DBEAFE"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsTargetRateBudgetMode}" Value="True">
+                                            <DataTrigger Binding="{Binding IsAppliedTargetRateBudget}" Value="True">
                                                 <Setter Property="Background" Value="#FEF3C7"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -555,7 +555,7 @@
                                             <Setter Property="Foreground" Value="#1D4ED8"/>
                                             <Setter Property="ToolTip" Value="Budgets based on how long similar completed projects actually took."/>
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsTargetRateBudgetMode}" Value="True">
+                                                <DataTrigger Binding="{Binding IsAppliedTargetRateBudget}" Value="True">
                                                     <Setter Property="Text" Value="Fee ÷ target rate"/>
                                                     <Setter Property="Foreground" Value="#92400E"/>
                                                     <Setter Property="ToolTip" Value="Budgets calculated from Total Fee ÷ Target Rate. User controlled."/>
@@ -790,6 +790,15 @@
                                        Foreground="{StaticResource Text.Secondary}"
                                        FontSize="11"
                                        Margin="0,2,0,0"/>
+                            <TextBlock Text="{Binding PortfolioNoBudgetNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" Margin="0,2,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PortfolioNoBudgetNote}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
                                     <Ellipse Width="8" Height="8" Fill="{StaticResource Risk.Critical.Foreground}" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -851,7 +860,7 @@
                             <Border.ToolTip>
                                 <StackPanel MaxWidth="360">
                                     <TextBlock Text="{Binding PortfolioAtRiskCount, StringFormat={}{0} projects - At Risk}" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{fin:FinancialMetricTooltip Key=WatchProjects}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                    <TextBlock Text="{fin:FinancialMetricTooltip Key=AtRiskProjects}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border.ToolTip>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1152,7 +1161,7 @@
                                                 ToolTipService.ToolTip="Engineering hours spent as % of engineering budget"/>
 
                             <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHours, StringFormat={}{0:C2}}" Width="110"
-                                                ToolTipService.ToolTip="Fee ÷ production hours (eng + draft + insp). Effective billing rate."/>
+                                                ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it."/>
                             <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursWithUnposted, StringFormat={}{0:C2}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_BilledPerHours}">
                                 <DataGridTextColumn.ElementStyle>
@@ -1350,7 +1359,7 @@
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
                                 <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
-                                                    ToolTipService.ToolTip="Estimated engineering hours — peer-based median or formula fallback"/>
+                                                    ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Eng Hours" Binding="{Binding EngHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
                                 <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngHours, StringFormat={}{0:N1}}" Width="120"
@@ -1365,7 +1374,7 @@
                                                 <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center">
                                                     <Ellipse.Style>
                                                         <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                            <Setter Property="Fill" Value="Transparent"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                     <Setter Property="Fill" Value="{StaticResource Risk.Critical.Foreground}"/>
@@ -1387,7 +1396,7 @@
                                                 <TextBlock Text="{Binding ConfidenceDisplay}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                     <Setter Property="Foreground" Value="{StaticResource Risk.Critical.Foreground}"/>
@@ -1480,7 +1489,7 @@
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
                                 <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudget, StringFormat={}{0:N1}}" Width="110"
-                                                    ToolTipService.ToolTip="Estimated drafting hours — peer-based median or formula fallback"/>
+                                                    ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Draft Hours" Binding="{Binding DraftHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
                                 <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftHours, StringFormat={}{0:N1}}" Width="120"
@@ -1495,7 +1504,7 @@
                                                 <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center">
                                                     <Ellipse.Style>
                                                         <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                            <Setter Property="Fill" Value="Transparent"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                     <Setter Property="Fill" Value="{StaticResource Risk.Critical.Foreground}"/>
@@ -1517,7 +1526,7 @@
                                                 <TextBlock Text="{Binding ConfidenceDisplay}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                     <Setter Property="Foreground" Value="{StaticResource Risk.Critical.Foreground}"/>
@@ -1587,7 +1596,7 @@
                                            Foreground="#1E3A8A"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" Margin="0,2,0,0">
                                     <Run Text="{Binding ClientCountDisplay, Mode=OneWay}"/>
-                                    <Run Text=" · Lifetime fee · billing · AR aging across every project ever invoiced · Outstanding/aging are point-in-time"/>
+                                    <Run Text=" · Lifetime fee · billing · AR aging across every client project, active and closed · Outstanding/aging are point-in-time"/>
                                 </TextBlock>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -1609,8 +1618,12 @@
                         </Grid>
                     </Border>
 
-                    <!-- KPI tile row -->
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <!-- KPI tile row: no $0 tiles before a load has finished; the message says why instead. -->
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" VerticalAlignment="Top"
+                            Visibility="{Binding NotLoadedVisibility}">
+                        <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"/>
+                    </Border>
+                    <Grid Grid.Row="1" Margin="0,0,0,8" Visibility="{Binding TotalsVisibility}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -1676,7 +1689,7 @@
                                         <TextBlock Text="{Binding ClientsOutstandingInCollectionsDisplay}" TextWrapping="Wrap" FontSize="14" FontWeight="Bold" Foreground="#7C2D12" Margin="0,1,0,0"/>
                                         <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                             <Run Text="90+: "/>
-                                            <Run Text="{Binding ClientsOutstanding90PlusInCollections, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold" Foreground="#7C2D12"/>
+                                            <Run Text="{Binding ClientsOutstanding90PlusInCollectionsDisplay, Mode=OneWay}" FontWeight="SemiBold" Foreground="#7C2D12"/>
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
@@ -1857,7 +1870,7 @@
                                          summed across every project KOR has ever done with this client. -->
                                     <DataGridTemplateColumn Width="80" SortMemberPath="LifetimeMultiplier">
                                         <DataGridTemplateColumn.Header>
-                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=ProjectMultiplier}" Cursor="Hand">
+                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=Client_Multiplier}" Cursor="Hand">
                                                 <TextBlock Text="Mult"/>
                                                 <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -1905,7 +1918,7 @@
 
                                     <DataGridTemplateColumn Width="80" SortMemberPath="LifetimeMargin">
                                         <DataGridTemplateColumn.Header>
-                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=ProjectMargin}" Cursor="Hand">
+                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=Client_Margin}" Cursor="Hand">
                                                 <TextBlock Text="Margin"/>
                                                 <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -1954,7 +1967,7 @@
                                     <DataGridTextColumn Binding="{Binding LifetimeProfitDollars, StringFormat={}{0:C0}}" Width="100"
                                                         SortMemberPath="LifetimeProfitDollars">
                                         <DataGridTextColumn.Header>
-                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=ProjectProfit}" Cursor="Hand">
+                                            <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=Client_Profit}" Cursor="Hand">
                                                 <TextBlock Text="Profit"/>
                                                 <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -2237,7 +2250,7 @@
                                         <TextBlock Text="Forecast Methodology" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,6">
                                             <Run FontWeight="SemiBold">Inputs:</Run>
-                                            <Run Text=" 24 months of actual fee billed from PRSummaryMain (firm-wide), plus current backlog (sum of Fee − Fee Billed across active projects)."/>
+                                            <Run Text=" 24 months of actual fee billed from PRSummaryMain (firm-wide). Current backlog is not an input; it is used only for Months of Runway."/>
                                         </TextBlock>
 
                                         <TextBlock Text="1. Partial-month detection" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
@@ -2278,8 +2291,12 @@
                         </Grid>
                     </Border>
 
-                    <!-- KPI tile row — each tile has a rich definition tooltip on the entire card -->
-                    <Grid Grid.Row="1" Margin="0,0,0,10">
+                    <!-- KPI tile row — each tile has a rich definition tooltip on the entire card. Shown only after a load has finished. -->
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" VerticalAlignment="Top"
+                            Visibility="{Binding NotLoadedVisibility}">
+                        <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"/>
+                    </Border>
+                    <Grid Grid.Row="1" Margin="0,0,0,10" Visibility="{Binding TotalsVisibility}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
@@ -2304,7 +2321,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the trailing 12 months. Excludes the current in-progress month."/>
+                                        <Run Text=" SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the 12 most recent complete months. The history ends at the latest posted period; recent months still being posted (under 40% of the median of the older months) are left out."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2368,7 +2385,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
-                                        <Run Text=" The hard ceiling on future revenue from existing contracts. New wins beyond this aren't included in the forecast."/>
+                                        <Run Text=" What is still to be billed on the work already won. The 12-month forecast does not use it: that assumes new wins at the historical pace."/>
                                     </TextBlock>
                                 </StackPanel>
                             </Border.ToolTip>
@@ -2423,7 +2440,7 @@
                                     <TextBlock Text="Forecast — Next 3 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Projected fee billed for the next 3 calendar months."/>
+                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). Posting runs behind, so some of them may already be over."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
@@ -2438,7 +2455,7 @@
                             <StackPanel>
                                 <TextBlock Text="FORECAST NEXT 3 MO" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastNext3, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
-                                <TextBlock Text="projected" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastNext3Span, StringFormat='projected, {0}'}" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
 
@@ -2453,7 +2470,7 @@
                                     <TextBlock Text="Forecast — Next 12 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Projected fee billed across the next 12 calendar months."/>
+                                        <Run Text=" Projected fee billed across the 12 months after the latest month in the billing history (named on the tile)."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
@@ -2471,7 +2488,7 @@
                             <StackPanel>
                                 <TextBlock Text="FORECAST NEXT 12 MO" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastNext12, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
-                                <TextBlock Text="projected" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastNext12Span, StringFormat='projected, {0}'}" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -2561,7 +2578,14 @@
                                                 <Border Grid.Row="1" BorderBrush="#9CA3AF" BorderThickness="0,1,0,0"
                                                         Height="{Binding DataContext.ForecastChartNegativeAreaHeight, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <Border VerticalAlignment="Top" Width="22" HorizontalAlignment="Center" Background="#DC2626"
-                                                            CornerRadius="0,0,3,3" ToolTip="Below zero: credits in this month were larger than its billings">
+                                                            CornerRadius="0,0,3,3">
+                                                        <Border.ToolTip>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+                                                                <TextBlock Text="{Binding Revenue, StringFormat={}{0:C0}}"/>
+                                                                <TextBlock Text="Below zero: credits in this month were larger than its billings" FontSize="10" Foreground="Gray"/>
+                                                            </StackPanel>
+                                                        </Border.ToolTip>
                                                         <Border.Height>
                                                             <MultiBinding Converter="{StaticResource BarHeightNegative}">
                                                                 <Binding Path="Revenue"/>

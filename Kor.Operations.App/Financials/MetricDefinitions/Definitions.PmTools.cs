@@ -50,7 +50,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nCount of projects where engineering hours spent exceed the engineering hour budget.\n\n" +
                 "WHY IT MATTERS:\nFlags projects already past their engineering budget, requiring scope review or reallocation.\n\n" +
-                "HOW IT IS CALCULATED:\nCounts projects where Remaining Engineering Hours < 0."
+                "HOW IT IS CALCULATED:\nCounts projects where Remaining Engineering Hours < 0. A project with no hours budget is not counted."
         };
         d["PmTools_FeeRemaining"] = new FinancialMetricDefinition
         {
@@ -70,10 +70,10 @@ internal static partial class FinancialMetricDefinitions
                 "Engineering hours budgeted for this project.\n\n" +
                 "Purple italic with * = estimated — KOR does not budget hours in Deltek.\n\n" +
                 "HOW ESTIMATES ARE CALCULATED:\n" +
-                "Primary: Peer-based — finds 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee and uses their median eng hours.\n" +
-                "Fallback: Formula — (Fee / Target) × (Combined / EngRate). Only used when fewer than 3 peers found.\n\n" +
-                "The peer-based approach is much more accurate because it accounts for construction type and project complexity, not just fee.",
-            Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / EngRate)"
+                "Two methods, chosen under Budget assumptions on the Financials Overview.\n" +
+                "Target Rate (the default): (Fee / Target fee per hour) × (Combined rate / Engineering rate).\n" +
+                "Peers: the median engineering hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. A job with no fee has no budget.",
+            Formula = "Target Rate (default): (Fee / Target) × (Combined / EngRate) | Peers: median of similar closed projects"
         };
         d["PmTools_EngHrs"] = new FinancialMetricDefinition
         {
@@ -110,10 +110,10 @@ internal static partial class FinancialMetricDefinitions
                 "Drafting hours budgeted for this project.\n\n" +
                 "Purple italic with * = estimated — KOR does not budget hours in Deltek.\n\n" +
                 "HOW ESTIMATES ARE CALCULATED:\n" +
-                "Primary: Peer-based — finds 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee and uses their median draft hours.\n" +
-                "Fallback: Formula — (Fee / Target) × (Combined / DraftRate). Only used when fewer than 3 peers found.\n\n" +
-                "The peer-based approach is much more accurate because it accounts for construction type and project complexity, not just fee.",
-            Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / DraftRate)"
+                "Two methods, chosen under Budget assumptions on the Financials Overview.\n" +
+                "Target Rate (the default): (Fee / Target fee per hour) × (Combined rate / Drafting rate).\n" +
+                "Peers: the median drafting hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. A job with no fee has no budget.",
+            Formula = "Target Rate (default): (Fee / Target) × (Combined / DraftRate) | Peers: median of similar closed projects"
         };
         d["PmTools_DraftHrs"] = new FinancialMetricDefinition
         {
@@ -167,7 +167,8 @@ internal static partial class FinancialMetricDefinitions
                 $"Critical  the gap is more than {AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} percentage points.\n" +
                 $"At Risk  the gap is more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} percentage points.\n" +
                 $"Watch  remaining engineering hours are below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of the total budgeted hours (engineering + drafting).\n" +
-                "High Confidence  none of the above conditions apply."
+                "High Confidence  none of the above conditions apply.\n" +
+                "No budget  the project has no hours budget (no fee), so it is not rated: it has no colour and is left out of the counts and of the total they are shares of."
         };
         d["PmTools_CapacityRisk"] = new FinancialMetricDefinition
         {
@@ -176,7 +177,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nA ranked view of projects by how much of their engineering or drafting budget has been consumed.\n\n" +
                 "WHY IT MATTERS:\nHelps resource managers spot which projects are drawing down team capacity fastest, enabling proactive reallocation before budgets are exhausted.\n\n" +
-                "HOW IT IS CALCULATED:\nProjects are sorted by remaining hours (ascending). Risk status: Over budget = remaining < 0; At risk = remaining < 15% of budget; Healthy = otherwise."
+                "HOW IT IS CALCULATED:\nProjects are sorted by remaining hours (ascending). Risk status: Over budget = remaining < 0; At risk = remaining < 15% of budget; Healthy = otherwise; No budget = the project has none, so it is not rated."
         };
 
         d["PmTools_Fee"] = new FinancialMetricDefinition
@@ -205,10 +206,10 @@ internal static partial class FinancialMetricDefinitions
             Key = "PmTools_FeePerHours", Category = "PM",
             DisplayName = "Fee / Hours",
             Description =
-                "WHAT:\nThe contracted fee divided by total billable hours charged (engineering, drafting, checking, and inspection).\n\n" +
+                "WHAT:\nThe total fee divided by the engineering (with checking) and drafting hours charged. Inspection and other hours are not in it.\n\n" +
                 "WHY IT MATTERS:\nShows the effective hourly rate implied by the project's fee and effort to date. A declining value over time signals scope creep or underestimated effort. Compare against the firm's target billing rate.\n\n" +
-                "HOW IT IS CALCULATED:\nFee ÷ (Eng Hrs + Draft Hrs + Chk Hrs + Insp Hrs). Returns $0 if no billable hours have been logged.",
-            Formula = "Fee / (Eng Hrs + Draft Hrs + Chk Hrs + Insp Hrs)"
+                "HOW IT IS CALCULATED:\nFee ÷ (Eng Hrs + Draft Hrs); checking is part of Eng Hrs. Returns $0 if none have been logged.",
+            Formula = "Fee / (Eng Hrs + Draft Hrs)"
         };
         d["PmTools_BilledPerHours"] = new FinancialMetricDefinition
         {
@@ -216,7 +217,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billed / Hours",
             Description =
                 "WHAT:\nThe total fee billed to date divided by ALL hours charged to the project, including non-billable time.\n\n" +
-                "WHY IT MATTERS:\nReveals the true revenue per hour of effort — including overhead hours that Fee/Hrs ignores. A large gap between Fee/Hrs and Billed/Hrs exposes hidden overhead or non-billable time on the project.\n\n" +
+                "WHY IT MATTERS:\nReveals the true revenue per hour of effort — including the inspection, administration and other hours that Fee/Hrs leaves out. A large gap between Fee/Hrs and Billed/Hrs means those hours are large, or that much of the fee is not billed yet.\n\n" +
                 // Row 10464 (fin-r2g): the screens show BilledPerHoursWithUnposted (FinancialsService), so the HOW states that figure.
                 "HOW IT IS CALCULATED:\n(Fee billed posted to PRSummaryMain + invoices issued in Deltek AR but not yet posted) ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). Returns $0 if no hours have been logged.\n\n" +
                 "NOTE:\nItalic + amber when not-yet-posted invoices are in the figure. Once posting catches up the styling clears; the figure is then posted billing only.",

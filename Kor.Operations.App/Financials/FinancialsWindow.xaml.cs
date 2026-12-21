@@ -74,7 +74,9 @@ namespace Kor.Operations.Financials
         {
             // D05 (Codex 20 Dec): a zero, negative or non-number rate is refused here. A zero rate used to collapse
             // every budget, and a bad target silently fell back to the configured one.
-            if (!IsUsableRate(_vm.EngRate) || !IsUsableRate(_vm.DraftRate) || !IsUsableRate(_vm.TargetBilling))
+            // R4f: text that is not a number never reaches the view model, which keeps the last good rate; the box knows.
+            if (Validation.GetHasError(EngRateBox) || Validation.GetHasError(DraftRateBox) || Validation.GetHasError(TargetRateBox)
+                || !IsUsableRate(_vm.EngRate) || !IsUsableRate(_vm.DraftRate) || !IsUsableRate(_vm.TargetBilling))
             {
                 MessageBox.Show(this,
                     "Each rate must be a number above zero: fee per engineering hour, fee per drafting hour and target fee per hour. Nothing was recalculated.",
@@ -90,8 +92,13 @@ namespace Kor.Operations.Financials
                 _vm._odbcOptions.UseTargetRateBudget = _vm.IsTargetRateBudgetMode;
             }
             _cts?.Cancel();
-            _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
+            var cts = _cts = new CancellationTokenSource();
+            await _vm.RefreshAsync(forceRefresh: true, cts.Token);
+            // Analytics reads the rates when it loads; a window opened before this keeps the earlier budgets.
+            if (!cts.IsCancellationRequested && string.IsNullOrEmpty(_vm.ErrorMessage) && OwnedWindows.OfType<Kor.Operations.PMTools.HistoricalAnalyticsWindow>().Any())
+                MessageBox.Show(this,
+                    "The Analytics & Insights window that is open still shows budgets at the earlier rates. Close it and open it again to see the new ones.",
+                    "Financials — Budget assumptions", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
         internal static bool IsUsableRate(double rate) => double.IsFinite(rate) && rate > 0;
@@ -162,7 +169,9 @@ namespace Kor.Operations.Financials
             _vm.SectionIndex = 1;
             // D03 (Codex 20 Dec): the summary is built from the rows on screen and labelled with THEIR scope. It used
             // to pass no snapshot, so after five minutes it loaded its own default (the hot list) under "All Active".
-            _vm.ExecutiveSummary.SetScope(_vm.ShownScopeLabel, _vm.Rows.Count);
+            // With nothing loaded there is no count to state, so the scope line is left out (it read "Watchlist 0 projects").
+            if (_vm.LastSnapshot is null) _vm.ExecutiveSummary.SetScope("", 0);
+            else _vm.ExecutiveSummary.SetScope(_vm.ShownScopeLabel, _vm.Rows.Count);
             _ = _vm.ExecutiveSummary.RefreshAsync(
                 forceRefresh: false,
                 existingSnapshot: _vm.LastSnapshot,
@@ -235,6 +244,14 @@ namespace Kor.Operations.Financials
         {
             var win = Kor.Operations.Services.AppServices.Get<CollectionsWindow>();
             win.Owner = this;
+            // R2b-d (second review 21 Dec): a case saved there moves AR between active and in collections on the Clients page.
+            win.Closed += async (_, _) =>
+            {
+                if (!win.CaseSaved || _closingCts.IsCancellationRequested) return;
+                _cts?.Cancel();
+                _cts = new CancellationTokenSource();
+                await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
+            };
             win.Show();
         }
 
@@ -387,7 +404,7 @@ namespace Kor.Operations.Financials
                             ws.Cell(rowIndex, 9).Value = r.Fee;
                             ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                            ws.Cell(rowIndex, 10).Value = r.PercentBilled;
+                            ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
                             ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                             ws.Cell(rowIndex, 11).Value = r.RiskStatus;
@@ -422,7 +439,7 @@ namespace Kor.Operations.Financials
                             ws.Cell(rowIndex, 9).Value = r.Fee;
                             ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                            ws.Cell(rowIndex, 10).Value = r.PercentBilled;
+                            ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
                             ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                             ws.Cell(rowIndex, 11).Value = r.RiskStatus;

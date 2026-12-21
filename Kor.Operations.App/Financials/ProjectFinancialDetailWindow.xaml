@@ -147,7 +147,7 @@
                             ToolTip="{Binding DeliveryConfidenceTooltip}">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Background" Value="{StaticResource Risk.HighConfidence.Background}"/>
+                                <Setter Property="Background" Value="Transparent"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                         <Setter Property="Background" Value="{StaticResource Risk.Critical.Background}"/>
@@ -168,7 +168,7 @@
                             <Ellipse Width="12" Height="12" Margin="0,0,6,0" VerticalAlignment="Center">
                                 <Ellipse.Style>
                                     <Style TargetType="Ellipse">
-                                        <Setter Property="Fill" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                        <Setter Property="Fill" Value="Transparent"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                 <Setter Property="Fill" Value="{StaticResource Risk.Critical.Foreground}"/>

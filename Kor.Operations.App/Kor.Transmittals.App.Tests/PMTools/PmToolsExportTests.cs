@@ -16,7 +16,8 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// D08 / D11 (row 2451): the PM Tools workbooks, read back by opening them (ClosedXML), not by reading
 /// the writer. The export's row writers were folded into shared ones; these pin what the three
 /// workbooks hold - every used cell's value, number format, font colour, bold and fill - against a
-/// dump taken from the writers BEFORE the change (WORKBOOKS_BEFORE_D11, built from 71225036).
+/// dump taken from the writers BEFORE the change (WORKBOOKS_BEFORE_D11, built from 71225036). Changed since, on purpose
+/// (row 10464): % Billed in eng.txt and draft.txt is the all-in share the screens show (it held the unset posted share, 0%).
 /// Also the P0 rule in the meeting export (T06/C07): a Priority 0 job keeps its note but gets no
 /// priority cell.
 /// Covers: ExportUtilization (engineering and drafting), ExportPmGroups, ExportMeeting.
@@ -31,7 +32,7 @@ public sealed class PmToolsExportTests
     {
         Wbs1 = wbs1, Name = "Name " + wbs1, Pm = pm, DraftingManager = "DM " + pm, Phase = "CD", ConstructionType = "Concrete",
         ProjectCategory = "Res", DraftingType = "RV", Fee = fee, FeeBilled = billed, EngBudget = engBudget, EngHrs = engHrs,
-        DraftBudget = draftBudget, DraftHrs = draftHrs, InspHrs = 3, FeePerHours = 150, BilledPerHours = 90,
+        DraftBudget = draftBudget, DraftHrs = draftHrs, InspHrs = 3, FeePerHours = 150, BilledPerHours = 90, BilledPerHoursWithUnposted = 90,
     };
 
     private static readonly FinancialsProjectRow[] Projects =
@@ -109,5 +110,68 @@ public sealed class PmToolsExportTests
             Assert.Equal(XLColor.FromHtml(PmToolsViewModel.PriorityColorHex(1)!), ws.Cell(p1, 1).Style.Fill.BackgroundColor);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>Ian 21 Dec (#157877): the export shows what the screens show, unposted invoices included, in all four
+    /// workbooks. COVERS the % Billed and Billed/Hrs cells of one job; NOT the italic/amber marking the screens add.</summary>
+    [Theory]
+    [InlineData("eng")]
+    [InlineData("draft")]
+    [InlineData("groups")]
+    [InlineData("meeting")]
+    public void PercentBilledAndBilledPerHour_IncludeUnpostedInvoices_LikeTheScreens(string workbook)
+    {
+        var job = Project("31300-01", "Conor", 100_000, 40_000, 100, 60, 50, 20);
+        job.UnpostedFeeBilled = 20_000;
+        job.PercentBilled = 0.4;
+        job.BilledPerHours = 400;
+        job.BilledPerHoursWithUnposted = 600;
+        var path = Path.Combine(Path.GetTempPath(), $"pmtools-unposted-{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            var groups = new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) };
+            switch (workbook)
+            {
+                case "eng": PmToolsExportService.ExportUtilization(path, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null); break;
+                case "draft": PmToolsExportService.ExportUtilization(path, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }); break;
+                case "groups": PmToolsExportService.ExportPmGroups(path, groups); break;
+                default: PmToolsExportService.ExportMeeting(path, "Dec 21, 2026", groups, new Dictionary<string, WorkloadMeetingProjectRow>(), null); break;
+            }
+            using var wb = new XLWorkbook(path);
+            var ws = wb.Worksheet(1);
+            var row = ws.CellsUsed().Single(c => c.GetString() == "31300-01").Address.RowNumber;
+            int Col(string header) => ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber;
+            Assert.Equal(0.6.ToString("P0"), ws.Cell(row, Col("% Billed")).GetString());
+            Assert.Equal(600, ws.Cell(row, Col("Billed/Hrs")).GetDouble(), 6);
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>A USA job's fee and its two per-hour figures are in one currency on the PM Tools row (it feeds the screen
+    /// and the PM-group and meeting workbooks).</summary>
+    [Fact]
+    public void AUsaJobsPerHourFigures_AreInCad_LikeItsFee()
+    {
+        var job = Project("90001-01", "Conor", 100_000, 40_000, 100, 60, 50, 20);
+        job.Org = "USA";
+        var row = PmProjectRow.FromProject(job, 1.36);
+        Assert.Equal(136_000, row.Fee, 6);
+        Assert.Equal(150 * 1.36, row.FeePerHours, 6);
+        Assert.Equal(90 * 1.36, row.BilledPerHours, 6);
+        Assert.Equal(90 * 1.36, row.BilledPerHoursWithUnposted, 6);
+    }
+
+    [Theory]
+    [InlineData("Target Rate", 0, "target")]
+    [InlineData("Formula", 0, "fewer than 3")]
+    [InlineData("Peers (4)", 4, "median of 4")]
+    public void TheBudgetTooltip_NamesTheMethodThatBuiltTheBudget(string source, int peers, string says)
+    {
+        var job = Project("31301-01", "Conor", 100_000, 40_000, 100, 60, 50, 20);
+        job.BudgetSource = source;
+        job.BudgetPeerCount = peers;
+        var tip = PmProjectRow.FromProject(job, 1.36).BudgetTooltip;
+        Assert.Contains(says, tip, StringComparison.Ordinal);
+        Assert.Equal(source == "Formula", tip.Contains("fewer than 3", StringComparison.Ordinal));
     }
 }
