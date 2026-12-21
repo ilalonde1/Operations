@@ -249,14 +249,14 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "% Billed",
             Description =
                 "WHAT:\n" +
-                "How much of the total project fee has been billed so far.\n\n" +
+                "How much of the total project fee has been billed so far, counting invoices issued but not yet posted (the figure the Overview, the project detail and Analytics show).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Compare this to % Hours Spent. If you've used 80% of hours but only billed 50%, there's a problem.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Amount billed to date divided by total fee (fixed contract + hourly extras).\n\n" +
+                "(Fee billed posted to PRSummaryMain + invoices issued in Deltek AR but not yet posted) divided by total fee (fixed contract + hourly extras).\n\n" +
                 "NOTE:\n" +
-                "When the cell is italic + amber, the displayed percentage includes invoices issued in Deltek AR but not yet posted to PRSummaryMain. Once posting catches up the styling clears and the value matches the posted-only formula above.",
-            Formula = ""
+                "Italic + amber when not-yet-posted invoices are in the figure. Once posting catches up the styling clears; the figure is then posted billing only.",
+            Formula = "PercentBilledWithUnposted = (FeeBilled + UnpostedFeeBilled) / TotalFee"
         };
         d["HealthyProjects"] = new FinancialMetricDefinition
         {

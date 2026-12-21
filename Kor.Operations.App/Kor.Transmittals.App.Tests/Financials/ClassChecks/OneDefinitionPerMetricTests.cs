@@ -142,11 +142,8 @@ public sealed class OneDefinitionPerMetricTests
     /// tooltip: two texts for one metric. Known on 21 Dec (file|header), row 10464.</summary>
     private static readonly string[] KnownLiteralTooltipsOnDictionaryColumns =
     {
-        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice).
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|% Billed",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Total Fee",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Drafting Hours",
-        "Kor.Operations.App/Financials/FinancialsWindow.xaml|Remaining Engineering Hours",
+        // Metrics: NEW INSTANCES in the C2 ledger (the dictionary entry and the column say it twice). FinancialsWindow's
+        // four were moved onto the dictionary by fin-r2c (row 10464); HistoricalAnalyticsWindow is not in its brief.
         "Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml|Total Fee",
         // Identity fields, not figures (allowed: a field's name, nothing computed).
         "Kor.Operations.App/Financials/FinancialsWindow.xaml|Drafting Manager",
@@ -189,6 +186,29 @@ public sealed class OneDefinitionPerMetricTests
             $"{added.Count} grid columns (of {columns}) are headed with a dictionary name but say their own text: " + string.Join("; ", added));
         var gone = KnownLiteralTooltipsOnDictionaryColumns.Except(found, StringComparer.Ordinal).ToList();
         Assert.True(gone.Count == 0, "Fixed, take it off the known list: " + string.Join("; ", gone));
+    }
+
+    /// <summary>Row 10464: a grid column that shows a with-unposted figure (its binding ends in WithUnposted) and takes
+    /// its tooltip from the dictionary must get an entry whose HOW IT IS CALCULATED counts the unposted invoices, so the
+    /// key matches what the column shows. Would NOT catch: a header-template tooltip (only the column's own ToolTip
+    /// attribute is read), or a figure that includes unposted invoices under another binding name.</summary>
+    [Fact]
+    public void AColumnShowingUnpostedBilling_TakesAnEntryThatCountsIt()
+    {
+        var keyed = new List<(string Where, string Path, string Key)>();
+        foreach (var f in ScreenXaml())
+            foreach (var col in XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGridTextColumn"))
+            {
+                var tip = col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value ?? "";
+                var key = Regex.Match(tip, @"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)");
+                var path = Regex.Match((string?)col.Attribute("Binding") ?? "", @"^\{Binding\s+(?:Path=)?([A-Za-z0-9_]+)");
+                if (key.Success && path.Success && path.Groups[1].Value.EndsWith("WithUnposted", StringComparison.Ordinal))
+                    keyed.Add(($"{Rel(f)}|{col.Attribute("Header")?.Value}", path.Groups[1].Value, key.Groups[1].Value));
+            }
+        Assert.True(keyed.Count >= 2, $"only {keyed.Count} with-unposted columns take a dictionary tooltip (FinancialsWindow's two % Billed columns should)");
+        var faults = keyed.Where(k => !(FinancialMetricDefinitions.TryGetAiMethodology(k.Key) ?? "").Contains("not yet posted", StringComparison.OrdinalIgnoreCase))
+            .Select(k => $"{k.Where} shows {k.Path} but {k.Key}'s calculation does not count unposted invoices").ToList();
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
     }
 
     [Fact]
