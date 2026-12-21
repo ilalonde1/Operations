@@ -146,6 +146,8 @@ public sealed class HistoricalProjectRow
     public double EngHrs { get; init; }
     public double DraftHrs { get; init; }
     public double TotalEngDraft => EngHrs + DraftHrs;
+    /// <summary>The jobs Analytics shows by default (its Data filter "Has Hours + Fee"): production hours and a fee.</summary>
+    public bool HasHoursAndFee => TotalEngDraft > 0 && TotalFee > 0;
     public double EngPct => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? EngHrs / TotalEngDraft : 0;
     public double DraftPct => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? DraftHrs / TotalEngDraft : 0;
 
@@ -182,6 +184,11 @@ public sealed class HistoricalProjectRow
     public double Ar31To60 { get; init; }
     public double Ar61To90 { get; init; }
     public double Ar90Plus { get; init; }
+    /// <summary>D23: what is owed on this job, each invoice netted first (its phases and its credits) and an invoice in
+    /// credit counted as nothing. The figures above are net balances, where one invoice's credit hides another's debt.</summary>
+    public double ArOpenDebit { get; init; }
+    /// <summary>D23: the part of <see cref="ArOpenDebit"/> on invoices more than 90 days past due.</summary>
+    public double ArAgedDebit { get; init; }
 
     public double FeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? TotalFee / TotalEngDraft : 0;
     public double NetFee => TotalFee - SubCost;

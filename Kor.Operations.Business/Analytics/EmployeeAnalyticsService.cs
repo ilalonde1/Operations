@@ -38,9 +38,9 @@ public sealed class EmployeeAnalyticsService
     /// </summary>
     public List<EmployeeProjectHours> LoadEmployeeProjectHoursSync(IReadOnlyDictionary<string, string> approvedLinks, CancellationToken ct)
     {
-        var result = new List<EmployeeProjectHours>();
         using var cn = CreateConnection();
         cn.Open();
+        var activeIds = LoadEmployeeIds(cn, ct).Where(i => i.IsActive).Select(i => i.EmployeeId).ToList();
 
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -120,11 +120,24 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
             }, isActive));
         }
 
-        // A person is graded when their own ID is current; an approved earlier ID takes on its current person's status.
-        var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId), StringComparer.OrdinalIgnoreCase);
+        return MarkGradable(rows, activeIds);
+    }
+
+    /// <summary>
+    /// D30: who is graded. A person is graded when their own (current) Deltek ID is active; an approved earlier ID takes
+    /// on its current person's status, so a linked person who has left is not graded.
+    /// </summary>
+    /// <param name="rows">Each hours row with whether the ID it was booked under is active.</param>
+    /// <param name="activeIds">Every active Deltek ID, with time or not (LoadEmployeeIds): a new ID may have no time yet.</param>
+    public static List<EmployeeProjectHours> MarkGradable(
+        IReadOnlyList<(EmployeeProjectHours Row, bool Active)> rows,
+        IEnumerable<string> activeIds)
+    {
+        var result = new List<EmployeeProjectHours>();
+        var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId).Concat(activeIds), StringComparer.OrdinalIgnoreCase);
         foreach (var (row, active) in rows)
         {
-            var gradable = active || currentIds.Contains(row.EmployeeId) || approvedLinks.ContainsKey(row.SourceEmployeeId);
+            var gradable = active || currentIds.Contains(row.EmployeeId);
             result.Add(gradable ? row : new EmployeeProjectHours
             {
                 EmployeeId = row.EmployeeId, SourceEmployeeId = row.SourceEmployeeId, EmployeeName = row.EmployeeName,
