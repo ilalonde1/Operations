@@ -78,3 +78,11 @@ Owed for the grades before anything ships (Ian 20 Dec): the before/after grade p
 |---|---|---|---|---|
 | D17 | CONFIRMED | ProjectAnalyticsService unposted billing = per-period OPEN AR (AR.InvBalanceSourceCurrency > 0) less posted; open AR falls to 0 when paid, so a receipt removed billing from the job; the Overview uses issued invoices (LedgerAR IN, revenue accounts 4001/4003/4210/4220/4240) | Analytics uses the Overview's basis. Live read-only, 21 Dec 00:2x, firm-wide unposted on the two bases: LedgerAR $286,998 vs old open-AR $107,529 - Analytics was leaving about $179k of issued, unposted billing off past jobs, their fee bands, value indexes and the grades built on them | read in code + the live comparison (SQL in Deltek, no unit fake) |
 | D55 | CONFIRMED | ExecutiveSummaryDeltekLoader replaced a failed AR / cash read with Empty (zeros); FirmHealth computed DSO from that zero; tiles and the AR > 60 alert read the zeros ("No open AR over 60 days") | ArLoaded / CashLoaded on the data (set in the two catch blocks); Cash Position, Liquidity, AR Outstanding, AR > 60 Days and DSO show "unavailable ... the read failed"; the alert says unavailable, never the all-clear | FailedReadIsUnavailableTests (6) |
+
+## Blocker D75
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D75 | CONFIRMED | BilledFinancialsService.LoadLedgerTransactionsAsync: no USD -> CAD on the all-org drill while the parent converts (ApplyCurrency); Expenses / Other Income drill UNIONed LedgerAR IN rows the parent (LedgerAP/EX/Misc) never counts; org compared untrimmed in the parent filters, ApplyCurrency and the drill | Drill multiplies USA lines by the parent's rate when no org is chosen (DrillCurrencyFactorSql); non-revenue drill reads AP/EX/Misc only; org trimmed in the 3 parent filters, ApplyCurrency and the drill | BilledDrillCurrencyTests (3); Financials / P&L 282 of 282 |
+
+All 12 BLOCKERs are now fixed (D01, D03, D17, D28, D29, D30, D46, D47, D48, D49, D55, D75).

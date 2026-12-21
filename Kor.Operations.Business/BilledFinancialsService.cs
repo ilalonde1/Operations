@@ -262,7 +262,7 @@ SELECT Account, Period, Org, SUM(-Amount) AS Amount
 FROM [{_catalog}].dbo.LedgerAR
 WHERE Period BETWEEN ? AND ?
   AND {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)}
-  AND (? IS NULL OR Org = ?)
+  AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
 GROUP BY Account, Period, Org;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
@@ -315,7 +315,7 @@ FROM (
 WHERE (
       {rangeWhere}{includeClause}
 ){excludeClause}
-AND (? IS NULL OR Org = ?)
+AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
 GROUP BY Account, Period, Org;";
 
             for (var i = 0; i < 3; i++)
@@ -364,7 +364,7 @@ SELECT Account, Period, Org, SUM(-Amount) AS Amount
 FROM [{_catalog}].dbo.GLSummary
 WHERE Period BETWEEN ? AND ?
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({MakePlaceholders(prefixes.Count)})
-  AND (? IS NULL OR Org = ?)
+  AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
 GROUP BY Account, Period, Org;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = rangeStartPeriod });
@@ -450,7 +450,7 @@ GROUP BY Account, Period, Org;";
             => FindAmounts(lines, lineItem).Where(kvp => kvp.Key >= startPeriod && kvp.Key <= endPeriod).Sum(kvp => kvp.Value);
 
         private static decimal ApplyCurrency(LedgerAmountRow row, bool convertUsaToCad, decimal usdToCadRate)
-            => convertUsaToCad && string.Equals(row.Org, "USA", StringComparison.OrdinalIgnoreCase)
+            => convertUsaToCad && string.Equals(row.Org?.Trim(), "USA", StringComparison.OrdinalIgnoreCase)
                 ? row.Amount * usdToCadRate
                 : row.Amount;
 
@@ -484,6 +484,15 @@ GROUP BY Account, Period, Org;";
         // (which is what the Revenue total uses). Other sections still UNION AP/EX/Misc
         // since their totals also union those ledgers via LoadLedgerRanges. Null/Unknown
         // section keeps the legacy four-ledger union for back-compat.
+        /// <summary>
+        /// D75: the SQL factor a drill line is multiplied by. With no org filter (all orgs) a USA line is converted to
+        /// CAD at the rate the parent line used; with a filter nothing is converted, as in the parent.
+        /// </summary>
+        public static string DrillCurrencyFactorSql(string? orgFilter, decimal usdToCadRate)
+            => string.IsNullOrWhiteSpace(orgFilter)
+                ? $"CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(l.Org, '')))) = 'USA' THEN {usdToCadRate.ToString(CultureInfo.InvariantCulture)} ELSE 1 END"
+                : "1";
+
         public async Task<IReadOnlyList<BilledLedgerTransaction>> LoadLedgerTransactionsAsync(
             string account,
             int period,
@@ -503,33 +512,35 @@ GROUP BY Account, Period, Org;";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
 
-                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
+                // D75 (Codex 20 Dec): the drill uses the same ledgers, org test and currency as the line it opens from.
+                //  - all orgs (no filter): a USA line is converted to CAD at the same rate as the parent; it used to
+                //    come back in raw USD, so the drill did not add up to the figure clicked;
+                //  - Expenses / Other Income read LedgerAP, LedgerEX and LedgerMisc only, as their totals do; LedgerAR
+                //    invoice lines used to be added in;
+                //  - the org is trimmed ("USA " was missed).
+                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND LTRIM(RTRIM(l.Org)) = ? ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
+                var fx = DrillCurrencyFactorSql(orgFilter, (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate));
 
                 var sourceSql = isRevenue
                     ? $@"
     SELECT 'AR' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, -l.Amount AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, -l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerAR l
     WHERE l.Period = ? AND l.Account = ? AND l.TransType = 'IN' {whereOrg}"
                     : $@"
-    SELECT 'AR' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, -l.Amount AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{_catalog}].dbo.LedgerAR l
-    WHERE l.Period = ? AND l.Account = ? AND l.TransType = 'IN' {whereOrg}
-    UNION ALL
     SELECT 'AP' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerAP l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}
     UNION ALL
     SELECT 'EX' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerEX l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}
     UNION ALL
     SELECT 'Misc' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, l.Amount AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
+           l.Desc1, l.Desc2, l.Amount, l.Amount * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerMisc l
     WHERE l.Period = ? AND l.Account = ? {whereOrg}";
 
@@ -583,8 +594,8 @@ GROUP BY
     l.Account, l.TransType
 ORDER BY ABS(SUM(l.SignedAmount)) DESC, MAX(l.TransDate) DESC;";
 
-                // Revenue mode binds 1 (period, account [, org]) tuple; full mode binds 4.
-                var ledgerCount = isRevenue ? 1 : 4;
+                // Revenue mode binds 1 (period, account [, org]) tuple; Expenses / Other Income bind 3 (AP, EX, Misc).
+                var ledgerCount = isRevenue ? 1 : 3;
                 for (var i = 0; i < ledgerCount; i++)
                 {
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = period });
