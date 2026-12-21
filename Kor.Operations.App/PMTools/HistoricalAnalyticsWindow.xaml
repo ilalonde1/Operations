@@ -278,7 +278,7 @@
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center"
                            Visibility="{Binding ShowProjectFilters, Converter={StaticResource BoolToVisibility}}">
                     <Border Background="#F3F4F6" CornerRadius="4" Padding="10,4" Margin="0,0,6,0"
-                            ToolTip="Total number of projects shown after applying your filters above. Change the Data or Year filter to see different subsets.">
+                            ToolTip="How many projects are shown after your filters above (on PM Summary and DM Summary: how many managers have a project among them), and the total fee of those projects.">
                         <StackPanel>
                             <TextBlock Text="{Binding KpiCountLabel, Mode=OneWay}" FontSize="8.5" Foreground="{StaticResource Text.Secondary}" FontWeight="SemiBold"/>
                             <TextBlock FontSize="12">
@@ -293,24 +293,19 @@
                             ToolTip="How project hours split between engineering (design/analysis) and drafting (CAD production). Example: 60%/40% means 60% of production time is engineering.">
                         <StackPanel>
                             <TextBlock Text="ENGINEERING vs DRAFTING" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
-                            <TextBlock FontSize="14" FontWeight="Bold">
-                                <Run Text="{Binding WeightedEngPct, Mode=OneWay, StringFormat='\{0:P0\}'}" Foreground="#2563EB"/>
-                                <Run Text=" eng / " Foreground="#9CA3AF"/>
-                                <Run Text="{Binding WeightedDraftPct, Mode=OneWay, StringFormat='\{0:P0\}'}" Foreground="#7C3AED"/>
-                                <Run Text=" draft" Foreground="#9CA3AF"/>
-                            </TextBlock>
+                            <TextBlock Text="{Binding ShownSplitText, Mode=OneWay}" FontSize="14" FontWeight="Bold" Foreground="#2563EB"/>
                         </StackPanel>
                     </Border>
                     <Border Background="#F0FDF4" CornerRadius="4" Padding="10,4" Margin="0,0,6,0"
-                            ToolTip="MEDIAN fee per production hour across all visible projects (with 50+ hours). Shows the typical project billing rate. Different from PM Summary $/Hr (full fee per PM) and Employee $/Hr (proportional fee per person).">
+                            ToolTip="Each project's total fee, billed or not yet, ÷ its production hours so far: the low quarter, the median and the high quarter of the projects shown with 50+ hours. A dash: none. Different from PM Summary $/Hr (all of a PM's fee ÷ hours) and a person's billed fee per hour.">
                         <StackPanel>
-                            <TextBlock Text="FEE EARNED PER HOUR (low / typical / high)" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
+                            <TextBlock Text="PROJECT FEE PER HOUR (low / typical / high)" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
                             <TextBlock FontSize="12">
-                                <Run Text="{Binding P25FeePerHr, Mode=OneWay, StringFormat='$\{0:N0\}'}" Foreground="#86EFAC"/>
+                                <Run Text="{Binding P25FeePerHr, Mode=OneWay, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Foreground="#86EFAC"/>
                                 <Run Text=" / " Foreground="#9CA3AF"/>
-                                <Run Text="{Binding MedianFeePerHr, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="Bold" FontSize="15" Foreground="#16A34A"/>
+                                <Run Text="{Binding MedianFeePerHr, Mode=OneWay, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" FontWeight="Bold" FontSize="15" Foreground="#16A34A"/>
                                 <Run Text=" / " Foreground="#9CA3AF"/>
-                                <Run Text="{Binding P75FeePerHr, Mode=OneWay, StringFormat='$\{0:N0\}'}" Foreground="#86EFAC"/>
+                                <Run Text="{Binding P75FeePerHr, Mode=OneWay, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Foreground="#86EFAC"/>
                                 <!-- D25 (Codex 20 Dec): the sample the figures are taken from (shown jobs with a fee and 50+ production hours). -->
                                 <Run Text="{Binding FeePerHrSample, Mode=OneWay, StringFormat=' · \{0:N0\} jobs, 50+ h'}" Foreground="#9CA3AF" FontSize="10"/>
                             </TextBlock>
@@ -325,7 +320,7 @@
                                 <TextBlock Text="{Binding BudgetAccuracyPct, Mode=OneWay, StringFormat='\{0:P0\}', TargetNullValue='—'}" FontWeight="Bold" FontSize="15" Foreground="#7C3AED"/>
                                 <TextBlock VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10.5" Foreground="{StaticResource Text.Secondary}"
                                            ToolTip="How far actual hours were from the estimate, as a share of the estimate, for the median completed job. Lower = more precise: half of projects are closer, half are further.">
-                                    <Run Text="Typical error: ±"/><Run Text="{Binding MedianAbsError, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="#7C3AED"/><Run Text=" of estimate, "/><Run Text="{Binding BudgetAccuracySample, Mode=OneWay}"/><Run Text=" jobs"/>
+                                    <Run Text="{Binding TypicalErrorText, Mode=OneWay}"/>
                                 </TextBlock>
                             </StackPanel>
                         </StackPanel>
@@ -354,14 +349,14 @@
                 <StackPanel Orientation="Horizontal" Margin="0,5,0,0"
                             Visibility="{Binding ShowProjectFilters, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="Projects not shown because of your Data filter. For example, 'Has Hours + Fee' hides projects with no hours or no fee.">
+                               ToolTip="Projects not shown because of your filters above, all of them together (Data, Year, Status, PM, search and the rest). For example, the Data filter 'Has Hours + Fee' hides projects with no hours or no fee.">
                         <Run Text="{Binding ExcludedCount, Mode=OneWay}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                         <Run Text="projects hidden by filter"/>
                     </TextBlock>
                     <TextBlock Text="│" Foreground="#D1D5DB" VerticalAlignment="Center" Margin="6,0,8,0"/>
                     <Border Background="#FEF2F2" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="Low earning rate" Foreground="#991B1B" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
-                               ToolTip="Red row: This project earns less per hour (after paying subconsultants) than 75% of the portfolio. May indicate underpricing or scope creep."/>
+                               ToolTip="Red row: This project earns less per hour (after paying subconsultants) than about 75% of the projects shown. May indicate underpricing or scope creep."/>
                     <Border Background="#FFFBEB" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="High subconsultant cost" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
                                ToolTip="Amber row: Over 40% of this project's fee was paid to outside firms. Less revenue stays in-house."/>
@@ -450,7 +445,7 @@
                                 <DataTrigger.Binding>
                                     <MultiBinding Converter="{StaticResource LessThan}">
                                         <Binding Path="NetFeePerHr"/>
-                                        <Binding Path="DataContext.P25FeePerHr" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                        <Binding Path="DataContext.P25NetFeePerHr" RelativeSource="{RelativeSource AncestorType=Window}"/>
                                     </MultiBinding>
                                 </DataTrigger.Binding>
                                 <Setter Property="Background" Value="#FEF2F2"/>
@@ -529,11 +524,17 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Margin" Binding="{Binding Margin, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Fee billed and POSTED in Deltek minus estimated labor cost (invoices issued but not yet posted are not in it, unlike the Billed % column). Negative margins display in red."/></Style>
+                            <Setter Property="ToolTip" Value="Fee billed and POSTED in Deltek minus estimated labor cost (invoices issued but not yet posted are not in it, unlike the Billed % column). Negative margins display in red. Amber italic: some hours have no cost rate in Deltek, so the margin is overstated."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCostIncomplete}" Value="True">
+                                        <Setter Property="Foreground" Value="#D97706"/>
+                                        <Setter Property="FontStyle" Value="Italic"/>
+                                        <Setter Property="ToolTip" Value="{Binding CostNote}"/>
+                                    </DataTrigger>
+                                    <!-- After the amber one, so a negative margin stays red -->
                                     <DataTrigger Binding="{Binding IsMarginNegative}" Value="True">
                                         <Setter Property="Foreground" Value="#DC2626" />
                                     </DataTrigger>
@@ -794,7 +795,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Grade" Binding="{Binding ProductivityGrade}" SortMemberPath="GradeSortKey" Width="60">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = under 500 production hours in the last 24 months. Hover a grade for the reasoning behind it."/></Style>
+                            <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = no grade, most often under 500 production hours in the last 24 months; hover it for the person's reason. Hover a grade for the reasoning behind it."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
@@ -812,7 +813,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Score" Binding="{Binding ScoreDisplay}" SortMemberPath="ProductivityScore" Width="60">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Grade score, 0 to 100: 75 = the typical person in the same role. How it is worked out: Help (top right), and each person's details. Under 500 production hours: n/a. Hover a grade for its reasoning; click a row for the working."/></Style>
+                            <Setter Property="ToolTip" Value="Grade score, 0 to 100: 75 = the typical person in the same role. How it is worked out: Help (top right), and each person's details. Blank when there is no grade; hover its n/a for the reason. Hover a grade for its reasoning; click a row for the working."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
@@ -898,8 +899,8 @@
                                         ToolTipService.ToolTip="Total outstanding unpaid invoices">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='$\{0:N0\}'}" Width="68"
-                                        ToolTipService.ToolTip="Median fee per production hour for this fee band. This is the ideal target rate for budget estimation in this band.">
+                    <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
+                                        ToolTipService.ToolTip="Median fee per production hour for this fee band, over projects with 50+ production hours (a dash: none). This is the ideal target rate for budget estimation in this band.">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -988,8 +989,8 @@
                                         ToolTipService.ToolTip="Subconsultant cost as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='$\{0:N0\}'}" Width="68"
-                                        ToolTipService.ToolTip="Median fee per hour for this type — the typical billing rate">
+                    <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
+                                        ToolTipService.ToolTip="Median fee per production hour for this type, over projects with 50+ production hours. A dash: none.">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -1104,9 +1105,9 @@
                                         ToolTipService.ToolTip="Subconsultant cost as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Firm Bill%" Binding="{Binding FirmBillablePct, StringFormat='\{0:P0\}'}" Width="72">
+                    <DataGridTextColumn Header="Firm Bill%" Binding="{Binding FirmBillablePct, StringFormat='\{0:P0\}', TargetNullValue='—'}" Width="72">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}">
-                            <Setter Property="ToolTip" Value="What % of the firm's total hours went to real billable projects this year. Excludes overhead, vacation, sick, CPD (99XXX project codes)."/></Style>
+                            <Setter Property="ToolTip" Value="What % of the firm's total hours went to real billable projects this year. Excludes overhead, vacation, sick, CPD (99XXX project codes). A dash: no time records for that year (they start in 2020)."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -1345,12 +1346,8 @@
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding EngHrs, StringFormat='\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Drafting" Style="{StaticResource MetricLabel}" ToolTip="Hours charged to drafting labor code (LaborCode 20). CAD production, detailing."/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DraftHrs, StringFormat='\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Eng / Draft Split" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Engineering hours as % of production hours vs Drafting %. The peer-based budget estimate uses actual splits from similar projects."/>
-                                <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource MetricValue}" FontWeight="Bold">
-                                    <Run Text="{Binding EngPct, StringFormat='\{0:P0\}', Mode=OneWay}" Foreground="#2563EB"/>
-                                    <Run Text="/" Foreground="{StaticResource Text.Secondary}"/>
-                                    <Run Text="{Binding DraftPct, StringFormat='\{0:P0\}', Mode=OneWay}" Foreground="#7C3AED"/>
-                                </TextBlock>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Eng / Draft Split" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Engineering hours as % of production hours vs Drafting %. A dash: no production hours."/>
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SplitText, Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold" Foreground="#2563EB"/>
                                 <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource MetricCompare}" Margin="6,2,0,2"
                                            Text="{Binding DataContext.AvgEngPct, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='vs {0:P0}'}"/>
                                 <!-- spacer row 3 -->
@@ -1375,9 +1372,9 @@
 
                             <!-- ── BUDGET ESTIMATION ── -->
                             <Border Style="{StaticResource SectionBorder}" BorderBrush="#7C3AED" Margin="0,8,0,6">
-                                <TextBlock Text="BUDGET ESTIMATION (peer-based)" Style="{StaticResource SectionHeader}"/>
+                                <TextBlock Text="BUDGET ESTIMATION" Style="{StaticResource SectionHeader}"/>
                             </Border>
-                            <TextBlock Text="Estimated from median hours of similar closed projects (fee ±50%, same construction type/phase). Falls back to formula if fewer than 3 peers found."
+                            <TextBlock Text="KOR does not budget hours, so these are estimates: the fee ÷ the target rate, split between engineering and drafting. In peer mode (the Financials budget mode) they are the median hours of similar closed projects instead, where 3 or more are found."
                                        FontSize="10" Foreground="{StaticResource Text.Secondary}" FontStyle="Italic" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
@@ -1387,15 +1384,15 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Peers Used" Style="{StaticResource MetricLabel}" ToolTip="Number of similar closed projects used for the estimate. 0 = no peers found, fell back to formula. 3-8 = peer-based median."/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Peers Used" Style="{StaticResource MetricLabel}" ToolTip="Number of similar closed projects used for the estimate. 0 = the target-rate formula was used (the default, or fewer than 3 similar projects in peer mode). 3-8 = the median of that many projects (peer mode)."/>
                                 <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource MetricValue}">
                                     <TextBlock.Text>
                                         <Binding Path="BudgetPeerCount" Mode="OneWay" StringFormat="{}{0}"/>
                                     </TextBlock.Text>
                                 </TextBlock>
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Est Eng Budget" Style="{StaticResource MetricLabel}" ToolTip="Median engineering hours from similar closed projects (same fee range, construction type, phase). Falls back to formula if &lt;3 peers. Purple = estimated."/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Est Eng Budget" Style="{StaticResource MetricLabel}" ToolTip="Engineering's part of the estimated hours: the target-rate formula, or in peer mode the median of the similar closed projects. Purple = estimated."/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding EstEngBudget, StringFormat='\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" Foreground="#7C3AED"/>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Est Draft Budget" Style="{StaticResource MetricLabel}" ToolTip="Median drafting hours from similar closed projects (same fee range, construction type, phase). Falls back to formula if &lt;3 peers. Purple = estimated."/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Est Draft Budget" Style="{StaticResource MetricLabel}" ToolTip="Drafting's part of the estimated hours: the target-rate formula, or in peer mode the median of the similar closed projects. Purple = estimated."/>
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding EstDraftBudget, StringFormat='\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" Foreground="#7C3AED"/>
                                 <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource MetricLabel}" ToolTip="Estimated eng budget minus actual eng hours. Positive = estimate predicted more hours than were used (conservative). Negative = actual hours exceeded the estimate (under-predicted).">
                                     <Run Text="Eng Δ"/><Run Text=" (est − actual)" FontSize="10" Foreground="{StaticResource Text.Secondary}"/>
@@ -1438,7 +1435,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="SIMILAR COMPLETED PROJECTS" Style="{StaticResource SectionHeader}"/>
                                     <TextBlock Style="{StaticResource MetricLabel}" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center"
-                                               ToolTip="Closed projects with 50+ production hours and fee within ±50%. Matched by phase when possible. These are real projects — the median of their hours is a data-driven estimate.">
+                                               ToolTip="Closed projects with 50+ production hours and a fee within ±15% (±30% when fewer than 3 are that close), matched by construction type, category and phase when possible; the 8 closest in fee.">
                                         <Run Text="Based on"/>
                                         <Run Text="{Binding DataContext.PeerCount, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" FontWeight="SemiBold"/>
                                         <Run Text="peers"/>
@@ -1448,8 +1445,8 @@
 
                             <!-- Peer guidance -->
                             <TextBlock TextWrapping="Wrap" FontSize="10" Foreground="#166534" Margin="0,0,0,4">
-                                <Run FontWeight="SemiBold" Text="⬇ RECOMMENDED ESTIMATE"/>
-                                <Run Text="— these are the individual closed projects used to estimate the budget above. The budget section uses their median hours. 5+ peers = good confidence."/>
+                                <Run FontWeight="SemiBold" Text="⬇ WHAT SIMILAR JOBS TOOK"/>
+                                <Run Text="— closed projects like this one, to check the budget above against. The budget uses their median only in peer mode (Peers Used above 0). 5+ peers = good confidence."/>
                             </TextBlock>
 
                             <!-- Peer estimate summary -->
@@ -1524,7 +1521,7 @@
                                 <TextBlock Foreground="#FF92400E" FontSize="11" TextWrapping="Wrap">
                                     <Run Text=" Includes "/>
                                     <Run Text="{Binding UnpostedFeeBilled, StringFormat='\{0:C0\}', Mode=OneWay}" FontWeight="SemiBold"/>
-                                    <Run Text=" in unposted billings  invoices have been issued but the corresponding period has not yet closed in Deltek. Posted figure used for Margin / Cost calculations remains "/>
+                                    <Run Text=" in unposted billings  invoices have been issued but the corresponding period has not yet closed in Deltek. Margin uses the posted figure, "/>
                                     <Run Text="{Binding FeeBilled, StringFormat='\{0:C0\}', Mode=OneWay}" FontWeight="SemiBold"/>
                                     <Run Text="."/>
                                 </TextBlock>

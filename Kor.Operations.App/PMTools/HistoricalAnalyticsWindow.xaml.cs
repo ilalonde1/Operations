@@ -47,6 +47,10 @@ namespace Kor.Operations.PMTools
                         UpdateDetailVisibility();
                 }
             }
+            else if (e.PropertyName == nameof(HistoricalAnalyticsViewModel.GradeSaveStatus) && _vm.GradeSaveStatus.Length > 0)
+            {
+                StatusText.Text = _vm.GradeSaveStatus;
+            }
             else if (e.PropertyName == nameof(HistoricalAnalyticsViewModel.ViewMode))
             {
                 // View mode changed — clear both selections
@@ -104,7 +108,7 @@ namespace Kor.Operations.PMTools
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
-                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (links.ListUnread ? " " + links.Status : "");
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (links.ListUnread ? " " + links.Status : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
                 // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
                 try
@@ -151,8 +155,9 @@ namespace Kor.Operations.PMTools
 
         private async void EmployeeGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
-            await _vm.SetEmployeeSummaryDetail(EmployeeGrid.SelectedItem as EmployeeSummaryRow);
+            // Cleared before the read: a project picked while it runs must stay selected when it lands.
             _vm.SelectedRow = null;
+            await _vm.SetEmployeeSummaryDetail(EmployeeGrid.SelectedItem as EmployeeSummaryRow);
             UpdateDetailVisibility();
         }
 
@@ -184,7 +189,8 @@ namespace Kor.Operations.PMTools
             var folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KOR Review Sheets");
             StatusText.Text = $"Writing {person.EmployeeName}'s review sheet...";
             string? error = null;
-            var path = await System.Threading.Tasks.Task.Run(() => GradeReviewSheet.WritePdf(person, folder, out error));
+            var dataAsOf = _vm.LoadedAt;
+            var path = await System.Threading.Tasks.Task.Run(() => GradeReviewSheet.WritePdf(person, folder, out error, dataAsOf));
             if (path is null)
             {
                 StatusText.Text = "The review sheet was not written.";

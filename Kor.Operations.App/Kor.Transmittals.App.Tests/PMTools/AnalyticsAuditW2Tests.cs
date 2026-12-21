@@ -320,7 +320,7 @@ public sealed class AnalyticsAuditW2Tests
         vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 60) });
 
         Assert.Equal(1.0, vm.BudgetAccuracyPct);           // 60 is within 50%-150% of the estimate
-        Assert.Equal(0.40, vm.MedianAbsError, 6);          // 40% OF THE ESTIMATE
+        Assert.Equal(0.40, vm.MedianAbsError!.Value, 6);          // 40% OF THE ESTIMATE
         Assert.Equal(1, vm.BudgetAccuracySample);
 
         var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");

@@ -69,11 +69,13 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>Writes the person's sheet as a PDF; returns the path, or null with the reason.</summary>
-        public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error)
+        /// <param name="dataAsOf">When the row's data was read from Deltek: the sheet's period ends there, not today (a window
+        /// can stay open for days). Not given: now. The file name always carries the time it was written.</param>
+        public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error, DateTime? dataAsOf = null)
         {
-            var asOf = DateTime.Now;
-            var path = NewSheetPath(folder, r, asOf);
-            var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, asOf), path, out error);
+            var now = DateTime.Now;
+            var path = NewSheetPath(folder, r, now);
+            var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, dataAsOf ?? now), path, out error);
             return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
         }
 

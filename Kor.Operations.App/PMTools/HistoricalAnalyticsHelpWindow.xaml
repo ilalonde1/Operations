@@ -89,7 +89,7 @@
                 <!-- SIMILAR PROJECTS -->
                 <TextBlock Text="SIMILAR COMPLETED PROJECTS — PEER MATCHING IN DETAIL" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,6">
-                    When you click a project in the Projects view, the detail card shows the individual peer projects used for the budget estimate. These are the same projects the system used to calculate the estimated eng/draft hours above. The matching criteria:
+                    When you click a project in the Projects view, the detail card shows the closed projects most like it, to check the budget against. The budget itself uses their median only in peer mode; by default it is the target-rate formula. The matching criteria:
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,0,0,4">
                     • Closed/inactive (so the hours are final, not still growing)
@@ -138,7 +138,7 @@
                     <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. Shows each PM's total fee managed, avg $/hr, eng/draft split, AR outstanding.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">DM Summary</Run> — same as PM Summary but grouped by drafting manager.
+                    <Run FontWeight="SemiBold">DM Summary</Run> — the same columns grouped by drafting manager. Drafting managers are scored on drafting hours against the drafting budget; project managers on engineering hours.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Performance Summary</Run> — a grade for each engineer and drafter, built from every job (the project filters do not apply). Click a name for the reasons and the actions to improve.
