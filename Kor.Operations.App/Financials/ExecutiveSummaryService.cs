@@ -928,6 +928,8 @@ namespace Kor.Operations.Financials
                             topGap.Gap)
                         : string.Format(CultureInfo.CurrentCulture, "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}", gap30, gap90);
                 if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so no rows are listed.";
+                // C3-N2 (row 10464): the rows' AR column comes from the AR read; a failed one is said, not shown as $0 AR.
+                if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the rows' AR column is not filled.";
                 return new ExecutiveTrend("Revenue (Earned) (latest 1 / 3 periods)", v, status, deltek.RevenueSeries, payerRows, Scope: ScopeKind.Scoped, IsAligned: isAligned);
             }, "Deltek/ODBC PRSummaryMain"));
 
