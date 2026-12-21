@@ -257,7 +257,7 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                     // bucket; it is now counted on its own (Undated) so the buckets plus Undated equal the total.
                     var undated = GetDouble(r, 12) * fx;
 
-                    if (Math.Abs(total) < 0.005)
+                    if (HasNoOpenAmount(total, current, aged31, aged61, aged90, undated))
                         continue;
 
                     if (byWbs.TryGetValue(wbs1Key, out var existing))
@@ -357,6 +357,12 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
             var over60 = rows.Sum(x => x.Aged61To90 + x.Aged90Plus);
             return (outstanding, over60, rows, detail);
         }
+
+        /// <summary>Second review 21 Dec, E6: a project is left out only when its total and every age bucket are zero. +100 at 91
+        /// days with a -100 current credit nets to zero, but 100 is over 60 days; dropping it made the project list disagree
+        /// with the AR > 60 Days tile.</summary>
+        public static bool HasNoOpenAmount(double total, params double[] ageBuckets)
+            => Math.Abs(total) < 0.005 && ageBuckets.All(b => Math.Abs(b) < 0.005);
 
         /// <summary>
         /// Converts each phase's source-currency balance to CAD-equivalent, then sums
