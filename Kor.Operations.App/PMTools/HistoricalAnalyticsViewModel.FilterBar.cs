@@ -124,10 +124,9 @@ namespace Kor.Operations.PMTools
         {
             var years = YearOptions.Where(y => y != "All").ToList();   // newest first
             // D26 (Codex 20 Dec): "Year before" is the CALENDAR year before the latest one on record; it used to be the
-            // next year with jobs (2023 when only 2026 and 2023 exist). With a single year on record it still falls back
-            // to every year: HistoricalFilterBarTests.YearPicksFallBackToAllWhenTooFewYearsAreOnRecord pins that (lead's
-            // call, ledger NEEDS).
-            var yearBefore = years.Count > 1 && int.TryParse(years[0], out var latest)
+            // next year with jobs (2023 when only 2026 and 2023 exist), and with one year on record it fell back to every
+            // year under the "Year before" label (round 2). Only with no year on record at all is it every year.
+            var yearBefore = years.Count > 0 && int.TryParse(years[0], out var latest)
                 ? (latest - 1).ToString(CultureInfo.InvariantCulture) : "All";
             switch (key)
             {
