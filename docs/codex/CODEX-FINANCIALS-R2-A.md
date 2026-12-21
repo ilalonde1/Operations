@@ -30,3 +30,5 @@ Probe cancels the member's token on the 60 s timeout. Commit 9bf76df9; ClassChec
 Final runs on this worktree: App fast filter (common rules) 712 of 712, 0 failed (12:28; baseline 707 + 5 new tests). Mcp not run: no file
 in Kor.Operations.Business or Kor.Operations.Mcp was touched. Outside the filter: SilentBroadCatchTests fails 1 on DeltekSchemaValidator.cs(132)
 SafeSource `catch (Exception ex) when (...) { return "(unknown source)"; }`, unchanged since dceaf7f2 - NEEDS DeltekSchemaValidator.cs (owner lead / W1).
+
+DONE 2026-12-21 12:28 (date read): 6 of 6 items with a verdict; 6 fixed (C3-N1, C3-N2, C3-N3, C3-N4, D12 Executive half, D91 wording); commits 9bf76df9..66d0c069 (plus review 5891 minors in 9bf76df9, and this ledger commit); App 712 of 712, Mcp not run (no Business or Mcp file touched); NEEDS DeltekSchemaValidator.cs (SilentBroadCatchTests fails on SafeSource :132, pre-existing at dceaf7f2) and FinancialsService.cs (one shared const for the two collections-lookup reasons).
