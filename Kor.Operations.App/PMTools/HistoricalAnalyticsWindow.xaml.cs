@@ -73,19 +73,11 @@ namespace Kor.Operations.PMTools
             SummaryDetailContent.Visibility = (!hasProject && hasSummary) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private static async Task<EmployeeIdentityLinkStore.Result> LoadApprovedIdentityLinksAsync()
-        {
-            var empty = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var cs = Kor.Operations.Services.AppServices.Get<App.Options.DatabaseOptions>().KorTransmittalsDb;
-            if (string.IsNullOrWhiteSpace(cs))
-                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list cannot be read (no KorTransmittals connection), so every Deltek ID is graded on its own.");
-            try { return await new EmployeeIdentityLinkStore(cs).LoadAsync(System.Threading.CancellationToken.None); }
-            catch (Exception ex)
-            {
-                Serilog.Log.Warning(ex, "Approved employee ID links did not load.");
-                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own and these grades are not saved.", ListUnread: true);
-            }
-        }
+        private static Task<EmployeeIdentityLinkStore.Result> LoadApprovedIdentityLinksAsync()
+            => EmployeeIdentityLinkStore.LoadOrExplainAsync(
+                Kor.Operations.Services.AppServices.Get<App.Options.DatabaseOptions>().KorTransmittalsDb,
+                ex => Serilog.Log.Warning(ex, "Approved employee ID links did not load."),
+                System.Threading.CancellationToken.None);
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {

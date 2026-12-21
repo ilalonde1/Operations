@@ -38,13 +38,19 @@ public sealed class EmployeePerformanceTool
         _logger = logger;
     }
 
+    /// <summary>The MCP login on the KorTransmittals database (the same server), for the approved-ID list; it needs SELECT on
+    /// that one table (KorTransmittals migration 016). Empty when the server has no SQL connection.</summary>
+    public static string KorTransmittalsConnection(string mcpConnection)
+        => string.IsNullOrWhiteSpace(mcpConnection) ? ""
+            : new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(mcpConnection) { InitialCatalog = "KorTransmittals" }.ConnectionString;
+
     [McpServerTool(Name = "get_employee_performance")]
     [Description(
         "Get KOR-canonical per-employee grade from Historical Analytics (each person against the typical of their own role; no ranking). Wraps " +
         "ProjectAnalyticsService + EmployeeAnalyticsService + EmployeePerformanceService (same row construction and scoring " +
         "as the WPF Performance Summary view). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
         "BillableRateScore = billable % of available hours (project hours plus BD/marketing 99999-10/-01 at bdCreditWeight of a project hour (given in each row), so totalBillableHrs includes bdCreditWeight x bdHrs; leave out; last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant by ridge regression) vs the role's typical x100. " + EmployeePerformanceService.PeriodRule + " Band and an 80% score range; Reasoning = plain-language why. Partners are graded like everyone (Engineering or Drafting by their hours); under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, grades and their reasoning, fee-per-hour, peer comparison, " +
-        "consistency and project health. Compare people only within a role.")]
+        "consistency and project health. approvedEarlierIds says whether earlier Deltek IDs were combined; if it says the list could not be read, say so with the grades. Compare people only within a role.")]
     public async Task<string> GetEmployeePerformanceAsync(
         [Description("How many employee rows to return. Default 10, max 50.")] int? topN,
         CancellationToken cancellationToken)
@@ -54,8 +60,11 @@ public sealed class EmployeePerformanceTool
         var n = Math.Clamp(topN ?? 10, 1, 50);
         try
         {
+            // D29: the same approved earlier-ID list as the app, so a person with two Deltek IDs gets one grade here too.
+            var links = await EmployeeIdentityLinkStore.LoadOrExplainAsync(KorTransmittalsConnection(_options.Value.SqlConnectionString),
+                ex => _logger.LogWarning(ex, "Approved employee ID links did not load."), cancellationToken).ConfigureAwait(false);
             var projectTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
-            var hoursTask = Task.Run(() => _employees.LoadEmployeeProjectHoursSync(cancellationToken), cancellationToken);
+            var hoursTask = Task.Run(() => _employees.LoadEmployeeProjectHoursSync(links.Links, cancellationToken), cancellationToken);
             var quarterlyTask = Task.Run(() => _employees.LoadQuarterlyEmployeeHoursSync(cancellationToken), cancellationToken);
             await Task.WhenAll(projectTask, hoursTask, quarterlyTask).ConfigureAwait(false);
 
@@ -67,6 +76,7 @@ public sealed class EmployeePerformanceTool
             var payload = new
             {
                 employeeCount = rows.Count,
+                approvedEarlierIds = links.Status, // whether a person's earlier Deltek ID is counted with the current one
                 rows = rows
                     .OrderBy(r => r.HasGrade ? 0 : 1).ThenBy(r => r.GradeRole).ThenByDescending(r => r.ProductivityScore)
                     .Take(n)
