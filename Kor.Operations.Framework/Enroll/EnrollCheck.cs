@@ -409,7 +409,7 @@ public static class EnrollCheck
         return findings;
     }
 
-    /// <summary>The repo of this table a folder is, by its leaf name; null = not one of the seven.</summary>
+    /// <summary>The repo of this table a folder is, by its leaf name; null = not one of the eight.</summary>
     public static KorRepo? RepoOf(string dir) =>
         Git.Leaf(dir) is { } leaf ? Repos.FirstOrDefault(r => string.Equals(r.Folder, leaf, StringComparison.OrdinalIgnoreCase)) : null;
 }
