@@ -8,7 +8,7 @@ work). No Debug app or test host of mine running. Not released firm-wide (Ian's 
 - **Ian's PC (KOR-1001) runs develop 0e723ba1**, installed 19:21 on his "give it to me": Release win-x64 self-contained,
   881 of 881 hash-equal, dll.config kept (no new key needed); undo = _Publish/_Ops/App/rollback_20261220_192109 (#157362).
 - **Test failures:** the 5 Standard Details code scans were sent to the SD lead on Ian's word; SD confirmed all 5 are
-  theirs, on the Framework board as row 10411. The 6th, IntelReadService (BD, mine), is **board row 10410** (live data for a
+  theirs; row 10411 was closed 20:14 (Operations f410eb74, 5 scans pass, #157529). The 6th, IntelReadService (BD, mine), is **board row 10410** (live data for a
   hard-coded org now empty; regionRollup test has the same weakness).
 - **Waiting on Ian:** the untracked Omar US-entry dossier (3 files in docs/dossiers) - review blocked it from GitHub (#157099).
 
@@ -21,7 +21,7 @@ Budget assumptions / views / OPEN IN ITS OWN WINDOW / totals under Money, Hours,
 approve, every minor fixed. Looked at in the Debug app (closed through its window after). Not released. The budget-rates
 tooltip was corrected, not kept word for word: it said most budgets are peer-based, but Target Rate is the default.
 Fast app suite: 1564 pass, 6 fail = the same 6 at 922b46db (5 repo scans flagging Standard Details files, IntelReadService)
-- the SD lead's area, not this work (IntelReadService is in fact mine: row 10410).
+- 5 of them SD code scans (fixed by the SD lead, row 10411); IntelReadService is mine (row 10410).
 
 ## EARLIER TODAY - 20 Dec 18:26 (session b52e9c92; superseded above: row 10373 is done)
 
