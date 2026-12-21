@@ -813,11 +813,7 @@ ORDER BY TotalHours DESC";
                 DeliveryConfidence = dc.Status;
                 DeliveryConfidenceSummary = dc.Summary;
                 DeliveryConfidenceTooltip = dc.Tooltip;
-                ConfidenceLevel =
-                    dc.Status == "Critical" ? DeliveryConfidenceLevel.Critical :
-                    dc.Status == "At Risk" ? DeliveryConfidenceLevel.AtRisk :
-                    dc.Status == "Watch" ? DeliveryConfidenceLevel.Watch :
-                    DeliveryConfidenceLevel.HighConfidence;
+                ConfidenceLevel = DeliveryConfidenceCalculator.LevelOf(dc);
 
                 BuildRiskDrivers(p!, HoursSpent, HoursBudgeted, HoursRemaining, BacklogDollars, dc);
                 RiskDriversVisibility = RiskDrivers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

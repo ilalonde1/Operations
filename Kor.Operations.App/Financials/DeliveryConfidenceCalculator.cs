@@ -15,6 +15,16 @@ namespace Kor.Operations.Financials
             public string Tooltip { get; init; } = "";
         }
 
+        /// <summary>The one mapping from a badge to its level (row 10464): the utilization rows, the PM Tools row and the
+        /// project detail all call this rather than comparing the status text themselves.</summary>
+        internal static DeliveryConfidenceLevel LevelOf(Result dc) => dc.Status switch
+        {
+            "Critical" => DeliveryConfidenceLevel.Critical,
+            "At Risk" => DeliveryConfidenceLevel.AtRisk,
+            "Watch" => DeliveryConfidenceLevel.Watch,
+            _ => DeliveryConfidenceLevel.HighConfidence,
+        };
+
         internal static Result Compute(FinancialsProjectRow? p)
         {
             p ??= new FinancialsProjectRow();

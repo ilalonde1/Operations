@@ -314,9 +314,11 @@ public sealed class OneDefinitionPerMetricTests
         // The other Build methods (StaffUtilizationRow, InspectionsSummary, ExecutiveSummaryService, SparklineBuilder,
         // EmployeePerformanceService, YearTrendService, ImpactHistory) each build their own result: see SharedRuleOnlyFor.
         ["Build"] = ("PmPerformanceService.BuildBy", "every other Build builds its own result type"),
+        // Row 10464 (C2 NEW INSTANCE 3): every row built from a project takes its confidence level from the badge's one
+        // mapping; the 'At risk' rule is held once (TheConfidenceLevel_AndTheAtRiskRule_AreEachHeldOnce).
+        ["FromProject"] = ("DeliveryConfidenceCalculator.LevelOf", null),
 
         // KNOWN COPIES, 21 Dec, row 10464 (NEW INSTANCES in the C2 ledger): one rule in two or more places.
-        ["FromProject"] = (null, KnownCopy + "UtilizationRow / DraftUtilizationRow each hold the 'At risk' rule (remaining < 15% of budget) and the confidence mapping"),
         ["MatchesUtilizationFilters"] = (null, KnownCopy + "the utilization scope filter, once in FinancialsViewModel and once in PmToolsViewModel"),
         ["BuildUtilizationPmOptions"] = (null, KnownCopy + "the utilization PM list, once in FinancialsViewModel and once in PmToolsViewModel"),
         ["AppendTrendBlock"] = (null, KnownCopy + "the trend text for Ask AI, identical in the Billed and GL P&L presenters"),
@@ -391,6 +393,45 @@ public sealed class OneDefinitionPerMetricTests
             $"D77 / D22 class, {groups.Count} method names declared in two metric types, {rules} shared-rule members: " + string.Join("; ", faults));
     }
 
+    /// <summary>Row 10464 (C2 NEW INSTANCE 3). Every method and constructor of a Financials / PM Tools type (App assembly):
+    /// (1) one that reads a badge's Status and loads a level's word ("Critical", "At Risk", "Watch") maps the status to a
+    /// level itself - only DeliveryConfidenceCalculator may; (2) one that loads both "At risk" and its colour "Amber" holds
+    /// the remaining-hours rule - exactly one may (UtilizationRow.RiskOf).
+    /// Would NOT catch: a mapping written without those literals (an enum parse, a switch on another field), or an
+    /// 'At risk' rule that names no colour.</summary>
+    [Fact]
+    public void TheConfidenceLevel_AndTheAtRiskRule_AreEachHeldOnce()
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var members = typeof(FinancialsService).Assembly.GetTypes()
+            .Where(t => (t.Namespace ?? "").StartsWith("Kor.Operations.Financials", StringComparison.Ordinal)
+                     || (t.Namespace ?? "").StartsWith("Kor.Operations.PMTools", StringComparison.Ordinal))
+            .Where(t => !t.Name.Contains('<') && !t.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false))
+            .SelectMany(t => t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)))
+            .Where(m => !m.Name.Contains('<'))
+            .ToList();
+        Assert.True(members.Count > 500, $"only {members.Count} members found: the scan is broken");
+
+        var levelWords = new[] { "Critical", "At Risk", "Watch" };
+        var mappings = new List<string>();
+        var atRiskRules = new List<string>();
+        foreach (var m in members)
+        {
+            var (calls, strings) = Il(m);
+            var who = $"{m.DeclaringType!.Name}.{m.Name}";
+            if (m.DeclaringType != typeof(DeliveryConfidenceCalculator) && calls.Contains("Result.get_Status")
+                && levelWords.Any(strings.Contains))
+                mappings.Add(who);
+            if (strings.Contains("At risk") && strings.Contains("Amber")) atRiskRules.Add(who);
+        }
+        var faults = new List<string>();
+        if (mappings.Count > 0)
+            faults.Add($"{mappings.Count} map a badge's status to a level themselves (DeliveryConfidenceCalculator.LevelOf is the one mapping): " + string.Join(", ", mappings));
+        if (atRiskRules.Count != 1 || atRiskRules[0] != "UtilizationRow.RiskOf")
+            faults.Add($"the 'At risk' rule is held in {atRiskRules.Count} places ({string.Join(", ", atRiskRules)}); the one rule is UtilizationRow.RiskOf");
+        Assert.True(faults.Count == 0, $"Row 10464 (C2 NEW INSTANCE 3), {members.Count} members read: " + string.Join("; ", faults));
+    }
+
     [Fact]
     public void TheAnalyticsBudget_AndTheOverviewBudget_CallOneRule()
     {
@@ -456,9 +497,13 @@ public sealed class OneDefinitionPerMetricTests
     private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
         .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => o.Value);
 
-    private static HashSet<string> Calls(MethodInfo method)
+    private static HashSet<string> Calls(MethodBase method) => Il(method).Calls;
+
+    /// <summary>The methods a method calls and the string literals it loads (ldstr), lambdas and state machines included.</summary>
+    private static (HashSet<string> Calls, HashSet<string> Strings) Il(MethodBase method)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
+        var strings = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<MethodBase>();
         void Walk(MethodBase m, int depth)
         {
@@ -497,10 +542,15 @@ public sealed class OneDefinitionPerMetricTests
                     }
                     catch (ArgumentException) { }
                 }
+                else if (op.OperandType == OperandType.InlineString)
+                {
+                    try { strings.Add(m.Module.ResolveString(BitConverter.ToInt32(il, i))); }
+                    catch (ArgumentException) { }
+                }
                 i += size;
             }
         }
         Walk(method, 0);
-        return result;
+        return (result, strings);
     }
 }
