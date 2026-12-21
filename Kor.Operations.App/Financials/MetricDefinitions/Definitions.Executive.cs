@@ -18,7 +18,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Fast signal for liquidity and near-term operating flexibility.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Two-layer canonical calc per CashFinancialsService (Batch 105). Posted layer = cumulative SUM(GLSummary.Amount) " +
+                "Two-layer canonical calc per CashFinancialsService. Posted layer = cumulative SUM(GLSummary.Amount) " +
                 "for each CFGBanks-registered (Account, Org) pair through the latest closed GL period, bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
                 "same (Account, Org) pairs with TransDate > end of the latest closed period, added to the matching " +
@@ -72,7 +72,7 @@ internal static partial class FinancialMetricDefinitions
                 "Aging AR is a collection risk and can signal disputes or billing quality issues.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Sums open AR where DueDate (or InvoiceDate if DueDate is null) is older than today minus 60 days.",
-            Formula = "SUM(InvBalance) WHERE COALESCE(DueDate,InvoiceDate) <= Today-60"
+            Formula = "SUM(InvBalance) WHERE COALESCE(DueDate,InvoiceDate) < Today-60"
         };
         d["Exec_WipUnbilled"] = new FinancialMetricDefinition
         {
@@ -112,8 +112,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on active work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (D96, Codex 20 Dec: on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = SUM(PRSummaryMain posted) + LedgerAR unposted overlay (covers Deltek's ~3-month close lag). Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
-            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - (SUM(PRSummaryMain.Billed) + LedgerAR unposted overlay)"
+                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = the posted PRSummaryMain.BilledFee, or Revenue where BilledFee is 0, + LedgerAR unposted overlay (covers Deltek's ~3-month close lag). Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
+            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - (SUM(PRSummaryMain.BilledFee, else Revenue) + LedgerAR unposted overlay)"
         };
         d["Exec_BillingsToDate"] = new FinancialMetricDefinition
         {
@@ -153,7 +153,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Measures pricing power and labor efficiency together. ZweigGroup benchmarks: ≥ 3.0 healthy, ≥ 3.5 strong, < 2.5 margin-compressed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, FX-converted to CAD) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for billable LaborCodes 10/20/30/40/50/60 on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).",
+                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, FX-converted to CAD) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for every labor code except 70 (Admin) and 80 (NonBillable) on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).",
             Formula = "NetMultiplier = SUM(-LedgerAR.Amount where TransType='IN' and revenue accounts and trailing 12mo) / SUM(tkDetail.RegAmt+OvtAmt+SpecialOvtAmt where billable code on direct project and trailing 12mo)"
         };
         d["Exec_NetProfit"] = new FinancialMetricDefinition
@@ -180,9 +180,9 @@ internal static partial class FinancialMetricDefinitions
                 "Trailing-12-months-posted firmwide Net Income from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses already includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, principal compensation, etc.). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report.\n\n" +
-                "Read it alongside Labor Margin: the gap between the two is roughly the firm's total overhead burden over the trailing 12 months. A widening gap means overhead is growing faster than labor margin and bottom-line profit is being squeezed even when the multiplier looks healthy.\n\n" +
+                "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Aggregates GLSummary by GL group-type via the configured Income Statement table (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.Gl.FlipSign). USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Window is 12 months ending at MAX(GLSummary.Period), i.e. trailing 12 months posted, which trails the calendar because GL is posted in arrears.",
+                "Aggregates GLSummary by GL group-type via the configured Income Statement table (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Window is 12 months ending at MAX(GLSummary.Period), i.e. trailing 12 months posted, which trails the calendar because GL is posted in arrears.",
             Formula = "NetIncome (T12mo) = SUM(GLSummary.Amount where account-in-income-group and period in [maxPosted-11, maxPosted]) + SUM(GLSummary.Amount where account-in-expense-group and period in [maxPosted-11, maxPosted])"
         };
         d["Exec_Dso"] = new FinancialMetricDefinition
@@ -208,7 +208,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates how efficiently delivered effort is converting into billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "From tkDetail in the last 30 days: total hours = RegHrs+OvtHrs+SpecialOvtHrs. Billable hours are rows where LaborCode NOT IN (Admin=70, NonBillable=80), excluding overhead WBS1 prefixes [A-Z]%, 9[A-Z]%, and 99%, and excluding rejected timesheet lines (LineItemApprovalStatus = 'R').",
+                "From tkDetail over the 30 whole days before today: total hours = RegHrs+OvtHrs+SpecialOvtHrs. Billable hours are rows where LaborCode NOT IN (Admin=70, NonBillable=80), excluding overhead WBS1 prefixes [A-Z]%, 9[A-Z]%, and 99%, and excluding rejected timesheet lines (LineItemApprovalStatus = 'R'). Only active employees are counted, in both totals: anyone with an EMCompany row of Status A (a blank Status counts as A), or with no EMCompany row at all.",
             Formula = "SUM(hours where LaborCode NOT IN (70,80), WBS1 is not overhead, and LineItemApprovalStatus <> 'R') / SUM(all hours)"
         };
         d["Exec_Revenue3090"] = new FinancialMetricDefinition
@@ -268,28 +268,28 @@ internal static partial class FinancialMetricDefinitions
         d["Exec_CollectionExposure"] = new FinancialMetricDefinition
         {
             Key = "Exec_CollectionExposure",
-            DisplayName = "Collection Exposure (AR / 90-day Billed)",
+            DisplayName = "Collection Exposure (AR / last 3 periods billed)",
             Description =
                 "WHAT:\n" +
                 "Ratio of AR Outstanding to recent invoicing, both for the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "High values indicate cash collection is lagging recent invoice production.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (D96, Codex 20 Dec: not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
+                "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
             Formula = "CollectionExposure = ArScopedOutstanding_CAD_equiv / SUM_last3ClosedPeriods(PRSummaryMain.Billed) over the same projects"
         };
         d["Exec_UnbilledGap3090"] = new FinancialMetricDefinition
         {
             Key = "Exec_UnbilledGap3090",
-            DisplayName = "Unbilled Gap (30/90)",
+            DisplayName = "Unbilled Gap (latest 1 / 3 periods)",
             Description =
                 "WHAT:\n" +
-                "Difference between earned revenue and invoiced billings over the last 30 and 90 days.\n\n" +
+                "Difference between earned revenue and invoiced billings in the latest closed PRSummaryMain period and over the last 3 closed periods.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Positive gap means delivered value not yet invoiced; negative gap means billings outpaced recognized earned value in the window.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "For each window: Unbilled Gap = Revenue - Billed.",
-            Formula = "UnbilledGap30/90 = SUM(PRSummaryMain.BilledFee else Revenue) - SUM(PRSummaryMain.Billed)"
+                "For each window: Unbilled Gap = earned (PRSummaryMain.BilledFee, or Revenue where BilledFee is 0) - PRSummaryMain.Billed. The windows are periods, not days.",
+            Formula = "UnbilledGap = SUM(PRSummaryMain.BilledFee else Revenue) - SUM(PRSummaryMain.Billed)"
         };
     }
 }
