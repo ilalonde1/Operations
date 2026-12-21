@@ -418,6 +418,25 @@ public sealed class AnalyticsAuditW2Tests
             Assert.Contains($"<Run FontWeight=\"SemiBold\">{card.Name}</Run>", section);
     }
 
+    // ── D96 (round 2): Help gives the peer match PeerBudgetEstimator runs, and the formula as the default ───
+
+    [Fact]
+    public void D96_HelpGivesThePeerFeeBandTheEstimatorUses_AndTheFormulaAsDefault()
+    {
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
+        var estimator = Source("Kor.Operations.App", "Shared", "PeerBudgetEstimator.cs");
+        Assert.Contains("new[] { 0.15, 0.30 }", estimator);   // the bands the help names below
+        Assert.Contains(".Take(8)", estimator);
+
+        Assert.DoesNotContain("±50%", help);   // the estimator never used ±50%
+        Assert.Contains("±15%", help);
+        Assert.Contains("±30%", help);
+        Assert.Contains("8 closest", help);
+        // D18 (Ian 21 Dec): the target-rate formula is the default; peers only in peer mode.
+        Assert.DoesNotContain("primary method", help);
+        Assert.DoesNotContain("last resort", help);
+    }
+
     // ── D97: the live readouts' minimum-sample check fails on an empty cohort ─────────────────────
 
     [Fact]
