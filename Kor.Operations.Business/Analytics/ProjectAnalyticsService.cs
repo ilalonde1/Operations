@@ -115,6 +115,7 @@ LEFT JOIN (
              THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
+      AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- D31: nothing dated after today, as in the person's hours
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
 LEFT JOIN (
