@@ -1525,7 +1525,9 @@ public partial class StandardDetailsWindow
 
         bool ok; string message;
         try { (ok, message) = await _promoterRepo.ProposeDetailAsync(detailNumber, proposal.Title, proposal.Set, drawingAt, dlg.Why, _userIdentity); }
-        catch { if (dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); throw; } // review 5791: no file is left without its proposal
+        // Review 5791: no file is left without its proposal. Review 5792: DeleteFiles never throws (it logs each file it could not delete),
+        // so `throw` always rethrows the original failure, never a cleanup error (pinned by A_failed_cleanup_is_logged_and_never_hides_the_original).
+        catch { if (dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); throw; }
         if (!ok && dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); // nothing was proposed, so its copied drawing goes too
         SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
         if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);

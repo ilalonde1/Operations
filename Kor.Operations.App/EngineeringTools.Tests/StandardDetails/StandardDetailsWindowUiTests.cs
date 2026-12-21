@@ -264,6 +264,71 @@ public sealed class StandardDetailsWindowUiTests
             StandardDetailsFileStore.ProposalFileName("J Doe", ".pdf", at, new Guid("00000000-0000-0000-0000-000000000001")));
     }
 
+    /// <summary>Review 5792 (b): when a failed proposal's copied drawing cannot be deleted (here: held open by another handle), DeleteFiles
+    /// logs it and returns, so ProposeAsync's catch rethrows the ORIGINAL failure. Covers DeleteFiles on a locked file. Does not cover
+    /// ProposeAsync itself (it needs the database). A same-class fault it would NOT catch: a new statement added to that catch that throws.</summary>
+    [Fact]
+    public void A_failed_cleanup_is_logged_and_never_hides_the_original()
+    {
+        var locked = Path.Combine(Path.GetTempPath(), "kor-proposal-locked-" + Guid.NewGuid().ToString("N") + ".png");
+        File.WriteAllBytes(locked, new byte[] { 1, 2, 3 });
+        try
+        {
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var original = new InvalidOperationException("the server call failed");
+                Action propose = () =>
+                {
+                    try { throw original; }
+                    catch { new StandardDetailsFileStore(Path.GetTempPath()).DeleteFiles(new[] { locked }); throw; }
+                };
+                var thrown = Assert.Throws<InvalidOperationException>(propose);
+                Assert.Same(original, thrown);
+                Assert.True(File.Exists(locked), "The locked file was not expected to be deleted.");
+            }
+        }
+        finally
+        {
+            File.Delete(locked);
+        }
+    }
+
+    /// <summary>Review 5792 (a): another program holding the clipboard makes WPF's Clipboard throw a COMException; the proposal form
+    /// catches it, says so under the attachment, and nothing escapes the Ctrl+V handler. Covers ReadClipboard, the one path every
+    /// clipboard read in the form goes through. Does not cover a real locked clipboard (not reproducible in a test).
+    /// A same-class fault it would NOT catch: a new Clipboard call in the form written outside ReadClipboard.</summary>
+    [Fact]
+    public void A_locked_clipboard_is_said_in_the_form_and_nothing_throws()
+    {
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var propose = EditDetailWindow.ForProposal(null, "", "");
+                var busy = propose.ReadClipboard(() => throw new System.Runtime.InteropServices.COMException("OpenClipboard failed", unchecked((int)0x800401D0)));
+                seen = $"{busy}|{propose.AttachedText.Text}|{propose.HasAttachment}";
+                var read = propose.ReadClipboard(() => { });
+                seen += $"|{read}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The form was not built within a minute.");
+        Assert.True(failure is null, $"The clipboard failure escaped: {failure}");
+        Assert.Equal($"False|{EditDetailWindow.ClipboardBusyText}|False|True", seen);
+    }
+
     [Fact]
     public async Task A_proposal_file_is_never_stored_on_this_PC()
     {
