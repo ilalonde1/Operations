@@ -40,6 +40,11 @@ namespace Kor.Operations.Financials
         // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
         private const string ArReadFailed = "The AR read from Deltek failed";
 
+        /// <summary>D60: the caveat of every tile built on cash whose sub-ledger read failed (Cash Position, Liquidity).</summary>
+        private static string CashGlOnlyText(ExecutiveSummaryDeltekData d) => string.Format(CultureInfo.CurrentCulture,
+            "GL ONLY: posted balance at the end of period {0}. The read of later sub-ledger activity failed, so receipts and payments since then are not included.",
+            d.CashPeriod ?? "");
+
         /// <summary>E1 (second review 21 Dec): the breakdown flag is false both when the amounts could not be read (no rows)
         /// and when only the project names could not (the rows and their amounts are good). These two tell them apart.</summary>
         private static bool BreakdownAmountsRead(ExecutiveSummaryDeltekData d)
@@ -155,10 +160,14 @@ namespace Kor.Operations.Financials
                 Log.ForContext<ExecutiveSummaryService>().Warning(ex, "{Context} failed. {ErrorType}: {ErrorMessage}", "Deltek supplement load failed", ex.GetType().Name, ex.Message);
             }
 
+            // E2 (second review 21 Dec): a cancelled load is cancelled. The reads above log and carry on, so it used to come back,
+            // and be cached, as a page of "Data unavailable".
+            ct.ThrowIfCancellationRequested();
+
             var result = Build(snap, trend, util, deltek);
 
             // D03: only a build with its project snapshot is cached; a failed one is rebuilt next time.
-            if (snap is not null)
+            if (CanCache(snap, trend, deltek))
             {
                 lock (_cacheLock)
                 {
@@ -171,6 +180,11 @@ namespace Kor.Operations.Financials
 
             return result;
         }
+
+        /// <summary>D03, and E2 / R3c of the second review (21 Dec): only a whole build is kept for the five minutes. A failed
+        /// Deltek read, or the empty trend of a window still loading, is built again the next time the tab opens.</summary>
+        internal static bool CanCache(FinancialsSnapshot? snap, PortfolioTrendPoint[]? trend, ExecutiveSummaryDeltekData? deltek)
+            => snap is not null && deltek is not null && trend is { Length: > 0 };
 
         /// <summary>
         /// D12 (Codex 20 Dec, Executive half): the active-collections-case invoice set and, when it is not known, why.
@@ -265,9 +279,7 @@ namespace Kor.Operations.Financials
         ? string.Format(CultureInfo.CurrentCulture,
             "Posted GL balance at the end of period {0}, plus {1:C0} CAD-equivalent of sub-ledger activity dated after it through today.",
             deltek.CashPeriod ?? "", deltek.CashOverlayCadEquivalent)
-        : string.Format(CultureInfo.CurrentCulture,
-            "GL ONLY: posted balance at the end of period {0}. The read of later sub-ledger activity failed, so receipts and payments since then are not included.",
-            deltek.CashPeriod ?? "");
+        : CashGlOnlyText(deltek);
 
     return new ExecutiveKpi(
         "Cash Position",
@@ -319,6 +331,7 @@ namespace Kor.Operations.Financials
                     arFirmwideCadEquiv,
                     arBreakdown,
                     liquidity);
+                if (!deltek.CashOverlayLoaded) subText += " " + CashGlOnlyText(deltek);
 
                 return new ExecutiveKpi(
                     "Liquidity (Cash + AR)",
@@ -701,7 +714,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("Net Income (T12mo)", () =>
             {
                 if (deltek == null || !deltek.GlPnlDataLoaded)
-                    return ExecutiveKpi.DataUnavailable("Net Income (T12mo)", "GL P&L dataset unavailable - Deltek may have no posted GL yet, or the configured Income Statement table was not found.", ScopeKind.Firmwide);
+                    return ExecutiveKpi.DataUnavailable("Net Income (T12mo)", "The GL figures were not loaded: the read failed, nothing is posted yet, or the Income Statement table was not found. Try Refresh.", ScopeKind.Firmwide);
 
                 string FormatPeriod(int p)
                 {
@@ -850,7 +863,7 @@ namespace Kor.Operations.Financials
                 BillableHours: u.BillableHours,
                 NonBillableHours: nonBillable,
                 TotalHours: u.TotalHours,
-                UtilizationPct: u.UtilizationPct);
+                UtilizationPct: u.UtilizationPct ?? 0.0);
         })
         .OrderByDescending(u => u.UtilizationPct)
         .ThenByDescending(u => u.TotalHours)
@@ -1463,7 +1476,11 @@ namespace Kor.Operations.Financials
         string Account,
         string Org,
         string Currency,
-        double Balance);
+        double Balance)
+    {
+        /// <summary>The currency the balance is in, for text that shows it beside a plain "$" (Currency holds the bank's org).</summary>
+        public string CurrencyCode => OrgFx.IsUsaOrg(Currency) ? "USD" : "CAD";
+    }
 
     public sealed record KpiArOutstandingRow(
         string Wbs1,

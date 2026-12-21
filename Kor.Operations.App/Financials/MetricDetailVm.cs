@@ -100,7 +100,7 @@ public sealed class MetricDetailVm : ObservableObject
             var pctOver60 = over60 / total;
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Current {0:C0} | 31-60 {1:C0} | 61-90 {2:C0} | 90+ {3:C0} | 60+ {4:P1}",
+                "Current {0:C0} | 31-60 {1:C0} | 61-90 {2:C0} | 90+ {3:C0} | Over 60 {4:P1}",
                 current, aged31, aged61, aged90, pctOver60);
         }
     }
@@ -163,8 +163,8 @@ public sealed class MetricDetailVm : ObservableObject
         get
         {
             if (_billingsGrid.RowCount == 0) return string.Empty;
-            var total = _billingsGrid.AllRows.Sum(r => r.FeeBilled);
-            var top5 = _billingsGrid.AllRows.OrderByDescending(r => r.FeeBilled).Take(5).Sum(r => r.FeeBilled);
+            var total = _billingsGrid.AllRows.Sum(r => r.FeeBilledWithUnposted); // E9: as the tile and the rows
+            var top5 = _billingsGrid.AllRows.OrderByDescending(r => r.FeeBilledWithUnposted).Take(5).Sum(r => r.FeeBilledWithUnposted);
             var top5Pct = total <= 0.0 ? 0.0 : top5 / total;
             return string.Format(
                 CultureInfo.CurrentCulture,
@@ -189,7 +189,7 @@ public sealed class MetricDetailVm : ObservableObject
             var overBudgetCount = _budgetBurnGrid.AllRows.Count(r => r.RemainingHours < 0.0);
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Portfolio burn {0:P1} | Over budget projects {1:N0}",
+                "Burn of listed projects {0:P1} | Over budget projects {1:N0}",
                 weightedBurn, overBudgetCount);
         }
     }
@@ -210,7 +210,7 @@ public sealed class MetricDetailVm : ObservableObject
             var pct = total <= 0.0 ? 0.0 : (billable / total);
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Billable {0:N1} hrs | Non-billable {1:N1} hrs | Portfolio utilization {2:P1}",
+                "Billable {0:N1} hrs | Non-billable {1:N1} hrs | Firmwide utilization {2:P1}",
                 billable, nonBillable, pct);
         }
     }
@@ -533,7 +533,7 @@ public sealed class MetricDetailVm : ObservableObject
             nameof(BacklogPageText));
         _billingsGrid = new PaginatedGrid<KpiBillingsRow, BillingsRowVm>(
             BillingsPageSize,
-            rows => rows.OrderByDescending(r => r.FeeBilled),
+            rows => rows.OrderByDescending(r => r.FeeBilledWithUnposted),
             r => new BillingsRowVm(
                 r.Wbs1,
                 r.ProjectName,
@@ -737,7 +737,7 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} | Total {1:C0} | CAD {2:C0} | USA {3:C0} | BCC {4:C0}",
+                    "- {0} | Total CAD-equivalent {1:C0} | CAD {2:C0} | USA {3:C0} USD | BCC {4:C0}",
                     FormatPeriod(row.Period),
                     row.Total,
                     row.Cad,
@@ -753,11 +753,12 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} {1} ({2}): {3:C0}",
+                    "- {0} {1} ({2}): {3:C0} {4}",
                     row.Company,
                     row.Account,
                     row.Org,
-                    row.Balance));
+                    row.Balance,
+                    row.CurrencyCode));
             }
         }
         if (_trendPayerGrid.RowCount > 0)
@@ -806,6 +807,66 @@ public sealed class MetricDetailVm : ObservableObject
                     "- {0} {1} | PM {2} | Fee {3:C0} | Billed incl. unposted {4:C0} | Backlog {5:C0}",
                     row.Wbs1 ?? "", row.ProjectName ?? "", row.Pm ?? "",
                     row.Fee, row.FeeBilledWithUnposted, row.Backlog));
+            }
+        }
+        // Second review 21 Dec, E11: these five lists were on the window but not in the copied text, and nothing said so.
+        if (_arInvoiceGrid.RowCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Invoices ({0:N0} rows):", _arInvoiceGrid.RowCount));
+            foreach (var row in _arInvoiceGrid.AllRows)
+            {
+                var vm = new ArInvoiceRowVm(row.Wbs1, row.ProjectName, row.Pm, row.Invoice, row.ClientId, row.ClientName, row.InvoiceDate, row.DueDate, row.DaysPastDue, row.Balance);
+                lines.Add($"- {vm.Wbs1} {vm.ProjectName} | PM {vm.Pm} | Invoice {vm.Invoice} | {vm.ClientDisplay} | Invoiced {vm.InvoiceDateText} | Due {vm.DueDateText} | Days past due {vm.DaysPastDueText} | Open balance {vm.BalanceText}");
+            }
+        }
+        if (_billingsGrid.RowCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Billings by project ({0:N0} rows):", _billingsGrid.RowCount));
+            foreach (var row in _billingsGrid.AllRows)
+            {
+                lines.Add(string.Format(
+                    CultureInfo.CurrentCulture,
+                    "- {0} {1} | PM {2} | Billed incl. unposted {3:C0} | Fee {4:C0} | % billed {5:P1} | % of total billed {6:P1}",
+                    row.Wbs1, row.ProjectName, row.Pm,
+                    row.FeeBilledWithUnposted, row.Fee, row.PercentBilledWithUnposted, row.ContributionPercent));
+            }
+        }
+        if (_budgetBurnGrid.RowCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Budget burn by project, engineering + drafting ({0:N0} rows):", _budgetBurnGrid.RowCount));
+            foreach (var row in _budgetBurnGrid.AllRows)
+            {
+                lines.Add(string.Format(
+                    CultureInfo.CurrentCulture,
+                    "- {0} {1} | PM {2} | Hours {3:N1} | Budget {4:N1} | Used {5:P1} | Remaining {6:N1} hrs",
+                    row.Wbs1, row.ProjectName, row.Pm,
+                    row.EngHours, row.EngBudget, row.PercentUsed, row.RemainingHours));
+            }
+        }
+        if (_utilizationGrid.RowCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Utilization by project ({0:N0} rows):", _utilizationGrid.RowCount));
+            foreach (var row in _utilizationGrid.AllRows)
+            {
+                var vm = new UtilizationRowVm(row.Wbs1, row.ProjectName, row.Pm, row.BillableHours, row.NonBillableHours, row.TotalHours, row.UtilizationPct);
+                lines.Add($"- {vm.Wbs1} {vm.ProjectName} | PM {vm.Pm} | Billable {vm.BillableHoursText} hrs | Non-billable {vm.NonBillableHoursText} hrs | Total {vm.TotalHoursText} hrs | Utilization {vm.UtilizationPctText}");
+            }
+        }
+        if (_deliveryRiskGrid.RowCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Delivery risk by project ({0:N0} rows):", _deliveryRiskGrid.RowCount));
+            foreach (var row in _deliveryRiskGrid.AllRows)
+            {
+                lines.Add(string.Format(
+                    CultureInfo.CurrentCulture,
+                    "- {0} {1} | PM {2} | {3} | {4} | Engineering used {5:P1} | Engineering remaining {6:N1} hrs",
+                    row.Wbs1, row.ProjectName, row.Pm,
+                    row.DeliveryRisk, row.BudgetStatus, row.PercentEngUsed, row.RemainingHours));
             }
         }
         if (!string.IsNullOrWhiteSpace(TechnicalQueryText))

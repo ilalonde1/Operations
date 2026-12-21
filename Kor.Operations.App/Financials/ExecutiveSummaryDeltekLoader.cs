@@ -292,6 +292,8 @@ public sealed class ExecutiveSummaryDeltekLoader
                 loaderFailures.Add($"GL Net Income: {ex.GetType().Name}: {ex.Message}");
             }
 
+            loaderFailures.AddRange(NotLoadedMessages(firmHealth, glPnl, loaderFailures));
+
             // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
             if (cashOk && !cash.OverlayLoaded) loaderFailures.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
             return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
@@ -322,6 +324,20 @@ public sealed class ExecutiveSummaryDeltekLoader
         var pwd = _odbcOptions.Password ?? string.Empty;
         var factory = new VpOdbcDsnFactory(dsn, user, pwd, () => new Dictionary<string, string>());
         return factory.Create();
+    }
+
+    /// <summary>Second review 21 Dec, E2: these two loaders catch their own failures and return "not loaded", so nothing named
+    /// them on the banner. One line each, unless the exception is already listed.</summary>
+    internal static IReadOnlyList<string> NotLoadedMessages(FirmHealthResult firmHealth, GlPnlT12moLoadResult glPnl, IReadOnlyList<string> alreadyListed)
+    {
+        var lines = new List<string>();
+        void Add(bool loaded, string name, string why)
+        {
+            if (!loaded && !alreadyListed.Any(m => m.StartsWith(name, StringComparison.Ordinal))) lines.Add(name + " " + why);
+        }
+        Add(firmHealth.DataLoaded, "Net Multiplier / DSO:", "the billed or labor-cost read failed; Labor Margin is affected too.");
+        Add(glPnl.DataLoaded, "GL Net Income:", "not loaded (the read failed, nothing is posted yet, or the Income Statement table was not found).");
+        return lines;
     }
 
     /// <summary>

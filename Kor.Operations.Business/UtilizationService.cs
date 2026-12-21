@@ -253,8 +253,10 @@ GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
         double BillableHours,
         double TotalHours)
     {
-        public double NonBillableHours => Math.Max(0.0, TotalHours - BillableHours);
-        public double UtilizationPct => TotalHours <= 0.0 ? 0.0 : (BillableHours / TotalHours);
+        /// <summary>Second review 21 Dec, E4: a net correction keeps its sign (5 billable of 3 charged is -2), as on the screen.</summary>
+        public double NonBillableHours => TotalHours - BillableHours;
+        /// <summary>Null when only corrections were charged: there is nothing to take a share of.</summary>
+        public double? UtilizationPct => TotalHours <= 0.0 ? null : (BillableHours / TotalHours);
     }
 
     public sealed record UtilizationResult(

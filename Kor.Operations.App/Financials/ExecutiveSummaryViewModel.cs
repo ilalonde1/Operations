@@ -179,7 +179,10 @@ namespace Kor.Operations.Financials
             }
             catch (OperationCanceledException)
             {
-                // no-op
+                // The last finished summary stays; only the "Loading..." of the newest request is cleared.
+                if (version != _requestVersion) return;
+                _statusHint = "";
+                OnPropertyChanged(nameof(StatusHint));
             }
             catch (Exception ex)
             {
@@ -289,7 +292,7 @@ namespace Kor.Operations.Financials
             {
                 sb.AppendLine("Cash accounts included:");
                 foreach (var account in cash.CashAccountRows)
-                    sb.AppendLine($"  {account.Company} {account.Account} ({account.Org}): {account.Balance:C0}");
+                    sb.AppendLine($"  {account.Company} {account.Account} ({account.Org}): {account.Balance:C0} {account.CurrencyCode}");
             }
 
             if (trendsSnapshot.Length > 0)
@@ -404,6 +407,8 @@ namespace Kor.Operations.Financials
                 {
                     var scope = string.IsNullOrEmpty(k.ScopeBadgeText) ? "" : $" _({k.ScopeBadgeText})_";
                     sb.AppendLine($"- **{k.Title}:** {k.ValueText}{scope}");
+                    if (!string.IsNullOrWhiteSpace(k.StatusMessage))
+                        sb.AppendLine($"  - {k.StatusMessage}");
                 }
                 sb.AppendLine();
             }
@@ -438,6 +443,8 @@ namespace Kor.Operations.Financials
     {
         public string Title { get; }
         public string ValueText { get; }
+        /// <summary>The value, and for a tile with no figure the reason, so it can be read without opening the tile.</summary>
+        public string ValueToolTip => string.IsNullOrWhiteSpace(StatusMessage) ? ValueText : $"{ValueText}: {StatusMessage}";
         public string SubText { get; }
         public string InlineSubText { get; }
         public Visibility InlineSubTextVisibility { get; }
