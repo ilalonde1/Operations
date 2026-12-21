@@ -4,12 +4,15 @@ namespace Kor.Operations.PMTools;
 
 public static class PerformanceScoring
 {
-    public static void ScorePmDmGroups(List<PmPerformanceSummaryRow> groups)
+    /// <param name="estimationDelta">The budget delta estimation accuracy ranks: engineering for PMs (the default),
+    /// drafting for drafting managers (D22, Ian 21 Dec, #157839).</param>
+    public static void ScorePmDmGroups(List<PmPerformanceSummaryRow> groups, Func<PmPerformanceSummaryRow, double>? estimationDelta = null)
     {
         if (groups.Count == 0) return;
+        var delta = estimationDelta ?? (r => r.AvgEngDelta);
 
-        // Estimation Accuracy: percentile rank of |AvgEngDelta| — LOWER absolute delta = HIGHER score
-        var absDeltas = groups.Where(r => Math.Abs(r.AvgEngDelta) > 0).Select(r => Math.Abs(r.AvgEngDelta)).OrderBy(v => v).ToList();
+        // Estimation Accuracy: percentile rank of |delta| — LOWER absolute delta = HIGHER score
+        var absDeltas = groups.Where(r => Math.Abs(delta(r)) > 0).Select(r => Math.Abs(delta(r))).OrderBy(v => v).ToList();
         var nDelta = absDeltas.Count;
 
         // Revenue Efficiency: percentile rank of AvgFeePerHr — HIGHER = better
@@ -20,9 +23,9 @@ public static class PerformanceScoring
         {
             // Estimation Accuracy — inverted percentile (lower delta = higher rank)
             // D22 (Codex 20 Dec): ties rank together at their midpoint (two equal rates used to both score 0).
-            if (nDelta > 1 && Math.Abs(row.AvgEngDelta) > 0)
+            if (nDelta > 1 && Math.Abs(delta(row)) > 0)
             {
-                var absDelta = Math.Abs(row.AvgEngDelta);
+                var absDelta = Math.Abs(delta(row));
                 var above = absDeltas.Count(v => v > absDelta);
                 var tiedOthers = absDeltas.Count(v => v == absDelta) - 1;
                 row.EstimationAccuracyScore = Math.Min(100, ((above + 0.5 * tiedOthers) / (nDelta - 1)) * 100);

@@ -168,6 +168,27 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Equal(0.0, a.DeliveryHealthScore, 6);   // 0 of 1 budgeted job within budget (was 1 of 2 = 50)
     }
 
+    // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours. A DM whose drafting runs over budget
+    // is not healthy because the engineering on the same job was on budget, and the DM's estimation accuracy ranks the
+    // drafting delta. The PM view stays on engineering hours.
+    [Fact]
+    public void D22_DraftingManagers_AreScoredOnDraftingHours()
+    {
+        // A: engineering on budget, drafting 2x over. B: engineering 2x over, drafting 10% over (within budget).
+        // (A delta of exactly 0 is not ranked today - the zero-error fault W2 put on row 10464, fixed separately.)
+        var a = PmJob("A", 1_000, eng: 110, estEng: 100, draft: 200, estDraft: 100);
+        var b = PmJob("B", 1_000, eng: 200, estEng: 100, draft: 110, estDraft: 100);
+
+        var dm = DmPerformanceService.Build(new[] { a, b }).ToDictionary(r => r.Pm);
+        var pm = PmPerformanceService.Build(new[] { a, b }).ToDictionary(r => r.Pm);
+
+        Assert.Equal(0.0, dm["A"].DeliveryHealthScore, 6);     // drafting over budget
+        Assert.Equal(100.0, dm["B"].DeliveryHealthScore, 6);
+        Assert.True(dm["B"].EstimationAccuracyScore > dm["A"].EstimationAccuracyScore, "DM estimation ranks the drafting delta");
+        Assert.Equal(100.0, pm["A"].DeliveryHealthScore, 6);   // the PM view is unchanged: engineering hours
+        Assert.Equal(0.0, pm["B"].DeliveryHealthScore, 6);
+    }
+
     // ── D23: AR management stays within 0-100 and credits do not hide an aged debt ──────────────
 
     [Fact]

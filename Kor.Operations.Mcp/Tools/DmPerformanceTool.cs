@@ -77,9 +77,11 @@ public sealed class DmPerformanceTool
                 methodology =
                     "Canonical KOR Drafting Manager performance per DmPerformanceService. Groups visible firmwide historical projects by DraftingManager, " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
-                    "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20. DeliveryHealthScore = % of projects not over budget; " +
-                    "EstimationAccuracyScore = inverted percentile of |AvgEngDelta|; RevenueEfficiencyScore = percentile of AvgFeePerHr; " +
-                    "ArManagementScore = 100*(1-Ar90Plus/ArTotal), clamped 0-100 by source calculation.",
+                    "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. Drafting managers are scored on " +
+                    "DRAFTING hours: DeliveryHealthScore = % of projects with a drafting budget whose drafting hours are not over it " +
+                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of |AvgDraftDelta|; RevenueEfficiencyScore = " +
+                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - aged 90+ debit / open debit), credits never offsetting an " +
+                    "aged debt, 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

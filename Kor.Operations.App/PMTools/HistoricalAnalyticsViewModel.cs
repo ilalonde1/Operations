@@ -324,6 +324,8 @@ namespace Kor.Operations.PMTools
             if (row == null) { DetailMetrics.ReplaceAll(Array.Empty<DetailMetric>()); DetailTitle = ""; DetailSubtitle = ""; return; }
             DetailTitle = row.Pm;
             DetailSubtitle = role;
+            var isDrafting = role.Contains("Drafting", StringComparison.OrdinalIgnoreCase);
+            var measureHours = isDrafting ? "drafting" : "eng";
             DetailMetrics.ReplaceAll(new[]
             {
                 DetailMetric.Header("PORTFOLIO", "#2563EB"),
@@ -359,8 +361,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours"),
 
                 DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
-                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget (eng hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no estimate is left out, and 50 means none had one. Weight: 30%."),
-                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", "Budget accuracy percentile — lower |delta| = higher score; equal values share the middle rank. Weight: 30%."),
+                // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
+                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%."),
+                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Budget accuracy percentile on the Avg {(isDrafting ? "Draft" : "Eng")} Delta — lower |delta| = higher score; equal values share the middle rank. Weight: 30%."),
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",

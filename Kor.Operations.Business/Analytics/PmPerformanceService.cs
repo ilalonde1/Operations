@@ -6,13 +6,13 @@ namespace Kor.Operations.PMTools;
 public static class PmPerformanceService
 {
     public static List<PmPerformanceSummaryRow> Build(IReadOnlyList<HistoricalProjectRow> visible)
-        => BuildBy(visible, r => r.Pm);
+        => BuildBy(visible, r => r.Pm, scoreOnDrafting: false);
 
     /// <summary>
     /// The one PM / DM summary builder; <paramref name="manager"/> picks the grouping (PM, or drafting manager for
     /// DmPerformanceService). D22 (Codex 20 Dec): DmPerformanceService used to carry a line-for-line copy of this body.
     /// </summary>
-    internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager)
+    internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager, bool scoreOnDrafting)
     {
         var groups = visible
             .Where(r => !string.IsNullOrWhiteSpace(manager(r)))
@@ -31,8 +31,11 @@ public static class PmPerformanceService
                 var agedDebit = rows.Sum(r => Math.Max(0, r.Ar90Plus));
                 var openDebit = rows.Sum(r => Math.Max(Math.Max(0, r.ArTotal), Math.Max(0, r.Ar90Plus)));
                 // D22 (Codex 20 Dec): a job with no budget estimate is not "healthy"; it is left out of delivery health.
-                var budgeted = rows.Where(r => r.EstEngBudget > 0).ToList();
-                var healthyCount = budgeted.Count(r => r.EngHrs <= r.EstEngBudget * AnalyticsThresholds.OverBudgetFactor);
+                // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours against the drafting budget.
+                double Budget(HistoricalProjectRow r) => scoreOnDrafting ? r.EstDraftBudget : r.EstEngBudget;
+                double Hours(HistoricalProjectRow r) => scoreOnDrafting ? r.DraftHrs : r.EngHrs;
+                var budgeted = rows.Where(r => Budget(r) > 0).ToList();
+                var healthyCount = budgeted.Count(r => Hours(r) <= Budget(r) * AnalyticsThresholds.OverBudgetFactor);
                 var clientGroups = rows.Where(r => !string.IsNullOrWhiteSpace(r.ClientId)).GroupBy(r => r.ClientId, StringComparer.OrdinalIgnoreCase).ToList();
                 var uniqueClients = clientGroups.Count;
                 var repeatClients = clientGroups.Count(cg => cg.Count() >= 2);
@@ -66,7 +69,7 @@ public static class PmPerformanceService
             .OrderByDescending(r => r.TotalFee)
             .ToList();
 
-        PerformanceScoring.ScorePmDmGroups(groups);
+        PerformanceScoring.ScorePmDmGroups(groups, scoreOnDrafting ? r => r.AvgDraftDelta : r => r.AvgEngDelta);
         return groups;
     }
 
