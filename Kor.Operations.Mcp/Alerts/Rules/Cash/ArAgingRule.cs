@@ -43,35 +43,37 @@ public sealed class ArAgingRule : IAlertRule
                 GROUP BY WBS1, Invoice
             ),
             InvoiceAmounts AS (
-                SELECT
-                    WBS1, Invoice,
-                    MAX(TransactionCurrencyCode) AS Currency,
-                    ABS(SUM(Amount))             AS OriginalAmount
-                FROM [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.LedgerAR
-                WHERE TransType = 'IN'
-                GROUP BY WBS1, Invoice
+                -- OPENQUERY: grouped once on the Deltek side (see OpenAr).
+                SELECT WBS1, Invoice, Currency, OriginalAmount
+                FROM OPENQUERY([DELTEK_VP], 'SELECT WBS1, Invoice, MAX(TransactionCurrencyCode) AS Currency, ABS(SUM(Amount)) AS OriginalAmount
+                                             FROM C0000052267P_1_KOR00000000.dbo.LedgerAR WHERE TransType = ''IN'' GROUP BY WBS1, Invoice')
             ),
-            ClientAR AS (
-                -- Per-client open-AR rollup. Sums each client's outstanding balance
-                -- across all invoices they have, plus splits by 90+ vs <=90d so the
-                -- alert body can say 'pattern across the relationship' vs 'one-off'.
-                -- Excludes invoices on a non-Resolved collections case so the rollup
+            OpenAr AS (
+                -- Every open invoice that is not on a non-Resolved collections case, with its client's own totals beside it,
+                -- so the alert body can say 'pattern across the relationship' vs 'one-off'. The totals are PER CURRENCY:
+                -- balances are in the invoice currency, and a client's CAD and USD invoices were added into one figure.
+                -- An invoice with no client stands alone. Measured live 21 Dec (without the two Mcp tables): 6 s; the first
+                -- version, with LedgerAR joined by its four-part name, passed 120 s against the 60 s limit below.
+                -- D106 (Codex 20 Dec): one NOT EXISTS against non-Resolved links. A LEFT JOIN let a resolved link pass an
+                -- invoice that is also on an open case, and repeated its balance once per link.
                 SELECT
-                    a.ClientID,
-                    COUNT(DISTINCT CONCAT(a.WBS1, '|', a.Invoice))           AS OpenInvoiceCount,
-                    SUM(a.OutstandingBalance)                                 AS TotalOutstanding,
+                    a.WBS1, a.Invoice, a.ClientID, a.InvoiceDate, a.OutstandingBalance,
+                    ia.Currency, ia.OriginalAmount,
+                    COUNT(*)                     OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientOpenInvoiceCount,
+                    SUM(a.OutstandingBalance)    OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientTotalOutstanding,
                     SUM(CASE WHEN DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
-                             THEN a.OutstandingBalance ELSE 0 END)            AS Over90Outstanding
-                -- D106 (Codex 20 Dec): one NOT EXISTS against non-Resolved links. The old LEFT JOIN let a resolved
-                -- link pass an invoice that is also on an open case, and repeated its balance once per link.
+                             THEN a.OutstandingBalance ELSE 0 END)
+                                                 OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientOver90Outstanding
                 FROM ARDeduped a
+                LEFT JOIN InvoiceAmounts ia
+                    ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
+                CROSS APPLY (SELECT ISNULL(a.ClientID, CONCAT(a.WBS1, '|', a.Invoice)) AS ClientKey) k
                 WHERE a.OutstandingBalance > 0
                   AND NOT EXISTS (
                       SELECT 1 FROM Mcp.CollectionsCaseInvoice cci
                       INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
                       WHERE cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
                         AND cc.Status <> N'Resolved')
-                GROUP BY a.ClientID
             ),
             Clients AS (
                 -- CL has metadata-shape issues with 4-part naming; OPENQUERY
@@ -87,32 +89,23 @@ public sealed class ArAgingRule : IAlertRule
                 cl.Name                                           AS ClientName,
                 pr.ProjMgr                                        AS PmEmployeeId,
                 LTRIM(RTRIM(em.FirstName + ' ' + em.LastName))    AS PmName,
-                ia.Currency                                       AS Currency,
-                ia.OriginalAmount                                 AS OriginalAmount,
+                a.Currency                                        AS Currency,
+                a.OriginalAmount                                  AS OriginalAmount,
                 a.OutstandingBalance                              AS OutstandingBalance,
                 CONVERT(DATE, a.InvoiceDate)                      AS InvoiceDate,
                 DATEDIFF(DAY, a.InvoiceDate, GETDATE())           AS DaysOutstanding,
-                car.OpenInvoiceCount                              AS ClientOpenInvoiceCount,
-                car.TotalOutstanding                              AS ClientTotalOutstanding,
-                car.Over90Outstanding                             AS ClientOver90Outstanding
-            FROM ARDeduped a
-            LEFT JOIN InvoiceAmounts ia
-                ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
+                a.ClientOpenInvoiceCount,
+                a.ClientTotalOutstanding,
+                a.ClientOver90Outstanding
+            FROM OpenAr a
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.PR pr
                 ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = '' AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
             LEFT JOIN Clients cl
                 ON cl.ClientID = a.ClientID
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.EMMain em
                 ON em.Employee = pr.ProjMgr
-            LEFT JOIN ClientAR car
-                ON car.ClientID = a.ClientID
             WHERE a.OutstandingBalance >= 25000
               AND DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
-              AND NOT EXISTS (
-                  SELECT 1 FROM Mcp.CollectionsCaseInvoice cci
-                  INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
-                  WHERE cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
-                    AND cc.Status <> N'Resolved')
             ORDER BY a.InvoiceDate ASC;";
 
         var alerts = new List<RichAlert>();
@@ -131,7 +124,7 @@ public sealed class ArAgingRule : IAlertRule
                 var clientName = reader["ClientName"] is DBNull ? null : reader["ClientName"]?.ToString();
                 var pmName     = reader["PmName"] is DBNull ? null : reader["PmName"]?.ToString();
                 var currency   = reader["Currency"]?.ToString() ?? "";
-                var origAmt    = reader["OriginalAmount"] is DBNull ? 0m : Convert.ToDecimal(reader["OriginalAmount"]);
+                var origAmt    = reader["OriginalAmount"] is DBNull ? (decimal?)null : Convert.ToDecimal(reader["OriginalAmount"]);
                 var outstand   = reader["OutstandingBalance"] is DBNull ? 0m : Convert.ToDecimal(reader["OutstandingBalance"]);
                 var invDate    = reader["InvoiceDate"] is DateTime dt ? dt : (DateTime?)null;
                 var daysOut    = reader["DaysOutstanding"] is DBNull ? 0 : Convert.ToInt32(reader["DaysOutstanding"]);
@@ -139,61 +132,7 @@ public sealed class ArAgingRule : IAlertRule
                 var clTotal    = reader["ClientTotalOutstanding"] is DBNull ? 0m : Convert.ToDecimal(reader["ClientTotalOutstanding"]);
                 var clOver90   = reader["ClientOver90Outstanding"] is DBNull ? 0m : Convert.ToDecimal(reader["ClientOver90Outstanding"]);
 
-                // Friendly client identity. Prefer ClientInfo.Name. Fall back to the
-                // raw ClientID only if the name is missing AND the ID isn't a GUID
-                // (GUIDs are useless to humans). Last resort: project name only.
-                var clientLabel = !string.IsNullOrWhiteSpace(clientName)
-                    ? clientName
-                    : (clientId.Length == 32 || clientId.Contains('-')
-                        ? "(client name not in Deltek)"
-                        : clientId);
-                var pmLabel = string.IsNullOrWhiteSpace(pmName) ? "PM unset" : $"PM {pmName}";
-
-                // Severity: high if >= $100K + > 120d, or any single >$200K, or >2 years old.
-                //           medium otherwise.
-                var severity = (outstand >= 100_000m && daysOut > 120) || outstand >= 200_000m || daysOut > 730
-                    ? AlertSeverity.High
-                    : AlertSeverity.Medium;
-
-                var title = $"AR risk: {clientLabel} - {currency} {outstand:N0} outstanding {daysOut}d on {wbs1}";
-
-                // Body assembly. Dense paragraph with all the numbers a COO would
-                // want to make a call without opening Deltek.
-                var ageNote = daysOut > 730 ? "Over 2 years old - likely a write-off candidate worth verifying with the client. "
-                            : daysOut > 365 ? "Over 1 year outstanding - escalate beyond standard collections cadence. "
-                                            : "Past the standard 90-day cadence - direct outreach to the client's AP contact recommended. ";
-
-                // Client-AR posture sentence. Tells you whether this is a one-off or
-                // a pattern. The math is on the SQL side; we just narrate.
-                string posture;
-                if (clOpenN <= 1)
-                {
-                    posture = $"This is the only currently-open invoice for {clientLabel}. ";
-                }
-                else
-                {
-                    var pctOver90 = clTotal > 0 ? (clOver90 / clTotal) : 0m;
-                    posture = $"{clientLabel} has {clOpenN} open invoices totalling {currency} {clTotal:N0}, " +
-                              $"of which {currency} {clOver90:N0} ({pctOver90:P0}) is also >90 days. " +
-                              (pctOver90 >= 0.6m ? "Pattern across the whole relationship, not a one-off. "
-                                                 : "Mostly current — this overdue invoice looks like an outlier in their account. ");
-                }
-
-                var body =
-                    $"Invoice {invoice} on project {wbs1} ({projName}), {pmLabel}, for {clientLabel} is {daysOut} days outstanding " +
-                    $"as of {DateTime.Today:yyyy-MM-dd}. " +
-                    $"Outstanding balance: {currency} {outstand:N0} (original face value {currency} {origAmt:N0}). " +
-                    $"Invoice date: {invDate:yyyy-MM-dd}. " +
-                    posture +
-                    ageNote;
-
-                alerts.Add(new RichAlert(
-                    RuleId: RuleId,
-                    Section: Section,
-                    Severity: severity,
-                    Title: title,
-                    Body: body,
-                    Subject: invoice));
+                alerts.Add(Build(invoice, wbs1, projName, clientId, clientName, pmName, currency, origAmt, outstand, invDate, daysOut, clOpenN, clTotal, clOver90));
             }
         }
         catch (Exception ex)
@@ -202,5 +141,71 @@ public sealed class ArAgingRule : IAlertRule
         }
 
         return alerts;
+    }
+
+    /// <summary>The alert for one invoice. The client totals are the client's invoices in THIS invoice's currency.
+    /// <paramref name="origAmt"/> is null and <paramref name="currency"/> blank when the ledger holds no invoice entry; the
+    /// alert says so (it read "original face value 0").</summary>
+    public RichAlert Build(string invoice, string wbs1, string projName, string clientId, string? clientName, string? pmName,
+        string currency, decimal? origAmt, decimal outstand, DateTime? invDate, int daysOut, int clOpenN, decimal clTotal, decimal clOver90)
+    {
+        var known = !string.IsNullOrWhiteSpace(currency);
+        string Amount(decimal v) => known ? $"{currency.Trim()} {v:N0}" : $"{v:N0}";
+        var currencyNote = known ? "" : " (currency not in the ledger)";
+        // Friendly client identity. Prefer ClientInfo.Name. Fall back to the
+        // raw ClientID only if the name is missing AND the ID isn't a GUID
+        // (GUIDs are useless to humans). Last resort: project name only.
+        var clientLabel = !string.IsNullOrWhiteSpace(clientName)
+            ? clientName
+            : (clientId.Length == 32 || clientId.Contains('-')
+                ? "(client name not in Deltek)"
+                : clientId);
+        var pmLabel = string.IsNullOrWhiteSpace(pmName) ? "PM unset" : $"PM {pmName}";
+
+        // Severity: high if >= $100K + > 120d, or any single >$200K, or >2 years old.
+        //           medium otherwise.
+        var severity = (outstand >= 100_000m && daysOut > 120) || outstand >= 200_000m || daysOut > 730
+            ? AlertSeverity.High
+            : AlertSeverity.Medium;
+
+        var title = $"AR risk: {clientLabel} - {Amount(outstand)}{currencyNote} outstanding {daysOut}d on {wbs1}";
+
+        // Body assembly. Dense paragraph with all the numbers a COO would
+        // want to make a call without opening Deltek.
+        var ageNote = daysOut > 730 ? "Over 2 years old - likely a write-off candidate worth verifying with the client. "
+                    : daysOut > 365 ? "Over 1 year outstanding - escalate beyond standard collections cadence. "
+                                    : "Past the standard 90-day cadence - direct outreach to the client's AP contact recommended. ";
+
+        // Client-AR posture sentence. Tells you whether this is a one-off or
+        // a pattern. The math is on the SQL side; we just narrate.
+        string posture;
+        if (clOpenN <= 1)
+        {
+            posture = $"This is the only currently-open {(known ? currency.Trim() + " " : "")}invoice for {clientLabel}. ";
+        }
+        else
+        {
+            var pctOver90 = clTotal > 0 ? (clOver90 / clTotal) : 0m;
+            posture = $"{clientLabel} has {clOpenN} open {(known ? currency.Trim() + " " : "")}invoices totalling {Amount(clTotal)}, " +
+                      $"of which {Amount(clOver90)} ({pctOver90:P0}) is also >90 days. " +
+                      (pctOver90 >= 0.6m ? "Pattern across the whole relationship, not a one-off. "
+                                         : "Mostly current — this overdue invoice looks like an outlier in their account. ");
+        }
+
+        var body =
+            $"Invoice {invoice} on project {wbs1} ({projName}), {pmLabel}, for {clientLabel} is {daysOut} days outstanding " +
+            $"as of {DateTime.Today:yyyy-MM-dd}. " +
+            $"Outstanding balance: {Amount(outstand)}{currencyNote} ({(origAmt is decimal o ? "original face value " + Amount(o) : "original face value not in the ledger")}). " +
+            $"Invoice date: {invDate:yyyy-MM-dd}. " +
+            posture +
+            ageNote;
+
+        return new RichAlert(
+            RuleId: RuleId,
+            Section: Section,
+            Severity: severity,
+            Title: title,
+            Body: body,
+            Subject: invoice);
     }
 }
