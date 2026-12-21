@@ -772,6 +772,9 @@
                                                         <Style TargetType="Border">
                                                             <Setter Property="Background" Value="{StaticResource Risk.HighConfidence.Background}"/>
                                                             <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding NothingRated}" Value="True">
+                                                                    <Setter Property="Background" Value="Transparent"/>
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding AtRiskOrCriticalCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
                                                                     <Setter Property="Background" Value="{StaticResource Risk.Critical.Background}"/>
                                                                 </DataTrigger>
@@ -784,6 +787,10 @@
                                                                 <Setter Property="Text" Value="Healthy"/>
                                                                 <Setter Property="Foreground" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
                                                                 <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding NothingRated}" Value="True">
+                                                                        <Setter Property="Text" Value="No budget"/>
+                                                                        <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
+                                                                    </DataTrigger>
                                                                     <DataTrigger Binding="{Binding AtRiskOrCriticalCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
                                                                         <Setter Property="Text" Value="{Binding AtRiskOrCriticalCount, StringFormat={}{0} at risk}"/>
                                                                         <Setter Property="Foreground" Value="{StaticResource Risk.Critical.Foreground}"/>
@@ -1329,8 +1336,11 @@
                                                                     <Ellipse Width="10" Height="10" Margin="0,0,6,0" VerticalAlignment="Center">
                                                                         <Ellipse.Style>
                                                                             <Style TargetType="Ellipse">
-                                                                                <Setter Property="Fill" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                                                <Setter Property="Fill" Value="Transparent"/>
                                                                                 <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.HighConfidence}">
+                                                                                        <Setter Property="Fill" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                                                    </DataTrigger>
                                                                                     <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                                         <Setter Property="Fill" Value="{StaticResource Risk.Critical.Foreground}"/>
                                                                                     </DataTrigger>
@@ -1347,8 +1357,11 @@
                                                                     <TextBlock Text="{Binding DeliveryRisk}">
                                                                         <TextBlock.Style>
                                                                             <Style TargetType="TextBlock">
-                                                                                <Setter Property="Foreground" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                                                <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
                                                                                 <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.HighConfidence}">
+                                                                                        <Setter Property="Foreground" Value="{StaticResource Risk.HighConfidence.Foreground}"/>
+                                                                                    </DataTrigger>
                                                                                     <DataTrigger Binding="{Binding ConfidenceLevel}" Value="{x:Static bus:DeliveryConfidenceLevel.Critical}">
                                                                                         <Setter Property="Foreground" Value="{StaticResource Risk.Critical.Foreground}"/>
                                                                                         <Setter Property="FontWeight" Value="SemiBold"/>

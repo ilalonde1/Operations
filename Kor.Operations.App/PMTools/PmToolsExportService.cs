@@ -312,10 +312,9 @@ namespace Kor.Operations.PMTools
         private static void WriteGroupRisk(IXLCell cell, PmGroupViewModel group)
         {
             var atRiskOrCriticalCount = group.AtRiskOrCriticalCount;
-            var nothingRated = group.Projects.Count > 0 && group.Projects.All(p => p.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
             if (atRiskOrCriticalCount > 0)
                 WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk");
-            else if (nothingRated)
+            else if (group.NothingRated)
                 cell.Value = DeliveryConfidenceCalculator.NoBudgetStatus;
             else
             {
