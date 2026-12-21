@@ -13,7 +13,7 @@ sessions then fixed them, added four standing "class checks", built Ian's ruling
 Financials opens to all seven partners. This review decides whether the fixes are right and complete.
 
 ## Pinned code (read these exact commits)
-- FIXED: Operations branch fin-audit-fixes at <<PINNED SHA - the lead writes it here when handing this brief to Ian>>.
+- FIXED: Operations branch fin-audit-fixes at a9f54ef8 (pinned 21 Dec 13:41; 177 files changed since 8961314d, +13,937 / -3,173 lines).
 - BEFORE: 8961314d (the code you audited on 20 Dec).
 Read with `git show <sha>:<path>`, search with `git grep <pattern> <sha>`, compare with `git diff 8961314d <sha> -- <path>`.
 Never fetch, pull or read the working folder's files directly. Scope: the same files as the 20 Dec audit (its brief,
@@ -51,3 +51,18 @@ and earlier employee IDs combine only through a list Ian approves (#157824).
 One file: Operations docs/codex/CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-RESPONSE.md, five sections matching the tasks, every
 claim with file:line at the FIXED sha, counts as X of Y, severities BLOCKER / MAJOR / MINOR, and a last section "Not checked"
 listing what you could not read or decide from code alone (live-data questions with the query that would settle them).
+
+## The three parts (run one Codex session per part; each reads THIS brief whole, then only its part's area)
+The review is split by area because one session cannot read 177 changed files well (Ian 18 Nov, #134013). Each part does
+tasks 1, 2, 4 and 5 for its own findings and files; part 1 also does task 3 (the class checks). Each part writes its own
+response file; nothing else.
+- Part 1, CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-1.md: Executive Summary and the P&L (Billed + GL, the shared presenter
+  PnlPresenterParts.cs, the drills), Cash, Revenue, WIP, Backlog, FirmHealth, Utilization services, MCP tools BilledPnL;
+  findings D55-D70, D75-D84; and task 3. Response: CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-RESPONSE-1.md.
+- Part 2, CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-2.md: the Financials Overview, Clients, Revenue Forecast, project detail,
+  Collections (app + Kor.Operations.Mcp/Collections, ArAgingRule), KPI Dictionary and config, the access list in
+  Kor.Operations.App/App.config (SecurityGroup.Financials.Members = Ian, Jim DesRoches, John Markulin, Ian 21 Dec #157867);
+  findings D01-D17, D46-D54, D85-D96, D101, D102, D106. Response: ...-RESPONSE-2.md.
+- Part 3, CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-3.md: Analytics & Insights, the grades (Performance Summary, review
+  sheet), PM / DM scoring, Staff Utilization, Partner Financials, the test gates; MCP tools Pm/DmPerformance and the /ask
+  prompt text; findings D18-D45, D71-D74, D97-D100, D103-D105. Response: ...-RESPONSE-3.md.

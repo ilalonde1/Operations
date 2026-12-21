@@ -1,0 +1,3 @@
+# CODEX - Financials second review, PART 2 of 3 (21 Dec 2026)
+
+Read the whole brief first: the file docs/codex/CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21.md beside this one (the brief itself is read from this folder; the CODE it reviews is pinned to a9f54ef8 and read only with git show / git grep / git diff, as the brief says). Do exactly what it says for PART 2 only: its section "The three parts" lists your area, your findings and your tasks. Read-only. Write only docs/codex/CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-RESPONSE-2.md, five sections as the brief's Output says (task 3 only in part 1; parts 2 and 3 write "task 3: part 1").
