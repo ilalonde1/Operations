@@ -15,7 +15,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// Employee Summary's own builder (EmployeePerformanceService.Build, the app's excluded IDs), and prints the summary
 /// sorted by score, as Employee Summary shows it, with each person's Deltek IDs, hire date and hours. It asserts
 /// that every person holds at most one summary row, and that a folded person's row carries more than one ID.
-/// Without the variable it does nothing (no Deltek on a build machine).
+/// Without the variable each test is reported SKIPPED (LiveFinancialsFactAttribute; no Deltek on a build machine).
 ///
 /// WHAT IT COVERS: the loader's SQL and the fold run end to end against the real catalog; the rows a person sees.
 /// WHAT IT DOES NOT: the screen's filters (it uses every project row, as the "All" filters do; a filter that hides
@@ -28,10 +28,9 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     private readonly ITestOutputHelper _out;
     public HistoricalEmployeeSummaryLiveTests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveEmployeeSummaryHasOneRowPerPerson()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -77,11 +76,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// project hour (Ian 19 Dec; inside TotalBillableHrs); and what their billable % and score would be WITHOUT them (each role's typical
     /// recomputed), so the effect of the rule can be read off. Asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveBdHours()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -114,11 +112,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// are compared, size for size, with the rest (project index = billed $/hr ÷ the fee band's median, since 2020, 50+
     /// production hours); then each named person's index on Okanagan jobs and on the rest. Asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveRegionEffect()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -171,11 +168,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// fee BILLED so far, and the hour-weighted open year of their projects; firm-wide, the median closed-project
     /// fee/hr by open year, and the rank correlation of the grade with each. It asserts nothing about the numbers.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveGradingEvidence()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -228,11 +224,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// the two halves are rank-correlated across the people graded. A component that ranks people differently on two
     /// halves of their own work measures the work's luck, not the person. Read-only; asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveSplitHalfReliability()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -321,12 +316,11 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// production hours in the review period: their hours, the project's production hours, contract fee, posted
     /// billed, unposted billed, % billed and status; and where their non-production time went. Read-only.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact(AlsoNeeds = "KOR_GRADE_PERSON")]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LivePersonBreakdown()
     {
-        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON");
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1" || string.IsNullOrWhiteSpace(who)) return;
+        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON") ?? "";   // set: the attribute skips otherwise
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -359,11 +353,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// the effect is the person's, not their projects' luck. Fitted on the review period's hours and on all hours.
     /// Read-only; asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveAdjustedContribution()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -426,11 +419,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// rank-correlated with the person's 2025-26 simple index on new projects. Billable % is tested the same way.
     /// Read-only; asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LivePredictiveValidity()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -506,11 +498,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// and the week-to-week spread of billable hours over the loader's 12 weeks (EmployeeAnalyticsService weekly query).
     /// Prints the label counts and the quartiles of each. Asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveWorkloadPattern()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -584,10 +575,9 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     ///   1-2 = "rests on N jobs", more = "broad". Stability: the same label built on two disjoint halves of their jobs
     ///   (stable hash of WBS1) - agreement printed. Asserts nothing.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveTrendAndConsistency()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -706,11 +696,10 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// quarterly hours, then GradeReviewSheet.WritePdf). KOR_GRADE_PERSON = part of the name; KOR_SHEET_DIR = where to
     /// write (default the temp folder). Read-only on Deltek; asserts the PDF was written and is not empty.
     /// </summary>
-    [Fact]
+    [LiveFinancialsFact(AlsoNeeds = "KOR_GRADE_PERSON")]
     public async System.Threading.Tasks.Task LiveReviewSheet()
     {
-        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON");
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1" || string.IsNullOrWhiteSpace(who)) return;
+        var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON") ?? "";   // set: the attribute skips otherwise
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);
@@ -800,8 +789,8 @@ public sealed class HistoricalEmployeeSummaryLiveTests
 /// D97 (Codex 20 Dec): the live readouts (Kind=Report) printed tables and asserted nothing, so an empty grouping passed
 /// an empty loop. Each now asserts its cohort has a minimum sample before it prints. COVERS: an empty or too-small
 /// cohort fails, naming it. DOES NOT COVER: whether the printed figures are right (a readout is read by a person), or the
-/// runs without KOR_FINANCIALS_RENDER_LIVE, which still return early and count as passed (xunit 2.9.2 has no runtime
-/// skip; a real skip needs a package in the csproj - ledger NEEDS, lead). A same-class fault it would NOT catch: a
+/// runs without KOR_FINANCIALS_RENDER_LIVE, which are reported SKIPPED (LiveFinancialsFactAttribute, round 2; xunit 2.9.2 has no runtime
+/// skip, so the attribute sets Skip at discovery). A same-class fault it would NOT catch: a
 /// cohort of the right size built from the wrong rows.
 /// </summary>
 internal static class LiveReport

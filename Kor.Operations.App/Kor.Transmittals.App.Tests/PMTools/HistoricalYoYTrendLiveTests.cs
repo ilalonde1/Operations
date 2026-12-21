@@ -14,7 +14,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// fee), grouped by open year as YearTrendService does, with the $/hr as built (contract fee / production hours to date)
 /// beside: billed $/hr (fee billed / hours), the same for closed jobs only, the share of fee billed, the active share; then
 /// the latest year's biggest jobs by unbilled fee. Asserts only that the $/hr printed equals YearTrendService's.
-/// DOES NOT COVER: the other Data filters, the window's binding. Without the variable it does nothing.
+/// DOES NOT COVER: the other Data filters, the window's binding. Without the variable it is reported SKIPPED (LiveFinancialsFactAttribute).
 /// </summary>
 [Trait("Speed", "Slow")]
 public sealed class HistoricalYoYTrendLiveTests
@@ -22,10 +22,9 @@ public sealed class HistoricalYoYTrendLiveTests
     private readonly ITestOutputHelper _out;
     public HistoricalYoYTrendLiveTests(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveYoYFeePerHour()
     {
-        if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
 
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(sp);

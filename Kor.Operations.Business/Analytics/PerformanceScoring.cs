@@ -4,15 +4,19 @@ namespace Kor.Operations.PMTools;
 
 public static class PerformanceScoring
 {
-    /// <param name="estimationDelta">The budget delta estimation accuracy ranks: engineering for PMs (the default),
-    /// drafting for drafting managers (D22, Ian 21 Dec, #157839).</param>
-    public static void ScorePmDmGroups(List<PmPerformanceSummaryRow> groups, Func<PmPerformanceSummaryRow, double>? estimationDelta = null)
+    /// <param name="estimation">The estimation error accuracy ranks and the number of jobs it is over: engineering for
+    /// PMs (the default), drafting for drafting managers (D22, Ian 21 Dec, #157839).</param>
+    public static void ScorePmDmGroups(List<PmPerformanceSummaryRow> groups,
+        Func<PmPerformanceSummaryRow, (double MeanAbsError, int Jobs)>? estimation = null)
     {
         if (groups.Count == 0) return;
-        var delta = estimationDelta ?? (r => r.AvgEngDelta);
+        var error = estimation ?? (r => (r.MeanAbsEngError, r.EstimatedEngJobs));
 
-        // Estimation Accuracy: percentile rank of |delta| — LOWER absolute delta = HIGHER score
-        var absDeltas = groups.Where(r => Math.Abs(delta(r)) > 0).Select(r => Math.Abs(delta(r))).OrderBy(v => v).ToList();
+        // Estimation Accuracy: percentile rank of the mean ABSOLUTE per-job error — LOWER = HIGHER score. D22 (Codex
+        // 20 Dec, round 2): it ranked |signed mean delta| and skipped a delta of exactly 0, so a perfect estimate was
+        // unranked and +50 / -50 on two jobs looked perfect. Now every group with an estimated job is ranked, 0 the best.
+        bool Ranked(PmPerformanceSummaryRow r) => error(r).Jobs > 0;
+        var absDeltas = groups.Where(Ranked).Select(r => Math.Abs(error(r).MeanAbsError)).OrderBy(v => v).ToList();
         var nDelta = absDeltas.Count;
 
         // Revenue Efficiency: percentile rank of AvgFeePerHr — HIGHER = better
@@ -23,9 +27,9 @@ public static class PerformanceScoring
         {
             // Estimation Accuracy — inverted percentile (lower delta = higher rank)
             // D22 (Codex 20 Dec): ties rank together at their midpoint (two equal rates used to both score 0).
-            if (nDelta > 1 && Math.Abs(delta(row)) > 0)
+            if (nDelta > 1 && Ranked(row))
             {
-                var absDelta = Math.Abs(delta(row));
+                var absDelta = Math.Abs(error(row).MeanAbsError);
                 var above = absDeltas.Count(v => v > absDelta);
                 var tiedOthers = absDeltas.Count(v => v == absDelta) - 1;
                 row.EstimationAccuracyScore = Math.Min(100, ((above + 0.5 * tiedOthers) / (nDelta - 1)) * 100);

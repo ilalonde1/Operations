@@ -41,6 +41,17 @@ namespace Kor.Operations.PMTools
         public double AvgEngDelta { get; init; }
         public double AvgDraftDelta { get; init; }
 
+        /// <summary>D22 (Codex 20 Dec, round 2): the mean of |estimated − actual| engineering hours over the jobs with an
+        /// engineering estimate and engineering hours. What estimation accuracy ranks for PMs: opposite errors do not
+        /// cancel (AvgEngDelta's signed mean does), and a perfect estimate is 0, the best, not unranked.</summary>
+        public double MeanAbsEngError { get; init; }
+        /// <summary>How many jobs MeanAbsEngError is over; 0 = no estimated job, so estimation is not ranked.</summary>
+        public int EstimatedEngJobs { get; init; }
+        /// <summary>As MeanAbsEngError, for drafting hours against the drafting estimate (what DMs are ranked on).</summary>
+        public double MeanAbsDraftError { get; init; }
+        /// <summary>How many jobs MeanAbsDraftError is over.</summary>
+        public int EstimatedDraftJobs { get; init; }
+
         // ── Client Retention ──
         public int UniqueClients { get; init; }
         public int RepeatClients { get; init; }
@@ -59,13 +70,16 @@ namespace Kor.Operations.PMTools
 
         // ── Performance Score (0-100) ──
 
-        /// <summary>% of projects NOT over budget (eng hours &lt;= estimated × OverBudgetFactor). Weight: 30%.</summary>
+        /// <summary>% of the jobs WITH a budget whose hours are within it × AnalyticsThresholds.OverBudgetFactor (1.35):
+        /// engineering for PMs, drafting for drafting managers; 50 when no job is budgeted (D22). Weight: 30%.</summary>
         public double DeliveryHealthScore { get; set; }
-        /// <summary>Estimation accuracy percentile rank — lower |delta| = higher score. Weight: 30%.</summary>
+        /// <summary>Estimation accuracy percentile rank of the mean absolute per-job error (MeanAbsEngError for PMs,
+        /// MeanAbsDraftError for DMs) — lower = higher score, 0 the best; 50 when not ranked. Weight: 30%.</summary>
         public double EstimationAccuracyScore { get; set; } = 50;
         /// <summary>Fee/Hr percentile rank vs peers. Weight: 20%.</summary>
         public double RevenueEfficiencyScore { get; set; } = 50;
-        /// <summary>% of AR NOT 90+ days overdue. Weight: 20%.</summary>
+        /// <summary>100 × (1 − aged 90+ debit ÷ open debit), a credit never offsetting an aged debt; 100 when nothing is
+        /// owed (D23). Weight: 20%.</summary>
         public double ArManagementScore { get; set; } = 100;
         /// <summary>Weighted composite: Delivery 30% + Estimation 30% + Revenue 20% + AR 20%.</summary>
         public double PerformanceScore { get; set; }

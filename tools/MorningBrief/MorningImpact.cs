@@ -157,8 +157,12 @@ public static class MorningImpact
             lines.Add("Collected by month, oldest first (cash received, GST included; invoiced excludes GST, so do not subtract one from the other): "
                 + string.Join("; ", recent.Select(m => $"{Label(m.Period)} {Show(m.Collected, true)}")));
             lines.Add("Invoiced by month, oldest first: " + string.Join("; ", recent.Select(m => $"{Label(m.Period)} {Show(m.Invoiced, true)}")));
-            lines.Add("AR and DSO at month end: " + string.Join("; ", recent.Where(m => m.Dso > 0)
-                .Select(m => Inv($"{Label(m.Period)} {Show(m.ArEnd, true)} / {m.Dso:0} days"))));
+            // D93 (Codex 20 Dec): ImpactMonth.DsoKnown says whether a year of invoicing is behind the month. A known 0 is 0
+            // days (it used to be hidden with the unknowns); an unknown month says so instead of dropping out of the line.
+            lines.Add("AR and DSO at month end: " + string.Join("; ", recent
+                .Select(m => m.DsoKnown
+                    ? Inv($"{Label(m.Period)} {Show(m.ArEnd, true)} / {m.Dso:0} days")
+                    : $"{Label(m.Period)} {Show(m.ArEnd, true)} / DSO not known (under a year of invoicing behind it)")));
             var yearInvoiced = recent.Sum(m => m.Invoiced);
             if (recent.Count == 12 && yearInvoiced > 0)
                 lines.Add(Inv($"Each 30 days off DSO frees about {Show(yearInvoiced / 365.0 * 30.0, true)} of cash (12 months invoiced {Show(yearInvoiced, true)} / 365 × 30)."));

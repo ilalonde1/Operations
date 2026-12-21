@@ -56,6 +56,11 @@ public static class PmPerformanceService
                     TotalAr90Plus = ar90,
                     AvgEngDelta = comparable.Count > 0 ? comparable.Average(r => r.EngBudgetDelta) : 0,
                     AvgDraftDelta = draftComparable.Count > 0 ? draftComparable.Average(r => r.DraftBudgetDelta) : 0,
+                    // D22 (Codex 20 Dec, round 2): what estimation accuracy ranks; over the same jobs as the signed means.
+                    MeanAbsEngError = comparable.Count > 0 ? comparable.Average(r => Math.Abs(r.EngBudgetDelta)) : 0,
+                    EstimatedEngJobs = comparable.Count,
+                    MeanAbsDraftError = draftComparable.Count > 0 ? draftComparable.Average(r => Math.Abs(r.DraftBudgetDelta)) : 0,
+                    EstimatedDraftJobs = draftComparable.Count,
                     // No budgeted job: unmeasured, so the neutral 50 the other unmeasured parts start at (EstimationAccuracyScore).
                     DeliveryHealthScore = budgeted.Count > 0 ? (double)healthyCount / budgeted.Count * 100 : 50,
                     ArManagementScore = openDebit > 0 ? Math.Clamp((1.0 - agedDebit / openDebit) * 100, 0, 100) : 100,
@@ -69,7 +74,9 @@ public static class PmPerformanceService
             .OrderByDescending(r => r.TotalFee)
             .ToList();
 
-        PerformanceScoring.ScorePmDmGroups(groups, scoreOnDrafting ? r => r.AvgDraftDelta : r => r.AvgEngDelta);
+        PerformanceScoring.ScorePmDmGroups(groups, scoreOnDrafting
+            ? r => (r.MeanAbsDraftError, r.EstimatedDraftJobs)
+            : r => (r.MeanAbsEngError, r.EstimatedEngJobs));
         return groups;
     }
 

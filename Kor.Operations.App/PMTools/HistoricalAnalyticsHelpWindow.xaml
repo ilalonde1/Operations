@@ -58,12 +58,12 @@
                 <!-- BUDGET ESTIMATION -->
                 <TextBlock Text="BUDGET ESTIMATION — HOW ESTIMATED HOURS ARE CALCULATED" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,6">
-                    KOR does not budget hours in Deltek. The app estimates engineering and drafting budgets using a two-tier priority system:
+                    KOR does not budget hours in Deltek. The app estimates engineering and drafting budgets in one of two modes, the same as the Financials window's budget mode. The default is the target-rate formula for every job; in peer mode the peer median is used, and the formula only where fewer than 3 peers are found:
                 </TextBlock>
                 <Border Background="#F8FAFC" CornerRadius="6" Padding="12,10" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="1">
                     <StackPanel>
                         <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,4">
-                            Priority 1: Peer-Based Median (primary method)
+                            Peer mode: Peer-Based Median
                         </TextBlock>
                         <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,8">
                             The app finds similar completed projects from the firm's history and uses their median eng/draft hours as the estimate.
@@ -72,18 +72,18 @@
                             Peer matching details
                         </TextBlock>
                         <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,8">
-                            The app finds similar completed projects from the firm's history and uses their median eng/draft hours as the estimate. "Similar" means: fee within ±50%, same construction type and phase when possible, 50+ production hours. The system uses tiered matching — it tries phase + construction type first, then type only, then phase only, then all fee-matched candidates. It picks the top 8 closest by fee and takes the median. The "Peers Used" row in the detail card shows how many peers were matched (3-8 = good, 5+ = strong confidence).
+                            The app finds similar completed projects from the firm's history and uses their median eng/draft hours as the estimate. "Similar" means: closed, 50+ production hours, and a fee within ±15% (within ±30% when fewer than 3 are within ±15%). Among those the system uses tiered matching: construction type + category + phase first, then type + phase, then type + category, then type only, then phase only, then every fee-matched job, taking the first group with 3 or more. It picks the 8 closest by fee and takes the median. The "Peers Used" row in the detail card shows how many peers were matched (3-8 = good, 5+ = strong confidence).
                         </TextBlock>
                         <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,4">
-                            Priority 2: Formula Fallback (last resort)
+                            Default: Target-Rate Formula
                         </TextBlock>
                         <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap">
-                            Only used when fewer than 3 peers are found (unusual fee range or rare construction type). Formula: Fee ÷ Target $/hr, split 58% eng / 42% draft. Target rate = $185/hr. The Eng Rate (474) and Draft Rate (655) control the split. These can be adjusted in the Financials section.
+                            Used for every job in the default mode, and in peer mode where fewer than 3 peers are found (unusual fee range or rare construction type). Formula: Fee ÷ Target $/hr, split 58% eng / 42% draft. Target rate = $185/hr. The Eng Rate (474) and Draft Rate (655) control the split. These can be adjusted in the Financials section.
                         </TextBlock>
                     </StackPanel>
                 </Border>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
-                    Budgets show in purple in the grids because they are estimates. Peer-matched budgets are primary; the formula is used only when too few similar projects are available.
+                    Budgets show in purple in the grids because they are estimates. The formula is the default; peer-matched budgets are used only in peer mode, and there only when 3 or more similar projects are available.
                 </TextBlock>
 
                 <!-- SIMILAR PROJECTS -->
@@ -95,7 +95,7 @@
                     • Closed/inactive (so the hours are final, not still growing)
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,0,0,4">
-                    • Fee within ±50% of the selected project
+                    • Fee within ±15% of the selected project (±30% when fewer than 3 are that close); the 8 closest in fee are used
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="12,0,0,4">
                     • Same construction type + phase when possible (tiered fallback)
@@ -107,7 +107,7 @@
                     The green box shows the median eng hours, draft hours, and total hours from those peers. The list below shows each peer so you can see the range and judge for yourself.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
-                    "Peers Used: 8" = strong confidence. "Peers Used: 3" = limited data, take it with a grain of salt. "Peers Used: 0" = no matches found, fell back to the formula.
+                    "Peers Used: 8" = strong confidence. "Peers Used: 3" = limited data, take it with a grain of salt. "Peers Used: 0" = the formula was used (the default mode, or no matches found in peer mode).
                 </TextBlock>
 
                 <!-- CONSTRUCTION TYPE, CATEGORY, DRAFTING TYPE -->

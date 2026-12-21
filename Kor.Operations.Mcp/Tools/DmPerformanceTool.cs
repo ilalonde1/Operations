@@ -63,6 +63,10 @@ public sealed class DmPerformanceTool
                         totalSubCost = r.TotalSubCost,
                         avgEngDelta = r.AvgEngDelta,
                         avgDraftDelta = r.AvgDraftDelta,
+                        meanAbsEngError = r.MeanAbsEngError,
+                        estimatedEngJobs = r.EstimatedEngJobs,
+                        meanAbsDraftError = r.MeanAbsDraftError,
+                        estimatedDraftJobs = r.EstimatedDraftJobs,
                         deliveryHealthScore = r.DeliveryHealthScore,
                         estimationAccuracyScore = r.EstimationAccuracyScore,
                         revenueEfficiencyScore = r.RevenueEfficiencyScore,
@@ -78,8 +82,11 @@ public sealed class DmPerformanceTool
                     "Canonical KOR Drafting Manager performance per DmPerformanceService. Groups visible firmwide historical projects by DraftingManager, " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. Drafting managers are scored on " +
-                    "DRAFTING hours: DeliveryHealthScore = % of projects with a drafting budget whose drafting hours are not over it " +
-                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of |AvgDraftDelta|; RevenueEfficiencyScore = " +
+                    "DRAFTING hours: DeliveryHealthScore = % of projects with a drafting budget whose drafting hours are within it " +
+                    $"times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
+                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsDraftError, the mean absolute " +
+                    "per-job drafting error |estimate - actual| over estimatedDraftJobs jobs (0 = best; no estimated job = not ranked, 50); " +
+                    "avgDraftDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
                     "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - aged 90+ debit / open debit), credits never offsetting an " +
                     "aged debt, 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,

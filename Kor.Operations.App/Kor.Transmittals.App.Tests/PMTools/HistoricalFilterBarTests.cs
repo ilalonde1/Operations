@@ -246,15 +246,17 @@ public sealed class HistoricalFilterBarTests
     }
 
     [Fact]
-    public void YearPicksFallBackToAllWhenTooFewYearsAreOnRecord()
+    public void YearBeforeIsTheCalendarYearBeforeEvenWithOneYearOnRecord()
     {
+        // D26 (Codex 20 Dec, round 2): "Year before" is the latest year on record minus one, whatever is on record. With
+        // one year it used to fall back to every year, so the pick showed the whole list under a "Year before" label.
         var vm = new HistoricalAnalyticsViewModel();
         vm.SetRows(new List<HistoricalProjectRow> { Job("26001", "Only", "A", 2026, 50_000, 80, "Alice") });
 
         vm.ApplyQuickPick("lastyear");
 
-        Assert.Equal("All", vm.SelectedYear);
-        Assert.Empty(vm.ActiveFilterChips);
-        Assert.Equal("1 of 1 projects shown", vm.FilterCountText);
+        Assert.Equal("2025", vm.SelectedYear);
+        Assert.Contains("Year: 2025", vm.ActiveFilterChips.Select(c => c.Text));
+        Assert.Equal("0 of 1 projects shown", vm.FilterCountText);
     }
 }
