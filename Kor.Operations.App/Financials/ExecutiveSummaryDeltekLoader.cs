@@ -187,10 +187,13 @@ public sealed class ExecutiveSummaryDeltekLoader
                     .ValidateAsync(cn, _catalog, ct)
                     .GetAwaiter().GetResult();
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Schema validation failed in {Loader}; assuming clean.", nameof(ExecutiveSummaryDeltekLoader));
-                schemaDrift = Array.Empty<string>();
+                // D91 (Codex 20 Dec): a check that could not run is UNKNOWN - the validator's own "(schema check could not
+                // run" entry, which the banner shows as such - never an empty list (clean).
+                Log.Warning(ex, "Schema validation could not run in {Loader}; status unknown.", nameof(ExecutiveSummaryDeltekLoader));
+                schemaDrift = new[] { $"{DeltekSchemaValidator.CheckFailedPrefix}: {ex.GetType().Name}: {ex.Message})" };
             }
 
             // Two FX rates are tracked separately so cash-on-hand FX can diverge from
