@@ -262,6 +262,41 @@ public static class ReviewRules
         return ProductRunMissing(msg) is not null ? (what, "run-lines") : null;
     }
 
+    // ---- row 10368 (Ian #157387, 20 Dec): a follow-up inside a GO'd job ----------------------------------------------
+    /// <summary>FOLLOW_UP_CHARS: a follow-up order to a helper whose brief holds a GO is "short" up to here (collapsed code
+    /// points). The V41 release's 23 orders (session faaa26e2) ran 169-2,935.</summary>
+    public const int FollowUpChars = 2000;
+
+    private static readonly Regex CostLabel = new(@"\b(?:Cost|Budget):", I, T);
+    private static readonly Regex CostClause = new(@"(?<!(?:^|\s)\d{1,2})\.(?=\s|$)|;|\s(?=(?:Scope|Serves|Progress|Proves|Done when|Cost|Budget):)", I, T);
+
+    /// <summary>follow_up_inside_go: null when this order may ride on its job's GO'd brief - at most
+    /// <see cref="FollowUpChars"/>, no Cost:/Budget: with a number (a new budget is new work), no NEW board row ordered;
+    /// else why it is new work. Whether the job's brief holds a GO is the caller's (<see cref="PlanReviewGate.Lookups.GoBrief"/>).
+    /// DOES NOT COVER: new work phrased inside the old budget ("also rebuild X") - the brief's GO is trusted to bound it;
+    /// a product run is still owed its Proves:/Cheaper proof: lines by the caller.</summary>
+    public static string? NewWorkInFollowUp(string msg)
+    {
+        var len = Py.Len(Py.Collapse(msg));
+        if (len > FollowUpChars) return $"it is {len} characters (a follow-up is at most {FollowUpChars})";
+        // the Cost:/Budget: value is read to its first sentence end: "Cost: inside the brief's budget. Scope: 2 checks, 20 min"
+        // stays inside the budget (a one-paragraph order would otherwise lend the line every later number)
+        foreach (Match m in CostLabel.Matches(msg))
+        {
+            var rest = msg[(m.Index + m.Length)..];
+            var eol = rest.IndexOfAny(new[] { '\r', '\n' });
+            var value = CostClause.Split(eol < 0 ? rest : rest[..eol])[0];
+            if (OrderText.CostValue.IsMatch(value)) return $"it opens a new budget ('{Py.Head(Py.Collapse(m.Value + value), 40)}')";
+        }
+        foreach (Match m in OrderText.NewBoardRow.Matches(msg))
+            if (OrderText.Ordered(msg, m)) return $"it orders a new board row ('{m.Value}')";
+        return null;
+    }
+
+    public const string FollowUpHint = " A FOLLOW-UP inside a job whose brief already holds a GO passes unreviewed (row 10368): " +
+                                       "sent to a helper this session launched on that GO'd brief, or naming the GO'd brief's file; at most " +
+                                       "2000 characters; 'Cost: inside the brief's budget' (no new Cost:/Budget: number); no new board row.";
+
     public static string? RunReason(string? run, string what, bool review = true)
     {
         if (run is null) return null;

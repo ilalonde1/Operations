@@ -83,5 +83,72 @@ public static class ReviewStore
         return out_;
     }
 
+    // ---- row 10368: is this order's job brief GO'd? ------------------------------------------------------------------
+    private static readonly System.Text.RegularExpressions.Regex MdEnd = new(@"\.md\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
+    private const string PathStops = "\"'`<>|*?\r\n\t(),;";
+
+    /// <summary>go_brief_of: what shows the job brief of an order to <paramref name="to"/> holds a stored GO, or null:
+    /// (1) <paramref name="to"/> is a helper id this session's transcript launched (the Agent call whose result names
+    /// 'agentId: &lt;to&gt;') and that call's prompt holds a GO; (2) the message names an existing .md file (absolute, or
+    /// relative to <paramref name="cwd"/>) whose text holds a GO. DOES NOT COVER: a helper launched in an earlier
+    /// (compacted or resumed) transcript; a brief edited after its GO (its new text has none); a path with a character in
+    /// <see cref="PathStops"/>. A GO'd brief named but unrelated to the order passes it - the order's other limits bound that.</summary>
+    public static string? GoBriefOf(string to, string message, string? transcript, string? cwd)
+    {
+        if (Plan.OrderText.HelperId.IsMatch(to) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            && HelperPrompt(to, transcript) is { } prompt && StoredVerdict(prompt) == "GO")
+            return "helper " + to + " launched on a GO'd brief";
+        foreach (System.Text.RegularExpressions.Match m in MdEnd.Matches(message ?? ""))
+        {
+            var end = m.Index + m.Length;
+            var first = end;
+            while (first > 0 && end - first < 260 && PathStops.IndexOf(message![first - 1]) < 0) first--;
+            // candidates start after each space (nearest first), then at the run's start
+            var starts = new List<int>();
+            for (var i = end - 1; i > first; i--) if (message![i - 1] == ' ') starts.Add(i);
+            starts.Add(first);
+            foreach (var from in starts)
+            {
+                var candidate = message![from..end].Trim();
+                if (candidate.Length <= 3) continue;
+                string full;
+                try { full = Path.IsPathRooted(candidate) || string.IsNullOrEmpty(cwd) ? Path.GetFullPath(candidate) : Path.GetFullPath(candidate, cwd); }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+                if (File.Exists(full) && StoredVerdict(Py.ReadText(full)) == "GO") return "brief " + full;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The prompt of the Agent/Task call whose tool result names 'agentId: &lt;helper&gt;' in this transcript, or null.</summary>
+    public static string? HelperPrompt(string helper, string transcript)
+    {
+        var prompts = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? useId = null;
+        using var stream = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, new UTF8Encoding(false));
+        var marker = "agentId: " + helper;
+        while (reader.ReadLine() is { } line)
+        {
+            var isUse = line.Contains("\"tool_use\"", StringComparison.Ordinal) && (line.Contains("\"name\":\"Agent\"", StringComparison.Ordinal) || line.Contains("\"name\":\"Task\"", StringComparison.Ordinal));
+            var isResult = useId is null && line.Contains(marker, StringComparison.Ordinal);
+            if (!isUse && !isResult) continue;
+            JsonNode? node;
+            try { node = JsonNode.Parse(line); } catch (JsonException) { continue; }
+            if (node?["message"]?["content"] is not JsonArray content) continue;
+            foreach (var c in content)
+            {
+                var type = c?["type"]?.GetValue<string>();
+                if (type == "tool_use" && c?["name"]?.GetValue<string>() is "Agent" or "Task" && c?["id"]?.GetValue<string>() is { } id
+                    && c["input"]?["prompt"] is JsonValue p && p.TryGetValue<string>(out var prompt))
+                    prompts[id] = prompt;
+                else if (isResult && type == "tool_result" && c?["tool_use_id"]?.GetValue<string>() is { } rid && c.ToJsonString().Contains(marker, StringComparison.Ordinal))
+                    useId = rid;
+            }
+            if (useId is not null && prompts.TryGetValue(useId, out var found)) return found;
+        }
+        return useId is not null && prompts.TryGetValue(useId, out var last) ? last : null;
+    }
+
     public static string AcceptStep(string path) => $"kor plan-review accept \"{path}\" --because \"<what was changed, in at least 8 words>\"";
 }

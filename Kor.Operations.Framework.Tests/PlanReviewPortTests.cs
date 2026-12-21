@@ -926,7 +926,8 @@ public sealed class PlanReviewPortTests : IDisposable
         Dec("3b-a4 twin: a variable set by $(...) stays unresolved and refused", B($"S=$(pwd); {oq} -i \"$S/a.sql\""), "deny");
         Dec("3b-a5 14259 printf > \"$S/rv.sql\" then oq.py -i it passes", B($"cd \"C:/VIsual Studio Projects/Framework\" && S=\"{d3}/new\"; mkdir -p \"$S\"; printf \"SELECT ReviewId FROM KorStandards.oversight.Review WHERE ReviewId IN (2239,2266) ORDER BY ReviewId;\\n\" > \"$S/rv.sql\"; {oq} -i \"$S/rv.sql\" 2>&1 | head -40"), "allow");
         Dec("3b-a5 twin: the same file written with a board INSERT is refused", B($"S=\"{d3}/new2\"; printf \"INSERT INTO oversight.Commitment (What) VALUES (1);\" > \"$S/rv.sql\"; {oq} -i \"$S/rv.sql\""), "deny");
-        Dec("3b-a6 review 5174: cat > f.sql <<EOF is not credited - refused", B($"cat > \"{d3}/h.sql\" <<'EOF'\nSELECT 1;\nEOF\n{oq} -i \"{d3}/h.sql\""), "deny");
+        Dec("3b-a6 review 5174, changed by row 10368: cat > f.sql <<EOF is now credited with the heredoc - a SELECT passes", B($"cat > \"{d3}/h.sql\" <<'EOF'\nSELECT 1;\nEOF\n{oq} -i \"{d3}/h.sql\""), "allow");
+        Dec("3b-a6 twin (row 10368): the same heredoc holding a board INSERT is refused", B($"cat > \"{d3}/h2.sql\" <<'EOF'\nINSERT INTO oversight.Commitment (What) VALUES (1);\nEOF\n{oq} -i \"{d3}/h2.sql\""), "deny");
         Dec("3b-a8 review 5174: an INSERT then a >> append of SELECT 1 keeps the INSERT - refused", B($"printf \"INSERT INTO oversight.Commitment (What) VALUES (1);\" > \"{d3}/ap.sql\"; printf \"SELECT 1;\" >> \"{d3}/ap.sql\"; {oq} -i \"{d3}/ap.sql\""), "deny");
         Dec("3b-a9 review 5174: a heredoc piped into bash is a command - refused", B($"cat <<'EOF' | bash\n{oq} -i missing.sql\nEOF"), "deny");
         foreach (var (n, t) in new[]

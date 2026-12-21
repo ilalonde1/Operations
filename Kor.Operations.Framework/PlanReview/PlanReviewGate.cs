@@ -16,8 +16,10 @@ namespace Kor.Operations.Framework.PlanReview;
 ///    HELPER, per-session job ledger), Rule C (WHOLE CHECK FIRST); then item 6's plan step (Framework sessions only, the
 ///    caller's <c>planStep</c>); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT.
 ///  * SendMessage: ASSIGN FIRST (row 9153, a coordinator's message to a live session with no role event); Rule C on a long
-///    order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review; a short order naming a
-///    product run owes Proves:/Cheaper proof:.
+///    order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
+///    inside a job whose brief already holds a GO (row 10368, Ian #157387: to a helper this session launched on a GO'd
+///    prompt, or naming a brief file whose text holds a GO; at most 2000 chars; no Cost:/Budget: number; no new board
+///    row); a short order or a follow-up naming a product run owes Proves:/Cheaper proof:.
 ///  * Bash/PowerShell: oq.py -i &lt;file&gt; whose file inserts a board row needs a GO review of the file's text (<see cref="Oq"/>).
 /// WHAT IT DOES NOT COVER (the Python's, unchanged): a short message that changes a helper's plan; a long order phrased
 /// outside starts_work(); a helper addressed by a name; a plan put to Ian in chat; a board row written by another route;
@@ -43,6 +45,9 @@ public static class PlanReviewGate
         public bool Ledger { get; init; } = true;
         /// <summary>stored_verdict(text); replay may pass "no verdicts".</summary>
         public Func<string, string?> Verdict { get; init; } = ReviewStore.StoredVerdict;
+        /// <summary>row 10368: (to, message, transcript_path, cwd) -> what shows the order's job brief holds a GO (a helper this
+        /// session launched on a GO'd prompt, or a named brief file whose text holds a GO), or null.</summary>
+        public Func<string, string, string?, string?, string?> GoBrief { get; init; } = ReviewStore.GoBriefOf;
     }
 
     private static string S(JsonElement o, string name) =>
@@ -112,9 +117,16 @@ public static class PlanReviewGate
             if (look.PlanStep(tool, inp) is { } step) return new(step, warning);
             if (ReviewRules.SendDecision(msg, to, role) is { } decision)
             {
-                var reason = decision.Kind == "review"
-                    ? Needs(msg, decision.What, look.Verdict)
-                    : ReviewRules.RunReason(ReviewRules.ProductRunMissing(msg), decision.What, review: false);
+                string? reason;
+                if (decision.Kind == "review" && FollowUp(msg, to, payload, look)) reason = ReviewRules.RunReason(ReviewRules.ProductRunMissing(msg), decision.What, review: false);
+                else
+                {
+                    reason = decision.Kind == "review"
+                        ? Needs(msg, decision.What, look.Verdict)
+                        : ReviewRules.RunReason(ReviewRules.ProductRunMissing(msg), decision.What, review: false);
+                    if (reason is not null && decision.Kind == "review" && reason.StartsWith("PLAN REVIEW (G3/G4", StringComparison.Ordinal))
+                        reason += ReviewRules.FollowUpHint + (ReviewRules.NewWorkInFollowUp(msg) is { } why ? $" This one is new work: {why}." : "");
+                }
                 if (reason is not null) return new(reason, warning);
             }
             return new(null, warning);
@@ -133,6 +145,21 @@ public static class PlanReviewGate
     }
 
     private static string BoardReviewSha(string text) => Kor.Operations.Framework.Board.BoardReview.TextSha(text);
+
+    /// <summary>row 10368: an order that owes a review rides on its job's GO instead when it is a follow-up (no new work,
+    /// <see cref="ReviewRules.NewWorkInFollowUp"/>) and the job's brief holds a GO (<see cref="Lookups.GoBrief"/>). A lookup
+    /// fault is no GO (the review stays owed).</summary>
+    private static bool FollowUp(string msg, string to, JsonElement payload, Lookups look)
+    {
+        if (ReviewRules.NewWorkInFollowUp(msg) is not null) return false;
+        try
+        {
+            var cwd = payload.TryGetProperty("cwd", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            var transcript = payload.TryGetProperty("transcript_path", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            return look.GoBrief(to, msg, transcript, cwd) is not null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException) { return false; }
+    }
 
     /// <summary>send_whole_check: Rule C on a LONG order (order_target, over 400 characters), whether or not it starts work.</summary>
     public static string? SendWholeCheck(string msg, string to, string? role)
