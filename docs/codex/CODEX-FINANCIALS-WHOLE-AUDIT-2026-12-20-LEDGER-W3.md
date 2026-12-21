@@ -39,3 +39,5 @@ Kor.Transmittals.App.Tests/Financials/FinancialAsOfLabelTests.cs (owner: lead): 
 Minutes to done: D71-D74 00:07-00:13 (6 min together, written; the area check waited on the shared build lock to 00:19).
 Area check 21 Dec 00:19: filter above & Speed!=Slow, 532 of 532 pass (522 + 10 new).
 Not done: the windows were not opened (the brief forbids starting the app); what WPF draws is read in code only.
+
+DONE 2026-12-21 00:19: 10 of 10 findings with a verdict; 10 fixed (D73 arithmetic fixed, its two basis questions DECISION FOR IAN); commits c0e64915..9147f7e1; tests StaffUtil|Partner|PMTools|Financials & Speed!=Slow 532 of 532.
