@@ -1,16 +1,27 @@
 # Operations - HANDOVER
 
-## STATE NOW - 20 Dec 19:12, date read (session a484950d, Operations lead, financials). Read first.
+## STATE NOW - 20 Dec 20:53, date read (session a484950d, Operations lead; before Ian's reboot). Read first.
 
-**Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
+**Where it stands.** Nothing of mine unpushed or half-done; local develop fast-forwarded to origin 188d2fba (other leads'
+work). No Debug app or test host of mine running. Not released firm-wide (Ian's word, after Christmas).
+- **Row 10365 DONE** 19:21 on Ian's words "I've already said the grades are good."
+- **Ian's PC (KOR-1001) runs develop 0e723ba1**, installed 19:21 on his "give it to me": Release win-x64 self-contained,
+  881 of 881 hash-equal, dll.config kept (no new key needed); undo = _Publish/_Ops/App/rollback_20261220_192109 (#157362).
+- **Test failures:** the 5 Standard Details code scans were sent to the SD lead on Ian's word; SD confirmed all 5 are
+  theirs, on the Framework board as row 10411. The 6th, IntelReadService (BD, mine), is **board row 10410** (live data for a
+  hard-coded org now empty; regionRollup test has the same weakness).
+- **Waiting on Ian:** the untracked Omar US-entry dossier (3 files in docs/dossiers) - review blocked it from GitHub (#157099).
+
+**NEXT (proposed to Ian, not yet chosen):** row 2462 (report emails reach former staff - a live fault), then 8517 (Jim's
+Friday reminder email); 10410 when convenient. Board: 17 open, 20 blocked + 10410.
+
+**Earlier this session - Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
 launcher card, Ask provider, KPI Dictionary category 41 of 41) + the Financials Overview bar as cards (Which projects? /
 Budget assumptions / views / OPEN IN ITS OWN WINDOW / totals under Money, Hours, Remaining work). Reviews 5826-5832
 approve, every minor fixed. Looked at in the Debug app (closed through its window after). Not released. The budget-rates
 tooltip was corrected, not kept word for word: it said most budgets are peer-based, but Target Rate is the default.
 Fast app suite: 1564 pass, 6 fail = the same 6 at 922b46db (5 repo scans flagging Standard Details files, IntelReadService)
-- the SD lead's area, not this work.
-**NEXT: row 10365** - Ian's look at the grades in Analytics & Insights > Performance Summary; close it with his words.
-Ian's PC still runs d95ed9f0 (the rename arrives with the next install, his call).
+- the SD lead's area, not this work (IntelReadService is in fact mine: row 10410).
 
 ## EARLIER TODAY - 20 Dec 18:26 (session b52e9c92; superseded above: row 10373 is done)
 
