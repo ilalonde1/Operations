@@ -1154,7 +1154,7 @@ namespace Kor.Operations.PMTools
 
         // ── IAiContextProvider ──────────────────────────────────────────
 
-        string Services.IAiContextProvider.ProviderName => "Historical Analytics";
+        string Services.IAiContextProvider.ProviderName => "Analytics & Insights";
         bool Services.IAiContextProvider.HasData => _allRows.Count > 0;
 
         string Services.IAiContextProvider.BuildContext()

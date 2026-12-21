@@ -76,6 +76,59 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Overview bar (Ian 20 Dec, #157098): choices shown as cards with a one-line description, modelled on the
+             Analytics & Insights view cards. Tag carries "is this the one chosen" (a bool binding); a chosen card is slate. -->
+        <Style x:Key="OverviewCard" TargetType="ButtonBase">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Foreground" Value="#1F2937"/>
+            <Setter Property="Background" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <Border x:Name="Card" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="10,4" MinWidth="124">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#FF5B35"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#FF5B35"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="#3F5364"/>
+                                <Setter TargetName="Card" Property="BorderBrush" Value="#FF5B35"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- A card that opens its own window, not a view in this one: blue, with an arrow. -->
+        <Style x:Key="OverviewWindowCard" TargetType="ButtonBase" BasedOn="{StaticResource OverviewCard}">
+            <Setter Property="Background" Value="#EFF6FF"/>
+            <Setter Property="BorderBrush" Value="#93C5FD"/>
+            <Setter Property="Foreground" Value="#1D4ED8"/>
+        </Style>
+        <Style x:Key="OverviewCardName" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="OverviewCardDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Opacity" Value="0.78"/>
+        </Style>
+        <Style x:Key="OverviewGroupLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#C6360F"/>
+            <Setter Property="Margin" Value="2,0,0,4"/>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="12">
@@ -95,183 +148,204 @@
                                 AvatarBorderThickness="2"/>
         </StackPanel>
 
-        <!-- Toolbar -->
-        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
-            <Grid>
-                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                 </Grid.ColumnDefinitions>
+        <!-- Top bar (Ian 20 Dec, #157098): a plain question for the projects in scope, and the budget rates behind a
+             "Budget assumptions" button. The handlers and bindings are the ones that were here; no number changes. -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10,8" Margin="0,0,0,8">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Menu Width="96"
+                                  Height="32"
+                                  VerticalAlignment="Center"
+                                  Background="Transparent">
+                                <MenuItem Header="Tools"
+                                          Height="32"
+                                          Padding="14,6"
+                                          BorderBrush="{StaticResource Panel.Border}"
+                                          BorderThickness="1">
+                                    <MenuItem Header="KPI Dictionary" Click="MetricDictionaryBtn_Click"/>
+                                    <MenuItem x:Name="DumpDeltekSchemaMenuItem"
+                                              Header="Dump Deltek Schema"
+                                              Click="DumpDeltekSchemaBtn_Click"
+                                              Visibility="Collapsed"/>
+                                </MenuItem>
+                            </Menu>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Last refreshed:" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding LastRefreshedDisplay}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding StatusHint}" Margin="16,0,0,0" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center"/>
-                    <Border Margin="16,0,0,0" BorderBrush="{StaticResource Panel.Border}" BorderThickness="1" CornerRadius="6" Padding="8,4" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Scope:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <Button Height="28" MinWidth="90" FontSize="11" Margin="0,0,4,0"
-                                    Click="ScopeWatchlist_Click"
-                                    ToolTip="Show only projects on the Deltek watchlist (default)">
+                            <Button Width="96"
+                                    Height="32"
+                                    Margin="8,0,0,0"
+                                    Click="RefreshBtn_Click"
+                                    IsEnabled="{Binding CanRefresh}">
                                 <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+                                    <Style TargetType="Button">
+                                        <Setter Property="Content" Value="Refresh"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsWatchlistOnly}" Value="True">
-                                                <Setter Property="Background" Value="#DBEAFE"/>
-                                                <Setter Property="BorderBrush" Value="#60A5FA"/>
-                                                <Setter Property="Foreground" Value="#1D4ED8"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                            <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                                <Setter Property="Content" Value="Refreshing"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Watchlist"/>
-                                    <TextBlock Text="{Binding WatchlistCountDisplay}"
-                                               Margin="6,0,0,0"
-                                               Foreground="{StaticResource Text.Secondary}"
-                                               FontSize="10"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
                             </Button>
-                            <Button Height="28" MinWidth="90" FontSize="11"
-                                    Click="ScopeAllActive_Click"
-                                    ToolTip="Show ALL active projects, including those not on the watchlist">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsAllActive}" Value="True">
-                                                <Setter Property="Background" Value="#DBEAFE"/>
-                                                <Setter Property="BorderBrush" Value="#60A5FA"/>
-                                                <Setter Property="Foreground" Value="#1D4ED8"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="All Active"/>
-                                    <TextBlock Text="{Binding AllActiveCountDisplay}"
-                                               Margin="6,0,0,0"
-                                               Foreground="{StaticResource Text.Secondary}"
-                                               FontSize="10"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
+
+                            <Button Content="Close"
+                                    Width="84"
+                                    Height="32"
+                                    Margin="8,0,0,0"
+                                    Style="{StaticResource Button.Secondary}"
+                                    Click="CloseBtn_Click"/>
                         </StackPanel>
-                    </Border>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                            <TextBlock Text="Last refreshed:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding LastRefreshedDisplay}" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding StatusHint}" HorizontalAlignment="Right" FontSize="11" Margin="0,2,0,0"
+                                   Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" MaxWidth="320"/>
+                    </StackPanel>
 
-                    <!-- Budget estimation rates (editable) -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0"
-                                ToolTipService.ShowDuration="30000">
-                        <StackPanel.ToolTip>
-                            <StackPanel MaxWidth="380">
-                                <TextBlock Text="Budget Estimation" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
-                                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                    <Run FontWeight="SemiBold">Primary:</Run><Run Text=" Peer-based — median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity)."/>
-                                </TextBlock>
-                                <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                    <Run FontWeight="SemiBold">Fallback:</Run><Run Text=" Formula — (Fee / Target) × (Combined / Rate). Only used when fewer than 3 peers found."/>
-                                </TextBlock>
-                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#6B7280" Margin="0,0,0,4">
-                                    These rates only affect the formula fallback. Most projects use peer-based estimates. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.
-                                </TextBlock>
-                                <TextBlock TextWrapping="Wrap" FontSize="11.5" FontStyle="Italic" Foreground="#9CA3AF">
-                                    Affects formula fallback budgets only; peer-based budgets continue to use matched historical projects.
-                                </TextBlock>
-                            </StackPanel>
-                        </StackPanel.ToolTip>
-                        <TextBlock Text="Eng:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                        <TextBox Width="42" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                 Text="{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
-                        <TextBlock Text="Draft:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="8,0,3,0"/>
-                        <TextBox Width="42" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                 Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
-                        <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0">
-                            <Run Text="="/>
-                            <Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}" FontWeight="SemiBold"/>
-                        </TextBlock>
-                        <TextBlock Text="Target:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="8,0,3,0"/>
-                        <TextBox Width="42" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
-                                 Text="{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
-                        <!-- Budget Mode toggle -->
-                        <Border BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="4" Margin="12,0,0,0" Height="26">
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="BudgetModePeer" Content="Peer-Based" FontSize="10" VerticalContentAlignment="Center"
-                                             Padding="6,0,6,0" IsChecked="{Binding IsPeerBudgetMode}"
-                                             ToolTip="Budgets based on how long similar completed projects actually took. The Target rate is only used as a fallback when fewer than 3 peers are found."
-                                             Style="{StaticResource {x:Type RadioButton}}"/>
-                                <Border BorderBrush="#D1D5DB" BorderThickness="1,0,0,0"/>
-                                <RadioButton x:Name="BudgetModeTarget" Content="Target Rate" FontSize="10" VerticalContentAlignment="Center"
-                                             Padding="6,0,6,0" IsChecked="{Binding IsTargetRateBudgetMode}"
-                                             ToolTip="Budgets calculated from Total Fee ÷ Target Rate for every project. Change the Target number and Recalculate to see the impact."
-                                             Style="{StaticResource {x:Type RadioButton}}"/>
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Top">
+                        <!-- Which projects? -->
+                        <Border Background="#F3F4F6" CornerRadius="5" Padding="8,6" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="Which projects?" FontWeight="Bold" FontSize="11" Foreground="{StaticResource Text.Primary}" Margin="2,0,0,4"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsWatchlistOnly}"
+                                            Click="ScopeWatchlist_Click"
+                                            AutomationProperties.Name="Hot list"
+                                            ToolTip="Show only projects on the Deltek hot list (its watchlist). This is the default.">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource OverviewCardName}">
+                                                <Run Text="Hot list"/>
+                                                <Run Text="{Binding WatchlistCountDisplay, Mode=OneWay}" FontWeight="Normal"/>
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Only the jobs on the Deltek hot list"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsAllActive}"
+                                            Click="ScopeAllActive_Click"
+                                            AutomationProperties.Name="All active"
+                                            ToolTip="Show ALL active projects, including those not on the hot list">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource OverviewCardName}">
+                                                <Run Text="All active"/>
+                                                <Run Text="{Binding AllActiveCountDisplay, Mode=OneWay}" FontWeight="Normal"/>
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Every active job, on the hot list or not"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
-                        <Button Content="Recalculate" Height="26" MinWidth="85" Margin="8,0,0,0" FontSize="10.5"
-                                Click="RecalculateBtn_Click"
-                                ToolTip="Apply these rates and budget mode, then refresh all metrics.">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
-                                    <Setter Property="Background" Value="#EFF6FF"/>
-                                    <Setter Property="BorderBrush" Value="#93C5FD"/>
-                                    <Setter Property="Foreground" Value="#1D4ED8"/>
-                                    <Setter Property="FontWeight" Value="SemiBold"/>
-                                </Style>
-                            </Button.Style>
-                        </Button>
+
+                        <!-- Budget assumptions: closed until asked for -->
+                        <Border Background="#F3F4F6" CornerRadius="5" Padding="8,6" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="How are hours budgets set?" FontWeight="Bold" FontSize="11" Foreground="{StaticResource Text.Primary}" Margin="2,0,0,4"/>
+                                <ToggleButton x:Name="BudgetAssumptionsToggle" Style="{StaticResource OverviewCard}"
+                                              Tag="{Binding IsChecked, RelativeSource={RelativeSource Self}}"
+                                              AutomationProperties.Name="Budget assumptions"
+                                              ToolTip="Show or hide the rates and method behind each project's hours budget">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource OverviewCardName}" Text="Budget assumptions ▾"/>
+                                        <TextBlock>
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource OverviewCardDesc}">
+                                                    <Setter Property="Text" Value="Now: from similar past jobs"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsTargetRateBudgetMode}" Value="True">
+                                                            <Setter Property="Text" Value="Now: fee ÷ target rate"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </ToggleButton>
+                            </StackPanel>
+                        </Border>
+                    </WrapPanel>
+                </DockPanel>
+
+                <!-- The budget assumptions, opened by the button above. The rates and the method are the ones that were in the bar. -->
+                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,8,0,0"
+                        Visibility="{Binding IsChecked, ElementName=BudgetAssumptionsToggle, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Text="Each project's hours budget is set one of two ways: from how long similar past jobs took, or from its fee ÷ the target fee per hour. With similar past jobs, the rates are used only for a job with fewer than 3 similar ones. Change them, then Recalculate."/>
+                        <WrapPanel Orientation="Horizontal">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,4">
+                                <TextBlock Text="Method:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <Border BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="4" Height="26">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="BudgetModePeer" Content="From similar past jobs" FontSize="11" VerticalContentAlignment="Center"
+                                                     Padding="6,0,6,0" IsChecked="{Binding IsPeerBudgetMode}"
+                                                     ToolTip="Budgets based on how long similar completed projects actually took. The Target rate is only used as a fallback when fewer than 3 peers are found."
+                                                     Style="{StaticResource {x:Type RadioButton}}"/>
+                                        <Border BorderBrush="#D1D5DB" BorderThickness="1,0,0,0"/>
+                                        <RadioButton x:Name="BudgetModeTarget" Content="Fee ÷ target rate" FontSize="11" VerticalContentAlignment="Center"
+                                                     Padding="6,0,6,0" IsChecked="{Binding IsTargetRateBudgetMode}"
+                                                     ToolTip="Budgets calculated from Total Fee ÷ Target Rate for every project. Change the Target number and Recalculate to see the impact."
+                                                     Style="{StaticResource {x:Type RadioButton}}"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Budget estimation rates (editable) -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,4"
+                                        ToolTipService.ShowDuration="30000">
+                                <StackPanel.ToolTip>
+                                    <StackPanel MaxWidth="380">
+                                        <TextBlock Text="Budget Estimation" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
+                                        <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
+                                            <Run FontWeight="SemiBold">Primary:</Run><Run Text=" Peer-based — median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity)."/>
+                                        </TextBlock>
+                                        <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
+                                            <Run FontWeight="SemiBold">Fallback:</Run><Run Text=" Formula — (Fee / Target) × (Combined / Rate). Only used when fewer than 3 peers found."/>
+                                        </TextBlock>
+                                        <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#6B7280" Margin="0,0,0,4">
+                                            These rates only affect the formula fallback. Most projects use peer-based estimates. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.
+                                        </TextBlock>
+                                        <TextBlock TextWrapping="Wrap" FontSize="11.5" FontStyle="Italic" Foreground="#9CA3AF">
+                                            Affects formula fallback budgets only; peer-based budgets continue to use matched historical projects.
+                                        </TextBlock>
+                                    </StackPanel>
+                                </StackPanel.ToolTip>
+                                <TextBlock Text="Fee per engineering hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
+                                         AutomationProperties.Name="Fee per engineering hour"
+                                         Text="{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                                <TextBlock Text="Fee per drafting hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,3,0"/>
+                                <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
+                                         AutomationProperties.Name="Fee per drafting hour"
+                                         Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                                <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <Run Text="= both together $"/><Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}" FontWeight="SemiBold"/><Run Text=" per hour"/>
+                                </TextBlock>
+                                <TextBlock Text="Target fee per hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="16,0,3,0"/>
+                                <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
+                                         AutomationProperties.Name="Target fee per hour"
+                                         Text="{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                            </StackPanel>
+
+                            <Button Content="Recalculate" Height="26" MinWidth="85" Margin="0,0,0,4" FontSize="10.5"
+                                    VerticalAlignment="Center"
+                                    Click="RecalculateBtn_Click"
+                                    ToolTip="Apply these rates and budget mode, then refresh all metrics.">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+                                        <Setter Property="Background" Value="#EFF6FF"/>
+                                        <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                        <Setter Property="Foreground" Value="#1D4ED8"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </WrapPanel>
                     </StackPanel>
-                </StackPanel>
-
-                <Menu Grid.Column="1"
-                      Width="96"
-                      Height="32"
-                      Margin="8,0,0,0"
-                      VerticalAlignment="Center"
-                      Background="Transparent">
-                    <MenuItem Header="Tools"
-                              Height="32"
-                              Padding="14,6"
-                              BorderBrush="{StaticResource Panel.Border}"
-                              BorderThickness="1">
-                        <MenuItem Header="KPI Dictionary" Click="MetricDictionaryBtn_Click"/>
-                        <MenuItem x:Name="DumpDeltekSchemaMenuItem"
-                                  Header="Dump Deltek Schema"
-                                  Click="DumpDeltekSchemaBtn_Click"
-                                  Visibility="Collapsed"/>
-                    </MenuItem>
-                </Menu>
-
-                <Button Grid.Column="2"
-                        Width="96"
-                        Height="32"
-                        Margin="8,0,0,0"
-                        Click="RefreshBtn_Click"
-                        IsEnabled="{Binding CanRefresh}">
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Content" Value="Refresh"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
-                                    <Setter Property="Content" Value="Refreshing"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-
-                <Button Grid.Column="3"
-                        Content="Close"
-                        Width="84"
-                        Height="32"
-                        Margin="8,0,0,0"
-                        Style="{StaticResource Button.Secondary}"
-                        Click="CloseBtn_Click"/>
-             </Grid>
-         </Border>
+                </Border>
+            </StackPanel>
+        </Border>
 
         <StackPanel Grid.Row="2">
             <Border Background="#FFFEF3C7"
@@ -305,178 +379,93 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <Border x:Name="SectionSwitcherCard" Grid.Row="0" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
-                <Border Background="#FFFFFFFF"
-                        BorderBrush="{StaticResource Panel.Border}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        SnapsToDevicePixels="True">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <Button Grid.Column="0"
-                                Content="Overview"
-                                MinWidth="150"
-                                Click="ShowCommandCenter_Click">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsCommandCenterSelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Border Grid.Column="1" Width="1" Background="{StaticResource Panel.Border}"/>
-
-                        <Button Grid.Column="2"
-                                Content="Executive Summary"
-                                MinWidth="170"
-                                Click="ShowExecutiveSummary_Click">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsExecutiveSummarySelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Border Grid.Column="3" Width="1" Background="{StaticResource Panel.Border}"/>
-
-                        <Button Grid.Column="4"
-                                Content="P&amp;L Report"
-                                MinWidth="130"
-                                Click="PnLReportBtn_Click">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsProfitLossSelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Border Grid.Column="5" Width="1" Background="{StaticResource Panel.Border}"/>
-
-                        <Button Grid.Column="6"
-                                Content="Partner Financials"
-                                MinWidth="165"
-                                Click="ShowPartnerFinancials_Click">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsPartnerFinancialsSelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Border Grid.Column="7" Width="1" Background="{StaticResource Panel.Border}"/>
-
-                        <Button Grid.Column="8"
-                                Content="Clients"
-                                MinWidth="120"
-                                Click="ShowClients_Click"
-                                ToolTip="Lifetime client analytics — fee, billings, AR aging, and project history per client.">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsClientsSelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Border Grid.Column="9" Width="1" Background="{StaticResource Panel.Border}"/>
-
-                        <Button Grid.Column="10"
-                                Content="Revenue Forecast"
-                                MinWidth="155"
-                                Click="ShowForecast_Click"
-                                ToolTip="24 months of revenue history plus a 12-month forecast based on current pace and active project backlog.">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource SectionTabButton}">
-                                    <Setter Property="FontWeight" Value="Normal"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsForecastSelected}" Value="True">
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                            <Setter Property="Background" Value="#FFFFE0B2"/>
-                                            <Setter Property="Foreground" Value="#FF8A4B00"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <!-- Sensitive-data launchers — separate windows, not section tabs -->
-                        <Button Grid.Column="12"
-                                Content="Staff Utilization"
-                                MinWidth="140"
-                                Height="32"
-                                Margin="0,4,6,4"
-                                Style="{StaticResource Button.Accent}"
-                                Click="StaffUtilizationBtn_Click"
-                                ToolTip="Open the Staff Utilization window — per-employee rolling 12-week hours and utilization vs. 37.5 hr/wk target."/>
-                        <Button Grid.Column="13"
-                                Content="Historical"
-                                MinWidth="110"
-                                Height="32"
-                                Margin="0,4,4,4"
-                                Style="{StaticResource Button.Accent}"
-                                Click="HistoricalAnalyticsBtn_Click"
-                                ToolTip="Open Historical Project Analytics — eng/draft hour breakdown and peer comparison across all projects with fee."/>
-                        <Button Grid.Column="14"
-                                Content="Collections"
-                                MinWidth="115"
-                                Height="32"
-                                Margin="0,4,4,4"
-                                Style="{StaticResource Button.Accent}"
-                                Click="CollectionsBtn_Click"
-                                ToolTip="Open the Collections window — AR balances under legal recovery (lien / foreclosure / write-off) excluded from the regular AR aging alert."/>
-                    </Grid>
-                </Border>
+            <!-- The views as cards, each with one line on what it shows (Ian 20 Dec, #157098). The three on the right open
+                 a window of their own (sensitive data), so they sit apart and say so. Handlers are the ones that were here. -->
+            <Border x:Name="SectionSwitcherCard" Grid.Row="0" Style="{StaticResource Card}" Padding="10,8" Margin="0,0,0,8">
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Margin="0,0,10,4">
+                        <TextBlock Text="VIEW" Style="{StaticResource OverviewGroupLabel}" ToolTip="Pick what this window shows"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsCommandCenterSelected}"
+                                    Click="ShowCommandCenter_Click" AutomationProperties.Name="Overview" Margin="0,0,6,4">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Overview"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Every project's fee, hours and billing"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsExecutiveSummarySelected}"
+                                    Click="ShowExecutiveSummary_Click" AutomationProperties.Name="Executive Summary" Margin="0,0,6,4">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Executive Summary"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Revenue, billings, AR and delivery"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsProfitLossSelected}"
+                                    Click="PnLReportBtn_Click" AutomationProperties.Name="P&amp;L Report" Margin="0,0,6,4">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="P&amp;L Report"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Revenue, expenses and net income"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsPartnerFinancialsSelected}"
+                                    Click="ShowPartnerFinancials_Click" AutomationProperties.Name="Partner Financials" Margin="0,0,6,4">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Partner Financials"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Billings by partner, year over year"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsClientsSelected}"
+                                    Click="ShowClients_Click" AutomationProperties.Name="Clients" Margin="0,0,6,4"
+                                    ToolTip="Lifetime client analytics — fee, billings, AR aging, and project history per client.">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Clients"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Fee, billings, AR and history per client"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsForecastSelected}"
+                                    Click="ShowForecast_Click" AutomationProperties.Name="Revenue Forecast" Margin="0,0,6,4"
+                                    ToolTip="24 months of revenue history plus a 12-month forecast based on current pace and active project backlog.">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Revenue Forecast"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="24 months billed, 12 months ahead"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                    <Border BorderBrush="#E2E8F0" BorderThickness="1,0,0,0" Padding="12,0,0,0" Margin="0,0,0,4"><StackPanel>
+                        <TextBlock Text="OPEN IN ITS OWN WINDOW" Style="{StaticResource OverviewGroupLabel}"
+                                   ToolTip="Each of these opens a separate window; this one stays as it is"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource OverviewWindowCard}"
+                                    Click="StaffUtilizationBtn_Click"
+                                    AutomationProperties.Name="Staff Utilization"
+                                    ToolTip="Open the Staff Utilization window — per-employee rolling 12-week hours and utilization vs. 37.5 hr/wk target.">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Staff Utilization ↗"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Each person's hours, last 12 weeks"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewWindowCard}"
+                                    Click="HistoricalAnalyticsBtn_Click"
+                                    AutomationProperties.Name="Analytics &amp; Insights"
+                                    ToolTip="Open Analytics &amp; Insights — every past job, totals by PM, size, type and year, and staff grades.">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Analytics &amp; Insights ↗"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Past jobs, trends and staff grades"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource OverviewWindowCard}" Margin="0"
+                                    Click="CollectionsBtn_Click"
+                                    AutomationProperties.Name="Collections"
+                                    ToolTip="Open the Collections window — AR balances under legal recovery (lien / foreclosure / write-off) excluded from the regular AR aging alert.">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource OverviewCardName}" Text="Collections ↗"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="AR under lien, foreclosure or write-off"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel></Border>
+                </WrapPanel>
             </Border>
 
                 <ScrollViewer Grid.Row="1"
@@ -514,8 +503,22 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <!-- Ian 20 Dec (#157098): the same figures, grouped under plain headings. -->
+                                <Border Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,0,28,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Money" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
+                                </Border>
+                                <Border Grid.Row="0" Grid.Column="5" Grid.ColumnSpan="3" Margin="0,0,28,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Hours" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
+                                </Border>
+                                <Border Grid.Row="0" Grid.Column="8" Grid.ColumnSpan="2" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                                    <TextBlock Text="Remaining work" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
+                                </Border>
 
-                    <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,28,0">
                         <TextBlock Text="Projects" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Headline.Projects}" FontWeight="SemiBold" FontSize="18"/>
@@ -536,12 +539,12 @@
                                 <TextBlock FontSize="9" FontWeight="SemiBold">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="Peer Median"/>
+                                            <Setter Property="Text" Value="Similar past jobs"/>
                                             <Setter Property="Foreground" Value="#1D4ED8"/>
                                             <Setter Property="ToolTip" Value="Budgets based on how long similar completed projects actually took."/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsTargetRateBudgetMode}" Value="True">
-                                                    <Setter Property="Text" Value="Target Rate"/>
+                                                    <Setter Property="Text" Value="Fee ÷ target rate"/>
                                                     <Setter Property="Foreground" Value="#92400E"/>
                                                     <Setter Property="ToolTip" Value="Budgets calculated from Total Fee ÷ Target Rate. User controlled."/>
                                                 </DataTrigger>
@@ -552,7 +555,7 @@
                             </Border>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TotalFees}" Cursor="Hand">
                             <TextBlock Text="Total Fees (lifetime)" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -572,7 +575,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.TotalFees, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="2" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TotalFeeBilled}" Cursor="Hand">
                             <TextBlock Text="Total Fee Billed (lifetime)" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -604,7 +607,7 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </StackPanel>
-                    <StackPanel Grid.Column="3" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="5" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursSpent}" Cursor="Hand">
                             <TextBlock Text="Hours Spent" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -624,7 +627,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.HoursSpent, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="4" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="6" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursBudgeted}" Cursor="Hand">
                             <TextBlock Text="Hours Budgeted" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -644,7 +647,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.HoursBudgeted, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="5" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="3" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TotalUnbilled}" Cursor="Hand">
                             <TextBlock Text="Total Unbilled (lifetime)" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -664,7 +667,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.TotalUnbilled, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="6" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="4" Margin="0,0,28,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentFeeUnbilled}" Cursor="Hand">
                             <TextBlock Text="% Fee Unbilled" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -684,7 +687,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.PercentFeeUnbilled, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="7" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="8" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursRemaining}" Cursor="Hand">
                             <TextBlock Text="Hours Remaining" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -704,7 +707,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.HoursRemaining, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="8" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="1" Grid.Column="7" Margin="0,0,28,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentHoursSpent}" Cursor="Hand">
                             <TextBlock Text="% Hours Spent" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -724,7 +727,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.PercentHoursSpent, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="9" Margin="0,0,0,0">
+                    <StackPanel Grid.Row="1" Grid.Column="9" Margin="0,0,0,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TeamDaysRemaining}" Cursor="Hand">
                             <TextBlock Text="Team-Days Remaining" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
