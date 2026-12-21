@@ -63,4 +63,17 @@ public sealed class FinancialsR2GLeftoverTests
             "PmTools_PercentBilled is its own entry ('% Fee Billed'), a second text for PercentBilled");
         Assert.Equal(FinancialMetricDefinitions.TryGetTooltipText("PercentBilled"), FinancialMetricDefinitions.TryGetTooltipText("PmTools_PercentBilled"));
     }
+
+    /// <summary>Item 5: the project detail's "remaining hours" risk driver fires at the fraction the Watch badge and the
+    /// utilization 'At risk' rule use (AnalyticsThresholds.WatchRemainingFraction), not its own 10%. 173 of 200 hours
+    /// spent leaves 13.5%: below the badge's 15%, above the old 10%.</summary>
+    [Fact]
+    public void TheRemainingHoursDriver_FiresAtTheBadgesFraction()
+    {
+        var p = new FinancialsProjectRow { Wbs1 = "R5", Fee = 100, FeeBilled = 80, EngBudget = 100, EngHrs = 88, DraftBudget = 100, DraftHrs = 85 };
+        var drivers = new ProjectFinancialDetailWindow.ProjectFinancialDetailVm(p).RiskDrivers;
+        var expected = $"below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of budget";
+        Assert.True(drivers.Any(d => d.Contains("Remaining hours are " + expected, StringComparison.Ordinal)),
+            $"no 'Remaining hours are {expected}' driver at 13.5% remaining; drivers: " + string.Join(" | ", drivers));
+    }
 }
