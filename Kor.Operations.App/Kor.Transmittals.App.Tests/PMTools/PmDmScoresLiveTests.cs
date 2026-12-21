@@ -34,7 +34,7 @@ public sealed class PmDmScoresLiveTests
         _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {all.Count} jobs, {rows.Count} with hours and a fee");
         foreach (var (role, list) in new (string, List<PmPerformanceSummaryRow>)[] { ("PM", PmPerformanceService.Build(rows)), ("DM", DmPerformanceService.Build(rows)) })
         {
-            Assert.True(list.Count >= 2, $"{role}: {list.Count} managers, at least 2 needed");
+            LiveReport.RequireSample($"{role} managers scored", list.Count, 2);
             foreach (var r in list.OrderByDescending(r => r.PerformanceScore))
                 _out.WriteLine($"{role}|{r.Pm}|{r.ProjectCount}|{r.PerformanceScore:N0}|{r.PerformanceGrade}|{r.DeliveryHealthScore:N1}|{r.EstimationAccuracyScore:N1}|{r.RevenueEfficiencyScore:N1}|{r.ArManagementScore:N1}");
         }

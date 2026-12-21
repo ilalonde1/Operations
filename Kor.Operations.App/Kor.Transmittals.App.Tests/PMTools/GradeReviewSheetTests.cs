@@ -125,9 +125,10 @@ public sealed class GradeReviewSheetTests
         Assert.Equal(4, GradeTrust.Points.Count);
         Assert.Equal(5, GradeTrust.ShortPoints.Count);
         Assert.Equal(GradeTrust.MeasuredOn, GradeTrust.ShortPoints[4]);
-        Assert.Contains("0.91", GradeTrust.Points[0]);   // the measured figures (#157021, #157026, #157047)
-        Assert.Contains("0.80", GradeTrust.Points[1]);
-        Assert.Contains("0.65", GradeTrust.Points[1]);
+        Assert.Contains("0.90", GradeTrust.Points[0]);   // the measured figures (#157897, #157047)
+        Assert.Contains("0.58", GradeTrust.Points[0]);
+        Assert.Contains("0.81", GradeTrust.Points[1]);
+        Assert.Contains("0.39", GradeTrust.Points[1]);
         Assert.Contains("0.82 vs 0.82", GradeTrust.Points[2]);
     }
 }
