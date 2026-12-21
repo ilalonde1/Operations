@@ -136,7 +136,7 @@ vm.SummaryRevenue = $50
 vm.SummaryExpenses = $50
 vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
-vm.AsOfLabel =  Whole months Jan 2026 - Jan 2026.
+vm.AsOfLabel = Whole months Jan 2026 - Jan 2026.
 vm.AsOfVisibility = Visible
 vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
@@ -173,7 +173,7 @@ grid: 9 columns
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
-  sort by: 
+  sort by: SectionSort Ascending, LineSort Ascending
   filter: 'IsAllZero = 0'
   rows: 2
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | Account=- | SectionSort=0 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
@@ -197,7 +197,7 @@ vm.SummaryRevenue = $50
 vm.SummaryExpenses = $50
 vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
-vm.AsOfLabel =  Whole months Jan 2026 - Jan 2026.
+vm.AsOfLabel = Whole months Jan 2026 - Jan 2026.
 vm.AsOfVisibility = Visible
 vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
@@ -231,7 +231,7 @@ grid: 9 columns
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
-  sort by: 
+  sort by: SectionSort Ascending, LineSort Ascending
   filter: 'IsAllZero = 0'
   rows: 2
     Section=Revenue | LineItem=Total Revenue | RowKind=GrandTotal | Account=- | SectionSort=0 | LineSort=99 | IsAllZero=False | Jan-26 (202601)=50 | Current=50 | Prior=- | MoM=- | MoMPct=- | YTD=50 | TTM=- | PctOfRevenue=1
@@ -256,8 +256,6 @@ grid: 0 columns
   items: none
 canvas net: 1 children
   Polyline z=1 points=
-canvas revexp: 2 children
-  Rect L=0 T=38.4 W=320 H=15.6 R=2,2 fill=#FFF97316@1 opacity=0.7 z=0
-  Rect L=0 T=2 W=320 H=36.4 R=2,2 fill=#FF22C55E@1 opacity=0.75 z=0
+canvas revexp: 0 children
 labels net: columns=1 children=0
 labels revexp: columns=1 children=0

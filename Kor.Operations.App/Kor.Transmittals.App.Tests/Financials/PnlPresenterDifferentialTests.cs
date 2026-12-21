@@ -70,6 +70,76 @@ public sealed class PnlPresenterDifferentialTests
         }
     }
 
+    // ── row 10464 follow-ups (fin-r2f, the lead 21 Dec: Ian's yes to clearing the stale bars, and the four smaller findings) ──
+
+    /// <summary>Ian 21 Dec: a failed load or an invalid range clears the trend bars with the cards and the grid (D78's
+    /// class). They used to stay drawn: both chart methods returned on an empty series before clearing.</summary>
+    [Fact]
+    public void AClear_RemovesTheTrendBars_OnBothScreens()
+    {
+        string Cleared(bool billed) => OnSta(() =>
+        {
+            var s = new Screen();
+            object p = billed ? NewBilled(s) : NewGl(s);
+            Invoke(p, "BindGrid", billed ? BilledResult(Scenarios[0].T, mixed: true) : GlResult(Scenarios[0].T, mixed: true));
+            Invoke(p, "ClearStaleData");
+            return $"net: {string.Join(",", s.NetCanvas.Children.Cast<UIElement>().Select(e => e.GetType().Name))} ({s.NetLine.Points.Count} points); " +
+                   $"revexp: {s.RevExpCanvas.Children.Count} children";
+        });
+        Assert.Equal("net: Polyline (0 points); revexp: 0 children", Cleared(billed: true));
+        Assert.Equal("net: Polyline (0 points); revexp: 0 children", Cleared(billed: false));
+    }
+
+    /// <summary>A GL result with no months leaves no cards from the previous load (ApplySummary returned before setting them).</summary>
+    [Fact]
+    public void GlCards_FromThePreviousLoad_AreCleared_WhenAResultHasNoMonths()
+    {
+        var cards = OnSta(() =>
+        {
+            var vm = new GlProfitLossViewModel(new FinancialsOptions());
+            vm.ApplySummary(GlResult(Scenarios[0].T, mixed: true));
+            var empty = GlResult(Scenarios[0].T, mixed: true) with { Periods = Array.Empty<int>(), PeriodColumnNames = Array.Empty<string>(), MaxPostedPeriod = 202604 };
+            vm.ApplySummary(empty);
+            return $"[{vm.SummaryRevenue}] [{vm.SummaryExpenses}] [{vm.SummaryNet}] [{vm.SummaryMargin}] posted={vm.MaxPostedPeriod}";
+        });
+        Assert.Equal("[] [] [] [] posted=202604", cards);
+    }
+
+    /// <summary>With no billed month the Billed as-of label starts with its months, not a space.</summary>
+    [Fact]
+    public void BilledAsOfLabel_HasNoLeadingSpace_WhenNothingIsBilled()
+    {
+        var label = OnSta(() =>
+        {
+            var vm = new BilledFinancialsViewModel(new FinancialsOptions());
+            vm.ApplySummary(BilledResult(Scenarios[1].T, mixed: false));
+            return vm.AsOfLabel;
+        });
+        Assert.Equal("Whole months Jan 2026 - Jan 2026.", label);
+    }
+
+    /// <summary>A second load on the same grid shows its rows in SectionSort, LineSort order, as the first did. The GL
+    /// table below holds its rows out of that order on purpose; the Billed lines are reversed.</summary>
+    [Fact]
+    public void ASecondLoad_ShowsTheRowsInSectionAndLineOrder_OnBothScreens()
+    {
+        const string sorted = "Fees,Total Revenue,Salaries,Total Salaries,Total Expenses,Net Income";
+        string Order(bool billed) => OnSta(() =>
+        {
+            var s = new Screen();
+            object p = billed ? NewBilled(s) : NewGl(s);
+            Invoke(p, "BindGrid", billed ? BilledResult(Scenarios[1].T, mixed: false) : GlResult(Scenarios[1].T, mixed: false));
+            object second = billed
+                ? BilledResult(Scenarios[0].T, mixed: true) is var b ? b with { Lines = b.Lines.Reverse().ToArray() } : null!
+                : GlResult(Scenarios[0].T, mixed: true);
+            Invoke(p, "BindGrid", second);
+            var view = (ICollectionView)s.Grid.ItemsSource;
+            return string.Join(",", view.Cast<object>().OfType<DataRowView>().Select(r => r["LineItem"]));
+        });
+        Assert.Equal(sorted, Order(billed: true));
+        Assert.Equal(sorted, Order(billed: false));
+    }
+
     // ── the inputs ──────────────────────────────────────────────────────────────────────────────────────────────
 
     private static readonly int[] Months4 = { 202601, 202602, 202603, 202604 };
@@ -193,12 +263,24 @@ public sealed class PnlPresenterDifferentialTests
         }
     }
 
+    private static BilledFinancialsPresenter NewBilled(Screen s)
+    {
+        var opts = new FinancialsOptions();
+        return new BilledFinancialsPresenter(new BilledFinancialsService(new DeltekOdbcOptions(), opts), opts,
+            s.Grid, s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels);
+    }
+
+    private static GlProfitLossPresenter NewGl(Screen s)
+    {
+        var opts = new FinancialsOptions();
+        return new GlProfitLossPresenter(s.Host, new GlProfitLossService(new DeltekOdbcOptions(), opts), opts,
+            s.Grid, s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels);
+    }
+
     private static string DumpBilled(bool withWorkbooks)
     {
         var s = new Screen();
-        var opts = new FinancialsOptions();
-        var p = new BilledFinancialsPresenter(new BilledFinancialsService(new DeltekOdbcOptions(), opts), opts,
-            s.Grid, s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels);
+        var p = NewBilled(s);
         var vm = p.ViewModel;
         vm.FromDate = new DateTime(2026, 1, 1);
         vm.ToDate = new DateTime(2026, 4, 30);
@@ -228,9 +310,7 @@ public sealed class PnlPresenterDifferentialTests
     private static string DumpGl(bool withWorkbooks)
     {
         var s = new Screen();
-        var opts = new FinancialsOptions();
-        var p = new GlProfitLossPresenter(s.Host, new GlProfitLossService(new DeltekOdbcOptions(), opts), opts,
-            s.Grid, s.NetCanvas, s.NetLine, s.RevExpCanvas, s.NetLabels, s.RevExpLabels);
+        var p = NewGl(s);
         var vm = p.ViewModel;
         vm.FromDate = new DateTime(2026, 1, 1);
         vm.ToDate = new DateTime(2026, 4, 30);

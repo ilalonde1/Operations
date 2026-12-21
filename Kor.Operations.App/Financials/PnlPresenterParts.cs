@@ -49,10 +49,14 @@ namespace Kor.Operations.Financials
             var cvs = new CollectionViewSource { Source = table.DefaultView };
             cvs.GroupDescriptions.Clear();
             cvs.GroupDescriptions.Add(new PropertyGroupDescription("Section"));
-            cvs.SortDescriptions.Clear();
-            cvs.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
-            cvs.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
             grid.ItemsSource = cvs.View;
+            // Row 10464 (fin-r2f): the sort is set on the view AFTER the grid takes it. Set on the source before, it held
+            // for the first load only: on every later load the DataGrid cleared it as it changed ItemsSource, and the rows
+            // came in the table's order (PnlPresenterDifferentialTests.ASecondLoad_ShowsTheRowsInSectionAndLineOrder).
+            var view = grid.Items;
+            view.SortDescriptions.Clear();
+            view.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
+            view.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
@@ -446,14 +450,15 @@ namespace Kor.Operations.Financials
 
         private static void RenderBarsBehindLine(Canvas canvas, Polyline line, decimal[] values, string pos, string neg)
         {
-            if (values == null || values.Length == 0)
-                return;
-
+            // Ian 21 Dec (row 10464): the old bars go first, so an empty series (a clear) leaves none drawn.
             for (var i = canvas.Children.Count - 1; i >= 0; i--)
             {
                 if (!ReferenceEquals(canvas.Children[i], line))
                     canvas.Children.RemoveAt(i);
             }
+
+            if (values == null || values.Length == 0)
+                return;
 
             var w = canvas.ActualWidth;
             if (w <= 10) w = 240;
@@ -490,6 +495,8 @@ namespace Kor.Operations.Financials
 
         private static void RenderRevExpTrend(Canvas canvas, decimal[] revenue, decimal[] expense)
         {
+            // Ian 21 Dec (row 10464): the old bars go first, so an empty series (a clear) leaves none drawn.
+            canvas.Children.Clear();
             if (revenue == null || expense == null)
                 return;
 
@@ -497,7 +504,6 @@ namespace Kor.Operations.Financials
             if (n <= 0)
                 return;
 
-            canvas.Children.Clear();
             var w = canvas.ActualWidth;
             if (w <= 10) w = 320;
             var h = canvas.Height;
