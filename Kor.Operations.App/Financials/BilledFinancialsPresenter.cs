@@ -538,10 +538,12 @@ namespace Kor.Operations.Financials
             var billedThrough = result.MaxBilledPeriod.HasValue && lastInRange.HasValue
                 ? Math.Min(result.MaxBilledPeriod.Value, lastInRange.Value)
                 : result.MaxBilledPeriod;
-            AsOfLabel = FinancialPostingPeriodLabels.BilledThrough(billedThrough)
-                + (result.Periods.Length > 0
-                    ? $" Whole months {PrSummaryPeriod.Label(result.Periods[0].ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(result.Periods[^1].ToString(CultureInfo.InvariantCulture))}."
-                    : "");
+            // Row 10464 (fin-r2f): the two parts joined with one space only when both are there (no billed month used to
+            // leave a leading space).
+            var months = result.Periods.Length > 0
+                ? $"Whole months {PrSummaryPeriod.Label(result.Periods[0].ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(result.Periods[^1].ToString(CultureInfo.InvariantCulture))}."
+                : "";
+            AsOfLabel = string.Join(" ", new[] { FinancialPostingPeriodLabels.BilledThrough(billedThrough), months }.Where(p => p.Length > 0));
 
             var rec = result.Reconciliation;
             var recWindow = rec.FromPeriod > 0 && rec.ToPeriod > 0
