@@ -430,7 +430,8 @@ SELECT
     COALESCE(NULLIF(LTRIM(RTRIM(Name)),''), WBS1) AS PayerName
 FROM [{catalog}].dbo.PR
 WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
-  AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '');";
+  AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')
+  AND (WBS3 IS NULL OR LTRIM(RTRIM(WBS3)) = '');";
             ExecutiveSummaryLoaderSupport.AddInListParameters(cmd, chunk);
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -518,7 +519,9 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         // for closed periods ("closed.Count > 0 ? closed : list"), and a job billed in January and April skipped
         // February and March, so "the last 3 periods" spanned four months. A missing month is now a zero-flow month
         // that carries the AR balance forward.
-        var closed = FillMonthGaps(list.Where(p => p.EndDate <= asOf).ToList(), cal);
+        // E7 (second review 21 Dec): a month is closed the day after it ends. On its last day it is still open, the same
+        // rule RecentBilledService uses.
+        var closed = FillMonthGaps(list.Where(p => p.EndDate < asOf).ToList(), cal);
         list = closed;
         var use = closed;
 
