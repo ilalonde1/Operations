@@ -298,16 +298,13 @@
                                     <StackPanel MaxWidth="380">
                                         <TextBlock Text="Budget Estimation" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                            <Run FontWeight="SemiBold">Primary:</Run><Run Text=" Peer-based — median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity)."/>
+                                            <Run FontWeight="SemiBold">Peer-based:</Run><Run Text=" median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity)."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                            <Run FontWeight="SemiBold">Fallback:</Run><Run Text=" Formula — (Fee / Target) × (Combined / Rate). Only used when fewer than 3 peers found."/>
+                                            <Run FontWeight="SemiBold">Formula:</Run><Run Text=" (Fee / Target) × (Combined / Rate). Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#6B7280" Margin="0,0,0,4">
-                                            These rates only affect the formula fallback. Most projects use peer-based estimates. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.
-                                        </TextBlock>
-                                        <TextBlock TextWrapping="Wrap" FontSize="11.5" FontStyle="Italic" Foreground="#9CA3AF">
-                                            Affects formula fallback budgets only; peer-based budgets continue to use matched historical projects.
+                                            These rates feed the formula only. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.
                                         </TextBlock>
                                     </StackPanel>
                                 </StackPanel.ToolTip>

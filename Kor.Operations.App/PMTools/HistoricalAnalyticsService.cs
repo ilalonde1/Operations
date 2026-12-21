@@ -10,7 +10,7 @@ using Kor.Operations.Shared;
 namespace Kor.Operations.PMTools
 {
     /// <summary>
-    /// App-side compatibility composer for Historical Analytics.
+    /// App-side compatibility composer for Analytics & Insights (the Historical window).
     /// Data access and computation live in Kor.Operations.Business analytics services;
     /// this wrapper preserves the original WPF call surface.
     /// </summary>

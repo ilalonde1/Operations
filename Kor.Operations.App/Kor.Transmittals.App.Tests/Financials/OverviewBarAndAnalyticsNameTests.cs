@@ -12,13 +12,15 @@ namespace Kor.Operations.App.Tests.Financials;
 /// and the Financials Overview bar was rebuilt as cards (which projects, budget assumptions, the views, the windows of their own).
 ///
 /// WHAT IT COVERS: the window title, the Help title, the launcher card, the Ask provider name and the KPI Dictionary category
-/// say "Analytics &amp; Insights" and none of them says "Historical"; every click handler the old bar wired is wired exactly once
-/// in the new one (a card lost or doubled in the rebuild fails here); the rates, the method and the scope still bind to the
-/// same view-model properties; the rate explanation is kept word for word.
+/// say "Analytics &amp; Insights" and none of them says "Historical"; the 16 handlers the old bar wired (a hand list) are each wired
+/// exactly once, and every *_Click handler in FinancialsWindow.xaml.cs (read from the file) is wired at least once; the rates,
+/// the method and the scope still bind to the same view-model properties; the rate explanation keeps its method detail and no
+/// longer says most budgets are peer-based (Target Rate is the default); each of the 10 totals sits in the column span of its
+/// heading (Money / Hours / Remaining work), read from the XAML.
 /// WHAT IT DOES NOT COVER: how the bar looks or whether it clips (that is the look in the running app); that a click does what
-/// it did (the handlers are unchanged code, not exercised here); the BD "Historical RFPs" screens, which mean old RFPs and keep
-/// their name. A same-class fault it would NOT catch: a new screen that opens this window under the old name from somewhere
-/// other than the Financials window.
+/// it did (the handlers are unchanged code, not exercised here); a handler wired twice that is not in the hand list; the BD
+/// "Historical RFPs" screens, which mean old RFPs and keep their name. A same-class fault it would NOT catch: a new screen that
+/// opens this window under the old name from somewhere other than the Financials window.
 /// </summary>
 public sealed class OverviewBarAndAnalyticsNameTests
 {
@@ -72,6 +74,20 @@ public sealed class OverviewBarAndAnalyticsNameTests
     }
 
     [Fact]
+    public void Every_click_handler_in_the_code_behind_is_wired_in_the_window()
+    {
+        // Read from the code-behind, not a hand list: a handler the rebuild dropped from the XAML fails here even if
+        // nobody thought to name it above.
+        var financials = Read("Financials", "FinancialsWindow.xaml");
+        var codeBehind = Read("Financials", "FinancialsWindow.xaml.cs");
+        var handlers = Regex.Matches(codeBehind, @"void (\w+_Click)\(object sender, RoutedEventArgs e\)")
+            .Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.NotEmpty(handlers);
+        var unwired = handlers.Where(h => !financials.Contains($"Click=\"{h}\"", StringComparison.Ordinal)).ToList();
+        Assert.True(unwired.Count == 0, "Handlers in FinancialsWindow.xaml.cs no control calls: " + string.Join(", ", unwired));
+    }
+
+    [Fact]
     public void The_budget_assumptions_bind_the_same_numbers_and_keep_the_explanation()
     {
         var financials = Read("Financials", "FinancialsWindow.xaml");
@@ -89,11 +105,14 @@ public sealed class OverviewBarAndAnalyticsNameTests
                  })
             Assert.Single(Regex.Matches(financials, Regex.Escape(binding)));
 
-        // The rate explanation that was the bar's tooltip, kept word for word.
-        Assert.Contains("Peer-based — median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity).", financials, StringComparison.Ordinal);
-        Assert.Contains("Formula — (Fee / Target) × (Combined / Rate). Only used when fewer than 3 peers found.", financials, StringComparison.Ordinal);
-        Assert.Contains("These rates only affect the formula fallback. Most projects use peer-based estimates. Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.", financials, StringComparison.Ordinal);
-        Assert.Contains("Affects formula fallback budgets only; peer-based budgets continue to use matched historical projects.", financials, StringComparison.Ordinal);
+        // The rate explanation that was the bar's tooltip: its method detail kept, its "most projects use peer-based"
+        // corrected, because Target Rate is the default (FinancialsViewModel._useTargetRateBudget = true) and under it the
+        // formula sets every budget (FinancialsService: "Target Rate mode: formula for everything").
+        Assert.Contains("median hours from similar completed projects (fee ±50%, same construction type/phase, 50+ hrs, top 8 by fee proximity).", financials, StringComparison.Ordinal);
+        Assert.Contains("(Fee / Target) × (Combined / Rate). Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found.", financials, StringComparison.Ordinal);
+        Assert.Contains("Eng/Draft rates control the 58%/42% split. Target = portfolio median $/hr.", financials, StringComparison.Ordinal);
+        Assert.DoesNotContain("Most projects use peer-based estimates", financials, StringComparison.Ordinal);
+        Assert.DoesNotContain("Most budgets come from", financials, StringComparison.Ordinal);
 
         // Closed until asked for: the panel shows only while the Budget assumptions button is pressed.
         Assert.Contains("Visibility=\"{Binding IsChecked, ElementName=BudgetAssumptionsToggle, Converter={StaticResource BoolToVis}}\"", financials, StringComparison.Ordinal);
@@ -106,6 +125,32 @@ public sealed class OverviewBarAndAnalyticsNameTests
         foreach (var heading in new[] { "Money", "Hours", "Remaining work" })
             Assert.Single(Regex.Matches(financials, $@"<TextBlock Text=""{heading}"" FontWeight=""Bold"""));
         Assert.Equal(10, Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""\d"" Margin=""0,0,(18|28|0),0"">").Count);
+
+        // Each heading's span, read from the XAML, and the figure each cell shows: every figure sits under its heading.
+        int SpanStart(string heading)
+        {
+            var m = Regex.Match(financials, $@"<Border Grid.Row=""0"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
+            Assert.True(m.Success, $"no heading {heading}");
+            return int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        int SpanEnd(string heading)
+        {
+            var m = Regex.Match(financials, $@"<Border Grid.Row=""0"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
+            return int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
+                 + int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) - 1;
+        }
+        var cells = Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""(\d)""(?:(?!<StackPanel Grid.Row=""1"").)*?\{Binding Headline\.(\w+)", RegexOptions.Singleline)
+            .ToDictionary(m => m.Groups[2].Value, m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(10, cells.Count);
+        Assert.Equal(0, cells["Projects"]);
+        foreach (var (heading, figures) in new[]
+                 {
+                     ("Money", new[] { "TotalFees", "TotalFeeBilledWithUnposted", "TotalUnbilled", "PercentFeeUnbilled" }),
+                     ("Hours", new[] { "HoursSpent", "HoursBudgeted", "PercentHoursSpent" }),
+                     ("Remaining work", new[] { "HoursRemaining", "TeamDaysRemaining" }),
+                 })
+            foreach (var figure in figures)
+                Assert.InRange(cells[figure], SpanStart(heading), SpanEnd(heading));
     }
 
     private static string Read(string folder, string file)

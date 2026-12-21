@@ -1603,7 +1603,7 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             // was skewed by active projects with incomplete hours, producing budgets
             // that were far too small. The single rate is more conservative and reliable.
             // Eng/Draft split controlled by EngRate/DraftRate — calibrated to 58%/42%.
-            // See Historical Analytics → Fee Bands view for per-band $/hr analysis.
+            // See Analytics & Insights (HistoricalAnalytics*) → Fee Bands view for per-band $/hr analysis.
             if (fee <= 0 || rate <= 0) return 0.0;
             var target = _odbcOptions.TargetBillingRate;
             if (target <= 0) target = AnalyticsThresholds.DefaultTargetBillingRate;

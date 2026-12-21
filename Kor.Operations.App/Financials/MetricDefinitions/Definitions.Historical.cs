@@ -7,7 +7,7 @@ internal static partial class FinancialMetricDefinitions
 {
     private static void AddHistoricalMetrics(Dictionary<string, FinancialMetricDefinition> d)
     {
-        // ── Historical Project Analytics ──────────────────────────────
+        // ── Analytics & Insights (the Historical window; Category shown in the KPI Dictionary) ──
         d["Hist_Wbs1"] = new FinancialMetricDefinition
         {
             Key = "Hist_Wbs1", Category = "Analytics & Insights",
