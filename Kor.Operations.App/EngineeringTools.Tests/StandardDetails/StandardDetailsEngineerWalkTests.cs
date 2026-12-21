@@ -244,7 +244,8 @@ public sealed class StandardDetailsEngineerWalkTests
             window.SearchBox.Text = "beam";
             window.ListSwitch.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
-            window.Width = Enumerable.Range(0, 60).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
+            // Searched down to the least width (1060): with the tabs at 13 a side (row 10411) the switch first needs two lines below 1202.
+            window.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
             var top = SwitchTop(window);
             Click(window.OpenReviewSetButton);
             var tops = new HashSet<double>();

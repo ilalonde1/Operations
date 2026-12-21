@@ -480,11 +480,11 @@ internal sealed class StandardDetailsSheetComposer
     private static bool InFolder(string path, string folder)
     {
         if (string.IsNullOrWhiteSpace(path)) return false;
-        // silent-catch OK: a path that cannot be resolved is not in the folder; the predicate's answer is the whole result.
         try
         {
             return string.Equals(Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
         }
+        // silent-catch OK: a path that cannot be resolved is not in the folder; the predicate's answer is the whole result.
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
