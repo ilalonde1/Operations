@@ -150,15 +150,15 @@ internal static partial class FinancialMetricDefinitions
         d["Backlog"] = new FinancialMetricDefinition
         {
             Key = "Backlog",
-            DisplayName = "Backlog",
+            DisplayName = "Project Backlog",
             Description =
                 "WHAT:\n" +
-                "Remaining contracted fee not yet billed for the project or selection.\n\n" +
+                "Fee on this project not yet billed (the Executive Summary's Backlog is the same rule summed over its scope).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on the work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Subtracts billed-to-date from contracted fee.",
-            Formula = ""
+                "Total fee (fixed contract + hourly extras) minus fee billed to date, including invoices issued in Deltek AR but not yet posted.",
+            Formula = "Backlog = TotalFee - (FeeBilled + UnpostedFeeBilled)"
         };
 
         // ── Revenue Forecast section metrics ──
@@ -297,18 +297,7 @@ internal static partial class FinancialMetricDefinitions
                 "Counts projects classified as Critical by Delivery Risk.",
             Formula = ""
         };
-        d["DeliveryConfidence"] = new FinancialMetricDefinition
-        {
-            Key = "DeliveryConfidence",
-            DisplayName = "Delivery Risk",
-            Description =
-                "WHAT:\n" +
-                "Predicts whether a project is likely to finish within its planned fee and engineering hours.\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Gives leadership early warning before budget or profitability problems occur.\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "Evaluates billing progress, hours consumed, and remaining budget to determine financial stability.",
-            Formula = ""
-        };
+        // DeliveryConfidence is the same metric as PmTools_DeliveryRisk (one badge, DeliveryConfidenceCalculator): an
+        // alias in FinancialMetricDefinitions.Aliases (row 10464).
     }
 }

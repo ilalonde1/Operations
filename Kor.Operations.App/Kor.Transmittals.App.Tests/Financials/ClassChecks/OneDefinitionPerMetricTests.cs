@@ -85,12 +85,44 @@ public sealed class OneDefinitionPerMetricTests
             $"{missing.Count} of {named.Count} metric keys named by a screen have no dictionary text: " + string.Join("; ", missing));
     }
 
-    /// <summary>D95's remaining instances (21 Dec, the same 8 on the old and the new code): one name, two definitions.
-    /// The lookup now refuses them (W1); the dictionary still shows two entries under one name. Row 10464.</summary>
-    private static readonly string[] KnownSharedDisplayNames =
+    /// <summary>D95's remaining instances: the 8 found 21 Dec were each folded (one metric, one entry, the second key an
+    /// alias) or renamed (two metrics, two names) by fin-r2c, row 10464. Empty: a shared name fails.</summary>
+    private static readonly string[] KnownSharedDisplayNames = Array.Empty<string>();
+
+    [Fact]
+    public void AFoldedKey_IsNotASecondEntry_AndReadsItsMetricsOneText()
     {
-        "% Billed", "AR Outstanding", "Backlog", "Billable %", "Delivery Risk", "Fee", "Inspection Hours", "Project Manager",
-    };
+        // Row 10464: a folded key keeps working for its caller but the dictionary shows the metric once.
+        var faults = new List<string>();
+        foreach (var (alias, canonical) in FinancialMetricDefinitions.Aliases)
+        {
+            if (FinancialMetricDefinitions.Definitions.ContainsKey(alias)) faults.Add($"{alias} is an alias and still an entry");
+            if (!FinancialMetricDefinitions.Definitions.ContainsKey(canonical)) faults.Add($"{alias} points at {canonical}, which is no entry");
+            else if (FinancialMetricDefinitions.TryGetTooltipText(alias) != FinancialMetricDefinitions.TryGetTooltipText(canonical))
+                faults.Add($"{alias} does not read {canonical}'s text");
+            if (FinancialMetricDefinitions.TryGetAiMethodology(alias) is null) faults.Add($"{alias} has no methodology");
+        }
+        Assert.True(FinancialMetricDefinitions.Aliases.Count >= 4, "the folded keys are gone: the test is stale");
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
+    }
+
+    [Fact]
+    public void TheDeliveryRiskEntry_SaysWhatTheBadgeComputes()
+    {
+        // The one Delivery Risk entry (row 10464): its levels are DeliveryConfidenceCalculator's, at its thresholds.
+        var text = FinancialMetricDefinitions.TryGetTooltipText("PmTools_DeliveryRisk") ?? "";
+        var faults = new List<string>();
+        foreach (var expected in new[]
+                 {
+                     $"more than {AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} percentage points",
+                     $"more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} percentage points",
+                     $"below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of the total budgeted hours",
+                 })
+            if (!text.Contains(expected, StringComparison.Ordinal)) faults.Add($"does not say '{expected}'");
+        if (text.Contains("exceeds contracted fee", StringComparison.OrdinalIgnoreCase))
+            faults.Add("says Critical is billing past the fee, which the badge never tests");
+        Assert.True(faults.Count == 0, "Delivery Risk entry: " + string.Join("; ", faults));
+    }
 
     [Fact]
     public void NoTwoDefinitionsShareADisplayName_BeyondTheKnownList()

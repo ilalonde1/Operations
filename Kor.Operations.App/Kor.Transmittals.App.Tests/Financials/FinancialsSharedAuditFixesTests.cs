@@ -111,9 +111,12 @@ public sealed class FinancialsSharedAuditFixesTests
         foreach (var cat in new[] { "Billed P&L", "Forecast", "Analytics & Insights", "Staff" })
             Assert.Contains(cat, choices);
 
+        // Row 10464 (fin-r2c): the shared names are folded or renamed, so none is left and a card's name resolves to
+        // its own entry: the Executive Summary's Backlog, not the project's (now "Project Backlog").
         var duplicated = defs.GroupBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-        Assert.Contains("Backlog", duplicated, StringComparer.OrdinalIgnoreCase);
-        Assert.All(duplicated, name => Assert.Null(FinancialMetricDefinitions.TryResolveKeyFromDisplayName(name)));
+        Assert.Empty(duplicated);
+        Assert.Equal("Exec_Backlog", FinancialMetricDefinitions.TryResolveKeyFromDisplayName("Backlog"));
+        Assert.Equal("Backlog", FinancialMetricDefinitions.TryResolveKeyFromDisplayName("Project Backlog"));
     }
 
     [Fact]
