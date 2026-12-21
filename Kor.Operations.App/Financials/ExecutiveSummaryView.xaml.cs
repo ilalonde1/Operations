@@ -101,7 +101,7 @@ namespace Kor.Operations.Financials
             var dlg = new MetricDetailWindow(new MetricDetailVm(
                 kind: MetricKind.Alert,
                 title: a.Title,
-                valueText: "Triggered",
+                valueText: string.Empty, // the message below says what the alert found, which may be nothing
                 subText: a.Message,
                 statusMessage: string.Empty,
                 lastUpdatedDisplay: lastUpdated,

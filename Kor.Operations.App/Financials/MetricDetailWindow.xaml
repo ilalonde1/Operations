@@ -1028,10 +1028,10 @@
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
                                         <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
-                                        <DataGridTextColumn Header="Eng Hrs" Binding="{Binding EngHoursText}" Width="90">
+                                        <DataGridTextColumn Header="Eng + Draft&#10;Hrs" Binding="{Binding EngHoursText}" Width="90">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudgetText}" Width="95">
+                                        <DataGridTextColumn Header="Eng + Draft&#10;Budget" Binding="{Binding EngBudgetText}" Width="95">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="% Used" Binding="{Binding PercentUsedText}" Width="85">
@@ -1236,10 +1236,10 @@
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Delivery Risk" Binding="{Binding DeliveryRiskText}" Width="110"/>
                                         <DataGridTextColumn Header="Budget Status" Binding="{Binding BudgetStatusText}" Width="105"/>
-                                        <DataGridTextColumn Header="% Used" Binding="{Binding PercentUsedText}" Width="85">
+                                        <DataGridTextColumn Header="Eng&#10;% Used" Binding="{Binding PercentUsedText}" Width="75">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Remaining Hrs" Binding="{Binding RemainingHoursText}" Width="95">
+                                        <DataGridTextColumn Header="Eng Hrs&#10;Remaining" Binding="{Binding RemainingHoursText}" Width="90">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                     </DataGrid.Columns>
