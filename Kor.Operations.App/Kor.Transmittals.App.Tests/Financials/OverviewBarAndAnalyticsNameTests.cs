@@ -127,17 +127,12 @@ public sealed class OverviewBarAndAnalyticsNameTests
         Assert.Equal(10, Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""\d"" Margin=""0,0,(18|28|0),0"">").Count);
 
         // Each heading's span, read from the XAML, and the figure each cell shows: every figure sits under its heading.
-        int SpanStart(string heading)
+        (int Start, int End) Span(string heading)
         {
             var m = Regex.Match(financials, $@"<Border Grid.Row=""0"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
             Assert.True(m.Success, $"no heading {heading}");
-            return int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        }
-        int SpanEnd(string heading)
-        {
-            var m = Regex.Match(financials, $@"<Border Grid.Row=""0"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
-            return int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
-                 + int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) - 1;
+            var start = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return (start, start + int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) - 1);
         }
         var cells = Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""(\d)""(?:(?!<StackPanel Grid.Row=""1"").)*?\{Binding Headline\.(\w+)", RegexOptions.Singleline)
             .ToDictionary(m => m.Groups[2].Value, m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
@@ -149,8 +144,11 @@ public sealed class OverviewBarAndAnalyticsNameTests
                      ("Hours", new[] { "HoursSpent", "HoursBudgeted", "PercentHoursSpent" }),
                      ("Remaining work", new[] { "HoursRemaining", "TeamDaysRemaining" }),
                  })
+        {
+            var (start, end) = Span(heading);
             foreach (var figure in figures)
-                Assert.InRange(cells[figure], SpanStart(heading), SpanEnd(heading));
+                Assert.InRange(cells[figure], start, end);
+        }
     }
 
     private static string Read(string folder, string file)
