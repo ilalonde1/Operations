@@ -806,7 +806,11 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
 
-                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
+                // The line is GLSummary, which carries only rows with an Org (CAD, USA, BCC). With no org chosen the drill
+                // reads the same population: every org's rows, never the ledgers' Org-NULL rows (LedgerAP payroll 'PP'
+                // rows, every period since 2019), which GLSummary never posts; reading them doubled Salaries & Benefits
+                // for 202611 (line 154,749.95, drill 309,499.90; N1, row 10464, 21 Dec 2026).
+                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? " AND l.Org IS NOT NULL " : " AND l.Org = ? ";
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
                 var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
                 cmd.CommandText = $@"

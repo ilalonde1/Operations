@@ -560,8 +560,8 @@ public sealed class DrillSumsToParentTests
 /// LoadLedgerTransactionsAsync with the line's account and section; GlProfitLossService.BuildProfitLossAsync /
 /// LoadLineItemTransactionsAsync with the line's group, on the table the presenter picks by default, sign as stored).
 /// The drill is compared with the line as built, so it holds whichever sign Other Income takes (D76, not built yet).
-/// Also D84: the Billed reconciliation covers the months selected. KNOWN NEW INSTANCE N1 (row 10464): the all-orgs GL
-/// month drill is listed, not failed on, until fixed (see the test).
+/// Also D84: the Billed reconciliation covers the months selected. N1 (row 10464, the all-orgs GL month drill) is fixed
+/// and fails like any other mismatch.
 /// DOES NOT COMPARE: flipped-sign GL, other GL tables, months other than the last closed one, the Executive and staff
 /// drills' SQL. Same-class fault it would miss: a drill that agrees in the last closed month and not in an older one
 /// (e.g. a re-posted period).
@@ -624,8 +624,9 @@ public sealed class DrillSumsToParentLiveTests
         var tables = new ObservableCollection<GlTableInfo>(await svc.GetTablesAsync(cts.Token));
         var pick = typeof(GlProfitLossPresenter).GetMethod("PickBestDefaultTable", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
         var table = (GlTableInfo)pick.Invoke(null, new object[] { tables })!;
-        // The posted GL lags (21 Dec 2026 a one-month read of 202611 was refused: "GL is posted through 2022-06"), so the
-        // month is each org's latest month with GL lines in a five-year read ending at the last closed month.
+        // Orgs post through different months (21 Dec 2026, GLSummary MAX(Period): CAD and USA 202612, BCC 202206, so a
+        // one-month read of 202611 for BCC is refused "GL is posted through 2022-06", correctly), so the month is each
+        // org's latest month with GL lines in a five-year read ending at the last closed month.
         var (_, to, _) = LastClosedMonth();
         var from = new DateTime(to.Year, to.Month, 1).AddYears(-5);
         var failures = new List<string>();
@@ -660,16 +661,11 @@ public sealed class DrillSumsToParentLiveTests
             }
         }
         _out.WriteLine($"LIVE GL P&L table {table.Display}, {Orgs.Length} org choices: {checkedLines} lines drilled, {failures.Count} do not add up. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
-        // KNOWN NEW INSTANCE N1 - row 10464 (found by this check 21 Dec 2026, not fixed here): with no org chosen the GL
-        // month drill reads every ledger row whatever its Org (GlProfitLossService.LoadLineItemTransactionsAsync, no org
-        // test), while the line is GLSummary, which equals the CAD + USA + BCC drills added up. Those failures are listed,
-        // not failed on, until the lead fixes it; then delete this filter. A single-org drill that does not add up fails.
-        var known = failures.Where(f => f.StartsWith("all orgs ", StringComparison.Ordinal)).ToList();
-        known.ForEach(f => _out.WriteLine("KNOWN NEW INSTANCE N1 (row 10464): " + f));
-        var unknown = failures.Except(known).ToList();
-        unknown.ForEach(_out.WriteLine);
+        // N1 (row 10464, fixed 21 Dec 2026): the all-orgs drill used to read the ledgers' Org-NULL rows (LedgerAP payroll
+        // 'PP' rows), which GLSummary never carries, so 9 lines read double. Every org choice now fails on any mismatch.
+        failures.ForEach(_out.WriteLine);
         Kor.Operations.App.Tests.PMTools.LiveReport.RequireSample("GL P&L lines with an amount in each org's latest month", checkedLines, 5);
-        Assert.True(unknown.Count == 0, $"{unknown.Count} of {checkedLines} GL P&L lines do not equal their month drill (D81 class):\n" + string.Join("\n", unknown));
+        Assert.True(failures.Count == 0, $"{failures.Count} of {checkedLines} GL P&L lines do not equal their month drill (D81 class):\n" + string.Join("\n", failures));
     }
 
     [Fact]
