@@ -61,6 +61,7 @@ public static class PmPerformanceService
                     EstimatedEngJobs = comparable.Count,
                     MeanAbsDraftError = draftComparable.Count > 0 ? draftComparable.Average(r => Math.Abs(r.DraftBudgetDelta)) : 0,
                     EstimatedDraftJobs = draftComparable.Count,
+                    ScoredOnDrafting = scoreOnDrafting,
                     // No budgeted job: unmeasured, so the neutral 50 the other unmeasured parts start at (EstimationAccuracyScore).
                     DeliveryHealthScore = budgeted.Count > 0 ? (double)healthyCount / budgeted.Count * 100 : 50,
                     ArManagementScore = openDebit > 0 ? Math.Clamp((1.0 - agedDebit / openDebit) * 100, 0, 100) : 100,
@@ -74,9 +75,8 @@ public static class PmPerformanceService
             .OrderByDescending(r => r.TotalFee)
             .ToList();
 
-        PerformanceScoring.ScorePmDmGroups(groups, scoreOnDrafting
-            ? r => (r.MeanAbsDraftError, r.EstimatedDraftJobs)
-            : r => (r.MeanAbsEngError, r.EstimatedEngJobs));
+        // The row holds the eng-or-drafting choice (RankedEstimationError); the score and the detail both read it.
+        PerformanceScoring.ScorePmDmGroups(groups, r => r.RankedEstimationError);
         return groups;
     }
 

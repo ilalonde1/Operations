@@ -52,6 +52,14 @@ namespace Kor.Operations.PMTools
         /// <summary>How many jobs MeanAbsDraftError is over.</summary>
         public int EstimatedDraftJobs { get; init; }
 
+        /// <summary>D22 (Ian 21 Dec, #157839): true when the row is scored on drafting hours (a drafting manager), false
+        /// on engineering (a PM). Set once, by PmPerformanceService.BuildBy; the score and the detail both read it.</summary>
+        public bool ScoredOnDrafting { get; init; }
+        /// <summary>The estimation error accuracy ranks and its job count: drafting when ScoredOnDrafting, else engineering.
+        /// The one place the choice is made (row 10464, fin-r2g).</summary>
+        public (double MeanAbsError, int Jobs) RankedEstimationError
+            => ScoredOnDrafting ? (MeanAbsDraftError, EstimatedDraftJobs) : (MeanAbsEngError, EstimatedEngJobs);
+
         // ── Client Retention ──
         public int UniqueClients { get; init; }
         public int RepeatClients { get; init; }

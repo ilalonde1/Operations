@@ -324,14 +324,16 @@ namespace Kor.Operations.PMTools
             if (row == null) { DetailMetrics.ReplaceAll(Array.Empty<DetailMetric>()); DetailTitle = ""; DetailSubtitle = ""; return; }
             DetailTitle = row.Pm;
             DetailSubtitle = role;
-            var isDrafting = role.Contains("Drafting", StringComparison.OrdinalIgnoreCase);
+            // D22 (row 10464, fin-r2g): what the row was scored on is the row's (PmPerformanceService.BuildBy sets it once),
+            // not re-decided here from the role label.
+            var isDrafting = row.ScoredOnDrafting;
             var measureHours = isDrafting ? "drafting" : "eng";
-            // D22 round 2 (row 10464, fin-r2g): Estimation Accuracy ranks the mean ABSOLUTE per-job error (fin-r2e,
-            // PmPerformanceService.BuildBy picks drafting for DMs, engineering for PMs); the detail shows that figure and
-            // its job count beside the signed delta it ranks against, so +50 / -50 on two jobs no longer reads as 0.
+            // D22 round 2 (row 10464, fin-r2g): Estimation Accuracy ranks the mean ABSOLUTE per-job error (fin-r2e); the
+            // detail shows that figure and its job count beside the signed delta it ranks against, so +50 / -50 on two
+            // jobs no longer reads as 0.
             var engDelta = new DetailMetric("Avg Eng Delta", row.AvgEngDelta.ToString("N0") + " hrs", "Avg estimated − actual eng hours. Positive = overestimate.");
             var draftDelta = new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours");
-            var (rankedError, rankedJobs) = isDrafting ? (row.MeanAbsDraftError, row.EstimatedDraftJobs) : (row.MeanAbsEngError, row.EstimatedEngJobs);
+            var (rankedError, rankedJobs) = row.RankedEstimationError;
             var error = new DetailMetric(
                 isDrafting ? "Draft Estimate Error" : "Eng Estimate Error",
                 rankedJobs > 0 ? $"{rankedError:N0} hrs over {rankedJobs} job{(rankedJobs == 1 ? "" : "s")}" : "— (no estimated job)",

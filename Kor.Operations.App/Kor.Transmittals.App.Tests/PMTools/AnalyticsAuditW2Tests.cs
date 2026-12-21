@@ -97,6 +97,25 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Equal(row.WeightedPctBilledWithUnposted.ToString("P0"), billed.Value);   // the grid's "Billed" column (60%)
     }
 
+    // ── D22 round 2 (row 10464, fin-r2g): the eng-or-drafting choice is made once, by the builder, and the detail reads it
+    //    off the row (it used to re-decide from the role text, so a DM row opened under any other label showed eng) ──
+
+    [Fact]
+    public void D22_TheDetail_ShowsTheErrorTheRowWasRankedOn_WhateverTheRoleLabel()
+    {
+        // One drafting manager, drafting estimated 100 and spent 140 (error 40); engineering estimated 100, spent 110.
+        var job = PmJob("Dana", 1_000, eng: 110, estEng: 100, draft: 140, estDraft: 100);
+        var dm = DmPerformanceService.Build(new[] { job }).Single();
+        var vm = new HistoricalAnalyticsViewModel();
+
+        vm.SetPmSummaryDetail(dm, "DM");
+
+        var labels = vm.DetailMetrics.Select(m => m.Label).ToList();
+        Assert.True(labels.Contains("Draft Estimate Error"),
+            $"a drafting manager's row (ranked on drafting) shows: {string.Join(", ", labels.Where(l => l.Contains("Error", StringComparison.Ordinal)))}");
+        Assert.Equal("40 hrs over 1 job", vm.DetailMetrics.Single(m => m.Label == "Draft Estimate Error").Value);
+    }
+
     // ── D22 round 2 (row 10464, fin-r2g): the detail shows the error Estimation Accuracy ranks, beside the signed delta ──
 
     [Theory]
@@ -109,6 +128,7 @@ public sealed class AnalyticsAuditW2Tests
         {
             Pm = "Alice", ProjectCount = 3, AvgEngDelta = 0, MeanAbsEngError = 50, EstimatedEngJobs = 2,
             AvgDraftDelta = 0, MeanAbsDraftError = 30, EstimatedDraftJobs = 3,
+            ScoredOnDrafting = role.Contains("Drafting", StringComparison.Ordinal),   // as BuildBy sets it for a DM row
         };
         var vm = new HistoricalAnalyticsViewModel();
 
