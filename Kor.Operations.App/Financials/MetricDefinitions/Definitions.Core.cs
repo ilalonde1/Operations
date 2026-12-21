@@ -172,7 +172,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The most stable measure of firm scale. Smooths out monthly variation. Compare to Forecast Next 12 Months to see where the billing pace is heading; for how long existing backlog lasts, see Months of Runway.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the 12 most recent complete months. The history ends at the latest posted period (which can be the current month); recent months still being posted (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
+                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback), client jobs only (no intercompany, staff, partner or overhead jobs), across the 12 most recent complete months. The history ends at the latest posted period (which can be the current month); recent months still being posted (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
             Formula = "SUM(PRSummaryMain.BilledFee else Revenue) for trailing 12 complete months"
         };
         d["Forecast_Trailing3"] = new FinancialMetricDefinition
@@ -185,7 +185,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Compare to (Trailing 12 ÷ 4) to detect acceleration or slowdown. If 3-month is meaningfully below the 12-month run rate, the trend is negative.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the trailing 3 complete months.",
+                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback), client jobs only (no intercompany, staff, partner or overhead jobs), across the trailing 3 complete months.",
             Formula = "SUM(PRSummaryMain.BilledFee else Revenue) for trailing 3 complete months"
         };
         d["Forecast_Backlog"] = new FinancialMetricDefinition

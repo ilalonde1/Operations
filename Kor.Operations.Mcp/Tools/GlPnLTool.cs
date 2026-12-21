@@ -54,7 +54,7 @@ public sealed class GlPnLTool
         [Description("Period end, inclusive. ISO 8601 (e.g. '2024-04-30')." + PnLToolRules.WholeMonths)] string periodEnd,
         [Description("Org filter. MUST mirror the on-screen org filter when the user is asking from a Financials/Executive Summary window context (the BuildContext block will say 'Org filter: CAD' or similar - pass that EXACT value). Valid values: 'CAD' (Canadian entity, Vancouver), 'USA' (US entity, LA/San Diego), 'BCC' (third entity), or explicit null for combined CAD-equivalent firm-wide rollup. Empty string is REJECTED (returns an error) - do not pass empty as a shortcut for null. 'KOR' / 'KORUSA' are informal labels and will be rejected.")] string? org,
         [Description("How many top accounts to return in each section. Default 10, max 25.")] int? topN,
-        [Description("Optional: specific GLTable TableNo to query. If null, the first Income-Statement table KOR has configured is used.")] short? tableNo,
+        [Description("Optional: specific GLTable TableNo to query. If null, the table the GL P&L screen opens on is used.")] short? tableNo,
         CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -83,7 +83,7 @@ public sealed class GlPnLTool
             if (resolvedTable == 0)
             {
                 var tables = await _svc!.GetTablesAsync(cancellationToken).ConfigureAwait(false);
-                var first = tables.FirstOrDefault();
+                var first = GlProfitLossService.DefaultTable(tables);
                 if (first == null)
                 {
                     errorMessage = "No GLTable entries matched the configured Income Statement filter; cannot run GL P&L.";

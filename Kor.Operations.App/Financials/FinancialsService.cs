@@ -1547,26 +1547,25 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             cmd.CommandText = $@"
 SELECT
     sm.Period,
+    sm.WBS1,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS Revenue
 FROM [{catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
-GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
             using var r = cmd.ExecuteReader();
+            var rows = new List<(string Period, string Wbs1, string Bucket, double Revenue)>();
             while (r.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                var period = GetTrimmed(r, 0);
-                if (string.IsNullOrEmpty(period)) continue;
-                var bucket = GetTrimmed(r, 1);
-                var rawRevenue = GetDouble(r, 2);
-                if (rawRevenue == 0) continue;
-                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
-                var revenue = rawRevenue * fx;
+                rows.Add((GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3)));
+            }
 
+            foreach (var (period, revenue) in ClientRevenueByPeriod(rows, usdToCadRate))
+            {
                 DateTime monthStart;
                 if (calendar.TryGetValue(period, out var calMonth))
                 {
@@ -1644,6 +1643,24 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 });
             }
             return (result, note);
+        }
+
+        /// <summary>
+        /// Fee billed per period over client jobs only, in CAD. Codex E7 (row 10464, 21 Dec): the Revenue Forecast's
+        /// "historical billings" held the intercompany and overhead jobs too, so 202605 read 511,438 where client billing was
+        /// 312,596, and the pace and the forecast were built on it.
+        /// </summary>
+        internal static Dictionary<string, double> ClientRevenueByPeriod(
+            IEnumerable<(string Period, string Wbs1, string Bucket, double Revenue)> rows, double usdToCadRate)
+        {
+            var byPeriod = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+            {
+                if (row.Period.Length == 0 || row.Revenue == 0 || !PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
+                var fx = string.Equals(row.Bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
+                byPeriod[row.Period] = byPeriod.GetValueOrDefault(row.Period) + (row.Revenue * fx);
+            }
+            return byPeriod;
         }
 
         /// <summary>D16 (Codex 20 Dec): what the revenue history could not place, for the chart; null when nothing.</summary>

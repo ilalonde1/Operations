@@ -142,6 +142,7 @@ ORDER BY Period DESC;";
             cmd.CommandText = $@"
 SELECT
     sm.Period,
+    sm.WBS1,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     SUM(COALESCE(sm.Billed, 0)) AS Billed,
     SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS Earned
@@ -149,18 +150,33 @@ FROM [{_catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{_catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE sm.Period IN ({periodPlaceholders})
-GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
             AddInListParameters(cmd, periods);
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
-            var result = new Dictionary<(string Period, string Bucket), (double Billed, double Earned)>();
+            var rows = new List<(string Period, string Wbs1, string Bucket, double Billed, double Earned)>();
             while (r.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                var period = GetTrimmed(r, 0);
-                var bucket = GetTrimmed(r, 1);
-                if (period.Length == 0 || bucket.Length == 0) continue;
-                result[(period, bucket)] = (Billed: GetDouble(r, 2), Earned: GetDouble(r, 3));
+                rows.Add((GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3), GetDouble(r, 4)));
+            }
+            return SumByPeriod(rows);
+        }
+
+        /// <summary>
+        /// Billed and earned per (period, currency) over client jobs only, the jobs the periods are chosen from. Codex E7
+        /// (row 10464, 21 Dec): the intercompany and overhead jobs were still in the sums, so "invoiced ahead" was mostly
+        /// intercompany entries.
+        /// </summary>
+        public static Dictionary<(string Period, string Bucket), (double Billed, double Earned)> SumByPeriod(
+            IEnumerable<(string Period, string Wbs1, string Bucket, double Billed, double Earned)> rows)
+        {
+            var result = new Dictionary<(string Period, string Bucket), (double Billed, double Earned)>();
+            foreach (var row in rows)
+            {
+                if (row.Period.Length == 0 || row.Bucket.Length == 0 || !PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
+                result.TryGetValue((row.Period, row.Bucket), out var sum);
+                result[(row.Period, row.Bucket)] = (sum.Billed + row.Billed, sum.Earned + row.Earned);
             }
             return result;
         }

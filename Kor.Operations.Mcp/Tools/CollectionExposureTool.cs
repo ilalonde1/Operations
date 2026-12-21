@@ -82,7 +82,7 @@ public sealed class CollectionExposureTool
                     "Periods are determined via 'SELECT TOP 3 Period ... ORDER BY Period DESC' against " +
                     "PRSummaryMain - a deliberate simplification of the WPF flow's accounting-calendar " +
                     "join (PRSummaryMain only contains posted/closed periods at KOR, so the proxy is " +
-                    "equivalent in practice). Ratio interpretation: 1.0 = AR equals 3 months of billing; " +
+                    "equivalent in practice). Client jobs only: the intercompany, staff, partner and overhead jobs are left out of the billing. Ratio interpretation: 1.0 = AR equals 3 months of billing; " +
                     "higher = collection is lagging recent billing pace; lower = healthy collection cadence.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

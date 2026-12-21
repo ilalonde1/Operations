@@ -260,13 +260,25 @@ GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
-            double earned = 0.0, overbilled = 0.0, net = 0.0;
+            var rows = new List<(string Wbs1, string Bucket, double Net)>();
             while (r.Read())
+                rows.Add((GetTrimmed(r, 0), GetTrimmed(r, 1), GetDouble(r, 2)));
+            return SumFirmWip(rows, usdToCadRate);
+        }
+
+        /// <summary>
+        /// Firm WIP over client jobs only. Codex E7/E13 (row 10464, 21 Dec): the intercompany and overhead-variance jobs were
+        /// in it, 3,177,360 of the 3,202,465 "earned" that get_wip answered.
+        /// </summary>
+        public static (double Earned, double Overbilled, double Net) SumFirmWip(
+            IEnumerable<(string Wbs1, string Bucket, double Net)> rows, double usdToCadRate)
+        {
+            double earned = 0.0, overbilled = 0.0, net = 0.0;
+            foreach (var row in rows)
             {
-                var bucket = GetTrimmed(r, 1);
-                var rawNet = GetDouble(r, 2);
-                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
-                var split = SplitWipNet(rawNet * fx);
+                if (!PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
+                var fx = string.Equals(row.Bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
+                var split = SplitWipNet(row.Net * fx);
                 earned += split.Earned;
                 overbilled += split.Overbilled;
                 net += split.Net;
@@ -364,7 +376,7 @@ WHERE sm.Period <= ?
                 while (r.Read())
                 {
                     var w = GetTrimmed(r, 0);
-                    if (w.Length == 0) continue;
+                    if (!PrSummaryPeriod.IsClientJob(w)) continue;   // the same jobs as the firm total (SumFirmWip)
                     var bucket = GetTrimmed(r, 1);
                     var rawNet = GetDouble(r, 2);
                     var projectName = GetTrimmed(r, 3);

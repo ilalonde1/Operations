@@ -32,35 +32,110 @@ namespace Kor.Operations.Financials
             return await Task.Run(() =>
             {
                 cancelToken.ThrowIfCancellationRequested();
-                var catalog = _catalog;
                 using var cn = CreateConnection();
                 cn.Open();
-
-                using var cmd = cn.CreateCommand();
-                cmd.CommandTimeout = SqlTimeouts.Batch;
-                var tableNameLike = string.IsNullOrWhiteSpace(_financialsOptions.PnLGlTableNameLike)
-                    ? "%Income Statement%"
-                    : _financialsOptions.PnLGlTableNameLike;
-                cmd.CommandText = $"SELECT TableNo, TableName, FilterOrg, FilterCode FROM [{catalog}].dbo.GLTable WHERE TableName LIKE ? ORDER BY TableNo;";
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = tableNameLike });
-
-                using var reg = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });
-                using var r = cmd.ExecuteReader();
-                var list = new List<GlTableInfo>();
-                while (r.Read())
-                {
-                    cancelToken.ThrowIfCancellationRequested();
-                    list.Add(new GlTableInfo
-                    {
-                        TableNo = r.IsDBNull(0) ? (short)0 : r.GetInt16(0),
-                        TableName = r.IsDBNull(1) ? "" : r.GetString(1),
-                        FilterOrg = r.IsDBNull(2) ? "" : r.GetString(2),
-                        FilterCode = r.IsDBNull(3) ? "" : r.GetString(3),
-                    });
-                }
-
-                return (IReadOnlyList<GlTableInfo>)list;
+                return LoadTables(cn, _catalog, _financialsOptions.PnLGlTableNameLike, cancelToken);
             }, cancelToken).ConfigureAwait(false);
+        }
+
+        /// <summary>The Deltek GL tables whose name matches the configured pattern ("%Income Statement%" when blank).</summary>
+        public static IReadOnlyList<GlTableInfo> LoadTables(OdbcConnection cn, string catalog, string? tableNameLike, CancellationToken cancelToken)
+        {
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.Batch;
+            cmd.CommandText = $"SELECT TableNo, TableName, FilterOrg, FilterCode FROM [{catalog}].dbo.GLTable WHERE TableName LIKE ? ORDER BY TableNo;";
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = string.IsNullOrWhiteSpace(tableNameLike) ? "%Income Statement%" : tableNameLike });
+
+            using var reg = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });
+            using var r = cmd.ExecuteReader();
+            var list = new List<GlTableInfo>();
+            while (r.Read())
+            {
+                cancelToken.ThrowIfCancellationRequested();
+                list.Add(new GlTableInfo
+                {
+                    TableNo = r.IsDBNull(0) ? (short)0 : r.GetInt16(0),
+                    TableName = r.IsDBNull(1) ? "" : r.GetString(1),
+                    FilterOrg = r.IsDBNull(2) ? "" : r.GetString(2),
+                    FilterCode = r.IsDBNull(3) ? "" : r.GetString(3),
+                });
+            }
+
+            return list;
+        }
+
+        /// <summary>
+        /// The Income Statement table a P&amp;L opens on when nobody picked one: the one choice for the GL P&amp;L tab, the Executive
+        /// Net Income tile and get_gl_pnl. Codex P5 (row 10464, 21 Dec): the tab scored "grouped expense" 50 higher and opened
+        /// on 1500, the tile kept an older copy of the scoring and read 1001, and the tool took the first table (1001), so the
+        /// three gave three figures for the same year. Null when there is no table.
+        /// </summary>
+        public static GlTableInfo? DefaultTable(IReadOnlyList<GlTableInfo> tables)
+        {
+            static int Score(string? name)
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    return 0;
+
+                var n = name.Trim().ToLowerInvariant();
+                bool Has(string part) => n.Contains(part, StringComparison.Ordinal);
+                var score = 0;
+
+                if (Has("income statement")) score += 200;
+                if (Has("profit") && Has("loss")) score += 200;
+                if (Has("p&l") || Has("pnl")) score += 180;
+                if (Has("income")) score += 60;
+                if (Has("statement")) score += 20;
+                if (Has("operating")) score += 20;
+                if (Has("grouped") && Has("expense")) score += 50;
+                if (Has("balance sheet")) score -= 200;
+                if (Has("cash flow") || Has("cashflow")) score -= 200;
+                if (Has("ar ") || Has(" a/r") || Has("accounts receivable")) score -= 60;
+                if (Has("ap ") || Has(" a/p") || Has("accounts payable")) score -= 60;
+                return score;
+            }
+
+            var best = tables.Select(t => (Table: t, Score: Score(t.TableName))).OrderByDescending(x => x.Score).FirstOrDefault();
+            return best.Table is null || best.Score > 0 ? best.Table : tables[0];
+        }
+
+        /// <summary>
+        /// Income, expense (signed as the grid holds it) and net of one table over a period range, all orgs in CAD, read the way
+        /// the grid is built, so a tile and the grid agree. Codex P5 (row 10464, 21 Dec): the Executive tile had its own SQL that
+        /// also counted a section the statement does not show ("Project Costing - Internal"), whose accounts are already in
+        /// Revenue.
+        /// </summary>
+        public static (double Income, double Expense, double Net) LoadTotals(
+            OdbcConnection cn, string catalog, short tableNo, int fromPeriod, int toPeriod,
+            HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes, bool flipSign, double usdToCadRate, CancellationToken cancelToken)
+        {
+            var sections = LoadSections(cn, tableNo, catalog, cancelToken);
+            var lines = LoadLineGroups(cn, tableNo, catalog, cancelToken);
+            var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, (decimal)usdToCadRate, cancelToken);
+            var (income, expense) = SumShownSections(
+                sections.Select(s => (s.Code, s.GroupType)),
+                lines.Select(l => (l.Code, l.ParentSectionId)).ToList(),
+                amounts.GroupBy(a => a.Key.GlGroup).ToDictionary(g => g.Key, g => g.Sum(a => a.Value)),
+                incomeGroupTypes, expenseGroupTypes);
+            return ((double)income, (double)expense, (double)(income + expense));
+        }
+
+        /// <summary>The grid's grand totals: each line counted under each SHOWN section that holds it, by that section's type.</summary>
+        public static (decimal Income, decimal Expense) SumShownSections(
+            IEnumerable<(short Code, short GroupType)> shownSections,
+            IReadOnlyList<(short Group, short? Section)> lines,
+            IReadOnlyDictionary<short, decimal> amountByGroup,
+            HashSet<short> incomeGroupTypes,
+            HashSet<short> expenseGroupTypes)
+        {
+            decimal income = 0m, expense = 0m;
+            foreach (var section in shownSections)
+            {
+                var total = lines.Where(l => l.Section == section.Code).Sum(l => amountByGroup.TryGetValue(l.Group, out var a) ? a : 0m);
+                if (incomeGroupTypes.Contains(section.GroupType)) income += total;
+                if (expenseGroupTypes.Contains(section.GroupType)) expense += total;
+            }
+            return (income, expense);
         }
 
         public sealed record BuildResult(

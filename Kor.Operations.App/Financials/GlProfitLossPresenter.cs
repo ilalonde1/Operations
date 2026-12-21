@@ -290,43 +290,7 @@ namespace Kor.Operations.Financials
         }
 
         private static GlTableInfo? PickBestDefaultTable(ObservableCollection<GlTableInfo> tables)
-        {
-            if (tables.Count == 0)
-                return null;
-
-            static int Score(string? name)
-            {
-                if (string.IsNullOrWhiteSpace(name))
-                    return 0;
-
-                var n = name.Trim().ToLowerInvariant();
-                var score = 0;
-
-                if (n.Contains("income statement")) score += 200;
-                if (n.Contains("profit") && n.Contains("loss")) score += 200;
-                if (n.Contains("p&l") || n.Contains("pnl")) score += 180;
-                if (n.Contains("income")) score += 60;
-                if (n.Contains("statement")) score += 20;
-                if (n.Contains("operating")) score += 20;
-                if (n.Contains("grouped") && n.Contains("expense")) score += 50;
-                if (n.Contains("balance sheet")) score -= 200;
-                if (n.Contains("cash flow") || n.Contains("cashflow")) score -= 200;
-                if (n.Contains("ar ") || n.Contains(" a/r") || n.Contains("accounts receivable")) score -= 60;
-                if (n.Contains("ap ") || n.Contains(" a/p") || n.Contains("accounts payable")) score -= 60;
-
-                return score;
-            }
-
-            var best = tables
-                .Select(t => new { Table = t, Score = Score(t.TableName) })
-                .OrderByDescending(x => x.Score)
-                .FirstOrDefault();
-
-            if (best == null || best.Score <= 0)
-                return tables[0];
-
-            return best.Table;
-        }
+            => GlProfitLossService.DefaultTable(tables);
 
         private void BindGrid(GlProfitLossService.BuildResult result)
         {
