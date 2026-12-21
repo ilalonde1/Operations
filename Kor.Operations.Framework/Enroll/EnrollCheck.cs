@@ -51,7 +51,7 @@ public static class EnrollCheck
     private const string ReviewGuard = "Framework/tools/git_hooks/pre_push_review.py";
     private const string OwnershipGuard = "Operations/tools/git_hooks/pre_push.py";
 
-    /// <summary>The seven KOR repos (KOR Website added 9 Nov 2026, row 1980; as Framework tools/framework_selftest.py FOLDERS), with their pre-push guards as wired on
+    /// <summary>The eight KOR repos (KOR Website added 9 Nov 2026, row 1980; StandardDetails 20 Dec 2026, Ian #157544; as Framework tools/framework_selftest.py FOLDERS), with their pre-push guards as wired on
     /// 3 Nov: the review guard everywhere (F3), the ownership guard where a repo had it before F3.</summary>
     public static readonly IReadOnlyList<KorRepo> Repos = new[]
     {
@@ -62,6 +62,7 @@ public static class EnrollCheck
         new KorRepo("NetworkOps", new[] { ReviewGuard }),
         new KorRepo("KOR Inspections Bookings", new[] { ReviewGuard }),
         new KorRepo("KOR Website", new[] { ReviewGuard }),   // split from Operations 9 Nov 2026 (board row 1980)
+        new KorRepo("StandardDetails", new[] { ReviewGuard }),   // start folder 20 Dec 2026 (Ian #157544), guards as NetworkOps'
     };
 
     /// <summary>

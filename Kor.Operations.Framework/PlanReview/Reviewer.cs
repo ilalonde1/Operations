@@ -21,7 +21,7 @@ namespace Kor.Operations.Framework.PlanReview;
 public static class Reviewer
 {
     public const string SearchRoot = @"C:\VIsual Studio Projects";
-    public static readonly string[] SearchRepos = { "Framework", "Operations", "KOR.Drafter", "KOR.RevitTools", "NetworkOps", "KOR Inspections Bookings", "KOR Website" };
+    public static readonly string[] SearchRepos = { "Framework", "Operations", "KOR.Drafter", "KOR.RevitTools", "NetworkOps", "KOR Inspections Bookings", "KOR Website", "StandardDetails" };
     private static readonly TimeSpan T = TimeSpan.FromSeconds(2);
     private static readonly Regex Name = new(@"`([^`\s]{4,60})`|\b([A-Za-z][A-Za-z0-9]*(?:[_\-.][A-Za-z0-9]+)+)\b|\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)\b", RegexOptions.CultureInvariant, T);
     private static readonly HashSet<string> Common = new(StringComparer.Ordinal) { "c#", "e.g", "i.e", "kor.exe", "claude-code", "oversight.commitment", "oq.py", "board-row" };
@@ -30,7 +30,7 @@ public static class Reviewer
 
     public const string Prompt = """
 You are a fresh, independent second reader with no stake in this plan. A session is about to act on the
-text below (a helper brief, a board row or a plan). The guard has ALREADY searched the 7 KOR repos for the text's own
+text below (a helper brief, a board row or a plan). The guard has ALREADY searched the 8 KOR repos for the text's own
 names (PRIOR ART below). You may Read/Grep/Glob (at most 15 reads) to look further, but search ONE repo folder at a time
 with a glob - e.g. path C:\VIsual Studio Projects\Operations\Kor.Operations.Framework, glob *.cs - NEVER the whole of
 C:\VIsual Studio Projects: that tree holds worktrees, copies and build output and every search of it times out. If a

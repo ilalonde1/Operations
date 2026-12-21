@@ -241,7 +241,7 @@ public static class GateList
     }
 
     public static string RepoLetters(IEnumerable<string> repos) =>
-        new(repos.Select(r => GateCatalog.RepoLetters.TryGetValue(r, out var c) ? c : '?').OrderBy(c => "FODRNBW?".IndexOf(c)).ToArray());
+        new(repos.Select(r => GateCatalog.RepoLetters.TryGetValue(r, out var c) ? c : '?').OrderBy(c => "FODRNBWS?".IndexOf(c)).ToArray());
 
     /// <summary>The text form: header, sources, legend, one line per gate, the totals line, then any extra lines.</summary>
     public static List<string> Text(GateReport rep, IEnumerable<string>? extra = null)

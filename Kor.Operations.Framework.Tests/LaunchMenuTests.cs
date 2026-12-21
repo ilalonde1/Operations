@@ -34,6 +34,7 @@ public class LaunchMenuTests
     [InlineData("NetworkOps", "NetworkOps", null)]
     [InlineData("KOR Inspections Bookings", "Inspections Bookings", null)]
     [InlineData("KOR Website", "KOR Website", null)]
+    [InlineData("StandardDetails", "Standard Details", null)]
     [InlineData("KOR.RevitTools", null, "Revit Tools")]
     public void TheBoardIsReadFromEachRealReposOwnSettings(string folder, string? owner, string? tag)
     {

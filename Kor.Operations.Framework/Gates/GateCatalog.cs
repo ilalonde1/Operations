@@ -90,11 +90,11 @@ public static class GateCatalog
     /// <summary>Carriers no hook runs: shown as "not a hook" when only a compiled constant names their gate.</summary>
     public static readonly IReadOnlySet<string> ByHand = new HashSet<string>(StringComparer.Ordinal) { "kor budget", "kor launch" };
 
-    /// <summary>One letter per enrolled repo, as GATES-INVENTORY.md writes them (F O D R N B W).</summary>
+    /// <summary>One letter per enrolled repo, as GATES-INVENTORY.md writes them (F O D R N B W), and S for StandardDetails (20 Dec 2026).</summary>
     public static readonly IReadOnlyDictionary<string, char> RepoLetters = new Dictionary<string, char>(StringComparer.OrdinalIgnoreCase)
     {
         ["Framework"] = 'F', ["Operations"] = 'O', ["KOR.Drafter"] = 'D', ["KOR.RevitTools"] = 'R', ["NetworkOps"] = 'N',
-        ["KOR Inspections Bookings"] = 'B', ["KOR Website"] = 'W',
+        ["KOR Inspections Bookings"] = 'B', ["KOR Website"] = 'W', ["StandardDetails"] = 'S',
     };
 
     public static IReadOnlyList<string> RepoNames => EnrollCheck.Repos.Select(r => r.Folder).ToList();

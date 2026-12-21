@@ -568,6 +568,7 @@ public class StartSplitLiveTests
     [InlineData("NetworkOps")]
     [InlineData("KOR.RevitTools")]
     [InlineData("KOR Inspections Bookings")]
+    [InlineData("StandardDetails")]
     public void LiveTheStatePartHoldsTheHandoversStateNowWholeAsGitShowsIt(string module)
     {
         var dir = RepoLocator.Find(module, RepoDir());

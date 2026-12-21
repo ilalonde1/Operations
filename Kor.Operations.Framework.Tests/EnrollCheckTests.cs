@@ -285,6 +285,7 @@ public class EnrollCheckTests
     [InlineData("NetworkOps")]
     [InlineData("KOR Inspections Bookings")]
     [InlineData("KOR Website")]
+    [InlineData("StandardDetails")]
     public void PlanReviewIsNotAskedOfTheOtherRepos(string module) => Assert.Empty(FindingsWithoutPlanReview(module));
 
     [Fact]

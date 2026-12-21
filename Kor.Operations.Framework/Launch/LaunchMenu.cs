@@ -49,6 +49,7 @@ public static class LaunchMenu
         ["NetworkOps"] = "NetworkOps and IT: the office network, servers, backups",
         ["KOR Inspections Bookings"] = "the site inspections booking app",
         ["KOR Website"] = "korstructural.com (WordPress)",
+        ["StandardDetails"] = "Standard Details: the detail library, KOR Details and CAD Detail tools, proposals",
     };
 
     /// <summary>
