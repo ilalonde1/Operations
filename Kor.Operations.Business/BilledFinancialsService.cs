@@ -143,7 +143,7 @@ namespace Kor.Operations.Financials
 
                 return new BilledFinancialsResult(
                     periods.ToArray(),
-                    periods.Select(PeriodColumnHeader).ToArray(),
+                    periods.Select(GlProfitLossService.PeriodColumnHeader).ToArray(),
                     lines,
                     netTrend,
                     revenueTrend,
@@ -801,16 +801,6 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
             for (var current = start; current <= end; current = current.AddMonths(1))
                 periods.Add((current.Year * 100) + current.Month);
             return periods;
-        }
-
-        private static string PeriodColumnHeader(int period)
-        {
-            var year = period / 100;
-            var month = period % 100;
-            if (month < 1 || month > 12)
-                return period.ToString(CultureInfo.InvariantCulture);
-            var date = new DateTime(year, month, 1);
-            return $"{date.ToString("MMM-yy", CultureInfo.InvariantCulture)} ({period})";
         }
 
         private static string[] TrendLabels(IReadOnlyList<int> periods)
