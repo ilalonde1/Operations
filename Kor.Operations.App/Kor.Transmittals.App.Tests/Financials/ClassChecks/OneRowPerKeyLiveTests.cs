@@ -266,6 +266,75 @@ WHERE a.TableNo = {table.TableNo}");
         Assert.True(dupes.Count == 0, "P&L detail repeats a (section, line group): " + string.Join(", ", dupes.Take(20)));
     }
 
+    /// <summary>
+    /// The DIFFERENTIAL for the master joins (row 10464, fin-r2d): holding WBS3 blank beside WBS2 blank must change no
+    /// result while Deltek holds no job with a second master row (PerWbs1 asserts there is none). With KOR_FIN_FINGERPRINT
+    /// set to a file path, the first run writes the results of every loader whose SQL holds such a join (rounded to the
+    /// cent, one line per loader) and the next run compares and fails on any line that differs.
+    /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, RecentBilledService.LoadAsync,
+    /// BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync (periods 202401..202612), RevenueLoader.Load (snapshot
+    /// jobs), ProjectAnalyticsService.LoadProjectRowsSync, the snapshot's client rollups, and the Collections picker's Deltek
+    /// rows for 12 clients. DOES NOT COMPARE: the PMTools window code-behind queries (CalendarHeatmapPanel,
+    /// StaffHoursDetailWindow, StaffUtilizationWindow) or ArAgingRule (Mcp database), which no test reaches. A same-class
+    /// fault it would NOT catch: a fix that changes a result only when a job has two master rows (none today), since both
+    /// runs then read the same rows; and Deltek data that changes between the two runs shows as a difference.
+    /// </summary>
+    [Fact]
+    public async Task MasterJoins_Fingerprint_IsUnchangedBetweenRuns()
+    {
+        var path = Environment.GetEnvironmentVariable("KOR_FIN_FINGERPRINT");
+        if (!Live || string.IsNullOrWhiteSpace(path)) return;
+        var (sp, factory, _, odbc, fin) = Deltek();
+        using var _sp = sp;
+        var json = new System.Text.Json.JsonSerializerOptions { IncludeFields = true, ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles };
+        json.Converters.Add(new CentsConverter());
+        var lines = new List<string>();
+        void Add(string name, object? value) => lines.Add(name + " " + System.Text.Json.JsonSerializer.Serialize(value, json));
+
+        Add("ArFinancialsService.LoadAsync", await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("WipFinancialsService.LoadAsync", await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true));
+        Add("RecentBilledService.LoadAsync", await new RecentBilledService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync", await new BilledFinancialsService(odbc, fin).LoadPartnerBilledRevenueByPeriodAsync(202401, 202612, CancellationToken.None));
+        Add("ProjectAnalyticsService.LoadProjectRowsSync", new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(CancellationToken.None));
+        var snapshot = await new FinancialsService(odbc, fin).GetSnapshotAsync(forceRefresh: true, CancellationToken.None, watchlistOnly: false);
+        Add("FinancialsService.ClientRollups", snapshot.ClientRollups);
+        var jobs = snapshot.Rows.Select(r => r.Wbs1.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(w => w, StringComparer.Ordinal).ToList();
+        using (var cn = factory.Create())
+        {
+            cn.Open();
+            var revenue = Kor.Operations.Financials.Loaders.RevenueLoader.Load(cn, jobs, 1.36, CancellationToken.None, odbc.Catalog);
+            Add("RevenueLoader.Load", revenue);
+        }
+        var clients = Strings(factory, $"SELECT TOP 12 LTRIM(RTRIM(ClientID)) FROM [{DeltekCatalogValidator.ResolveCatalog(odbc.Catalog)}].dbo.AR WHERE ABS(COALESCE(InvBalanceSourceCurrency,0)) > 0.004 AND ClientID IS NOT NULL GROUP BY LTRIM(RTRIM(ClientID)) ORDER BY SUM(InvBalanceSourceCurrency) DESC")
+            .Where(c => System.Text.RegularExpressions.Regex.IsMatch(c, "^[A-Za-z0-9_-]+$")).ToList();
+        foreach (var c in clients)
+            Add("CollectionsRepository.BuildOpenArSql " + c,
+                Rows(factory, InnerOpenQuery(Kor.Operations.Mcp.Collections.CollectionsRepository.BuildOpenArSql(c)))
+                    .Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + (kv.Value is double or decimal or float ? Math.Round(Convert.ToDouble(kv.Value, CultureInfo.InvariantCulture), 2).ToString("F2", CultureInfo.InvariantCulture) : Convert.ToString(kv.Value, CultureInfo.InvariantCulture)))))
+                    .OrderBy(s => s, StringComparer.Ordinal).ToList());
+
+        foreach (var l in lines) _out.WriteLine($"{l.Substring(0, l.IndexOf(' '))}: {l.Length} chars");
+        if (!System.IO.File.Exists(path))
+        {
+            System.IO.File.WriteAllLines(path, lines);
+            _out.WriteLine($"fingerprint written: {lines.Count} loaders -> {path}");
+            return;
+        }
+        var before = System.IO.File.ReadAllLines(path);
+        System.IO.File.WriteAllLines(path + ".now", lines);
+        var diff = lines.Zip(before, (now, was) => (now, was)).Where(x => x.now != x.was).Select(x => x.now.Substring(0, x.now.IndexOf(' '))).ToList();
+        if (before.Length != lines.Count) diff.Add($"{before.Length} lines before, {lines.Count} now");
+        _out.WriteLine($"fingerprint compared: {lines.Count} loaders, {diff.Count} differ");
+        Assert.True(diff.Count == 0, "results differ from the fingerprint in " + path + " (this run: " + path + ".now):\n  " + string.Join("\n  ", diff));
+    }
+
+    private sealed class CentsConverter : System.Text.Json.Serialization.JsonConverter<double>
+    {
+        public override double Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) => reader.GetDouble();
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, double value, System.Text.Json.JsonSerializerOptions options)
+            => writer.WriteStringValue(double.IsFinite(value) ? Math.Round(value, 2).ToString("F2", CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture));
+    }
+
     // ---- helpers (live reads only; nothing here writes) ----
 
     private static (ServiceProvider Sp, VpOdbcDsnFactory Factory, string Catalog, DeltekOdbcOptions Odbc, FinancialsOptions Fin) Deltek()
