@@ -65,6 +65,9 @@ namespace Kor.Operations.Financials
         /// </summary>
         public (DateTime From, DateTime To, string? Org)? AppliedFilters { get; private set; }
 
+        /// <summary>The org and currency of the result on screen, for the drill captions.</summary>
+        public string AppliedBasis => AppliedFilters is { } a ? PnlPresenterParts.Basis(a.Org, _financialsOptions.BilledUsdToCadRate) : "";
+
         public BilledFinancialsViewModel ViewModel { get; }
 
         public BilledFinancialsResult? CurrentResult => _lastResult;
@@ -117,7 +120,7 @@ namespace Kor.Operations.Financials
                 if (requestId != _requestId)
                     return;
 
-                ViewModel.ApplySummary(result);
+                ViewModel.ApplySummary(result, org);
                 BindGrid(result);
                 _lastResult = result;
                 AppliedFilters = (from, to, org);
@@ -184,8 +187,9 @@ namespace Kor.Operations.Financials
             // D78 (Codex 20 Dec): the caption and file name are the filters the result was BUILT with, not the pickers.
             if (AppliedFilters is not { } applied)
                 return;
-            var from = applied.From.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var to = applied.To.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
+            var from = first.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var to = last.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var writeWorkbook = PrepareWorkbook(result, applied, ViewModel.HideZeroRows);
 
             var sfd = new SaveFileDialog
@@ -225,17 +229,20 @@ namespace Kor.Operations.Financials
         }
 
         /// <summary>
-        /// The workbook for a result, captioned with the filters it was built with. The rows are read now (Hide zeros as it
-        /// is now); the returned call writes the file, off the UI thread.
+        /// The workbook for a result, captioned with the filters it was built with: the whole months it holds, the org and
+        /// the currency. The rows are read now (Hide zeros as it is now); the returned call writes the file, off the UI
+        /// thread.
         /// </summary>
         private Action<string> PrepareWorkbook(BilledFinancialsResult result, (DateTime From, DateTime To, string? Org) applied, bool hideZeros)
         {
             var export = PnlPresenterParts.BuildExportSnapshot(BuildDataTable(result), result.PeriodColumnNames, hideZeros);
+            var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var filters = new[]
             {
-                ("From", applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("To", applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("Org", applied.Org ?? ""),
+                ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("Org", PnlPresenterParts.OrgName(applied.Org)),
+                ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
             };
             return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters);
         }
@@ -384,10 +391,12 @@ namespace Kor.Operations.Financials
         private string _summaryExpenses = "";
         private string _summaryNet = "";
         private string _summaryMargin = "";
+        private string _summaryOtherIncome = "";
         private string _reconciliationBanner = "";
         private string _asOfLabel = "";
         private Brush _reconciliationBrush = PnlPresenterParts.FrozenBrush("#FF065F46");
         private BilledFinancialsResult? _lastResult;
+        private string? _appliedOrg;
 
         public BilledFinancialsViewModel(FinancialsOptions financialsOptions)
         {
@@ -466,6 +475,16 @@ namespace Kor.Operations.Financials
             private set { _summaryMargin = value ?? ""; OnPropertyChanged(); }
         }
 
+        /// <summary>The Net Income card's second line, "includes Other Income $10": Net is Revenue + Other Income -
+        /// Expenses, and no card shows Other Income. Blank when it rounds to $0.</summary>
+        public string SummaryOtherIncome
+        {
+            get => _summaryOtherIncome;
+            private set { _summaryOtherIncome = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(SummaryOtherIncomeVisibility)); }
+        }
+
+        public Visibility SummaryOtherIncomeVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(SummaryOtherIncome);
+
         public string ReconciliationBanner
         {
             get => _reconciliationBanner;
@@ -498,6 +517,9 @@ namespace Kor.Operations.Financials
 
         public void ClearSummary()
         {
+            // Ask reads the last result; after a failed load it must not still hold the earlier one's trends.
+            _lastResult = null;
+            SummaryOtherIncome = "";
             SummaryRevenue = "";
             SummaryExpenses = "";
             SummaryNet = "";
@@ -512,9 +534,11 @@ namespace Kor.Operations.Financials
             ErrorVisibility = string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        public void ApplySummary(BilledFinancialsResult result)
+        /// <summary>Shows a result; <paramref name="org"/> is the org it was built with (the picker may have changed since).</summary>
+        public void ApplySummary(BilledFinancialsResult result, string? org)
         {
             _lastResult = result;
+            _appliedOrg = org;
 
             var revenue = SumLineRange(result, "Total Revenue");
             var expenses = SumLineRange(result, "Total Expenses");
@@ -523,19 +547,16 @@ namespace Kor.Operations.Financials
             // is the spend, shown as it is.
             (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: false);
+            var otherIncome = SumLineRange(result, "Total Other Income");
+            SummaryOtherIncome = Math.Round(otherIncome) == 0m ? "" : $"includes Other Income {otherIncome:C0}";
             // D84 (Codex 20 Dec): the label says which whole months the report covers (a one-day range is its whole
-            // month) and "billed through" is capped at the range's last month; a historical report used to say "Billed
-            // through" the firm's latest invoice month.
-            var lastInRange = result.Periods.Length > 0 ? result.Periods[^1] : (int?)null;
-            var billedThrough = result.MaxBilledPeriod.HasValue && lastInRange.HasValue
-                ? Math.Min(result.MaxBilledPeriod.Value, lastInRange.Value)
-                : result.MaxBilledPeriod;
-            // Row 10464 (fin-r2f): the two parts joined with one space only when both are there (no billed month used to
-            // leave a leading space).
-            var months = result.Periods.Length > 0
-                ? $"Whole months {PrSummaryPeriod.Label(result.Periods[0].ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(result.Periods[^1].ToString(CultureInfo.InvariantCulture))}."
-                : "";
-            AsOfLabel = string.Join(" ", new[] { FinancialPostingPeriodLabels.BilledThrough(billedThrough), months }.Where(p => p.Length > 0));
+            // month), the org and the currency; "billed through" is the last month in the range with billing.
+            AsOfLabel = string.Join(" ", new[]
+            {
+                FinancialPostingPeriodLabels.BilledThrough(BilledThroughInRange(result)),
+                PnlPresenterParts.MonthsLabel(result.Periods),
+                PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate) + ".",
+            }.Where(p => p.Length > 0));
 
             var rec = result.Reconciliation;
             var recWindow = rec.FromPeriod > 0 && rec.ToPeriod > 0
@@ -559,11 +580,8 @@ namespace Kor.Operations.Financials
             // Methodology prose removed in Batch 93c - canonical methodology
             // lives in get_billed_pnl [Description] + system prompt KPI block
             // (both server-cached). BuildContext stays scope-only.
-            sb.AppendLine(string.IsNullOrWhiteSpace(OrgFilter)
-                ? $"Org filter: all orgs, USA converted to CAD at {_financialsOptions.BilledUsdToCadRate.NullIfWhiteSpace() ?? "1.36"}."
-                : $"Org filter: {OrgFilter}.");
-            sb.AppendLine($"Range: {FromDate:yyyy-MM-dd} to {ToDate:yyyy-MM-dd}.");
-            sb.AppendLine($"Revenue (range): {SummaryRevenue}; Expenses (range): {SummaryExpenses}; Net (range): {SummaryNet}; Margin: {SummaryMargin}.");
+            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, _financialsOptions.BilledUsdToCadRate);
+            sb.AppendLine($"Revenue (range): {SummaryRevenue}; Other Income (range): {SumLineRange(result, "Total Other Income"):C0}; Expenses (range): {SummaryExpenses}; Net (range): {SummaryNet} (Revenue + Other Income - Expenses); Margin: {SummaryMargin}.");
             sb.AppendLine($"Reconciliation: Billed (range) {result.Reconciliation.BilledRangeCad:C0}; Posted GL (range) {result.Reconciliation.PostedRangeCad:C0}; Delta {result.Reconciliation.DeltaCad:C0}.");
             if (result.MaxBilledPeriod.HasValue)
                 sb.AppendLine($"Max billed period: {result.MaxBilledPeriod.Value}.");
@@ -591,6 +609,20 @@ namespace Kor.Operations.Financials
 
         string IAiContextProvider.BuildLocalContext() => ((IAiContextProvider)this).BuildContext();
 
+        /// <summary>The last billed month, or, when billing goes on after the range, the last month in the range with any
+        /// revenue (none: null). Capping at the range's last month named a month with no billing.</summary>
+        private static int? BilledThroughInRange(BilledFinancialsResult result)
+        {
+            if (result.MaxBilledPeriod is not { } max || result.Periods.Length == 0 || max <= result.Periods[^1])
+                return result.MaxBilledPeriod;
+            var billed = result.Lines
+                .Where(l => l.Section == "Revenue" || l.LineItem == "Total Revenue")
+                .SelectMany(l => l.AmountsByPeriod)
+                .Where(a => a.Value != 0m)
+                .Select(a => (int?)a.Key);
+            return billed.Max();
+        }
+
         private static decimal SumLineRange(BilledFinancialsResult result, string lineItem)
         {
             var line = result.Lines.FirstOrDefault(l => string.Equals(l.LineItem, lineItem, StringComparison.OrdinalIgnoreCase));
@@ -598,11 +630,5 @@ namespace Kor.Operations.Financials
                 return 0m;
             return line.AmountsByPeriod.Sum(kvp => kvp.Value);
         }
-    }
-
-    internal static class StringExtensionsForFinancials
-    {
-        public static string? NullIfWhiteSpace(this string value)
-            => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

@@ -3,15 +3,15 @@ vm.SummaryRevenue = $210
 vm.SummaryExpenses = $150
 vm.SummaryNet = $60
 vm.SummaryMargin = 28.6%
-vm.AsOfLabel = Billed through Mar 2026. Whole months Jan 2026 - Apr 2026.
+vm.AsOfLabel = Billed through Mar 2026. Whole months Jan 2026 - Apr 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
 vm.ReconciliationBanner = Billed (range) (Jan 2026 - Apr 2026): $210 | Posted to GL: $200 | Δ $10
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:
-Org filter: CAD.
-Range: 2026-01-01 to 2026-04-30.
-Revenue (range): $210; Expenses (range): $150; Net (range): $60; Margin: 28.6%.
+Org filter: CAD. Amounts in CAD.
+Range: 2026-01-01 to 2026-04-30 (whole months).
+Revenue (range): $210; Other Income (range): $0; Expenses (range): $150; Net (range): $60 (Revenue + Other Income - Expenses); Margin: 28.6%.
 Reconciliation: Billed (range) $210; Posted GL (range) $200; Delta $10.
 Max billed period: 202603.
 Max posted GL period: 202603.
@@ -85,7 +85,7 @@ labels revexp: columns=4 children=4
 workbook billed-hideTrue: 1 sheet(s)
   sheet 'P&L (Billed)' frozen rows=4
     r1: 'Profit & Loss (Billed)'{b 16 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
-    r2: 'From'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | '2026-01-01'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'To'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | '2026-04-30'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Org'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
+    r2: 'From'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | '2026-01-01'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'To'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | '2026-04-30'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Org'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Currency'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
     r3: {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
     r4: 'Section'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=} | 'Line Item'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=} | 'Jan-26 (202601)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Feb-26 (202602)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Mar-26 (202603)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Apr-26 (202604)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Current'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Prior'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'MoM'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'MoM %'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=0.0%} | 'YTD'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'TTM'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | '% Rev'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=0.0%}
     r5: 'Revenue'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'Fees'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 100{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 0{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -10{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 0{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -1{11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | 220{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
@@ -109,7 +109,7 @@ workbook billed-hideTrue: 1 sheet(s)
 workbook billed-hideFalse: 1 sheet(s)
   sheet 'P&L (Billed)' frozen rows=4
     r1: 'Profit & Loss (Billed)'{b 16 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
-    r2: 'From'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | '2026-01-01'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'To'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | '2026-04-30'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Org'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
+    r2: 'From'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | '2026-01-01'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'To'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | '2026-04-30'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Org'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'Currency'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 'CAD'{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
     r3: {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
     r4: 'Section'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=} | 'Line Item'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=} | 'Jan-26 (202601)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Feb-26 (202602)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Mar-26 (202603)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Apr-26 (202604)'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Current'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'Prior'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'MoM'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'MoM %'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=0.0%} | 'YTD'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | 'TTM'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=$#,##0;-$#,##0;0} | '% Rev'{b 11 fill=FFF3F4F6 border=Thin/FFE5E7EB fmt=0.0%}
     r5: 'Revenue'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 'Fees'{11 fill=Color Index: 64 border=None/FF000000 fmt=} | 100{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 0{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -10{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 0{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | 120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -120{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | -1{11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%} | 220{11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=$#,##0;-$#,##0;0} | {11 fill=Color Index: 64 border=None/FF000000 fmt=0.0%}
@@ -136,15 +136,15 @@ vm.SummaryRevenue = $50
 vm.SummaryExpenses = $50
 vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
-vm.AsOfLabel = Whole months Jan 2026 - Jan 2026.
+vm.AsOfLabel = Whole months Jan 2026 - Jan 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
 vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:
-Org filter: CAD.
-Range: 2026-01-01 to 2026-04-30.
-Revenue (range): $50; Expenses (range): $50; Net (range): $0; Margin: 0.0%.
+Org filter: CAD. Amounts in CAD.
+Range: 2026-01-01 to 2026-01-31 (whole months).
+Revenue (range): $50; Other Income (range): $0; Expenses (range): $50; Net (range): $0 (Revenue + Other Income - Expenses); Margin: 0.0%.
 Reconciliation: Billed (range) $0; Posted GL (range) $0; Delta $0.
 Net trend (oldest → newest): A=5, B=5, C=5 (Δ +0% start→end; direction: flat)
 Revenue trend (oldest → newest): A=0, B=0, C=0
@@ -197,15 +197,15 @@ vm.SummaryRevenue = $50
 vm.SummaryExpenses = $50
 vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
-vm.AsOfLabel = Whole months Jan 2026 - Jan 2026.
+vm.AsOfLabel = Whole months Jan 2026 - Jan 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
 vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:
-Org filter: CAD.
-Range: 2026-01-01 to 2026-04-30.
-Revenue (range): $50; Expenses (range): $50; Net (range): $0; Margin: 0.0%.
+Org filter: CAD. Amounts in CAD.
+Range: 2026-01-01 to 2026-01-31 (whole months).
+Revenue (range): $50; Other Income (range): $0; Expenses (range): $50; Net (range): $0 (Revenue + Other Income - Expenses); Margin: 0.0%.
 Reconciliation: Billed (range) $0; Posted GL (range) $0; Delta $0.
 
 grid: 9 columns

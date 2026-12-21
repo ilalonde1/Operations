@@ -110,7 +110,7 @@ public sealed class PnlAuditW4Tests
             ExpenseTrendValues: [],
             TrendLabels: [],
             MaxBilledPeriod: maxBilled,
-            Reconciliation: new BilledPostedReconciliation(revenue, revenue, 0m, maxBilled)));
+            Reconciliation: new BilledPostedReconciliation(revenue, revenue, 0m, maxBilled)), "CAD");
         return vm;
     }
 

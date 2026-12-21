@@ -67,6 +67,11 @@ namespace Kor.Operations.Financials
         /// </summary>
         public (short TableNo, string TableDisplay, DateTime From, DateTime To, string? Org, bool FlipSign)? AppliedFilters { get; private set; }
 
+        /// <summary>The org, currency and sign of the result on screen, for the drill captions.</summary>
+        public string AppliedBasis => AppliedFilters is { } a
+            ? $"{PnlPresenterParts.Basis(a.Org, _financialsOptions.BilledUsdToCadRate)}, Flip Sign {(a.FlipSign ? "on" : "off")}"
+            : "";
+
         public GlProfitLossViewModel ViewModel { get; }
 
         public GlProfitLossService.BuildResult? CurrentResult => _lastResult;
@@ -84,16 +89,10 @@ namespace Kor.Operations.Financials
             // "" or "USA" via the in-app dropdown when intentionally needed).
             ViewModel.OrgFilter = (_financialsOptions.BilledDefaultOrg ?? "").Trim();
 
-            // P2 (second review 21 Dec): cancelled or overtaken during the table lookup (the user switched back to Billed),
-            // the first load stops here instead of starting a refresh that writes the shared grid and charts.
-            var requestId = ++_requestId;
-            await LoadTablesAsync().ConfigureAwait(true);
-            if (requestId != _requestId)
-                return;
             await RefreshAsync(forceRefresh: false).ConfigureAwait(true);
         }
 
-        public async Task LoadTablesAsync()
+        private async Task LoadTablesAsync()
         {
             var requestId = _requestId;
             try
@@ -140,10 +139,20 @@ namespace Kor.Operations.Financials
                     return;
                 }
 
+                // The first load, or one after a failed lookup: look the table up now. Refresh used to answer "No GL table
+                // selected." for good, over the lookup's own error, and the table picker is not on the screen.
+                if (ViewModel.SelectedTable == null)
+                    await LoadTablesAsync().ConfigureAwait(true);
+                // P2 (second review 21 Dec): cancelled or overtaken during the lookup (the user switched back to Billed), the
+                // load stops here instead of writing the shared grid and charts.
+                if (requestId != _requestId)
+                    return;
+
                 if (ViewModel.SelectedTable == null)
                 {
                     ClearStaleData();
-                    ViewModel.SetError("No GL table selected.");
+                    if (ViewModel.ErrorMessage.Length == 0)
+                        ViewModel.SetError("No GL table selected.");
                     return;
                 }
 
@@ -161,7 +170,7 @@ namespace Kor.Operations.Financials
                 if (requestId != _requestId)
                     return;
 
-                ViewModel.ApplySummary(result);
+                ViewModel.ApplySummary(result, org);
                 BindGrid(result);
                 _lastResult = result;
                 AppliedFilters = (table.TableNo, table.Display ?? "", from, to, org, flip);
@@ -239,8 +248,9 @@ namespace Kor.Operations.Financials
             if (AppliedFilters is not { } applied)
                 return;
             var tableNo = applied.TableNo;
-            var from = applied.From.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var to = applied.To.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
+            var from = first.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            var to = last.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var writeWorkbook = PrepareWorkbook(result, applied, ViewModel.HideZeroRows);
 
             var sfd = new SaveFileDialog
@@ -325,21 +335,25 @@ namespace Kor.Operations.Financials
         }
 
         /// <summary>
-        /// The workbook for a result, captioned with the filters it was built with. The rows are read now, on the UI thread
+        /// The workbook for a result, captioned with the filters it was built with: the whole months it holds, the table, the
+        /// org, the sign and the currency. The rows are read now, on the UI thread
         /// that owns the grid's table (Hide zeros as it is now); the returned call writes the file, off the UI thread.
         /// </summary>
-        private static Action<string> PrepareWorkbook(
+        private Action<string> PrepareWorkbook(
             GlProfitLossService.BuildResult result,
             (short TableNo, string TableDisplay, DateTime From, DateTime To, string? Org, bool FlipSign) applied,
             bool hideZeros)
         {
             var export = PnlPresenterParts.BuildExportSnapshot(result.Table, result.PeriodColumnNames ?? Array.Empty<string>(), hideZeros);
+            var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var filters = new[]
             {
-                ("From", applied.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("To", applied.To.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("Table", applied.TableDisplay),
-                ("Org", applied.Org ?? ""),
+                ("Org", PnlPresenterParts.OrgName(applied.Org)),
+                ("Flip Sign", applied.FlipSign ? "On" : "Off"),
+                ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
             };
             return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
         }
@@ -386,6 +400,8 @@ namespace Kor.Operations.Financials
         private string _summaryMargin = "";
         private PointCollection _netTrendPoints = new();
         private GlProfitLossService.BuildResult? _lastResult;
+        private string? _appliedOrg;
+        private string _asOfLabel = "";
 
         public GlProfitLossViewModel(FinancialsOptions financialsOptions)
         {
@@ -493,6 +509,15 @@ namespace Kor.Operations.Financials
 
         public Visibility PostingLagVisibility => string.IsNullOrEmpty(PostingLagBanner) ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>The whole months, org and currency the numbers are, as on the Billed screen.</summary>
+        public string AsOfLabel
+        {
+            get => _asOfLabel;
+            private set { _asOfLabel = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(AsOfVisibility)); }
+        }
+
+        public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
+
         public PointCollection NetTrendPoints
         {
             get => _netTrendPoints;
@@ -507,6 +532,11 @@ namespace Kor.Operations.Financials
 
         public void ClearSummary()
         {
+            // Ask reads the last result; after a failed load it must not still hold the earlier one's trends, nor the
+            // screen its "GL posted through" notice.
+            _lastResult = null;
+            SetMaxPostedPeriod(null);
+            AsOfLabel = "";
             SummaryRevenue = "";
             SummaryExpenses = "";
             SummaryNet = "";
@@ -533,9 +563,11 @@ namespace Kor.Operations.Financials
                    || string.Equals(raw, "yes", StringComparison.OrdinalIgnoreCase);
         }
 
-        public void ApplySummary(GlProfitLossService.BuildResult result)
+        /// <summary>Shows a result; <paramref name="org"/> is the org it was built with (the picker may have changed since).</summary>
+        public void ApplySummary(GlProfitLossService.BuildResult result, string? org)
         {
             _lastResult = result;
+            _appliedOrg = org;
             var table = result.Table;
             var periodColumns = result.PeriodColumnNames ?? Array.Empty<string>();
             if (periodColumns.Length == 0)
@@ -573,6 +605,7 @@ namespace Kor.Operations.Financials
             (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true);
             SetMaxPostedPeriod(result.MaxPostedPeriod);
+            AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate)}.";
         }
 
         private void SetMaxPostedPeriod(int? maxPostedPeriod)
@@ -594,7 +627,7 @@ namespace Kor.Operations.Financials
                 return "";
 
             var sb = new StringBuilder();
-            sb.AppendLine($"Range: {FromDate:yyyy-MM-dd} to {ToDate:yyyy-MM-dd}; Org: {(string.IsNullOrWhiteSpace(OrgFilter) ? "all" : OrgFilter)}.");
+            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, _financialsOptions.BilledUsdToCadRate);
             sb.AppendLine($"Revenue (range): {SummaryRevenue}; Expenses (range): {SummaryExpenses}; Net (range): {SummaryNet}; Margin: {SummaryMargin}.");
             if (result.MaxPostedPeriod.HasValue)
                 sb.AppendLine($"Max posted GL period: {result.MaxPostedPeriod.Value}.");
