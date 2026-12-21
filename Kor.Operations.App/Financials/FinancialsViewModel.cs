@@ -114,6 +114,17 @@ namespace Kor.Operations.Financials
         public double ClientsOutstanding90PlusInCollections => ClientRows.Sum(c => c.Outstanding90PlusInCollections);
         public double ClientsOutstanding90PlusRegular => ClientRows.Sum(c => c.Outstanding90PlusRegular);
         public bool   ClientsHasCollectionsExposure => ClientsOutstandingInCollections > 0.5;
+        // D12 (Codex 20 Dec): when the collections lookup failed, the split is "unknown" (with why), not all-active AR.
+        public string? ClientsCollectionsSplitUnknownReason { get; private set; }
+        public bool   ClientsCollectionsSplitKnown => ClientsCollectionsSplitUnknownReason is null;
+        public string ClientsOutstandingRegularDisplay => ClientsCollectionsSplitKnown
+            ? ClientsOutstandingRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string ClientsOutstanding90PlusRegularDisplay => ClientsCollectionsSplitKnown
+            ? ClientsOutstanding90PlusRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string ClientsOutstandingInCollectionsDisplay => ClientsCollectionsSplitKnown
+            ? ClientsOutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture)
+            : $"unknown: {ClientsCollectionsSplitUnknownReason}. Total open AR {ClientsOutstanding.ToString("C0", CultureInfo.CurrentCulture)}";
+        public bool   ClientsCollectionsBlockVisible => ClientsHasCollectionsExposure || !ClientsCollectionsSplitKnown;
         public int ClientsAtRiskCount => ClientRows.Count(c => c.HasArRisk);
         public int ClientsColdCount => ClientRows.Count(c => c.IsCold);
         public string TopClientName
@@ -697,6 +708,7 @@ namespace Kor.Operations.Financials
                 ClientRows.Clear();
                 foreach (var c in snap.ClientRollups)
                     ClientRows.Add(c);
+                ClientsCollectionsSplitUnknownReason = snap.CollectionsSplitUnknownReason;
                 ClientView.Refresh();
                 RecomputeForecast(snap.RevenueHistory, snap.Rows, snap.UsdToCadRate);
                 OnPropertyChanged(nameof(ClientCountDisplay));
@@ -712,6 +724,12 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ClientsOutstanding90PlusInCollections));
                 OnPropertyChanged(nameof(ClientsOutstanding90PlusRegular));
                 OnPropertyChanged(nameof(ClientsHasCollectionsExposure));
+                OnPropertyChanged(nameof(ClientsCollectionsSplitUnknownReason));
+                OnPropertyChanged(nameof(ClientsCollectionsSplitKnown));
+                OnPropertyChanged(nameof(ClientsOutstandingRegularDisplay));
+                OnPropertyChanged(nameof(ClientsOutstanding90PlusRegularDisplay));
+                OnPropertyChanged(nameof(ClientsOutstandingInCollectionsDisplay));
+                OnPropertyChanged(nameof(ClientsCollectionsBlockVisible));
                 OnPropertyChanged(nameof(ClientsAtRiskCount));
                 OnPropertyChanged(nameof(ClientsColdCount));
                 OnPropertyChanged(nameof(TopClientName));

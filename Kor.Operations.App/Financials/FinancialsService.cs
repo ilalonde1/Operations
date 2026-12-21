@@ -259,11 +259,13 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             // (provider unconfigured, MCP unreachable, slow ODBC for the
             // invoice-level pass) degrades the Clients view to the legacy
             // single Outstanding column without blocking anything else.
-            var inCollectionsTask = Task.Run<IReadOnlyDictionary<string, (double Total, double Aged90Plus)>?>(async () =>
+            // D12 (Codex 20 Dec): the lookup's status is carried to the Clients view. A failed or unconfigured lookup
+            // is "unknown" (null split); no active cases is a known zero (empty split). They used to look the same.
+            var inCollectionsTask = Task.Run<(Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? Split, string? UnknownReason)>(async () =>
             {
                 if (_activeCollectionsProvider is null)
                 {
-                    return null;
+                    return (null, "the collections cases are not configured on this machine");
                 }
 
                 IReadOnlySet<(string Wbs1, string Invoice)>? activeSet;
@@ -274,22 +276,27 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 catch (Exception ex)
                 {
                     Serilog.Log.ForContext<FinancialsService>().Warning(ex, "Active collections invoice fetch failed; Clients view will not show split.");
-                    return null;
+                    return (null, "the collections cases could not be read");
                 }
 
-                if (activeSet is null || activeSet.Count == 0)
+                if (activeSet is null)
                 {
-                    return null;
+                    return (null, "the collections cases are not configured on this machine");
+                }
+
+                if (activeSet.Count == 0)
+                {
+                    return (new Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>(StringComparer.OrdinalIgnoreCase), null);
                 }
 
                 try
                 {
-                    return LoadInCollectionsByWbs1Sync(factory, catalog, DateTime.Today, UsdToCadRate, activeSet, ct);
+                    return (LoadInCollectionsByWbs1AndClientSync(factory, catalog, DateTime.Today, UsdToCadRate, activeSet, ct), null);
                 }
                 catch (Exception ex)
                 {
                     Serilog.Log.ForContext<FinancialsService>().Warning(ex, "In-collections AR rollup failed; Clients view will not show split.");
-                    return null;
+                    return (null, "the invoices on collections cases could not be read from Deltek");
                 }
             }, ct);
 
@@ -319,7 +326,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 // Even with zero active projects, load the lifetime client portfolio and revenue
                 // history so those tabs render historical data.
                 var emptyInCollections = await inCollectionsTask.ConfigureAwait(false);
-                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections, ct), ct);
+                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections.Split, ct), ct);
                 var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
                 var emptyMaxPostedTask = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
                 await Task.WhenAll(emptyRollupsTask, emptyHistoryTask, emptyMaxPostedTask).ConfigureAwait(false);
@@ -331,6 +338,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     ClientRollups = emptyRollupsTask.Result,
                     RevenueHistory = emptyHistoryTask.Result,
                     MaxPostedPeriod = emptyMaxPostedTask.Result,
+                    CollectionsSplitUnknownReason = emptyInCollections.UnknownReason,
                 };
             }
 
@@ -348,8 +356,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             // LoadClientPortfolioSync gets the completed dictionary; the wait
             // is amortized against the parallel Deltek loads we kicked off
             // alongside it, so net wall-clock impact is minimal.
-            var inCollectionsByWbs1 = await inCollectionsTask.ConfigureAwait(false);
-            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsByWbs1, ct), ct);
+            var inCollectionsSplit = await inCollectionsTask.ConfigureAwait(false);
+            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsSplit.Split, ct), ct);
             var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
@@ -516,6 +524,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 ClientRollups = clientRollups,
                 RevenueHistory = revenueHistory,
                 MaxPostedPeriod = maxPostedPeriod,
+                CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
                 UsdToCadRate = fxRate,
             };
         }
@@ -996,7 +1005,9 @@ WHERE pr.WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
         // subset (using COALESCE(DueDate, InvoiceDate) the same way the rollup
         // query does) so the headline tiles can split Active vs In-Collections
         // for both Outstanding and Aged90+.
-        private static Dictionary<string, (double Total, double Aged90Plus)> LoadInCollectionsByWbs1Sync(
+        // D11 (Codex 20 Dec): keyed by (WBS1, the invoice's client), so AR on a job that moved from client A to client
+        // B is split to the client each invoice was billed to.
+        private static Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>> LoadInCollectionsByWbs1AndClientSync(
             VpOdbcDsnFactory factory,
             string catalog,
             DateTime asOf,
@@ -1006,7 +1017,7 @@ WHERE pr.WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
         {
             if (activeCaseInvoices.Count == 0)
             {
-                return new Dictionary<string, (double Total, double Aged90Plus)>(StringComparer.OrdinalIgnoreCase);
+                return new Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>(StringComparer.OrdinalIgnoreCase);
             }
 
             using var cn = factory.Create();
@@ -1022,7 +1033,8 @@ SELECT
     COALESCE(ar.InvBalanceSourceCurrency, 0) AS InvBalance,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     ar.InvoiceDate,
-    ar.DueDate
+    ar.DueDate,
+    LTRIM(RTRIM(COALESCE(ar.ClientID, ''))) AS ClientID
 FROM [{catalog}].dbo.AR ar
 LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
@@ -1033,26 +1045,44 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             // Measured against Deltek on 2026-10-17: each AR row's balance is
             // that WBS phase's share of the invoice. Sum every matching phase;
             // keeping one row per (WBS1, Invoice) understates collections AR.
-            var rows = new List<(string Wbs1, string Invoice, double Balance, string Bucket, DateTime? InvoiceDate, DateTime? DueDate)>();
+            var rows = new List<(string Wbs1, string Invoice, double Balance, string Bucket, DateTime? InvoiceDate, DateTime? DueDate, string ClientId)>();
             while (r.Read())
             {
                 ct.ThrowIfCancellationRequested();
                 rows.Add((
                     GetTrimmed(r, 0), GetTrimmed(r, 1), GetDouble(r, 2), GetTrimmed(r, 3),
                     r.IsDBNull(4) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(4), CultureInfo.InvariantCulture),
-                    r.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(5), CultureInfo.InvariantCulture)));
+                    r.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(5), CultureInfo.InvariantCulture),
+                    GetTrimmed(r, 6)));
             }
 
-            return AccumulateInCollectionsByWbs1(rows, asOf, usdToCadRate, activeCaseInvoices);
+            return AccumulateInCollectionsByWbs1AndClient(rows, asOf, usdToCadRate, activeCaseInvoices);
         }
 
+        /// <summary>The per-project total (every invoice client summed); kept for callers that do not split by client.</summary>
         internal static Dictionary<string, (double Total, double Aged90Plus)> AccumulateInCollectionsByWbs1(
             IEnumerable<(string Wbs1, string Invoice, double Balance, string Bucket, DateTime? InvoiceDate, DateTime? DueDate)> rows,
             DateTime asOf,
             double usdToCadRate,
             IReadOnlySet<(string Wbs1, string Invoice)> activeCaseInvoices)
         {
-            var result = new Dictionary<string, (double Total, double Aged90Plus)>(StringComparer.OrdinalIgnoreCase);
+            var byClient = AccumulateInCollectionsByWbs1AndClient(
+                rows.Select(x => (x.Wbs1, x.Invoice, x.Balance, x.Bucket, x.InvoiceDate, x.DueDate, ClientId: "")),
+                asOf, usdToCadRate, activeCaseInvoices);
+            return byClient.ToDictionary(
+                kv => kv.Key,
+                kv => (kv.Value.Values.Sum(v => v.Total), kv.Value.Values.Sum(v => v.Aged90Plus)),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>D11: the one accumulator; WBS1 -> the invoice's client -> CAD-equivalent case balance and its 90+ part.</summary>
+        internal static Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>> AccumulateInCollectionsByWbs1AndClient(
+            IEnumerable<(string Wbs1, string Invoice, double Balance, string Bucket, DateTime? InvoiceDate, DateTime? DueDate, string ClientId)> rows,
+            DateTime asOf,
+            double usdToCadRate,
+            IReadOnlySet<(string Wbs1, string Invoice)> activeCaseInvoices)
+        {
+            var result = new Dictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows)
             {
                 var wbs1 = row.Wbs1;
@@ -1077,14 +1107,15 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                 var ageBase = row.DueDate ?? row.InvoiceDate;
                 var aged90Contrib = (ageBase is DateTime ab && (asOf - ab).TotalDays > 90) ? contrib : 0.0;
 
-                if (result.TryGetValue(wbs1, out var existing))
+                if (!result.TryGetValue(wbs1, out var byClient))
                 {
-                    result[wbs1] = (existing.Total + contrib, existing.Aged90Plus + aged90Contrib);
+                    byClient = new Dictionary<string, (double Total, double Aged90Plus)>(StringComparer.OrdinalIgnoreCase);
+                    result[wbs1] = byClient;
                 }
-                else
-                {
-                    result[wbs1] = (contrib, aged90Contrib);
-                }
+                var client = row.ClientId ?? "";
+                byClient[client] = byClient.TryGetValue(client, out var existing)
+                    ? (existing.Total + contrib, existing.Aged90Plus + aged90Contrib)
+                    : (contrib, aged90Contrib);
             }
 
             return result;
@@ -1096,11 +1127,10 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
 
         private static List<ClientRollupRow> LoadClientPortfolioSync(
             VpOdbcDsnFactory factory, string catalog, double usdToCadRate, double overheadRate,
-            IReadOnlyDictionary<string, (double Total, double Aged90Plus)>? inCollectionsByWbs1,
+            IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
             CancellationToken ct)
         {
             var asOf = DateTime.Today;
-            var groups = new Dictionary<string, ClientRollupRow>(StringComparer.OrdinalIgnoreCase);
 
             using var cn = factory.Create();
             try { cn.Open(); }
@@ -1121,8 +1151,6 @@ SELECT
     pr.CloseDate,
     ISNULL(billed.FeeBilled, 0) AS FeeBilled,
     ISNULL(unposted.UnpostedFeeBilled, 0) AS UnpostedFeeBilled,
-    ISNULL(arSum.Outstanding, 0) AS Outstanding,
-    ISNULL(arSum.Aged90Plus, 0) AS Aged90Plus,
     COALESCE(latest.ClientID, NULLIF(LTRIM(RTRIM(pr.ClientID)), '')) AS ClientID,
     COALESCE(cc.Name, '') AS ClientName,
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
@@ -1211,14 +1239,6 @@ LEFT JOIN (
     GROUP BY WBS1
 ) lifesub ON lifesub.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT WBS1,
-        SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS Outstanding,
-        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), ?) > 90
-                 THEN COALESCE(InvBalanceSourceCurrency, 0) ELSE 0 END) AS Aged90Plus
-    FROM [{catalog}].dbo.AR
-    GROUP BY WBS1
-) arSum ON arSum.WBS1 = pr.WBS1
-LEFT JOIN (
     SELECT ar.WBS1, ar.ClientID,
            -- Tie-breaker on Invoice DESC: when both dates are null on multiple
            -- AR rows for the same WBS1, the picked client otherwise depends on
@@ -1240,95 +1260,204 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
   AND pr.WBS1 NOT LIKE '9[A-Z]%'
   AND pr.WBS1 NOT LIKE '99%'";
 
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = asOf });
-
-            using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-            using var r = cmd.ExecuteReader();
-            while (r.Read())
+            var projects = new List<(ClientProjectRow Project, string ClientId, string ClientName, double Fx)>();
+            using (var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } }))
+            using (var r = cmd.ExecuteReader())
             {
-                ct.ThrowIfCancellationRequested();
-                var wbs1 = GetTrimmed(r, 0);
-                if (string.IsNullOrWhiteSpace(wbs1)) continue;
-
-                var status = GetTrimmed(r, 2);
-                var isActive = Kor.Operations.PMTools.ProjectStatus.IsActive(status);
-
-                var openDate = r.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(5), CultureInfo.InvariantCulture);
-                var closeDate = r.IsDBNull(6) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(6), CultureInfo.InvariantCulture);
-                var clientId = GetTrimmed(r, 11);
-                var clientName = GetTrimmed(r, 12);
-                // FX-convert USA-org dollar fields so client rollups (LifetimeFee, LifetimeBilled,
-                // Outstanding, etc.) come out CAD-equivalent. Without this, the Clients tab silently
-                // mixes CAD + USD whenever a client has a USA-org project.
-                var fx = OrgFx.IsUsaOrg(GetTrimmed(r, 14)) ? usdToCadRate : 1.0;
-
-                var projectOutstanding = GetDouble(r, 9) * fx;
-                var projectOutstanding90Plus = GetDouble(r, 10) * fx;
-                // Phase 12-5b: pre-computed CAD-equivalent in-collections sum
-                // already incorporates per-Org FX, so look it up directly
-                // against the dictionary without re-applying fx here. Cap at
-                // the project's own Outstanding (and Aged90+ for the parallel
-                // bucket) so a stale Mcp record can't produce a negative
-                // OutstandingRegular / Outstanding90PlusRegular.
-                var inCollections = 0.0;
-                var inCollections90Plus = 0.0;
-                if (inCollectionsByWbs1 != null && inCollectionsByWbs1.TryGetValue(wbs1, out var icRaw))
+                while (r.Read())
                 {
-                    inCollections        = Math.Min(Math.Max(icRaw.Total,      0.0), Math.Max(projectOutstanding,        0.0));
-                    inCollections90Plus  = Math.Min(Math.Max(icRaw.Aged90Plus, 0.0), Math.Max(projectOutstanding90Plus,  0.0));
+                    ct.ThrowIfCancellationRequested();
+                    var wbs1 = GetTrimmed(r, 0);
+                    if (string.IsNullOrWhiteSpace(wbs1)) continue;
+
+                    var status = GetTrimmed(r, 2);
+                    // FX-convert USA-org dollar fields so client rollups (LifetimeFee, LifetimeBilled,
+                    // Outstanding, etc.) come out CAD-equivalent. Without this, the Clients tab silently
+                    // mixes CAD + USD whenever a client has a USA-org project.
+                    var fx = OrgFx.IsUsaOrg(GetTrimmed(r, 12)) ? usdToCadRate : 1.0;
+                    var project = new ClientProjectRow
+                    {
+                        Wbs1 = wbs1,
+                        Name = GetTrimmed(r, 1),
+                        Phase = GetTrimmed(r, 3),
+                        Status = status,
+                        IsActive = Kor.Operations.PMTools.ProjectStatus.IsActive(status),
+                        OpenDate = r.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(5), CultureInfo.InvariantCulture),
+                        CloseDate = r.IsDBNull(6) ? (DateTime?)null : Convert.ToDateTime(r.GetValue(6), CultureInfo.InvariantCulture),
+                        Fee = GetDouble(r, 4) * fx,
+                        FeeBilled = GetDouble(r, 7) * fx,
+                        UnpostedFeeBilled = GetDouble(r, 8) * fx,
+                        HourlyRevenue = GetDouble(r, 11) * fx,
+                        DirectLaborCost = GetDouble(r, 13) * fx,
+                        SubconsultantCost = GetDouble(r, 14) * fx,
+                        OverheadRate = overheadRate,
+                    };
+                    projects.Add((project, GetTrimmed(r, 9), GetTrimmed(r, 10), fx));
                 }
+            }
 
-                var project = new ClientProjectRow
+            // D11 (Codex 20 Dec): open AR read per invoice with the client it was billed to (the same row type the AR
+            // service uses). The project row above carries the job's current client (fee attribution); receivables
+            // follow the invoice's client.
+            var invoices = new List<ArInvoiceOutstandingRow>();
+            using (var arCmd = cn.CreateCommand())
+            {
+                arCmd.CommandTimeout = SqlTimeouts.Batch;
+                arCmd.CommandText = $@"
+SELECT ar.WBS1, COALESCE(ar.Invoice, '') AS Invoice, LTRIM(RTRIM(COALESCE(ar.ClientID, ''))) AS ClientID,
+       COALESCE(cc.Name, '') AS ClientName, ar.InvoiceDate, ar.DueDate,
+       COALESCE(ar.InvBalanceSourceCurrency, 0) AS Balance
+FROM [{catalog}].dbo.AR ar
+LEFT JOIN [{catalog}].dbo.Clendor cc ON cc.ClientID = ar.ClientID
+WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
+                using var arReg = ct.Register(() => { try { arCmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                using var ar = arCmd.ExecuteReader();
+                while (ar.Read())
                 {
-                    Wbs1 = wbs1,
-                    Name = GetTrimmed(r, 1),
-                    Phase = GetTrimmed(r, 3),
-                    Status = status,
-                    IsActive = isActive,
-                    OpenDate = openDate,
-                    CloseDate = closeDate,
-                    Fee = GetDouble(r, 4) * fx,
-                    FeeBilled = GetDouble(r, 7) * fx,
-                    UnpostedFeeBilled = GetDouble(r, 8) * fx,
-                    Outstanding = projectOutstanding,
-                    Outstanding90Plus = projectOutstanding90Plus,
-                    OutstandingInCollections = inCollections,
-                    Outstanding90PlusInCollections = inCollections90Plus,
-                    HourlyRevenue = GetDouble(r, 13) * fx,
-                    DirectLaborCost = GetDouble(r, 15) * fx,
-                    SubconsultantCost = GetDouble(r, 16) * fx,
-                    OverheadRate = overheadRate,
-                };
+                    ct.ThrowIfCancellationRequested();
+                    var invoiceDate = ar.IsDBNull(4) ? (DateTime?)null : Convert.ToDateTime(ar.GetValue(4), CultureInfo.InvariantCulture);
+                    var dueDate = ar.IsDBNull(5) ? (DateTime?)null : Convert.ToDateTime(ar.GetValue(5), CultureInfo.InvariantCulture);
+                    var ageBase = dueDate ?? invoiceDate;
+                    invoices.Add(new ArInvoiceOutstandingRow(
+                        GetTrimmed(ar, 0), "", "", GetTrimmed(ar, 1), GetTrimmed(ar, 2), GetTrimmed(ar, 3),
+                        invoiceDate, dueDate,
+                        ageBase.HasValue ? (int)(asOf - ageBase.Value.Date).TotalDays : 0,
+                        GetDouble(ar, 6)));
+                }
+            }
 
+            return RollUpClients(projects, invoices, inCollections, asOf);
+        }
+
+        /// <summary>
+        /// Rolls projects up to clients. Fee, billings, counts and tenure go to the project's current client. Open AR goes
+        /// to the client each invoice was billed to (D11): a job moved from A to B with invoices of 900 (A) and 100 (B)
+        /// leaves 900 with A as a receivable-only row and 100 with B. D12: the in-collections part is the signed sum of
+        /// the AR on case invoices, not capped, and "unknown" (<paramref name="inCollections"/> null) when the lookup
+        /// failed. D13: a client survives with any nonzero fee, billing, pending billing or signed balance.
+        /// Projects arrive FX-converted (Fx is the factor used); invoice balances are in the project's currency. An
+        /// invoice is 90+ when its due date (else invoice date) is more than 90 days old, as before.
+        /// </summary>
+        internal static List<ClientRollupRow> RollUpClients(
+            IReadOnlyList<(ClientProjectRow Project, string ClientId, string ClientName, double Fx)> projects,
+            IEnumerable<ArInvoiceOutstandingRow> invoices,
+            IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
+            DateTime today)
+        {
+            var splitKnown = inCollections != null;
+            var groups = new Dictionary<string, ClientRollupRow>(StringComparer.OrdinalIgnoreCase);
+            var invoicesByWbs1 = invoices
+                .Where(a => !string.IsNullOrWhiteSpace(a.Wbs1))
+                .GroupBy(a => a.Wbs1, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+            ClientRollupRow RollFor(string clientId, string clientName, double overheadRate)
+            {
                 var key = string.IsNullOrWhiteSpace(clientId) ? "" : clientId;
-                var display = string.IsNullOrWhiteSpace(clientName) ? "(unknown)" : clientName;
                 if (!groups.TryGetValue(key, out var roll))
                 {
-                    roll = new ClientRollupRow { ClientId = key, ClientName = display, OverheadRate = overheadRate };
+                    roll = new ClientRollupRow
+                    {
+                        ClientId = key,
+                        ClientName = string.IsNullOrWhiteSpace(clientName) ? "(unknown)" : clientName,
+                        OverheadRate = overheadRate,
+                        CollectionsSplitKnown = splitKnown,
+                    };
                     groups[key] = roll;
                 }
+                return roll;
+            }
+
+            (double Total, double Aged90Plus) InCollectionsFor(string wbs1, IEnumerable<string> clientIds)
+            {
+                if (inCollections is null || !inCollections.TryGetValue(wbs1, out var byClient)) return (0, 0);
+                double total = 0, aged = 0;
+                foreach (var id in clientIds.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (byClient.TryGetValue(id, out var v)) { total += v.Total; aged += v.Aged90Plus; }
+                }
+                return (total, aged);
+            }
+
+            foreach (var (project, owner, ownerName, fx) in projects.GroupBy(x => x.Project.Wbs1, StringComparer.OrdinalIgnoreCase).Select(g => g.First()))
+            {
+                // AR with no client on the invoice stays with the project's client.
+                double own = 0, own90 = 0;
+                var others = new Dictionary<string, (string Name, double Total, double Aged90Plus)>(StringComparer.OrdinalIgnoreCase);
+                if (invoicesByWbs1.TryGetValue(project.Wbs1, out var arForProject))
+                {
+                    foreach (var a in arForProject)
+                    {
+                        var amount = a.Balance * fx;
+                        var aged = a.DaysPastDue > 90 ? amount : 0.0;
+                        if (a.ClientId.Length == 0 || string.Equals(a.ClientId, owner, StringComparison.OrdinalIgnoreCase))
+                        {
+                            own += amount;
+                            own90 += aged;
+                        }
+                        else
+                        {
+                            var o = others.TryGetValue(a.ClientId, out var e) ? e : (Name: a.ClientName, Total: 0.0, Aged90Plus: 0.0);
+                            others[a.ClientId] = (o.Name, o.Total + amount, o.Aged90Plus + aged);
+                        }
+                    }
+                }
+
+                // The in-collections sums are CAD-equivalent already (FX applied per row in the accumulator).
+                var ownIc = InCollectionsFor(project.Wbs1, new[] { owner, "" });
+                project.Outstanding = own;
+                project.Outstanding90Plus = own90;
+                project.OutstandingInCollections = ownIc.Total;
+                project.Outstanding90PlusInCollections = ownIc.Aged90Plus;
+                project.CollectionsSplitKnown = splitKnown;
+
+                var roll = RollFor(owner, ownerName, project.OverheadRate);
                 roll.Projects.Add(project);
                 roll.ProjectCount++;
-                if (isActive) roll.ActiveProjectCount++;
+                if (project.IsActive) roll.ActiveProjectCount++;
                 roll.LifetimeFee += project.TotalFee;
                 roll.LifetimeBilled += project.FeeBilled;
                 roll.LifetimeUnpostedBilled += project.UnpostedFeeBilled;
-                roll.Outstanding += project.Outstanding;
-                roll.Outstanding90Plus += project.Outstanding90Plus;
-                roll.OutstandingInCollections += project.OutstandingInCollections;
-                roll.Outstanding90PlusInCollections += project.Outstanding90PlusInCollections;
+                AddReceivable(roll, project);
                 roll.LifetimeDirectLaborCost += project.DirectLaborCost;
                 roll.LifetimeSubconsultantCost += project.SubconsultantCost;
                 if (project.TotalFee > roll.LargestProjectFee) roll.LargestProjectFee = project.TotalFee;
 
                 // Tenure: earliest open date
-                if (openDate.HasValue && (!roll.FirstProjectDate.HasValue || openDate.Value < roll.FirstProjectDate.Value))
-                    roll.FirstProjectDate = openDate.Value;
+                if (project.OpenDate.HasValue && (!roll.FirstProjectDate.HasValue || project.OpenDate.Value < roll.FirstProjectDate.Value))
+                    roll.FirstProjectDate = project.OpenDate.Value;
                 // Activity: latest of (active → today, closed → CloseDate, fallback OpenDate)
-                var activityCandidate = isActive ? DateTime.Today
-                    : (closeDate ?? openDate);
+                var activityCandidate = project.IsActive ? today : (project.CloseDate ?? project.OpenDate);
                 if (activityCandidate.HasValue && (!roll.LastActivityDate.HasValue || activityCandidate.Value > roll.LastActivityDate.Value))
                     roll.LastActivityDate = activityCandidate.Value;
+
+                // D11: invoices on this job billed to another client are that client's receivable. They add to its
+                // AR, not to its projects, fees or tenure.
+                var ownerDisplay = string.IsNullOrWhiteSpace(ownerName) ? "another client" : ownerName;
+                foreach (var (debtorId, o) in others)
+                {
+                    var ic = InCollectionsFor(project.Wbs1, new[] { debtorId });
+                    var receivable = new ClientProjectRow
+                    {
+                        Wbs1 = project.Wbs1,
+                        Name = $"{project.Name} (invoices billed to this client; the job is now {ownerDisplay}'s)",
+                        Phase = project.Phase,
+                        Status = project.Status,
+                        IsActive = project.IsActive,
+                        OpenDate = project.OpenDate,
+                        CloseDate = project.CloseDate,
+                        Outstanding = o.Total,
+                        Outstanding90Plus = o.Aged90Plus,
+                        OutstandingInCollections = ic.Total,
+                        Outstanding90PlusInCollections = ic.Aged90Plus,
+                        CollectionsSplitKnown = splitKnown,
+                        OverheadRate = project.OverheadRate,
+                        IsReceivableOnly = true,
+                    };
+                    var debtor = RollFor(debtorId, o.Name, project.OverheadRate);
+                    debtor.Projects.Add(receivable);
+                    AddReceivable(debtor, receivable);
+                }
             }
 
             // Sort each client's project list by date (most recent first) so the detail panel
@@ -1343,10 +1472,22 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
                 });
             }
 
+            // D13 (Codex 20 Dec): a credit-only client (-500) and a client with only pending billing used to drop out
+            // of the list and the totals (the test was "> 0"). Any nonzero amount keeps the client.
+            static bool Nonzero(double v) => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor;
             return groups.Values
-                .Where(g => g.LifetimeFee > 0 || g.LifetimeBilled > 0 || g.Outstanding > 0)
+                .Where(g => Nonzero(g.LifetimeFee) || Nonzero(g.LifetimeBilled) || Nonzero(g.LifetimeUnpostedBilled)
+                            || Nonzero(g.Outstanding) || Nonzero(g.Outstanding90Plus))
                 .OrderByDescending(g => g.LifetimeFee)
                 .ToList();
+
+            static void AddReceivable(ClientRollupRow roll, ClientProjectRow project)
+            {
+                roll.Outstanding += project.Outstanding;
+                roll.Outstanding90Plus += project.Outstanding90Plus;
+                roll.OutstandingInCollections += project.OutstandingInCollections;
+                roll.Outstanding90PlusInCollections += project.Outstanding90PlusInCollections;
+            }
         }
 
         /// <summary>
@@ -1779,6 +1920,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public DateTime? MaxPostedPeriod { get; set; }
         // USD→CAD rate applied to USA-org rows when rolling into firmwide CAD-equivalent KPIs.
         public double UsdToCadRate { get; set; } = 1.36;
+        // D12 (Codex 20 Dec): null when the In Collections split is known; otherwise why it is not (lookup failed / not configured).
+        public string? CollectionsSplitUnknownReason { get; set; }
     }
 
     /// <summary>
@@ -1855,6 +1998,13 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
         public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
         public bool   HasCollectionsExposure => OutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor;
+        // D11 (Codex 20 Dec): a row for invoices on a job now owned by another client; it adds AR only, no fee or count.
+        public bool   IsReceivableOnly { get; set; }
+        // D12 (Codex 20 Dec): false when the collections lookup failed or is not configured; the split is then shown
+        // as "unknown", never as all-regular AR.
+        public bool   CollectionsSplitKnown { get; set; } = true;
+        public string OutstandingRegularDisplay => CollectionsSplitKnown ? OutstandingRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string OutstandingInCollectionsDisplay => CollectionsSplitKnown ? OutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
     }
 
     /// <summary>
@@ -1882,6 +2032,14 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double Outstanding90PlusInCollections { get; set; }
         public double Outstanding90PlusRegular => Outstanding90Plus - Outstanding90PlusInCollections;
         public bool   HasCollectionsExposure => OutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor;
+        // D12 (Codex 20 Dec): false when the collections lookup failed or is not configured; the split is then shown
+        // as "unknown", never as all-regular AR.
+        public bool   CollectionsSplitKnown { get; set; } = true;
+        public string OutstandingRegularDisplay => CollectionsSplitKnown ? OutstandingRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string OutstandingInCollectionsDisplay => CollectionsSplitKnown ? OutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string Outstanding90PlusRegularDisplay => CollectionsSplitKnown ? Outstanding90PlusRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public string Outstanding90PlusInCollectionsDisplay => CollectionsSplitKnown ? Outstanding90PlusInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
+        public bool   ShowCollectionsLine => HasCollectionsExposure || !CollectionsSplitKnown;
         // Step 3: lifetime profitability — sums of project-level direct labor
         // and subconsultant costs across every project we ever did with this
         // client. Multiplier reconciles with the firm-wide Net Multiplier on
