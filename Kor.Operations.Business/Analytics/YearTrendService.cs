@@ -36,7 +36,7 @@ public static class YearTrendService
                     WeightedOverheadRatio = totalAll > 0 ? overheadHrs / totalAll : 0,
                     TotalArOutstanding = rows.Sum(r => r.ArTotal),
                     FirmBillablePct = firmUtilization?.ByYear.TryGetValue(g.Key, out var u) == true && u.Total > 0
-                        ? u.Billable / u.Total : 0,
+                        ? u.Billable / u.Total : null,
                     ActiveFeePct = totalFee > 0 ? activeFee / totalFee : 0,
                 };
             })

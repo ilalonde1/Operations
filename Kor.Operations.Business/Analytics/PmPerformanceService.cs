@@ -102,18 +102,18 @@ public static class PmPerformanceService
             // EXCLUDED (open in January: January to June; it used to take July too).
             var sixMonthCutoff = r.OpenDate.Value.AddMonths(6);
 
+            var openPeriod = $"{openYear}{openMonth:D2}";
+            // From the opening month on: a bill dated before the job opened does not hide its first bill after.
             var firstRevPeriod = r.RevenueTimeline
-                .Where(p => p.Revenue > 0 && p.Period.Length >= 6)
+                .Where(p => p.Revenue > 0 && p.Period.Length >= 6 && string.CompareOrdinal(p.Period, openPeriod) >= 0)
                 .OrderBy(p => p.Period)
                 .FirstOrDefault();
 
             if (firstRevPeriod != null && int.TryParse(firstRevPeriod.Period[..4], out var pYr) && int.TryParse(firstRevPeriod.Period[4..6], out var pMo))
             {
-                var months = (pYr - openYear) * 12 + (pMo - openMonth);
-                if (months >= 0) monthsToFirst.Add(months);
+                monthsToFirst.Add((pYr - openYear) * 12 + (pMo - openMonth));
             }
 
-            var openPeriod = $"{openYear}{openMonth:D2}";
             var cutoffPeriod = $"{sixMonthCutoff.Year}{sixMonthCutoff.Month:D2}";
             // D21: signed, so a credit in those months nets off what was billed (it used to be skipped).
             billedIn6 += r.RevenueTimeline

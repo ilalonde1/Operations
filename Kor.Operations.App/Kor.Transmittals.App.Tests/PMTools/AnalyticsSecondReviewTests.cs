@@ -123,6 +123,28 @@ public sealed class AnalyticsSecondReviewTests
         Assert.Equal("New Name", Assert.Single(EmployeePerformanceService.Build(new[] { Job("1") }, hours, new List<string>())).EmployeeName);
     }
 
+    /// <summary>Ian 21 Dec (#157883): "keep the whole-job rate". Pins the scores of a fixed team whose jobs have more
+    /// lifetime hours than recent ones, so a change of the rate's period (or any other) moves them.</summary>
+    [Fact]
+    public void Scores_UseTheJobsWholeLifeRate_AndHaveNotMoved()
+    {
+        static HistoricalProjectRow J(string id, double billed, double lifetime) => new() { Wbs1 = id, Name = id, Fee = 200_000, FeeBilled = billed, EngHrs = lifetime };
+        static EmployeeProjectHours H(string id, string job, double recent, double lifetime) => new()
+        {
+            EmployeeId = id, SourceEmployeeId = id, EmployeeName = id, Wbs1 = job, EngHrs = lifetime, TotalHrs = lifetime, BillableHrs = lifetime,
+            RecentEngHrs = recent, RecentTotalHrs = recent * 1.25, RecentBillableHrs = id == "B" ? recent * 0.9 : recent,
+        };
+        var projects = new[] { J("1", 300_000, 3_000), J("2", 200_000, 1_000), J("3", 60_000, 1_500), J("4", 90_000, 600) };
+        var hours = new[]
+        {
+            H("A", "1", 400, 2_000), H("A", "2", 400, 400), H("B", "1", 300, 1_000), H("B", "3", 600, 900),
+            H("C", "2", 600, 600), H("C", "4", 500, 600), H("C", "3", 100, 600),
+        };
+        var rows = EmployeePerformanceService.Build(projects, hours, new List<string>()).OrderBy(r => r.EmployeeId);
+        var actual = string.Join(" | ", rows.Select(r => FormattableString.Invariant($"{r.EmployeeId} {r.ProductivityScore:0} {r.BillableRateScore:0.0000} {r.EfficiencyScore:0.0000}")));
+        Assert.True(actual == "A 75 100.0000 100.0000 | B 65 90.0000 90.7375 | C 76 100.0000 101.7662", actual);
+    }
+
     [Theory]
     [InlineData("PmPerformanceTool.cs")]
     [InlineData("DmPerformanceTool.cs")]

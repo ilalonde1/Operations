@@ -23,8 +23,9 @@ public sealed class YearTrendRow
     public double AvgSubPct { get; init; }
     public double WeightedOverheadRatio { get; init; }
     public double TotalArOutstanding { get; init; }
-    /// <summary>Firm-wide billable % for this year (from ALL tkDetail, not just filtered projects).</summary>
-    public double FirmBillablePct { get; init; }
+    /// <summary>Firm-wide billable % for this year (from ALL tkDetail, not just filtered projects); null (a dash) for a
+    /// year with no time records, which start in 2020.</summary>
+    public double? FirmBillablePct { get; init; }
 
     /// <summary>Share of this year's fee on jobs still active in Deltek (Ian 20 Dec: 2026 showed $729/hr against $270-330
     /// other years). $/hr is contract fee over the hours logged SO FAR, so a year whose jobs have just started reads high

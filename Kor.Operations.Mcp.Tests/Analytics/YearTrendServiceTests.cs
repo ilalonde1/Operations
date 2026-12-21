@@ -79,7 +79,7 @@ public sealed class YearTrendServiceTests
         Assert.Equal(0.25, y2024.WeightedOverheadRatio, 6);
         Assert.Equal(15_000, y2024.TotalArOutstanding);
         // No firm utilization passed in
-        Assert.Equal(0, y2024.FirmBillablePct);
+        Assert.Null(y2024.FirmBillablePct);   // no time records given: unknown, not 0%
     }
 
     [Fact]
@@ -101,8 +101,8 @@ public sealed class YearTrendServiceTests
 
         var result = YearTrendService.Build(rows, firm);
 
-        Assert.Equal(0.75, result[0].FirmBillablePct, 6);   // 2024
-        Assert.Equal(0.60, result[1].FirmBillablePct, 6);   // 2023
+        Assert.Equal(0.75, result[0].FirmBillablePct!.Value, 6);   // 2024
+        Assert.Equal(0.60, result[1].FirmBillablePct!.Value, 6);   // 2023
     }
 
     [Fact]

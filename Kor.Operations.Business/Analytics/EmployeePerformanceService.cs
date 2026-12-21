@@ -204,7 +204,8 @@ public static class EmployeePerformanceService
                 return new EmployeeSummaryRow
                 {
                     EmployeeId = id,
-                    EmployeeName = allEntries.First().EmployeeName,
+                    // The name on the current ID; an earlier linked ID can hold an older name.
+                    EmployeeName = (allEntries.FirstOrDefault(e => e.SourceEmployeeId.Equals(id, StringComparison.OrdinalIgnoreCase)) ?? allEntries.First()).EmployeeName,
                     ProjectCount = worked.Count,
                     TotalEngHrs = engHrs,
                     TotalDraftHrs = draftHrs,
