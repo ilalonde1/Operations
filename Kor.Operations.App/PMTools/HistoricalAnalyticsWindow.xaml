@@ -506,13 +506,24 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Cost" Binding="{Binding TotalCost, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Estimated internal labor cost on this project, using employee effective cost rates. Partners use the firm-wide imputed rate."/></Style>
+                            <Setter Property="ToolTip" Value="Estimated internal labor cost on this project, using employee effective cost rates (former staff included). Partners use the firm-wide imputed rate. Amber italic: some hours have no cost rate in Deltek, so the cost is understated."/></Style>
                         </DataGridTextColumn.HeaderStyle>
-                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                        <DataGridTextColumn.ElementStyle>
+                            <!-- D19 (Codex 20 Dec): hours with no cost rate are shown, not silently costed at 0. -->
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
+                                <Setter Property="ToolTip" Value="{Binding CostNote}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCostIncomplete}" Value="True">
+                                        <Setter Property="Foreground" Value="#D97706"/>
+                                        <Setter Property="FontStyle" Value="Italic"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Margin" Binding="{Binding Margin, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Fee billed minus estimated labor cost. Negative margins display in red."/></Style>
+                            <Setter Property="ToolTip" Value="Fee billed and POSTED in Deltek minus estimated labor cost (invoices issued but not yet posted are not in it, unlike the Billed % column). Negative margins display in red."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">

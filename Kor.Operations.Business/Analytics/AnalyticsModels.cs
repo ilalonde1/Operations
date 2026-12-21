@@ -166,6 +166,13 @@ public sealed class HistoricalProjectRow
     public double SubCost { get; init; }
     public double SubPctOfFee => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? SubCost / TotalFee : 0;
     public double TotalCost { get; set; }
+    /// <summary>D19 (Codex 20 Dec): billable hours on this job with no cost rate in Deltek; they add nothing to
+    /// <see cref="TotalCost"/>, so the cost (and margin) is understated by them and the row says so.</summary>
+    public double UnratedHrs { get; set; }
+    public bool IsCostIncomplete => UnratedHrs > AnalyticsThresholds.RoundingDollarFloor;
+    public string CostNote => IsCostIncomplete
+        ? $"Incomplete: {UnratedHrs:N0} h on this job have no cost rate in Deltek and are not costed."
+        : "Labour cost of every billable hour on this job, at each person's cost rate.";
     public double Margin => FeeBilled - TotalCost;
     public double MarginPct => Math.Abs(FeeBilled) > AnalyticsThresholds.RoundingDollarFloor ? Margin / FeeBilled : 0;
     public bool IsMarginNegative => Margin < 0;

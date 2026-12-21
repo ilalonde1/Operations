@@ -34,6 +34,9 @@ namespace Kor.Operations.PMTools
 
         public double TotalArOutstanding { get; init; }
         public double TotalAr90Plus { get; init; }
+        /// <summary>D23 (Codex 20 Dec): false when the group has no open debit at all, so "100" is not read as good AR
+        /// management (there was nothing to collect).</summary>
+        public bool HasArExposure { get; init; }
 
         public double AvgEngDelta { get; init; }
         public double AvgDraftDelta { get; init; }
@@ -45,7 +48,8 @@ namespace Kor.Operations.PMTools
 
         // ── Billing Velocity ──
         /// <summary>Average months from project open to first revenue across PM's projects.</summary>
-        public double AvgMonthsToFirstBill { get; init; }
+        /// <summary>D21 (Codex 20 Dec): null when no job in the group has billed yet; 0 = billed in the opening month.</summary>
+        public double? AvgMonthsToFirstBill { get; init; }
         /// <summary>% of total fee billed within first 6 months of project opening.</summary>
         public double PctBilledWithin6Months { get; init; }
 

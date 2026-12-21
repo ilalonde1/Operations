@@ -307,7 +307,8 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("PORTFOLIO", "#2563EB"),
                 new DetailMetric("Projects", row.ProjectCount.ToString(), "Number of projects managed"),
                 new DetailMetric("Total Fee", row.TotalFee.ToString("$#,##0"), "Sum of all project fees"),
-                new DetailMetric("% Billed", row.WeightedPctBilled.ToString("P0"), "How much of the total fee has been invoiced"),
+                // D20 (Codex 20 Dec): the same figure as the grid's Billed column (invoices issued but not yet posted included).
+                new DetailMetric("% Billed", row.WeightedPctBilledWithUnposted.ToString("P0"), "How much of the total fee has been invoiced, including invoices issued but not yet posted to Deltek (the grid's Billed column)"),
 
                 DetailMetric.Header("HOURS", "#16A34A"),
                 new DetailMetric("Engineering Hours", row.TotalEngHrs.ToString("N0"), "Total engineering + checking hours"),
@@ -316,7 +317,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work."),
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
-                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill > 0 ? $"{row.AvgMonthsToFirstBill:N1} mo" : "—", "Average months from project open to first revenue recognition"),
+                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from project open to first revenue recognition"),
                 new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Portion of total fee billed within first 6 months of opening"),
 
                 DetailMetric.Header("SUBCONSULTANTS & AR", "#EA580C"),
@@ -333,13 +334,15 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
                 new DetailMetric("Avg Eng Delta", row.AvgEngDelta.ToString("N0") + " hrs", "Avg estimated − actual eng hours. Positive = overestimate."),
-                new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours"),
+                new DetailMetric("Avg Draft Delta", row.AvgDraftDelta.ToString("N0") + " hrs", "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours"),
 
                 DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
-                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of projects NOT over budget (eng hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}). Weight: 30%."),
-                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", "Budget accuracy percentile — lower |delta| = higher score. Weight: 30%."),
-                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers. Weight: 20%."),
-                new DetailMetric("AR Management", $"{row.ArManagementScore:N0}/100", "% of AR NOT 90+ days overdue. Weight: 20%."),
+                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget (eng hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no estimate is left out, and 50 means none had one. Weight: 30%."),
+                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", "Budget accuracy percentile — lower |delta| = higher score; equal values share the middle rank. Weight: 30%."),
+                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
+                // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
+                new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
+                    "% of open AR (money owed) NOT 90+ days overdue; a credit does not offset an overdue debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),
             });
         }
 
@@ -708,14 +711,17 @@ namespace Kor.Operations.PMTools
                 .GroupBy(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First().EffectiveCostRate, StringComparer.OrdinalIgnoreCase);
             var costByProject = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var unratedByProject = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var h in _employeeProjectHours)
             {
                 if (string.IsNullOrWhiteSpace(h.Wbs1)) continue;
-                // Rate by the ID the hours were booked under, not the person: hours folded in from an earlier,
-                // inactive ID (row 10364) have no loaded rate and cost 0, exactly as before the fold -
-                // EmployeeAnalyticsService.LoadEmployeeRatesSync reads only EMCompany.Status 'A' IDs.
+                // Rate by the ID the hours were booked under, not the person. D19 (Codex 20 Dec): the rates now cover
+                // every ID (EmployeeAnalyticsService.LoadEmployeeRatesSync), and hours whose ID has no rate are
+                // counted on the row (UnratedHrs) instead of silently costing 0.
                 var rate = rateByEmp.GetValueOrDefault(string.IsNullOrWhiteSpace(h.SourceEmployeeId) ? h.EmployeeId : h.SourceEmployeeId);
+                if (rate <= 0 && h.BillableHrs != 0)
+                    unratedByProject[h.Wbs1] = unratedByProject.GetValueOrDefault(h.Wbs1) + h.BillableHrs;
                 // Uses BillableHrs (all billable categories: eng + draft + inspection + doc-prep + general)
                 // to reflect total labor cost to serve the project, not just production-hour cost.
                 // Matches the firm-level cost-to-serve intent rather than a narrower eng/draft-only calc.
@@ -726,6 +732,7 @@ namespace Kor.Operations.PMTools
             foreach (var row in _allRows)
             {
                 row.TotalCost = costByProject.GetValueOrDefault(row.Wbs1);
+                row.UnratedHrs = unratedByProject.GetValueOrDefault(row.Wbs1);
             }
         }
 

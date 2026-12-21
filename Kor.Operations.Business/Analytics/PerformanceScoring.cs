@@ -19,26 +19,30 @@ public static class PerformanceScoring
         foreach (var row in groups)
         {
             // Estimation Accuracy — inverted percentile (lower delta = higher rank)
+            // D22 (Codex 20 Dec): ties rank together at their midpoint (two equal rates used to both score 0).
             if (nDelta > 1 && Math.Abs(row.AvgEngDelta) > 0)
             {
                 var absDelta = Math.Abs(row.AvgEngDelta);
                 var above = absDeltas.Count(v => v > absDelta);
-                row.EstimationAccuracyScore = Math.Min(100, ((double)above / (nDelta - 1)) * 100);
+                var tiedOthers = absDeltas.Count(v => v == absDelta) - 1;
+                row.EstimationAccuracyScore = Math.Min(100, ((above + 0.5 * tiedOthers) / (nDelta - 1)) * 100);
             }
 
-            // Revenue Efficiency — standard percentile
+            // Revenue Efficiency — standard percentile, ties at their midpoint (D22)
             if (nFee > 1 && row.AvgFeePerHr > 0)
             {
                 var below = feePerHrs.Count(v => v < row.AvgFeePerHr);
-                row.RevenueEfficiencyScore = Math.Min(100, ((double)below / (nFee - 1)) * 100);
+                var tiedOthers = feePerHrs.Count(v => v == row.AvgFeePerHr) - 1;
+                row.RevenueEfficiencyScore = Math.Min(100, ((below + 0.5 * tiedOthers) / (nFee - 1)) * 100);
             }
 
-            // Composite: Delivery 30% + Estimation 30% + Revenue 20% + AR 20%
+            // Composite: Delivery 30% + Estimation 30% + Revenue 20% + AR 20%. D23 (Codex 20 Dec): each part is held
+            // within 0-100 first, so no part can lift or sink the grade beyond its weight.
             row.PerformanceScore = Math.Round(
-                row.DeliveryHealthScore * 0.30 +
-                row.EstimationAccuracyScore * 0.30 +
-                row.RevenueEfficiencyScore * 0.20 +
-                row.ArManagementScore * 0.20, 0);
+                Math.Clamp(row.DeliveryHealthScore, 0, 100) * 0.30 +
+                Math.Clamp(row.EstimationAccuracyScore, 0, 100) * 0.30 +
+                Math.Clamp(row.RevenueEfficiencyScore, 0, 100) * 0.20 +
+                Math.Clamp(row.ArManagementScore, 0, 100) * 0.20, 0);
         }
     }
 

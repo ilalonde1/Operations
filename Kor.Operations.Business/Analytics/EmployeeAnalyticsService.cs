@@ -230,16 +230,20 @@ ORDER BY e.LastName, e.FirstName, WeekStart;";
         cn.Open();
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
+        // D19 (Codex 20 Dec): rates for EVERY ID, current or not. The hours loader reads every ID's time (D30), and this
+        // used to read only EMCompany.Status 'A', so a former employee's hours cost 0 (20 Dec live read: 33 former IDs,
+        // 185,177.5 billable hours, every one with a ProvCostRate). One row per ID: the active company row's rate
+        // when there is one, otherwise the highest on record, so two company rows cannot give an ID two rates.
         cmd.CommandText = $@"
 SELECT
     e.Employee,
     e.FirstName,
     e.LastName,
-    COALESCE(ec.ProvBillRate, 0) AS BillingRate,
-    COALESCE(ec.ProvCostRate, 0) AS CostRate
+    COALESCE(MAX(CASE WHEN UPPER(COALESCE(ec.Status, 'A')) = 'A' THEN ec.ProvBillRate END), MAX(ec.ProvBillRate), 0) AS BillingRate,
+    COALESCE(MAX(CASE WHEN UPPER(COALESCE(ec.Status, 'A')) = 'A' THEN ec.ProvCostRate END), MAX(ec.ProvCostRate), 0) AS CostRate
 FROM [{_catalog}].dbo.EMMain e
 LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = e.Employee
-WHERE UPPER(COALESCE(ec.Status, 'A')) = 'A'
+GROUP BY e.Employee, e.FirstName, e.LastName
 ORDER BY e.LastName, e.FirstName";
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
