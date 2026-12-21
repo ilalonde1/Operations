@@ -287,6 +287,7 @@ LEFT JOIN (
     LEFT JOIN [{catalog}].dbo.PR pr
            ON pr.WBS1 = t.WBS1
           AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+          AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
     WHERE t.TransDate >= ?
       AND t.TransDate < ?
       AND t.Employee IS NOT NULL
