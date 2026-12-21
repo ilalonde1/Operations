@@ -37,6 +37,9 @@ namespace Kor.Operations.Financials
         // too, so it does not run the WIP read for a tile nobody sees.
         internal static readonly bool HideUnbilledEarned = true;
 
+        // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
+        private const string ArReadFailed = "The AR read from Deltek failed";
+
         private readonly FinancialsService _financials;
         private readonly SqlFinancialPortfolioSnapshotStore _portfolioStore;
         private readonly ExecutiveSummaryDeltekLoader _deltek;
@@ -270,7 +273,7 @@ namespace Kor.Operations.Financials
                 // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
                 if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "Deltek cash/AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var cashCadEquiv = deltek.CashCombinedCadEquivalent;
@@ -306,7 +309,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("AR Outstanding", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR Outstanding", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR Outstanding", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var arRows = deltek.ArProjectRows
@@ -380,7 +383,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("AR > 60 Days", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("AR > 60 Days", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var ar60Rows = deltek.ArProjectRows
@@ -704,7 +707,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("Days Sales Outstanding", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
-                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "The AR read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null || !deltek.FirmHealthDataLoaded)
                     return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
                 if (deltek.NetServiceRevenue12Mo <= AnalyticsThresholds.RoundingDollarFloor)
@@ -948,10 +951,14 @@ namespace Kor.Operations.Financials
                     .Where(a => !payerRows.Any(p => string.Equals(p.Wbs1, (a.Wbs1 ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
                                                     && p.BilledAmount > AnalyticsThresholds.RoundingDollarFloor))
                     .ToList();
-                var exposureText = deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
+                // C3-N1 (row 10464): a failed AR read is "not shown", never "exposure 0.0%" or "AR $0" built on its zeros.
+                var exposureText = !deltek.ArLoaded
+                    ? ArReadFailed + ", so collection exposure is not shown. Try Refresh."
+                    : deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
                     ? string.Format(CultureInfo.CurrentCulture, "Collection exposure: AR / last-3-period billing {0:P1}", deltek.ArScopedOutstanding / deltek.Billed90)
                     : string.Format(CultureInfo.CurrentCulture, "Collection exposure: not measurable (no positive billing in the last 3 periods; open AR {0:C0})", deltek.ArScopedOutstanding);
                 var topExposure = payerRows
+                    .Where(_ => deltek.ArLoaded)
                     .Where(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor)
                     .Select(r => new { r.PayerName, Ratio = r.ArOutstandingAmount / r.BilledAmount, r.ArOutstandingAmount })
                     .OrderByDescending(x => x.Ratio)
