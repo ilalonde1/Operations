@@ -103,6 +103,23 @@ public static class PerformanceScoring
             var graded = role.Where(r => r.HasGrade).ToList();
             var typicalBillable = Median(graded.Select(r => r.BillablePct).ToList());
             var typicalValue = Median(graded.Select(r => r.ValueIndex).ToList());
+
+            // D104 (Codex 20 Dec): a grade says "compared with the typical person in the role", so it needs someone
+            // to compare with and a typical above zero. The only graded person in a role used to BE the typical and
+            // score exactly 75 whatever they did; a zero typical scored everyone typical on that part.
+            var noComparison = graded.Count < MinComparablePeople ? $"Fewer than {MinComparablePeople} graded people in {role.Key} to compare with"
+                : typicalBillable <= 0 ? $"No typical billable time in {role.Key} to compare with"
+                : typicalValue <= 0 ? $"No typical value of work in {role.Key} to compare with"
+                : "";
+            if (noComparison.Length > 0)
+            {
+                foreach (var row in graded)
+                {
+                    row.HasGrade = false;
+                    row.NoGradeReason = noComparison;
+                }
+                graded.Clear();
+            }
             foreach (var row in role)
             {
                 row.RoleGroupSize = graded.Count;
@@ -127,6 +144,9 @@ public static class PerformanceScoring
             }
         }
     }
+
+    /// <summary>D104: the fewest graded people in a role for a comparison to mean anything (the person and one other).</summary>
+    public const int MinComparablePeople = 2;
 
     public static double Median(IReadOnlyList<double> values)
     {

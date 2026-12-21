@@ -21,24 +21,29 @@ public sealed class EmployeeAnalyticsService
         _catalog = DeltekCatalogValidator.ResolveCatalog(opts.Catalog);
     }
 
+    /// <summary>The hours with no approved earlier-ID links (each Deltek ID stands for itself).</summary>
     public List<EmployeeProjectHours> LoadEmployeeProjectHoursSync(CancellationToken ct)
+        => LoadEmployeeProjectHoursSync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), ct);
+
+    /// <summary>
+    /// Hours per Deltek ID and project, for EVERY ID with time (current or not).
+    /// D29 (Codex 20 Dec; Ian 20 Dec #157824: "Approved list, names only suggest"): an earlier ID is counted as a current
+    /// person ONLY through <paramref name="approvedLinks"/> (old ID -> current ID, a list Ian approves). It used to be
+    /// folded by first and last name, which could merge two different people and miss a renamed one; the name match
+    /// now only proposes links (<see cref="SuggestLinksSync"/>).
+    /// D30: EMCompany is read once per ID (it used to be joined straight to every time row, so two company rows doubled
+    /// the hours), and former staff's hours are read too: they count in each job's team, so a current person's share
+    /// of a job is their real share, but only current staff (or IDs linked to them) are graded (IsGradable).
+    /// D31: nothing dated after today counts.
+    /// </summary>
+    public List<EmployeeProjectHours> LoadEmployeeProjectHoursSync(IReadOnlyDictionary<string, string> approvedLinks, CancellationToken ct)
     {
         var result = new List<EmployeeProjectHours>();
         using var cn = CreateConnection();
         cn.Open();
 
-        // One row per PERSON, not per Deltek ID: an inactive ID of someone who holds an active ID under the same
-        // name (a partner re-hired as an employee) is read too and folded into the active one (row 10364).
-        var aliasMap = EmployeeIdentity.BuildAliasMap(LoadEmployeeIds(cn, ct));
-        var folded = aliasMap.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
-        var foldedClause = folded.Count == 0
-            ? ""
-            : $" OR t.Employee IN ({string.Join(", ", folded.Select(_ => "?"))})";
-
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        foreach (var id in folded)
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = id });
         // The review period the grade is computed on (row 10365); a whole number of months, written into the SQL.
         var recent = $"t.TransDate >= DATEADD(month, -{EmployeePerformanceService.ReviewWindowMonths}, CAST(GETDATE() AS date))";
         var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
@@ -66,26 +71,37 @@ SELECT
              THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentBillableHrs,
     SUM(CASE WHEN {recent} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentTotalHrs,
     SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs,
-    MAX(pr.Name) AS Wbs1Name
+    MAX(pr.Name) AS Wbs1Name,
+    SUM(CASE WHEN t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS LeaveHrs,
+    MAX(COALESCE(ec.IsActive, 1)) AS IsActive
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
-LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
+LEFT JOIN (
+    SELECT Employee,
+           MIN(HireDate) AS HireDate,
+           MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) AS IsActive
+    FROM [{_catalog}].dbo.EMCompany
+    GROUP BY Employee
+) ec ON ec.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.PR pr ON pr.WBS1 = t.WBS1 AND pr.WBS2 = ' ' AND pr.WBS3 = ' '
 WHERE t.Employee IS NOT NULL
-  AND (UPPER(COALESCE(ec.Status, 'A')) = 'A'{foldedClause})
+  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
         using var r = cmd.ExecuteReader();
+        var rows = new List<(EmployeeProjectHours Row, bool Active)>();
         while (r.Read())
         {
             ct.ThrowIfCancellationRequested();
             var empId = GetTrimmed(r, 0);
             if (string.IsNullOrWhiteSpace(empId)) continue;
-            result.Add(new EmployeeProjectHours
+            var linkedTo = approvedLinks.TryGetValue(empId, out var current) ? current : null;
+            var isActive = GetDouble(r, 16) > 0;
+            rows.Add((new EmployeeProjectHours
             {
-                EmployeeId = aliasMap.TryGetValue(empId, out var person) ? person : empId,
+                EmployeeId = linkedTo ?? empId,
                 SourceEmployeeId = empId,
                 EmployeeName = BuildName(empId, GetTrimmed(r, 1), GetTrimmed(r, 2)),
                 Wbs1 = GetTrimmed(r, 3),
@@ -100,10 +116,38 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
                 RecentTotalHrs = GetDouble(r, 12),
                 RecentLeaveHrs = GetDouble(r, 13),
                 Wbs1Name = GetTrimmed(r, 14),
+                LeaveHrs = GetDouble(r, 15),
+            }, isActive));
+        }
+
+        // A person is graded when their own ID is current; an approved earlier ID takes on its current person's status.
+        var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId), StringComparer.OrdinalIgnoreCase);
+        foreach (var (row, active) in rows)
+        {
+            var gradable = active || currentIds.Contains(row.EmployeeId) || approvedLinks.ContainsKey(row.SourceEmployeeId);
+            result.Add(gradable ? row : new EmployeeProjectHours
+            {
+                EmployeeId = row.EmployeeId, SourceEmployeeId = row.SourceEmployeeId, EmployeeName = row.EmployeeName,
+                Wbs1 = row.Wbs1, EngHrs = row.EngHrs, DraftHrs = row.DraftHrs, BillableHrs = row.BillableHrs,
+                TotalHrs = row.TotalHrs, HireDate = row.HireDate, RecentEngHrs = row.RecentEngHrs,
+                RecentDraftHrs = row.RecentDraftHrs, RecentBillableHrs = row.RecentBillableHrs,
+                RecentTotalHrs = row.RecentTotalHrs, RecentLeaveHrs = row.RecentLeaveHrs, Wbs1Name = row.Wbs1Name,
+                LeaveHrs = row.LeaveHrs, IsGradable = false,
             });
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// D29: links the name match PROPOSES (old inactive ID -> the one active ID with the same first and last name),
+    /// for Ian to approve; nothing here changes a grade.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> SuggestLinksSync(CancellationToken ct)
+    {
+        using var cn = CreateConnection();
+        cn.Open();
+        return EmployeeIdentity.BuildAliasMap(LoadEmployeeIds(cn, ct));
     }
 
     /// <summary>Every Deltek employee ID with its name and whether it is active (EMCompany.Status 'A', or no

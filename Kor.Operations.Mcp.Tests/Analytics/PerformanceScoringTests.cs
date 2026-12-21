@@ -51,9 +51,11 @@ public sealed class PerformanceScoringTests
         Assert.Equal(75.0, rows[1].ProductivityScore, 6);     // exactly typical = B
         Assert.Equal(85.0, rows[2].ProductivityScore, 6);     // 75 + 0.4 x 10 + 0.6 x 10
         Assert.Equal(3, rows[0].RoleGroupSize);
-        // Alone in a role: they are its typical person.
-        Assert.Equal(75.0, rows[3].ProductivityScore, 6);
-        Assert.Equal(1, rows[3].RoleGroupSize);
+        // D104 (Codex 20 Dec): alone in a role there is nobody to compare with, so no grade (it used to be its own
+        // typical person and score exactly 75 whatever the work).
+        Assert.False(rows[3].HasGrade);
+        Assert.Equal(0.0, rows[3].ProductivityScore, 6);
+        Assert.Contains("to compare with", rows[3].NoGradeReason);
     }
 
     [Fact]

@@ -12,8 +12,9 @@ public sealed record ContributionEstimate(double Effect, double Low, double High
 
 /// <summary>
 /// Row 10365 (Ian 19 Dec: "There must be a way for you to derive that"; "MIT guidance"). Fixed-fee work is billed by
-/// project, never by person (record #157020), so a person's own contribution is estimated across all the projects and
-/// changing teams since time records began (2020): a ridge regression ("adjusted plus-minus") of each project's
+/// project, never by person (record #157020), so a person's own contribution is estimated across the projects and
+/// changing teams of the review period (since 20 Dec, Ian #157824: the last 24 months, like billable time; it was
+/// every project since 2020): a ridge regression ("adjusted plus-minus") of each project's
 /// ln(billed $/hr ÷ typical $/hr for its fee band) on each team member's share of the project's production hours.
 /// Ridge (lambda 8) pulls every estimate toward "no effect" until the evidence says otherwise.
 ///
@@ -34,11 +35,16 @@ public static class ContributionModel
         IReadOnlyList<EmployeeProjectHours> hours,
         IReadOnlyDictionary<string, double> bandMedians)
     {
+        // D28 (Codex 20 Dec; Ian 20 Dec #157824 "Both halves 24 months"): the fit uses each person's production hours in
+        // the review period (the last ReviewWindowMonths), the same period as billable time. It used to use all hours
+        // back to 2020, so an old job moved a grade that the screen said was about the last 24 months.
+        // D30: everyone who worked the job is in its team, current staff or not, so each share is the real share.
         var teams = hours
-            .Where(h => h.EngHrs + h.DraftHrs > 0 && projects.ContainsKey(h.Wbs1))
+            .Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0 && projects.ContainsKey(h.Wbs1))
             .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
             .Select(g => (P: projects[g.Key], Team: g.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(x => x.Key, x => x.Sum(h => h.EngHrs + h.DraftHrs), StringComparer.OrdinalIgnoreCase)))
+                .ToDictionary(x => x.Key, x => x.Sum(h => h.RecentEngHrs + h.RecentDraftHrs), StringComparer.OrdinalIgnoreCase)))
+            .Select(t => (t.P, Team: t.Team.Where(kv => kv.Value > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)))
             .Where(t => t.Team.Values.Sum() >= MinTeamHours && t.P.FeeBilledWithUnposted > 0
                 && EmployeePerformanceService.ProjectIndex(t.P, bandMedians).HasValue)
             .ToList();

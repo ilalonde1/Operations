@@ -18,7 +18,7 @@ namespace Kor.Operations.PMTools;
 ///     production hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>;
 ///     construction type is blank on 9,025 of 10,116 projects, fee size is never blank), capped at
 ///     <see cref="ProjectIndexCap"/>. Fixed-fee work is billed by project (record #157020), so the person's OWN effect
-///     is estimated across every project since 2020 and its changing teams by <see cref="ContributionModel"/>
+///     is estimated across the review period's projects and their changing teams (D28, 20 Dec) by <see cref="ContributionModel"/>
 ///     (ridge "adjusted plus-minus"; it predicted 2025-26 results on new jobs at 0.65 against 0.46 for the plain
 ///     hours-weighted average, record #157026), with an 80% range. The plain review-period average is kept as
 ///     RawValueIndex for comparison only.
@@ -106,20 +106,24 @@ public static class EmployeePerformanceService
         foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
         var medians = BandMedians(projectLookup.Values);
-        // Each person's own effect, teammates held constant, over every project since 2020 (ContributionModel).
+        // Each person's own effect, teammates held constant, over the review period's projects (ContributionModel, D28).
         var contribution = ContributionModel.Fit(projectLookup, employeeProjectHours, medians);
 
         var groups = employeeProjectHours
             .GroupBy(ep => ep.EmployeeId, StringComparer.OrdinalIgnoreCase)
+            // D30 (Codex 20 Dec): former staff's hours are in the team fit above, but only current staff are graded.
+            .Where(g => g.Any(e => e.IsGradable))
             .Select(g =>
             {
                 var allEntries = g.ToList();
                 var onProjects = allEntries.Where(e => projectLookup.ContainsKey(e.Wbs1)).ToList();
 
                 // ── Review period ──
+                // D31 (Codex 20 Dec): production hours are summed SIGNED over every project before the role and the
+                // 500-hour test, so a correction on one job is netted; the project lines list jobs with hours left.
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
-                var engHrs = recent.Sum(e => e.RecentEngHrs);
-                var draftHrs = recent.Sum(e => e.RecentDraftHrs);
+                var engHrs = Math.Max(0, onProjects.Sum(e => e.RecentEngHrs));
+                var draftHrs = Math.Max(0, onProjects.Sum(e => e.RecentDraftHrs));
                 // BD and marketing time earns credit at BdCreditWeight of a project hour (Ian 19 Dec: "yes" to counting it,
                 // then "should biz dev be weighed but not with the same weight as project work that is directly billable").
                 // Deliberately ALL hours on those codes, whatever the labour code (project hours drop Admin / NonBillable
@@ -179,14 +183,20 @@ public static class EmployeePerformanceService
                 // ── Career (whole history), beside the period ──
                 var careerProd = onProjects.Sum(e => e.EngHrs + e.DraftHrs);
                 var careerBilled = onProjects.Sum(e => BilledPerHour(projectLookup[e.Wbs1]) * (e.EngHrs + e.DraftHrs));
-                var careerAll = allEntries.Sum(e => e.TotalHrs);
+                // D32 (Codex 20 Dec): leave is taken out of the career base too, as it is for the period ("same measure").
+                var careerAll = allEntries.Sum(e => e.TotalHrs) - allEntries.Sum(e => e.LeaveHrs);
                 var careerOwnBillable = allEntries.Sum(e => e.BillableHrs) + BdCreditWeight * allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.TotalHrs);
 
                 var id = g.Key;
                 var prod = engHrs + draftHrs;
-                var role = prod == 0 ? "Inspector" : engHrs >= draftHrs ? "Engineering" : "Drafting";
+                // D33 (Codex 20 Dec): no production in the period is "No recent production", not a job title; and a
+                // grade needs a measured value: without a value estimate (no billed job with a team in the period) the
+                // value part used to be an invented 1.00 with a zero-width "likely range".
+                var hasEstimate = contribution.TryGetValue(id, out var est);
+                var role = prod == 0 ? "No recent production" : engHrs >= draftHrs ? "Engineering" : "Drafting";
                 var reason = prod == 0 ? "No engineering or drafting hours in the period"
                     : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
+                    : !hasEstimate ? $"No billed job with a team in the last {ReviewWindowMonths} months to measure the value of the work"
                     : "";
                 return new EmployeeSummaryRow
                 {
@@ -208,7 +218,7 @@ public static class EmployeePerformanceService
                     HasGrade = reason.Length == 0,
                     NoGradeReason = reason,
                     RawValueIndex = indexedHrs > 0 ? weightedSum / indexedHrs : 1.0,
-                    ValueIndex = contribution.TryGetValue(id, out var est) ? est.Effect : 1.0,
+                    ValueIndex = hasEstimate ? est!.Effect : 1.0,
                     ValueLow = est?.Low ?? 1.0,
                     ValueHigh = est?.High ?? 1.0,
                     ValueExposure = est?.Exposure ?? 0,

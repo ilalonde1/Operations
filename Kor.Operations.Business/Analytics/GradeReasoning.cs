@@ -38,7 +38,7 @@ public static class GradeReasoning
         var highVs = typicalValue > 0 ? r.ValueHigh / typicalValue * 100 - 100 : 0;
         (valuePts >= 0 ? good : weak).Add((valuePts,
             $"value of their work: {Signed(valueVs)} against the typical {role}, teammates accounted for " +
-            $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020) ({Points(valuePts)})"));
+            $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours in the last {EmployeePerformanceService.ReviewWindowMonths} months) ({Points(valuePts)})"));
 
         // Context, not points: where the review period's work went well or badly (the JOB's result, all of its team's).
         var (byBand, jobs) = BandsAndJobs(r);
@@ -70,7 +70,7 @@ public static class GradeReasoning
         if (r.Band == "Typical" && Math.Abs(r.ProductivityScore - 75) >= 5)
             bullets.Add("The likely range crosses typical, so the data cannot yet say this person is clearly above or below it.");
         if (r.ValueExposure < 10)
-            bullets.Add($"Thin evidence: {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020, so the value figure leans toward typical.");
+            bullets.Add($"Thin evidence: {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours in the last {EmployeePerformanceService.ReviewWindowMonths} months, so the value figure leans toward typical.");
 
         return string.Join("\n", bullets.Select(b => "• " + b));
     }

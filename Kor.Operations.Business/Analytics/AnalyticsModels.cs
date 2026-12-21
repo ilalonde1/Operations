@@ -48,6 +48,13 @@ public sealed class EmployeeProjectHours
     /// <summary>Leave in the review period (EmployeePerformanceService.LeaveWbs1): not available time, so it is taken
     /// out of billable % (row 10365: Jason's 241 h of holiday and vacation counted against him).</summary>
     public double RecentLeaveHrs { get; init; }
+    /// <summary>D32 (Codex 20 Dec): leave over the whole history, so the career billable % leaves it out as the period one does.</summary>
+    public double LeaveHrs { get; init; }
+    /// <summary>
+    /// D30 (Codex 20 Dec): false for the hours of someone who is not (or not linked to) a current employee. Their hours
+    /// still count in each job's team, so a current person's share of a job is their real share; they get no grade.
+    /// </summary>
+    public bool IsGradable { get; init; } = true;
     /// <summary>The project's (or overhead code's) name in Deltek PR, top level; empty if not read. Used to name where
     /// non-billable time went in the improvement points (e.g. 99999-07), so no code list is typed into the app.</summary>
     public string Wbs1Name { get; init; } = "";

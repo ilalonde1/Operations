@@ -45,3 +45,16 @@ deploy (Ian's word), and the app half with an app release (Ian's word).
 | D102 | CONFIRMED | Counts were ints shown only when > 0; a hot-list load left the old all-active count | Nullable counts: "(0)" is a real zero, blank is unknown; a hot-list load clears the all-active count | read in code |
 
 Found while fixing (goes to D96 and the how-to words): the Budget Src column tooltip says a budget can come from "Deltek (entered in Vantagepoint)", but FinancialsService only ever sets "Target Rate", "Peers (n)" or "Formula"; the budgets how-to script repeats the false Deltek line.
+
+## Area 5a - Grade arithmetic (D28, D30, D31, D32, D33, D104)
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D28 | CONFIRMED | ContributionModel.Fit summed lifetime EngHrs + DraftHrs (all jobs since 2020); the legend says both measures cover 24 months | Ian 20 Dec "Both halves 24 months": the fit uses the review period's hours (RecentEngHrs + RecentDraftHrs); detail, method and reasoning text say the last 24 months; GradeTrust.MeasuredOn now says the published figures were measured on the earlier all-history fit and are being re-tested (owed: HistoricalEmployeeSummaryLiveTests on this fit, then the numbers replaced) | GradeAuditFixesTests D28 |
+| D30 | CONFIRMED | `LEFT JOIN EMCompany ec ON ec.Employee = t.Employee` straight onto tkDetail: two company rows double every hour; WHERE kept only active IDs, so a leaver's hours vanished from the job's team and the current person's share was overstated | EMCompany read once per ID (grouped: MIN HireDate, MAX active); every ID's hours read; former staff's rows marked IsGradable = false: in the team, not graded | GradeAuditFixesTests D30 |
+| D31 | CONFIRMED | No upper date bound (future-dated time counted); `recent = onProjects.Where(... > 0)` dropped a negative correction before the 500-hour test | `t.TransDate < tomorrow` on the whole query; period production summed signed over all projects before role and eligibility | GradeAuditFixesTests D31 |
+| D32 | CONFIRMED | Career billable % divided by all hours including leave; the period one leaves leave out | Lifetime leave read (LeaveHrs) and taken out of the career base | GradeAuditFixesTests D32 |
+| D33 | CONFIRMED | No contribution estimate -> ValueIndex 1.0, Low/High 1.0 (zero-width range); no recent production labelled "Inspector" | No estimate -> no grade, with the reason; role "No recent production" | GradeAuditFixesTests D33 |
+| D104 | CONFIRMED | ScoreWithinRole: one graded person is the median and scores 75; a zero typical scores 100 on that part | Fewer than 2 graded people in the role, or a typical of zero: no grade, with the reason. The old test that asserted "alone in a role scores 75" was changed to the new rule | PerformanceScoringTests (changed), Mcp.Tests 124 of 124 |
+
+D29 (the approved ID list) is area 5b. Until it is applied, the loader folds NO IDs by name (Ian: names only suggest).
