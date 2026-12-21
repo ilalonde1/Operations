@@ -198,10 +198,12 @@ namespace Kor.Operations.Financials
                     ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes));
                 ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, maxPostedPeriod);
 
-                 var netTrend = GetTrend(dt, "Net Income", periodColumnNames);
-                 var revTrend = GetTrend(dt, "Total Revenue", periodColumnNames).Select(Math.Abs).ToArray();
-                 var expTrend = GetTrend(dt, "Total Expenses", periodColumnNames).Select(Math.Abs).ToArray();
-                 var trendLabels = GetTrendLabels(periods);
+                 var trendMonths = TrendMonths(periods, maxPostedPeriod);
+                 var trendColumns = periodColumnNames[trendMonths];
+                 var netTrend = GetTrend(dt, "Net Income", trendColumns);
+                 var revTrend = GetTrend(dt, "Total Revenue", trendColumns).Select(Math.Abs).ToArray();
+                 var expTrend = GetTrend(dt, "Total Expenses", trendColumns).Select(Math.Abs).ToArray();
+                 var trendLabels = periods.ToArray()[trendMonths].Select(PeriodChartLabel).ToArray();
 
                  return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod);
              }, cancelToken).ConfigureAwait(false);
@@ -417,19 +419,17 @@ namespace Kor.Operations.Financials
             if (row == null)
                 return Array.Empty<decimal>();
 
-            var values = periodColumnNames.Select(c => row[c] is decimal d ? d : 0m).ToArray();
-            if (values.Length <= 12)
-                return values;
-            return values.Skip(values.Length - 12).ToArray();
+            return periodColumnNames.Select(c => row[c] is decimal d ? d : 0m).ToArray();
         }
 
-        private static string[] GetTrendLabels(List<int> periods)
+        /// <summary>
+        /// The months of the trend charts: up to 12, ending at Current (<see cref="ExecutiveWindow"/>), the last posted
+        /// month in the range. They used to end at the range's last month, so months not posted yet drew as $0.
+        /// </summary>
+        public static Range TrendMonths(IReadOnlyList<int> periods, int? lastPostedPeriod)
         {
-            if (periods == null || periods.Count == 0)
-                return Array.Empty<string>();
-
-            var slice = (periods.Count <= 12) ? periods : periods.Skip(periods.Count - 12).ToList();
-            return slice.Select(PeriodChartLabel).ToArray();
+            var end = ExecutiveWindow(periods, lastPostedPeriod, fyStartMonth: 1).CurrentIndex + 1;
+            return Math.Max(0, end - 12)..end;
         }
 
         /// <summary>

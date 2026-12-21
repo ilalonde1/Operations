@@ -10,7 +10,7 @@ namespace Kor.Operations.Tests.Financials;
 
 /// <summary>
 /// Codex whole audit of 20 Dec, worker 4, P&amp;L side (D77, D82-D84). Compares: the shared comparison-window rule
-/// (Current / Prior / YTD / TTM), the blank workbook cell for a missing comparison, and the Billed summary cards'
+/// (Current / Prior / YTD / TTM) and the posted trend's months, the blank workbook cell for a missing comparison, and the Billed summary cards'
 /// sign and labels. Does NOT compare: the presenters' grid binding, mode switching and drill (WPF; read in code), the
 /// GL SQL (Deltek; read in code). Same-class fault it would miss: a third P&amp;L surface computing its own windows.
 /// </summary>
@@ -51,6 +51,18 @@ public sealed class PnlAuditW4Tests
 
         var january = GlProfitLossService.ExecutiveWindow(new[] { 202601 }, null, fyStartMonth: 1);
         Assert.Equal(new[] { 0 }, january.YtdIndexes);
+    }
+
+    [Fact]
+    public void ThePostedTrend_EndsAtTheLastPostedMonth()
+    {
+        // 14 months shown, the last 2 not posted: the trend is months 1-12 (it was months 3-14, ending in two zeros).
+        var periods = Months(202501, 14);
+        (int, int) Trend(int[] p, int posted) => (GlProfitLossService.TrendMonths(p, posted).Start.Value, GlProfitLossService.TrendMonths(p, posted).End.Value);
+        Assert.Equal((0, 12), Trend(periods, periods[11]));
+        // Every month posted: the last 12. A short range: only its posted months.
+        Assert.Equal((2, 14), Trend(periods, 202611));
+        Assert.Equal((0, 2), Trend(periods[..4], periods[1]));
     }
 
     [Fact]
