@@ -116,15 +116,16 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var ar = await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None);
-        var masters = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
-        var custom = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.ProjectCustomTabFields WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
-        _out.WriteLine($"LIVE: {ar.ProjectRows.Count} AR project rows; jobs with more than one blank-WBS2 PR row today: {masters}; with more than one blank-WBS2 custom-field row: {custom}");
+        var wbs2Only = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        var masters = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' AND LTRIM(RTRIM(COALESCE(WBS3,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        var custom = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.ProjectCustomTabFields WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' AND LTRIM(RTRIM(COALESCE(WBS3,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        _out.WriteLine($"LIVE: {ar.ProjectRows.Count} AR project rows; jobs with more than one blank-WBS2 PR row today: {wbs2Only}; with more than one blank-WBS2-and-WBS3 PR row: {masters}; custom-field row: {custom}");
         LiveReport.RequireSample("AR project rows", ar.ProjectRows.Count, 20);
-        // The 18 known master joins that hold WBS2 blank but not WBS3 (OneRowPerKeyQueryRegistryTests.KnownMasterJoinsWithoutWbs3)
-        // repeat lines the day a job has a second blank-WBS2 row. Today there is none; this fails when there is.
+        // Every master join holds WBS2 and WBS3 blank (the known list in OneRowPerKeyQueryRegistryTests is empty since
+        // 21 Dec, fin-r2d), so a job with two such rows (NULL beside blank) is the one case left that repeats lines.
         Assert.True(masters == 0 && custom == 0,
-            $"{masters} jobs hold more than one blank-WBS2 PR row and {custom} more than one blank-WBS2 custom-field row: every master join " +
-            "listed in OneRowPerKeyQueryRegistryTests.KnownMasterJoinsWithoutWbs3 now repeats their lines (D101 mechanism)");
+            $"{masters} jobs hold more than one blank-WBS2-and-WBS3 PR row and {custom} more than one such custom-field row: every master " +
+            "join (WBS1, WBS2 blank, WBS3 blank) now repeats their lines (D101 mechanism)");
 
         var dupes = Repeats(ar.ProjectRows, r => r.Wbs1.Trim());
         Assert.True(dupes.Count == 0, "ArFinancialsService project rows repeat a WBS1: " + string.Join(", ", dupes.Take(20)));
@@ -274,7 +275,7 @@ WHERE a.TableNo = {table.TableNo}");
     /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, RecentBilledService.LoadAsync,
     /// BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync (periods 202401..202612), RevenueLoader.Load (snapshot
     /// jobs), ProjectAnalyticsService.LoadProjectRowsSync, the snapshot's client rollups, and the Collections picker's Deltek
-    /// rows for 12 clients. DOES NOT COMPARE: the PMTools window code-behind queries (CalendarHeatmapPanel,
+    /// rows for 12 clients, each list as a set. DOES NOT COMPARE: the order of rows (tied rows reorder with the plan); the PMTools window code-behind queries (CalendarHeatmapPanel,
     /// StaffHoursDetailWindow, StaffUtilizationWindow) or ArAgingRule (Mcp database), which no test reaches. A same-class
     /// fault it would NOT catch: a fix that changes a result only when a job has two master rows (none today), since both
     /// runs then read the same rows; and Deltek data that changes between the two runs shows as a difference.
@@ -289,7 +290,9 @@ WHERE a.TableNo = {table.TableNo}");
         var json = new System.Text.Json.JsonSerializerOptions { IncludeFields = true, ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles };
         json.Converters.Add(new CentsConverter());
         var lines = new List<string>();
-        void Add(string name, object? value) => lines.Add(name + " " + System.Text.Json.JsonSerializer.Serialize(value, json));
+        // Rows are compared as a set: tied rows of an ORDER BY come back in another order when the plan changes (seen
+        // 21 Dec: AR invoices with equal days past due, Historical jobs with equal fee), which is not a different result.
+        void Add(string name, object? value) => lines.Add(name + " " + Canonical(System.Text.Json.JsonSerializer.SerializeToNode(value, json))?.ToJsonString());
 
         Add("ArFinancialsService.LoadAsync", await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None));
         Add("WipFinancialsService.LoadAsync", await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true));
@@ -326,6 +329,22 @@ WHERE a.TableNo = {table.TableNo}");
         if (before.Length != lines.Count) diff.Add($"{before.Length} lines before, {lines.Count} now");
         _out.WriteLine($"fingerprint compared: {lines.Count} loaders, {diff.Count} differ");
         Assert.True(diff.Count == 0, "results differ from the fingerprint in " + path + " (this run: " + path + ".now):\n  " + string.Join("\n  ", diff));
+    }
+
+    private static System.Text.Json.Nodes.JsonNode? Canonical(System.Text.Json.Nodes.JsonNode? node)
+    {
+        switch (node)
+        {
+            case System.Text.Json.Nodes.JsonArray a:
+                var items = a.Select(i => Canonical(i?.DeepClone())).Select(i => (Text: i?.ToJsonString() ?? "null", Node: i)).OrderBy(x => x.Text, StringComparer.Ordinal).ToList();
+                return new System.Text.Json.Nodes.JsonArray(items.Select(x => x.Node).ToArray());
+            case System.Text.Json.Nodes.JsonObject o:
+                var copy = new System.Text.Json.Nodes.JsonObject();
+                foreach (var kv in o) copy[kv.Key] = Canonical(kv.Value?.DeepClone());
+                return copy;
+            default:
+                return node;
+        }
     }
 
     private sealed class CentsConverter : System.Text.Json.Serialization.JsonConverter<double>

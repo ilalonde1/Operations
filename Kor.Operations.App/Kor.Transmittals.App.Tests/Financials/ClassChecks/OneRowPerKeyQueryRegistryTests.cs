@@ -222,8 +222,9 @@ public sealed class OneRowPerKeyQueryRegistryTests
 
     /// <summary>
     /// NEW INSTANCES (latent, row 10464): joins to a project MASTER row (dbo.PR / dbo.ProjectCustomTabFields) that hold
-    /// WBS2 blank but not WBS3 - the D101 mechanism, fixed only in LoadBaseProjectsSync. A job with a second blank-WBS2
-    /// row would repeat every line joined to it. Deltek holds none today (OneRowPerKeyLiveTests.PerWbs1 asserts that), so
+    /// WBS2 blank but not WBS3 - the D101 mechanism. C4 found 18 (D101 fixed LoadBaseProjectsSync only); D18 fixed one and
+    /// fin-r2d the other 17 on 21 Dec, so the list is EMPTY and any new such join fails here. A job with a second blank-WBS2
+    /// row would repeat every line joined to it. Deltek holds none today (OneRowPerKeyLiveTests.PerWbs1 prints that), so
     /// they cannot fail live; this list holds them visible. Counted per file: a new such join, or one fixed, fails until
     /// the list is changed. Text check only (it reads the ON clause up to the next JOIN / WHERE / GROUP BY / quote).
     /// </summary>
