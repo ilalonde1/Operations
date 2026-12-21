@@ -129,27 +129,17 @@ namespace Kor.Operations.Financials
                 await Task.WhenAll(tasks).ConfigureAwait(false);
 
             // Fetch the Mcp active-collections-case invoice set via the
-            // composition-supplied provider. Best-effort: a Mcp outage
-            // degrades the AR tile to the legacy single number, never blocks
-            // the executive summary.
-            IReadOnlySet<(string Wbs1, string Invoice)>? activeCaseInvoices = null;
-            if (_activeCollectionsProvider is not null)
-            {
-                try
-                {
-                    activeCaseInvoices = await _activeCollectionsProvider(ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    Log.ForContext<ExecutiveSummaryService>().Warning(ex, "Active collections invoice set fetch failed; AR tile will not show split.");
-                }
-            }
+            // composition-supplied provider. Best-effort: a Mcp outage never
+            // blocks the executive summary; D12 says the split is unknown then.
+            var (activeCaseInvoices, collectionsSplitUnknownReason) = await ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
 
             ExecutiveSummaryDeltekData? deltek = null;
             try
             {
                 if (snap != null)
                     deltek = await _deltek.TryLoadAsync(snap.Rows.Select(r => r.Wbs1), activeCaseInvoices, ct).ConfigureAwait(false);
+                if (deltek != null)
+                    deltek = deltek with { CollectionsSplitUnknownReason = collectionsSplitUnknownReason };
             }
             catch (Exception ex)
             {
@@ -171,6 +161,29 @@ namespace Kor.Operations.Financials
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// D12 (Codex 20 Dec, Executive half): the active-collections-case invoice set and, when it is not known, why.
+        /// A provider that is missing, returns null or throws gives (null, reason): the split is UNKNOWN. An empty set
+        /// is a known "no invoice on a case" (null reason). Same three outcomes and wording as the Clients view
+        /// (FinancialsService.LoadSnapshotAsync); a failed lookup used to read as 0 in collections.
+        /// </summary>
+        internal static async Task<(IReadOnlySet<(string Wbs1, string Invoice)>? Set, string? UnknownReason)> ActiveCaseInvoicesAsync(
+            ActiveCollectionsInvoiceProvider? provider, CancellationToken ct)
+        {
+            if (provider is null) return (null, "the collections cases are not configured on this machine");
+            try
+            {
+                var set = await provider(ct).ConfigureAwait(false);
+                return set is null ? (null, "the collections cases are not configured on this machine") : (set, null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                Log.ForContext<ExecutiveSummaryService>().Warning(ex, "Active collections invoice set fetch failed; the AR tile shows the split as unknown.");
+                return (null, "the collections cases could not be read");
+            }
         }
 
         internal static ExecutiveSummaryResult Build(
@@ -354,7 +367,13 @@ namespace Kor.Operations.Financials
                 // actually applied.
                 var collectionsDetail = string.Empty;
                 var collectionsInline = string.Empty;
-                if (deltek.ArFirmwideOutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor)
+                // D12 (Codex 20 Dec): a lookup that did not run is "unknown", never "none of it is in collections".
+                if (deltek.CollectionsSplitUnknownReason is { } unknownReason)
+                {
+                    collectionsDetail = $" Whether any of it is on active legal collections cases is unknown: {unknownReason}.";
+                    collectionsInline = "collections split unknown";
+                }
+                else if (deltek.ArFirmwideOutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor)
                 {
                     collectionsDetail = string.Format(
                         CultureInfo.CurrentCulture,

@@ -98,10 +98,11 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
     };
 
-    /// <summary>Fields no read failure zeroes: configured FX rates and the two message lists that REPORT failures.</summary>
+    /// <summary>Fields no read failure zeroes: configured FX rates, the two message lists that REPORT failures, and the
+    /// reason the collections-case lookup did not run (D12: it reports a failure, of an HTTP lookup, not a Deltek read).</summary>
     internal static readonly string[] Unguarded =
     {
-        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages",
+        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
     };
 
     private static readonly Regex FailureWords = new("fail|unavailable|could not|not loaded", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

@@ -102,7 +102,10 @@ public sealed record ExecutiveSummaryDeltekData(
     int? GlPnlMaxPostedPeriod = null,
     bool GlPnlDataLoaded = false,
     // The period of the series' last point: the last CLOSED period, so the open month's activity is not in it.
-    string SeriesLatestPeriod = "");
+    string SeriesLatestPeriod = "",
+    // D12 (Codex 20 Dec): set (by ExecutiveSummaryService) when the active-collections-case lookup did not run, so the
+    // in-collections split above is unknown, not zero. Null = the lookup ran (an empty set is a known zero).
+    string? CollectionsSplitUnknownReason = null);
 
 public sealed record TrendPayerAmountRow(
     string Wbs1,
