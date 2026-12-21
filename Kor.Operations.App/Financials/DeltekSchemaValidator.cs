@@ -129,6 +129,7 @@ WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = ? AND COLUMN_NAME = ?;";
     private static string SafeSource(OdbcConnection cn)
     {
         try { return $"{cn.DataSource}|{cn.Database}"; }
+        // silent-catch OK: only the cache KEY's label; an unreadable source keys as "(unknown source)", the check still runs.
         catch (Exception ex) when (ex is InvalidOperationException or OdbcException) { return "(unknown source)"; }
     }
 
