@@ -97,6 +97,33 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Equal(row.WeightedPctBilledWithUnposted.ToString("P0"), billed.Value);   // the grid's "Billed" column (60%)
     }
 
+    // ── D22 round 2 (row 10464, fin-r2g): the detail shows the error Estimation Accuracy ranks, beside the signed delta ──
+
+    [Theory]
+    [InlineData("Project Manager", "Eng Estimate Error", "50 hrs over 2 jobs")]
+    [InlineData("Drafting Manager", "Draft Estimate Error", "30 hrs over 3 jobs")]
+    public void D22_TheDetail_ShowsTheRankedMeanAbsoluteError_WithItsJobCount(string role, string label, string expected)
+    {
+        // +50 / -50 on two jobs: the signed mean delta is 0, the ranked error 50 (and 30 over 3 drafting jobs).
+        var row = new PmPerformanceSummaryRow
+        {
+            Pm = "Alice", ProjectCount = 3, AvgEngDelta = 0, MeanAbsEngError = 50, EstimatedEngJobs = 2,
+            AvgDraftDelta = 0, MeanAbsDraftError = 30, EstimatedDraftJobs = 3,
+        };
+        var vm = new HistoricalAnalyticsViewModel();
+
+        vm.SetPmSummaryDetail(row, role);
+
+        var labels = vm.DetailMetrics.Select(m => m.Label).ToList();
+        var error = vm.DetailMetrics.SingleOrDefault(m => m.Label == label);
+        Assert.True(error is not null, $"{role}: the detail has no '{label}' (shows: {string.Join(", ", labels)})");
+        Assert.Equal(expected, error!.Value);
+        // Beside the signed delta it is ranked against, not in place of it.
+        var delta = role.Contains("Drafting", StringComparison.Ordinal) ? "Avg Draft Delta" : "Avg Eng Delta";
+        Assert.Equal(labels.IndexOf(delta) + 1, labels.IndexOf(label));
+        Assert.DoesNotContain("Delta", vm.DetailMetrics.Single(m => m.Label == "Estimation Accuracy").Tooltip, StringComparison.Ordinal);
+    }
+
     // ── D21: billing velocity ───────────────────────────────────────────────────────────────────
 
     private static readonly DateTime Jan1 = new(2025, 1, 1);
