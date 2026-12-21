@@ -267,7 +267,7 @@
 
                                 <TextBlock Grid.Row="1" Text="{Binding ValueText}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"
                                            TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding ValueText}"/>
+                                           ToolTip="{Binding ValueToolTip}"/>
 
                                 <!-- One-line headline footnote — populated by KPIs that have material
                                      context worth showing without drill-in (e.g., AR Outstanding's
