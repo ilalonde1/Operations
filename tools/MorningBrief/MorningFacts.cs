@@ -411,12 +411,12 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
             + $"unposted {Money(p.UnpostedFeeBilled)}; backlog {Money(p.Backlog)}; billed {P(p.PercentBilled)}.",
         KpiBillingsRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: billed {Money(p.FeeBilled)}; unposted {Money(p.UnpostedFeeBilled)}; "
             + $"fee {Money(p.Fee)}; billed {P(p.PercentBilled)}; contribution {P(p.ContributionPercent)}.",
-        KpiBudgetBurnRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: {N(p.EngHours)} engineering hours / {N(p.EngBudget)} budget; "
+        KpiBudgetBurnRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: {N(p.EngHours)} engineering + drafting hours / {N(p.EngBudget)} budget; "
             + $"used {P(p.PercentUsed)}; remaining {N(p.RemainingHours)} hours.",
         KpiDeliveryRiskRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: delivery risk {p.DeliveryRisk}; budget {p.BudgetStatus}; "
             + $"engineering used {P(p.PercentEngUsed)}; remaining {N(p.RemainingHours)} hours.",
         KpiUtilizationRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: {N(p.BillableHours)} billable / {N(p.TotalHours)} recorded hours; "
-            + $"nonbillable {N(p.NonBillableHours)} hours; utilization {P(p.UtilizationPct)}.",
+            + $"nonbillable {N(p.NonBillableHours)} hours; utilization {(p.TotalHours > 0 ? P(p.UtilizationPct) : "not measurable (corrections only)")}.",
         TrendPayerRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}, payer {p.PayerName}: amount {Money(p.Amount)}; "
             + $"earned {Money(p.RevenueAmount)}; invoiced {Money(p.BilledAmount)}; AR {Money(p.ArOutstandingAmount)}.",
         _ => throw new ArgumentException("Unsupported Executive Summary drilldown row.", nameof(row)),

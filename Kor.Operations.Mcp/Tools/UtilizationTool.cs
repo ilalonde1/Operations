@@ -50,7 +50,7 @@ public sealed class UtilizationTool
                 pct = result.Pct,
                 billableHours = result.BillableHours,
                 totalHours = result.TotalHours,
-                nonBillableHours = Math.Max(0.0, result.TotalHours - result.BillableHours),
+                nonBillableHours = result.TotalHours - result.BillableHours, // a net correction keeps its sign, as on the screen (E4)
                 windowDays = 30,
                 topProjects = result.ProjectRows.Take(50).Select(r => new
                 {
