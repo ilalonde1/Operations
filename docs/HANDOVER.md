@@ -1,6 +1,42 @@
 # Operations - HANDOVER
 
-## STATE NOW - 20 Dec 14:29 (session 458ed34b, Operations lead, financials; handover before Ian's reboot). Read first.
+## STATE NOW - 20 Dec 18:26, date read (session b52e9c92, Operations lead, financials; handover at ~730k context). Read first.
+
+**Where it stands.** origin/develop = afafe465 + this handover commit; nothing of mine unpushed; 0 tracked changes. Ian's PC
+runs develop d95ed9f0, installed by the SD lead at 16:43 (#157095): all of today's work except the review-sheet button
+fix (afafe465), which arrives with the next install. My Debug app (pid 8764, Performance Summary) may still be open:
+close it through its window before launching another (one copy at a time).
+
+**NEXT, in order:**
+1. **Board row 10373 (#157098, Ian 18:2x):** rename "Historical" to **"Analytics & Insights"** wherever a person sees it.
+   Ian: "it's more than just performance and projects - there's client info as well". That means the Financials launcher
+   button, the window title (HistoricalAnalyticsWindow.xaml:8), the Help title (HistoricalAnalyticsHelpWindow.xaml:4),
+   Help/Ask text, the Ask provider name (HistoricalAnalyticsViewModel.cs ~1157), and the KPI Dictionary category if it
+   shows "Historical" (Financials/MetricDefinitions/Definitions.Historical.cs, not checked). Class names stay. Grep
+   HistoricalAnalyticsBtn_Click for every entry point first.
+   Then the **Financials Overview top bar** (FinancialsWindow.xaml ~100-230, tab row, KPI strip), all four of Ian's picks:
+   - a "Which projects?" group: Hot list (60) / All active, each with a one-line description;
+   - the Eng/Draft/Target rate boxes, Peer-Based/Target Rate and Recalculate behind a "Budget assumptions" button, plain
+     labels, keeping the existing rate tooltip text (lines 170-186);
+   - the tabs as cards with a one-line description, and Staff Utilization / Analytics & Insights / Collections as separate
+     "Open in its own window" cards;
+   - the KPI strip under plain headings (Money / Hours / Remaining work).
+   No numbers change. Model it on the Historical filter bar (HistoricalAnalyticsViewModel.FilterBar.cs + its XAML). Done
+   when it's tested, reviewed, pushed and looked at in the Debug app.
+2. **Row 10365:** Ian's look at the grades (Performance Summary). Close it with his words.
+
+**Done today (session b52e9c92), all reviewed (5782-5819) and pushed:**
+- filter-bar VM test;
+- YoY "in progress" label (#157079);
+- Performance Summary made plain (#157088);
+- billable-time trend, shown not scored, built after its stability test; value trend and job consistency dropped (#157087);
+- Workload Pattern removed (row 10371 done, #157090);
+- passwords: row 10372 dropped on Ian's word (#157091);
+- "Why you can trust this grade" box + a review sheet per person (Review sheet (PDF) button; Documents\KOR Review Sheets)
+  (#157094, #157096).
+Ian on the sheet: two pages is fine; do not squeeze to one page.
+
+## EARLIER TODAY - 20 Dec 14:29 (session 458ed34b; kept for its detail on the grade)
 
 **Where it stands.** origin/develop = 22b3dba4 at 20 Dec 15:0x (d273f998 at 14:29 held the SD session's 10369/10370 work); none unpushed;
 the working tree holds only other sessions' untracked docs. **NO RELEASE until Ian says** (#157032): his desktop shortcut
