@@ -43,7 +43,12 @@ public sealed class DmPerformanceTool
         var n = Math.Clamp(topN ?? 10, 1, 50);
         try
         {
-            var projectRows = await Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            var projectsTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
+            var timelineTask = Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken);
+            await Task.WhenAll(projectsTask, timelineTask).ConfigureAwait(false);
+            // The jobs the screen ranks by default (hours and a fee), so the scores are the screen's.
+            var projectRows = projectsTask.Result.Where(r => r.HasHoursAndFee).ToList();
+            _projects.AttachRevenueTimelines(projectRows, timelineTask.Result);   // months to first bill, % billed within 6 months
             var rows = DmPerformanceService.Build(projectRows);
 
             var payload = new
@@ -57,7 +62,8 @@ public sealed class DmPerformanceTool
                         dm = r.Pm,
                         projectCount = r.ProjectCount,
                         totalFee = r.TotalFee,
-                        totalFeeBilled = r.TotalFeeBilled,
+                        totalFeeBilled = r.TotalFeeBilled, // posted to Deltek only
+                        totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
                         totalEngHrs = r.TotalEngHrs,
                         totalDraftHrs = r.TotalDraftHrs,
                         totalSubCost = r.TotalSubCost,
@@ -79,7 +85,9 @@ public sealed class DmPerformanceTool
                         pctBilledWithin6Months = r.PctBilledWithin6Months,
                     }),
                 methodology =
-                    "Canonical KOR Drafting Manager performance per DmPerformanceService. Groups visible firmwide historical projects by DraftingManager, " +
+                    "Canonical KOR Drafting Manager performance per DmPerformanceService. Groups by DraftingManager the projects the Analytics screen shows by default (production hours and a fee); " +
+                    "totalFeeBilled = posted to Deltek, totalFeeBilledWithUnposted adds invoices issued but not yet posted (the screen's Billed column); " +
+                    "avgMonthsToFirstBill null = no project has a first bill; " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. Drafting managers are scored on " +
                     "DRAFTING hours: DeliveryHealthScore = % of projects with a drafting budget whose drafting hours are within it " +

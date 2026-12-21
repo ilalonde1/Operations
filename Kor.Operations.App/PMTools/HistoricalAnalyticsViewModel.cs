@@ -817,7 +817,7 @@ namespace Kor.Operations.PMTools
             else if (_selectedHoursFilter == "Has Fee")
                 filtered = filtered.Where(r => r.TotalFee > 0);
             else if (_selectedHoursFilter == "Has Hours + Fee")
-                filtered = filtered.Where(r => r.TotalEngDraft > 0 && r.TotalFee > 0);
+                filtered = filtered.Where(r => r.HasHoursAndFee);
             else if (_selectedHoursFilter == "Fee ≥ $25K")
                 filtered = filtered.Where(r => r.TotalFee >= 25_000);
             else if (_selectedHoursFilter == "Fee ≥ $25K + Hours")
