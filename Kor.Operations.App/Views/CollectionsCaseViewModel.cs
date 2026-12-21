@@ -405,6 +405,12 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
             Status = newStatus;
             saved = true;
         }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or OperationCanceledException)
+        {
+            Serilog.Log.Warning(ex, "Collections case save got no answer; its outcome is unknown.");
+            // Second review 21 Dec (D53): the request went out and no answer came back, so the server may have saved it.
+            ErrorMessage = "The save could not be confirmed: the server did not answer. Close this case and open it again to see what was saved before changing anything else.";
+        }
         catch (Exception ex)
         {
             ErrorMessage = $"Not saved: {ex.Message} The case still reads {_status}.";

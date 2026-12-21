@@ -24,22 +24,29 @@ public sealed class TrendPayerRowVm
         string pm,
         string payerName,
         double amount,
-        double revenueAmount,
-        double billedAmount,
-        double arOutstandingAmount)
+        double? revenueAmount,
+        double? billedAmount,
+        double? arOutstandingAmount)
     {
         Wbs1 = wbs1 ?? string.Empty;
         ProjectName = projectName ?? string.Empty;
         Pm = pm ?? string.Empty;
         PayerName = payerName ?? string.Empty;
         AmountText = amount.ToString("C0", CultureInfo.CurrentCulture);
-        RevenueText = revenueAmount.ToString("C0", CultureInfo.CurrentCulture);
-        BilledText = billedAmount.ToString("C0", CultureInfo.CurrentCulture);
-        UnbilledText = (revenueAmount - billedAmount).ToString("C0", CultureInfo.CurrentCulture);
-        ArOutstandingText = arOutstandingAmount.ToString("C0", CultureInfo.CurrentCulture);
-        var billedVsRevenue = Math.Abs(revenueAmount) <= AnalyticsThresholds.RoundingDollarFloor ? 0.0 : (billedAmount / revenueAmount);
-        BilledVsRevenueText = billedVsRevenue.ToString("P1", CultureInfo.CurrentCulture);
-        var arVsBilled = Math.Abs(billedAmount) <= AnalyticsThresholds.RoundingDollarFloor ? 0.0 : (arOutstandingAmount / billedAmount);
-        ArVsBilledText = arVsBilled.ToString("P1", CultureInfo.CurrentCulture);
+        RevenueText = Money(revenueAmount);
+        BilledText = Money(billedAmount);
+        UnbilledText = Money(revenueAmount - billedAmount);
+        ArOutstandingText = Money(arOutstandingAmount);
+        BilledVsRevenueText = Ratio(billedAmount, revenueAmount);
+        ArVsBilledText = Ratio(arOutstandingAmount, billedAmount);
     }
+
+    /// <summary>E1 (second review 21 Dec): an amount that could not be read is a dash, never $0.</summary>
+    internal static string Money(double? amount) => amount?.ToString("C0", CultureInfo.CurrentCulture) ?? "—";
+
+    /// <summary>E1/E8: a share of a positive amount only; with nothing (or a credit) to divide by it is "n/a", never 0%.</summary>
+    internal static string Ratio(double? part, double? whole)
+        => part is null || whole is null ? "—"
+            : whole > AnalyticsThresholds.RoundingDollarFloor ? (part.Value / whole.Value).ToString("P1", CultureInfo.CurrentCulture)
+            : "n/a";
 }

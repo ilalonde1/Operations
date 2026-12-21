@@ -30,6 +30,11 @@
                                FontWeight="SemiBold"
                                Margin="0,8,0,0"
                                Visibility="{Binding ValueVisibility}"/>
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{StaticResource Text.Secondary}"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0"
+                               Visibility="{Binding TrendStatusVisibility}"/>
                 </StackPanel>
 
                 <Border Grid.Column="1"

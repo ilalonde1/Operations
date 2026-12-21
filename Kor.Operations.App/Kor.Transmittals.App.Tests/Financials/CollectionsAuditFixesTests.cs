@@ -57,6 +57,16 @@ public sealed class CollectionsAuditFixesTests
         Assert.Empty(rows);
     }
 
+    /// <summary>Second review 21 Dec, R2: an answer that parses but is incomplete is an error too.</summary>
+    [Fact]
+    public async Task R2_AnIncompleteAnswer_IsAnError()
+    {
+        await Assert.ThrowsAsync<CollectionsUnavailableException>(
+            () => ClientAnswering(HttpStatusCode.OK, "[{}]").GetActiveCaseInvoicesAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<CollectionsUnavailableException>(
+            () => ClientAnswering(HttpStatusCode.OK, "{\"header\":{\"id\":7,\"clientID\":\"C\",\"status\":\"Open\",\"invoiceCount\":2},\"invoices\":[]}").GetDetailAsync(7, CancellationToken.None));
+    }
+
     private static ClientArInvoiceDto Ar(string inv, decimal outstanding, string currency = "CAD", long? activeCase = null)
         => new("31000", inv, "Job", currency, outstanding, outstanding, new DateTime(2026, 1, 1), 300, activeCase);
 

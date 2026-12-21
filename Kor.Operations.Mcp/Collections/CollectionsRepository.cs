@@ -103,7 +103,8 @@ WHERE cc.ClientID = @ClientID
         if (string.IsNullOrEmpty(clientId)
             || !System.Text.RegularExpressions.Regex.IsMatch(clientId, "^[A-Za-z0-9_-]+$"))
         {
-            return Array.Empty<ClientArInvoiceRow>();
+            // R2 (second review 21 Dec): an ID this read cannot use is an error, not "this client has no open AR".
+            throw new ArgumentException($"The client ID '{clientId}' cannot be read (only letters, digits, '_' and '-').", nameof(clientId));
         }
 
         var sql = BuildOpenArSql(clientId);
@@ -181,9 +182,11 @@ FROM OPENQUERY([DELTEK_VP], '{quoted}') AS t
 OUTER APPLY (
     SELECT TOP 1 cc.Id
     FROM Mcp.CollectionsCaseInvoice cci
-    INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId AND cc.Status <> N'Resolved'
+    INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
     WHERE cci.WBS1 = t.WBS1 AND cci.InvoiceNumber = t.Invoice
-    ORDER BY cc.Id
+    -- R2a (second review 21 Dec): the case that holds it, resolved or not. An invoice is only ever on one case (Ian;
+    -- UQ_McpCollectionsCaseInvoice_Invoice), so one on a resolved case was offered as free and then refused on save.
+    ORDER BY CASE WHEN cc.Status <> N'Resolved' THEN 0 ELSE 1 END, cc.Id
 ) ac
 ORDER BY t.InvoiceDate ASC, t.Invoice ASC;";
     }
@@ -325,6 +328,15 @@ ORDER BY AddedAt;";
         return new CollectionsCaseDetailRow(header, invoices);
     }
 
+    /// <summary>The links a save takes off a case and puts on it; one that is on it and still wanted is in neither.</summary>
+    public static (List<InvoiceRef> Remove, List<InvoiceRef> Add) LinkChanges(IReadOnlyList<InvoiceRef> onCase, IReadOnlyList<InvoiceRef> wanted)
+    {
+        static (string, string) Key(InvoiceRef i) => (i.WBS1.Trim().ToUpperInvariant(), i.InvoiceNumber.Trim().ToUpperInvariant());
+        var have = onCase.Select(Key).ToHashSet();
+        var want = wanted.Select(Key).ToHashSet();
+        return (onCase.Where(i => !want.Contains(Key(i))).ToList(), wanted.Where(i => !have.Contains(Key(i))).DistinctBy(Key).ToList());
+    }
+
     private static async Task ReplaceInvoicesInternalAsync(
         SqlTransaction tx,
         long caseId,
@@ -334,13 +346,31 @@ ORDER BY AddedAt;";
     {
         var conn = tx.Connection ?? throw new InvalidOperationException("Transaction connection is not available.");
 
-        const string deleteSql = @"
-DELETE FROM Mcp.CollectionsCaseInvoice
-WHERE CaseId = @CaseId;";
-
-        await using (var cmd = new SqlCommand(deleteSql, conn, tx))
+        // R1 (second review 21 Dec): only the links that changed are written. Deleting and re-inserting every link gave
+        // each one the date and name of the last save, so who put an invoice on the case, and when, was lost.
+        var onCase = new List<InvoiceRef>();
+        await using (var cmd = new SqlCommand("SELECT WBS1, InvoiceNumber FROM Mcp.CollectionsCaseInvoice WHERE CaseId = @CaseId;", conn, tx))
         {
             cmd.Parameters.AddWithValue("@CaseId", caseId);
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                onCase.Add(new InvoiceRef(reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        var (remove, add) = LinkChanges(onCase, invoices);
+
+        const string deleteSql = @"
+DELETE FROM Mcp.CollectionsCaseInvoice
+WHERE CaseId = @CaseId AND WBS1 = @WBS1 AND InvoiceNumber = @InvoiceNumber;";
+
+        foreach (var invoice in remove)
+        {
+            await using var cmd = new SqlCommand(deleteSql, conn, tx);
+            cmd.Parameters.AddWithValue("@CaseId", caseId);
+            cmd.Parameters.AddWithValue("@WBS1", invoice.WBS1);
+            cmd.Parameters.AddWithValue("@InvoiceNumber", invoice.InvoiceNumber);
             await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
@@ -350,7 +380,7 @@ INSERT INTO Mcp.CollectionsCaseInvoice
 VALUES
     (@CaseId, @WBS1, @InvoiceNumber, @AddedBy);";
 
-        foreach (var invoice in invoices)
+        foreach (var invoice in add)
         {
             await using var cmd = new SqlCommand(insertSql, conn, tx);
             cmd.Parameters.AddWithValue("@CaseId", caseId);

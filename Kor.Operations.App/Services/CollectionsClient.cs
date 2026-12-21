@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -54,12 +55,27 @@ internal sealed class CollectionsClient
     // the Financials KPI layer to segregate Outstanding into "regular" vs
     // "in collections" without per-case lookups.
     internal async Task<IReadOnlyList<ActiveCaseInvoiceDto>> GetActiveCaseInvoicesAsync(CancellationToken ct)
-        => await GetAsync<IReadOnlyList<ActiveCaseInvoiceDto>>("/collections/active-invoices", ct).ConfigureAwait(false)
-           ?? Array.Empty<ActiveCaseInvoiceDto>();
+    {
+        var rows = await GetAsync<IReadOnlyList<ActiveCaseInvoiceDto>>("/collections/active-invoices", ct).ConfigureAwait(false)
+                   ?? Array.Empty<ActiveCaseInvoiceDto>();
+        // R2 (second review 21 Dec): a row with no job or invoice number would match nothing and read as "none in collections".
+        return rows.Any(r => string.IsNullOrWhiteSpace(r?.wbS1) || string.IsNullOrWhiteSpace(r?.invoiceNumber)) ? throw Incomplete() : rows;
+    }
+
+    private static CollectionsUnavailableException Incomplete()
+        => new("Collections could not be read (the server's answer was incomplete).");
 
     /// <summary>Null only when the server says the case does not exist (404); a failed read throws.</summary>
     internal async Task<CollectionsCaseDetailDto?> GetDetailAsync(long id, CancellationToken ct)
-        => await GetAsync<CollectionsCaseDetailDto>($"/collections/{id}", ct, notFoundIsNull: true).ConfigureAwait(false);
+    {
+        var detail = await GetAsync<CollectionsCaseDetailDto>($"/collections/{id}", ct, notFoundIsNull: true).ConfigureAwait(false);
+        if (detail is null) return null;
+        // R2: saving sends the case's whole invoice list, so a case whose list did not arrive complete is not opened.
+        return detail.header is null || detail.invoices is null || detail.invoices.Count != detail.header.invoiceCount
+               || detail.invoices.Any(i => string.IsNullOrWhiteSpace(i?.wbS1) || string.IsNullOrWhiteSpace(i?.invoiceNumber))
+            ? throw Incomplete()
+            : detail;
+    }
 
     internal async Task<IReadOnlyList<ClientArInvoiceDto>> GetArByClientAsync(string clientId, CancellationToken ct)
         => await GetAsync<IReadOnlyList<ClientArInvoiceDto>>($"/collections/ar-by-client/{Uri.EscapeDataString(clientId)}", ct).ConfigureAwait(false)

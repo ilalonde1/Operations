@@ -294,7 +294,7 @@ public sealed class ExecutiveSummaryDeltekLoader
 
             // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
             if (cashOk && !cash.OverlayLoaded) loaderFailures.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
-            return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures)
+            return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
                 with
                 {
                     ArLoaded = arOk,
@@ -331,20 +331,23 @@ public sealed class ExecutiveSummaryDeltekLoader
     /// (Batch 5), Net Multiplier=0.00 from the .00 account-format mismatch
     /// (Batches 21–23). For tiles where firmwide $0 is structurally
     /// implausible at a 50-person AEC firm, flag it on the same banner that
-    /// surfaces loader exceptions.
+    /// surfaces loader exceptions. Only for a read that worked (E1, second review 21 Dec): a failed one is already named,
+    /// and a negative balance is not "$0".
     /// </summary>
     private static List<string> DetectSuspiciousZeros(
         CashFinancialsResult cash,
         ArFinancialsResult ar,
-        FirmHealthResult firmHealth)
+        FirmHealthResult firmHealth,
+        bool cashRead,
+        bool arRead)
     {
         var issues = new List<string>();
         const double zeroThreshold = AnalyticsThresholds.RoundingDollarFloor;
 
-        if (cash.CombinedCadEquivalent <= zeroThreshold)
+        if (cashRead && Math.Abs(cash.CombinedCadEquivalent) <= zeroThreshold)
             issues.Add("Cash Position firmwide is $0 — likely no GLSummary entries for whitelisted bank accounts, or whitelist/format mismatch.");
 
-        if (ar.FirmwideOutstandingCadEquiv <= zeroThreshold)
+        if (arRead && Math.Abs(ar.FirmwideOutstandingCadEquiv) <= zeroThreshold)
             issues.Add("AR Outstanding firmwide is $0 — predicate likely filtered every row (SQL contamination, missing column, or empty AR table).");
 
         if (firmHealth.DataLoaded)
@@ -368,11 +371,13 @@ public sealed class ExecutiveSummaryDeltekLoader
         GlPnlT12moLoadResult glPnl,
         IReadOnlyList<string> scopedWbs1,
         IReadOnlyList<string> schemaDrift,
-        IReadOnlyList<string> loaderFailures)
+        IReadOnlyList<string> loaderFailures,
+        bool cashRead,
+        bool arRead)
     {
         // Fold Type-3 silent-zero issues into the loader-failures banner.
         var combinedFailures = loaderFailures.ToList();
-        combinedFailures.AddRange(DetectSuspiciousZeros(cash, ar, firmHealth));
+        combinedFailures.AddRange(DetectSuspiciousZeros(cash, ar, firmHealth, cashRead, arRead));
         var scopedArOutstanding = 0.0;
         if (scopedWbs1.Count > 0)
         {

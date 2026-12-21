@@ -40,6 +40,15 @@ namespace Kor.Operations.Financials
         // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
         private const string ArReadFailed = "The AR read from Deltek failed";
 
+        /// <summary>E1 (second review 21 Dec): the breakdown flag is false both when the amounts could not be read (no rows)
+        /// and when only the project names could not (the rows and their amounts are good). These two tell them apart.</summary>
+        private static bool BreakdownAmountsRead(ExecutiveSummaryDeltekData d)
+            => d.RevenuePayerRowsLoaded || d.RevenuePayerRows.Count > 0 || d.BilledPayerRows.Count > 0;
+
+        private static string BreakdownFailedText(ExecutiveSummaryDeltekData d) => BreakdownAmountsRead(d)
+            ? " Some project names could not be read from Deltek."
+            : " The per-project breakdown could not be read, so no rows are listed.";
+
         private readonly FinancialsService _financials;
         private readonly SqlFinancialPortfolioSnapshotStore _portfolioStore;
         private readonly ExecutiveSummaryDeltekLoader _deltek;
@@ -876,14 +885,15 @@ namespace Kor.Operations.Financials
             // D63 (Codex 20 Dec): one row per project over the union of the revenue and billing breakdowns, built by key
             // before sorting. The revenue list used to start from revenue rows only, so a project billed with no
             // revenue vanished from the earned-gap list (and the 251st project of a top-250 list read as $0 AR).
-            List<TrendPayerRow> PayerRowsByProject(bool useRevenueAsAmount)
+            List<TrendPayerRow> PayerRowsByProject(bool useRevenueAsAmount, bool withArOnly = false)
             {
                 if (deltek == null) return new List<TrendPayerRow>();
                 static string Key(TrendPayerAmountRow x) => (x.Wbs1 ?? string.Empty).Trim();
                 var revenueByWbs = deltek.RevenuePayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
                 var billedByWbs = deltek.BilledPayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
                 var arByWbs = deltek.ArPayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
-                var nameByWbs = deltek.RevenuePayerRows.Concat(deltek.BilledPayerRows)
+                // E8 (second review 21 Dec): the billings list also carries projects with open AR and no billing, so its AR adds up.
+                var nameByWbs = deltek.RevenuePayerRows.Concat(deltek.BilledPayerRows).Concat(withArOnly ? deltek.ArPayerRows : Array.Empty<TrendPayerAmountRow>())
                     .GroupBy(Key, StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g => g.Key, g => g.First().PayerName, StringComparer.OrdinalIgnoreCase);
                 return nameByWbs.Keys
@@ -901,7 +911,8 @@ namespace Kor.Operations.Financials
                             Amount: useRevenueAsAmount ? revenue : billed,
                             RevenueAmount: revenue,
                             BilledAmount: billed,
-                            ArOutstandingAmount: ar);
+                            // E1 (second review 21 Dec): a failed AR read is "not known" on every row, never $0.
+                            ArOutstandingAmount: deltek.ArLoaded ? ar : null);
                     })
                     .OrderByDescending(r => r.Amount)
                     .ThenBy(r => r.PayerName, StringComparer.OrdinalIgnoreCase)
@@ -931,13 +942,13 @@ namespace Kor.Operations.Financials
                     deltek.Billed90) + RealtimeSegment("Real-time invoiced");
                 var payerRows = PayerRowsByProject(useRevenueAsAmount: true);
                 var topGap = payerRows
-                    .Select(r => new { r.PayerName, Gap = r.RevenueAmount - r.BilledAmount })
+                    .Select(r => new { r.PayerName, Gap = (r.RevenueAmount ?? 0) - (r.BilledAmount ?? 0) })
                     .OrderByDescending(x => x.Gap)
                     .FirstOrDefault();
                 // D62 (Codex 20 Dec): the windows are periods, not days ("30d / 90d" described the latest 1 and 3 periods).
                 var status = isAligned
                     ? "Unbilled gap is ~0 in both windows (earned and invoiced are aligned)."
-                    : (topGap != null && Math.Abs(topGap.Gap) > AnalyticsThresholds.RoundingDollarFloor)
+                    : (topGap != null && topGap.Gap > AnalyticsThresholds.RoundingDollarFloor)
                         ? string.Format(
                             CultureInfo.CurrentCulture,
                             "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}  •  Top unbilled project: {2} ({3:C0})",
@@ -946,7 +957,7 @@ namespace Kor.Operations.Financials
                             topGap.PayerName,
                             topGap.Gap)
                         : string.Format(CultureInfo.CurrentCulture, "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}", gap30, gap90);
-                if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so no rows are listed.";
+                if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
                 // C3-N2 (row 10464): the rows' AR column comes from the AR read; a failed one is said, not shown as $0 AR.
                 if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the rows' AR column is not filled.";
                 return new ExecutiveTrend("Revenue (Earned) (latest 1 / 3 periods)", v, status, deltek.RevenueSeries, payerRows, Scope: ScopeKind.Scoped, IsAligned: isAligned);
@@ -963,11 +974,13 @@ namespace Kor.Operations.Financials
                     "Latest period: Invoiced {0:C0} | Last 3 periods: Invoiced {1:C0}",
                     deltek.Billed30,
                     deltek.Billed90) + RealtimeSegment("Real-time");
-                var payerRows = PayerRowsByProject(useRevenueAsAmount: false);
+                var amountsRead = BreakdownAmountsRead(deltek);
+                var payerRows = PayerRowsByProject(useRevenueAsAmount: false, withArOnly: amountsRead);
                 // D64 (Codex 20 Dec): exposure = AR / billing of the last 3 periods only when that billing is positive.
                 // AR 500 with no billing used to show 0% exposure, and a credit-only base a negative ratio; both are now
                 // "not measurable", and projects with open AR but no positive recent billing are counted on their own.
-                var arNoBilling = deltek.ArPayerRows
+                // E1: with the billing breakdown unread, "no positive billing" is not known, so no project is counted under it.
+                var arNoBilling = (amountsRead ? deltek.ArPayerRows : Array.Empty<TrendPayerAmountRow>())
                     .Where(a => a.Amount > AnalyticsThresholds.RoundingDollarFloor)
                     .Where(a => !payerRows.Any(p => string.Equals(p.Wbs1, (a.Wbs1 ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
                                                     && p.BilledAmount > AnalyticsThresholds.RoundingDollarFloor))
@@ -981,7 +994,7 @@ namespace Kor.Operations.Financials
                 var topExposure = payerRows
                     .Where(_ => deltek.ArLoaded)
                     .Where(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor)
-                    .Select(r => new { r.PayerName, Ratio = r.ArOutstandingAmount / r.BilledAmount, r.ArOutstandingAmount })
+                    .Select(r => new { r.PayerName, Ratio = (r.ArOutstandingAmount ?? 0) / r.BilledAmount!.Value, r.ArOutstandingAmount })
                     .OrderByDescending(x => x.Ratio)
                     .ThenByDescending(x => x.ArOutstandingAmount)
                     .FirstOrDefault();
@@ -996,7 +1009,7 @@ namespace Kor.Operations.Financials
                         topExposure.ArOutstandingAmount);
                 if (arNoBilling.Count > 0)
                     status += string.Format(CultureInfo.CurrentCulture, "  •  {0:N0} project(s) with open AR ({1:C0}) and no positive billing in the last 3 periods", arNoBilling.Count, arNoBilling.Sum(a => a.Amount));
-                if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so no rows are listed.";
+                if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
                 return new ExecutiveTrend("Billings (Invoiced) (latest 1 / 3 periods)", v, status, deltek.BilledSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
             trends.Add(SafeTrend("AR Outstanding (Recent Months)", () =>
@@ -1014,6 +1027,7 @@ namespace Kor.Operations.Financials
                     x => (x.Wbs1 ?? string.Empty).Trim(),
                     x => x.Amount,
                     StringComparer.OrdinalIgnoreCase);
+                var amountsRead = BreakdownAmountsRead(deltek);
                 var payerRows = deltek.ArPayerRows
                     .Select(r =>
                     {
@@ -1027,8 +1041,8 @@ namespace Kor.Operations.Financials
                             Pm: proj?.Pm ?? string.Empty,
                             PayerName: r.PayerName,
                             Amount: r.Amount,
-                            RevenueAmount: revenue,
-                            BilledAmount: billed,
+                            RevenueAmount: amountsRead ? revenue : null,
+                            BilledAmount: amountsRead ? billed : null,
                             ArOutstandingAmount: r.Amount);
                     })
                     .OrderByDescending(r => r.Amount)
@@ -1046,7 +1060,9 @@ namespace Kor.Operations.Financials
                 // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
                 if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
                 // C3-N4 (row 10464): the rows' earned / invoiced columns come from the per-project breakdown; say when it failed.
-                if (!deltek.RevenuePayerRowsLoaded) status += " The per-project breakdown could not be read, so the rows' earned and invoiced columns are not filled.";
+                if (!deltek.RevenuePayerRowsLoaded) status += amountsRead
+                    ? BreakdownFailedText(deltek)
+                    : " The per-project breakdown could not be read, so the rows' earned and invoiced columns are not filled.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
 
@@ -1539,13 +1555,14 @@ namespace Kor.Operations.Financials
         double TotalHours,
         double UtilizationPct);
 
+    /// <summary>One project behind a trend. A null amount could not be read (E1): shown as a dash, never $0.</summary>
     public sealed record TrendPayerRow(
         string Wbs1,
         string ProjectName,
         string Pm,
         string PayerName,
         double Amount,
-        double RevenueAmount,
-        double BilledAmount,
-        double ArOutstandingAmount);
+        double? RevenueAmount,
+        double? BilledAmount,
+        double? ArOutstandingAmount);
 }

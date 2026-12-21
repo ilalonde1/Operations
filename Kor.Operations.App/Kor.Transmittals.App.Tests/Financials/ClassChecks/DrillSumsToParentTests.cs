@@ -141,10 +141,10 @@ public sealed class DrillSumsToParentTests
                 Near(c.D.UtilizationBillableHours30, Kpi(c, "Utilization").UtilizationRows!.Sum(r => r.BillableHours), "billable hours")
                 ?? Near(c.D.UtilizationTotalHours30, Kpi(c, "Utilization").UtilizationRows!.Sum(r => r.TotalHours), "total hours")),
             ["Trend|Revenue (Earned) (latest 1 / 3 periods)|TrendPayerRows"] = ("Sum", "D63", c =>
-                Near(c.D.Revenue90, Trend(c, "Revenue (Earned) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.RevenueAmount), "earned, last 3 periods")
-                ?? Near(c.D.Billed90, Trend(c, "Revenue (Earned) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.BilledAmount), "invoiced, last 3 periods")),
+                Near(c.D.Revenue90, Trend(c, "Revenue (Earned) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.RevenueAmount ?? double.NaN), "earned, last 3 periods")
+                ?? Near(c.D.Billed90, Trend(c, "Revenue (Earned) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.BilledAmount ?? double.NaN), "invoiced, last 3 periods")),
             ["Trend|Billings (Invoiced) (latest 1 / 3 periods)|TrendPayerRows"] = ("Sum", "D63", c =>
-                Near(c.D.Billed90, Trend(c, "Billings (Invoiced) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.BilledAmount), "invoiced, last 3 periods")),
+                Near(c.D.Billed90, Trend(c, "Billings (Invoiced) (latest 1 / 3 periods)").TrendPayerRows!.Sum(r => r.BilledAmount ?? double.NaN), "invoiced, last 3 periods")),
             ["Trend|AR Outstanding (Recent Months)|TrendPayerRows"] = ("Disclosed", "D63", c =>
                 Trend(c, "AR Outstanding (Recent Months)").StatusMessage.Contains("as of today", StringComparison.Ordinal) ? null
                     : "the chart is the period-end balance and the rows are open AR today; the card does not say so"),

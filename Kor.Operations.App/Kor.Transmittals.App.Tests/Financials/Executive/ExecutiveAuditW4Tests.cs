@@ -147,8 +147,8 @@ public sealed class ExecutiveAuditW4Tests
         };
         var rows = T.Trend(T.Build(deltek: deltek), Revenue).TrendPayerRows!;
         var p2 = Assert.Single(rows, r => r.Wbs1 == "P002");
-        T.AssertClose(50, p2.BilledAmount);
-        T.AssertClose(0, p2.RevenueAmount);
+        T.AssertClose(50, p2.BilledAmount!.Value);
+        T.AssertClose(0, p2.RevenueAmount!.Value);
     }
 
     [Fact]
@@ -197,5 +197,49 @@ public sealed class ExecutiveAuditW4Tests
         Assert.Equal("CatalogA", a.Catalog);
         Assert.Equal("CatalogB", b.Catalog);
         Assert.Equal(DeltekCatalogValidator.ResolveCatalog(null), blank.Catalog);
+    }
+
+
+    private static MetricDetailVm Detail(ExecutiveTrend t) => new(MetricKind.Trend, t.Title, t.ValueText, "", t.StatusMessage, trendPayerRows: t.TrendPayerRows);
+
+    /// <summary>Second review 21 Dec, E1: the card said the AR read failed; opening or copying it showed AR $0, 0.0% and no
+    /// reason. Checks the detail's model and copied text, not the window's layout.</summary>
+    [Theory]
+    [InlineData(Billings)]
+    [InlineData(Revenue)]
+    public void E1_AFailedArRead_IsADashWithItsReason_InTheTrendDetail(string title)
+    {
+        var vm = Detail(T.Trend(T.Build(deltek: SyntheticDeltekData.Default() with { ArLoaded = false, ArPayerRows = Array.Empty<TrendPayerAmountRow>(), ArScopedOutstanding = 0 }), title));
+        Assert.Equal(System.Windows.Visibility.Visible, vm.TrendStatusVisibility);
+        Assert.All(vm.PagedTrendPayerRows, r => Assert.Equal(("—", "—"), (r.ArOutstandingText, r.ArVsBilledText)));
+        Assert.DoesNotContain("0.0%", vm.TrendPayerSummaryText.Replace("100.0%", ""), StringComparison.Ordinal);
+        var copied = vm.ToClipboardText();
+        Assert.Contains("AR read from Deltek failed", copied, StringComparison.Ordinal);
+        Assert.Contains("AR —", copied, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void E1_AFailedBreakdown_LeavesEarnedAndInvoicedBlank_AndNamesNoProjectAsUnbilled()
+    {
+        var none = Array.Empty<TrendPayerAmountRow>();
+        var summary = T.Build(deltek: SyntheticDeltekData.Default() with { RevenuePayerRowsLoaded = false, RevenuePayerRows = none, BilledPayerRows = none });
+        var row = Assert.Single(Detail(T.Trend(summary, ArTrend)).PagedTrendPayerRows);
+        Assert.Equal(("—", "—"), (row.RevenueText, row.BilledText));
+        Assert.DoesNotContain("no positive billing", T.Trend(summary, Billings).StatusMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>E8: A owes 500 with no recent billing, B was billed 100. A was missing from the list, so its AR did not add up.</summary>
+    [Fact]
+    public void E8_AProjectWithArAndNoBilling_IsInTheBillingsList_WithNoRatio()
+    {
+        var deltek = SyntheticDeltekData.Default() with
+        {
+            RevenuePayerRows = Array.Empty<TrendPayerAmountRow>(),
+            BilledPayerRows = new[] { new TrendPayerAmountRow("P002", "B", 100) },
+            ArPayerRows = new[] { new TrendPayerAmountRow("P001", "A", 500) },
+        };
+        var a = Assert.Single(Detail(T.Trend(T.Build(deltek: deltek), Billings)).PagedTrendPayerRows, r => r.Wbs1 == "P001");
+        Assert.Equal(500.0.ToString("C0", System.Globalization.CultureInfo.CurrentCulture), a.ArOutstandingText);
+        Assert.Equal("n/a", a.ArVsBilledText);
     }
 }

@@ -387,9 +387,17 @@ public static class Program
         app.MapPut("/collections/{id:long}", async (long id, UpdateCollectionsCaseRequest req, HttpContext http, CollectionsRepository repo, CancellationToken ct) =>
         {
             var upn = http.Items.TryGetValue("UserUpn", out var u) ? u as string : null;
-            await repo.UpdateAsync(id, req.Status, req.LegalAmount, req.Notes, req.Invoices ?? Array.Empty<InvoiceRef>(), req.LienExpiryDate, upn ?? "unknown", ct)
-                .ConfigureAwait(false);
-            return Results.NoContent();
+            try
+            {
+                await repo.UpdateAsync(id, req.Status, req.LegalAmount, req.Notes, req.Invoices ?? Array.Empty<InvoiceRef>(), req.LienExpiryDate, upn ?? "unknown", ct)
+                    .ConfigureAwait(false);
+                return Results.NoContent();
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // R2a (second review 21 Dec): the same answer the open-a-case write gives, not a bare 500.
+                return Results.Conflict(new { error = "Another active collections case exists for this client, or one of the invoices is already on another case." });
+            }
         });
 
         // MCP wire endpoint. Kept available so future external clients

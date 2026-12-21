@@ -247,44 +247,42 @@ public sealed class MetricDetailVm : ObservableObject
             if (_trendPayerGrid.RowCount == 0) return string.Empty;
             if (string.Equals(Title, "Revenue (Earned) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
             {
-                var earned = _trendPayerGrid.AllRows.Sum(r => r.RevenueAmount);
-                var billed = _trendPayerGrid.AllRows.Sum(r => r.BilledAmount);
+                var earned = SumOrUnread(r => r.RevenueAmount);
+                var billed = SumOrUnread(r => r.BilledAmount);
                 var gap = earned - billed;
                 var positiveGapCount = _trendPayerGrid.AllRows.Count(r => (r.RevenueAmount - r.BilledAmount) > AnalyticsThresholds.RoundingDollarFloor);
                 return string.Format(
                     CultureInfo.CurrentCulture,
-                    "Earned {0:C0} | Invoiced {1:C0} | Unbilled gap {2:C0} | Positive gap projects {3:N0}",
-                    earned,
-                    billed,
-                    gap,
+                    "Earned {0} | Invoiced {1} | Unbilled gap {2} | Positive gap projects {3:N0}",
+                    TrendPayerRowVm.Money(earned),
+                    TrendPayerRowVm.Money(billed),
+                    TrendPayerRowVm.Money(gap),
                     positiveGapCount);
             }
 
             if (string.Equals(Title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
             {
-                var billed = _trendPayerGrid.AllRows.Sum(r => r.BilledAmount);
-                var ar = _trendPayerGrid.AllRows.Sum(r => r.ArOutstandingAmount);
-                var arPct = Math.Abs(billed) <= AnalyticsThresholds.RoundingDollarFloor ? 0.0 : (ar / billed);
+                var billed = SumOrUnread(r => r.BilledAmount);
+                var ar = SumOrUnread(r => r.ArOutstandingAmount);
                 var highExposure = _trendPayerGrid.AllRows.Count(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor && (r.ArOutstandingAmount / r.BilledAmount) >= AnalyticsThresholds.HighCollectionRiskRatio);
                 return string.Format(
                     CultureInfo.CurrentCulture,
-                    "Invoiced {0:C0} | AR outstanding {1:C0} | AR/Invoiced {2:P1} | High exposure projects {3:N0}",
-                    billed,
-                    ar,
-                    arPct,
-                    highExposure);
+                    "Invoiced {0} | AR outstanding {1} | AR/Invoiced {2} | High exposure projects {3}",
+                    TrendPayerRowVm.Money(billed),
+                    TrendPayerRowVm.Money(ar),
+                    TrendPayerRowVm.Ratio(ar, billed),
+                    ar is null ? "—" : highExposure.ToString("N0", CultureInfo.CurrentCulture));
             }
 
             if (string.Equals(Title, "AR Outstanding (Recent Months)", StringComparison.OrdinalIgnoreCase))
             {
-                var ar = _trendPayerGrid.AllRows.Sum(r => r.ArOutstandingAmount);
-                var billed = _trendPayerGrid.AllRows.Sum(r => r.BilledAmount);
-                var arPct = Math.Abs(billed) <= AnalyticsThresholds.RoundingDollarFloor ? 0.0 : (ar / billed);
+                var ar = SumOrUnread(r => r.ArOutstandingAmount);
+                var billed = SumOrUnread(r => r.BilledAmount);
                 return string.Format(
                     CultureInfo.CurrentCulture,
-                    "Outstanding AR {0:C0} | AR/Invoiced {1:P1}",
-                    ar,
-                    arPct);
+                    "Outstanding AR {0} | AR/Invoiced of these projects {1}",
+                    TrendPayerRowVm.Money(ar),
+                    TrendPayerRowVm.Ratio(ar, billed));
             }
 
             var total = _trendPayerGrid.AllRows.Sum(r => r.Amount);
@@ -293,6 +291,15 @@ public sealed class MetricDetailVm : ObservableObject
             return string.Format(CultureInfo.CurrentCulture, "Total {0:C0} | Top 5 concentration {1:P1}", total, top5Pct);
         }
     }
+
+    /// <summary>E1 (second review 21 Dec): the rows' total, or null when any row's amount could not be read.</summary>
+    private double? SumOrUnread(Func<TrendPayerRow, double?> amount)
+        => _trendPayerGrid.AllRows.Any(r => amount(r) is null) ? null : _trendPayerGrid.AllRows.Sum(r => amount(r) ?? 0);
+
+    /// <summary>E1: the trends whose narrative is left out still say what was not read and which dates the rows are for;
+    /// that used to vanish on opening or copying the detail.</summary>
+    public Visibility TrendStatusVisibility
+        => ShouldSuppressTrendNarrative(Kind, Title) ? StatusVisibility : Visibility.Collapsed;
 
     public MetricDetailVm(
         MetricKind kind,
@@ -690,6 +697,8 @@ public sealed class MetricDetailVm : ObservableObject
         lines.Add($"{KindLabel}: {Title}".Trim());
         if (!string.IsNullOrWhiteSpace(ValueText))
             lines.Add(ValueText.Trim());
+        if (TrendStatusVisibility == Visibility.Visible)
+            lines.Add(StatusMessage.Trim());
         lines.Add("");
         lines.Add("Definition:");
         lines.Add(Definition.Trim());
@@ -760,15 +769,15 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} | {1} {2} | PM {3} | {4:C0} | Earned {5:C0} | Invoiced {6:C0} | AR {7:C0}",
+                    "- {0} | {1} {2} | PM {3} | {4:C0} | Earned {5} | Invoiced {6} | AR {7}",
                     row.PayerName ?? "",
                     row.Wbs1 ?? "",
                     row.ProjectName ?? "",
                     row.Pm ?? "",
                     row.Amount,
-                    row.RevenueAmount,
-                    row.BilledAmount,
-                    row.ArOutstandingAmount));
+                    TrendPayerRowVm.Money(row.RevenueAmount),
+                    TrendPayerRowVm.Money(row.BilledAmount),
+                    TrendPayerRowVm.Money(row.ArOutstandingAmount)));
             }
         }
         if (_arOutstandingGrid.RowCount > 0)

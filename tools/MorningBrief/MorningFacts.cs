@@ -423,6 +423,7 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
     };
 
     private static string Money(double value) => value.ToString("N0", CultureInfo.InvariantCulture);
+    private static string Money(double? value) => value is double v ? Money(v) : "not read";
     private static string P(double value) => value.ToString("P1", CultureInfo.InvariantCulture);
     private static string D(DateTime? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "unknown";
 

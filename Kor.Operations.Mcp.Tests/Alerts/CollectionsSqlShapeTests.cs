@@ -1,6 +1,9 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using Kor.Operations.Mcp.Collections;
 using Xunit;
@@ -39,6 +42,29 @@ public sealed class CollectionsSqlShapeTests
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "Kor.Operations.Mcp", "Alerts", "Rules", "Cash", "ArAgingRule.cs"));
         Assert.DoesNotContain("cci.Id IS NULL OR cc.Status = N'Resolved'", source, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Matches(source, @"NOT EXISTS \(\s*SELECT 1 FROM Mcp\.CollectionsCaseInvoice").Count);
+    }
+
+    [Fact]
+    public void R2a_AnInvoiceOnAResolvedCase_IsNotOfferedAsFree()
+        => Assert.DoesNotMatch(@"cc\.Id = cci\.CaseId AND cc\.Status <> N'Resolved'", CollectionsRepository.BuildOpenArSql("CL00439"));
+
+    [Fact]
+    public void R1_ASave_TouchesOnlyTheLinksThatChanged()
+    {
+        InvoiceRef a = new("31000", "INV-1"), b = new("31000", "INV-2"), c = new("31000", "INV-3");
+        var (remove, add) = CollectionsRepository.LinkChanges(new[] { a, b }, new[] { b, c, c });
+        Assert.Equal(a, Assert.Single(remove));
+        Assert.Equal(c, Assert.Single(add));
+        var same = CollectionsRepository.LinkChanges(new[] { a, b }, new[] { a, b });
+        Assert.True(same.Remove.Count == 0 && same.Add.Count == 0);
+    }
+
+    [Fact]
+    public async Task R2_AClientIdTheReadCannotUse_IsAnError_NotAnEmptyList()
+    {
+        var repo = new CollectionsRepository(Microsoft.Extensions.Options.Options.Create(new Kor.Operations.Mcp.Options.McpOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<CollectionsRepository>.Instance);
+        await Assert.ThrowsAsync<ArgumentException>(() => repo.GetOpenArByClientAsync("CL 1'", CancellationToken.None));
     }
 
     private static string RepoRoot()
