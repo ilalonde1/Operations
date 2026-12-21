@@ -336,7 +336,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     Headline = new FinancialsHeadlineKpis(),
                     Rows = new List<FinancialsProjectRow>(),
                     ClientRollups = emptyRollupsTask.Result,
-                    RevenueHistory = emptyHistoryTask.Result,
+                    RevenueHistory = emptyHistoryTask.Result.Months,
+                    RevenueHistoryNote = emptyHistoryTask.Result.Note,
                     MaxPostedPeriod = emptyMaxPostedTask.Result,
                     CollectionsSplitUnknownReason = emptyInCollections.UnknownReason,
                 };
@@ -374,7 +375,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var allowanceByWbs1    = t6.Result.Allowances;
             var clientByWbs1       = t7.Result;
             var clientRollups      = t8.Result;
-            var revenueHistory     = t9.Result;
+            var (revenueHistory, revenueHistoryNote) = t9.Result;
             var maxPostedPeriod    = t10.Result;
 
             // 6) Compute row KPIs and cache delivery confidence (preserves Excel semantics)
@@ -523,6 +524,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 Rows = rows,
                 ClientRollups = clientRollups,
                 RevenueHistory = revenueHistory,
+                RevenueHistoryNote = revenueHistoryNote,
                 MaxPostedPeriod = maxPostedPeriod,
                 CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
                 UsdToCadRate = fxRate,
@@ -1497,7 +1499,7 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
         /// in PRSummaryMain, not the calendar previous-month, to avoid reading across empty periods.
         /// Months with no entry are returned as zero so the forecast chart has a continuous timeline.
         /// </summary>
-        private static List<RevenueMonthRow> LoadRevenueHistorySync(
+        private static (List<RevenueMonthRow> Months, string? Note) LoadRevenueHistorySync(
             VpOdbcDsnFactory factory, string catalog, double usdToCadRate, CancellationToken ct)
         {
             var monthlyTotals = new Dictionary<DateTime, double>();
@@ -1507,6 +1509,10 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
 
             // 1) Try to load the period→date calendar mapping (best-effort; fall back to YYYYMM parsing if missing).
             var calendar = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            // D16 (Codex 20 Dec): what could not be placed is reported on the chart, not dropped silently.
+            var calendarRead = true;
+            var unmapped = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            DateTime? fallbackEndUsed = null;
             try
             {
                 using var calCmd = cn.CreateCommand();
@@ -1522,9 +1528,11 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                     calendar[p] = new DateTime(d.Year, d.Month, 1);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Calendar table missing or inaccessible — fall back to YYYYMM parsing only.
+                // Calendar table missing or inaccessible — fall back to YYYYMM parsing only (and say so: D16).
+                calendarRead = false;
+                Serilog.Log.ForContext<FinancialsService>().Warning(ex, "Accounting calendar read failed; revenue periods placed by their YYYYMM number.");
             }
 
             // 2) Sum revenue by period and Org bucket across all projects, then FX-convert USA
@@ -1560,15 +1568,13 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 {
                     monthStart = calMonth;
                 }
-                else if (period.Length == 6
-                         && int.TryParse(period.Substring(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y)
-                         && int.TryParse(period.Substring(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m)
-                         && m >= 1 && m <= 12 && y >= 1990 && y <= 2100)
+                else if (PrSummaryPeriod.TryParse(period, out var parsedMonth))
                 {
-                    monthStart = new DateTime(y, m, 1);
+                    monthStart = parsedMonth;
                 }
                 else
                 {
+                    unmapped[period] = (unmapped.TryGetValue(period, out var u) ? u : 0) + revenue;
                     continue;
                 }
 
@@ -1618,8 +1624,10 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                         "Revenue history max-period probe failed; falling back to previous full calendar month.");
                 }
                 endMonth = fallbackEndMonth;
+                fallbackEndUsed = fallbackEndMonth;
             }
 
+            var note = RevenueHistoryNote(calendarRead, unmapped, fallbackEndUsed);
             var startMonth = endMonth.AddMonths(-23);
             var result = new List<RevenueMonthRow>(24);
             for (var month = startMonth; month <= endMonth; month = month.AddMonths(1))
@@ -1631,7 +1639,22 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                     IsActual = true,
                 });
             }
-            return result;
+            return (result, note);
+        }
+
+        /// <summary>D16 (Codex 20 Dec): what the revenue history could not place, for the chart; null when nothing.</summary>
+        internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unmapped, DateTime? fallbackEnd)
+        {
+            var parts = new List<string>();
+            if (!calendarRead)
+                parts.Add("the accounting calendar could not be read, so periods are placed by their YYYYMM number");
+            if (unmapped.Count > 0)
+                parts.Add($"{unmapped.Count} period(s) could not be placed on a month and are left out: "
+                    + string.Join(", ", unmapped.OrderBy(kv => kv.Key, StringComparer.Ordinal)
+                        .Select(kv => $"{kv.Key} ({kv.Value.ToString("C0", CultureInfo.CurrentCulture)})")));
+            if (fallbackEnd is DateTime end)
+                parts.Add($"the latest posted period could not be read, so the chart ends at {end.ToString("MMM yyyy", CultureInfo.CurrentCulture)} (last calendar month); recent months at 0 may not be posted yet");
+            return parts.Count == 0 ? null : "Revenue history: " + string.Join("; ", parts) + ".";
         }
 
         private static DateTime? LoadMaxPostedPeriodSync(VpOdbcDsnFactory factory, string catalog, CancellationToken ct)
@@ -1652,22 +1675,9 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             return TryParseDeltekPeriod(maxPeriod, out var parsedPeriod) ? parsedPeriod : null;
         }
 
+        // D16 (Codex 20 Dec): one parser, PrSummaryPeriod.TryParse (this used to be a second copy).
         private static bool TryParseDeltekPeriod(string? period, out DateTime monthStart)
-        {
-            monthStart = default;
-            if (string.IsNullOrWhiteSpace(period) || period.Length != 6)
-                return false;
-
-            if (!int.TryParse(period.Substring(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year)
-                || !int.TryParse(period.Substring(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var month)
-                || month < 1 || month > 12 || year < 1990 || year > 2100)
-            {
-                return false;
-            }
-
-            monthStart = new DateTime(year, month, 1);
-            return true;
-        }
+            => PrSummaryPeriod.TryParse(period, out monthStart);
 
         internal static FinancialsHeadlineKpis ComputeHeadline(List<FinancialsProjectRow> rows)
             => FinancialsHeadlineCalculator.Compute(rows);
@@ -1917,6 +1927,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public List<FinancialsProjectRow> Rows { get; set; } = new();
         public List<ClientRollupRow> ClientRollups { get; set; } = new();
         public List<RevenueMonthRow> RevenueHistory { get; set; } = new();
+        // D16 (Codex 20 Dec): what the history could not place (calendar, unmapped periods, fallback end month); null when nothing.
+        public string? RevenueHistoryNote { get; set; }
         public DateTime? MaxPostedPeriod { get; set; }
         // USD→CAD rate applied to USA-org rows when rolling into firmwide CAD-equivalent KPIs.
         public double UsdToCadRate { get; set; } = 1.36;

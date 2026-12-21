@@ -2209,6 +2209,10 @@
                                 <TextBlock Text="Revenue Forecast" FontWeight="Bold" FontSize="14" Foreground="#7C3AED"/>
                                 <TextBlock Text="24 months of historical billings + 12-month forecast"
                                            Foreground="{StaticResource Text.Secondary}" FontSize="11" Margin="0,2,0,0"/>
+                                <!-- D16 (Codex 20 Dec): what the history could not place is said here, not dropped silently. -->
+                                <TextBlock Text="{Binding ForecastHistoryNote}" TextWrapping="Wrap" MaxWidth="700"
+                                           Foreground="#B45309" FontSize="11" Margin="0,2,0,0"
+                                           Visibility="{Binding ForecastHistoryNoteVisible, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Foreground="{StaticResource Text.Secondary}" FontSize="11"
                                        VerticalAlignment="Center" Margin="0,0,12,0">
@@ -2347,7 +2351,7 @@
                                     <TextBlock Text="Current Backlog" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Total unbilled fee across all currently active projects — work the firm has won but not yet invoiced."/>
+                                        <Run Text=" Unbilled fee on the projects in the current scope: all active projects on All active, the hot-list jobs only on the hot list (the card title says which). Work won but not yet invoiced."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
@@ -2360,9 +2364,9 @@
                                 </StackPanel>
                             </Border.ToolTip>
                             <StackPanel>
-                                <TextBlock Text="CURRENT BACKLOG" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                <TextBlock Text="{Binding ForecastBacklogTitle}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastBacklog, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#7C3AED" Margin="0,2,0,0"/>
-                                <TextBlock Text="unbilled fee" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastBacklogNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
 
@@ -2381,7 +2385,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" Current Backlog ÷ Baseline pace (the same pace used in the forecast model)."/>
+                                        <Run Text=" Current Backlog ÷ Baseline pace (the same pace used in the forecast model). The pace is firm-wide, so runway is shown on All active only."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2394,8 +2398,8 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="MONTHS OF RUNWAY" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastMonthsOfBacklog, StringFormat={}{0:N1}}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
-                                <TextBlock Text="months at current pace" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastMonthsOfBacklogDisplay}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastRunwayNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
 
@@ -2448,10 +2452,10 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
-                                        <Run Text=" Annual fee-billed projection. If lower than Trailing 12 Months, the existing backlog isn't enough to maintain run rate — BD needs to sell more."/>
+                                        <Run Text=" Annual fee-billed projection from the firm's billing history alone (pace, trend, season). It does not use backlog; for the no-new-wins view see Months of Runway."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11" FontStyle="Italic" Foreground="#6B7280" Margin="0,4,0,0">
-                                        Tapers to zero in late months when backlog depletes — assumes no new wins.
+                                        Not capped by backlog: assumes the firm keeps winning work at its historical pace.
                                     </TextBlock>
                                 </StackPanel>
                             </Border.ToolTip>

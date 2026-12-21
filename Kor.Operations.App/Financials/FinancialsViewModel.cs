@@ -163,6 +163,22 @@ namespace Kor.Operations.Financials
         public double ForecastMonthsOfBacklog { get; private set; }
         public double ForecastChartMaxValue { get; private set; }
         public string ForecastBaselineDisplay { get; private set; } = "—";
+        // D14 (Codex 20 Dec): the backlog is the rows on screen; the pace is firm-wide. On the hot list the backlog is
+        // labelled as the hot list's and the runway (backlog / firm pace) is not shown, since it mixes the two scopes.
+        public bool ForecastBacklogIsFirmWide { get; private set; }
+        // D16 (Codex 20 Dec): what the revenue history could not place; null when nothing.
+        public string? ForecastHistoryNote { get; private set; }
+        public bool ForecastHistoryNoteVisible => !string.IsNullOrEmpty(ForecastHistoryNote);
+        public string ForecastBacklogTitle => ForecastBacklogIsFirmWide ? "CURRENT BACKLOG" : "HOT-LIST BACKLOG";
+        public string ForecastBacklogNote => ForecastBacklogIsFirmWide ? "unbilled fee, all active projects" : "unbilled fee, hot-list jobs only";
+        public string ForecastMonthsOfBacklogDisplay => ForecastBacklogIsFirmWide
+            ? ForecastMonthsOfBacklog.ToString("N1", CultureInfo.CurrentCulture) : "—";
+        public string ForecastRunwayNote => ForecastBacklogIsFirmWide
+            ? "months at current pace" : "needs All active: the pace is firm-wide";
+
+        /// <summary>D14: months of runway = firm backlog / firm pace; null when the backlog is not firm-wide or there is no pace.</summary>
+        internal static double? MonthsOfRunway(double backlog, double baseline, bool backlogIsFirmWide)
+            => backlogIsFirmWide && Math.Abs(baseline) > AnalyticsThresholds.RoundingDollarFloor ? backlog / baseline : null;
 
         /// <summary>
         /// Recompute the forecast timeline (24 months actual + 12 months projected).
@@ -183,9 +199,10 @@ namespace Kor.Operations.Financials
         ///      cap — the headline forecast assumes the firm continues to win new work at historical
         ///      pace. The "Months of Runway" KPI is the separate no-new-wins warning.
         /// </summary>
-        private void RecomputeForecast(IReadOnlyList<RevenueMonthRow> history, IReadOnlyList<FinancialsProjectRow> activeRows, double usdToCadRate)
+        private void RecomputeForecast(IReadOnlyList<RevenueMonthRow> history, IReadOnlyList<FinancialsProjectRow> activeRows, double usdToCadRate, bool backlogIsFirmWide)
         {
             ForecastTimeline.Clear();
+            ForecastBacklogIsFirmWide = backlogIsFirmWide;
 
             if (history == null || history.Count == 0)
             {
@@ -207,36 +224,7 @@ namespace Kor.Operations.Financials
             //    potentially-partial recent window so partials don't drag the reference down).
             var ordered = history.OrderBy(h => h.MonthStart).ToList();
             var n = ordered.Count;
-
-            // Clear IsPartial from any prior refresh — these RevenueMonthRow instances
-            // are shared with snap.RevenueHistory and would otherwise persist a stale flag
-            // even after Deltek catches up and the month is fully posted.
-            foreach (var m in ordered)
-                m.IsPartial = false;
-
-            var stableWindow = ordered
-                .Take(Math.Max(0, n - 4))
-                .Where(m => m.Revenue > 0)
-                .Select(m => m.Revenue)
-                .OrderBy(v => v)
-                .ToList();
-            var refMedian = stableWindow.Count > 0
-                ? stableWindow[stableWindow.Count / 2]
-                : 0;
-
-            // Walk backward from the end. Mark months as partial until we hit a complete month.
-            // Only check up to 4 months back — older partials are unlikely.
-            if (refMedian > 0)
-            {
-                var partialThreshold = refMedian * 0.40;
-                for (int i = n - 1; i >= Math.Max(0, n - 4); i--)
-                {
-                    if (ordered[i].Revenue < partialThreshold)
-                        ordered[i].IsPartial = true;
-                    else
-                        break;
-                }
-            }
+            MarkPartialMonths(ordered);
 
             // 2) Add historical actuals to the timeline (preserves IsPartial flags).
             foreach (var m in ordered)
@@ -359,13 +347,46 @@ namespace Kor.Operations.Financials
             }
 
             // Months-of-runway: backlog ÷ baseline. Independent "no-new-wins" warning.
-            ForecastMonthsOfBacklog = Math.Abs(baseline) > AnalyticsThresholds.RoundingDollarFloor ? ForecastBacklog / baseline : 0;
+            ForecastMonthsOfBacklog = MonthsOfRunway(ForecastBacklog, baseline, backlogIsFirmWide) ?? 0;
 
             ForecastChartMaxValue = ForecastTimeline.Count > 0
                 ? ForecastTimeline.Max(m => m.Revenue)
                 : 0;
 
             NotifyForecastProperties();
+        }
+
+        /// <summary>Flags the recent still-being-posted months on <paramref name="ordered"/> (oldest first).</summary>
+        internal static void MarkPartialMonths(IReadOnlyList<RevenueMonthRow> ordered)
+        {
+            var n = ordered.Count;
+
+            // Clear IsPartial from any prior refresh — these RevenueMonthRow instances
+            // are shared with snap.RevenueHistory and would otherwise persist a stale flag
+            // even after Deltek catches up and the month is fully posted.
+            foreach (var m in ordered)
+                m.IsPartial = false;
+
+            // D15 (Codex 20 Dec): the reference is the true median (the same Median as the baseline), not the upper
+            // middle value: ten 100s and ten 300s gave 300, so a later 100 was wrongly "partial" (under 120).
+            var refMedian = Median(ordered
+                .Take(Math.Max(0, n - 4))
+                .Where(m => m.Revenue > 0)
+                .Select(m => m.Revenue));
+
+            // Walk backward from the end. Mark months as partial until we hit a complete month.
+            // Only check up to 4 months back — older partials are unlikely.
+            if (refMedian > 0)
+            {
+                var partialThreshold = refMedian * 0.40;
+                for (int i = n - 1; i >= Math.Max(0, n - 4); i--)
+                {
+                    if (ordered[i].Revenue < partialThreshold)
+                        ordered[i].IsPartial = true;
+                    else
+                        break;
+                }
+            }
         }
 
         private static double Median(IEnumerable<double> values)
@@ -389,6 +410,11 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ForecastMonthsOfBacklog));
             OnPropertyChanged(nameof(ForecastChartMaxValue));
             OnPropertyChanged(nameof(ForecastBaselineDisplay));
+            OnPropertyChanged(nameof(ForecastBacklogIsFirmWide));
+            OnPropertyChanged(nameof(ForecastBacklogTitle));
+            OnPropertyChanged(nameof(ForecastBacklogNote));
+            OnPropertyChanged(nameof(ForecastMonthsOfBacklogDisplay));
+            OnPropertyChanged(nameof(ForecastRunwayNote));
         }
         public ObservableCollection<PortfolioTrendPoint> PortfolioTrend { get; } = new();
         public ObservableCollection<string> UtilizationPmOptions { get; } = new();
@@ -710,7 +736,10 @@ namespace Kor.Operations.Financials
                     ClientRows.Add(c);
                 ClientsCollectionsSplitUnknownReason = snap.CollectionsSplitUnknownReason;
                 ClientView.Refresh();
-                RecomputeForecast(snap.RevenueHistory, snap.Rows, snap.UsdToCadRate);
+                RecomputeForecast(snap.RevenueHistory, snap.Rows, snap.UsdToCadRate, backlogIsFirmWide: !watchlistOnly);
+                ForecastHistoryNote = snap.RevenueHistoryNote;
+                OnPropertyChanged(nameof(ForecastHistoryNote));
+                OnPropertyChanged(nameof(ForecastHistoryNoteVisible));
                 OnPropertyChanged(nameof(ClientCountDisplay));
                 OnPropertyChanged(nameof(ClientsTotalCount));
                 OnPropertyChanged(nameof(ClientsRepeatCount));
