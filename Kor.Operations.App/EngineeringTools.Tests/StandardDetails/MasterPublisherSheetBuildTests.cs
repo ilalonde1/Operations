@@ -779,6 +779,7 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
 
     // ------------------------------------------------------------------ Publish speed (board row 9674): the stored hashes, the step log
 
+    // sync-over-async OK: test helper on an xUnit worker thread with no synchronization context; the hash is a file read
     private static string Sha(string path) => StandardDetailsFileStore.Sha256OfFileAsync(path).GetAwaiter().GetResult();
 
     private static string Sha(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
@@ -1323,7 +1324,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _bridge.DisposeAsync();
-        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try { Directory.Delete(_folder, recursive: true); }
+        catch (IOException) { /* best-effort test cleanup; a temp folder left behind fails nothing */ }
+        catch (UnauthorizedAccessException) { /* the same: best-effort test cleanup */ }
     }
 
     private sealed class FakeCatalogue : IMasterPublishCatalogue

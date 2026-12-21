@@ -484,6 +484,7 @@ internal sealed class StandardDetailsSheetComposer
         {
             return string.Equals(Path.GetDirectoryName(Path.GetFullPath(path))?.TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
         }
+        // silent-catch OK: a path that cannot be resolved is not in the folder; the predicate's answer is the whole result.
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
@@ -532,6 +533,8 @@ internal sealed class StandardDetailsSheetComposer
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
+            // Checked once per window: the log says why Export to CAD is hidden on this PC.
+            Serilog.Log.Information(ex, "Standard Details: the CAD export folder under {BridgeRoot} is not writable here; Export to CAD is hidden", bridgeRoot);
             return false;
         }
     }

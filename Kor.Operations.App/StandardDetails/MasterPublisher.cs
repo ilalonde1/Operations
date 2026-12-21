@@ -1166,6 +1166,7 @@ internal sealed class MasterPublisher
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
+            Log.Warning(ex, "Publish to Master: AUTHORING's size and last write time could not be read on the share");
             return null;
         }
     }
@@ -1680,7 +1681,8 @@ internal sealed class MasterPublisher
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            // The stop's own error is the one reported (see the summary).
+            // The stop's own error is the one reported (see the summary); the log keeps this one.
+            Serilog.Log.Warning(ex, "Publish to Master: the publish lock's previous contents could not be put back");
         }
     }
 

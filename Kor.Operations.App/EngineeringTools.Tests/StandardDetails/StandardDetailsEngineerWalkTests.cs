@@ -244,7 +244,8 @@ public sealed class StandardDetailsEngineerWalkTests
             window.SearchBox.Text = "beam";
             window.ListSwitch.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
-            window.Width = Enumerable.Range(0, 60).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
+            // Searched down to the least width (1060): with the tabs at 13 a side (row 10411) the switch first needs two lines below 1202.
+            window.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
             var top = SwitchTop(window);
             Click(window.OpenReviewSetButton);
             var tops = new HashSet<double>();
@@ -615,6 +616,7 @@ public sealed class StandardDetailsEngineerWalkTests
         // catalogue moves (16 Dec 22:20, KOR-D-01388 retired, 631 rows became 630, and the Parts wait below took the Details list for Parts).
         var catalogue = new KorStandardsReadRepository(XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig).Descendants("connectionStrings").Elements("add")
             .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+        // sync-over-async OK: read on the xUnit worker thread before the STA window thread starts; no synchronization context here
         _detailRows = catalogue.LoadPaletteDetailsAsync("", isSheet: false).GetAwaiter().GetResult().Count;
         _sheetRows = catalogue.LoadPaletteDetailsAsync("", isSheet: true, orderByViewGroup: true).GetAwaiter().GetResult().Count;
         Assert.True(_detailRows > 0 && _sheetRows > 0, $"The catalogue lists {_detailRows} detail(s) and {_sheetRows} sheet(s).");
@@ -648,7 +650,7 @@ public sealed class StandardDetailsEngineerWalkTests
         SetRoles(usualRoles);
         File.Delete(StandardDetailsView.StatePath);
         StandardDetailsView.StatePath = usual;
-        try { if (Directory.Exists(_bridge)) Directory.Delete(_bridge, recursive: true); } catch (IOException) { } // the unanswered request is still watched for
+        try { if (Directory.Exists(_bridge)) Directory.Delete(_bridge, recursive: true); } catch (IOException) { /* the unanswered request is still watched for; the next run uses a fresh folder */ }
         File.WriteAllLines(Path.Combine(_pictures, $"walk-{name}.txt"), _said);
         Assert.True(ended, "The walk did not finish.");
         Assert.True(failure is null, $"The walk failed: {failure}");

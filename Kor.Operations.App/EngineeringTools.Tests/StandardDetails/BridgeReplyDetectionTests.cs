@@ -109,7 +109,9 @@ public sealed class BridgeReplyDetectionTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try { Directory.Delete(_folder, recursive: true); }
+        catch (IOException) { /* best-effort test cleanup; a temp folder left behind fails nothing */ }
+        catch (UnauthorizedAccessException) { /* the same: best-effort test cleanup */ }
     }
 
     internal sealed class ListSink : ILogEventSink

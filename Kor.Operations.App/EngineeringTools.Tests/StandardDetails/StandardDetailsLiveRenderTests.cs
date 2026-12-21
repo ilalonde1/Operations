@@ -141,11 +141,11 @@ public sealed class StandardDetailsLiveRenderTests
                     await repository.LoadRenderedPdfAsync("detail", "KOR-D-01004"),
                     await repository.LoadRenderedPdfAsync("detail", "KOR-D-01014") });
                 Pump(() => read.IsCompleted, TimeSpan.FromSeconds(30));
-                var art = read.GetAwaiter().GetResult();
+                var art = read.GetAwaiter().GetResult(); // sync-over-async OK: Task.Run off the STA thread, pumped above until it completed
                 Assert.All(art, bytes => Assert.NotNull(bytes));
                 var previewRead = Task.Run(() => CapturedDetailPdf.RenderPreviewAsync(art[1]!));
                 Pump(() => previewRead.IsCompleted, TimeSpan.FromSeconds(30));
-                var renderedPreview = previewRead.GetAwaiter().GetResult();
+                var renderedPreview = previewRead.GetAwaiter().GetResult(); // sync-over-async OK: Task.Run off the STA thread, pumped above until it completed
                 Assert.Equal(2400, Math.Max(renderedPreview.Width, renderedPreview.Height));
                 Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, renderedPreview.Png.Take(8).ToArray());
                 File.WriteAllBytes(Path.Combine(outputDirectory, "publish-preview-verified.png"), renderedPreview.Png);
@@ -153,7 +153,7 @@ public sealed class StandardDetailsLiveRenderTests
                     Drawing: await repository.LoadProjectDrawingAsync("KOR-D-01014"),
                     Bindings: await repository.LoadCatalogueBindingAsync(includeSheets: false, includeRetired: true)));
                 Pump(() => projectRead.IsCompleted, TimeSpan.FromSeconds(30));
-                var projectSource = projectRead.GetAwaiter().GetResult();
+                var projectSource = projectRead.GetAwaiter().GetResult(); // sync-over-async OK: Task.Run off the STA thread, pumped above until it completed
                 Assert.NotNull(projectSource.Drawing);
                 Assert.NotNull(projectSource.Drawing.Pdf);
                 Assert.Contains(projectSource.Bindings, x => x.DetailNumber == "KOR-D-01014");
@@ -255,7 +255,7 @@ public sealed class StandardDetailsLiveRenderTests
                     .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
                 var all = Task.Run(() => new KorStandardsReadRepository(connection).LoadSheetComposerDetailsAsync(""));
                 Pump(() => all.IsCompleted, TimeSpan.FromSeconds(30));
-                everyApproved = all.GetAwaiter().GetResult().Count;
+                everyApproved = all.GetAwaiter().GetResult().Count; // sync-over-async OK: Task.Run off the STA thread, pumped above until it completed
 
                 var window = new StandardDetailsWindow
                 {
