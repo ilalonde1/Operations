@@ -98,7 +98,7 @@ public sealed class EmployeePerformanceTool
                         band = r.Band,
                         scoreLow = r.ScoreLow,
                         scoreHigh = r.ScoreHigh,
-                        valueIndex = r.ValueIndex,
+                        valueIndex = r.ValueProjects > 0 ? r.ValueIndex : (double?)null, // null = nothing to measure it on
                         synopsis = r.Synopsis,
                         reasoning = r.Reasoning,
                         actions = r.Actions,
