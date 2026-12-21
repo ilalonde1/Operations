@@ -217,9 +217,10 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nThe total fee billed to date divided by ALL hours charged to the project, including non-billable time.\n\n" +
                 "WHY IT MATTERS:\nReveals the true revenue per hour of effort — including overhead hours that Fee/Hrs ignores. A large gap between Fee/Hrs and Billed/Hrs exposes hidden overhead or non-billable time on the project.\n\n" +
-                "HOW IT IS CALCULATED:\nFee Billed ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). Returns $0 if no hours have been logged.\n\n" +
-                "NOTE:\nWhen the cell is italic + amber, the numerator includes invoices issued in Deltek AR but not yet posted to PRSummaryMain. Once posting catches up the styling clears and the value matches the posted-only formula above.",
-            Formula = "Fee Billed / (all 8 labor code hours)"
+                // Row 10464 (fin-r2g): the screens show BilledPerHoursWithUnposted (FinancialsService), so the HOW states that figure.
+                "HOW IT IS CALCULATED:\n(Fee billed posted to PRSummaryMain + invoices issued in Deltek AR but not yet posted) ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). Returns $0 if no hours have been logged.\n\n" +
+                "NOTE:\nItalic + amber when not-yet-posted invoices are in the figure. Once posting catches up the styling clears; the figure is then posted billing only.",
+            Formula = "(Fee Billed + Unposted Fee Billed) / (all 8 labor code hours)"
         };
         d["PmTools_DraftingMgr"] = new FinancialMetricDefinition
         {
