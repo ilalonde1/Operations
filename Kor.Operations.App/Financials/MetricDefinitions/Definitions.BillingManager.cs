@@ -43,7 +43,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows whether each partner's invoiced revenue is up or down against the prior year.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view.",
+                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view. A year still being billed is compared with the WHOLE prior year (the YoY page says so); USA rows in both years use the selected year's USD/CAD rate. A change from a zero prior year is shown in dollars (the percent is blank).",
             Formula = "YoY = SUM(CY LedgerAR invoiced revenue) - SUM(LY LedgerAR invoiced revenue)"
         };
         d["BM_12MoTotal"] = new FinancialMetricDefinition
@@ -82,8 +82,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Provides a quick signal for whether invoiced revenue is rising, flat, or falling.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Compares the average of the latest 3 active months to the prior 3 months in the selected year.",
-            Formula = "AVG(last 3 active months) compared with AVG(prior 3 months)"
+                "Compares the average of the 3 calendar months ending with the latest billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero; no arrow before June).",
+            Formula = "AVG(3 calendar months to the latest billed month) compared with AVG(the 3 before)"
         };
         d["BM_LastMo"] = new FinancialMetricDefinition
         {
@@ -121,7 +121,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows sustained billing cadence by partner or project.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Counts consecutive selected-year periods where LedgerAR invoiced revenue is non-zero.",
+                "Counts consecutive selected-year periods where LedgerAR invoiced revenue is non-zero, on partner rows and project rows alike; the partner row's INFO column gives its active months (months billed, not necessarily in a row).",
             Formula = "COUNT consecutive periods FROM latest active period WHERE billed <> 0"
         };
         d["BM_12MoChart"] = new FinancialMetricDefinition
@@ -160,7 +160,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows seasonality, long-term trend, and partner mix over time.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Each segment is LedgerAR invoiced revenue grouped by PR.Principal for one accounting period, shown in CAD-equivalent for the combined view.",
+                "Each segment is LedgerAR invoiced revenue grouped by PR.Principal (by employee ID, every partner billed in the five years, not only those in the selected year's grid) for one accounting period, shown in CAD-equivalent. Credits are not stacked; the month's tooltip total is the net.",
             Formula = "Monthly SUM(-LedgerAR.Amount) by PR.Principal"
         };
         d["BM_CombinedGrid"] = new FinancialMetricDefinition
@@ -208,7 +208,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Year Selector",
             Description =
                 "WHAT:\n" +
-                "Selects the reporting year for the Partner Financials grids and YoY page.\n\n" +
+                "Selects the reporting year for the Partner Financials grids and YoY page. The list runs from 2024 to this year, plus any earlier year found in the data loaded.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Daler's deck is year-based, not trailing-12 based.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

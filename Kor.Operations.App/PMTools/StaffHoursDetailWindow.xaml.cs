@@ -35,38 +35,58 @@ namespace Kor.Operations.PMTools
             SummaryText.Text      = BuildSummary(_staff);
             StatusText.Text       = "Loading…";
 
-            var startDate = _staff.PeriodStart == default ? DateTime.Today.AddDays(-84) : _staff.PeriodStart; // the period the row was loaded for (row 10364)
+            // The period the row was loaded for (row 10364). D43 (Codex 20 Dec): both ends, so the drills read the
+            // row's [PeriodStart, PeriodEnd) and nothing dated after it.
+            var (startDate, endDate) = PeriodOf(_staff);
 
-            var (projectRows, weekRows) = await Task.Run(() =>
+            List<ProjectDetailRow> projectRows;
+            List<WeekDetailRow> weekRows;
+            try
             {
-                var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-                var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-                var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
-                    _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
+                (projectRows, weekRows) = await Task.Run(() =>
+                {
+                    var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
+                    var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
+                    var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
+                        _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
 
-                using var cn = factory.Create();
-                cn.Open();
+                    using var cn = factory.Create();
+                    cn.Open();
 
-                var projects = LoadProjectRows(cn, startDate);
-                var weeks    = LoadWeekRows(cn, startDate);
-                return (projects, weeks);
-            }).ConfigureAwait(true);
+                    var projects = LoadProjectRows(cn, startDate, endDate);
+                    var weeks    = LoadWeekRows(cn, startDate, endDate);
+                    return (projects, weeks);
+                }).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                // D42 (Codex 20 Dec): a failed read is said here; it used to escape this async void handler.
+                Serilog.Log.Warning(ex, "Staff hours detail for {Employee} failed.", _staff.EmployeeId);
+                StatusText.Text = $"Could not load the hours from Deltek: {ex.Message}. Close and reopen to try again.";
+                return;
+            }
 
             ProjectGrid.ItemsSource = projectRows;
             WeekGrid.ItemsSource    = weekRows;
-            StatusText.Text = $"{projectRows.Count} projects  ·  {weekRows.Count} weeks shown";
+            StatusText.Text = $"{projectRows.Count} projects  ·  {weekRows.Count} weeks shown ({_staff.PeriodSpan})";
 
             _calendarPanel = new CalendarHeatmapPanel(_staff, _odbcOptions);
             CalendarHost.Content = _calendarPanel;
-            await _calendarPanel.LoadAsync().ConfigureAwait(true);
+            await _calendarPanel.LoadAsync().ConfigureAwait(true); // the panel says its own failure (D42)
         }
 
-        private static string BuildSummary(StaffUtilizationRow r)
+        /// <summary>The row's window; a row built before PeriodEnd existed reads the default 12 weeks to today.</summary>
+        internal static (DateTime Start, DateTime EndBefore) PeriodOf(StaffUtilizationRow staff)
+            => staff.PeriodStart == default || staff.PeriodEnd == default
+                ? (StaffUtilizationPeriod.Weeks12.StartFrom(DateTime.Today), StaffUtilizationPeriod.EndBefore(DateTime.Today))
+                : (staff.PeriodStart, staff.PeriodEnd);
+
+        internal static string BuildSummary(StaffUtilizationRow r)
         {
             var parts = new List<string>
             {
                 $"{r.PeriodShortLabel} total: {r.PeriodHrs:0.0} hrs",
-                $"Avg: {r.PeriodAvg:0.1} hrs/wk",
+                $"Avg: {r.PeriodAvg:0.0} hrs/wk", // D43 (Codex 20 Dec): was 0.1, a literal 1
                 $"Utilization: {r.UtilizationPct:P0}",
                 $"Projects: {r.ProjectCount}",
                 $"Billable: {r.BillablePct:P0}",
@@ -79,7 +99,7 @@ namespace Kor.Operations.PMTools
 
         // ── By-project query ─────────────────────────────────────────────────
 
-        private List<ProjectDetailRow> LoadProjectRows(OdbcConnection cn, DateTime startDate)
+        private List<ProjectDetailRow> LoadProjectRows(OdbcConnection cn, DateTime startDate, DateTime endDate)
         {
             var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
             using var cmd = cn.CreateCommand();
@@ -102,12 +122,14 @@ LEFT JOIN (
 ) pctf ON pctf.WBS1 = t.WBS1
 WHERE t.Employee = ?
   AND t.TransDate >= ?
+  AND t.TransDate < ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.WBS1, pr.Name, pctf.CustProjectPhase
 ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0))) DESC";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar,  Value = _staff.EmployeeId });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endDate });
 
             var rows       = new List<ProjectDetailRow>();
             var grandTotal = _staff.PeriodHrs > 0 ? _staff.PeriodHrs : 1.0;
@@ -121,7 +143,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
                 var reg   = GetDouble(r, 3);
                 var ovt   = GetDouble(r, 4);
                 var total = reg + ovt;
-                if (total <= 0) continue;
+                if (Math.Abs(total) < 0.005) continue; // D43 (Codex 20 Dec): a net correction is kept, so the projects add up to the row
 
                 rows.Add(new ProjectDetailRow
                 {
@@ -139,7 +161,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
 
         // ── By-week query (daily data, grouped in C#) ────────────────────────
 
-        private List<WeekDetailRow> LoadWeekRows(OdbcConnection cn, DateTime startDate)
+        private List<WeekDetailRow> LoadWeekRows(OdbcConnection cn, DateTime startDate, DateTime endDate)
         {
             var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
             using var cmd = cn.CreateCommand();
@@ -152,15 +174,16 @@ SELECT
 FROM [{catalog}].dbo.tkDetail t
 WHERE t.Employee = ?
   AND t.TransDate >= ?
+  AND t.TransDate < ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.TransDate
 ORDER BY t.TransDate";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar,  Value = _staff.EmployeeId });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endDate });
 
-            // Accumulate daily hours into Mon-anchored week buckets
-            var byWeek = new SortedDictionary<DateTime, (double Reg, double Ovt)>();
+            var days = new List<(DateTime Date, double Reg, double Ovt)>();
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -170,37 +193,9 @@ ORDER BY t.TransDate";
                 if (raw is DateTime dt) date = dt.Date;
                 else if (DateTime.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), out var p)) date = p.Date;
                 else continue;
-
-                // Snap to the Monday of this day's week
-                var dow    = (int)date.DayOfWeek; // 0=Sun … 6=Sat
-                var monday = date.AddDays(dow == 0 ? -6 : 1 - dow).Date;
-
-                var reg = GetDouble(r, 1);
-                var ovt = GetDouble(r, 2);
-
-                if (byWeek.TryGetValue(monday, out var existing))
-                    byWeek[monday] = (existing.Reg + reg, existing.Ovt + ovt);
-                else
-                    byWeek[monday] = (reg, ovt);
+                days.Add((date, GetDouble(r, 1), GetDouble(r, 2)));
             }
-
-            return byWeek.Select(kvp =>
-            {
-                var total  = kvp.Value.Reg + kvp.Value.Ovt;
-                var delta  = total - WeekTarget;
-                var sunday = kvp.Key.AddDays(6);
-                return new WeekDetailRow
-                {
-                    WeekStart       = kvp.Key,
-                    WeekLabel       = $"{kvp.Key:MMM d} – {sunday:MMM d, yyyy}",
-                    RegHrs          = kvp.Value.Reg,
-                    OvtHrs          = kvp.Value.Ovt,
-                    TotalHrs        = total,
-                    VsTarget        = delta,
-                    VsTargetDisplay = delta >= 0 ? $"+{delta:0.0}" : $"{delta:0.0}",
-                    VsTargetStatus  = delta >= 5 ? "Over" : delta <= -5 ? "Under" : "OnTarget",
-                };
-            }).OrderByDescending(w => w.WeekStart).ToList(); // most-recent first
+            return WeekDetailRow.ByWeek(days, startDate, endDate, compareWithTarget: true);
         }
 
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
@@ -240,5 +235,58 @@ ORDER BY t.TransDate";
         /// <summary>Over / OnTarget / Under — used for DataTrigger colouring.</summary>
         public string   VsTargetStatus  { get; set; } = "OnTarget";
         public bool     HasOvertime     => OvtHrs > 0;
+        public bool     IsPartial       { get; set; }
+
+        /// <summary>Daily hours into Monday-anchored weeks, most recent first: the one bucketing both drill windows use.
+        /// D43 (Codex 20 Dec): every week of [start, endBefore) is listed, an empty one as 0 (they were left out, so the
+        /// list skipped weeks); a day outside the window is not counted; a week the window only partly covers is
+        /// marked partial and not compared with the 37.5 h full week.</summary>
+        public static List<WeekDetailRow> ByWeek(IEnumerable<(DateTime Date, double Reg, double Ovt)> days,
+            DateTime start, DateTime endBefore, bool compareWithTarget)
+        {
+            static DateTime MondayOf(DateTime d)
+            {
+                var dow = (int)d.Date.DayOfWeek; // 0=Sun … 6=Sat
+                return d.Date.AddDays(dow == 0 ? -6 : 1 - dow);
+            }
+
+            start = start.Date;
+            endBefore = endBefore.Date;
+            var byWeek = new SortedDictionary<DateTime, (double Reg, double Ovt)>();
+            if (endBefore > start)
+                for (var monday = MondayOf(start); monday < endBefore; monday = monday.AddDays(7))
+                    byWeek[monday] = (0, 0);
+            foreach (var (date, reg, ovt) in days)
+            {
+                if (date.Date < start || date.Date >= endBefore) continue;
+                var monday = MondayOf(date);
+                byWeek[monday] = byWeek.TryGetValue(monday, out var existing) ? (existing.Reg + reg, existing.Ovt + ovt) : (reg, ovt);
+            }
+
+            return byWeek.Select(kvp =>
+            {
+                var total   = kvp.Value.Reg + kvp.Value.Ovt;
+                var sunday  = kvp.Key.AddDays(6);
+                var from    = kvp.Key < start ? start : kvp.Key;
+                var to      = kvp.Key.AddDays(7) > endBefore ? endBefore : kvp.Key.AddDays(7);
+                var covered = (to - from).Days;
+                var partial = covered < 7;
+                var delta   = total - StaffUtilizationPeriod.WeekTarget;
+                return new WeekDetailRow
+                {
+                    WeekStart       = kvp.Key,
+                    WeekLabel       = partial
+                        ? $"{kvp.Key:MMM d} – {sunday:MMM d, yyyy}  (partial: {covered} of 7 days)"
+                        : $"{kvp.Key:MMM d} – {sunday:MMM d, yyyy}",
+                    RegHrs          = kvp.Value.Reg,
+                    OvtHrs          = kvp.Value.Ovt,
+                    TotalHrs        = total,
+                    IsPartial       = partial,
+                    VsTarget        = compareWithTarget && !partial ? delta : 0,
+                    VsTargetDisplay = !compareWithTarget ? "" : partial ? "partial week" : delta >= 0 ? $"+{delta:0.0}" : $"{delta:0.0}",
+                    VsTargetStatus  = !compareWithTarget || partial ? "OnTarget" : delta >= 5 ? "Over" : delta <= -5 ? "Under" : "OnTarget",
+                };
+            }).OrderByDescending(w => w.WeekStart).ToList(); // most-recent first
+        }
     }
 }

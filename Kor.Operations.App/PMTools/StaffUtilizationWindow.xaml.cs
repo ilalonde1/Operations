@@ -24,9 +24,17 @@ namespace Kor.Operations.PMTools
         private readonly double _usdToCadRate;
         private readonly List<StaffUtilizationRow> _rows = new();
 
-        // The period on screen (Jim, 18 Dec: set the period, not a fixed 12 weeks; row 10364). _loadVersion
+        // D45 (Codex 20 Dec): the rows the search box leaves visible, snapshotted on the UI thread whenever the rows or
+        // the filter change, so the Ask AI context (built on a worker thread) describes what is on screen.
+        private StaffUtilizationRow[] _visible = Array.Empty<StaffUtilizationRow>();
+
+        // The period asked for (Jim, 18 Dec: set the period, not a fixed 12 weeks; row 10364). _loadVersion
         // drops a load the user has already superseded by picking another period while it ran.
+        // D42 (Codex 20 Dec): _shownPeriod is the period of the rows on screen (the last load that succeeded), so a
+        // failed load goes back to what is shown, never to a choice that was never loaded; only the newest request may
+        // change the screen, whether it succeeds or fails.
         private StaffUtilizationPeriod _period = StaffUtilizationPeriod.Weeks12;
+        private StaffUtilizationPeriod? _shownPeriod;
         private int _loadVersion;
         private bool _periodReady;
 
@@ -38,7 +46,7 @@ namespace Kor.Operations.PMTools
 
             PeriodBox.ItemsSource = StaffUtilizationPeriod.Options(DateTime.Today);
             PeriodBox.SelectedItem = StaffUtilizationPeriod.Weeks12;
-            ApplyPeriodLabels();
+            ApplyPeriodLabels(_period);
             _periodReady = true;
 
             // Push the per-employee rows + current search filter to AI so
@@ -55,6 +63,7 @@ namespace Kor.Operations.PMTools
 
         }
 
+        // D42: LoadAsync handles its own failure, so nothing escapes these async void handlers.
         private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadAsync();
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -69,37 +78,21 @@ namespace Kor.Operations.PMTools
         {
             if (!_periodReady || PeriodBox.SelectedItem is not StaffUtilizationPeriod picked || ReferenceEquals(picked, _period))
                 return;
-            var previous = _period;
             _period = picked;
-            ApplyPeriodLabels();
-            try
-            {
-                await LoadAsync();
-            }
-            catch (Exception ex)
-            {
-                // A failed load leaves the old figures on screen, so the labels and the picker go back to them
-                // (review 5701), and the window says why instead of the exception going unhandled.
-                Serilog.Log.Warning(ex, "Staff Utilization reload for period {Period} failed.", picked.Label);
-                _periodReady = false;
-                _period = previous;
-                PeriodBox.SelectedItem = previous;
-                _periodReady = true;
-                ApplyPeriodLabels();
-                StatusText.Text = $"Could not load {picked.Label} from Deltek: {ex.Message}. Still showing {previous.Label}.";
-            }
+            await LoadAsync();
         }
 
-        /// <summary>Every on-screen "12-Wk" text follows the period picked.</summary>
-        private void ApplyPeriodLabels()
+        /// <summary>Every on-screen "12-Wk" text follows the period of the rows shown (D42: set when a load
+        /// lands, not when it is asked for).</summary>
+        private void ApplyPeriodLabels(StaffUtilizationPeriod period)
         {
-            var p = _period.ShortLabel;
+            var p = period.ShortLabel;
             PeriodTotalHeader.Text = $"{p} Total";
             PeriodAvgHeader.Text = $"{p} Avg";
             PeriodLaborCostHeader.Text = $"{p} Labor Cost";
             PeriodOtCostHeader.Text = $"{p} OT Cost";
-            SubtitlePeriodRun.Text = _period.Span;
-            RefreshBtn.ToolTip = $"Reload hours from Deltek for the period shown ({_period.Label}).";
+            SubtitlePeriodRun.Text = period.Span;
+            RefreshBtn.ToolTip = $"Reload hours from Deltek for the period picked ({_period.Label}).";
         }
 
         private async void RefreshBtn_Click(object sender, RoutedEventArgs e)
@@ -127,143 +120,97 @@ namespace Kor.Operations.PMTools
 
         private async Task LoadAsync()
         {
-            StatusText.Text = "Loading...";
             var version = ++_loadVersion;
             var period = _period;
-            var periodStart = period.StartFrom(DateTime.Today);
-            var periodWeeks = period.Weeks;
+            var asOf = DateTime.Today; // D40: one as-of date for every window of this load
+            StatusText.Text = $"Loading {period.Label}...";
 
-            var rows = await Task.Run(() =>
+            List<StaffUtilizationRow> rows;
+            try
             {
-                var loaded = new List<StaffUtilizationRow>();
-                var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-                var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
-                var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
-                    () => new Dictionary<string, string>());
-
-                using var cn = factory.Create();
-                cn.Open();
-
-                using var cmd = cn.CreateCommand();
-                cmd.CommandTimeout = SqlTimeouts.UiFacing;
-                // Cost columns are FX'd to CAD-equivalent: tkDetail.RegAmt is
-                // denominated in the project's currency (verified 2026-05-06
-                // against KOR's catalog), so we LEFT JOIN PR for the master
-                // row's Org and CASE-FX USA-org rows. Hours columns are
-                // currency-agnostic and stay raw.
-                var fxRate = _usdToCadRate;
-                cmd.CommandText = $@"
-SELECT
-    t.Employee,
-    e.FirstName + ' ' + e.LastName AS EmployeeName,
-    SUM(CASE WHEN t.TransDate >= ? THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS WeekHrs,
-    SUM(CASE WHEN t.TransDate >= ? THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS FourWkHrs,
-    SUM(COALESCE(t.RegHrs,0))                                     AS PeriodRegHrs,
-    SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0))         AS PeriodOvtHrs,
-    SUM(CASE WHEN t.LaborCode NOT IN ({LaborCodes.Admin}, {LaborCodes.NonBillable})
-              AND t.WBS1 NOT LIKE '[A-Z]%'
-              AND t.WBS1 NOT LIKE '9[A-Z]%'
-              AND t.WBS1 NOT LIKE '99%'
-             THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
-    COUNT(DISTINCT t.WBS1) AS ProjectCount,
-    SUM(
-        CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
-             THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
-             ELSE  COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
-        END
-    ) AS PeriodLaborCost,
-    SUM(
-        CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
-             THEN (COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
-             ELSE  COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
-        END
-    ) AS PeriodOvertimeCost
-FROM [{catalog}].dbo.tkDetail t
-LEFT JOIN [{catalog}].dbo.EMMain e ON t.Employee = e.Employee
-LEFT JOIN [{catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
-LEFT JOIN [{catalog}].dbo.PR pr
-       ON pr.WBS1 = t.WBS1
-      AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
-WHERE t.TransDate >= ?
-  AND t.Employee IS NOT NULL
-  AND LTRIM(RTRIM(t.Employee)) <> ''
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
-  AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
-GROUP BY t.Employee, e.FirstName, e.LastName
-ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t.SpecialOvtHrs,0))) DESC";
-
-                // Parameters in positional order: WeekHrs date, FourWkHrs date,
-                // PeriodLaborCost rate, PeriodOvertimeCost rate, period start (the picked period, 12 weeks by
-                // default; never under StaffUtilizationPeriod.MinDays, so the WeekHrs/FourWkHrs dates are inside it).
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(-7) });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(-28) });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = periodStart });
-
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
+                rows = await Task.Run(() => ReadRows(period, asOf)).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                if (version != _loadVersion)
+                    return; // a newer request owns the screen; its result (or failure) is what shows
+                Serilog.Log.Warning(ex, "Staff Utilization load for period {Period} failed.", period.Label);
+                var shown = _shownPeriod;
+                if (shown != null && !ReferenceEquals(shown, _period))
                 {
-                    var employeeId         = GetTrimmed(r, 0);
-                    var employeeName       = GetTrimmed(r, 1);
-                    var weekHrs            = GetDouble(r, 2);
-                    var fourWkHrs          = GetDouble(r, 3);
-                    var periodRegHrs           = GetDouble(r, 4);
-                    var periodOvtHrs           = GetDouble(r, 5);
-                    var billableHrs        = GetDouble(r, 6);
-                    var projectCount       = (int)GetDouble(r, 7);
-                    var periodLaborCost  = GetDouble(r, 8);
-                    var periodOvtCost    = GetDouble(r, 9);
-
-                    var periodHrs      = periodRegHrs + periodOvtHrs;
-                    var fourWkAvg      = fourWkHrs / 4.0;
-                    var periodAvg      = periodHrs / periodWeeks;
-                    var utilizationPct = periodAvg / 37.5;
-                    var billablePct    = periodHrs > 0 ? billableHrs / periodHrs : 0.0;
-                    var costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : 0.0;
-
-                    // Trend: is the 4-wk pace meaningfully above/below the period average?
-                    var trend = fourWkAvg > periodAvg * 1.10 ? "↑"
-                              : fourWkAvg < periodAvg * 0.90 ? "↓"
-                              : "→";
-
-                    loaded.Add(new StaffUtilizationRow
-                    {
-                        EmployeeId            = employeeId,
-                        EmployeeName          = string.IsNullOrWhiteSpace(employeeName) ? $"({employeeId})" : employeeName,
-                        WeekHrs               = weekHrs,
-                        FourWkAvg             = fourWkAvg,
-                        PeriodHrs             = periodHrs,
-                        PeriodAvg             = periodAvg,
-                        PeriodStart           = periodStart,
-                        PeriodSpan            = period.Span,
-                        PeriodShortLabel      = period.ShortLabel,
-                        PeriodOvtHrs            = periodOvtHrs,
-                        BillablePct           = billablePct,
-                        ProjectCount          = projectCount,
-                        PeriodLaborCost     = periodLaborCost,
-                        PeriodOvertimeCost  = periodOvtCost,
-                        CostPerBillableHr     = costPerBillableHr,
-                        Trend                 = trend,
-                        UtilizationPct = utilizationPct,
-                        Status = utilizationPct >= 0.90 ? "High"
-                               : utilizationPct >= 0.60 ? "Normal"
-                               : "Low",
-                    });
+                    _periodReady = false;
+                    _period = shown;
+                    PeriodBox.SelectedItem = shown;
+                    _periodReady = true;
                 }
-
-                return loaded;
-            }).ConfigureAwait(true);
+                StatusText.Text = shown == null
+                    ? $"Could not load {period.Label} from Deltek: {ex.Message}. Nothing is shown; press Refresh to try again."
+                    : $"Could not load {period.Label} from Deltek: {ex.Message}. Still showing {shown.Label}; press Refresh to try again.";
+                return;
+            }
 
             if (version != _loadVersion)
                 return; // the user picked another period while this ran; its load fills the grid
 
             _rows.Clear();
             _rows.AddRange(rows);
+            _shownPeriod = period;
+            ApplyPeriodLabels(period);
             UtilGrid.ItemsSource = _rows;
             var view = CollectionViewSource.GetDefaultView(UtilGrid.ItemsSource);
             view.Filter = FilterRow;
+            view.Refresh();
             UpdateStatus();
+        }
+
+        private List<StaffUtilizationRow> ReadRows(StaffUtilizationPeriod period, DateTime asOf)
+        {
+            var loaded = new List<StaffUtilizationRow>();
+            var dsn     = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
+            var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
+            var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "", _odbcOptions.Password ?? "",
+                () => new Dictionary<string, string>());
+
+            using var cn = factory.Create();
+            cn.Open();
+
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.UiFacing;
+            // Cost columns are FX'd to CAD-equivalent: tkDetail.RegAmt is
+            // denominated in the project's currency (verified 2026-05-06
+            // against KOR's catalog), so we LEFT JOIN PR for the master
+            // row's Org and CASE-FX USA-org rows. Hours columns are
+            // currency-agnostic and stay raw.
+            var fxRate = _usdToCadRate;
+            cmd.CommandText = UtilizationSql(catalog);
+
+            // Parameters in positional order (UtilizationSql): WeekHrs start, FourWkHrs start, the two FX rates,
+            // period start, period end (exclusive: tomorrow). D40: all from the one as-of date.
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.ThisWeekStart(asOf) });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.FourWeekStart(asOf) });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = period.StartFrom(asOf) });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.EndBefore(asOf) });
+
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                loaded.Add(StaffUtilizationRow.Build(period, asOf,
+                    employeeId:      GetTrimmed(r, 0),
+                    employeeName:    GetTrimmed(r, 1),
+                    weekHrs:         GetDouble(r, 2),
+                    fourWkHrs:       GetDouble(r, 3),
+                    periodRegHrs:    GetDouble(r, 4),
+                    periodOvtHrs:    GetDouble(r, 5),
+                    billableHrs:     GetDouble(r, 6),
+                    projectCount:    (int)GetDouble(r, 7),
+                    periodLaborCost: GetDouble(r, 8),
+                    periodOvtCost:   GetDouble(r, 9),
+                    leaveHrs:        GetDouble(r, 10),
+                    hasEntries:      GetDouble(r, 11) > 0));
+            }
+            return loaded;
         }
 
         private bool FilterRow(object item)
@@ -280,9 +227,75 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
         {
             var view = CollectionViewSource.GetDefaultView(UtilGrid.ItemsSource);
             if (view == null) { StatusText.Text = "Loading..."; return; }
-            StatusText.Text = $"{view.Cast<object>().Count():N0} staff members  ·  double-click a row for details";
+            _visible = view.Cast<StaffUtilizationRow>().ToArray(); // D45: what the AI context describes
+            StatusText.Text = _visible.Length == _rows.Count
+                ? $"{_visible.Length:N0} staff members  ·  double-click a row for details"
+                : $"{_visible.Length:N0} of {_rows.Count:N0} staff members  ·  double-click a row for details";
         }
 
+        /// <summary>The Staff Utilization query (out of LoadAsync so its shape can be tested). Parameters in order:
+        /// WeekHrs start, FourWkHrs start, the two FX rates, period start, period end (exclusive).
+        /// D40 (Codex 20 Dec): every window is [start, tomorrow): 7, 28 and the period's days, never a future-dated line
+        /// (6 were in tkDetail on 20 Dec 23:50); EMCompany is read once per person, so two company rows cannot double
+        /// the hours and cost. D41: the active roster comes first, so a person with no time in the period is listed
+        /// ("No time") instead of vanishing; Projects counts real jobs only (the billable-WBS test), and leave
+        /// (EmployeePerformanceService.LeaveWbs1) is read so it can come out of the target.</summary>
+        internal static string UtilizationSql(string catalog)
+        {
+            var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
+            const string hrs = "COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)";
+            const string realJob = "t.WBS1 NOT LIKE '[A-Z]%' AND t.WBS1 NOT LIKE '9[A-Z]%' AND t.WBS1 NOT LIKE '99%'";
+            return $@"
+SELECT
+    ro.Employee,
+    e.FirstName + ' ' + e.LastName AS EmployeeName,
+    COALESCE(h.WeekHrs, 0), COALESCE(h.FourWkHrs, 0), COALESCE(h.PeriodRegHrs, 0), COALESCE(h.PeriodOvtHrs, 0),
+    COALESCE(h.BillableHrs, 0), COALESCE(h.ProjectCount, 0), COALESCE(h.PeriodLaborCost, 0), COALESCE(h.PeriodOvertimeCost, 0),
+    COALESCE(h.LeaveHrs, 0),
+    CASE WHEN h.Employee IS NULL THEN 0 ELSE 1 END AS HasEntries
+FROM (
+    SELECT Employee
+    FROM [{catalog}].dbo.EMCompany
+    GROUP BY Employee
+    HAVING MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) = 1
+) ro
+LEFT JOIN [{catalog}].dbo.EMMain e ON e.Employee = ro.Employee
+LEFT JOIN (
+    SELECT
+        t.Employee,
+        SUM(CASE WHEN t.TransDate >= ? THEN {hrs} ELSE 0 END) AS WeekHrs,
+        SUM(CASE WHEN t.TransDate >= ? THEN {hrs} ELSE 0 END) AS FourWkHrs,
+        SUM(COALESCE(t.RegHrs,0))                             AS PeriodRegHrs,
+        SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS PeriodOvtHrs,
+        SUM(CASE WHEN t.LaborCode NOT IN ({LaborCodes.Admin}, {LaborCodes.NonBillable}) AND {realJob}
+                 THEN {hrs} ELSE 0 END) AS BillableHrs,
+        COUNT(DISTINCT CASE WHEN {realJob} THEN t.WBS1 END) AS ProjectCount,
+        SUM(
+            CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
+                 THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
+                 ELSE  COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
+            END
+        ) AS PeriodLaborCost,
+        SUM(
+            CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
+                 THEN (COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
+                 ELSE  COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
+            END
+        ) AS PeriodOvertimeCost,
+        SUM(CASE WHEN t.WBS1 IN ({leave}) THEN {hrs} ELSE 0 END) AS LeaveHrs
+    FROM [{catalog}].dbo.tkDetail t
+    LEFT JOIN [{catalog}].dbo.PR pr
+           ON pr.WBS1 = t.WBS1
+          AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+    WHERE t.TransDate >= ?
+      AND t.TransDate < ?
+      AND t.Employee IS NOT NULL
+      AND LTRIM(RTRIM(t.Employee)) <> ''
+      AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
+    GROUP BY t.Employee
+) h ON h.Employee = ro.Employee
+ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
+        }
     }
 
     public sealed class StaffUtilizationRow
@@ -296,6 +309,9 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
         /// <summary>The period these figures cover (the picker's choice when loaded); the detail window reads
         /// the same window, so a project's share of PeriodHrs adds up.</summary>
         public DateTime PeriodStart { get; set; }
+        /// <summary>D40/D43 (Codex 20 Dec): the day after the last day read (the as-of date + 1), so the drills read
+        /// the same [PeriodStart, PeriodEnd) window as the row.</summary>
+        public DateTime PeriodEnd { get; set; }
         public string PeriodSpan { get; set; } = "the last 12 weeks";
         public string PeriodShortLabel { get; set; } = "12-Wk";
         public double PeriodOvtHrs    { get; set; }
@@ -305,8 +321,65 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)) + SUM(COALESCE(t
         public double PeriodOvertimeCost { get; set; }
         public double CostPerBillableHr    { get; set; }
         public string Trend         { get; set; } = "→";
-        public double UtilizationPct { get; set; }
+        /// <summary>Worked hours over the hours available (the 37.5 h week less leave); null when it cannot be said
+        /// (no time logged, or on leave for the whole period).</summary>
+        public double? UtilizationPct { get; set; }
+        public double LeaveHrs { get; set; }
+        public bool HasTime { get; set; } = true;
         public string Status        { get; set; } = "";
         public string BillableStatus => BillablePct >= 0.85 ? "Good" : BillablePct >= 0.65 ? "Fair" : "Low";
+
+        /// <summary>One person's row from the summed hours the query returns (out of LoadAsync so it can be tested).
+        /// D41 (Codex 20 Dec): a person with no time in the period is "No time" (unknown), not Low; leave is not work:
+        /// Utilization % = (hours logged - leave) / (37.5 x weeks - leave), and a period with less than one week
+        /// available is "On leave"; the trend needs a period longer than its own 4 weeks (at 4 weeks it is "—").</summary>
+        public static StaffUtilizationRow Build(StaffUtilizationPeriod period, DateTime asOf, string employeeId, string employeeName,
+            double weekHrs, double fourWkHrs, double periodRegHrs, double periodOvtHrs, double billableHrs, double leaveHrs,
+            int projectCount, double periodLaborCost, double periodOvtCost, bool hasEntries)
+        {
+            var periodHrs      = periodRegHrs + periodOvtHrs;
+            var fourWkAvg      = fourWkHrs / 4.0;
+            var periodAvg      = periodHrs / period.Weeks;
+            var availableHrs   = StaffUtilizationPeriod.WeekTarget * period.Weeks - leaveHrs;
+            var onLeave        = hasEntries && availableHrs < StaffUtilizationPeriod.WeekTarget;
+            double? utilizationPct = !hasEntries || onLeave ? null : (periodHrs - leaveHrs) / availableHrs;
+            var billablePct    = periodHrs > 0 ? billableHrs / periodHrs : 0.0;
+            var costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : 0.0;
+
+            // Trend: is the 4-wk pace meaningfully above/below the period average? Not when the period IS the 4 weeks.
+            var trend = !hasEntries || period.Days <= 28 ? "—"
+                      : fourWkAvg > periodAvg * 1.10 ? "↑"
+                      : fourWkAvg < periodAvg * 0.90 ? "↓"
+                      : "→";
+
+            return new StaffUtilizationRow
+            {
+                EmployeeId            = employeeId,
+                EmployeeName          = string.IsNullOrWhiteSpace(employeeName) ? $"({employeeId})" : employeeName,
+                WeekHrs               = weekHrs,
+                FourWkAvg             = fourWkAvg,
+                PeriodHrs             = periodHrs,
+                PeriodAvg             = periodAvg,
+                PeriodStart           = period.StartFrom(asOf),
+                PeriodEnd             = StaffUtilizationPeriod.EndBefore(asOf),
+                PeriodSpan            = period.Span,
+                PeriodShortLabel      = period.ShortLabel,
+                PeriodOvtHrs          = periodOvtHrs,
+                BillablePct           = billablePct,
+                ProjectCount          = projectCount,
+                PeriodLaborCost       = periodLaborCost,
+                PeriodOvertimeCost    = periodOvtCost,
+                CostPerBillableHr     = costPerBillableHr,
+                Trend                 = trend,
+                UtilizationPct        = utilizationPct,
+                LeaveHrs              = leaveHrs,
+                HasTime               = hasEntries,
+                Status = !hasEntries ? "No time"
+                       : onLeave ? "On leave"
+                       : utilizationPct >= 0.90 ? "High"
+                       : utilizationPct >= 0.60 ? "Normal"
+                       : "Low",
+            };
+        }
     }
 }

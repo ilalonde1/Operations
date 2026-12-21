@@ -18,28 +18,29 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\nCompares the 4-week average to the period average.\n" +
                 "↑ = 4-wk avg > period avg × 1.10 (more than 10% above baseline)\n" +
                 "↓ = 4-wk avg < period avg × 0.90 (more than 10% below baseline)\n" +
-                "→ = within ±10% of the period baseline (stable; always → when the period is 4 weeks)"
+                "→ = within ±10% of the period baseline (stable)\n" +
+                "— = no trend: nothing logged in the period, or the period is 4 weeks (it would compare the 4 weeks with themselves; D41, Codex 20 Dec)"
         };
         d["StaffUtil_ThisWeek"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_ThisWeek", Category = "Staff",
             DisplayName = "This Week Hours",
             Description =
-                "WHAT:\nHours logged in the 7-day rolling window ending today.\n\n" +
+                "WHAT:\nHours logged on the 7 dates ending today (today included; nothing dated after today).\n\n" +
                 "WHY IT MATTERS:\nGives an immediate read on current workload. Use alongside the 4-week and period averages for a stable picture — this figure can be skewed by holidays, leave, or late timesheet entry.\n\n" +
-                "HOW IT IS CALCULATED:\nSums tkDetail.RegHrs + OvtHrs + SpecialOvtHrs where TransDate >= today - 7 days for the employee.",
-            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE TransDate >= TODAY - 7"
+                "HOW IT IS CALCULATED:\nSums tkDetail.RegHrs + OvtHrs + SpecialOvtHrs where today - 6 <= TransDate < tomorrow for the employee.",
+            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE TODAY - 6 <= TransDate < TODAY + 1"
         };
         d["StaffUtil_FourWkAvg"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_FourWkAvg", Category = "Staff",
             DisplayName = "4-Week Average (hrs/wk)",
             Description =
-                "WHAT:\nAverage hours per week over the past 28 days.\n\n" +
+                "WHAT:\nAverage hours per week over the 28 dates ending today.\n\n" +
                 "WHY IT MATTERS:\nShort-term workload signal that reacts faster than the period average. Useful for identifying emerging capacity pressure before it shows up in the longer rolling window.\n\n" +
-                "HOW IT IS CALCULATED:\nSums tkDetail hours for the past 28 days, then divides by 4.\n" +
-                "4-Wk Avg = SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TransDate >= TODAY - 28) / 4",
-            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TransDate >= TODAY - 28) / 4"
+                "HOW IT IS CALCULATED:\nSums tkDetail hours for the 28 dates ending today, then divides by 4.\n" +
+                "4-Wk Avg = SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY - 27 <= TransDate < TODAY + 1) / 4",
+            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY - 27 <= TransDate < TODAY + 1) / 4"
         };
         d["StaffUtil_TwelveWkTotal"] = new FinancialMetricDefinition
         {
@@ -48,8 +49,8 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nAll hours logged across every project in the chosen period (Period box: 4, 8, 12, 26 or 52 weeks, or year to date; 12 weeks = 84 days unless changed).\n\n" +
                 "WHY IT MATTERS:\nThe primary workload baseline for the Staff Utilization window. A period of 12 weeks or more smooths out holidays, leave, and single-week spikes.\n\n" +
-                "HOW IT IS CALCULATED:\nSums tkDetail.RegHrs + OvtHrs + SpecialOvtHrs where TransDate >= today - the period's days.",
-            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TransDate >= TODAY - PeriodDays)"
+                "HOW IT IS CALCULATED:\nSums tkDetail.RegHrs + OvtHrs + SpecialOvtHrs on the period's dates ending today (today included, nothing dated after it).",
+            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
         };
         d["StaffUtil_TwelveWkAvg"] = new FinancialMetricDefinition
         {
@@ -60,7 +61,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThe numerator of Utilization %. Over 12 weeks or more it gives a stable, seasonality-smoothed view of sustained workload.\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12).\n" +
                 "Values consistently above 37.5 indicate overtime culture; consistently below may signal bench time.",
-            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TransDate >= TODAY - PeriodDays) / (PeriodDays / 7)"
+            Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1) / (PeriodDays / 7)"
         };
         d["StaffUtil_Overtime"] = new FinancialMetricDefinition
         {
@@ -69,8 +70,8 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nTotal overtime hours (OvtHrs + SpecialOvtHrs) logged across all projects in the chosen period (12 weeks unless changed).\n\n" +
                 "WHY IT MATTERS:\nConsistently high overtime for an individual can signal under-resourcing, unrealistic deadlines, or an unsustainable workload that creates burnout risk and schedule fragility.\n\n" +
-                "HOW IT IS CALCULATED:\nSums tkDetail.OvtHrs + SpecialOvtHrs where TransDate >= today - the period's days.",
-            Formula = "SUM(OvtHrs + SpecialOvtHrs WHERE TransDate >= TODAY - PeriodDays)"
+                "HOW IT IS CALCULATED:\nSums tkDetail.OvtHrs + SpecialOvtHrs on the period's dates ending today (today included, nothing dated after it).",
+            Formula = "SUM(OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
         };
         d["StaffUtil_LaborCost"] = new FinancialMetricDefinition
         {
@@ -79,8 +80,8 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nFully-burdened labor cost (regular + overtime + special overtime) over the chosen period (12 weeks unless changed) for this employee.\n\n" +
                 "WHY IT MATTERS:\nThe expense side of the utilization picture. Pair with billable hours and project margin to see whether this person's hours are paying for themselves at current rates.\n\n" +
-                "HOW IT IS CALCULATED:\nSUM(tkDetail.RegAmt + OvtAmt + SpecialOvtAmt) where TransDate >= today - the period's days, excluding rejected timesheet lines. USA-org rows are FX-converted to CAD-equivalent at Financials.Billed.UsdToCadRate (default 1.36); the project master row's pr.Org determines the FX bucket.",
-            Formula = "SUM(RegAmt + OvtAmt + SpecialOvtAmt WHERE TransDate >= TODAY - PeriodDays AND LineItemApprovalStatus <> 'R'), FX by master PR.Org"
+                "HOW IT IS CALCULATED:\nSUM(tkDetail.RegAmt + OvtAmt + SpecialOvtAmt) on the period's dates ending today (today included, nothing dated after it), excluding rejected timesheet lines. USA-org rows are FX-converted to CAD-equivalent at Financials.Billed.UsdToCadRate (default 1.36); the project master row's pr.Org determines the FX bucket.",
+            Formula = "SUM(RegAmt + OvtAmt + SpecialOvtAmt WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1 AND LineItemApprovalStatus <> 'R'), FX by master PR.Org"
         };
         d["StaffUtil_OvertimeCost"] = new FinancialMetricDefinition
         {
@@ -89,8 +90,8 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nDollar value of overtime (OT + special OT) hours logged in the chosen period (12 weeks unless changed).\n\n" +
                 "WHY IT MATTERS:\nOvertime is more expensive per hour than regular time. Sustained overtime cost is both a margin drag and a leading indicator of burnout / under-resourcing.\n\n" +
-                "HOW IT IS CALCULATED:\nSUM(tkDetail.OvtAmt + SpecialOvtAmt) where TransDate >= today - the period's days.",
-            Formula = "SUM(OvtAmt + SpecialOvtAmt WHERE TransDate >= TODAY - PeriodDays)"
+                "HOW IT IS CALCULATED:\nSUM(tkDetail.OvtAmt + SpecialOvtAmt) on the period's dates ending today (today included, nothing dated after it).",
+            Formula = "SUM(OvtAmt + SpecialOvtAmt WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
         };
         d["StaffUtil_CostPerBillableHr"] = new FinancialMetricDefinition
         {
@@ -121,36 +122,39 @@ internal static partial class FinancialMetricDefinitions
             Key = "StaffUtil_Projects", Category = "Staff",
             DisplayName = "Project Count (period)",
             Description =
-                "WHAT:\nNumber of distinct projects this person logged hours to over the chosen period (12 weeks unless changed).\n\n" +
+                "WHAT:\nNumber of distinct real jobs this person logged hours to over the chosen period (12 weeks unless changed). Overhead and leave codes (WBS1 starting with a letter, 9-letter or 99) are not jobs and are not counted (D41, Codex 20 Dec).\n\n" +
                 "WHY IT MATTERS:\nVery high project counts can indicate excessive context-switching overhead, coordination cost, and diluted focus. Very low counts (1–2) may indicate good focus or narrow specialization.\n\n" +
-                "HOW IT IS CALCULATED:\nCOUNT(DISTINCT WBS1) from tkDetail where TransDate >= today - the period's days.",
-            Formula = "COUNT(DISTINCT WBS1 WHERE TransDate >= TODAY - PeriodDays)"
+                "HOW IT IS CALCULATED:\nCOUNT(DISTINCT WBS1) over real job numbers in tkDetail on the period's dates ending today (today included, nothing dated after it).",
+            Formula = "COUNT(DISTINCT WBS1 WHERE WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%' AND TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
         };
         d["StaffUtil_UtilizationPct"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_UtilizationPct", Category = "Staff",
             DisplayName = "Utilization %",
             Description =
-                "WHAT:\nHow fully a staff member's time is being used relative to the 37.5 hr/week full-time standard.\n\n" +
-                "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time, leave, or material non-billable work.\n\n" +
-                "HOW IT IS CALCULATED:\nPeriod Avg (hrs/wk) / 37.5.\n\n" +
+                "WHAT:\nHow fully a staff member's available time is being used relative to the 37.5 hr/week full-time standard. Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides (D41, Codex 20 Dec: a week all on leave read High).\n\n" +
+                "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
+                "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks in the period - leave hours).\n" +
+                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\").\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
                 "Normal 60–89% — healthy billable workload\n" +
                 "Low < 60%      — bandwidth may be available",
-            Formula = "(SUM(RegHrs + OvtHrs + SpecialOvtHrs) / (PeriodDays / 7)) / 37.5"
+            Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × PeriodDays / 7 - SUM(leave hours))"
         };
         d["StaffUtil_Status"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_Status", Category = "Staff",
             DisplayName = "Utilization Status",
             Description =
-                "WHAT:\nA three-band label summarising an individual's utilization vs. the 37.5 hr/week target.\n\n" +
+                "WHAT:\nA label summarising an individual's utilization vs. the 37.5 hr/week target, for every active employee (a person with no time in the period is listed, not left out).\n\n" +
                 "WHY IT MATTERS:\nAllows quick scanning to identify over-capacity and under-capacity staff across the team.\n\n" +
                 "HOW IT IS CALCULATED:\nDerived from Utilization %.\n" +
                 "High ≥ 90%     — fully loaded; overtime risk\n" +
                 "Normal 60–89% — on-target workload\n" +
-                "Low < 60%      — available capacity"
+                "Low < 60%      — available capacity\n" +
+                "On leave       — less than one week available after leave\n" +
+                "No time        — nothing logged in the period (unknown, not Low)"
         };
         d["StaffUtil_RegHrs"] = new FinancialMetricDefinition
         {

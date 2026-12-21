@@ -31,32 +31,45 @@ namespace Kor.Operations.PMTools
         {
             Title = $"Project Hours  {_project.ProjectName}";
             ProjectNameText.Text = _project.ProjectName;
-            SummaryText.Text = BuildSummary(_project);
+            SummaryText.Text = BuildSummary(_project, _staff);
             StatusText.Text = "Loading…";
 
-            var startDate = DateTime.Today.AddDays(-84);
+            // D43 (Codex 20 Dec): the same [start, end) window as the row the project came from (it was always the
+            // last 84 days to any future date, while the summary said "12 wk" whatever the period).
+            var (startDate, endDate) = StaffHoursDetailWindow.PeriodOf(_staff);
 
-            var weekRows = await Task.Run(() =>
+            List<WeekDetailRow> weekRows;
+            try
             {
-                var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
-                var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
-                    _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
+                weekRows = await Task.Run(() =>
+                {
+                    var dsn = string.IsNullOrWhiteSpace(_odbcOptions.Dsn) ? "Deltek" : _odbcOptions.Dsn;
+                    var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User ?? "",
+                        _odbcOptions.Password ?? "", () => new Dictionary<string, string>());
 
-                using var cn = factory.Create();
-                cn.Open();
-                return LoadWeekRowsForProject(cn, startDate);
-            }).ConfigureAwait(true);
+                    using var cn = factory.Create();
+                    cn.Open();
+                    return LoadWeekRowsForProject(cn, startDate, endDate);
+                }).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                // D42 (Codex 20 Dec): a failed read is said here; it used to escape this async void handler.
+                Serilog.Log.Warning(ex, "Project week drill for {Employee} on {Wbs1} failed.", _staff.EmployeeId, _project.Wbs1);
+                StatusText.Text = $"Could not load the weeks from Deltek: {ex.Message}. Close and reopen to try again.";
+                return;
+            }
 
             WeekGrid.ItemsSource = weekRows;
             StatusText.Text = $"{weekRows.Count} weeks shown";
         }
 
-        private static string BuildSummary(ProjectDetailRow project)
+        internal static string BuildSummary(ProjectDetailRow project, StaffUtilizationRow staff)
         {
-            return $"{project.Wbs1}   {project.Phase}   {project.TotalHrs:0.0} hrs over 12 wk   {project.PctOfTotal:P0} of total";
+            return $"{project.Wbs1}   {project.Phase}   {project.TotalHrs:0.0} hrs over {staff.PeriodSpan}   {project.PctOfTotal:P0} of total";
         }
 
-        private List<WeekDetailRow> LoadWeekRowsForProject(OdbcConnection cn, DateTime startDate)
+        private List<WeekDetailRow> LoadWeekRowsForProject(OdbcConnection cn, DateTime startDate, DateTime endDate)
         {
             var catalog = DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog);
             using var cmd = cn.CreateCommand();
@@ -69,6 +82,7 @@ SELECT
 FROM [{catalog}].dbo.tkDetail t
 WHERE t.Employee = ?
   AND t.TransDate >= ?
+  AND t.TransDate < ?
   AND t.WBS1 = ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.TransDate
@@ -76,9 +90,10 @@ ORDER BY t.TransDate";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = _staff.EmployeeId });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = startDate });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endDate });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = _project.Wbs1 });
 
-            var byWeek = new SortedDictionary<DateTime, (double Reg, double Ovt)>();
+            var days = new List<(DateTime Date, double Reg, double Ovt)>();
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -88,35 +103,9 @@ ORDER BY t.TransDate";
                 if (raw is DateTime dt) date = dt.Date;
                 else if (DateTime.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), out var p)) date = p.Date;
                 else continue;
-
-                var dow = (int)date.DayOfWeek;
-                var monday = date.AddDays(dow == 0 ? -6 : 1 - dow).Date;
-
-                var reg = GetDouble(r, 1);
-                var ovt = GetDouble(r, 2);
-
-                if (byWeek.TryGetValue(monday, out var existing))
-                    byWeek[monday] = (existing.Reg + reg, existing.Ovt + ovt);
-                else
-                    byWeek[monday] = (reg, ovt);
+                days.Add((date, GetDouble(r, 1), GetDouble(r, 2)));
             }
-
-            return byWeek.Select(kvp =>
-            {
-                var total = kvp.Value.Reg + kvp.Value.Ovt;
-                var sunday = kvp.Key.AddDays(6);
-                return new WeekDetailRow
-                {
-                    WeekStart = kvp.Key,
-                    WeekLabel = $"{kvp.Key:MMM d} – {sunday:MMM d, yyyy}",
-                    RegHrs = kvp.Value.Reg,
-                    OvtHrs = kvp.Value.Ovt,
-                    TotalHrs = total,
-                    VsTarget = 0,
-                    VsTargetDisplay = "",
-                    VsTargetStatus = "OnTarget",
-                };
-            }).OrderByDescending(w => w.WeekStart).ToList();
+            return WeekDetailRow.ByWeek(days, startDate, endDate, compareWithTarget: false);
         }
 
         private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();

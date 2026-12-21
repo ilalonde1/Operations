@@ -108,7 +108,9 @@ namespace Kor.Operations.Financials
             var total = monthly12.Sum();
             var lastMo = lastMoPeriodIdx >= 0 ? monthly12[lastMoPeriodIdx] : 0.0;
             var twoMo = lastMoPeriodIdx >= 1 ? monthly12[lastMoPeriodIdx - 1] : 0.0;
-            var yoyNeutral = Math.Abs(priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor;
+            // D73 (Codex 20 Dec): a dollar change from a zero prior year is a real change; it was shown as "-" while
+            // the growth chart drew a bar. Only "no change" reads "-" now (the % is still undefined from zero).
+            var yoyNeutral = Math.Abs(total - priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor;
             var yoyDelta = total - priorYearTotal;
             var (arrow, trendPos, trendNeu) = ComputeTrend(monthly12, lastMoPeriodIdx);
             var activeMonths = monthly12.Count(v => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor);
@@ -123,8 +125,10 @@ namespace Kor.Operations.Financials
                 lastMo,
                 twoMo,
                 monthly12,
-                activeMonths,
-                activeMonths == 0 ? "-" : $"{activeMonths} mo",
+                // D74 (Codex 20 Dec): the STREAK column is a streak on header rows too (Jan and Mar read "2 mo" here and
+                // "1 mo" on the project); the active-month count stays in INFO.
+                ComputeStreak(monthly12, lastMoPeriodIdx),
+                ComputeStreak(monthly12, lastMoPeriodIdx) == 0 ? "-" : $"{ComputeStreak(monthly12, lastMoPeriodIdx)} mo",
                 yoyDelta,
                 yoyNeutral ? "-" : FormatDelta(yoyDelta),
                 !yoyNeutral && yoyDelta >= 0,
@@ -141,7 +145,7 @@ namespace Kor.Operations.Financials
             var total = monthly12.Sum();
             var lastMo = lastMoPeriodIdx >= 0 ? monthly12[lastMoPeriodIdx] : 0.0;
             var twoMo = lastMoPeriodIdx >= 1 ? monthly12[lastMoPeriodIdx - 1] : 0.0;
-            var yoyNeutral = Math.Abs(priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor;
+            var yoyNeutral = Math.Abs(total - priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor; // D73: see Header
             var yoyDelta = total - priorYearTotal;
             var (arrow, trendPos, trendNeu) = ComputeTrend(monthly12, lastMoPeriodIdx);
             var streak = ComputeStreak(monthly12, lastMoPeriodIdx);
@@ -295,16 +299,26 @@ namespace Kor.Operations.Financials
                 ["James DesRoches"] = "Jim DesRoches"
             };
 
+        /// <summary>The first year the picker offers (the list was a fixed 2024, 2025, 2026 until D71).</summary>
+        private const int FirstYear = 2024;
+
         private readonly BilledFinancialsService _service;
         private readonly FinancialsOptions _financialsOptions;
+        private readonly Func<int, int, CancellationToken, Task<IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow>>> _load;
+        private readonly Func<DateTime> _today;
         private readonly Dictionary<PartnerFinancialsFlatRow, List<PartnerFinancialsFlatRow>> _detailsByHeader = new();
         private bool _isLoading;
         private string _errorMessage = "";
         private int _selectedYear;
         private double _resolvedUsdToCadRate;
         private bool _isFxProvisional;
+        // D71 (Codex 20 Dec): every load is numbered and only the newest may change the screen, with the year it asked
+        // for; _shownYear is the year of the rows on screen, where a failed switch goes back to. A second year asked
+        // while one loaded used to be dropped (IsLoading), leaving the old year's rows under the new year's labels.
+        private int _loadVersion;
+        private int? _shownYear;
 
-        public ObservableCollection<int> Years { get; } = new() { 2024, 2025, 2026 };
+        public ObservableCollection<int> Years { get; } = new();
         public ObservableCollection<PartnerFinancialsFlatRow> CombinedRows { get; } = new();
         public ObservableCollection<PartnerFinancialsFlatRow> CadRows { get; } = new();
         public ObservableCollection<PartnerFinancialsFlatRow> UsdRows { get; } = new();
@@ -313,10 +327,27 @@ namespace Kor.Operations.Financials
         public ObservableCollection<PartnerFinancialsYoyRow> YoyRows { get; } = new();
 
         public PartnerFinancialsViewModel(BilledFinancialsService service, FinancialsOptions financialsOptions)
+            : this(service, financialsOptions, null, null)
+        {
+        }
+
+        /// <summary>Tests give the load and the clock (D71, Codex 20 Dec: the service is sealed over ODBC).</summary>
+        internal PartnerFinancialsViewModel(
+            BilledFinancialsService service,
+            FinancialsOptions financialsOptions,
+            Func<int, int, CancellationToken, Task<IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow>>>? load,
+            Func<DateTime>? today)
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
-            _selectedYear = Years.Contains(DateTime.Today.Year) ? DateTime.Today.Year : Years.Last();
+            _load = load ?? _service.LoadPartnerBilledRevenueByPeriodAsync;
+            _today = today ?? (() => DateTime.Today);
+            // D71: the years run from FirstYear to this year (January 2027 could not be picked); years found in the
+            // loaded rows are added as they arrive (AddYearsFrom).
+            var thisYear = _today().Year;
+            for (var y = Math.Min(FirstYear, thisYear); y <= thisYear; y++)
+                Years.Add(y);
+            _selectedYear = thisYear;
             ResolveFx();
         }
 
@@ -352,7 +383,8 @@ namespace Kor.Operations.Financials
         public string StatusHint => IsLoading ? "Loading..." : "";
         public bool IsFxProvisional => _isFxProvisional;
         public string FxBadgeText => $"FX provisional";
-        public string FxTooltip => $"USD billings are converted at {_resolvedUsdToCadRate:N6} CAD per USD for {SelectedYear}.";
+        // D73 (Codex 20 Dec): says what the code does - both years in the YoY are converted at the selected year's rate.
+        public string FxTooltip => $"USD billings are converted at {_resolvedUsdToCadRate:N6} CAD per USD for {SelectedYear}; the prior year in the YoY uses the same {SelectedYear} rate.";
         public string CombinedGridTitle => $"CAD+USD Combined ({SelectedYear})";
         public string CadGridTitle => $"CAD Only ({SelectedYear})";
         public string UsdGridTitle => $"USD Only ({SelectedYear})";
@@ -360,6 +392,9 @@ namespace Kor.Operations.Financials
         public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
         public string LastMoPeriodLabel { get; private set; } = "";
         public string TwoMoAgoPeriodLabel { get; private set; } = "";
+        /// <summary>D73 (Codex 20 Dec): what the YoY compares, said beside it: a year still being billed is compared,
+        /// as it always was, with the WHOLE prior year (whether to align the months is Ian's decision).</summary>
+        public string YoyBasisText { get; private set; } = "";
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
         // Internal helper only — the bound surface is YoyDifferenceTotalText. Kept private so
@@ -369,27 +404,50 @@ namespace Kor.Operations.Financials
 
         public async Task RefreshAsync(CancellationToken ct)
         {
-            if (IsLoading) return;
+            var version = ++_loadVersion;
+            var year = SelectedYear;
             IsLoading = true;
             ErrorMessage = "";
 
             try
             {
                 ResolveFx();
-                var minPeriod = (SelectedYear - 4) * 100 + 1;
-                var maxPeriod = SelectedYear * 100 + 12;
-                var rows = await _service.LoadPartnerBilledRevenueByPeriodAsync(minPeriod, maxPeriod, ct).ConfigureAwait(true);
-                ApplyRows(rows);
+                var minPeriod = (year - 4) * 100 + 1;
+                var maxPeriod = year * 100 + 12;
+                var rows = await _load(minPeriod, maxPeriod, ct).ConfigureAwait(true);
+                if (version != _loadVersion)
+                    return; // a newer year was asked for while this ran; its load fills the screen
+                ApplyRows(rows, year);
+                _shownYear = year;
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                Log.Error(ex, "PartnerFinancials load failed.");
-                ErrorMessage = $"Failed to load partner financials: {ex.Message}";
+                if (version != _loadVersion)
+                    return; // superseded: the newer request reports its own result
+                Log.Error(ex, "PartnerFinancials load for {Year} failed.", year);
+                if (_shownYear is int shown && shown != _selectedYear)
+                {
+                    // The rows on screen are still `shown`'s: the picker, the titles and the FX go back to it.
+                    _selectedYear = shown;
+                    ResolveFx();
+                    OnPropertyChanged(nameof(SelectedYear));
+                    OnPropertyChanged(nameof(IsFxProvisional));
+                    OnPropertyChanged(nameof(FxTooltip));
+                    OnPropertyChanged(nameof(CombinedGridTitle));
+                    OnPropertyChanged(nameof(CadGridTitle));
+                    OnPropertyChanged(nameof(UsdGridTitle));
+                    ErrorMessage = $"Failed to load partner financials for {year}: {ex.Message}. Still showing {shown}.";
+                }
+                else
+                {
+                    ErrorMessage = $"Failed to load partner financials: {ex.Message}";
+                }
             }
             finally
             {
-                IsLoading = false;
+                if (version == _loadVersion)
+                    IsLoading = false;
             }
         }
 
@@ -422,18 +480,26 @@ namespace Kor.Operations.Financials
             }
         }
 
-        internal void ApplyRows(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows)
+        /// <summary>Fills the screen from <paramref name="sourceRows"/> for <paramref name="year"/> (the year the load
+        /// asked for; SelectedYear when not given).</summary>
+        internal void ApplyRows(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows, int? year = null)
         {
-            var selectedPeriods = Enumerable.Range(1, 12).Select(m => SelectedYear * 100 + m).ToArray();
-            var priorPeriods = Enumerable.Range(1, 12).Select(m => (SelectedYear - 1) * 100 + m).ToArray();
+            var y = year ?? SelectedYear;
+            var selectedPeriods = Enumerable.Range(1, 12).Select(m => y * 100 + m).ToArray();
+            var priorPeriods = Enumerable.Range(1, 12).Select(m => (y - 1) * 100 + m).ToArray();
             var lastIdx = FindLastActivityIndex(sourceRows, selectedPeriods);
-            AsOfLabel = FinancialPostingPeriodLabels.BilledThrough(selectedPeriods[Math.Max(0, lastIdx)]);
-            LastMoPeriodLabel = FormatPeriodLabel(selectedPeriods[Math.Max(0, lastIdx)]);
+            // D71 (Codex 20 Dec): a year with no billing says so (it used to announce December as the last activity).
+            AsOfLabel = lastIdx >= 0 ? FinancialPostingPeriodLabels.BilledThrough(selectedPeriods[lastIdx]) : $"No billing in {y}";
+            LastMoPeriodLabel = lastIdx >= 0 ? FormatPeriodLabel(selectedPeriods[lastIdx]) : $"none in {y}";
             TwoMoAgoPeriodLabel = lastIdx >= 1 ? FormatPeriodLabel(selectedPeriods[lastIdx - 1]) : "";
+            YoyBasisText = lastIdx >= 0 && lastIdx < 11 && y >= _today().Year
+                ? $"{y} is billed through {MonthAbbr[lastIdx]}: {y} to date is compared with all of {y - 1}."
+                : $"All of {y} compared with all of {y - 1}.";
             OnPropertyChanged(nameof(AsOfLabel));
             OnPropertyChanged(nameof(AsOfVisibility));
             OnPropertyChanged(nameof(LastMoPeriodLabel));
             OnPropertyChanged(nameof(TwoMoAgoPeriodLabel));
+            OnPropertyChanged(nameof(YoyBasisText));
 
             _detailsByHeader.Clear();
             var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, lastIdx, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
@@ -443,8 +509,9 @@ namespace Kor.Operations.Financials
             ReplaceRows(CombinedRows, combinedGroups);
             ReplaceRows(CadRows, cadGroups);
             ReplaceRows(UsdRows, usdGroups);
-            BuildCharts(sourceRows, combinedGroups);
+            BuildCharts(sourceRows, combinedGroups, y);
             BuildYoy(sourceRows, selectedPeriods, priorPeriods);
+            AddYearsFrom(sourceRows);
 
             OnPropertyChanged(nameof(IsFxProvisional));
             OnPropertyChanged(nameof(FxTooltip));
@@ -453,7 +520,22 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(UsdGridTitle));
         }
 
-        private List<(PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> BuildGroups(
+        /// <summary>D71: a year found in the data that the picker does not offer is added, in order.</summary>
+        private void AddYearsFrom(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows)
+        {
+            foreach (var year in sourceRows.Select(r => r.Period / 100).Where(y => y > 1900).Distinct().OrderBy(y => y))
+            {
+                if (Years.Contains(year)) continue;
+                var at = 0;
+                while (at < Years.Count && Years[at] < year) at++;
+                Years.Insert(at, year);
+            }
+        }
+
+        private static bool AnyMonth(double[] monthly)
+            => monthly.Any(v => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor);
+
+        private List<(string Key, PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> BuildGroups(
             IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows,
             IReadOnlyList<int> selectedPeriods,
             IReadOnlyList<int> priorPeriods,
@@ -479,8 +561,9 @@ namespace Kor.Operations.Financials
                         var projectSource = g.Where(r => string.Equals(string.IsNullOrWhiteSpace(r.Wbs1) ? "(unassigned)" : r.Wbs1.Trim(), p.Key, StringComparison.OrdinalIgnoreCase)).ToList();
                         var monthly = Monthly(projectSource, selectedPeriods, fx);
                         var priorTotal = Total(projectSource, priorPeriods, fx);
-                        if (Math.Abs(monthly.Sum()) < AnalyticsThresholds.RoundingDollarFloor &&
-                            Math.Abs(priorTotal) < AnalyticsThresholds.RoundingDollarFloor)
+                        // D72 (Codex 20 Dec): a project is listed when any month of the two years was billed; a +100 / -100
+                        // year nets to zero but was active, and it used to vanish.
+                        if (!AnyMonth(monthly) && !AnyMonth(Monthly(projectSource, priorPeriods, fx)))
                             continue;
                         projectRows.Add(PartnerFinancialsFlatRow.Detail(p.Key, p.Value, monthly, priorTotal, lastIdx));
                     }
@@ -488,17 +571,16 @@ namespace Kor.Operations.Financials
                     var headerMonthly = Monthly(g, selectedPeriods, fx);
                     var headerPrior = Total(g, priorPeriods, fx);
                     var header = PartnerFinancialsFlatRow.Header(g.Key.Name, projectRows.Count, headerMonthly, headerPrior, lastIdx);
-                    return (Header: header, Projects: projectRows.OrderByDescending(r => r.TotalBilled).ToList());
+                    return (Key: g.Key.Id, Header: header, Projects: projectRows.OrderByDescending(r => r.TotalBilled).ToList());
                 })
-                .Where(g => Math.Abs(g.Header.TotalBilled) >= AnalyticsThresholds.RoundingDollarFloor ||
-                            Math.Abs(g.Header.YoyDelta) >= AnalyticsThresholds.RoundingDollarFloor)
+                .Where(g => g.Projects.Count > 0) // D72: any month billed in either year (a project row exists), not a net total
                 .OrderByDescending(g => g.Header.TotalBilled)
                 .ToList();
 
             return partnerGroups;
         }
 
-        private void ReplaceRows(ObservableCollection<PartnerFinancialsFlatRow> target, List<(PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> groups)
+        private void ReplaceRows(ObservableCollection<PartnerFinancialsFlatRow> target, List<(string Key, PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> groups)
         {
             target.Clear();
             foreach (var group in groups)
@@ -508,19 +590,21 @@ namespace Kor.Operations.Financials
             }
         }
 
-        private void BuildCharts(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows, List<(PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> groups)
+        private void BuildCharts(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows, List<(string Key, PartnerFinancialsFlatRow Header, List<PartnerFinancialsFlatRow> Projects)> groups, int year)
         {
             ChartEntries.Clear();
             MonthBars.Clear();
 
-            var maxTotal = groups.Count > 0 ? groups.Max(g => g.Header.TotalBilled) : 1.0;
+            // D73 (Codex 20 Dec): a partner whose year is a net credit draws no bar (a negative WPF width before); the
+            // delta text still says it.
+            var maxTotal = groups.Count > 0 ? groups.Max(g => Math.Max(0.0, g.Header.TotalBilled)) : 1.0;
             if (maxTotal <= 0) maxTotal = 1.0;
             var maxYoyAbs = groups.Count > 0 ? groups.Max(g => Math.Abs(g.Header.YoyDelta)) : 1.0;
             if (maxYoyAbs <= 0) maxYoyAbs = 1.0;
 
             foreach (var (group, index) in groups.Select((g, i) => (g, i)))
             {
-                group.Header.BarWidth = group.Header.TotalBilled / maxTotal * 250.0;
+                group.Header.BarWidth = Math.Max(0.0, group.Header.TotalBilled) / maxTotal * 250.0;
                 var yoyWidth = Math.Abs(group.Header.YoyDelta) / maxYoyAbs * 85.0;
                 ChartEntries.Add(new PartnerFinancialsChartEntry(group.Header.Label, group.Header.TotalBilled, group.Header.YoyDeltaText)
                 {
@@ -531,22 +615,36 @@ namespace Kor.Operations.Financials
                 });
             }
 
-            var last60 = BuildPeriodRange(SelectedYear - 4, SelectedYear);
+            // D72 (Codex 20 Dec): the 60-month chart is built from the whole five years by stable partner ID. It used to
+            // walk only the partners left in the selected year's grid (one active three years ago vanished) and match
+            // rows by display name (two IDs with one name each drew the pair's combined history).
+            var partners = sourceRows
+                .GroupBy(NormalizePartnerId, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Key: g.Key, Name: Alias(g.First().PartnerDisplayName), Rows: g.ToList()))
+                .ToList();
+            var duplicateNames = new HashSet<string>(partners.GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .Where(n => n.Count() > 1).Select(n => n.Key), StringComparer.OrdinalIgnoreCase);
+            var colourOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (g, i) in groups.Select((g, i) => (g, i)))
+                colourOf.TryAdd(g.Key, i);
+            foreach (var p in partners.Where(p => !colourOf.ContainsKey(p.Key)).OrderByDescending(p => p.Rows.Sum(CombinedAmount)))
+                colourOf[p.Key] = colourOf.Count;
+
+            var last60 = BuildPeriodRange(year - 4, year);
             var maxMonthTotal = 0.0;
             var rawMonthData = last60.Select(period =>
             {
-                var perPartner = groups.Select((g, idx) =>
+                var perPartner = partners.Select(p =>
                 {
-                    var partnerRows = sourceRows.Where(r => Alias(r.PartnerDisplayName).Equals(g.Header.Label, StringComparison.OrdinalIgnoreCase));
-                    var value = partnerRows
-                        .Where(r => r.Period == period)
-                        .Sum(r => (double)r.Amount * (r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0));
-                    return (idx, value);
+                    var value = p.Rows.Where(r => r.Period == period).Sum(CombinedAmount);
+                    var label = duplicateNames.Contains(p.Name) ? $"{p.Name} ({p.Key})" : p.Name;
+                    return (colour: colourOf[p.Key], label, value);
                 })
                 .Where(x => Math.Abs(x.value) > AnalyticsThresholds.RoundingDollarFloor)
                 .ToList();
-                var total = perPartner.Sum(x => x.value);
-                if (total > maxMonthTotal) maxMonthTotal = total;
+                var total = perPartner.Sum(x => x.value); // signed: credits net, as in the source
+                var stacked = perPartner.Where(x => x.value > 0).Sum(x => x.value);
+                if (stacked > maxMonthTotal) maxMonthTotal = stacked;
                 return (period, total, perPartner);
             }).ToList();
 
@@ -555,12 +653,15 @@ namespace Kor.Operations.Financials
 
             foreach (var (period, total, perPartner) in rawMonthData)
             {
+                // D73 (Codex 20 Dec): credits are not stacked as a 4-pixel positive block; the bar is the billed amounts
+                // to scale and the month's tooltip total is the signed net.
                 var segments = perPartner
+                    .Where(x => x.value > 0)
                     .OrderByDescending(x => x.value)
                     .Select(x => new PartnerFinancialsBarSegment(
-                        Math.Max(4.0, x.value / maxMonthTotal * maxBarHeight),
-                        BarPalette[x.idx % BarPalette.Length],
-                        $"{groups[x.idx].Header.Label}: {x.value:C0}"))
+                        x.value / maxMonthTotal * maxBarHeight,
+                        BarPalette[x.colour % BarPalette.Length],
+                        $"{x.label}: {x.value:C0}"))
                     .ToList();
                 var month = period % 100;
                 MonthBars.Add(new PartnerFinancialsMonthBar(
@@ -604,6 +705,7 @@ namespace Kor.Operations.Financials
         private static double Total(IEnumerable<BilledFinancialsService.PartnerBilledRevenueRow> rows, IReadOnlyList<int> periods, Func<BilledFinancialsService.PartnerBilledRevenueRow, double> fx)
             => rows.Where(r => periods.Contains(r.Period)).Sum(r => (double)r.Amount * fx(r));
 
+        /// <summary>The last month of <paramref name="periods"/> with billing; -1 when none (D71: it was December).</summary>
         private static int FindLastActivityIndex(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> rows, IReadOnlyList<int> periods)
         {
             for (var i = periods.Count - 1; i >= 0; i--)
@@ -612,7 +714,7 @@ namespace Kor.Operations.Financials
                 if (rows.Any(r => r.Period == period && Math.Abs((double)r.Amount) > AnalyticsThresholds.RoundingDollarFloor))
                     return i;
             }
-            return periods.Count - 1;
+            return -1;
         }
 
         private static int[] BuildPeriodRange(int startYear, int endYear)

@@ -78,6 +78,10 @@
                 <DataTrigger Binding="{Binding Trend}" Value="↑">
                     <Setter Property="Foreground" Value="#166534"/>
                 </DataTrigger>
+                <!-- D41 (Codex 20 Dec): no trend to show (no time, or a 4-week period compared with itself) -->
+                <DataTrigger Binding="{Binding Trend}" Value="—">
+                    <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Trend}" Value="→">
                     <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
                 </DataTrigger>
@@ -123,7 +127,7 @@
                           Grid.Column="3"
                           MinWidth="130"
                           VerticalContentAlignment="Center"
-                          ToolTip="How far back the hours, averages, overtime and costs reach. This Week and 4-Wk Avg stay the last 7 and 28 days."
+                          ToolTip="How far back the hours, averages, overtime and costs reach. This Week and 4-Wk Avg stay the last 7 and 28 days, today included; nothing dated after today is read."
                           SelectionChanged="PeriodBox_SelectionChanged"/>
                 <TextBlock Grid.Column="0" Text="Search employee:"
                            VerticalAlignment="Center" Margin="0,0,8,0"
@@ -251,6 +255,14 @@
                                     <TextBlock Style="{StaticResource InfoIconText}"/>
                                 </Border>
                             </StackPanel>
+                        </DataGridTextColumn.Header>
+                    </DataGridTextColumn>
+
+                    <!-- Leave (D41, Codex 20 Dec): logged leave, shown beside the logged load; it comes out of the target -->
+                    <DataGridTextColumn Binding="{Binding LeaveHrs, StringFormat={}{0:0.0}}" Width="80">
+                        <DataGridTextColumn.Header>
+                            <TextBlock Text="Leave" Style="{StaticResource ColHeader}"
+                                       ToolTip="Hours on leave codes (time off, sick, vacation, statutory holiday, banked OT) in the period. Utilization % leaves them out of both the hours worked and the hours available."/>
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
@@ -388,7 +400,7 @@
                     <Border CornerRadius="10" Background="#FEE2E2" Padding="8,2" Margin="0,0,14,0">
                         <TextBlock Text="Low  &lt; 65%" FontSize="12" Foreground="#991B1B" FontWeight="SemiBold"/>
                     </Border>
-                    <TextBlock Text="Target: 37.5 hrs/wk  ·  Trend: ↑ ramping  → stable  ↓ easing"
+                    <TextBlock Text="Target: 37.5 hrs/wk less leave  ·  No time = nothing logged in the period  ·  On leave = under a week available  ·  Trend: ↑ ramping  → stable  ↓ easing  — none at 4 weeks"
                                Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock Grid.Column="1" x:Name="StatusText"

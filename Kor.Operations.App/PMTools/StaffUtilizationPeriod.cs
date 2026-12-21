@@ -29,13 +29,28 @@ namespace Kor.Operations.PMTools
         /// "the last Year to date", which the subtitle and the Ask AI context said on 19 Dec when built from Label).</summary>
         public string Span { get; }
 
-        /// <summary>Calendar days back from today; the query reads TransDate &gt;= today - Days.</summary>
+        /// <summary>Calendar days in the period, today included; the query reads [today + 1 - Days, today + 1).</summary>
         public int Days { get; }
 
         /// <summary>Weeks the average divides by: Days / 7 (84 days = 12, as before).</summary>
         public double Weeks => Days / 7.0;
 
-        public DateTime StartFrom(DateTime today) => today.Date.AddDays(-Days);
+        /// <summary>The full-time week, hours (the Utilization % target and the weekly "vs 37.5" column).</summary>
+        public const double WeekTarget = 37.5;
+
+        /// <summary>D40 (Codex 20 Dec): the first day read. The window is [StartFrom, EndBefore): exactly
+        /// <see cref="Days"/> dates ending today. It used to be today - Days with no end, 85 dates and any
+        /// future-dated line.</summary>
+        public DateTime StartFrom(DateTime today) => today.Date.AddDays(1 - Days);
+
+        /// <summary>D40: the day after the as-of date; nothing on or after it is read (future-dated time).</summary>
+        public static DateTime EndBefore(DateTime today) => today.Date.AddDays(1);
+
+        /// <summary>D40: This Week is the 7 dates ending today (it was today - 7 onward: 8 dates).</summary>
+        public static DateTime ThisWeekStart(DateTime today) => today.Date.AddDays(-6);
+
+        /// <summary>D40: the 4-Wk Avg reads the 28 dates ending today (it was today - 28 onward: 29 dates).</summary>
+        public static DateTime FourWeekStart(DateTime today) => today.Date.AddDays(-27);
 
         public override string ToString() => Label;
 
@@ -58,7 +73,7 @@ namespace Kor.Operations.PMTools
                 new("26 weeks", "26-Wk", 182),
                 new("52 weeks", "52-Wk", 364),
             };
-            var ytdDays = (today.Date - new DateTime(today.Year, 1, 1)).Days;
+            var ytdDays = (today.Date - new DateTime(today.Year, 1, 1)).Days + 1; // D40: 1 Jan to today, both read
             if (ytdDays >= MinDays)
                 list.Add(new("Year to date", "YTD", ytdDays, "the year to date"));
             return list;

@@ -25,37 +25,48 @@ namespace Kor.Operations.PMTools
     /// </summary>
     public partial class StaffUtilizationWindow : IAiContextProvider
     {
-        string IAiContextProvider.ProviderName => $"Staff Utilization ({_period.Span})";
+        string IAiContextProvider.ProviderName => $"Staff Utilization ({(_shownPeriod ?? _period).Span})"; // D42: the period on screen
 
         bool IAiContextProvider.HasData => _rows.Count > 0;
 
         string IAiContextProvider.BuildContext()
         {
-            // Snapshot _rows once. BuildContext runs on AppAiContextBuilder's
-            // worker thread; LoadAsync's Clear/AddRange runs on the UI thread.
-            // Without this snapshot a refresh mid-Ask races prompt construction
-            // and AppAiContextBuilder's try/catch silently drops the section
-            // (Codex audit Batch 102, finding #2).
-            var rows = _rows.ToArray();
-            if (rows.Length == 0) return "No staff utilization rows loaded.";
+            // Snapshot once. BuildContext runs on AppAiContextBuilder's worker thread; LoadAsync and the search box run
+            // on the UI thread, which replaces these arrays (never edits them) (Codex audit Batch 102, finding #2).
+            // D45 (Codex 20 Dec): the rows the search box leaves visible, not every loaded row; the count of all
+            // loaded rows is said beside it.
+            return BuildContextText(_visible, _rows.Count);
+        }
+
+        /// <summary>The context text for the rows on screen (<paramref name="visible"/>) out of
+        /// <paramref name="loadedCount"/> loaded.</summary>
+        internal static string BuildContextText(System.Collections.Generic.IReadOnlyList<StaffUtilizationRow> visible, int loadedCount)
+        {
+            var rows = visible.ToArray();
+            if (rows.Length == 0)
+                return loadedCount == 0 ? "No staff utilization rows loaded." : $"No rows match the search ({loadedCount} loaded).";
 
             var ic = CultureInfo.InvariantCulture;
             var sb = new StringBuilder(capacity: 4096);
 
-            // ── Firmwide summary ────────────────────────────────────────
+            // ── Summary of the rows in view ─────────────────────────────
             var headcount = rows.Length;
-            var avgUtil = rows.Average(r => r.UtilizationPct);
-            var avgBillable = rows.Average(r => r.BillablePct);
+            var measured = rows.Where(r => r.UtilizationPct.HasValue).ToArray();
+            var avgUtil = measured.Length > 0 ? measured.Average(r => r.UtilizationPct!.Value) : 0.0;
+            var avgBillable = rows.Where(r => r.HasTime).Select(r => r.BillablePct).DefaultIfEmpty(0).Average();
             var totalOt = rows.Sum(r => r.PeriodOvtHrs);
             var lowCount = rows.Count(r => r.Status == "Low");
             var highCount = rows.Count(r => r.Status == "High");
+            var normalCount = rows.Count(r => r.Status == "Normal");
+            var noTime = rows.Count(r => r.Status == "No time");
+            var onLeave = rows.Count(r => r.Status == "On leave");
 
             sb.AppendFormat(ic,
-                "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0}. " +
-                "Avg utilization {1:P0}, avg billable {2:P0}. Status mix: {3} High / {4} Normal / {5} Low. " +
-                "Total OT hours across the team: {6:N1}.",
-                headcount, avgUtil, avgBillable,
-                highCount, headcount - highCount - lowCount, lowCount, totalOt).AppendLine();
+                "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0} (of {1} loaded). " +
+                "Avg utilization {2:P0} (worked / available, leave out), avg billable {3:P0}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
+                "Total OT hours across the team: {9:N1}.",
+                headcount, loadedCount, avgUtil, avgBillable,
+                highCount, normalCount, lowCount, onLeave, noTime, totalOt).AppendLine();
             sb.AppendLine();
 
             // ── Per-employee detail ─────────────────────────────────────
@@ -63,20 +74,20 @@ namespace Kor.Operations.PMTools
             // the highest-loaded staff appear first.
             sb.AppendLine("--- PER-EMPLOYEE (sorted by Utilization% desc) ---");
             var ordered = rows
-                .OrderByDescending(r => r.UtilizationPct)
+                .OrderByDescending(r => r.UtilizationPct ?? -1)
                 .Take(150)
                 .ToList();
 
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2:P0} ({3}) | Billable {4:P0} ({5}) | " +
+                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2} ({3}) | Leave {10:N1} h | Billable {4:P0} ({5}) | " +
                     "OT " + r.PeriodShortLabel + " {6:N1} | Projects {7} | Cost/billable-hr ${8:N0} | Trend {9}",
                     r.EmployeeName,
-                    r.PeriodAvg, r.UtilizationPct, r.Status,
+                    r.PeriodAvg, r.UtilizationPct.HasValue ? r.UtilizationPct.Value.ToString("P0", ic) : "n/a", r.Status,
                     r.BillablePct, r.BillableStatus,
                     r.PeriodOvtHrs, r.ProjectCount,
-                    r.CostPerBillableHr, r.Trend).AppendLine();
+                    r.CostPerBillableHr, r.Trend, r.LeaveHrs).AppendLine();
             }
 
             if (rows.Length > ordered.Count)
