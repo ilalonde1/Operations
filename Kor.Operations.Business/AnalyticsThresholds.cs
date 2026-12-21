@@ -66,6 +66,20 @@ public static class AnalyticsThresholds
     public const int MinPeerCount = 3;
 
     /// <summary>
+    /// D18 (Ian 21 Dec, #157839): THE target-rate budget, in hours, used by the Financials Overview and by Analytics
+    /// alike. The fee (fee + hourly billing) is converted to CAD first, because the target rate is a CAD rate; it used
+    /// to be divided in the row's currency by the Overview (a USD job's budget was 26% low at 1.36) while Analytics
+    /// converted. roleShare = u3 / roleRate (the Eng / Draft split). No fee or no role rate: 0 hours.
+    /// </summary>
+    public static double TargetRateBudgetHours(double fee, string? org, double usdToCadRate, double targetRate, double u3, double roleRate)
+    {
+        if (fee <= 0 || roleRate <= 0) return 0.0;
+        var feeCad = OrgFx.IsUsaOrg(org) ? fee * usdToCadRate : fee;
+        var target = targetRate > 0 ? targetRate : DefaultTargetBillingRate;
+        return feeCad / target * (u3 / roleRate);
+    }
+
+    /// <summary>
     /// Dollar-amount floor below which a value is treated as rounding noise.
     /// Used in <c>Math.Abs(x) > 0.004</c> filters across drilldowns and
     /// reconciliation thresholds. Aligned with Deltek's 4-decimal currency

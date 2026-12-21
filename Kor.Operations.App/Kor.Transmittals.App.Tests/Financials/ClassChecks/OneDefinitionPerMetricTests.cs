@@ -37,7 +37,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 ///  - the project detail badge against its risk drivers, over a sweep of hours, budgets and billing (D87);
 ///  - every method name declared in two or more Financials / PM Tools types (found by reflection) must be classified:
 ///    both copies call one shared rule (read from the IL), or a stated reason they are different things (D77, D22);
-///  - D18 (Overview vs Analytics budget): one budget method called by both - SKIPPED until the lead lands Ian's ruling.
+///  - D18 (Overview vs Analytics budget): both call AnalyticsThresholds.TargetRateBudgetHours (Ian 21 Dec, built), USD in CAD first, peers only in peer mode.
 /// DOES NOT COMPARE: what any description SAYS against what the code does, beyond the budget sources (D24, D92, D96's
 /// other entries are their own tests in AnalyticsAuditW2Tests / FinancialsSharedAuditFixesTests); D17 and D86 (the
 /// Overview half is SQL only Deltek runs: no offline path, not covered here); literal tooltips on columns whose header
@@ -391,16 +391,38 @@ public sealed class OneDefinitionPerMetricTests
             $"D77 / D22 class, {groups.Count} method names declared in two metric types, {rules} shared-rule members: " + string.Join("; ", faults));
     }
 
-    [Fact(Skip = "D18 - lead builds Ian's ruling 21 Dec")]
-    public void TheAnalyticsBudget_CallsTheOverviewsBudgetMethod()
+    [Fact]
+    public void TheAnalyticsBudget_AndTheOverviewBudget_CallOneRule()
     {
-        // Ian 21 Dec: Analytics follows the Overview. Once built, the Analytics loader calls the Overview's budget rule.
-        var overview = typeof(FinancialsService).GetMethod("CalcBudget", BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-        Assert.NotNull(overview);
-        var analytics = typeof(Kor.Operations.PMTools.ProjectAnalyticsService);
-        var callers = analytics.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly)
-            .Where(m => Calls(m).Contains("FinancialsService.CalcBudget")).ToList();
-        Assert.True(callers.Count > 0, "D18: ProjectAnalyticsService computes its own budget (fee ÷ target inline, peers in any mode)");
+        // D18, Ian 21 Dec (#157839): Analytics follows the Overview. The rule lives in Kor.Operations.Business (the App
+        // references Business, not the other way), so both the Overview's CalcBudget and the Analytics loader call
+        // AnalyticsThresholds.TargetRateBudgetHours; neither keeps its own fee ÷ target.
+        const string rule = "AnalyticsThresholds.TargetRateBudgetHours";
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly;
+        var overview = typeof(FinancialsService).GetMethods(all).Where(m => m.Name == "CalcBudget").ToList();
+        Assert.True(overview.Count == 1 && Calls(overview[0]).Contains(rule), "D18: the Overview's CalcBudget does not call " + rule);
+        var analytics = typeof(Kor.Operations.PMTools.ProjectAnalyticsService).GetMethods(all).Where(m => Calls(m).Contains(rule)).ToList();
+        Assert.True(analytics.Count > 0, "D18: ProjectAnalyticsService computes its own budget (fee ÷ target inline)");
+    }
+
+    [Theory]
+    [InlineData("USA", 136.0)]   // W2's example: 18,500 USD at 1.36 = 25,160 CAD / 185 = 136 h (the Overview gave 100)
+    [InlineData("CAD", 100.0)]
+    public void D18_TheTargetRateBudget_ConvertsUsdToCad_BeforeDividingByTheCadRate(string org, double hours)
+        => Assert.Equal(hours, AnalyticsThresholds.TargetRateBudgetHours(18_500, org, 1.36, 185, 1, 1), 6);
+
+    [Theory]
+    [InlineData(true, 100.0)]    // target-rate mode (the default): the formula stays, as on the Overview
+    [InlineData(false, 999.0)]   // peer mode: peers replace it, as on the Overview
+    public void D18_AnalyticsUsesPeers_OnlyInTheOverviewsPeerMode(bool targetRateMode, double expectedEng)
+    {
+        var opts = new Kor.Operations.App.Options.DeltekOdbcOptions { UseTargetRateBudget = targetRateMode };
+        Kor.Operations.PMTools.HistoricalPeerBudgetEstimator peers = (_, _, _, _, _, _) => (999.0, 999.0, 5);
+        var svc = new Kor.Operations.PMTools.ProjectAnalyticsService(opts, null, peers);
+        var row = new Kor.Operations.PMTools.HistoricalProjectRow { Wbs1 = "30001", Status = "A", Fee = 18_500, EstEngBudget = 100, EstDraftBudget = 100 };
+        typeof(Kor.Operations.PMTools.ProjectAnalyticsService).GetMethod("ApplyPeerBudgetEstimates", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(svc, new object[] { new List<Kor.Operations.PMTools.HistoricalProjectRow> { row } });
+        Assert.Equal(expectedEng, row.EstEngBudget);
     }
 
     private static IEnumerable<MethodInfo> MetricMethods(int minIlBytes = MinIlBytes)

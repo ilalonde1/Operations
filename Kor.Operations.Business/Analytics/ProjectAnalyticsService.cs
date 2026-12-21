@@ -196,11 +196,12 @@ ORDER BY pr.Fee DESC;";
             var fx = OrgFx.IsUsaOrg(org) ? _usdToCadRate : 1.0;
             var fee = GetDouble(r, 9) * fx;
             var hourlyRev = GetDouble(r, 36) * fx;
-            var totalFee = fee + hourlyRev;
 
-            var target = _opts.TargetBillingRate > 0 ? _opts.TargetBillingRate : 185.0;
-            var estEng = (totalFee > 0 && u1 > 0) ? (totalFee / target) * (u3 / u1) : 0.0;
-            var estDraft = (totalFee > 0 && u2 > 0) ? (totalFee / target) * (u3 / u2) : 0.0;
+            // D18 (Ian 21 Dec, #157839): the Overview's budget rule, one method for both screens (fee + hourly in the
+            // job's currency, converted to CAD inside the rule before it is divided by the CAD target rate).
+            var feeInJobCurrency = GetDouble(r, 9) + GetDouble(r, 36);
+            var estEng = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, _usdToCadRate, _opts.TargetBillingRate, u3, u1);
+            var estDraft = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, _usdToCadRate, _opts.TargetBillingRate, u3, u2);
 
             rows.Add(new HistoricalProjectRow
             {
@@ -302,7 +303,10 @@ ORDER BY WBS1, Period;";
 
     private void ApplyPeerBudgetEstimates(List<HistoricalProjectRow> rows)
     {
-        if (_peerBudgetEstimator == null)
+        // D18 (Ian 21 Dec, #157839): Analytics follows the Overview's mode. In target-rate mode (the default) every
+        // budget is the formula; peers replace it only when the Overview is in peer mode. Peers used to replace the
+        // formula whenever 3+ existed, so the two screens showed different budgets for the same job.
+        if (_peerBudgetEstimator == null || _opts.UseTargetRateBudget)
             return;
 
         var peerPool = new List<HistoricalPeerProject>();
@@ -332,7 +336,7 @@ ORDER BY WBS1, Period;";
                 row.ProjectCategory,
                 peerPool,
                 row.Wbs1);
-            if (pc >= 3)
+            if (pc >= AnalyticsThresholds.MinPeerCount)
             {
                 row.EstEngBudget = peerEng;
                 row.EstDraftBudget = peerDraft;

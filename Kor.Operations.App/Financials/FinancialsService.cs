@@ -306,7 +306,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             // mode it is not used, and a failure reading it used to throw away a good Overview.
             var tPeers = _odbcOptions.UseTargetRateBudget
                 ? Task.FromResult(new List<PeerBudgetEstimator.PeerProject>())
-                : Task.Run(() => LoadPeerProjectsSync(factory, catalog, ct), ct);
+                : Task.Run(() => LoadPeerProjectsSync(factory, catalog, UsdToCadRate, ct), ct);
             await Task.WhenAll(tBase, tPeers).ConfigureAwait(false);
             var projects = tBase.Result;
             var peerDataset = tPeers.Result;
@@ -419,13 +419,15 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 if (_odbcOptions.UseTargetRateBudget)
                 {
                     // Target Rate mode: formula for everything
-                    engBudget = CalcBudget(totalFee, _odbcOptions.EngRate, u3);
-                    draftBudget = CalcBudget(totalFee, _odbcOptions.DraftRate, u3);
+                    engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
+                    draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
                     budgetSource = "Target Rate";
                 }
                 else
                 {
-                    var (peerEng, peerDraft, pc) = PeerBudgetEstimator.Estimate(totalFee, p.Phase, p.ConstructionType, p.ProjectCategory, peerDataset, p.Wbs1);
+                    // D18 (Ian 21 Dec): peers are compared in CAD (fee + hourly), the pool is read the same way.
+                    var totalFeeCad = OrgFx.IsUsaOrg(p.Org) ? totalFee * UsdToCadRate : totalFee;
+                    var (peerEng, peerDraft, pc) = PeerBudgetEstimator.Estimate(totalFeeCad, p.Phase, p.ConstructionType, p.ProjectCategory, peerDataset, p.Wbs1);
                     peerCount = pc;
                     if (pc >= AnalyticsThresholds.MinPeerCount)
                     {
@@ -435,8 +437,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     }
                     else
                     {
-                        engBudget = CalcBudget(totalFee, _odbcOptions.EngRate, u3);
-                        draftBudget = CalcBudget(totalFee, _odbcOptions.DraftRate, u3);
+                        engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
+                        draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
                         budgetSource = "Formula";
                     }
                 }
@@ -1779,7 +1781,7 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        private double CalcBudget(double fee, double rate, double u3)
+        private double CalcBudget(double fee, string? org, double rate, double u3)
         {
             // Fee-based estimation using a single configurable target rate.
             // Band-specific rates were attempted but the source data ($/hr by fee band)
@@ -1787,10 +1789,9 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
             // that were far too small. The single rate is more conservative and reliable.
             // Eng/Draft split controlled by EngRate/DraftRate — calibrated to 58%/42%.
             // See Analytics & Insights (HistoricalAnalytics*) → Fee Bands view for per-band $/hr analysis.
-            if (fee <= 0 || rate <= 0) return 0.0;
-            var target = _odbcOptions.TargetBillingRate;
-            if (target <= 0) target = AnalyticsThresholds.DefaultTargetBillingRate;
-            return (fee / target) * (u3 / rate);
+            // D18 (Ian 21 Dec, #157839): the one rule Analytics uses too; a USD fee is converted to CAD before it is
+            // divided by the CAD target rate.
+            return AnalyticsThresholds.TargetRateBudgetHours(fee, org, UsdToCadRate, _odbcOptions.TargetBillingRate, u3, rate);
         }
 
 
@@ -1839,10 +1840,13 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         // hours from similar peers (fee ±50%, same construction type / phase) instead
         // of the single-variable CalcBudget formula.
 
+        // D18 (Ian 21 Dec, #157839): a peer's fee is fee + hourly billing in CAD, as the project it is compared with
+        // (the Overview's totalFee, converted). It used to be the raw PR.Fee in the job's own currency, no hourly.
         private static List<PeerBudgetEstimator.PeerProject> LoadPeerProjectsSync(
-            VpOdbcDsnFactory factory, string catalog, CancellationToken ct)
+            VpOdbcDsnFactory factory, string catalog, double usdToCadRate, CancellationToken ct)
         {
             var peers = new List<PeerBudgetEstimator.PeerProject>();
+            var orgByWbs1 = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
             catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (peers).", ex); }
@@ -1857,11 +1861,13 @@ SELECT
     pctf.CustConstructionType,
     ISNULL(labor.EngHrs, 0) AS EngHrs,
     ISNULL(labor.DraftHrs, 0) AS DraftHrs,
-    pctf.CustProjectCategory
+    pctf.CustProjectCategory,
+    pr.Org
 FROM [{catalog}].dbo.PR pr
 LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
    AND (pctf.WBS2 IS NULL OR LTRIM(RTRIM(pctf.WBS2)) = '')
+   AND (pctf.WBS3 IS NULL OR LTRIM(RTRIM(pctf.WBS3)) = '')
 LEFT JOIN (
     SELECT WBS1,
         SUM(CASE WHEN LaborCode IN ({LaborCodes.Engineering}, {LaborCodes.Checking}) THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS EngHrs,
@@ -1898,6 +1904,17 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
                     DraftHrs = GetDouble(r, 5),
                     ProjectCategory = GetTrimmed(r, 6),
                 });
+                orgByWbs1[wbs1] = GetTrimmed(r, 7);
+            }
+
+            // D18: the same hourly read and the same FX as the Overview's own rows (LoadHourlyRevenueSync, OrgFx).
+            var hourly = peers.Count == 0
+                ? new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                : LoadHourlyRevenueSync(factory, catalog, peers.Select(p => p.Wbs1).ToList(), ct);
+            foreach (var p in peers)
+            {
+                var fee = p.Fee + (hourly.TryGetValue(p.Wbs1, out var h) ? h : 0.0);
+                p.Fee = OrgFx.IsUsaOrg(orgByWbs1.GetValueOrDefault(p.Wbs1)) ? fee * usdToCadRate : fee;
             }
             return peers;
         }
