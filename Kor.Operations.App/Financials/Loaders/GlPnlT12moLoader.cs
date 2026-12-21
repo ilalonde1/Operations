@@ -72,8 +72,10 @@ internal static class GlPnlT12moLoader
             var expense = ParseGroupTypeSet(financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
             var flipSign = ReadFlipSign(financialsOptions);
 
-            var (rev, exp, net) = LoadAggregates(
+            // D82 (Codex 20 Dec): signed so the Executive caption "Revenue X - Expenses Y" reproduces Net: X = income, Y = -expense.
+            var (rev, expense12, net) = GlProfitLossService.LoadTotals(
                 cn, catalog, tableNo, fromPeriod, toPeriod, income, expense, flipSign, usdToCadRate, ct);
+            var exp = -expense12;
 
             return new GlPnlT12moLoadResult(
                 Revenue12Mo: rev,
@@ -105,124 +107,9 @@ internal static class GlPnlT12moLoader
         return raw > 0 ? raw : null;
     }
 
+    /// <summary>The table the GL P&amp;L tab opens on (GlProfitLossService.DefaultTable); 0 when Deltek has none.</summary>
     private static short ResolveTableNo(OdbcConnection cn, string catalog, FinancialsOptions opts, CancellationToken ct)
-    {
-        // Pick the same GL table the P&L tab opens to by default. Penalize
-        // balance sheet / AR / AP names so a non-P&L table is not selected.
-        using var cmd = cn.CreateCommand();
-        cmd.CommandTimeout = SqlTimeouts.Batch;
-        var like = string.IsNullOrWhiteSpace(opts.PnLGlTableNameLike)
-            ? "%Income Statement%"
-            : opts.PnLGlTableNameLike;
-        cmd.CommandText = $"SELECT TableNo, TableName FROM [{catalog}].dbo.GLTable WHERE TableName LIKE ? ORDER BY TableNo;";
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = like });
-        using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-        using var r = cmd.ExecuteReader();
-        var best = (Score: int.MinValue, TableNo: (short)0);
-        while (r.Read())
-        {
-            ct.ThrowIfCancellationRequested();
-            var tn = r.IsDBNull(0) ? (short)0 : r.GetInt16(0);
-            var name = r.IsDBNull(1) ? string.Empty : r.GetString(1);
-            var s = ScoreTable(name);
-            if (s > best.Score)
-                best = (s, tn);
-        }
-
-        return best.Score == int.MinValue ? (short)0 : best.TableNo;
-    }
-
-    private static int ScoreTable(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return 0;
-
-        var n = name.Trim().ToLowerInvariant();
-        var score = 0;
-        if (n.Contains("income statement", StringComparison.Ordinal)) score += 200;
-        if (n.Contains("profit", StringComparison.Ordinal) && n.Contains("loss", StringComparison.Ordinal)) score += 200;
-        if (n.Contains("p&l", StringComparison.Ordinal) || n.Contains("pnl", StringComparison.Ordinal)) score += 180;
-        if (n.Contains("income", StringComparison.Ordinal)) score += 60;
-        if (n.Contains("statement", StringComparison.Ordinal)) score += 20;
-        if (n.Contains("operating", StringComparison.Ordinal)) score += 20;
-        if (n.Contains("balance sheet", StringComparison.Ordinal)) score -= 200;
-        if (n.Contains("cash flow", StringComparison.Ordinal) || n.Contains("cashflow", StringComparison.Ordinal)) score -= 200;
-        if (n.Contains("ar ", StringComparison.Ordinal) || n.Contains(" a/r", StringComparison.Ordinal) || n.Contains("accounts receivable", StringComparison.Ordinal)) score -= 60;
-        if (n.Contains("ap ", StringComparison.Ordinal) || n.Contains(" a/p", StringComparison.Ordinal) || n.Contains("accounts payable", StringComparison.Ordinal)) score -= 60;
-        return score;
-    }
-
-    private static (double Revenue, double Expenses, double Net) LoadAggregates(
-        OdbcConnection cn,
-        string catalog,
-        short tableNo,
-        int fromPeriod,
-        int toPeriod,
-        HashSet<short> incomeGt,
-        HashSet<short> expenseGt,
-        bool flipSign,
-        double usdToCadRate,
-        CancellationToken ct)
-    {
-        // GLSummary -> GLGroupDetail -> GLParentDetail -> GLParentGroup gives
-        // the same income/expense classification used by the GL P&L tab.
-        using var cmd = cn.CreateCommand();
-        cmd.CommandTimeout = SqlTimeouts.Batch;
-        cmd.CommandText = $@"
-SELECT
-    CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    pg.GroupType,
-    SUM(s.Amount) AS Total
-FROM [{catalog}].dbo.GLSummary s
-JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE TableNo = ?) gd
-  ON EXISTS (SELECT 1 FROM [{catalog}].dbo.GLGroupDetail rg
-             WHERE rg.TableNo = gd.TableNo AND rg.GLGroup = gd.GLGroup
-               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + rg.StartAccount, 13)
-               AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
-JOIN [{catalog}].dbo.GLParentDetail pd
-  ON pd.TableNo = gd.TableNo
- AND pd.DetailGroupID = gd.GLGroup
-JOIN [{catalog}].dbo.GLParentGroup pg
-  ON pg.Code = pd.GLGroup
-WHERE s.Period >= ? AND s.Period <= ?
-GROUP BY
-    CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END,
-    pg.GroupType;";
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = fromPeriod });
-        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = toPeriod });
-
-        using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-        using var r = cmd.ExecuteReader();
-
-        double incomeCad = 0.0, incomeUsa = 0.0, expenseCad = 0.0, expenseUsa = 0.0;
-        while (r.Read())
-        {
-            ct.ThrowIfCancellationRequested();
-            var bucket = ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0);
-            var gt = r.IsDBNull(1) ? (short)0 : Convert.ToInt16(r.GetValue(1), CultureInfo.InvariantCulture);
-            var amt = ExecutiveSummaryLoaderSupport.GetDouble(r, 2);
-            if (flipSign)
-                amt = -amt;
-
-            var isUsa = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase);
-            if (incomeGt.Contains(gt))
-            {
-                if (isUsa) incomeUsa += amt; else incomeCad += amt;
-            }
-            else if (expenseGt.Contains(gt))
-            {
-                if (isUsa) expenseUsa += amt; else expenseCad += amt;
-            }
-        }
-
-        var income = incomeCad + (incomeUsa * usdToCadRate);
-        var expense = expenseCad + (expenseUsa * usdToCadRate);
-        var net = income + expense;
-        // D82 (Codex 20 Dec): signed so the Executive caption "Revenue X - Expenses Y" reproduces Net: X = income,
-        // Y = -expense (Net = income + expense). Math.Abs of each could not be reconciled to the net it sat beside.
-        return (income, -expense, net);
-    }
+        => GlProfitLossService.DefaultTable(GlProfitLossService.LoadTables(cn, catalog, opts.PnLGlTableNameLike, ct))?.TableNo ?? 0;
 
     private static HashSet<short> ParseGroupTypeSet(string raw, HashSet<short> fallback)
     {
