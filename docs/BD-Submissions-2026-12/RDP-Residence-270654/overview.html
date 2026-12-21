@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>RDP Student Residence - Overview for Rory</title>
+<style>
+  :root {
+    --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+    --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2;
+    --line:#E5E4E1; --line-strong:#D3D2CE; --slate:#3F5364; --slate-deep:#2C3A47;
+    --accent:#FF5B35; --accent-ink:#C6360F;
+    --good:#1E7D3A; --good-bg:#E7F3EB; --warn:#A9741A; --crit:#C0392B;
+    --sans:"Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    --mono:"Cascadia Code", Consolas, ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground:#13171C; --surface:#1A2027; --surface-2:#212A33;
+      --ink:#E9ECEF; --ink-soft:#A6B2BC; --ink-faint:#6E7C87;
+      --line:#29323B; --line-strong:#38434E; --slate:#7E97AC; --slate-deep:#C4D3DF;
+      --accent:#FF7150; --accent-ink:#FF9276; }
+  }
+  :root[data-theme="light"] { --ground:#FBFAF9; --surface:#FFFFFF; --surface-2:#F4F2F0;
+    --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2; --line:#E5E4E1; --line-strong:#D3D2CE;
+    --slate:#3F5364; --slate-deep:#2C3A47; --accent:#FF5B35; --accent-ink:#C6360F; }
+  :root[data-theme="dark"] { --ground:#13171C; --surface:#1A2027; --surface-2:#212A33;
+    --ink:#E9ECEF; --ink-soft:#A6B2BC; --ink-faint:#6E7C87; --line:#29323B; --line-strong:#38434E;
+    --slate:#7E97AC; --slate-deep:#C4D3DF; --accent:#FF7150; --accent-ink:#FF9276; }
+
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink);
+    font-family:var(--sans); font-size:11pt; line-height:1.4; -webkit-font-smoothing:antialiased; }
+  .page { max-width: 8.1in; margin: 0 auto; padding: 0 0 .3in; }
+
+  .top { background: linear-gradient(180deg,var(--slate-deep),var(--slate));
+    color:#EAF0F5; border-bottom:2.5px solid var(--accent);
+    padding: 15px 22px; display:flex; align-items:baseline; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+  .top h1 { margin:0; font-size:19pt; font-weight:700; letter-spacing:-.01em; color:#fff; }
+  .top .ey { font-family:var(--mono); font-size:7.5pt; letter-spacing:.2em; text-transform:uppercase; color:#FFB59F; }
+  .top p { margin:.15rem 0 0; font-size:10pt; color:#CBD8E2; max-width:32rem; }
+
+  .body { padding: 16px 22px 0; }
+  h2 { font-family:var(--mono); font-size:8pt; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--accent-ink); margin: 0 0 .5rem; font-weight:700; }
+
+  /* lifecycle */
+  .flow { display:grid; grid-template-columns:repeat(3,1fr); gap:.55rem; margin:0 0 16px; }
+  .step { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:.6rem .7rem;
+    border-left:3px solid var(--accent); }
+  .step .n { font-family:var(--mono); font-weight:700; color:var(--accent-ink); font-size:8.5pt; }
+  .step h3 { margin:.1rem 0 .2rem; font-size:11pt; }
+  .step p { margin:0; font-size:9pt; color:var(--ink-soft); line-height:1.35; }
+
+  /* cheat table */
+  table { border-collapse:collapse; width:100%; font-size:10pt; margin-bottom:16px; }
+  td { padding:.34rem .5rem; border-bottom:1px solid var(--line); vertical-align:top; }
+  tr td:first-child { font-weight:650; white-space:nowrap; width:11.2rem; color:var(--ink); }
+  tr:nth-child(even) { background:var(--surface-2); }
+
+  .btn { font-family:var(--mono); font-size:8.6pt; background:var(--slate); color:#fff;
+    border-radius:5px; padding:.05em .4em; white-space:nowrap; }
+  :root[data-theme="dark"] .btn { color:#0f141a; }
+  :root[data-theme="light"] .btn { color:#fff; }
+  kbd { font-family:var(--mono); font-size:8.6pt; background:var(--surface); border:1px solid var(--line-strong);
+    border-bottom-width:2px; border-radius:5px; padding:.02em .38em; color:var(--ink); }
+  .path b { color:var(--accent-ink); font-family:var(--mono); font-size:9pt; }
+
+  /* bottom strip */
+  .strip { display:grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap:.7rem; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:.7rem .8rem; }
+  .card.accent { border-left:3px solid var(--good); background: color-mix(in srgb, var(--good) 8%, var(--surface)); }
+  .card p { margin:.25rem 0 0; font-size:9pt; color:var(--ink-soft); line-height:1.4; }
+  .card .lead { color:var(--ink); font-weight:600; font-size:9.5pt; }
+  .live { display:flex; flex-direction:column; gap:.28rem; margin-top:.3rem; }
+  .live div { font-size:9pt; }
+  .live b { font-family:var(--mono); font-size:8.6pt; color:var(--accent-ink); }
+
+  .pills { display:flex; flex-wrap:wrap; gap:.3rem; margin-top:.35rem; }
+  .pill { display:inline-flex; font-family:var(--mono); font-size:7.6pt; font-weight:600;
+    padding:.14em .5em; border-radius:999px; color:#fff; }
+  .pill--won{background:#228B22} .pill--sub{background:#E5A800} .pill--draft{background:#609BD1}
+  .pill--lost{background:#808080} .pill--fresh{background:#228B22} .pill--watch{background:#E5A800} .pill--cold{background:#C11E1E}
+  .keyrow { display:flex; align-items:center; gap:.4rem; font-size:8.6pt; color:var(--ink-soft); margin-top:.3rem; }
+
+  .foot { padding: 12px 22px 0; font-size:8pt; color:var(--ink-faint); font-family:var(--mono); }
+
+  @page { size: Letter; margin: 12mm 13mm; }
+  @media print {
+    :root { --ground:#FFFFFF; --surface:#FFFFFF; --surface-2:#F5F3F1;
+      --ink:#1C2530; --ink-soft:#55636F; --ink-faint:#8A97A2; --line:#E5E4E1; --line-strong:#D3D2CE;
+      --slate:#3F5364; --slate-deep:#2C3A47; --accent:#FF5B35; --accent-ink:#C6360F; --good:#1E7D3A; }
+    body { background:#fff; -webkit-print-color-adjust:exact; print-color-adjust:exact; color-scheme:light; }
+    .page { max-width:none; }
+    .btn { color:#fff !important; }
+    .flow, .step, table, tr, .strip, .card { break-inside:avoid; }
+  }
+</style>
+<style>
+  /* page-specific density rules only (BdDocTemplate README allows these) */
+  .flow { grid-template-columns: repeat(2,1fr); }
+  ul.tight { margin:.2rem 0 0; padding-left:1.05rem; font-size:9pt; color:var(--ink-soft); line-height:1.4; }
+  ul.tight li { margin:.12rem 0; }
+  ul.tight b { color:var(--ink); }
+  .strip.two { grid-template-columns: 1fr 1fr; margin-bottom:14px; }
+  .card.warn { border-left:3px solid var(--accent); }
+  .quote { font-size:9pt; color:var(--ink); background:var(--surface-2); border-radius:6px; padding:.4rem .55rem; margin:.35rem 0 .1rem; font-style:italic; }
+  h2.sec { margin-top:4px; }
+  @media print { .strip.two, ul.tight { break-inside:avoid; } h2 { break-after:avoid; } h2.newpage { break-before:page; margin-top:0; } }
+</style>
+</head><body>
+
+<div class="page">
+  <div class="top">
+    <div>
+      <div class="ey">KOR Structural · Business Development · for Rory Beirne</div>
+      <h1>RDP Student Residence — Group2 / Emerge Built</h1>
+      <p>Our structural content for Red Deer Polytechnic's prequalification (RFSQ 270654). It is written and ready — review it, settle one question, and send.</p>
+    </div>
+    <div class="pills" style="align-self:center">
+      <span class="pill pill--sub">Due to Group2 Mon 7 Dec</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <h2>Send it in four steps</h2>
+    <div class="flow">
+      <div class="step"><span class="n">1 · READ</span><h3>Open file 01</h3><p>Five pages in Group2's own template: corporate profile, three LEED projects, your resume as Structural Lead and Islam's as Structural Engineer. Edit freely.</p></div>
+      <div class="step"><span class="n">2 · APEGA</span><h3>Get the permit certificate</h3><p>Group2 needs KOR's APEGA Permit to Practice as a separate file. Ask Jim for the certificate for <b style="color:var(--ink)">Permit 13755</b>.</p></div>
+      <div class="step"><span class="n">3 · CHECK</span><h3>One question to Ryan</h3><p>The site visit (18 or 26 Nov) was mandatory for the team. Confirm Emerge and Group2 attended — if not, the whole team is out.</p></div>
+      <div class="step"><span class="n">4 · SEND</span><h3>Email Ryan Lewis</h3><p>Files 01, 02 and 03 plus the permit certificate, by <b style="color:var(--ink)">Mon 7 Dec</b>. Then tell Daler it's done, so he doesn't compile it twice.</p></div>
+    </div>
+
+    <h2>In this folder</h2>
+    <table>
+      <tr><td>01 … Content.docx</td><td>Goes to Group2. Their template, filled in.</td></tr>
+      <tr><td>01 … Content.pdf</td><td>Read-only copy of the same, for reading on a phone.</td></tr>
+      <tr><td>02 Headshot – Rory</td><td>Goes to Group2.</td></tr>
+      <tr><td>03 Headshot – Islam</td><td>Goes to Group2.</td></tr>
+    </table>
+
+    <div class="strip two">
+      <div class="card warn">
+        <h2 style="margin-bottom:.2rem">The one decision: APEGA</h2>
+        <p>KOR's APEGA permit is active (No. 13755, since 2017); John and Jim are its registered engineers. <b style="color:var(--ink)">You and Islam are not APEGA-registered</b> (APEGA's public register, 1 Dec). Both resumes say:</p>
+        <div class="quote">"Registered in British Columbia (EGBC). Engineering for this project in Alberta is carried out under KOR Structural's APEGA Permit to Practice No. 13755."</div>
+        <p>Keep that as is, have Islam register with APEGA now, or add John or Jim as the Alberta engineer of record.</p>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">Key dates</h2>
+        <ul class="tight">
+          <li><b>Mon 7 Dec</b> — our content to Group2</li>
+          <li><b>Wed 2 Dec</b> — RDP's last day for questions</li>
+          <li><b>Wed 16 Dec, 2 pm (Alberta)</b> — RFSQ closes (moved from 9 Dec by Addendum 2)</li>
+          <li><b>Stage 1 of 2</b> — qualifications only; no fee and no design may be submitted</li>
+          <li><b>1 Jul 2029</b> — RDP's target for completion</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2 class="sec newpage">What the brain found — your question</h2>
+    <div class="strip two">
+      <div class="card accent">
+        <h2 style="margin-bottom:.2rem; color:var(--good)">Emerge is your client</h2>
+        <ul class="tight">
+          <li>Four Emerge Modular jobs, <b>all yours</b> (Saanich, Elk Crossing, W 48th, East Blvd), and Greg is on The Scene, where KOR did the 19-storey modular tower.</li>
+          <li>514 filed emails with Emerge since 2022. Greg named you to Group2.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:.2rem">Group2 and RDP are new to us</h2>
+        <ul class="tight">
+          <li>No jobs and no email history with either. Group2 is a Red Deer architect; Anneliese Fris runs its Edmonton office.</li>
+          <li><b>Glotman Simpson</b> registered interest on the tender — likely on a rival team.</li>
+          <li>Up to 3 teams are shortlisted; losing finalists get $40,000 per team. RDP has not yet secured the funding.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2 class="sec">Corrections already made for you</h2>
+    <ul class="tight" style="font-size:9.5pt">
+      <li><b>Islam's resume</b> calls Exeter Hall (UBC Lot 26) a student residence. UBC's permit (DP23020) shows 218 market homes, so the package lists it plainly. His resume needs the same fix.</li>
+      <li><b>LEED list</b> carries First Place (Gold), West Pender Place (Silver) and One Burrard Place (Gold) — each confirmed by an outside source. The Smithe and King Edward Villa are left off: their certification could not be confirmed.</li>
+      <li><b>Your resume</b> gives The Royal's address as 1515 8th St NW; the building is at 936 16 Ave SW. The package names it without an address.</li>
+    </ul>
+  </div>
+
+  <div class="foot">KOR Operations · prepared 1 Dec 2026 · every fact checked against Deltek, filed email, APEGA's register and the RFSQ with its two addenda</div>
+</div>
+</body></html>
