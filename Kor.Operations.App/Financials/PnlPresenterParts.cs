@@ -60,7 +60,8 @@ namespace Kor.Operations.Financials
         /// been edited since).</summary>
         internal static void AppendFilters(StringBuilder sb, int[] periods, string? org, string usdToCadRateSetting)
         {
-            sb.AppendLine($"Org filter: {OrgName(org)}. Amounts in {Currency(org, usdToCadRateSetting)}.");
+            // "all orgs" word for word: Ask's instructions ask the P&L tools for every org only when this line says so.
+            sb.AppendLine($"Org filter: {(string.IsNullOrWhiteSpace(org) ? "all orgs (CAD, USA, BCC)" : org.Trim())}. Amounts in {Currency(org, usdToCadRateSetting)}.");
             if (periods.Length == 0) return;
             var (first, last) = WholeMonths(new DateTime(periods[0] / 100, periods[0] % 100, 1), new DateTime(periods[^1] / 100, periods[^1] % 100, 1));
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} (whole months)."));

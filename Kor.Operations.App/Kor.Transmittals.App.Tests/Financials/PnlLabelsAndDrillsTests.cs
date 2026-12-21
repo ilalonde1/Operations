@@ -120,6 +120,10 @@ public sealed class PnlLabelsAndDrillsTests
         Apply(vm, Billed(revenue: 100m, expenses: 40m, otherIncome: 10m), "CAD");
         var ten = 10m.ToString("C0", CultureInfo.CurrentCulture);
         Assert.Contains("Other Income (range): " + ten, ((IAiContextProvider)vm).BuildContext());
+        // Ask's instructions pass no org to the P&L tools only when this line says "all orgs".
+        Apply(vm, Billed(), null);
+        Assert.Contains("Org filter: all orgs", ((IAiContextProvider)vm).BuildContext());
+        Apply(vm, Billed(revenue: 100m, expenses: 40m, otherIncome: 10m), "CAD");
         Assert.Equal($"includes Other Income {ten}", vm.GetType().GetProperty("SummaryOtherIncome")?.GetValue(vm) as string);
     }
 
