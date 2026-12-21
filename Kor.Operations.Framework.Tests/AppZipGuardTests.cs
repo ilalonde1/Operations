@@ -263,6 +263,10 @@ public sealed class AppZipCopyRunTests : IDisposable
         Assert.Null(AppZipGuard.CopyRunMissing(new AppZipGuard.Refusal(null, "runs deploy-newerforma-app.ps1 `x`"), Cwd, Seeded(false, "Kor.Operations.App/StandardDetails/MasterPublisher.cs")));
         Assert.Null(AppZipGuard.CopyRunMissing(Stage41, Cwd, new AppZipGuard.CopyRunLookups { Head = _ => V41, LastRelease = (_, _, _) => V40, Changed = (_, _, _) => null, CopyRunPassed = _ => false }));
         Assert.Null(AppZipGuard.CopyRunMissing(Stage41, Cwd, new AppZipGuard.CopyRunLookups { Head = _ => null }));
+        // review 5837: a git log that cannot be read fails OPEN, never 'no earlier release commit' (the real LastRelease, outside a checkout)
+        var outside = Directory.CreateTempSubdirectory("copyrun-nogit-").FullName;
+        try { Assert.Null(AppZipGuard.CopyRunMissing(Stage41, outside, new AppZipGuard.CopyRunLookups { Head = _ => V41, CopyRunPassed = _ => false })); }
+        finally { Directory.Delete(outside, true); }
     }
 
     [Fact]

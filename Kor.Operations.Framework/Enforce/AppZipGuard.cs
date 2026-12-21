@@ -180,8 +180,12 @@ public static class AppZipGuard
     // COVERS: deploy-newerforma-app.ps1 in command position (the zip copies and Compress-Archive this guard also refuses carry
     // no checkout, so they are not judged here); the Operations-side publish path (<see cref="PublishPath"/>).
     // DOES NOT COVER: a publish-path change made only in the bridge (KOR.Drafter) - the release names its bridge build, not a
-    // commit here; a release commit with no earlier "V<M> package" commit in its history (judged changed: refused until the
-    // copy run); a checkout git cannot read (FAILS OPEN, as the guard does on a call it cannot read). SAME-CLASS FAULT IT WOULD
+    // commit here; a change in a StandardDetails file the publish calls whose name lacks "Publish" (BridgeJson.cs,
+    // DrafterBridgeClient.cs, SheetComposer.cs); the script run by an absolute path from ANOTHER checkout (HEAD is read from the
+    // session's cwd, not the script's folder); a release commit with no earlier "V<M> package" commit in its history (judged
+    // changed: refused until the copy run); a checkout git cannot read (FAILS OPEN, as the guard does on a call it cannot
+    // read). The copy run is keyed to HEAD's exact sha: any commit after the proof run (even a doc commit) owes it again.
+    // SAME-CLASS FAULT IT WOULD
     // MISS: the V41 failure itself had a bridge half (viewsignature in bridge 1.0.88); had MasterPublisher.cs not changed too,
     // this rule would have passed it.
 
@@ -189,7 +193,7 @@ public static class AppZipGuard
     /// <summary>The copy proof, by its test name as a TRX records it (Kor.Operations.App EngineeringTools.Tests).</summary>
     public const string CopyRunTest = "StandardDetailsPublishProof302NTests.Publish_builds_the_sheets_and_the_drift_check_stops_an_unrecorded_move_on_302N";
     /// <summary>The Operations files that are the publish path.</summary>
-    public static readonly Regex PublishPath = new(@"\AKor\.Operations\.App/StandardDetails/(?:MasterPublisher[^/]*|[^/]*Publish[^/]*)\.cs\z",
+    public static readonly Regex PublishPath = new(@"\AKor\.Operations\.App/StandardDetails/[^/]*Publish[^/]*\.cs\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex ReleaseSubject = new(@"\A([0-9a-f]{40}) V(\d{1,4}) package\b", RegexOptions.CultureInvariant);
 
@@ -205,8 +209,9 @@ public static class AppZipGuard
         /// <summary>The nearest commit before <c>sha</c> whose subject is "V&lt;M&gt; package" with M below the version, or null.</summary>
         public Func<string, string, int, string?> LastRelease { get; init; } = (cwd, sha, version) =>
         {
-            var log = Git.Run(cwd, TimeSpan.FromSeconds(10), "log", "--format=%H %s", "-E", "--grep=^V[0-9]+ package", sha + "~1");
-            if (log is null) return null;
+            // review 5837: a git fault THROWS (CopyRunMissing fails open on it); only a readable log with no match is null
+            var log = Git.Run(cwd, TimeSpan.FromSeconds(10), "log", "--format=%H %s", "-E", "--grep=^V[0-9]+ package", sha + "~1")
+                ?? throw new InvalidOperationException($"git log of {sha}~1 could not be read in {cwd}");
             foreach (var line in log.Split('\n'))
                 if (ReleaseSubject.Match(line.Trim()) is { Success: true } m && int.Parse(m.Groups[2].Value) < version) return m.Groups[1].Value;
             return null;
@@ -253,7 +258,7 @@ public static class AppZipGuard
     {
         bool Read(BrainDb d)
         {
-            using var c = d.Command("SELECT TOP (1) 1 FROM brain.TestResult WHERE Sha=@s AND Outcome=N'Passed' AND TestName LIKE @n", 3);
+            using var c = d.Command("SELECT TOP (1) 1 FROM brain.TestResult WHERE Repo=N'Operations' AND Sha=@s AND Outcome=N'Passed' AND TestName LIKE @n", 3);
             c.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = sha;
             c.Parameters.Add("@n", System.Data.SqlDbType.NVarChar, 400).Value = "%" + CopyRunTest;
             return c.ExecuteScalar() is not null;
@@ -264,7 +269,8 @@ public static class AppZipGuard
     public static string SaysCopyRun(CopyRunGap g) =>
         $"{CopyRunRule}: V{g.Version}'s commit {g.Sha[..Math.Min(8, g.Sha.Length)]} changes the publish path since " +
         (g.LastRelease is { } l ? $"the last release commit {l[..Math.Min(8, l.Length)]}" : "no earlier release commit") +
-        $" ({string.Join(", ", g.Changed.Take(5))}), and no copy run is recorded for it. Run the copy proof first - " +
+        $" ({string.Join(", ", g.Changed.Take(5))}), and no copy run is recorded for that exact commit (a commit made after the " +
+        "proof run owes it again). Run the copy proof first - " +
         $"KOR_SD_PROOF_302N=1 dotnet test Kor.Operations.App/EngineeringTools.Tests --filter \"FullyQualifiedName~StandardDetailsPublishProof302NTests\" " +
         $"--logger trx at that commit, on copies of AUTHORING and MASTER on KOR-302N, never the live files - read its result, then " +
         $"kor testrun record <file.trx> --repo Operations --sha {g.Sha} --project Kor.Operations.EngineeringTools.Tests --filter <the filter>. " +
