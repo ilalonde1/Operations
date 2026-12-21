@@ -38,7 +38,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// DOES NOT COVER: anything local; reads (a c$ listing, a CIM query); a script that itself copies to c$ (only its name is on the
 /// command line); text the Python skipped as a read segment (a find -exec copy); a share path held in a variable; a service
 /// changed through Get-Service/Set-Service, schtasks /S, netops or kor. The verb match is crude: "don't fix it" counts as "fix".
-/// "go" lifts nothing (#120552): the verb must be in the last three prompts. A verb typed beside a pasted screenshot is not
+/// "go" lifts nothing (#120552): the verb must be in the last three prompts - or (row 10366) on an earlier typed line that names
+/// a release token the command also names, until that release is recorded shipped or withdrawn (<see cref="ReleaseApprovals"/>). A verb typed beside a pasted screenshot is not
 /// seen (an all-text prompt only), so it refuses. A helper is judged on the parent session's transcript, which is the one its
 /// payload names (record #133689) and the one that holds Ian's prompts.
 /// SAME-CLASS FAULT IT WOULD MISS: <c>$d = '\\KOR-204\c$\Newerforma'; Remove-Item "$d\*" -Recurse</c> - no share path follows
@@ -102,9 +103,138 @@ public static class AskedGuard
         if (prompts is null)
             return $"NOT ASKED (no record of any user message this session). This command would {Rules[found.Standing[0]].Name}. Ask the user first, then act.";
         var text = string.Join("\n", prompts).ToLowerInvariant();
+        IReadOnlyList<ReleaseApproval>? releases = null;
         foreach (var i in found.Standing)
-            if (!Rules[i].Verbs.Any(v => Regex.IsMatch(text, @"\b" + Regex.Escape(v) + @"\b", RegexOptions.CultureInvariant)))
-                return $"NOT ASKED. This command would {Rules[i].Name}, and none of the last {prompts.Count} user messages says {string.Join(", ", Rules[i].Verbs)}. Ask the user first, then act.";
+        {
+            if (Says(text, Rules[i].Verbs)) continue;
+            // row 10366: past the last three prompts, a typed line naming a release that this command also names still lifts
+            try { releases ??= ReleaseApprovals(session, transcript, now); }
+            catch (Exception e) when (e is not OutOfMemoryException) { log?.Invoke(e); releases = Array.Empty<ReleaseApproval>(); }
+            if (ReleaseLift(releases, Rules[i].Verbs, command) is not null) continue;
+            return $"NOT ASKED. This command would {Rules[i].Name}, and none of the last {prompts.Count} user messages says {string.Join(", ", Rules[i].Verbs)}. " +
+                   "Ask the user first, then act. (An earlier typed line that says one of those words and names this release - a V<N>, " +
+                   "a build such as 1.0.88 or a hash of 8+ characters that this command also names - holds until the release is recorded " +
+                   "shipped or Ian withdraws it.)";
+        }
+        return null;
+    }
+
+    private static bool Says(string lowered, IEnumerable<string> verbs) =>
+        verbs.Any(v => Regex.IsMatch(lowered, @"\b" + Regex.Escape(v) + @"\b", RegexOptions.CultureInvariant));
+
+    // ---- row 10366: an approval lasts for its release ------------------------------------------------------------------
+    // Lesson of 18 Dec (#157001): in the V41 release Ian's typed copy line fell out of the last-three-prompts window while the
+    // release ran, and he had to type it again (#156996, "this is tedious"). A typed line that says one of a rule's verbs AND
+    // names a release token now lifts that rule, for a command that names the same token, for the rest of the session - until
+    // the session records a release shipped (a kor record whose --name says shipped, released or release-done: it ends EVERY
+    // release approval typed before it, since a retyped line need not name the V<N>) or Ian types a withdrawal (withdraw, revoke,
+    // cancel) naming one of the approving prompt's tokens, or naming none (then all of them end).
+    // COVERS: V<N> (V41 matches V41, never V410), a dotted build (1.0.88 matches 1.0.88 and 1.0.88.0, never 1.0.89 or 1.0.880),
+    // a hex hash of 8 to 40 characters with a letter and a digit (f85cce83 matches the full F85CCE83... hash, case ignored).
+    // DOES NOT COVER: a command that does the release's step without naming any of its tokens (it stays refused - the line must
+    // be typed again, as before); a ship record made in a helper's own transcript (only the judged transcript is read); a token
+    // named only inside a variable the command builds; two releases at once (the first one's ship record ends the second's
+    // approvals too - stricter, Ian retypes). THE WIDENING IAN DECIDES: the token is the only tie between his line and the command,
+    // so any command of the same rule that NAMES the token (even in a comment or an echo beside a different copy) is lifted while
+    // the release is open - where before only the last three prompts lifted. SAME-CLASS FAULT IT WOULD MISS: two releases that
+    // share a token (one build number reused) - the earlier approval would lift the later release's step until a ship record or
+    // withdrawal.
+
+    /// <summary>One typed approval line naming a release, from <see cref="ReleaseApprovals"/>.</summary>
+    public sealed record ReleaseApproval(string Line, IReadOnlyList<string> Tokens);
+
+    private const RegexOptions Ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    public static readonly Regex ReleaseToken = new(
+        @"(?<![\w.])(?:[Vv]\d{1,4}(?!\w)|\d{1,4}\.\d{1,4}\.\d{1,5}(?:\.\d{1,5})?(?![\w])|(?=[0-9A-Fa-f]{0,39}[A-Fa-f])(?=[0-9A-Fa-f]{0,39}\d)[0-9A-Fa-f]{8,40}(?![\w]))",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex Withdrawal = new(@"\b(?:withdraw|withdrawn|withdrawing|revoke|revoked|cancel|cancelled|canceled)\b", Ci);
+    private static readonly Regex ShipName = new(@"--name[ \t=]+[""']?(?<n>[^\s""']+)", Ci);
+    private static readonly Regex Shipped = new(@"shipped|released|release-done", Ci);
+
+    /// <summary>Every release token a text names, in order, each once (case kept as typed).</summary>
+    public static IReadOnlyList<string> Tokens(string text) =>
+        ReleaseToken.Matches(text).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>True when <paramref name="text"/> names <paramref name="token"/>: a V&lt;N&gt; as a whole word, a build as itself
+    /// or followed by .N, a hash as the start of a hex run.</summary>
+    public static bool Names(string text, string token)
+    {
+        string pattern;
+        if (token[0] is 'V' or 'v' && token.Skip(1).All(char.IsAsciiDigit)) pattern = @"(?<![A-Za-z0-9])" + Regex.Escape(token) + @"(?!\d)";
+        else if (token.Contains('.')) pattern = @"(?<![\d.])" + Regex.Escape(token) + @"(?!\d)";
+        else pattern = @"(?<![0-9A-Fa-f])" + Regex.Escape(token) + @"[0-9A-Fa-f]*(?![0-9A-Za-z])";
+        return Regex.IsMatch(text, pattern, Ci);
+    }
+
+    /// <summary>The release approvals still standing in this session at <paramref name="now"/>, oldest first: every line of a
+    /// prompt Ian typed (<see cref="ApprovalPrompt.Typed"/>) that names a release token, less those whose prompt a later ship
+    /// record or withdrawal ended. Reads the whole transcript (only when a rule stood past the last three prompts); none when
+    /// there is no transcript.</summary>
+    public static IReadOnlyList<ReleaseApproval> ReleaseApprovals(string? session, string? transcript, DateTimeOffset now)
+    {
+        var open = new List<(ReleaseApproval Line, IReadOnlyList<string> Release)>();
+        if (string.IsNullOrEmpty(session) || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return Array.Empty<ReleaseApproval>();
+        using var f = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(f, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var prompt = line.Contains("\"user\"", StringComparison.Ordinal) || line.Contains("queued_command", StringComparison.Ordinal);
+            var record = line.Contains("\"tool_use\"", StringComparison.Ordinal) && line.Contains("record", StringComparison.Ordinal);
+            if (!prompt && !record) continue;
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(line); }
+            catch (JsonException) { continue; }   // a half-written line is neither
+            using (doc)
+            {
+                var root = doc.RootElement;
+                if (prompt && ApprovalPrompt.Typed(root, session, now, out _, out var text, out _))
+                {
+                    var lines = ApprovalPrompt.Lines(text).ToList();
+                    // a withdrawal first: "withdraw V41" ends V41's approvals, it is not one
+                    if (lines.Any(l => Withdrawal.IsMatch(l)))
+                    {
+                        // naming nothing ("cancel that") withdraws every release approval so far
+                        var named = lines.Where(l => Withdrawal.IsMatch(l)).SelectMany(Tokens).ToList();
+                        open.RemoveAll(o => named.Count == 0 || o.Release.Any(t => named.Any(n => n.Equals(t, StringComparison.OrdinalIgnoreCase))));
+                        continue;
+                    }
+                    var release = Tokens(text);
+                    foreach (var l in lines)
+                        if (Tokens(l) is { Count: > 0 } tokens) open.Add((new ReleaseApproval(l, tokens), release));
+                }
+                else if (record && ShipRecordTokens(root, session, now) is not null)
+                    open.Clear();   // a release shipped: every release approval typed before it ends (a retyped line names no V<N>)
+            }
+        }
+        return open.Select(o => o.Line).ToList();
+    }
+
+    /// <summary>The --name of a kor record this session ran at or before <paramref name="now"/> that says shipped, released or
+    /// release-done; null otherwise.</summary>
+    private static string? ShipRecordTokens(JsonElement root, string session, DateTimeOffset now)
+    {
+        if (ApprovalPrompt.S(root, "type") != "assistant" || ApprovalPrompt.S(root, "sessionId") != session) return null;
+        if (!DateTimeOffset.TryParse(ApprovalPrompt.S(root, "timestamp") ?? "",System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var at) || at > now) return null;
+        if (!root.TryGetProperty("message", out var m) || !m.TryGetProperty("content", out var c) || c.ValueKind != JsonValueKind.Array) return null;
+        foreach (var part in c.EnumerateArray())
+        {
+            if (ApprovalPrompt.S(part, "type") != "tool_use" || !part.TryGetProperty("input", out var input)) continue;
+            var command = ApprovalPrompt.S(input, "command") ?? "";
+            if (!Regex.IsMatch(command, @"\bkor(?:\.exe)?[""']?\s+record\b", Ci)) continue;
+            if (ShipName.Match(command) is { Success: true } n && Shipped.IsMatch(n.Groups["n"].Value)) return n.Groups["n"].Value;
+        }
+        return null;
+    }
+
+    /// <summary>The standing approval line that lifts a rule with these verbs for this command, or null.</summary>
+    public static string? ReleaseLift(IReadOnlyList<ReleaseApproval> approvals, IReadOnlyList<string> verbs, string command)
+    {
+        for (var i = approvals.Count - 1; i >= 0; i--)
+        {
+            var a = approvals[i];
+            if (Says(a.Line.ToLowerInvariant(), verbs) && a.Tokens.Any(t => Names(command, t))) return a.Line;
+        }
         return null;
     }
 
