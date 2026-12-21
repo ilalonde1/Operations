@@ -262,7 +262,7 @@ SELECT Account, Period, Org, SUM(-Amount) AS Amount
 FROM [{_catalog}].dbo.LedgerAR
 WHERE Period BETWEEN ? AND ?
   AND {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)}
-  AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
+  AND {OrgPredicateSql("Org")}
 GROUP BY Account, Period, Org;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
@@ -315,7 +315,7 @@ FROM (
 WHERE (
       {rangeWhere}{includeClause}
 ){excludeClause}
-AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
+AND {OrgPredicateSql("Org")}
 GROUP BY Account, Period, Org;";
 
             for (var i = 0; i < 3; i++)
@@ -364,7 +364,7 @@ SELECT Account, Period, Org, SUM(-Amount) AS Amount
 FROM [{_catalog}].dbo.GLSummary
 WHERE Period BETWEEN ? AND ?
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({MakePlaceholders(prefixes.Count)})
-  AND (? IS NULL OR LTRIM(RTRIM(Org)) = ?)
+  AND {OrgPredicateSql("Org")}
 GROUP BY Account, Period, Org;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = rangeStartPeriod });
@@ -537,8 +537,9 @@ GROUP BY Account, Period, Org;";
                 //    come back in raw USD, so the drill did not add up to the figure clicked;
                 //  - Expenses / Other Income read LedgerAP, LedgerEX and LedgerMisc only, as their totals do; LedgerAR
                 //    invoice lines used to be added in;
-                //  - the org is trimmed ("USA " was missed).
-                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND LTRIM(RTRIM(l.Org)) = ? ";
+                //  - the org is trimmed ("USA " was missed);
+                //  - all orgs leaves out the Org-NULL rows, as the line does (OrgPredicateSql, Ian 21 Dec #157864).
+                var whereOrg = " AND " + OrgPredicateSql("l.Org") + " ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
                 var fx = DrillCurrencyFactorSql(orgFilter, (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate));
                 var signed = DrillSignedAmountSql(section);
@@ -621,8 +622,7 @@ ORDER BY ABS(SUM(l.SignedAmount)) DESC, MAX(l.TransDate) DESC;";
                 {
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = period });
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = account.Trim() });
-                    if (!string.IsNullOrWhiteSpace(orgFilter))
-                        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter!.Trim() });
+                    AddNullableOrgParameters(cmd, orgFilter);
                 }
 
                 var rows = new List<BilledLedgerTransaction>(128);
@@ -719,7 +719,7 @@ WHERE LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({MakePlaceholders(prefixes
 SELECT MAX(Period)
 FROM [{_catalog}].dbo.LedgerAR
 WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)}
-  AND (? IS NULL OR Org = ?);";
+  AND {OrgPredicateSql("Org")};";
             foreach (var prefix in prefixes)
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = prefix });
             AddNullableOrgParameters(cmd, orgFilter);
@@ -761,7 +761,7 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = $"SELECT MAX(Period) FROM [{_catalog}].dbo.GLSummary WHERE (? IS NULL OR Org = ?);";
+            cmd.CommandText = $"SELECT MAX(Period) FROM [{_catalog}].dbo.GLSummary WHERE {OrgPredicateSql("Org")};";
             AddNullableOrgParameters(cmd, orgFilter);
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             var value = cmd.ExecuteScalar();
@@ -779,6 +779,15 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
             var factory = new VpOdbcDsnFactory(dsn, user, pwd, () => new Dictionary<string, string>());
             return factory.Create();
         }
+
+        /// <summary>
+        /// The one org test of every Billed read (lines, drill, billed-through and posted-through months), bound by
+        /// AddNullableOrgParameters. Ian 21 Dec (#157864): all orgs is CAD + USA + BCC, so with no org chosen the rows
+        /// with no Org (LedgerAP payroll 'PP' rows, which GLSummary never posts and no org choice shows) are left out,
+        /// as the GL P&amp;L does (GlProfitLossService.LoadLineItemTransactionsAsync).
+        /// </summary>
+        private static string OrgPredicateSql(string column)
+            => $"((? IS NULL AND {column} IS NOT NULL) OR LTRIM(RTRIM({column})) = ?)";
 
         private static void AddNullableOrgParameters(OdbcCommand cmd, string? orgFilter)
         {

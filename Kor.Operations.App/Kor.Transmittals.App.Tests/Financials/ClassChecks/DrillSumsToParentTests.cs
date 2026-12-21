@@ -612,6 +612,65 @@ public sealed class DrillSumsToParentLiveTests
         Assert.True(failures.Count == 0, $"{failures.Count} of {checkedLines} Billed P&L lines do not equal their month drill (D75 class):\n" + string.Join("\n", failures));
     }
 
+    /// <summary>
+    /// Ian 21 Dec (#157864): the Billed P&amp;L with no org chosen is CAD + USA (converted at the line's rate) + BCC, every
+    /// line in each of the last 12 closed months. It used to add the ledgers' Org-NULL rows (LedgerAP payroll 'PP'), which
+    /// no org choice shows. Prints the 12-month Total Expenses and Net Income both ways, and every line that differs.
+    /// </summary>
+    [LiveFinancialsFact]
+    public async System.Threading.Tasks.Task LiveBilledPnl_AllOrgsIsTheSumOfTheThreeOrgs()
+    {
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
+        var svc = Service<BilledFinancialsService>(sp);
+        var rate = (decimal)OrgFx.ParseUsdToCadRate(Service<FinancialsOptions>(sp).BilledUsdToCadRate);
+        var (_, to, _) = LastClosedMonth();
+        var from = new DateTime(to.Year, to.Month, 1).AddMonths(-11);
+        static string Key(BilledLine l) => $"{l.Section} / {l.RowKind} / {(l.RowKind == "Detail" ? l.Account : l.LineItem)}";
+        var all = await svc.BuildAsync(from, to, null, forceRefresh: true, cts.Token);
+        var sum = new Dictionary<string, (string Label, decimal Amount)[]>();
+        foreach (var org in Orgs.Where(o => o != null))
+        {
+            var factor = org == "USA" ? rate : 1m;
+            var r = await svc.BuildAsync(from, to, org, forceRefresh: true, cts.Token);
+            foreach (var line in r.Lines)
+            {
+                if (!sum.TryGetValue(Key(line), out var acc))
+                    sum[Key(line)] = acc = all.Periods.Select(_ => (line.LineItem, 0m)).ToArray();
+                for (var i = 0; i < all.Periods.Length; i++)
+                    acc[i].Amount += (line.AmountsByPeriod.TryGetValue(all.Periods[i], out var a) ? a : 0m) * factor;
+            }
+        }
+        var failures = new List<string>();
+        var keys = all.Lines.Select(Key).Union(sum.Keys).Distinct().ToList();
+        foreach (var key in keys)
+        {
+            var allLine = all.Lines.FirstOrDefault(l => Key(l) == key);
+            var total12All = 0m; var total12Sum = 0m;
+            for (var i = 0; i < all.Periods.Length; i++)
+            {
+                total12All += allLine != null && allLine.AmountsByPeriod.TryGetValue(all.Periods[i], out var a) ? a : 0m;
+                total12Sum += sum.TryGetValue(key, out var s) ? s[i].Amount : 0m;
+            }
+            if (key.EndsWith("/ GrandTotal / Total Expenses", StringComparison.Ordinal) || key.EndsWith("/ GrandTotal / Net Income", StringComparison.Ordinal))
+                _out.WriteLine($"{key}, {all.Periods.First()}-{all.Periods.Last()}: all orgs {total12All:N2}; CAD + USA x {rate} + BCC {total12Sum:N2}");
+            for (var i = 0; i < all.Periods.Length; i++)
+            {
+                var fa = allLine != null && allLine.AmountsByPeriod.TryGetValue(all.Periods[i], out var a) ? a : 0m;
+                var fs = sum.TryGetValue(key, out var s) ? s[i].Amount : 0m;
+                if (Math.Abs(fa - fs) >= 0.01m)
+                {
+                    failures.Add($"{key} ({allLine?.LineItem}): 12 months all orgs {total12All:N2}, three orgs {total12Sum:N2}");
+                    break;
+                }
+            }
+        }
+        _out.WriteLine($"LIVE Billed P&L {all.Periods.First()}-{all.Periods.Last()}: {keys.Count} lines compared, {failures.Count} where all orgs is not CAD + USA + BCC. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
+        failures.ForEach(_out.WriteLine);
+        Kor.Operations.App.Tests.PMTools.LiveReport.RequireSample("Billed P&L lines in the last 12 closed months", keys.Count, 5);
+        Assert.True(failures.Count == 0, $"{failures.Count} of {keys.Count} Billed P&L lines: all orgs is not CAD + USA + BCC:\n" + string.Join("\n", failures));
+    }
+
     [LiveFinancialsFact]
     public async System.Threading.Tasks.Task LiveGlPnl_EveryLineEqualsItsMonthDrill()
     {
