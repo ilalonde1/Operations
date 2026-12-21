@@ -49,8 +49,10 @@ namespace Kor.Operations.Financials
 
         private RecentBilledResult LoadCore(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
         {
+            // D56 (Codex 20 Dec): a cancellation is not "no data"; it used to come back as Empty like a failure.
             List<string> periods;
             try { periods = LoadLatestPeriods(cn, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load latest billed periods in {Service}.", nameof(RecentBilledService));
@@ -62,6 +64,7 @@ namespace Kor.Operations.Financials
 
             Dictionary<(string Period, string Bucket), (double Billed, double Earned)> perPeriod;
             try { perPeriod = LoadPerPeriodFirmwide(cn, periods, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load recent billed/earned totals in {Service}.", nameof(RecentBilledService));
@@ -103,12 +106,17 @@ namespace Kor.Operations.Financials
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
+            // D62 (Codex 20 Dec): only CLOSED periods (before this calendar month), the same rule the Executive series
+            // uses (period end on or before today). TOP 3 used to take an open or future-dated period as "latest".
             cmd.CommandText = $@"
 SELECT TOP 3 Period
 FROM [{_catalog}].dbo.PRSummaryMain
 WHERE Period IS NOT NULL AND LTRIM(RTRIM(Period)) <> ''
+  AND LTRIM(RTRIM(Period)) < ?
+  AND WBS1 NOT LIKE '[A-Z]%' AND WBS1 NOT LIKE '9[A-Z]%' AND WBS1 NOT LIKE '99%'
 GROUP BY Period
 ORDER BY Period DESC;";
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = DateTime.Today.ToString("yyyyMM", CultureInfo.InvariantCulture) });
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
             var periods = new List<string>();

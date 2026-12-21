@@ -40,14 +40,17 @@ internal static class GlPnlT12moLoader
         OdbcConnection cn,
         FinancialsOptions financialsOptions,
         double usdToCadRate,
-        CancellationToken ct)
+        CancellationToken ct,
+        // D69 (Codex 20 Dec): the calling loader's own catalog, not a process-wide static.
+        string? catalog = null)
     {
+        catalog = DeltekCatalogValidator.ResolveCatalog(catalog);
         try
         {
             // Anchor to the latest posted GL period. Deltek often lags the
             // calendar close, so this is "trailing 12 months posted" rather
             // than a calendar T12 that could silently include missing months.
-            var maxPosted = LoadMaxGlPeriod(cn, ct);
+            var maxPosted = LoadMaxGlPeriod(cn, catalog, ct);
             if (!maxPosted.HasValue)
                 return GlPnlT12moLoadResult.Empty;
 
@@ -61,7 +64,7 @@ internal static class GlPnlT12moLoader
             var fromDate = toDate.AddMonths(-11);
             var fromPeriod = fromDate.Year * 100 + fromDate.Month;
 
-            var tableNo = ResolveTableNo(cn, financialsOptions, ct);
+            var tableNo = ResolveTableNo(cn, catalog, financialsOptions, ct);
             if (tableNo == 0)
                 return GlPnlT12moLoadResult.Empty;
 
@@ -70,7 +73,7 @@ internal static class GlPnlT12moLoader
             var flipSign = ReadFlipSign(financialsOptions);
 
             var (rev, exp, net) = LoadAggregates(
-                cn, tableNo, fromPeriod, toPeriod, income, expense, flipSign, usdToCadRate, ct);
+                cn, catalog, tableNo, fromPeriod, toPeriod, income, expense, flipSign, usdToCadRate, ct);
 
             return new GlPnlT12moLoadResult(
                 Revenue12Mo: rev,
@@ -88,11 +91,11 @@ internal static class GlPnlT12moLoader
         }
     }
 
-    private static int? LoadMaxGlPeriod(OdbcConnection cn, CancellationToken ct)
+    private static int? LoadMaxGlPeriod(OdbcConnection cn, string catalog, CancellationToken ct)
     {
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        cmd.CommandText = $"SELECT MAX(Period) FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLSummary;";
+        cmd.CommandText = $"SELECT MAX(Period) FROM [{catalog}].dbo.GLSummary;";
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
         var v = cmd.ExecuteScalar();
         if (v == null || v == DBNull.Value)
@@ -102,7 +105,7 @@ internal static class GlPnlT12moLoader
         return raw > 0 ? raw : null;
     }
 
-    private static short ResolveTableNo(OdbcConnection cn, FinancialsOptions opts, CancellationToken ct)
+    private static short ResolveTableNo(OdbcConnection cn, string catalog, FinancialsOptions opts, CancellationToken ct)
     {
         // Pick the same GL table the P&L tab opens to by default. Penalize
         // balance sheet / AR / AP names so a non-P&L table is not selected.
@@ -111,7 +114,7 @@ internal static class GlPnlT12moLoader
         var like = string.IsNullOrWhiteSpace(opts.PnLGlTableNameLike)
             ? "%Income Statement%"
             : opts.PnLGlTableNameLike;
-        cmd.CommandText = $"SELECT TableNo, TableName FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLTable WHERE TableName LIKE ? ORDER BY TableNo;";
+        cmd.CommandText = $"SELECT TableNo, TableName FROM [{catalog}].dbo.GLTable WHERE TableName LIKE ? ORDER BY TableNo;";
         cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = like });
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
         using var r = cmd.ExecuteReader();
@@ -151,6 +154,7 @@ internal static class GlPnlT12moLoader
 
     private static (double Revenue, double Expenses, double Net) LoadAggregates(
         OdbcConnection cn,
+        string catalog,
         short tableNo,
         int fromPeriod,
         int toPeriod,
@@ -169,15 +173,15 @@ SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     pg.GroupType,
     SUM(s.Amount) AS Total
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLSummary s
-JOIN [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLGroupDetail gd
+FROM [{catalog}].dbo.GLSummary s
+JOIN [{catalog}].dbo.GLGroupDetail gd
   ON gd.TableNo = ?
  AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
  AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
-JOIN [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLParentDetail pd
+JOIN [{catalog}].dbo.GLParentDetail pd
   ON pd.TableNo = gd.TableNo
  AND pd.DetailGroupID = gd.GLGroup
-JOIN [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.GLParentGroup pg
+JOIN [{catalog}].dbo.GLParentGroup pg
   ON pg.Code = pd.GLGroup
 WHERE s.Period >= ? AND s.Period <= ?
 GROUP BY

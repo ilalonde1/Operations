@@ -73,6 +73,8 @@ namespace Kor.Operations.Financials
             // uses for UnpostedFeeBilled. Posted history (older period points)
             // remain untouched — only the latest snapshot picks up the overlay.
             Dictionary<(string Account, string Org), double> overlay;
+            // D60 (Codex 20 Dec): a failed overlay read is reported (OverlayLoaded false), not shown as "no activity".
+            var overlayLoaded = true;
             try
             {
                 overlay = LoadUnpostedCashOverlay(cn, banks, targetPeriod, ct);
@@ -90,6 +92,7 @@ namespace Kor.Operations.Financials
                     "CashFinancialsService overlay query failed; falling back to GL-only. banks={Banks}, targetPeriod={Period}",
                     banks.Count, targetPeriod);
                 overlay = new Dictionary<(string, string), double>();
+                overlayLoaded = false;
             }
 
             (perAccount, var overlayBuckets) = ApplyOverlay(perAccount, overlay, usdAccounts);
@@ -98,7 +101,7 @@ namespace Kor.Operations.Financials
             {
                 var combinedNoHistory = overlayBuckets.Cad + (overlayBuckets.Usa * fxRate) + overlayBuckets.Bcc;
                 return new CashFinancialsResult(targetPeriod, overlayBuckets.Cad, overlayBuckets.Usa, overlayBuckets.Bcc,
-                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets);
+                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded);
             }
 
             var latestPosted = history[^1];
@@ -106,7 +109,25 @@ namespace Kor.Operations.Financials
             var usa = latestPosted.Usa + overlayBuckets.Usa;
             var bcc = latestPosted.Bcc + overlayBuckets.Bcc;
             var combined = cad + (usa * fxRate) + bcc;
-            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets);
+            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded);
+        }
+
+        /// <summary>
+        /// D60 (Codex 20 Dec): the bank account a sub-ledger line belongs to. The full account and org first; a 4-character
+        /// prefix only when exactly one bank account of that org has it. Two accounts sharing the prefix used to send the
+        /// whole overlay to the first; now an ambiguous line goes to neither (null) and is reported.
+        /// </summary>
+        public static (string Account, string Org)? MatchOverlayAccount(
+            IEnumerable<(string Account, string Org)> banks, string ledgerAccount, string ledgerOrg)
+        {
+            var acct = (ledgerAccount ?? string.Empty).Trim();
+            var org = (ledgerOrg ?? string.Empty).Trim();
+            var sameOrg = banks.Where(b => string.Equals((b.Org ?? string.Empty).Trim(), org, StringComparison.OrdinalIgnoreCase)).ToList();
+            var exact = sameOrg.Where(b => string.Equals((b.Account ?? string.Empty).Trim(), acct, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exact.Count == 1) return exact[0];
+            var prefix = ExtractAccountPrefix(acct);
+            var byPrefix = sameOrg.Where(b => string.Equals(ExtractAccountPrefix(b.Account), prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            return byPrefix.Count == 1 ? byPrefix[0] : null;
         }
 
         private Dictionary<(string Account, string Org), double> LoadUnpostedCashOverlay(
@@ -144,16 +165,20 @@ namespace Kor.Operations.Financials
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
                 var placeholders = string.Join(",", Enumerable.Repeat("?", prefixes.Count));
+                // D60 (Codex 20 Dec): the full account is read (so two accounts sharing a prefix are told apart) and
+                // TransDate is bounded at today: a future-dated line used to pass the lower bound alone.
                 cmd.CommandText = $@"
-SELECT LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) AS Acct4,
+SELECT LTRIM(RTRIM(COALESCE(Account,''))) AS Acct,
        COALESCE(Org,'') AS Org,
        SUM(COALESCE(Amount,0)) AS Amt
 FROM [{_catalog}].dbo.{ledger}
 WHERE TransDate > ?
+  AND TransDate < ?
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({placeholders})
-GROUP BY LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4), COALESCE(Org,'');";
+GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,'');";
 
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = lastClosedEnd });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
                 foreach (var p in prefixes)
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = p });
 
@@ -164,24 +189,24 @@ GROUP BY LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4), COALESCE(Org,'');";
                 {
                     ct.ThrowIfCancellationRequested();
                     rowsRead++;
-                    var prefix = GetTrimmed(r, 0);
+                    var account = GetTrimmed(r, 0);
                     var org = GetTrimmed(r, 1);
                     var amt = GetDouble(r, 2);
                     if (amt == 0.0) continue;
 
-                    // Map ledger prefix back to the canonical (Account, Org)
+                    // Map the ledger line back to the canonical (Account, Org)
                     // key that the GL side uses, so ApplyOverlay joins cleanly.
-                    var canon = banks.FirstOrDefault(b =>
-                        string.Equals(ExtractAccountPrefix(b.Account), prefix, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals((b.Org ?? string.Empty).Trim(), org, StringComparison.OrdinalIgnoreCase));
+                    var canon = MatchOverlayAccount(banks.Select(b => (b.Account, b.Org)), account, org);
                     if (canon == null)
                     {
-                        // Sub-ledger hit a cash account but on an Org the GL
-                        // side doesn't track — skip rather than invent a row.
+                        // Sub-ledger hit a cash account on an Org the GL side does not track, or (D60) the prefix
+                        // matches two bank accounts: skip rather than guess, and say so.
+                        Log.Warning("CashFinancialsService overlay {Ledger}: line {Account}/{Org} ({Amount}) matched no single bank account; left out.",
+                            ledger, account, org, amt);
                         continue;
                     }
                     rowsKept++;
-                    var key = (canon.Account, canon.Org);
+                    var key = (canon.Value.Account, canon.Value.Org);
                     result[key] = (result.TryGetValue(key, out var prev) ? prev : 0.0) + amt;
                 }
                 Log.Information(
@@ -457,7 +482,9 @@ WHERE Period <= ? AND ({clauses});";
         double UsdToCadRate,
         IReadOnlyList<CashAccountBalanceRow> PerAccount,
         IReadOnlyList<CashHistoryPoint> History,
-        CashUnpostedOverlay UnpostedOverlay)
+        CashUnpostedOverlay UnpostedOverlay,
+        // D60 (Codex 20 Dec): false when the sub-ledger overlay read failed and the figures are GL-only.
+        bool OverlayLoaded = true)
     {
         public double Total => Cad + Usa + Bcc;
 

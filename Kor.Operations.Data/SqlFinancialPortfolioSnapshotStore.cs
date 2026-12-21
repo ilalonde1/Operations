@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
@@ -80,6 +81,8 @@ IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_FinancialPortfolioSnapshot
 IF OBJECT_ID('dbo.UQ_FinancialPortfolioSnapshot_SnapshotDate_Scope', 'UQ') IS NULL
     EXEC(N'ALTER TABLE dbo.FinancialPortfolioSnapshot ADD CONSTRAINT UQ_FinancialPortfolioSnapshot_SnapshotDate_Scope UNIQUE (SnapshotDate, Scope);');";
 
+        // D66 (Codex 20 Dec): the day's row is the LATEST count of the day. It used to keep the first refresh of the day,
+        // so after a same-day change the chart still showed two critical projects while the drill listed one.
         public const string InsertSql = @"
 DECLARE @d date = @SnapshotDate;
 IF NOT EXISTS (SELECT 1 FROM dbo.FinancialPortfolioSnapshot WHERE SnapshotDate = @d AND Scope = @Scope)
@@ -90,6 +93,9 @@ BEGIN
 END
 ELSE
 BEGIN
+    UPDATE dbo.FinancialPortfolioSnapshot
+    SET HealthyCount = @Healthy, WatchCount = @Watch, CriticalCount = @Critical, TotalProjects = @Total, CreatedUtc = SYSUTCDATETIME()
+    WHERE SnapshotDate = @d AND Scope = @Scope;
     SELECT 0;
 END";
 
@@ -152,8 +158,18 @@ ORDER BY SnapshotDate;";
                     var total = r.GetInt32(4);
                     list.Add(new SnapshotRow(d.Date, healthy, watch, critical, total));
                 }
-                return list;
+                // D66 (Codex 20 Dec): every reader gets the same weekly series (the last row of each Monday-started
+                // week). The Financials screen collapsed weeks while the Executive Summary charted raw daily rows.
+                return LastPerWeek(list);
             }, ct);
         }
+
+        /// <summary>D66: the last snapshot of each week (weeks start on Monday), oldest first.</summary>
+        public static List<SnapshotRow> LastPerWeek(IEnumerable<SnapshotRow> rows)
+            => rows
+                .GroupBy(s => s.SnapshotDate.Date.AddDays(-(((int)s.SnapshotDate.DayOfWeek + 6) % 7)))
+                .OrderBy(g => g.Key)
+                .Select(g => g.OrderBy(x => x.SnapshotDate).Last())
+                .ToList();
     }
 }

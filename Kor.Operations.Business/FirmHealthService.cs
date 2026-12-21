@@ -68,12 +68,14 @@ namespace Kor.Operations.Financials
             // span as the period-int-based NSR filter (LedgerAR.Period). Without this,
             // NSR includes the whole starting month while DLC starts on day-of-month
             // so the Net Multiplier denominator misses up to ~30 days of labor.
-            var firstOfThisMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
-            var since = firstOfThisMonth.AddMonths(-12);
-            var sincePeriodInt = since.Year * 100 + since.Month;
+            // D57 (Codex 20 Dec): exactly the 12 whole months before this one, bounded at both ends, for revenue and
+            // labor alike. "Period >= since" with no upper bound counted 13 months on 20 Dec (Dec 2025 - Dec 2026) and
+            // any future-dated entry.
+            var window = Trailing12MonthWindow(DateTime.Today);
 
             double nsr;
-            try { nsr = LoadTrailing12MoBilled(cn, sincePeriodInt, usdToCadRate, ct); }
+            try { nsr = LoadTrailing12MoBilled(cn, window.FromPeriod, window.ToPeriod, usdToCadRate, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load trailing-12mo billed in {Loader}.", nameof(FirmHealthService));
@@ -81,7 +83,8 @@ namespace Kor.Operations.Financials
             }
 
             double dlc;
-            try { dlc = LoadTrailing12MoDirectLaborCost(cn, since, usdToCadRate, ct); }
+            try { dlc = LoadTrailing12MoDirectLaborCost(cn, window.Start, window.EndExclusive, usdToCadRate, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load trailing-12mo direct labor cost in {Loader}.", nameof(FirmHealthService));
@@ -103,7 +106,20 @@ namespace Kor.Operations.Financials
                 ? (arOutstandingCadEquiv / nsr) * 365.0
                 : 0.0;
 
-            return new FirmHealthResult(nsr, dlc, netMultiplier, netProfit, dso, DataLoaded: true);
+            return new FirmHealthResult(nsr, dlc, netMultiplier, netProfit, dso, DataLoaded: true,
+                FromPeriod: window.FromPeriod, ToPeriod: window.ToPeriod);
+        }
+
+        /// <summary>
+        /// D57 (Codex 20 Dec): the trailing 12 months are the 12 whole calendar months before today's month. Dates:
+        /// Start inclusive, EndExclusive the first of this month; periods: FromPeriod..ToPeriod inclusive (yyyyMM).
+        /// </summary>
+        public static (DateTime Start, DateTime EndExclusive, int FromPeriod, int ToPeriod) Trailing12MonthWindow(DateTime today)
+        {
+            var endExclusive = new DateTime(today.Year, today.Month, 1);
+            var start = endExclusive.AddMonths(-12);
+            var last = endExclusive.AddMonths(-1);
+            return (start, endExclusive, start.Year * 100 + start.Month, last.Year * 100 + last.Month);
         }
 
         /// <summary>
@@ -113,7 +129,7 @@ namespace Kor.Operations.Financials
         /// FX-converted to CAD-equivalent before summing.
         /// </summary>
         private double LoadTrailing12MoBilled(
-            OdbcConnection cn, int sincePeriodInt, double usdToCadRate, CancellationToken ct)
+            OdbcConnection cn, int sincePeriodInt, int toPeriodInt, double usdToCadRate, CancellationToken ct)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -129,8 +145,10 @@ FROM [{_catalog}].dbo.LedgerAR
 WHERE TransType = 'IN'
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
   AND Period >= ?
+  AND Period <= ?
 GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = sincePeriodInt });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = toPeriodInt });
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
@@ -164,21 +182,24 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
         /// rest of the financials surface.
         /// </summary>
         private double LoadTrailing12MoDirectLaborCost(
-            OdbcConnection cn, DateTime since, double usdToCadRate, CancellationToken ct)
+            OdbcConnection cn, DateTime since, DateTime endExclusive, double usdToCadRate, CancellationToken ct)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
+            // D57 (Codex 20 Dec): no EMCompany join and no active-status filter. The join repeated every cost row once
+            // per company row, and the status filter dropped a leaver's historical labor while their billing stayed in
+            // the revenue half. Every employee's labor in the window counts once.
             cmd.CommandText = $@"
 SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     SUM(COALESCE(t.RegAmt,0) + COALESCE(t.OvtAmt,0) + COALESCE(t.SpecialOvtAmt,0)) AS LaborCost
 FROM [{_catalog}].dbo.tkDetail t
-LEFT JOIN [{_catalog}].dbo.EMCompany ec
-       ON ec.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.PR pr
        ON pr.WBS1 = t.WBS1
       AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+      AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE t.TransDate >= ?
+  AND t.TransDate < ?
   AND t.LaborCode NOT IN ({Kor.Operations.Financials.LaborCodes.Admin}, {Kor.Operations.Financials.LaborCodes.NonBillable})
   AND t.WBS1 NOT LIKE '[A-Z]%'
   AND t.WBS1 NOT LIKE '9[A-Z]%'
@@ -226,7 +247,10 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' E
         double NetMultiplier,
         double NetProfit12Mo,
         double DaysSalesOutstanding,
-        bool DataLoaded)
+        bool DataLoaded,
+        // D57 (Codex 20 Dec): the window measured, yyyyMM inclusive.
+        int FromPeriod = 0,
+        int ToPeriod = 0)
     {
         public static readonly FirmHealthResult Empty = new(0.0, 0.0, 0.0, 0.0, 0.0, false);
     }

@@ -73,6 +73,20 @@ public sealed record ExecutiveSummaryDeltekData(
     // showed $0, liquidity was cash alone, DSO was 0 and the alert said there was no old AR.
     bool ArLoaded = true,
     bool CashLoaded = true,
+    // D56 (Codex 20 Dec), same pattern as D55: the revenue series, its project breakdowns, the real-time LedgerAR
+    // overlay and the utilization totals / breakdown each say whether they were read. A failure used to arrive as
+    // zeros: two zero series were "aligned", a failed overlay showed $0 since a period, and no hours looked like none.
+    bool RevenueLoaded = true,
+    bool RevenuePayerRowsLoaded = true,
+    bool RealtimeOverlayLoaded = true,
+    bool UtilizationLoaded = true,
+    bool UtilizationRowsLoaded = true,
+    // D59/D60 (Codex 20 Dec): the sub-ledger overlay inside the cash figures (CAD-equivalent), and whether it was read.
+    double CashOverlayCadEquivalent = 0.0,
+    bool CashOverlayLoaded = true,
+    // D57 (Codex 20 Dec): the 12 whole months the Net Multiplier / DSO / labor margin cover (yyyyMM, inclusive).
+    int FirmHealthFromPeriod = 0,
+    int FirmHealthToPeriod = 0,
     // Phase 12-5a: split the firmwide AR Outstanding into invoices currently
     // tied to a non-Resolved Mcp.CollectionsCase ("InCollections") vs the
     // rest ("Regular"). Both are CAD-equivalent. When the caller didn't
@@ -119,9 +133,15 @@ public sealed class ExecutiveSummaryDeltekLoader
         _firmHealthService = new FirmHealthService(_odbcOptions, _financialsOptions);
         _utilizationService = new UtilizationService(_odbcOptions, _financialsOptions);
         _wipService = new WipFinancialsService(_odbcOptions, _financialsOptions);
-        if (!string.IsNullOrWhiteSpace(odbcOptions.Catalog))
-            ExecutiveSummaryLoaderSupport.Catalog = DeltekCatalogValidator.ValidateCatalog(odbcOptions.Catalog);
+        // D69 (Codex 20 Dec): this loader's catalog, resolved once (blank = the KOR default, like every Business service),
+        // and passed to RevenueLoader and GlPnlT12moLoader. A blank option used to inherit another loader's override.
+        _catalog = DeltekCatalogValidator.ResolveCatalog(odbcOptions.Catalog);
     }
+
+    private readonly string _catalog;
+
+    /// <summary>D69: the catalog this loader reads (for tests and logging).</summary>
+    internal string Catalog => _catalog;
 
     public Task<ExecutiveSummaryDeltekData?> TryLoadAsync(IEnumerable<string> wbs1List, CancellationToken ct)
         => TryLoadAsync(wbs1List, activeCaseInvoices: null, ct);
@@ -148,7 +168,7 @@ public sealed class ExecutiveSummaryDeltekLoader
         return Task.Run<ExecutiveSummaryDeltekData?>(() =>
         {
             using var ctxWbs1 = Serilog.Context.LogContext.PushProperty("Wbs1Count", wbs1.Count);
-            using var ctxCatalog = Serilog.Context.LogContext.PushProperty("Catalog", ExecutiveSummaryLoaderSupport.Catalog);
+            using var ctxCatalog = Serilog.Context.LogContext.PushProperty("Catalog", _catalog);
 
             using var cn = OpenConnection();
             cn.Open();
@@ -161,7 +181,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             {
                 // sync-over-async OK: enclosing method runs inside Task.Run, off UI thread.
                 schemaDrift = DeltekSchemaValidator
-                    .ValidateAsync(cn, ExecutiveSummaryLoaderSupport.Catalog, ct)
+                    .ValidateAsync(cn, _catalog, ct)
                     .GetAwaiter().GetResult();
             }
             catch (Exception ex)
@@ -185,6 +205,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             CashFinancialsResult cash;
             var cashOk = true;
             try { cash = _cashService.Load(cn, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load cash data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
@@ -194,35 +215,49 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             RevenueLoadResult revenue;
-            try { revenue = RevenueLoader.Load(cn, wbs1, billedFxRate, ct); }
+            try { revenue = RevenueLoader.Load(cn, wbs1, billedFxRate, ct, _catalog); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load revenue data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
                 revenue = RevenueLoadResult.Empty;
                 loaderFailures.Add($"Revenue: {ex.GetType().Name}: {ex.Message}");
             }
+            // D56 (Codex 20 Dec): a part of the revenue read that failed inside the loader is named on the banner too.
+            if (!revenue.SeriesLoaded) loaderFailures.Add("Revenue: the PRSummaryMain series read failed.");
+            if (!revenue.PayerRowsLoaded) loaderFailures.Add("Revenue: the per-project breakdown read failed.");
+            if (!revenue.RealtimeLoaded) loaderFailures.Add("Revenue: the real-time LedgerAR read failed.");
 
-            WipFinancialsResult wip;
-            try { wip = _wipService.Load(cn, wbs1, billedFxRate, ct); }
-            catch (Exception ex)
+            // D70 (Codex 20 Dec): the WIP tile is hidden (ExecutiveSummaryService.HideUnbilledEarned), so its read is
+            // not run; the data says "not loaded" rather than carrying a firm-wide read nobody sees.
+            WipFinancialsResult wip = WipFinancialsResult.Empty;
+            if (!ExecutiveSummaryService.HideUnbilledEarned)
             {
-                Log.Error(ex, "Failed to load WIP data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
-                wip = WipFinancialsResult.Empty;
-                loaderFailures.Add($"WIP: {ex.GetType().Name}: {ex.Message}");
+                try { wip = _wipService.Load(cn, wbs1, billedFxRate, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to load WIP data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
+                    wip = WipFinancialsResult.Empty;
+                    loaderFailures.Add($"WIP: {ex.GetType().Name}: {ex.Message}");
+                }
             }
 
             UtilizationResult utilization;
             try { utilization = _utilizationService.Load(cn, wbs1, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load utilization data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
                 utilization = UtilizationResult.Empty;
                 loaderFailures.Add($"Utilization: {ex.GetType().Name}: {ex.Message}");
             }
+            if (!utilization.ProjectRowsLoaded && utilization.DataLoaded) loaderFailures.Add("Utilization: the per-project breakdown read failed.");
 
             ArFinancialsResult ar;
             var arOk = true;
             try { ar = _arService.Load(cn, wbs1, billedFxRate, activeCaseInvoices, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load AR data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
@@ -233,6 +268,7 @@ public sealed class ExecutiveSummaryDeltekLoader
 
             FirmHealthResult firmHealth;
             try { firmHealth = _firmHealthService.Load(cn, ar.FirmwideOutstandingCadEquiv, billedFxRate, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load firm-health metrics in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
@@ -241,7 +277,8 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             GlPnlT12moLoadResult glPnl;
-            try { glPnl = GlPnlT12moLoader.Load(cn, _financialsOptions, billedFxRate, ct); }
+            try { glPnl = GlPnlT12moLoader.Load(cn, _financialsOptions, billedFxRate, ct, _catalog); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load GL P&L T12mo summary in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
@@ -250,8 +287,25 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
+            if (cashOk && !cash.OverlayLoaded) loaderFailures.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
             return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures)
-                with { ArLoaded = arOk, CashLoaded = cashOk };
+                with
+                {
+                    ArLoaded = arOk,
+                    CashLoaded = cashOk,
+                    // D56 (Codex 20 Dec)
+                    RevenueLoaded = revenue.SeriesLoaded,
+                    RevenuePayerRowsLoaded = revenue.PayerRowsLoaded,
+                    RealtimeOverlayLoaded = revenue.RealtimeLoaded,
+                    UtilizationLoaded = utilization.DataLoaded,
+                    UtilizationRowsLoaded = utilization.ProjectRowsLoaded,
+                    // D59/D60 (Codex 20 Dec)
+                    CashOverlayCadEquivalent = cash.UnpostedOverlay.Cad + (cash.UnpostedOverlay.Usa * cash.UsdToCadRate) + cash.UnpostedOverlay.Bcc,
+                    CashOverlayLoaded = cash.OverlayLoaded,
+                    // D57 (Codex 20 Dec)
+                    FirmHealthFromPeriod = firmHealth.FromPeriod,
+                    FirmHealthToPeriod = firmHealth.ToPeriod,
+                };
         }, ct);
     }
 
@@ -394,14 +448,16 @@ public sealed class ExecutiveSummaryDeltekLoader
             })
             .OrderByDescending(r => r.Amount)
             .ThenBy(r => r.PayerName, StringComparer.OrdinalIgnoreCase)
-            .Take(250)
+            // D63 (Codex 20 Dec): no top-250 cut: the trends look projects up across lists by key, and a cut one read as $0.
             .ToList();
     }
 }
 
 internal static class ExecutiveSummaryLoaderSupport
 {
-    internal static string Catalog { get; set; } = "C0000052267P_1_KOR00000000";
+    // D69 (Codex 20 Dec): read-only default, for the live integration tests. Each loader passes its own resolved catalog;
+    // this used to be set by every constructor, so the last loader built decided the catalog of all of them.
+    internal static string Catalog { get; } = "C0000052267P_1_KOR00000000";
 
     /// <summary>
     /// Chunk size for WBS1 IN-list parameters across Deltek ODBC queries.

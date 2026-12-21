@@ -48,36 +48,29 @@ namespace Kor.Operations.Financials
 
         private BacklogResult LoadCore(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
         {
+            // D56 (Codex 20 Dec): every part of the backlog is needed. A failed posted-billing read used to become an
+            // empty list, so a 100 fee billed 80 showed 100 remaining with DataLoaded true. Now any failed part makes the
+            // whole result unavailable (DataLoaded false, with the part named); a cancellation is a cancellation.
             List<ActiveProjectRow> activeProjects;
-            try { activeProjects = LoadActiveProjectsFirmwide(cn, ct); }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Failed to load active projects in {Service}.", nameof(BacklogService));
-                activeProjects = new List<ActiveProjectRow>();
-            }
-
             Dictionary<string, double> feeBilled;
-            try { feeBilled = LoadFeeBilledFirmwide(cn, ct); }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Failed to load posted fee billed in {Service}.", nameof(BacklogService));
-                feeBilled = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            }
-
             Dictionary<string, double> hourlyRevenue;
-            try { hourlyRevenue = LoadHourlyRevenueFirmwide(cn, ct); }
-            catch (Exception ex)
-            {
-                Log.Error(ex, "Failed to load hourly revenue in {Service}.", nameof(BacklogService));
-                hourlyRevenue = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            }
-
             Dictionary<string, double> unpostedFeeBilled;
-            try { unpostedFeeBilled = LoadUnpostedFeeBilledFirmwide(cn, ct); }
+            var part = "active projects";
+            try
+            {
+                activeProjects = LoadActiveProjectsFirmwide(cn, ct);
+                part = "posted fee billed";
+                feeBilled = LoadFeeBilledFirmwide(cn, ct);
+                part = "hourly revenue";
+                hourlyRevenue = LoadHourlyRevenueFirmwide(cn, ct);
+                part = "unposted fee billed";
+                unpostedFeeBilled = LoadUnpostedFeeBilledFirmwide(cn, ct);
+            }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to load unposted fee billed in {Service}.", nameof(BacklogService));
-                unpostedFeeBilled = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                Log.Error(ex, "Failed to load {Part} in {Service}; backlog unavailable.", part, nameof(BacklogService));
+                return BacklogResult.Empty with { Failure = $"The {part} read failed: {ex.GetType().Name}: {ex.Message}" };
             }
 
             var rows = new List<BacklogProjectRow>();
@@ -309,7 +302,9 @@ GROUP BY WBS1;";
         double FirmwidePercentBilled,
         int ActiveProjectCount,
         IReadOnlyList<BacklogProjectRow> TopProjects,
-        bool DataLoaded)
+        bool DataLoaded,
+        // D56 (Codex 20 Dec): which read failed when DataLoaded is false.
+        string? Failure = null)
     {
         public static readonly BacklogResult Empty = new(
             0.0, 0.0, 0.0, 0.0, 0.0, 0,

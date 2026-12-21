@@ -26,7 +26,16 @@ public partial class MetricDetailWindow : Window
     private void CopySummary_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MetricDetailVm vm) return;
-        Clipboard.SetText(vm.ToClipboardText());
+        // D68 (Codex 20 Dec): a clipboard held by another program threw out of the click handler.
+        try
+        {
+            Clipboard.SetText(vm.ToClipboardText());
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            MessageBox.Show(this, $"The clipboard is in use by another program, so nothing was copied. Try again.\n\n{ex.Message}",
+                "Copy summary", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void PreviousProjectPage_Click(object sender, RoutedEventArgs e)
@@ -161,19 +170,31 @@ public partial class MetricDetailWindow : Window
         if (string.IsNullOrWhiteSpace(wbs1))
             return;
 
+        // D67 (Codex 20 Dec): the project is looked up on the hot list AND on all active projects (the hot-list default
+        // snapshot alone missed every "All active" job), and a project that is not found, or a failed lookup, says so
+        // instead of doing nothing.
         try
         {
-            var snapshot = await _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None);
-            var project = snapshot.Rows.FirstOrDefault(r => string.Equals((r.Wbs1 ?? string.Empty).Trim(), wbs1, StringComparison.OrdinalIgnoreCase));
+            FinancialsProjectRow? Find(FinancialsSnapshot s)
+                => s.Rows.FirstOrDefault(r => string.Equals((r.Wbs1 ?? string.Empty).Trim(), wbs1, StringComparison.OrdinalIgnoreCase));
+
+            var project = Find(await _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None, watchlistOnly: true))
+                ?? Find(await _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None, watchlistOnly: false));
             if (project == null)
+            {
+                MessageBox.Show(this,
+                    $"{wbs1} is not an active project (it may be closed or a firm-wide AR line), so it has no project detail window.",
+                    "Project detail", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
+            }
 
             var win = new ProjectFinancialDetailWindow(project) { Owner = this };
             win.Show();
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore navigation failures; the metric modal remains usable.
+            MessageBox.Show(this, $"The project detail for {wbs1} could not be opened: {ex.Message}",
+                "Project detail", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

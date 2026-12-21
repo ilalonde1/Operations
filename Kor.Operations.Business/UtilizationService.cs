@@ -49,8 +49,11 @@ namespace Kor.Operations.Financials
 
         private UtilizationResult LoadCore(OdbcConnection cn, List<string> wbs1, CancellationToken ct)
         {
+            // D56 (Codex 20 Dec): a failed read is "not loaded" (Empty has DataLoaded false), a failed breakdown says
+            // so (ProjectRowsLoaded false) instead of looking like no rows, and a cancellation is rethrown.
             UtilAgg util30;
             try { util30 = LoadUtilization30Firmwide(cn, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load utilization totals in {Loader}.", nameof(UtilizationService));
@@ -58,15 +61,35 @@ namespace Kor.Operations.Financials
             }
 
             IReadOnlyList<UtilizationProjectRow> utilByProject;
+            var rowsLoaded = true;
             try { utilByProject = LoadUtilization30ProjectRows(cn, wbs1: null, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load utilization rows by project in {Loader}.", nameof(UtilizationService));
                 utilByProject = Array.Empty<UtilizationProjectRow>();
+                rowsLoaded = false;
             }
 
-            return new UtilizationResult(util30.BillableHours, util30.TotalHours, utilByProject);
+            return new UtilizationResult(util30.BillableHours, util30.TotalHours, utilByProject, DataLoaded: true, ProjectRowsLoaded: rowsLoaded);
         }
+
+        /// <summary>
+        /// D58 (Codex 20 Dec): the "last 30 days" are the 30 whole days before today: Start inclusive, EndExclusive is
+        /// today. TransDate &gt;= today-30 with no upper bound used to admit 31 dates and any future-dated time.
+        /// </summary>
+        public static (DateTime Start, DateTime EndExclusive) Last30DaysWindow(DateTime today)
+            => (today.Date.AddDays(-30), today.Date);
+
+        /// <summary>
+        /// D58 (Codex 20 Dec): an employee counts as active when they have no EMCompany row or any row with Status A.
+        /// A LEFT JOIN onto EMCompany used to repeat every hour once per company row.
+        /// </summary>
+        private string ActiveEmployeeSql => $@"(NOT EXISTS (SELECT 1 FROM [{_catalog}].dbo.EMCompany ec0 WHERE ec0.Employee = t.Employee)
+       OR EXISTS (SELECT 1 FROM [{_catalog}].dbo.EMCompany ec1 WHERE ec1.Employee = t.Employee AND UPPER(COALESCE(ec1.Status, 'A')) = 'A'))";
+
+        /// <summary>The drill row that holds time charged with no project (blank WBS1). D58.</summary>
+        public const string NoProjectWbs1 = "(no project)";
 
         private sealed record UtilAgg(double BillableHours, double TotalHours)
         {
@@ -79,10 +102,12 @@ namespace Kor.Operations.Financials
         // BillablePct column averages to this number, so the two surfaces tie out.
         private UtilAgg LoadUtilization30Firmwide(OdbcConnection cn, CancellationToken ct)
         {
-            var start = DateTime.Today.AddDays(-30);
+            var (start, endExclusive) = Last30DaysWindow(DateTime.Today);
 
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
+            // D58 (Codex 20 Dec): bounded window, one row per hour (no EMCompany join), and the same population as the
+            // drill (which now keeps blank-project time and negative corrections), so the drill sums to the headline.
             cmd.CommandText = $@"
 SELECT
     SUM(COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0)) AS TotalHours,
@@ -92,15 +117,15 @@ SELECT
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHours
 FROM [{_catalog}].dbo.tkDetail t
-LEFT JOIN [{_catalog}].dbo.EMCompany ec
-       ON ec.Employee = t.Employee
 WHERE t.TransDate >= ?
+  AND t.TransDate < ?
   AND t.Employee IS NOT NULL
   AND LTRIM(RTRIM(t.Employee)) <> ''
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
+  AND {ActiveEmployeeSql}
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R';";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = start });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endExclusive });
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
@@ -115,7 +140,7 @@ WHERE t.TransDate >= ?
 
         private List<UtilizationProjectRow> LoadUtilization30ProjectRows(OdbcConnection cn, List<string>? wbs1, CancellationToken ct)
         {
-            var start = DateTime.Today.AddDays(-30);
+            var (start, endExclusive) = Last30DaysWindow(DateTime.Today);
             var byWbs = new Dictionary<string, UtilizationProjectRow>(StringComparer.OrdinalIgnoreCase);
 
             var chunks = (wbs1 == null || wbs1.Count == 0)
@@ -136,7 +161,7 @@ WHERE t.TransDate >= ?
                 // firmwide with no WBS1 IN clause, matching the headline.
                 cmd.CommandText = $@"
 SELECT
-    t.WBS1,
+    LTRIM(RTRIM(COALESCE(t.WBS1,''))) AS WBS1,
     SUM(COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0)) AS TotalHours,
     SUM(CASE WHEN t.LaborCode NOT IN ({Kor.Operations.Financials.LaborCodes.Admin}, {Kor.Operations.Financials.LaborCodes.NonBillable})
               AND t.WBS1 NOT LIKE '[A-Z]%'
@@ -144,26 +169,26 @@ SELECT
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHours
 FROM [{_catalog}].dbo.tkDetail t
-LEFT JOIN [{_catalog}].dbo.EMCompany ec
-       ON ec.Employee = t.Employee
 WHERE t.TransDate >= ?
-{inWbs1}  AND t.WBS1 IS NOT NULL
-  AND LTRIM(RTRIM(t.WBS1)) <> ''
-  AND t.Employee IS NOT NULL
+  AND t.TransDate < ?
+{inWbs1}  AND t.Employee IS NOT NULL
   AND LTRIM(RTRIM(t.Employee)) <> ''
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
+  AND {ActiveEmployeeSql}
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
-GROUP BY t.WBS1;";
+GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
 
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = start });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endExclusive });
                 if (chunk != null) AddInListParameters(cmd, chunk);
 
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
+                    // D58 (Codex 20 Dec): time with no project and negative-only corrections stay in the drill (they
+                    // are in the headline); the blank project is shown as "(no project)".
                     var w = GetTrimmed(r, 0);
-                    if (w.Length == 0) continue;
+                    if (w.Length == 0) w = NoProjectWbs1;
                     var total = GetDouble(r, 1);
                     var billable = GetDouble(r, 2);
                     if (Math.Abs(total) < AnalyticsThresholds.RoundingDollarFloor && Math.Abs(billable) < AnalyticsThresholds.RoundingDollarFloor) continue;
@@ -187,7 +212,6 @@ GROUP BY t.WBS1;";
             }
 
             return byWbs.Values
-                .Where(x => x.TotalHours > AnalyticsThresholds.RoundingDollarFloor)
                 .OrderByDescending(x => x.UtilizationPct)
                 .ThenByDescending(x => x.TotalHours)
                 .ToList();
@@ -236,10 +260,13 @@ GROUP BY t.WBS1;";
     public sealed record UtilizationResult(
         double BillableHours,
         double TotalHours,
-        IReadOnlyList<UtilizationProjectRow> ProjectRows)
+        IReadOnlyList<UtilizationProjectRow> ProjectRows,
+        // D56 (Codex 20 Dec): whether the totals and the project breakdown were read (a failure is not zero hours).
+        bool DataLoaded = true,
+        bool ProjectRowsLoaded = true)
     {
         public double Pct => TotalHours <= 0.0 ? 0.0 : (BillableHours / TotalHours);
 
-        public static readonly UtilizationResult Empty = new(0.0, 0.0, Array.Empty<UtilizationProjectRow>());
+        public static readonly UtilizationResult Empty = new(0.0, 0.0, Array.Empty<UtilizationProjectRow>(), DataLoaded: false, ProjectRowsLoaded: false);
     }
 }

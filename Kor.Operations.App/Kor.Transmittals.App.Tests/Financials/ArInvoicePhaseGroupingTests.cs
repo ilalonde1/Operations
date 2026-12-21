@@ -11,13 +11,15 @@ public sealed class ArInvoicePhaseGroupingTests
 {
     private static readonly DateTime AsOf = new(2026, 10, 17);
 
+    // Changed for D61 (Codex 20 Dec): phases of one invoice are combined only within one age bucket. This test used to
+    // put a phase due 30 days ago and one due 60 days ago into one row aged 60 days.
     [Fact]
     public void MultiPhaseInvoice_ReturnsOneSum_WithEarliestDatesAndFirstIdentity()
     {
         var first = Row("31103-01", "00038658", 84_000.0) with
         {
             InvoiceDate = AsOf.AddDays(-100),
-            DueDate = AsOf.AddDays(-30),
+            DueDate = AsOf.AddDays(-40),
         };
         var second = Row("31103-01", "00038658", 77_962.50) with
         {
@@ -39,6 +41,20 @@ public sealed class ArInvoicePhaseGroupingTests
             DaysPastDue = 60,
             Balance = 161_962.50,
         }, Assert.Single(result));
+    }
+
+    [Fact]
+    public void D61_PhasesInDifferentAgeBuckets_StaySeparate_SoOver60MatchesTheTotals()
+    {
+        // 70 due 91 days ago and 30 due yesterday: the totals put 70 over 60 days; the invoice list must too.
+        var old = Row("P1", "INV1", 70.0) with { DueDate = AsOf.AddDays(-91) };
+        var recent = Row("P1", "INV1", 30.0) with { DueDate = AsOf.AddDays(-1) };
+
+        var result = ArFinancialsService.AggregateInvoicePhaseRows(new[] { (old, "CAD"), (recent, "CAD") }, AsOf, 1.0);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(70.0, result.Where(r => r.DaysPastDue > 60).Sum(r => r.Balance));
+        Assert.Equal(100.0, result.Sum(r => r.Balance));
     }
 
     [Fact]
@@ -84,18 +100,25 @@ public sealed class ArInvoicePhaseGroupingTests
     [Fact]
     public void Dates_IgnoreNulls_FallBackToInvoiceDate_AndClampFutureAge()
     {
+        // Changed for D61 (Codex 20 Dec): an undated phase is its own (undated) row, not folded into a dated one.
         var undated = Row("project", "invoice", 10.0);
         var dated = undated with { InvoiceDate = AsOf.AddDays(-120) };
+        var dated2 = undated with { InvoiceDate = AsOf.AddDays(-110) };
 
         var invoiceOnly = ArFinancialsService.AggregateInvoicePhaseRows(
-            new[] { (undated, "CAD"), (dated, "CAD") }, AsOf, 1.0);
+            new[] { (dated2, "CAD"), (dated, "CAD") }, AsOf, 1.0);
         Assert.Equal(AsOf.AddDays(-120), Assert.Single(invoiceOnly).InvoiceDate);
         Assert.Null(invoiceOnly[0].DueDate);
         Assert.Equal(120, invoiceOnly[0].DaysPastDue);
 
+        var withUndated = ArFinancialsService.AggregateInvoicePhaseRows(
+            new[] { (undated, "CAD"), (dated, "CAD") }, AsOf, 1.0);
+        Assert.Equal(2, withUndated.Count);
+
         var futureDue = dated with { DueDate = AsOf.AddDays(10) };
+        var futureDue2 = dated with { DueDate = AsOf.AddDays(12) };
         var dueDated = ArFinancialsService.AggregateInvoicePhaseRows(
-            new[] { (undated, "CAD"), (futureDue, "CAD") }, AsOf, 1.0);
+            new[] { (futureDue2, "CAD"), (futureDue, "CAD") }, AsOf, 1.0);
         Assert.Equal(AsOf.AddDays(10), Assert.Single(dueDated).DueDate);
         Assert.Equal(0, dueDated[0].DaysPastDue);
 

@@ -24,7 +24,11 @@ internal sealed record RevenueLoadResult(
     // Real-time invoiced from LedgerAR for periods AFTER the latest closed
     // PRSummaryMain period — fills the gap between posted close and today.
     double LedgerArInvoicedSinceLatestPosted = 0.0,
-    int LedgerArInvoicedSincePeriod = 0)
+    int LedgerArInvoicedSincePeriod = 0,
+    // D56 (Codex 20 Dec): which parts were read. A failed part used to become empty data.
+    bool SeriesLoaded = true,
+    bool PayerRowsLoaded = true,
+    bool RealtimeLoaded = true)
 {
     internal static readonly RevenueLoadResult Empty = new(
         new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase),
@@ -35,27 +39,40 @@ internal sealed record RevenueLoadResult(
         0.0,
         new List<TrendPayerAmountRow>(),
         new List<TrendPayerAmountRow>(),
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+        SeriesLoaded: false,
+        PayerRowsLoaded: false,
+        RealtimeLoaded: false);
 }
 
 internal static class RevenueLoader
 {
-    public static RevenueLoadResult Load(OdbcConnection cn, List<string> wbs1, double usdToCadRate, CancellationToken ct)
+    // D69 (Codex 20 Dec): the catalog is an argument (the loader's own, resolved once), not a process-wide static that
+    // the last constructed loader overwrote for every other one.
+    public static RevenueLoadResult Load(OdbcConnection cn, List<string> wbs1, double usdToCadRate, CancellationToken ct, string? catalog = null)
     {
+        catalog = DeltekCatalogValidator.ResolveCatalog(catalog);
         Dictionary<string, CalRow> calendar;
-        try { calendar = TryLoadCalendar(cn, ct); }
+        // D56 (Codex 20 Dec): a cancellation is rethrown (it used to become empty data), and every failed part is
+        // reported on the result (SeriesLoaded / PayerRowsLoaded / RealtimeLoaded) instead of arriving as zeros.
+        try { calendar = TryLoadCalendar(cn, catalog, ct); }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
+            // Not a data loss: BuildSeries falls back to calendar months for a yyyyMM period.
             Log.Error(ex, "Failed to load accounting calendar in {Loader}.", nameof(RevenueLoader));
             calendar = new Dictionary<string, CalRow>(StringComparer.OrdinalIgnoreCase);
         }
 
+        var seriesLoaded = true;
         Dictionary<string, PrAgg> prByPeriod;
-        try { prByPeriod = LoadPrSummaryByPeriod(cn, wbs1, usdToCadRate, ct); }
+        try { prByPeriod = LoadPrSummaryByPeriod(cn, catalog, wbs1, usdToCadRate, ct); }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to load PR summary data by period in {Loader}.", nameof(RevenueLoader));
             prByPeriod = new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase);
+            seriesLoaded = false;
         }
 
         BuiltSeries series;
@@ -64,6 +81,7 @@ internal static class RevenueLoader
         {
             Log.Error(ex, "Failed to build revenue series in {Loader}.", nameof(RevenueLoader));
             series = new BuiltSeries(new List<SeriesPeriod>(), 0.0, 0.0, 0.0, "n/a");
+            seriesLoaded = false;
         }
 
         // PRSummaryMain posts on period close (~3 month lag at KOR), so a strict
@@ -87,26 +105,31 @@ internal static class RevenueLoader
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var payerRowsLoaded = true;
         Dictionary<string, string> payerByWbs;
-        try { payerByWbs = LoadPayerByWbs1(cn, wbs1, ct); }
+        try { payerByWbs = LoadPayerByWbs1(cn, catalog, wbs1, ct); }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to load payer mapping by project in {Loader}.", nameof(RevenueLoader));
             payerByWbs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            payerRowsLoaded = false;
         }
 
         IReadOnlyList<TrendPayerAmountRow> revenuePayerRows;
         IReadOnlyList<TrendPayerAmountRow> billedPayerRows;
         try
         {
-            revenuePayerRows = LoadPrAmountByProjectForPeriods(cn, wbs1, recentPeriods, amountField: "Revenue", payerByWbs, usdToCadRate, ct);
-            billedPayerRows = LoadPrAmountByProjectForPeriods(cn, wbs1, recentPeriods, amountField: "Billed", payerByWbs, usdToCadRate, ct);
+            revenuePayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Revenue", payerByWbs, usdToCadRate, ct);
+            billedPayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Billed", payerByWbs, usdToCadRate, ct);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to load revenue and billing payer breakdowns in {Loader}.", nameof(RevenueLoader));
             revenuePayerRows = new List<TrendPayerAmountRow>();
             billedPayerRows = new List<TrendPayerAmountRow>();
+            payerRowsLoaded = false;
         }
 
         // Real-time invoiced from LedgerAR for periods after the latest closed
@@ -114,19 +137,23 @@ internal static class RevenueLoader
         // LedgerAR captures invoices the moment they're cut. This fills the gap.
         var ledgerArSinceLatestPosted = 0.0;
         var ledgerArSincePeriodInt = 0;
+        var realtimeLoaded = true;
         if (lastPeriod != null && wbs1.Count > 0)
         {
             if (int.TryParse((lastPeriod.Period ?? string.Empty).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var latestInt) && latestInt > 0)
             {
-                ledgerArSincePeriodInt = NextPeriodInt(latestInt);
                 try
                 {
-                    ledgerArSinceLatestPosted = LoadLedgerArInvoicedSince(cn, wbs1, ledgerArSincePeriodInt, usdToCadRate, ct);
+                    ledgerArSinceLatestPosted = LoadLedgerArInvoicedSince(cn, catalog, wbs1, NextPeriodInt(latestInt), usdToCadRate, ct);
+                    ledgerArSincePeriodInt = NextPeriodInt(latestInt);
                 }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
+                    // D56: the "since" period is no longer left set, so no "$0 since ..." is shown for a failed read.
                     Log.Error(ex, "Failed to load real-time LedgerAR invoicing in {Loader}.", nameof(RevenueLoader));
                     ledgerArSinceLatestPosted = 0.0;
+                    realtimeLoaded = false;
                 }
             }
         }
@@ -142,7 +169,10 @@ internal static class RevenueLoader
             billedPayerRows,
             payerByWbs,
             LedgerArInvoicedSinceLatestPosted: ledgerArSinceLatestPosted,
-            LedgerArInvoicedSincePeriod: ledgerArSincePeriodInt);
+            LedgerArInvoicedSincePeriod: ledgerArSincePeriodInt,
+            SeriesLoaded: seriesLoaded,
+            PayerRowsLoaded: payerRowsLoaded,
+            RealtimeLoaded: realtimeLoaded);
     }
 
     private static int NextPeriodInt(int yyyymm)
@@ -160,6 +190,7 @@ internal static class RevenueLoader
     // positive invoiced figure.
     private static double LoadLedgerArInvoicedSince(
         OdbcConnection cn,
+        string catalog,
         List<string> wbs1,
         int sincePeriodInt,
         double usdToCadRate,
@@ -179,7 +210,7 @@ internal static class RevenueLoader
 SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     SUM(-Amount) AS Invoiced
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.LedgerAR
+FROM [{catalog}].dbo.LedgerAR
 WHERE TransType = 'IN'
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
   AND Period >= ?
@@ -206,7 +237,7 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
         return cadTotal + (usaTotal * usdToCadRate);
     }
 
-    private static Dictionary<string, CalRow> TryLoadCalendar(OdbcConnection cn, CancellationToken ct)
+    private static Dictionary<string, CalRow> TryLoadCalendar(OdbcConnection cn, string catalog, CancellationToken ct)
     {
         var map = new Dictionary<string, CalRow>(StringComparer.OrdinalIgnoreCase);
 
@@ -214,7 +245,7 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
         cmd.CommandTimeout = SqlTimeouts.Batch;
         cmd.CommandText = $@"
 SELECT Period, StartDate, EndDate
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.CFGAcctngCalendarData
+FROM [{catalog}].dbo.CFGAcctngCalendarData
 ORDER BY Period;";
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -236,7 +267,7 @@ ORDER BY Period;";
         return map;
     }
 
-    private static Dictionary<string, PrAgg> LoadPrSummaryByPeriod(OdbcConnection cn, List<string> wbs1, double usdToCadRate, CancellationToken ct)
+    private static Dictionary<string, PrAgg> LoadPrSummaryByPeriod(OdbcConnection cn, string catalog, List<string> wbs1, double usdToCadRate, CancellationToken ct)
     {
         var acc = new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase);
 
@@ -256,8 +287,8 @@ SELECT sm.Period,
        SUM(COALESCE(sm.Unbilled,0)) AS UnbilledNet,
        SUM(CASE WHEN COALESCE(sm.Unbilled,0) > 0 THEN COALESCE(sm.Unbilled,0) ELSE 0 END) AS UnbilledEarned,
        SUM(CASE WHEN COALESCE(sm.Unbilled,0) < 0 THEN -COALESCE(sm.Unbilled,0) ELSE 0 END) AS Overbilled
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.PRSummaryMain sm
-LEFT JOIN [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.PR pr
+FROM [{catalog}].dbo.PRSummaryMain sm
+LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 WHERE sm.WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
 GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
@@ -306,6 +337,7 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
 
     private static List<TrendPayerAmountRow> LoadPrAmountByProjectForPeriods(
         OdbcConnection cn,
+        string catalog,
         List<string> wbs1,
         List<string> periods,
         string amountField,
@@ -332,8 +364,8 @@ SELECT
     sm.WBS1,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
     SUM({field}) AS Amount
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.PRSummaryMain sm
-LEFT JOIN [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.PR pr
+FROM [{catalog}].dbo.PRSummaryMain sm
+LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 WHERE sm.WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
   AND sm.Period IN ({periodPlaceholders})
@@ -378,11 +410,11 @@ GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
             })
             .OrderByDescending(r => r.Amount)
             .ThenBy(r => r.PayerName, StringComparer.OrdinalIgnoreCase)
-            .Take(250)
+            // D63 (Codex 20 Dec): no top-250 cut: the trends look projects up across lists by key, and a cut one read as $0.
             .ToList();
     }
 
-    private static Dictionary<string, string> LoadPayerByWbs1(OdbcConnection cn, List<string> wbs1, CancellationToken ct)
+    private static Dictionary<string, string> LoadPayerByWbs1(OdbcConnection cn, string catalog, List<string> wbs1, CancellationToken ct)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (wbs1.Count == 0)
@@ -396,7 +428,7 @@ GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
 SELECT
     WBS1,
     COALESCE(NULLIF(LTRIM(RTRIM(Name)),''), WBS1) AS PayerName
-FROM [{ExecutiveSummaryLoaderSupport.Catalog}].dbo.PR
+FROM [{catalog}].dbo.PR
 WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
   AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '');";
             ExecutiveSummaryLoaderSupport.AddInListParameters(cmd, chunk);
@@ -433,8 +465,9 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         return balance;
     }
 
-    internal static BuiltSeries BuildSeries(Dictionary<string, PrAgg> prByPeriod, Dictionary<string, CalRow> cal, int points)
+    internal static BuiltSeries BuildSeries(Dictionary<string, PrAgg> prByPeriod, Dictionary<string, CalRow> cal, int points, DateTime? today = null)
     {
+        var asOf = (today ?? DateTime.Today).Date;
         // Accumulate before any period is dropped, so period "0" and unparseable periods still count.
         var arBalance = RunningArBalance(prByPeriod.Values.Select(p => new KeyValuePair<string, double>(p.Period, p.Ar)));
         var unbilledColumnHasAny =
@@ -481,8 +514,13 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
             .OrderBy(p => p.EndDate)
             .ToList();
 
-        var closed = list.Where(p => p.EndDate <= DateTime.Today).ToList();
-        var use = closed.Count > 0 ? closed : list;
+        // D62 (Codex 20 Dec): closed periods only, on one calendar with no holes. A future-only history used to stand in
+        // for closed periods ("closed.Count > 0 ? closed : list"), and a job billed in January and April skipped
+        // February and March, so "the last 3 periods" spanned four months. A missing month is now a zero-flow month
+        // that carries the AR balance forward.
+        var closed = FillMonthGaps(list.Where(p => p.EndDate <= asOf).ToList(), cal);
+        list = closed;
+        var use = closed;
 
         if (use.Count > points)
             use = use.TakeLast(points).ToList();
@@ -503,5 +541,40 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         var latestNet = latestClosed == null ? 0.0 : latestClosed.UnbilledNet;
         var latestPeriodOut = latestClosed == null ? "n/a" : latestClosed.Period;
         return new BuiltSeries(use, latestEarned, latestOverbilled, latestNet, latestPeriodOut);
+    }
+
+    /// <summary>D62: inserts each calendar month missing between the first and last yyyyMM period, with zero flows and
+    /// the previous month's AR balance. Periods that are not yyyyMM are kept as they are.</summary>
+    private static List<SeriesPeriod> FillMonthGaps(List<SeriesPeriod> ordered, Dictionary<string, CalRow> cal)
+    {
+        var filled = new List<SeriesPeriod>(ordered.Count);
+        SeriesPeriod? prev = null;
+        foreach (var p in ordered)
+        {
+            if (prev != null && TryMonth(prev.Period, out var pm) && TryMonth(p.Period, out var cm))
+            {
+                for (var m = pm.AddMonths(1); m < cm; m = m.AddMonths(1))
+                {
+                    var key = m.ToString("yyyyMM", CultureInfo.InvariantCulture);
+                    var end = cal.TryGetValue(key, out var c) ? c.EndDate.Date : m.AddMonths(1).AddDays(-1);
+                    filled.Add(new SeriesPeriod(key, end, 0.0, 0.0, prev.Ar, 0.0, 0.0, 0.0));
+                }
+            }
+            filled.Add(p);
+            prev = p;
+        }
+        return filled;
+
+        static bool TryMonth(string period, out DateTime month)
+        {
+            month = default;
+            var t = (period ?? string.Empty).Trim();
+            if (t.Length != 6 ||
+                !int.TryParse(t.Substring(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) ||
+                !int.TryParse(t.Substring(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m) ||
+                m < 1 || m > 12) return false;
+            month = new DateTime(y, m, 1);
+            return true;
+        }
     }
 }

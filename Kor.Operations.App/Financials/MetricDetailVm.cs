@@ -631,7 +631,10 @@ public sealed class MetricDetailVm : ObservableObject
                 if (string.Equals(Title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
                 {
                     return rows
-                        .OrderByDescending(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor ? (r.ArOutstandingAmount / r.BilledAmount) : 0.0)
+                        // D64 (Codex 20 Dec): open AR with no positive recent billing is the highest exposure, not 0%.
+                        .OrderByDescending(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor
+                            ? (r.ArOutstandingAmount / r.BilledAmount)
+                            : (r.ArOutstandingAmount > AnalyticsThresholds.RoundingDollarFloor ? double.PositiveInfinity : 0.0))
                         .ThenByDescending(r => r.BilledAmount);
                 }
 
@@ -706,12 +709,14 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} {1} | PM {2} | Over by {3:N1} hrs | Eng used {4:P1} | Billed {5:P1}",
+                    // D68 (Codex 20 Dec): the billed % the grid shows (posted + unposted), with posted alongside.
+                    "- {0} {1} | PM {2} | Over by {3:N1} hrs | Eng used {4:P1} | Billed incl. unposted {5:P1} (posted {6:P1})",
                     row.Wbs1 ?? "",
                     row.ProjectName ?? "",
                     row.Pm ?? "",
                     row.OverByHours,
                     row.PercentEngUsed,
+                    row.PercentBilledWithUnposted,
                     row.PercentBilled));
             }
         }
@@ -748,18 +753,50 @@ public sealed class MetricDetailVm : ObservableObject
         }
         if (_trendPayerGrid.RowCount > 0)
         {
+            // D68 (Codex 20 Dec): every row (it used to stop at 25 without saying so), with the count stated.
             lines.Add("");
-            lines.Add("Payer breakdown:");
-            foreach (var row in _trendPayerGrid.AllRows.Take(25))
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Project breakdown ({0:N0} rows):", _trendPayerGrid.RowCount));
+            foreach (var row in _trendPayerGrid.AllRows)
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} | {1} {2} | PM {3} | {4:C0}",
+                    "- {0} | {1} {2} | PM {3} | {4:C0} | Earned {5:C0} | Invoiced {6:C0} | AR {7:C0}",
                     row.PayerName ?? "",
                     row.Wbs1 ?? "",
                     row.ProjectName ?? "",
                     row.Pm ?? "",
-                    row.Amount));
+                    row.Amount,
+                    row.RevenueAmount,
+                    row.BilledAmount,
+                    row.ArOutstandingAmount));
+            }
+        }
+        if (_arOutstandingGrid.RowCount > 0)
+        {
+            // D68 (Codex 20 Dec): the AR breakdown was not copied at all.
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "AR by project ({0:N0} rows):", _arOutstandingGrid.RowCount));
+            foreach (var row in _arOutstandingGrid.AllRows)
+            {
+                lines.Add(string.Format(
+                    CultureInfo.CurrentCulture,
+                    "- {0} {1} | PM {2} | Total {3:C0} | Current {4:C0} | 31-60 {5:C0} | 61-90 {6:C0} | 90+ {7:C0}",
+                    row.Wbs1 ?? "", row.ProjectName ?? "", row.Pm ?? "",
+                    row.Total, row.Current, row.Aged31To60, row.Aged61To90, row.Aged90Plus));
+            }
+        }
+        if (_backlogGrid.RowCount > 0)
+        {
+            // D68 (Codex 20 Dec): the backlog breakdown was not copied at all.
+            lines.Add("");
+            lines.Add(string.Format(CultureInfo.CurrentCulture, "Backlog by project ({0:N0} rows):", _backlogGrid.RowCount));
+            foreach (var row in _backlogGrid.AllRows)
+            {
+                lines.Add(string.Format(
+                    CultureInfo.CurrentCulture,
+                    "- {0} {1} | PM {2} | Fee {3:C0} | Billed incl. unposted {4:C0} | Backlog {5:C0}",
+                    row.Wbs1 ?? "", row.ProjectName ?? "", row.Pm ?? "",
+                    row.Fee, row.FeeBilledWithUnposted, row.Backlog));
             }
         }
         if (!string.IsNullOrWhiteSpace(TechnicalQueryText))

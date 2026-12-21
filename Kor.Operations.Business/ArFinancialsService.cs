@@ -214,7 +214,9 @@ SELECT
     MAX(COALESCE(pr.Name,'')) AS ProjectName,
     MAX(COALESCE(pr.ProjMgr,'')) AS ProjMgr,
     MAX(COALESCE(em.FirstName,'')) AS PmFirstName,
-    MAX(COALESCE(em.LastName,'')) AS PmLastName
+    MAX(COALESCE(em.LastName,'')) AS PmLastName,
+    SUM(CASE WHEN ar.DueDate IS NULL AND ar.InvoiceDate IS NULL
+             THEN COALESCE(ar.InvBalanceSourceCurrency,0) ELSE 0 END) AS AmtUndated
 FROM [{_catalog}].dbo.AR ar
 LEFT JOIN [{_catalog}].dbo.PR pr
   ON pr.WBS1 = ar.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
@@ -251,6 +253,9 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                         GetTrimmed(r, 9),
                         GetTrimmed(r, 10),
                         GetTrimmed(r, 11));
+                    // D61 (Codex 20 Dec): a line with neither a due nor an invoice date is in the total but in no age
+                    // bucket; it is now counted on its own (Undated) so the buckets plus Undated equal the total.
+                    var undated = GetDouble(r, 12) * fx;
 
                     if (Math.Abs(total) < 0.005)
                         continue;
@@ -266,7 +271,8 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                             Aged31To60 = existing.Aged31To60 + aged31,
                             Aged61To90 = existing.Aged61To90 + aged61,
                             Aged90Plus = existing.Aged90Plus + aged90,
-                            OldestInvoiceDate = MergeOldest(existing.OldestInvoiceDate, oldest)
+                            OldestInvoiceDate = MergeOldest(existing.OldestInvoiceDate, oldest),
+                            Undated = existing.Undated + undated
                         };
                     }
                     else
@@ -280,7 +286,8 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                             aged31,
                             aged61,
                             aged90,
-                            oldest);
+                            oldest,
+                            undated);
                     }
                 }
 
@@ -361,8 +368,19 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
             DateTime asOf,
             double usdToCadRate)
         {
+            // D61 (Codex 20 Dec): phases are combined per invoice only within the SAME age bucket the project totals use
+            // (current <= 30, 31-60, 61-90, 90+, undated). One invoice with 70 due 91 days ago and 30 due yesterday used
+            // to become one row of 100 aged 91 days, so the invoice list showed 100 over 60 where the totals said 70.
+            static string AgeBucket(ArInvoiceOutstandingRow row, DateTime asOf)
+            {
+                var anchor = row.DueDate ?? row.InvoiceDate;
+                if (!anchor.HasValue) return "undated";
+                var days = (int)(asOf.Date - anchor.Value.Date).TotalDays;
+                return days <= 30 ? "0-30" : days <= 60 ? "31-60" : days <= 90 ? "61-90" : "90+";
+            }
+
             return phaseRows
-                .GroupBy(x => (x.Row.Wbs1, x.Row.Invoice))
+                .GroupBy(x => (x.Row.Wbs1, x.Row.Invoice, Bucket: AgeBucket(x.Row, asOf)))
                 .Select(group =>
                 {
                     var first = group.First().Row;
@@ -449,7 +467,9 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
         double Aged31To60,
         double Aged61To90,
         double Aged90Plus,
-        DateTime? OldestInvoiceDate);
+        DateTime? OldestInvoiceDate,
+        // D61 (Codex 20 Dec): open balance on lines with no due or invoice date (in Total, in no age bucket).
+        double Undated = 0.0);
 
     public sealed record ArInvoiceOutstandingRow(
         string Wbs1,

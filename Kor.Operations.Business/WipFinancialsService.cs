@@ -46,13 +46,24 @@ namespace Kor.Operations.Financials
                 using var cn = CreateConnection();
                 cn.Open();
                 var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                return LoadCore(cn, new List<string>(), usdToCadRate, ct, failOnReadError);
+                // D70 (Codex 20 Dec): the MCP tool asks for the whole firm explicitly (null), not with an empty list.
+                return LoadCore(cn, wbs1: null, usdToCadRate, ct, failOnReadError);
             }, ct).ConfigureAwait(false);
         }
 
-        private WipFinancialsResult LoadCore(OdbcConnection cn, List<string> wbs1, double usdToCadRate, CancellationToken ct, bool failOnReadError = false)
+        // D70 (Codex 20 Dec): wbs1 null = the whole firm; an EMPTY list = a scope with no projects, which has no
+        // project rows (it used to run the unrestricted query and return the firm's rows as "scoped"). A failed read
+        // returns DataLoaded false, never a successful zero.
+        private WipFinancialsResult LoadCore(OdbcConnection cn, List<string>? wbs1, double usdToCadRate, CancellationToken ct, bool failOnReadError = false)
         {
-            var asOfPeriod = LoadMaxPrSummaryPeriod(cn, ct);
+            string? asOfPeriod;
+            try { asOfPeriod = LoadMaxPrSummaryPeriod(cn, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (!failOnReadError)
+            {
+                Log.Error(ex, "Failed to read the latest PRSummaryMain period in {Loader}.", nameof(WipFinancialsService));
+                return WipFinancialsResult.Empty;
+            }
             if (string.IsNullOrWhiteSpace(asOfPeriod) || asOfPeriod.Length != 6 || !asOfPeriod.All(char.IsDigit))
             {
                 return new WipFinancialsResult(
@@ -85,14 +96,19 @@ namespace Kor.Operations.Financials
             }
 
             IReadOnlyList<WipProjectBreakdownRow> wipProjectRows;
+            var loaded = true;
             try
             {
-                wipProjectRows = LoadWipProjectBreakdownByProject(cn, wbs1, asOfPeriod, useUnbilledAsOf: unbilledColumnHasAny, usdToCadRate, ct);
+                wipProjectRows = wbs1 is { Count: 0 }
+                    ? Array.Empty<WipProjectBreakdownRow>()
+                    : LoadWipProjectBreakdownByProject(cn, wbs1 ?? new List<string>(), asOfPeriod, useUnbilledAsOf: unbilledColumnHasAny, usdToCadRate, ct);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (!failOnReadError)
             {
                 Log.Error(ex, "Failed to load WIP project breakdown in {Loader} for Period={Period}.", nameof(WipFinancialsService), asOfPeriod);
                 wipProjectRows = Array.Empty<WipProjectBreakdownRow>();
+                loaded = false;
             }
 
             var wipUnbilled = wipProjectRows.Sum(r => r.Earned);
@@ -101,10 +117,12 @@ namespace Kor.Operations.Financials
 
             (double Earned, double Overbilled, double Net) firmWip;
             try { firmWip = LoadFirmwideWipBalance(cn, asOfPeriod, useUnbilledAsOf: unbilledColumnHasAny, usdToCadRate, ct); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) when (!failOnReadError)
             {
                 Log.Error(ex, "Failed to load firmwide WIP balances in {Loader} for Period={Period}.", nameof(WipFinancialsService), asOfPeriod);
                 firmWip = (0.0, 0.0, 0.0);
+                loaded = false;
             }
 
             return new WipFinancialsResult(
@@ -117,7 +135,7 @@ namespace Kor.Operations.Financials
                 firmWip.Overbilled,
                 firmWip.Net,
                 true,
-                true);
+                loaded);
         }
 
         private string? LoadMaxPrSummaryPeriod(OdbcConnection cn, CancellationToken ct)
@@ -133,9 +151,10 @@ namespace Kor.Operations.Financials
                 var p = (Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty).Trim();
                 return (p.Length == 6 && p.All(char.IsDigit)) ? p : null;
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return null;
+                // D70 (Codex 20 Dec): a failed read is a failure (the caller marks the result not loaded), not "no period".
+                throw new InvalidOperationException("The latest PRSummaryMain period could not be read.", ex);
             }
         }
 

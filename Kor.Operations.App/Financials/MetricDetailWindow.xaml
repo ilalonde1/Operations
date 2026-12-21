@@ -1262,7 +1262,7 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock Text="Payer Breakdown"
+                        <TextBlock Text="Project Breakdown"
                                    FontWeight="SemiBold"
                                    Margin="0,14,0,6"
                                    Visibility="{Binding TrendPayerVisibility}"/>
@@ -1325,7 +1325,7 @@
                                         </Style>
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="Payer / Client" Binding="{Binding PayerName}" Width="220"/>
+                                        <DataGridTextColumn Header="Project (Deltek name)" Binding="{Binding PayerName}" Width="220"/>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
                                         <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>

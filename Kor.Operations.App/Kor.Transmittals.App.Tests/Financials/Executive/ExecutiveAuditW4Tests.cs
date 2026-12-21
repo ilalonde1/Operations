@@ -1,0 +1,201 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Kor.Operations.Data;
+using Kor.Operations.Financials;
+using Kor.Operations.Financials.Loaders;
+using Xunit;
+using T = Kor.Operations.Tests.Financials.Executive.ExecutiveSummaryTestSupport;
+
+namespace Kor.Operations.Tests.Financials.Executive;
+
+/// <summary>
+/// Codex whole audit of 20 Dec, worker 4 (D56-D70), Executive Summary side. Built on ExecutiveSummaryTestSupport /
+/// SyntheticDeltekData, the same pattern as FailedReadIsUnavailableTests (D55). Compares: tile / trend / alert text and
+/// rows built from synthetic data with a part marked as failed or shaped as Codex described; the window, grouping,
+/// overlay-matching and weekly helpers. Does NOT compare: the Deltek SQL (read in code), the loaders setting the flags
+/// (read in code), WPF windows. Same-class fault it would miss: a new tile reading a part's fields without its flag.
+/// </summary>
+public sealed class ExecutiveAuditW4Tests
+{
+    private const string Revenue = "Revenue (Earned) (latest 1 / 3 periods)";
+    private const string Billings = "Billings (Invoiced) (latest 1 / 3 periods)";
+    private const string ArTrend = "AR Outstanding (Recent Months)";
+
+    [Fact]
+    public void D56_AFailedRevenueRead_IsUnavailable_NeverAligned()
+    {
+        var deltek = SyntheticDeltekData.Default(revenue30: 0, billed30: 0, revenue90: 0, billed90: 0) with { RevenueLoaded = false };
+        var trend = T.Trend(T.Build(deltek: deltek), Revenue);
+        Assert.False(trend.IsAligned);
+        Assert.Contains("failed", trend.StatusMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("failed", T.Trend(T.Build(deltek: deltek), Billings).StatusMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void D56_AFailedRealtimeRead_SaysSo_NotZeroSince()
+    {
+        var deltek = SyntheticDeltekData.Default() with { RealtimeOverlayLoaded = false, LedgerArInvoicedSincePeriod = 0 };
+        Assert.Contains("read failed", T.Trend(T.Build(deltek: deltek), Revenue).ValueText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void D56_AFailedTimesheetRead_IsFailed_NotNoHours()
+    {
+        var deltek = SyntheticDeltekData.Default() with { UtilizationLoaded = false, UtilizationTotalHours30 = 0 };
+        Assert.Contains("failed", T.Kpi(T.Build(deltek: deltek), "Utilization").StatusMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void D57_TwelveWholeMonths_OnTwentiethOfDecember()
+    {
+        var w = FirmHealthService.Trailing12MonthWindow(new DateTime(2026, 12, 20));
+        Assert.Equal(202512, w.FromPeriod);
+        Assert.Equal(202611, w.ToPeriod);
+        Assert.Equal(new DateTime(2025, 12, 1), w.Start);
+        Assert.Equal(new DateTime(2026, 12, 1), w.EndExclusive);
+        Assert.Equal(12, ((w.EndExclusive.Year - w.Start.Year) * 12) + w.EndExclusive.Month - w.Start.Month);
+    }
+
+    [Fact]
+    public void D58_ThirtyDates_NoFuture()
+    {
+        var today = new DateTime(2026, 12, 20);
+        var (start, end) = UtilizationService.Last30DaysWindow(today);
+        Assert.Equal(30, (end - start).Days);
+        Assert.Equal(today, end);
+    }
+
+    [Fact]
+    public void D59_CashHistoryTotal_IsCadEquivalent_AndANegativeBccIsShown()
+    {
+        var deltek = SyntheticDeltekData.Default(cashCad: 100, cashUsa: 100, cashBcc: -10, cashFx: 1.36);
+        var kpi = T.Kpi(T.Build(deltek: deltek), "Cash Position");
+        T.AssertClose(100 + 136 - 10, kpi.CashHistoryRows!.Single().Total);
+        Assert.Contains("BCC", kpi.SubText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void D60_AFailedOverlay_IsGlOnly_InTheCaption()
+    {
+        var deltek = SyntheticDeltekData.Default() with { CashOverlayLoaded = false };
+        Assert.Contains("GL ONLY", T.Kpi(T.Build(deltek: deltek), "Cash Position").SubText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void D60_TwoAccountsSharingAPrefix_AreToldApart()
+    {
+        var banks = new[] { ("1110.00", "CAD"), ("1110.10", "CAD") };
+        Assert.Equal(("1110.10", "CAD"), CashFinancialsService.MatchOverlayAccount(banks, "1110.10", "CAD"));
+        Assert.Null(CashFinancialsService.MatchOverlayAccount(banks, "1110", "CAD"));
+        Assert.Equal(("1170.00", "USA"), CashFinancialsService.MatchOverlayAccount(new[] { ("1170.00", "USA") }, "1170", "USA"));
+    }
+
+    [Fact]
+    public void D61_AlertRows_CarryTheOver60Amount_NotTheWholeBalance()
+    {
+        var ar = new[] { new ArProjectOutstandingRow("P001", "A", "PM", 100, 30, 0, 0, 70, null) };
+        var alert = T.Alert(T.Build(deltek: SyntheticDeltekData.Default(arProjectRows: ar)), "AR > 60 Days");
+        T.AssertClose(70, alert.ArOutstandingRows!.Single().Total);
+    }
+
+    [Fact]
+    public void D61_ACreditOffsettingAnOverdueDebit_IsNotTheAllClear()
+    {
+        var invoices = new[]
+        {
+            new ArInvoiceOutstandingRow("P001", "A", "PM", "I1", "C", "Client", null, DateTime.Today.AddDays(-91), 91, 100),
+            new ArInvoiceOutstandingRow("P001", "A", "PM", "I2", "C", "Client", null, DateTime.Today.AddDays(-91), 91, -100),
+        };
+        var deltek = SyntheticDeltekData.Default(arInvoiceRows: invoices, arOver60: 0);
+        var alert = T.Alert(T.Build(deltek: deltek), "AR > 60 Days");
+        Assert.DoesNotContain("No open AR", alert.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void D62_SparseMonths_AreFilled_AndFutureOnlyIsNotClosed()
+    {
+        var today = new DateTime(2026, 12, 20);
+        var pr = new Dictionary<string, PrAgg>
+        {
+            ["202601"] = new("202601", 10, 10, 100, 0, 0, 0),
+            ["202604"] = new("202604", 20, 20, -40, 0, 0, 0),
+        };
+        var series = RevenueLoader.BuildSeries(pr, new Dictionary<string, CalRow>(), points: 12, today);
+        Assert.Equal(new[] { "202601", "202602", "202603", "202604" }, series.Periods.Select(p => p.Period));
+        Assert.Equal(new[] { 100d, 100d, 100d, 60d }, series.Periods.Select(p => p.Ar));
+
+        var futureOnly = new Dictionary<string, PrAgg> { ["202701"] = new("202701", 5, 5, 5, 0, 0, 0) };
+        Assert.Empty(RevenueLoader.BuildSeries(futureOnly, new Dictionary<string, CalRow>(), points: 12, today).Periods);
+    }
+
+    [Fact]
+    public void D62_AnEmptyScope_HasNoArTrend()
+    {
+        var trend = T.Trend(T.Build(snap: SyntheticSnapshot.Empty()), ArTrend);
+        Assert.Equal("Data unavailable", trend.ValueText);
+    }
+
+    [Fact]
+    public void D63_ABilledProjectWithNoRevenue_IsInTheEarnedGapList()
+    {
+        var deltek = SyntheticDeltekData.Default() with
+        {
+            RevenuePayerRows = new[] { new TrendPayerAmountRow("P001", "One", 100) },
+            BilledPayerRows = new[] { new TrendPayerAmountRow("P001", "One", 80), new TrendPayerAmountRow("P002", "Two", 50) },
+        };
+        var rows = T.Trend(T.Build(deltek: deltek), Revenue).TrendPayerRows!;
+        var p2 = Assert.Single(rows, r => r.Wbs1 == "P002");
+        T.AssertClose(50, p2.BilledAmount);
+        T.AssertClose(0, p2.RevenueAmount);
+    }
+
+    [Fact]
+    public void D64_ArWithNoRecentBilling_IsNotZeroExposure()
+    {
+        var deltek = SyntheticDeltekData.Default(billed90: 0, arScopedOutstanding: 500);
+        var status = T.Trend(T.Build(deltek: deltek), Billings).StatusMessage;
+        Assert.Contains("not measurable", status, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("0.0%", status, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void D65_TheBurnList_UsesTheAlertsInputs()
+    {
+        // 50/50 budget, 10 engineering + 80 drafting hours (90% burn), 20% billed: the alert fires and lists it.
+        var snap = SyntheticSnapshot.WithProjects(("P001", "One", 100_000, 20_000, 10, 50, "CAD"));
+        snap.Rows[0].DraftHrs = 80;
+        snap.Rows[0].DraftBudget = 50;
+        snap.Headline = FinancialsHeadlineCalculator.Compute(snap.Rows, 1.36);
+        var alert = T.Alert(T.Build(snap: snap), "Billing Lagging Burn");
+        var row = Assert.Single(alert.BudgetBurnRows!);
+        T.AssertClose(0.9, row.PercentUsed);
+    }
+
+    [Fact]
+    public void D66_OneSeriesPerWeek_TheLastOfEachWeek_AndTheDayIsUpdated()
+    {
+        var rows = new[]
+        {
+            new SqlFinancialPortfolioSnapshotStore.SnapshotRow(new DateTime(2026, 12, 14), 1, 1, 2, 4),
+            new SqlFinancialPortfolioSnapshotStore.SnapshotRow(new DateTime(2026, 12, 16), 1, 1, 1, 3),
+            new SqlFinancialPortfolioSnapshotStore.SnapshotRow(new DateTime(2026, 12, 21), 1, 1, 5, 7),
+        };
+        var weekly = SqlFinancialPortfolioSnapshotStore.LastPerWeek(rows);
+        Assert.Equal(new[] { 1, 5 }, weekly.Select(r => r.CriticalCount));
+        Assert.Contains("UPDATE dbo.FinancialPortfolioSnapshot", SqlFinancialPortfolioSnapshotStore.InsertSql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void D69_TwoLoaders_KeepTheirOwnCatalog()
+    {
+        var opts = new Kor.Operations.App.Options.FinancialsOptions();
+        var a = new ExecutiveSummaryDeltekLoader(new Kor.Operations.App.Options.DeltekOdbcOptions { Catalog = "CatalogA" }, opts);
+        var b = new ExecutiveSummaryDeltekLoader(new Kor.Operations.App.Options.DeltekOdbcOptions { Catalog = "CatalogB" }, opts);
+        var blank = new ExecutiveSummaryDeltekLoader(new Kor.Operations.App.Options.DeltekOdbcOptions { Catalog = "" }, opts);
+        Assert.Equal("CatalogA", a.Catalog);
+        Assert.Equal("CatalogB", b.Catalog);
+        Assert.Equal(DeltekCatalogValidator.ResolveCatalog(null), blank.Catalog);
+    }
+}
