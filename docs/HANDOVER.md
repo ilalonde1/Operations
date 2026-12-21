@@ -10,9 +10,9 @@ work). No Debug app or test host of mine running. Not released firm-wide (Ian's 
 - **Test failures:** the 5 Standard Details code scans were sent to the SD lead on Ian's word; SD confirmed all 5 are
   theirs; row 10411 was closed 20:14 (Operations f410eb74, 5 scans pass, #157529). The 6th, IntelReadService (BD, mine), is **board row 10410** (live data for a
   hard-coded org now empty; regionRollup test has the same weakness).
-- **Waiting on Ian:** the untracked Omar US-entry dossier (3 files in docs/dossiers) - review blocked it from GitHub (#157099).
+- Omar US-entry dossier: Ian decided 18:2x "leave" - stays untracked, never to GitHub (#157101). Not waiting on him.
 
-**NEXT (proposed to Ian, not yet chosen):** row 2462 (report emails reach former staff - a live fault), then 8517 (Jim's
+**NEXT (proposed to Ian, not yet chosen):** row 2462 only owes its last check - fix fee92ab9 is on develop and deployed, staff sync ran 30 Nov (25 active, 39 deactivated; #141862, #145176); read one live report's recipient list back with 0 former staff, then close. Then 8517 (Jim's
 Friday reminder email); 10410 when convenient. Board: 17 open, 20 blocked + 10410.
 
 **Earlier this session - Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
