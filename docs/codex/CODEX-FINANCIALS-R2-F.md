@@ -30,3 +30,9 @@ Worktree `C:\VIsual Studio Projects\Operations-fin-r2f`, branch fin-r2f, from fi
    the rows then stay in SectionSort / LineSort order on a real refresh was not checked.
 
 DONE 21 Dec 13:24 (date): 3 of 3 items with a verdict; 3 fixed; commits 3a52943c..(this commit); App 726 of 726, Mcp not run (no Business or Mcp file touched).
+
+## Follow-ups (the lead, 21 Dec 13:2x: Ian's yes to clearing the stale bars, and the four smaller findings). Merged fin-audit-fixes 32588713 into fin-r2f first (fast-forward, no conflict).
+
+| item | verdict | read at | fix | test (failed before: yes/no, the line) | searched | minutes |
+|---|---|---|---|---|---|---|
+| F0. Stale trend bars after a clear (Ian's yes) | FIXED | PnlPresenterParts.cs RenderBarsBehindLine / RenderRevExpTrend, 13:29 | each chart now removes its old bars before the empty-series return (one place, both screens) | yes: `AClear_RemovesTheTrendBars_OnBothScreens` 13:29 failed `Actual: "net: Polyline,Rectangle,Rectangle,Rectang"...` (expected `net: Polyline (0 points); revexp: 0 children`); 13:30 passed. Golden change asserted by it, nothing else: billed.txt lines 259-261 and gl.txt lines 245-247, the after-ClearStaleData block, `canvas revexp: 2 children` + its 2 Rect lines became `canvas revexp: 0 children` (`diff` golden vs output: those lines only, each file) | the two chart methods are the only code that draws the bars (PnlCharts) | 4 |

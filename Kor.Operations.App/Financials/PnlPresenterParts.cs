@@ -446,14 +446,15 @@ namespace Kor.Operations.Financials
 
         private static void RenderBarsBehindLine(Canvas canvas, Polyline line, decimal[] values, string pos, string neg)
         {
-            if (values == null || values.Length == 0)
-                return;
-
+            // Ian 21 Dec (row 10464): the old bars go first, so an empty series (a clear) leaves none drawn.
             for (var i = canvas.Children.Count - 1; i >= 0; i--)
             {
                 if (!ReferenceEquals(canvas.Children[i], line))
                     canvas.Children.RemoveAt(i);
             }
+
+            if (values == null || values.Length == 0)
+                return;
 
             var w = canvas.ActualWidth;
             if (w <= 10) w = 240;
@@ -490,6 +491,8 @@ namespace Kor.Operations.Financials
 
         private static void RenderRevExpTrend(Canvas canvas, decimal[] revenue, decimal[] expense)
         {
+            // Ian 21 Dec (row 10464): the old bars go first, so an empty series (a clear) leaves none drawn.
+            canvas.Children.Clear();
             if (revenue == null || expense == null)
                 return;
 
@@ -497,7 +500,6 @@ namespace Kor.Operations.Financials
             if (n <= 0)
                 return;
 
-            canvas.Children.Clear();
             var w = canvas.ActualWidth;
             if (w <= 10) w = 320;
             var h = canvas.Height;

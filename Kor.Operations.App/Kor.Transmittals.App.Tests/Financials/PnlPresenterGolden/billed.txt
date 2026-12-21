@@ -256,8 +256,6 @@ grid: 0 columns
   items: none
 canvas net: 1 children
   Polyline z=1 points=
-canvas revexp: 2 children
-  Rect L=0 T=38.4 W=320 H=15.6 R=2,2 fill=#FFF97316@1 opacity=0.7 z=0
-  Rect L=0 T=2 W=320 H=36.4 R=2,2 fill=#FF22C55E@1 opacity=0.75 z=0
+canvas revexp: 0 children
 labels net: columns=1 children=0
 labels revexp: columns=1 children=0
