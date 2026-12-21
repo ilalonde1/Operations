@@ -385,6 +385,10 @@ namespace Kor.Operations.Financials
         public string FxBadgeText => $"FX provisional";
         // D73 (Codex 20 Dec): says what the code does - both years in the YoY are converted at the selected year's rate.
         public string FxTooltip => $"USD billings are converted at {_resolvedUsdToCadRate:N6} CAD per USD for {SelectedYear}; the prior year in the YoY uses the same {SelectedYear} rate.";
+        /// <summary>D90 (Codex 20 Dec): a configured USD to CAD rate or year-table entry that was not used, in the Financials
+        /// window's own words (one rule: FinancialsViewModel.FxConfigProblems). The options are fixed for the window's life.</summary>
+        public string? FxConfigWarning => FinancialsViewModel.FxConfigProblems(_financialsOptions);
+        public Visibility FxConfigWarningVisibility => string.IsNullOrEmpty(FxConfigWarning) ? Visibility.Collapsed : Visibility.Visible;
         public string CombinedGridTitle => $"CAD+USD Combined ({SelectedYear})";
         public string CadGridTitle => $"CAD Only ({SelectedYear})";
         public string UsdGridTitle => $"USD Only ({SelectedYear})";

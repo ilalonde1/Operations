@@ -103,6 +103,11 @@
                         <Run Text="LedgerAR invoiced revenue by PR Principal | Last activity: "/>
                         <Run Text="{Binding LastMoPeriodLabel, Mode=OneWay}" FontWeight="SemiBold"/>
                     </TextBlock>
+                    <!-- D90 (Codex 20 Dec): a configured USD to CAD rate or year entry that could not be read says so, as the Financials window does. -->
+                    <TextBlock Text="{Binding FxConfigWarning}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
+                               Margin="0,4,0,0"
+                               Visibility="{Binding FxConfigWarningVisibility}"
+                               AutomationProperties.Name="Exchange rate setting warning"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
