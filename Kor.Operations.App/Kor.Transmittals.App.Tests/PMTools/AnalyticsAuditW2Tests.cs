@@ -613,9 +613,9 @@ public sealed class AnalyticsAuditW2Tests
         // Round 2 (D97): every live fact is a [LiveFinancialsFact], reported skipped without the variable.
         Assert.DoesNotContain("[Fact]", src);
         var facts = Regex.Matches(src, @"\[LiveFinancialsFact(\([^)]*\))?\]\s*(\[Trait\(""Kind"", ""Report""\)\][^\n]*\n\s*)?public async System\.Threading\.Tasks\.Task (\w+)\(\)");
-        Assert.Equal(11, facts.Count);
+        Assert.Equal(12, facts.Count);
         var reports = facts.Where(m => m.Groups[2].Success).Select(m => m.Groups[3].Value).ToList();
-        Assert.Equal(8, reports.Count);
+        Assert.Equal(9, reports.Count);
         foreach (var name in reports)
         {
             var body = Method(src, $"public async System.Threading.Tasks.Task {name}()");
