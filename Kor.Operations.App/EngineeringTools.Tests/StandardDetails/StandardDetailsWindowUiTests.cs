@@ -266,7 +266,8 @@ public sealed class StandardDetailsWindowUiTests
 
     /// <summary>Review 5792 (b): when a failed proposal's copied drawing cannot be deleted (here: held open by another handle), DeleteFiles
     /// logs it and returns, so ProposeAsync's catch rethrows the ORIGINAL failure. Covers DeleteFiles on a locked file. Does not cover
-    /// ProposeAsync itself (it needs the database). A same-class fault it would NOT catch: a new statement added to that catch that throws.</summary>
+    /// ProposeAsync itself (it needs the database): the catch below is a copy of ProposeAsync's, so it would NOT catch that real catch
+    /// drifting from the copy, nor a new statement added to it that throws.</summary>
     [Fact]
     public void A_failed_cleanup_is_logged_and_never_hides_the_original()
     {
@@ -315,7 +316,13 @@ public sealed class StandardDetailsWindowUiTests
                 var busy = propose.ReadClipboard(() => throw new System.Runtime.InteropServices.COMException("OpenClipboard failed", unchecked((int)0x800401D0)));
                 seen = $"{busy}|{propose.AttachedText.Text}|{propose.HasAttachment}";
                 var read = propose.ReadClipboard(() => { });
-                seen += $"|{read}";
+                seen += $"|{read}|{propose.AttachedText.Text}";
+                // Review 5827: with a drawing attached, a busy clipboard keeps the attachment said; the next good read clears the busy line.
+                propose.Attach(null, new byte[] { 1, 2, 3 });
+                propose.ReadClipboard(() => throw new System.Runtime.InteropServices.COMException("OpenClipboard failed", unchecked((int)0x800401D0)));
+                seen += $"|{propose.AttachedText.Text}|{propose.HasAttachment}";
+                propose.ReadClipboard(() => { });
+                seen += $"|{propose.AttachedText.Text}";
             }
             catch (Exception ex)
             {
@@ -326,7 +333,9 @@ public sealed class StandardDetailsWindowUiTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The form was not built within a minute.");
         Assert.True(failure is null, $"The clipboard failure escaped: {failure}");
-        Assert.Equal($"False|{EditDetailWindow.ClipboardBusyText}|False|True", seen);
+        var attached = EditDetailWindow.AttachedDescription(null, new byte[] { 1, 2, 3 });
+        Assert.Equal($"False|{EditDetailWindow.ClipboardBusyText}|False|True|{EditDetailWindow.AttachedDescription(null, null)}"
+            + $"|{attached}{Environment.NewLine}{EditDetailWindow.ClipboardBusyText}|True|{attached}", seen);
     }
 
     [Fact]

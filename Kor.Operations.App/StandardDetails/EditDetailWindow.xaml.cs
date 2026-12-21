@@ -113,7 +113,13 @@ public partial class EditDetailWindow : Window
         // Ctrl+V pastes a screenshot only when the clipboard holds a picture or a file; text still pastes into the box with the caret.
         if (e.Key != System.Windows.Input.Key.V || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
         var pictureOrFile = false;
-        if (ReadClipboard(() => pictureOrFile = Clipboard.ContainsImage() || ClipboardFile() is not null) && pictureOrFile) // review 5791: a copied .docx still pastes as text
+        if (!ReadClipboard(() => pictureOrFile = Clipboard.ContainsImage() || ClipboardFile() is not null))
+        {
+            e.Handled = true; // review 5827: the form has said the clipboard is busy; the text box does not try a second read
+            return;
+        }
+
+        if (pictureOrFile) // review 5791: a copied .docx still pastes as text
         {
             PasteFromClipboard();
             e.Handled = true;
@@ -148,12 +154,14 @@ public partial class EditDetailWindow : Window
         try
         {
             read();
+            AttachedText.Text = AttachedDescription(AttachedFile, AttachedPng); // review 5827: a busy line from an earlier try goes away
             return true;
         }
         catch (System.Runtime.InteropServices.ExternalException ex)
         {
             Serilog.Log.Warning(ex, "Standard Details: the clipboard could not be read (another program holds it).");
-            AttachedText.Text = ClipboardBusyText;
+            // Review 5827: what is already attached stays said, with the busy line under it.
+            AttachedText.Text = HasAttachment ? AttachedDescription(AttachedFile, AttachedPng) + Environment.NewLine + ClipboardBusyText : ClipboardBusyText;
             return false;
         }
     }
