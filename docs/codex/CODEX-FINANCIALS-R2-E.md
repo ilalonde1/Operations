@@ -19,4 +19,4 @@ Note on item 8: the App gate after 00837040 failed 1 (AnalyticsAuditW2Tests.D97_
 
 STATUS 21 Dec 12:42 (date read): 8 of 8 items with a verdict; 7 FIXED (items 2-8), 1 NEEDS the lead's yes (item 1: PmPerformanceService.cs and PmPerformanceSummaryRow.cs are not on my list). Commits 66138bed..a565235e plus this ledger commit. App gate filter 713 of 713 (baseline 707); Kor.Operations.Mcp.Tests Speed!=Slow 125 of 125 (baseline 125). Not DONE until item 1 is answered.
 
-DONE 21 Dec 2026 12:49 (date read): 8 of 8 items with a verdict; 8 fixed; commits 66138bed..16be0afa (10, plus this ledger); App 714 of 714, Mcp 126 of 126
+DONE 21 Dec 2026 12:49 (date read): 8 of 8 items with a verdict; 8 fixed; commits 66138bed..16be0afa (9 code commits; ledger a4d7830a and this one); App 714 of 714, Mcp 126 of 126
