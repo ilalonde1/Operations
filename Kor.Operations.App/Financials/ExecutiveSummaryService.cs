@@ -1024,6 +1024,8 @@ namespace Kor.Operations.Financials
                 var status = topAr.Count == 0
                     ? asOf
                     : asOf + " Top AR projects (today): " + string.Join("; ", topAr);
+                // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
+                if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
 
