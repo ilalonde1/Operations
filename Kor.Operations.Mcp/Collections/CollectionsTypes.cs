@@ -45,10 +45,10 @@ public sealed record ClientArInvoiceRow(
     string InvoiceNumber,
     string? ProjectName,
     string Currency,
-    decimal OriginalAmount,
+    decimal? OriginalAmount,
     decimal OutstandingBalance,
-    DateTime InvoiceDate,
-    int DaysOutstanding,
+    DateTime? InvoiceDate,
+    int? DaysOutstanding,
     long? ActiveCaseId);
 
 // Flat row used by /collections/active-invoices: one entry per (WBS1, Invoice)

@@ -10,15 +10,30 @@ using Serilog;
 
 namespace Kor.Operations.Services;
 
+/// <summary>
+/// D46 (Codex 20 Dec): a read that could not be completed (HTTP error, bad JSON, network) throws this, so a caller
+/// can show "unavailable" and keep its last good data. It used to come back as an empty list, which every screen
+/// published as "0 cases", "no open AR" or "nothing in collections".
+/// </summary>
+internal sealed class CollectionsUnavailableException : Exception
+{
+    internal CollectionsUnavailableException(string message, Exception? inner = null) : base(message, inner) { }
+}
+
 internal sealed class CollectionsClient
 {
-    private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private readonly HttpClient _http;
     private readonly McpServerOptions _mcp;
     private readonly string _authHeader;
 
-    internal CollectionsClient(McpServerOptions mcp)
+    internal CollectionsClient(McpServerOptions mcp) : this(mcp, SharedHttp) { }
+
+    /// <summary>For tests: the same client over a given HttpClient (a fake handler).</summary>
+    internal CollectionsClient(McpServerOptions mcp, HttpClient http)
     {
+        _http = http;
         _mcp = mcp;
         _authHeader = _mcp.IsConfigured
             ? "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_mcp.Username}:{_mcp.Password}"))
@@ -42,8 +57,9 @@ internal sealed class CollectionsClient
         => await GetAsync<IReadOnlyList<ActiveCaseInvoiceDto>>("/collections/active-invoices", ct).ConfigureAwait(false)
            ?? Array.Empty<ActiveCaseInvoiceDto>();
 
+    /// <summary>Null only when the server says the case does not exist (404); a failed read throws.</summary>
     internal async Task<CollectionsCaseDetailDto?> GetDetailAsync(long id, CancellationToken ct)
-        => await GetAsync<CollectionsCaseDetailDto>($"/collections/{id}", ct).ConfigureAwait(false);
+        => await GetAsync<CollectionsCaseDetailDto>($"/collections/{id}", ct, notFoundIsNull: true).ConfigureAwait(false);
 
     internal async Task<IReadOnlyList<ClientArInvoiceDto>> GetArByClientAsync(string clientId, CancellationToken ct)
         => await GetAsync<IReadOnlyList<ClientArInvoiceDto>>($"/collections/ar-by-client/{Uri.EscapeDataString(clientId)}", ct).ConfigureAwait(false)
@@ -88,35 +104,55 @@ internal sealed class CollectionsClient
         }
     }
 
-    private async Task<T?> GetAsync<T>(string path, CancellationToken ct)
+    private async Task<T?> GetAsync<T>(string path, CancellationToken ct, bool notFoundIsNull = false)
     {
         if (!_mcp.IsConfigured)
         {
-            return default;
+            throw new CollectionsUnavailableException("The MCP server is not configured, so collections cases cannot be read.");
         }
 
         var url = _mcp.ServiceUrl.TrimEnd('/') + path;
+        string json;
         try
         {
             using var request = BuildRequest(HttpMethod.Get, url);
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (notFoundIsNull && response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                Log.Warning("MCP collections GET {Path} returned {Status}: {Body}", path, (int)response.StatusCode, json);
                 return default;
             }
 
-            return JsonSerializer.Deserialize<T>(json, JsonOptions);
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warning("MCP collections GET {Path} returned {Status}: {Body}", path, (int)response.StatusCode, json);
+                throw new CollectionsUnavailableException(
+                    $"Collections could not be read (the server answered HTTP {(int)response.StatusCode}).");
+            }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (CollectionsUnavailableException)
         {
             throw;
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "MCP collections GET {Path} failed.", path);
-            return default;
+            throw new CollectionsUnavailableException("Collections could not be read (the server did not answer).", ex);
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonOptions)
+                   ?? throw new CollectionsUnavailableException("Collections could not be read (the server sent nothing).");
+        }
+        catch (JsonException ex)
+        {
+            Log.Warning(ex, "MCP collections GET {Path} sent unreadable JSON.", path);
+            throw new CollectionsUnavailableException("Collections could not be read (the server's answer was not readable).", ex);
         }
     }
 

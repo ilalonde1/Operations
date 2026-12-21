@@ -70,10 +70,10 @@ internal sealed record ClientArInvoiceDto(
     string invoiceNumber,
     string? projectName,
     string currency,
-    decimal originalAmount,
+    decimal? originalAmount,
     decimal outstandingBalance,
-    DateTime invoiceDate,
-    int daysOutstanding,
+    DateTime? invoiceDate,
+    int? daysOutstanding,
     long? activeCaseId);
 
 internal sealed record InvoiceRefDto(string wbS1, string invoiceNumber);

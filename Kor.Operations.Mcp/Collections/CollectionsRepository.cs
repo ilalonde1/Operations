@@ -55,26 +55,21 @@ INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
 WHERE cc.Status <> N'Resolved'
 ORDER BY cci.WBS1, cci.InvoiceNumber;";
 
+        // D46 (Codex 20 Dec): a failed read throws, so the endpoint answers 500 and the app shows the split as
+        // unavailable. It used to log and return an empty list, which every caller read as "nothing in collections".
         var rows = new List<ActiveCaseInvoiceRow>();
-        try
+        await using var cn = new SqlConnection(_options.Value.SqlConnectionString);
+        await cn.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 30 };
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            await using var cn = new SqlConnection(_options.Value.SqlConnectionString);
-            await cn.OpenAsync(ct).ConfigureAwait(false);
-            await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 30 };
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                rows.Add(new ActiveCaseInvoiceRow(
-                    CaseId: reader.GetInt64(0),
-                    ClientID: reader.GetString(1),
-                    Status: reader.GetString(2),
-                    WBS1: reader.GetString(3),
-                    InvoiceNumber: reader.GetString(4)));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "GetActiveCaseInvoicesAsync failed; returning empty list.");
+            rows.Add(new ActiveCaseInvoiceRow(
+                CaseId: reader.GetInt64(0),
+                ClientID: reader.GetString(1),
+                Status: reader.GetString(2),
+                WBS1: reader.GetString(3),
+                InvoiceNumber: reader.GetString(4)));
         }
 
         return rows;
@@ -111,11 +106,45 @@ WHERE cc.ClientID = @ClientID
             return Array.Empty<ClientArInvoiceRow>();
         }
 
-        // Performance: previous CTE-based version did multiple cross-linked-server
-        // round-trips (ARDeduped + InvoiceAmounts + PR), and the optimizer couldn't
-        // push the ClientID filter through. ~30s on KOR's 5-invoice clients.
-        // OPENQUERY runs the full AR+LedgerAR+PR join remotely on Deltek in one
-        // round-trip; we only LEFT JOIN to local Mcp.* tables here. ~1-2s.
+        var sql = BuildOpenArSql(clientId);
+
+        // D46: a failed read throws (the endpoint answers 500) instead of returning the rows read so far, or none,
+        // as if that were the client's whole open AR. A null invoice date is read as null, not as an exception.
+        var rows = new List<ClientArInvoiceRow>();
+        await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 60 };
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            rows.Add(new ClientArInvoiceRow(
+                WBS1: reader.GetString(0),
+                InvoiceNumber: reader.GetString(1),
+                ProjectName: reader.IsDBNull(2) ? null : reader.GetString(2),
+                Currency: reader.IsDBNull(3) ? "" : reader.GetString(3),
+                OriginalAmount: reader.IsDBNull(4) ? null : reader.GetDecimal(4),
+                OutstandingBalance: reader.IsDBNull(5) ? 0m : reader.GetDecimal(5),
+                InvoiceDate: reader.IsDBNull(6) ? null : reader.GetDateTime(6),
+                DaysOutstanding: reader.IsDBNull(7) ? null : reader.GetInt32(7),
+                ActiveCaseId: reader.IsDBNull(8) ? null : reader.GetInt64(8)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The open-AR picker query for one client (already checked against [A-Za-z0-9_-]).
+    /// Performance: OPENQUERY runs the AR + LedgerAR + PR join remotely on Deltek in one round-trip (~1-2 s; the
+    /// earlier cross-server CTE took ~30 s); only the local Mcp.* lookup runs here.
+    /// D47 (Codex 20 Dec): the invoice amount is summed over LedgerAR once per invoice. It used to join LedgerAR to
+    /// every AR phase row, so an invoice on two phases counted its amount twice (original 200, "paid" 100 on an
+    /// unpaid 100), and an INNER join dropped open AR with no IN line. Now: one amount per (WBS1, Invoice), LEFT
+    /// joined, NULL when unknown.
+    /// D49: one row per invoice. The active-case lookup is one OUTER APPLY, so a resolved link beside an active one
+    /// no longer yields a second, unlocked row.
+    /// </summary>
+    public static string BuildOpenArSql(string clientId)
+    {
         var inner = $@"
 WITH ARDeduped AS (
     SELECT WBS1, Invoice, MAX(InvoiceDate) AS InvoiceDate, SUM(InvBalanceSourceCurrency) AS OutstandingBalance
@@ -128,8 +157,7 @@ InvoiceAmounts AS (
            MAX(la.TransactionCurrencyCode) AS Currency,
            ABS(SUM(la.Amount)) AS OriginalAmount
     FROM C0000052267P_1_KOR00000000.dbo.LedgerAR la
-    INNER JOIN C0000052267P_1_KOR00000000.dbo.AR a
-        ON a.WBS1 = la.WBS1 AND a.Invoice = la.Invoice AND a.ClientID = '{clientId}'
+    INNER JOIN ARDeduped k ON k.WBS1 = la.WBS1 AND k.Invoice = la.Invoice
     WHERE la.TransType = 'IN'
     GROUP BY la.WBS1, la.Invoice
 )
@@ -138,51 +166,26 @@ SELECT a.WBS1, a.Invoice, pr.Name AS ProjectName,
        CONVERT(DATE, a.InvoiceDate) AS InvoiceDate,
        DATEDIFF(DAY, a.InvoiceDate, GETDATE()) AS DaysOutstanding
 FROM ARDeduped a
-INNER JOIN InvoiceAmounts ia ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
+LEFT JOIN InvoiceAmounts ia ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
 LEFT JOIN C0000052267P_1_KOR00000000.dbo.PR pr ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = ''
 WHERE a.OutstandingBalance > 0";
 
         // Wrap inner for OPENQUERY — every single quote in inner needs to be
         // doubled to survive the outer string literal.
         var quoted = inner.Replace("'", "''");
-        var sql = $@"
+        return $@"
 SELECT t.WBS1, t.Invoice AS InvoiceNumber, t.ProjectName, t.Currency,
        t.OriginalAmount, t.OutstandingBalance, t.InvoiceDate, t.DaysOutstanding,
-       cc.Id AS ActiveCaseId
+       ac.Id AS ActiveCaseId
 FROM OPENQUERY([DELTEK_VP], '{quoted}') AS t
-LEFT JOIN Mcp.CollectionsCaseInvoice cci
-    ON cci.WBS1 = t.WBS1 AND cci.InvoiceNumber = t.Invoice
-LEFT JOIN Mcp.CollectionsCase cc
-    ON cc.Id = cci.CaseId AND cc.Status <> N'Resolved'
+OUTER APPLY (
+    SELECT TOP 1 cc.Id
+    FROM Mcp.CollectionsCaseInvoice cci
+    INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId AND cc.Status <> N'Resolved'
+    WHERE cci.WBS1 = t.WBS1 AND cci.InvoiceNumber = t.Invoice
+    ORDER BY cc.Id
+) ac
 ORDER BY t.InvoiceDate ASC, t.Invoice ASC;";
-
-        var rows = new List<ClientArInvoiceRow>();
-        try
-        {
-            await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-            await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = 60 };
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                rows.Add(new ClientArInvoiceRow(
-                    WBS1: reader.GetString(0),
-                    InvoiceNumber: reader.GetString(1),
-                    ProjectName: reader.IsDBNull(2) ? null : reader.GetString(2),
-                    Currency: reader.IsDBNull(3) ? "" : reader.GetString(3),
-                    OriginalAmount: reader.IsDBNull(4) ? 0m : reader.GetDecimal(4),
-                    OutstandingBalance: reader.IsDBNull(5) ? 0m : reader.GetDecimal(5),
-                    InvoiceDate: reader.GetDateTime(6),
-                    DaysOutstanding: reader.GetInt32(7),
-                    ActiveCaseId: reader.IsDBNull(8) ? null : reader.GetInt64(8)));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to query open AR for client {ClientId}.", clientId);
-        }
-
-        return rows;
     }
 
     public async Task<long> InsertAsync(
@@ -290,42 +293,36 @@ FROM Mcp.CollectionsCaseInvoice
 WHERE CaseId = @Id
 ORDER BY AddedAt;";
 
-        try
+        // D46: null means the case does not exist (404). A failed read throws (500): it used to return null too,
+        // and the app then said "Case not found" about a case that was there.
+        await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+
+        CollectionsCaseRow? header;
+        await using (var cmd = new SqlCommand(headerSql, conn))
         {
-            await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-
-            CollectionsCaseRow? header;
-            await using (var cmd = new SqlCommand(headerSql, conn))
+            cmd.Parameters.AddWithValue("@Id", id);
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                cmd.Parameters.AddWithValue("@Id", id);
-                await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-                if (!await reader.ReadAsync(ct).ConfigureAwait(false))
-                {
-                    return null;
-                }
-
-                header = ReadRow(reader);
+                return null;
             }
 
-            var invoices = new List<CollectionsCaseInvoiceRow>();
-            await using (var cmd = new SqlCommand(invoiceSql, conn))
-            {
-                cmd.Parameters.AddWithValue("@Id", id);
-                await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-                while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                {
-                    invoices.Add(ReadInvoiceRow(reader));
-                }
-            }
+            header = ReadRow(reader);
+        }
 
-            return new CollectionsCaseDetailRow(header, invoices);
-        }
-        catch (Exception ex)
+        var invoices = new List<CollectionsCaseInvoiceRow>();
+        await using (var cmd = new SqlCommand(invoiceSql, conn))
         {
-            _logger.LogWarning(ex, "Failed to query collections case detail for {Id}.", id);
-            return null;
+            cmd.Parameters.AddWithValue("@Id", id);
+            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                invoices.Add(ReadInvoiceRow(reader));
+            }
         }
+
+        return new CollectionsCaseDetailRow(header, invoices);
     }
 
     private static async Task ReplaceInvoicesInternalAsync(
@@ -369,22 +366,16 @@ VALUES
         Action<SqlCommand>? configure,
         CancellationToken ct)
     {
+        // D46: a failed read throws (500) instead of publishing "0 cases".
         var rows = new List<CollectionsCaseRow>();
-        try
+        await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await using var cmd = new SqlCommand(sql, conn);
+        configure?.Invoke(cmd);
+        await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            await using var conn = new SqlConnection(_options.Value.SqlConnectionString);
-            await conn.OpenAsync(ct).ConfigureAwait(false);
-            await using var cmd = new SqlCommand(sql, conn);
-            configure?.Invoke(cmd);
-            await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                rows.Add(ReadRow(reader));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to query collections cases.");
+            rows.Add(ReadRow(reader));
         }
 
         return rows;

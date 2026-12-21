@@ -145,8 +145,9 @@
 
                 <TextBlock Grid.Row="0" Grid.Column="4" Text="Legal $ (optional)" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,8,8"
                            ToolTip="Dollar amount under formal legal recovery (lien, lawsuit, judgment). Often equals the sum of selected invoice outstandings — but you may also include interest, legal fees, or exclude items if your legal action covers a different scope. Optional."/>
-                <TextBox Grid.Row="0" Grid.Column="5"
-                         Text="{Binding LegalAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat={}{0:C2}}"
+                <TextBox Grid.Row="0" Grid.Column="5" x:Name="LegalAmountBox"
+                         AutomationProperties.Name="Legal amount"
+                         Text="{Binding LegalAmount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat={}{0:C2}, TargetNullValue=''}"
                          Margin="0,0,18,8"
                          ToolTip="Dollar amount under formal legal recovery (lien, lawsuit, judgment). Often equals the sum of selected invoice outstandings — but you may also include interest, legal fees, or exclude items if your legal action covers a different scope. Optional."/>
 

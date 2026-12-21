@@ -99,6 +99,16 @@ internal sealed class CollectionsViewModel : ObservableObject
         {
             if (SetField(ref _clientSearchText, value))
             {
+                // D52 (Codex 20 Dec): typing something else drops the earlier pick, so New Case cannot open the
+                // previous client while the new search is still running.
+                if (_selectedClientCandidate is not null
+                    && !string.Equals(_selectedClientCandidate.Name, value, StringComparison.Ordinal))
+                {
+                    _selectedClientCandidate = null;
+                    OnPropertyChanged(nameof(SelectedClientCandidate));
+                    OnPropertyChanged(nameof(CanCreateCase));
+                }
+
                 _ = SearchClientsAsync(value);
             }
         }
@@ -184,13 +194,18 @@ internal sealed class CollectionsViewModel : ObservableObject
         }
     }
 
+    private int _loadVersion;
+
+    /// <summary>
+    /// D51 (Codex 20 Dec): every request runs, and only the newest one is shown, with the header of the filter it
+    /// was asked with. It used to drop a request made while another was loading, so ticking Active only during an
+    /// all-cases load showed the old rows under the new header.
+    /// D46: a failed read keeps the last list on screen and says it is out of date; it used to clear to "0 cases".
+    /// </summary>
     private async Task RefreshAsync(CancellationToken ct = default)
     {
-        if (IsBusy)
-        {
-            return;
-        }
-
+        var version = ++_loadVersion;
+        var activeOnly = ActiveOnly;
         IsBusy = true;
         ErrorMessage = null;
         try
@@ -201,9 +216,10 @@ internal sealed class CollectionsViewModel : ObservableObject
                 return;
             }
 
-            var rows = ActiveOnly
+            var rows = activeOnly
                 ? await _client.GetActiveAsync(ct).ConfigureAwait(true)
                 : await _client.GetAllAsync(ct).ConfigureAwait(true);
+            if (version != _loadVersion) return;
 
             Cases.Clear();
             foreach (var row in rows.OrderByDescending(r => r.openedAt))
@@ -211,16 +227,19 @@ internal sealed class CollectionsViewModel : ObservableObject
                 Cases.Add(row);
             }
 
-            Header = ActiveOnly ? $"Collections  Active ({Cases.Count})" : $"Collections  All ({Cases.Count})";
+            Header = activeOnly ? $"Collections  Active ({Cases.Count})" : $"Collections  All ({Cases.Count})";
             LastUpdated = $"Loaded {DateTime.Now:yyyy-MM-dd HH:mm}";
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            if (version != _loadVersion) return;
+            ErrorMessage = Cases.Count > 0
+                ? $"{ex.Message} The list below is from the last successful load ({LastUpdated})."
+                : ex.Message;
         }
         finally
         {
-            IsBusy = false;
+            if (version == _loadVersion) IsBusy = false;
         }
     }
 }

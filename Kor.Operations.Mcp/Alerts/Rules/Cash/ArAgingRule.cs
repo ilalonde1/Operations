@@ -62,13 +62,15 @@ public sealed class ArAgingRule : IAlertRule
                     SUM(a.OutstandingBalance)                                 AS TotalOutstanding,
                     SUM(CASE WHEN DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
                              THEN a.OutstandingBalance ELSE 0 END)            AS Over90Outstanding
+                -- D106 (Codex 20 Dec): one NOT EXISTS against non-Resolved links. The old LEFT JOIN let a resolved
+                -- link pass an invoice that is also on an open case, and repeated its balance once per link.
                 FROM ARDeduped a
-                LEFT JOIN Mcp.CollectionsCaseInvoice cci
-                       ON cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
-                LEFT JOIN Mcp.CollectionsCase cc
-                       ON cc.Id = cci.CaseId
                 WHERE a.OutstandingBalance > 0
-                  AND (cci.Id IS NULL OR cc.Status = N'Resolved')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM Mcp.CollectionsCaseInvoice cci
+                      INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
+                      WHERE cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
+                        AND cc.Status <> N'Resolved')
                 GROUP BY a.ClientID
             ),
             Clients AS (
@@ -94,7 +96,7 @@ public sealed class ArAgingRule : IAlertRule
                 car.TotalOutstanding                              AS ClientTotalOutstanding,
                 car.Over90Outstanding                             AS ClientOver90Outstanding
             FROM ARDeduped a
-            INNER JOIN InvoiceAmounts ia
+            LEFT JOIN InvoiceAmounts ia
                 ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.PR pr
                 ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = ''
@@ -104,13 +106,13 @@ public sealed class ArAgingRule : IAlertRule
                 ON em.Employee = pr.ProjMgr
             LEFT JOIN ClientAR car
                 ON car.ClientID = a.ClientID
-            LEFT JOIN Mcp.CollectionsCaseInvoice cci
-                ON cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
-            LEFT JOIN Mcp.CollectionsCase cc
-                ON cc.Id = cci.CaseId
             WHERE a.OutstandingBalance >= 25000
               AND DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
-              AND (cci.Id IS NULL OR cc.Status = N'Resolved')
+              AND NOT EXISTS (
+                  SELECT 1 FROM Mcp.CollectionsCaseInvoice cci
+                  INNER JOIN Mcp.CollectionsCase cc ON cc.Id = cci.CaseId
+                  WHERE cci.WBS1 = a.WBS1 AND cci.InvoiceNumber = a.Invoice
+                    AND cc.Status <> N'Resolved')
             ORDER BY a.InvoiceDate ASC;";
 
         var alerts = new List<RichAlert>();

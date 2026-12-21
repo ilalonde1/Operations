@@ -57,14 +57,17 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         // SaveCommand takes an optional target-status string as CommandParameter.
         // null  = save with current status (e.g. the plain "Save" button keeps Open on a new case).
         // "Lien" / "Foreclosure" / "WriteOff" / "Resolved" = set status to that value, then save.
-        SaveCommand = new AsyncRelayCommand(p => SaveAsync(p as string), _ => !IsBusy && HasSelection);
-        ResolveCommand = new AsyncRelayCommand(_ => SaveAsync("Resolved"), _ => !IsBusy && HasSelection && IsEditMode && !string.Equals(_status, "Resolved", StringComparison.OrdinalIgnoreCase));
+        // D46 (Codex 20 Dec): nothing is saved from a list that failed to load. D48: Resolve needs no ticked
+        // invoice (a fully paid case keeps its invoices as "no longer open" and can be resolved).
+        // D54: Cancel is off while a save is running, so the window cannot close on a write still in flight.
+        SaveCommand = new AsyncRelayCommand(p => SaveAsync(p as string), _ => !IsBusy && !_loadFailed && HasSelection);
+        ResolveCommand = new AsyncRelayCommand(_ => SaveAsync("Resolved"), _ => !IsBusy && !_loadFailed && IsEditMode && !string.Equals(_status, "Resolved", StringComparison.OrdinalIgnoreCase));
         Invoices.CollectionChanged += OnInvoicesCollectionChanged;
         CancelCommand = new AsyncRelayCommand(_ =>
         {
             RaiseClose(false);
             return Task.CompletedTask;
-        });
+        }, _ => !IsBusy);
     }
 
     public event EventHandler<bool>? RequestClose;
@@ -133,10 +136,20 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         set => SetField(ref _lienExpiryDate, value);
     }
 
-    /// <summary>Lien expiry date is only relevant when status is Lien — UI shows the date picker conditionally.</summary>
+    /// <summary>
+    /// Lien expiry date is only relevant for a lien — shown when the case is a Lien, or when Mark Lien was pressed
+    /// without a date (D53: the date is asked for BEFORE the status changes, not after).
+    /// </summary>
     public Visibility LienExpiryVisibility =>
         string.Equals(_status, "Lien", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(_pendingStatus, "Lien", StringComparison.OrdinalIgnoreCase)
             ? Visibility.Visible : Visibility.Collapsed;
+
+    private string? _pendingStatus;
+    private bool _loadFailed;
+
+    /// <summary>D54: set by the window; true while a typed field (the legal amount) holds text that is not a number.</summary>
+    internal Func<bool>? HasInputErrors { get; set; }
 
     public bool IsBusy
     {
@@ -186,18 +199,11 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
 
     public ICommand CancelCommand { get; }
 
-    public int SelectedCount => Invoices.Count(r => r.IsChecked);
-    public decimal SelectedTotal => Invoices.Where(r => r.IsChecked).Sum(r => r.OutstandingBalance);
+    public int SelectedCount => CollectionsInvoicePicker.ToSave(Invoices).Count;
     public bool HasSelection => SelectedCount > 0;
-    public string SelectionSummary
-    {
-        get
-        {
-            if (Invoices.Count == 0) return "";
-            var enabled = Invoices.Count(r => r.IsEnabled);
-            return $"{SelectedCount} of {enabled} invoices selected — {SelectedTotal:C0} in collections";
-        }
-    }
+
+    /// <summary>D50: one total per currency (CAD and USD were added into one "$" figure).</summary>
+    public string SelectionSummary => CollectionsInvoicePicker.Summary(Invoices);
 
     private void OnInvoicesCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
@@ -223,7 +229,6 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
     private void NotifySelectionChanged()
     {
         OnPropertyChanged(nameof(SelectedCount));
-        OnPropertyChanged(nameof(SelectedTotal));
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectionSummary));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
@@ -257,6 +262,7 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
 
         IsBusy = true;
         ErrorMessage = null;
+        _loadFailed = false;
         try
         {
             // If we don't already have a friendly name (e.g. the case window was opened
@@ -279,12 +285,13 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
                 }
             }
 
-            var alreadyOnThisCase = new HashSet<(string Wbs1, string Inv)>();
+            IReadOnlyList<CollectionsCaseInvoiceDto> onThisCase = Array.Empty<CollectionsCaseInvoiceDto>();
             if (_caseId.HasValue)
             {
                 var detail = await _client.GetDetailAsync(_caseId.Value, ct).ConfigureAwait(true);
                 if (detail is null)
                 {
+                    _loadFailed = true;
                     ErrorMessage = $"Case #{_caseId} not found.";
                     return;
                 }
@@ -296,31 +303,22 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
                 LegalAmount = detail.header.legalAmount;
                 Notes = detail.header.notes;
                 LienExpiryDate = detail.header.lienExpiryDate;
-                foreach (var line in detail.invoices)
-                {
-                    alreadyOnThisCase.Add((line.wbS1, line.invoiceNumber));
-                }
+                onThisCase = detail.invoices;
             }
 
             var ar = await _client.GetArByClientAsync(_clientId, ct).ConfigureAwait(true);
 
             Invoices.Clear();
-            foreach (var inv in ar)
+            foreach (var row in CollectionsInvoicePicker.Build(ar, onThisCase, _caseId))
             {
-                var key = (inv.wbS1, inv.invoiceNumber);
-                var lockedToOther = inv.activeCaseId.HasValue && (!_caseId.HasValue || inv.activeCaseId.Value != _caseId.Value);
-                var row = new InvoicePickerRow(inv)
-                {
-                    IsEnabled = !lockedToOther,
-                    OtherCaseNote = lockedToOther ? $"on case #{inv.activeCaseId}" : null,
-                    IsChecked = alreadyOnThisCase.Contains(key),
-                };
                 Invoices.Add(row);
             }
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            // D46: a list that did not load is not a list to save from.
+            _loadFailed = true;
+            ErrorMessage = $"{ex.Message} Nothing can be saved until the case loads; close and open it again.";
         }
         finally
         {
@@ -339,63 +337,84 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         // persisting. Plain "Save" with no targetStatus skips this guard
         // because it doesn't change status — only the targeted-status buttons
         // (Mark Lien / Mark Foreclosure / Write Off / Resolve) trigger it.
-        if (!string.IsNullOrWhiteSpace(targetStatus) &&
-            !ConfirmStatusTransition(targetStatus))
+        if (_loadFailed)
         {
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(targetStatus))
+        // D54 (Codex 20 Dec): a legal amount that is not a number blocks the save; it used to save the last good value.
+        if (HasInputErrors?.Invoke() == true)
         {
-            Status = targetStatus;
+            ErrorMessage = "The legal amount is not a number. Correct it, or clear it, before saving.";
+            return;
         }
+
+        // D53: the new status is worked out, confirmed and validated FIRST, and only shown once the server has it.
+        // It used to change on screen before the lien date was asked for, and stay changed when the save failed.
+        var newStatus = string.IsNullOrWhiteSpace(targetStatus) ? _status : targetStatus;
+        var isLien = string.Equals(newStatus, "Lien", StringComparison.OrdinalIgnoreCase);
 
         // Validation: when persisting under Status=Lien, an expiry date is
         // required. BC builders' liens lapse one year after filing unless
         // extended; saving a Lien with no expiry date defeats the
         // LienExpiryRule alert that's supposed to flag the deadline.
-        if (string.Equals(_status, "Lien", StringComparison.OrdinalIgnoreCase) &&
-            !_lienExpiryDate.HasValue)
+        if (isLien && !_lienExpiryDate.HasValue)
         {
+            _pendingStatus = "Lien";
+            OnPropertyChanged(nameof(LienExpiryVisibility));
             MessageBox.Show(
-                "Set the lien expiry date before saving — it's how the alert system warns you before the lien lapses.",
+                "Set the lien expiry date (now shown below), then press Mark Lien again — it's how the alert system warns you before the lien lapses.",
                 "Collections — Lien expiry date required",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return;
         }
 
+        if (!string.IsNullOrWhiteSpace(targetStatus) &&
+            !ConfirmStatusTransition(targetStatus))
+        {
+            return;
+        }
+
         IsBusy = true;
         ErrorMessage = null;
+        var saved = false;
         try
         {
-            var picked = Invoices.Where(r => r.IsChecked)
-                .Select(r => new InvoiceRefDto(r.WBS1, r.InvoiceNumber))
-                .ToList();
+            var picked = CollectionsInvoicePicker.ToSave(Invoices);
 
             // Only persist LienExpiryDate when status is actually Lien — clears stale dates if you escalate to Foreclosure or back.
-            var lienExpiry = string.Equals(_status, "Lien", StringComparison.OrdinalIgnoreCase) ? _lienExpiryDate : null;
+            var lienExpiry = isLien ? _lienExpiryDate : null;
 
             if (_caseId.HasValue)
             {
-                var req = new UpdateCollectionsCaseRequestDto(_status, _legalAmount, _notes, picked, lienExpiry);
+                var req = new UpdateCollectionsCaseRequestDto(newStatus, _legalAmount, _notes, picked, lienExpiry);
                 await _client.UpdateCaseAsync(_caseId.Value, req, CancellationToken.None).ConfigureAwait(true);
             }
             else
             {
-                var req = new OpenCollectionsCaseRequestDto(_clientId, _status, _legalAmount, _notes, picked, lienExpiry);
+                var req = new OpenCollectionsCaseRequestDto(_clientId, newStatus, _legalAmount, _notes, picked, lienExpiry);
                 _caseId = await _client.OpenCaseAsync(req, CancellationToken.None).ConfigureAwait(true);
             }
 
-            RaiseClose(true);
+            _pendingStatus = null;
+            Status = newStatus;
+            saved = true;
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = $"Not saved: {ex.Message} The case still reads {_status}.";
         }
         finally
         {
             IsBusy = false;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+
+        // Closed only after IsBusy is off: the window refuses to close while a save is running (D54).
+        if (saved)
+        {
+            RaiseClose(true);
         }
     }
 

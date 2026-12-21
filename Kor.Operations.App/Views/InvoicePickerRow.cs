@@ -26,15 +26,21 @@ internal sealed class InvoicePickerRow : ObservableObject
 
     public decimal OutstandingBalance => Source.outstandingBalance;
 
-    public int DaysOutstanding => Source.daysOutstanding;
+    /// <summary>Null when Deltek has no invoice date for it (D46: it used to break the whole list).</summary>
+    public int? DaysOutstanding => Source.daysOutstanding;
 
     public string? OtherCaseNote { get; init; }
 
-    public DateTime InvoiceDate => Source.invoiceDate;
+    /// <summary>D48: already on this case (kept on save even when no longer open).</summary>
+    public bool IsCaseMember { get; init; }
 
-    public decimal OriginalAmount => Source.originalAmount;
+    public DateTime? InvoiceDate => Source.invoiceDate;
 
-    public decimal PaidAmount => Source.originalAmount - Source.outstandingBalance;
+    /// <summary>Null when the invoice's amount is not in the ledger (D47: shown blank, never guessed).</summary>
+    public decimal? OriginalAmount => Source.originalAmount;
+
+    /// <summary>Original less outstanding; null when the original is unknown.</summary>
+    public decimal? PaidAmount => Source.originalAmount is decimal original ? original - Source.outstandingBalance : null;
 
     public bool IsChecked
     {

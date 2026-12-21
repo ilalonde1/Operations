@@ -1,0 +1,50 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Text.RegularExpressions;
+using Kor.Operations.Mcp.Collections;
+using Xunit;
+
+namespace Kor.Operations.Mcp.Tests.Alerts;
+
+/// <summary>
+/// Codex whole audit of 20 Dec, D47, D49, D106: the SHAPE of the Collections SQL. Text only: it does not run the
+/// SQL or measure row counts (the live before/after read is recorded in the audit ledger). Same-class fault it
+/// would miss: a new join that fans out under another alias name.
+/// </summary>
+public sealed class CollectionsSqlShapeTests
+{
+    [Fact]
+    public void D47_InvoiceAmounts_IsSummedOncePerInvoice_NotPerArPhaseRow_AndLeftJoined()
+    {
+        var sql = CollectionsRepository.BuildOpenArSql("CL00439");
+        var amounts = Regex.Match(sql, @"InvoiceAmounts AS \((?<body>.*?)\n\)", RegexOptions.Singleline).Groups["body"].Value;
+        Assert.False(string.IsNullOrEmpty(amounts));
+        Assert.DoesNotMatch(@"(?i)JOIN\s+\S*dbo\.AR\b", amounts);          // no join to the per-phase AR rows
+        Assert.Matches(@"(?i)JOIN\s+ARDeduped\b", amounts);                // the one-row-per-invoice set
+        Assert.Matches(@"(?i)LEFT JOIN InvoiceAmounts ia", sql);            // open AR with no IN line is kept
+    }
+
+    [Fact]
+    public void D49_TheActiveCase_IsOneLookupPerInvoice()
+    {
+        var sql = CollectionsRepository.BuildOpenArSql("CL00439");
+        Assert.Contains("OUTER APPLY", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("LEFT JOIN Mcp.CollectionsCaseInvoice", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void D106_TheAgingAlert_ExcludesAnInvoiceOnAnyOpenCase_WithOneNotExists()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "Kor.Operations.Mcp", "Alerts", "Rules", "Cash", "ArAgingRule.cs"));
+        Assert.DoesNotContain("cci.Id IS NULL OR cc.Status = N'Resolved'", source, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(source, @"NOT EXISTS \(\s*SELECT 1 FROM Mcp\.CollectionsCaseInvoice").Count);
+    }
+
+    private static string RepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "Kor.Operations.Mcp", "Kor.Operations.Mcp.csproj"))) return d.FullName;
+        throw new DirectoryNotFoundException("Kor.Operations.Mcp not found above the test folder.");
+    }
+}

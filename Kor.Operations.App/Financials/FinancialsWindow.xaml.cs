@@ -225,13 +225,17 @@ namespace Kor.Operations.Financials
 
         private async void OpenClientCollectionsBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (_vm.SelectedClient is null) return;
-            var clientId = _vm.SelectedClient.ClientId;
+            // D52 (Codex 20 Dec): the ID and the name are taken together before the await (the selection can change
+            // while the lookup runs); a failed lookup stops here instead of opening a second case in new-case mode.
+            var selected = _vm.SelectedClient;
+            if (selected is null) return;
+            var clientId = selected.ClientId;
+            var clientName = selected.ClientName;
             if (string.IsNullOrWhiteSpace(clientId)) return;
 
             // If the client already has an active case, open it for editing;
             // otherwise the case window opens in new-case mode for that client.
-            long? caseId = null;
+            long? caseId;
             try
             {
                 var client = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.CollectionsClient>();
@@ -239,15 +243,24 @@ namespace Kor.Operations.Financials
                 var existing = actives.FirstOrDefault(c => string.Equals(c.clientID, clientId, StringComparison.Ordinal));
                 caseId = existing?.id;
             }
-            catch
+            catch (Exception ex)
             {
-                // Fall through to new-case mode if the lookup fails — user can still open a case.
+                MessageBox.Show(this,
+                    $"Could not check whether {clientName} already has a collections case, so none was opened.\n\n{ex.Message}",
+                    "Collections", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
 
             var caseWin = Kor.Operations.Services.AppServices.Get<CollectionsCaseWindow>();
-            caseWin.Initialize(clientId, _vm.SelectedClient.ClientName, caseId);
+            caseWin.Initialize(clientId, clientName, caseId);
             caseWin.Owner = this;
-            caseWin.ShowDialog();
+            if (caseWin.ShowDialog() == true)
+            {
+                // D52: a saved case changes this client's active / in-collections split; read it again.
+                _cts?.Cancel();
+                _cts = new CancellationTokenSource();
+                await _vm.RefreshAsync(forceRefresh: true, _cts.Token);
+            }
         }
 
         private void ShowEngineeringCapacityRisk_Click(object sender, RoutedEventArgs e)

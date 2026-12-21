@@ -13,6 +13,10 @@ internal partial class CollectionsCaseWindow : Window
         InitializeComponent();
         DataContext = _vm;
         _vm.RequestClose += OnRequestClose;
+        // D54 (Codex 20 Dec): a legal amount that is not a number blocks the save, and the window cannot be closed
+        // while a save is still being written.
+        _vm.HasInputErrors = () => System.Windows.Controls.Validation.GetHasError(LegalAmountBox);
+        Closing += (_, e) => { if (_vm.IsBusy) e.Cancel = true; };
         Loaded += CollectionsCaseWindow_Loaded;
     }
 
