@@ -12,8 +12,19 @@ work). No Debug app or test host of mine running. Not released firm-wide (Ian's 
   hard-coded org now empty; regionRollup test has the same weakness).
 - Omar US-entry dossier: Ian decided 18:2x "leave" - stays untracked, never to GitHub (#157101). Not waiting on him.
 
-**NEXT (proposed to Ian, not yet chosen):** row 2462 only owes its last check - fix fee92ab9 is on develop and deployed, staff sync ran 30 Nov (25 active, 39 deactivated; #141862, #145176); read one live report's recipient list back with 0 former staff, then close. Then 8517 (Jim's
-Friday reminder email); 10410 when convenient. Board: 17 open, 20 blocked + 10410.
+**NEXT - Ian's choice, 20 Dec 21:0x (#157535): board row 10431, a how-to + videos for Financials so he can release it to
+partners.** "I think my next steps are a how to and some videos so I can release the financials to partners." Reuse the
+Standard Details V41 how-to method, do not build a new pipeline: Framework lanes/2026-12-18/ PLAN-SD-HOWTO-V41-FILMING.md,
+PROGRESS-SD-HOWTO-V41-FILM.md, BRIEF/PROMPT-SD-HOWTO-V41-PREP.md, BRIEF/PROMPT-SD-HOWTO-FRAME-CHECK.md,
+LEDGER-SD-HOWTO-FRAMES.md; scripts in Documents\KOR Demo Videos (record #157007). Order: (1) read those; (2) write the
+outline - which partner question each video and page answers, which screens (Overview bar + views, Budget assumptions,
+Analytics & Insights incl. Performance Summary grades, trust box, review sheet, Staff Utilization, Collections, KPI
+Dictionary) - and ask Ian: live firm numbers or a fixed snapshot, and may staff names appear; (3) film on KOR-1001 only on
+his go; (4) frame-check every picture and video; (5) nothing to partners without his word. KOR-1001 already runs the
+current Financials (0e723ba1).
+
+**After that (small):** row 2462 only owes its last check - fix fee92ab9 is on develop and deployed, staff sync ran 30 Nov (25 active, 39 deactivated; #141862, #145176); read one live report's recipient list back with 0 former staff, then close. Then 8517 (Jim's
+Friday reminder email); 10410 when convenient. Board: 17 open + 10410 + 10431, 20 blocked.
 
 **Earlier this session - Row 10373 DONE** (closed 19:12 with evidence): origin/develop 15a42def. Rename to "Analytics & Insights" (window, Help,
 launcher card, Ask provider, KPI Dictionary category 41 of 41) + the Financials Overview bar as cards (Which projects? /
