@@ -887,7 +887,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); 0% and 0% together means the group has no production hours (D103).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
@@ -981,7 +981,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); 0% and 0% together means the group has no production hours (D103).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
@@ -1097,7 +1097,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding WeightedDraftPct, StringFormat='\{0:P0\}'}" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours (Eng% + Draft% = 100%)">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); 0% and 0% together means the group has no production hours (D103).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"

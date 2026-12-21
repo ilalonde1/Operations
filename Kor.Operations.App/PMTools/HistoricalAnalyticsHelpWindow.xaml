@@ -129,7 +129,8 @@
                 </TextBlock>
 
                 <!-- VIEW MODES -->
-                <TextBlock Text="THE FOUR VIEW MODES" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
+                <!-- D105 (Codex 20 Dec): no number in the heading (it said four beside seven view cards); every card is described below. -->
+                <TextBlock Text="THE VIEWS" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Projects</Run> — every project, one row each. Click to see details. This is where you dig into individual projects.
                 </TextBlock>
@@ -165,6 +166,9 @@
                 </ItemsControl>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Fee Bands</Run> — groups projects by fee size ($0-$25K, $25K-$50K, etc). Shows how metrics change with project size. The "Med $/Hr" column shows the median billing rate for each band.
+                </TextBlock>
+                <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
+                    <Run FontWeight="SemiBold">Construction Type</Run> — groups projects by structural system, with jobs that have none recorded in a "(No type)" row. Shows how $/hr, the eng/draft split and estimate accuracy differ between systems.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
                     <Run FontWeight="SemiBold">YoY Trend</Run> — groups projects by the year they were opened. Shows how the firm's metrics are changing over time. Are we getting more efficient? Is $/hr going up or down?

@@ -185,6 +185,19 @@ namespace Kor.Operations.PMTools
             $"and how much their jobs earn per hour for their size ({Pct(PerformanceScoring.EfficiencyWeight)}).";
         /// <summary>"40%" in every culture, as GradeLegendMeasures writes BdCreditWeight (review 5793).</summary>
         internal static string Pct(double share) => share.ToString("0%", System.Globalization.CultureInfo.InvariantCulture);
+        private static string Inv(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>D103 (Codex 20 Dec): the eng / draft split. The two shares add to 1 whenever there are production hours,
+        /// so both 0 means none: a dash, not "0% / 0%". Each share is rounded on its own, so they can show 1 point off 100%.</summary>
+        internal static string SplitText(double engPct, double draftPct)
+            => engPct == 0 && draftPct == 0 ? "— (no production hours)" : $"{engPct:P0} / {draftPct:P0}";
+
+        /// <summary>D39 (Codex 20 Dec): the score's arithmetic with its real inputs (one decimal), the unrounded result
+        /// (PerformanceScoring.UnclampedFromParts, the rule itself) and the grade score it rounds and holds to.</summary>
+        internal static string ScoreEquation(double billablePart, double valuePart)
+            => $"{PerformanceScoring.TypicalScore:0} + {Inv(PerformanceScoring.BillableWeight)}×({Inv(billablePart)}−100) + " +
+               $"{Inv(PerformanceScoring.EfficiencyWeight)}×({Inv(valuePart)}−100) = {Inv(PerformanceScoring.UnclampedFromParts(billablePart, valuePart))}" +
+               $" → {PerformanceScoring.ScoreFromParts(billablePart, valuePart):0}";
         public string EmptyDetailText => IsPerformanceSummaryView
             ? "← Click a person's name in the list to see their grade explained and the actions to improve it."
             : "Click a row in the list to view details here.";
@@ -322,7 +335,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("HOURS", "#16A34A"),
                 new DetailMetric("Engineering Hours", row.TotalEngHrs.ToString("N0"), "Total engineering + checking hours"),
                 new DetailMetric("Drafting Hours", row.TotalDraftHrs.ToString("N0"), "Total drafting hours"),
-                new DetailMetric("Eng / Draft Split", $"{row.EngPct:P0} / {row.DraftPct:P0}", "Production time split"),
+                new DetailMetric("Eng / Draft Split", SplitText(row.EngPct, row.DraftPct), "Production time split"),
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work."),
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
@@ -370,6 +383,9 @@ namespace Kor.Operations.PMTools
         public bool HasSelectedEmployee => _selectedEmployee is not null && IsPerformanceSummaryView;
         /// <summary>No person open (a view change): the review-sheet button hides.</summary>
         public void ClearSelectedEmployee() => SelectedEmployee = null;
+
+        /// <summary>D36: the detail line that stands in for the saved-quarter trend when it cannot be read.</summary>
+        internal const string SavedQuartersLabel = "Saved quarterly grades";
 
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)
         {
@@ -423,8 +439,22 @@ namespace Kor.Operations.PMTools
                             "Snapshots save automatically each quarter when this view loads."));
                     }
                 }
+                else
+                {
+                    // D36 (Codex 20 Dec, second half): no store to read is said, not shown as a missing section.
+                    trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Not available",
+                        "The saved quarterly grades are kept in KorTransmittals, and this app has no connection to it."));
+                }
             }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Failed to load employee trend data."); }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Failed to load employee trend data.");
+                // D36 (Codex 20 Dec, second half): a failed read used to drop this part of the detail with only a log line.
+                if (!ReferenceEquals(SelectedEmployee, row)) return;   // D34: a late failure does not touch another person
+                trendMetrics.Clear();
+                trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Could not be read",
+                    "The saved quarterly grades could not be read from KorTransmittals. Select the person again to retry."));
+            }
             var months = EmployeePerformanceService.ReviewWindowMonths;
             var metrics = new List<DetailMetric>
             {
@@ -437,7 +467,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header($"LAST {months} MONTHS (THE REVIEW PERIOD)", "#2563EB"),
                 new DetailMetric("Projects Worked On", row.ProjectCount.ToString(), "Projects with this person's engineering or drafting hours in the period"),
                 new DetailMetric("Production Hours", (row.TotalEngHrs + row.TotalDraftHrs).ToString("N0"), $"Engineering + checking + drafting hours in the period; under {EmployeePerformanceService.MinGradeProductionHours:N0} there is no grade"),
-                new DetailMetric("Eng / Draft Split", $"{row.EngPct:P0} / {row.DraftPct:P0}", "Production time split between engineering and drafting"),
+                new DetailMetric("Eng / Draft Split", SplitText(row.EngPct, row.DraftPct), "Production time split between engineering and drafting"),
                 new DetailMetric("All Hours (incl. leave)", (row.TotalAllHrs + row.LeaveHrs).ToString("N0"), "Every hour in the period, every labor code, leave included"),
                 new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
                 new DetailMetric("Billable %", row.BillablePct.ToString("P0"), $"Hours on real project numbers, plus BD / marketing hours at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
@@ -456,7 +486,10 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.BillableWeight)}."),
                 new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.EfficiencyWeight)}."),
                 new DetailMetric("Billable Time Trend", row.BillableTrendDisplay, row.BillableTrendExplained),
-                new DetailMetric("How the Score Is Made", row.HasGrade ? $"{PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.BillableRateScore:N0}−100) + {PerformanceScoring.EfficiencyWeight.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}×({row.EfficiencyScore:N0}−100)" : "—", $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. Each 1% better or worse than typical moves the score about 1 point. Held within 0–100."),
+                // D39 (Codex 20 Dec): the parts to one decimal and the unrounded result, so the sum can be checked (the
+                // parts used to be rounded first: 100.49 and 100.51 showed as 100 and 101), and the real weights.
+                new DetailMetric("How the Score Is Made", row.HasGrade ? ScoreEquation(row.BillableRateScore, row.EfficiencyScore) : "—",
+                    $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. One point on billable vs typical moves the score {Inv(PerformanceScoring.BillableWeight)} point; one point on value vs typical moves it {Inv(PerformanceScoring.EfficiencyWeight)} point. The result is rounded and held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
                 new DetailMetric("Primary Type", string.IsNullOrWhiteSpace(row.PrimaryConstructionType) ? "—" : row.PrimaryConstructionType, "Construction type where this person spent the most hours in the period"),
@@ -494,7 +527,7 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
             foreach (var w in row.Working.Take(25))
                 metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
-                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}. This person's hours here in the period: {w.Hours:N0}."));
+                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00} (D39). This person's hours here in the period: {w.Hours:N0}."));
             if (row.Working.Count > 25)
                 metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
             metrics.Add(DetailMetric.Explanation(
@@ -526,7 +559,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour — the real rate"),
                 new DetailMetric("Median Fee Per Hour", row.MedianFeePerHr.ToString("$#,##0"), "Typical $/hr — less affected by outliers"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Production time split"),
+                new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Production time split"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
@@ -554,7 +587,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — varies by construction type"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
                 new DetailMetric("Median Fee Per Hour", row.MedianFeePerHr.ToString("$#,##0"), "Typical $/hr for this type"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Concrete vs wood frame can differ significantly"),
+                new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Concrete vs wood frame can differ significantly"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
@@ -580,7 +613,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0") + (row.IsInProgress ? " (in progress)" : ""), "Fee per production hour — is the firm getting more efficient?"),
                 new DetailMetric("Fee On Active Jobs", row.ActiveFeePct.ToString("P0"), "Share of this year's fee on jobs still active in Deltek"),
                 new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
-                new DetailMetric("Eng / Draft Split", $"{row.WeightedEngPct:P0} / {row.WeightedDraftPct:P0}", "Production time split this year"),
+                new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Production time split this year"),
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee went to outside firms"),
                 new DetailMetric("Firm Billable %", row.FirmBillablePct.ToString("P0"), "What % of the firm's hours went to real projects (not overhead/vacation)"),
 

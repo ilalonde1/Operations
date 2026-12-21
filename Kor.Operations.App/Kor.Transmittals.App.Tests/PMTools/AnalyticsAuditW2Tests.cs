@@ -318,6 +318,85 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Contains("Fee/Hr Distribution (people", people);
     }
 
+    // ── D36 (second half): a saved-quarter read that fails or cannot run says so in the detail ──────
+
+    [Fact]
+    public async System.Threading.Tasks.Task D36_ASnapshotReadThatCannotRun_SaysSo_InsteadOfDroppingTheTrend()
+    {
+        // In the test host there is no KorTransmittals connection (AppServices not configured or empty), which is the
+        // path a failed or impossible read takes in the app.
+        var vm = new HistoricalAnalyticsViewModel();
+        await vm.SetEmployeeSummaryDetail(new EmployeeSummaryRow { EmployeeId = "E1", EmployeeName = "Alice" });
+
+        var trend = vm.DetailMetrics.SingleOrDefault(m => m.Label == "Saved quarterly grades");
+        Assert.NotNull(trend);
+        Assert.Contains("not", trend!.Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ── D39: the score's working shows its real inputs, weights and the index floor ─────────────
+
+    [Fact]
+    public async System.Threading.Tasks.Task D39_TheEquationUsesTheUnroundedParts_AndTheWeightsAreStated()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        await vm.SetEmployeeSummaryDetail(new EmployeeSummaryRow
+        {
+            EmployeeId = "E1", EmployeeName = "Alice", GradeRole = "Engineering", HasGrade = true,
+            BillableRateScore = 100.49, EfficiencyScore = 100.51,
+        });
+
+        var how = vm.DetailMetrics.Single(m => m.Label == "How the Score Is Made");
+        var raw = PerformanceScoring.UnclampedFromParts(100.49, 100.51);                  // 75.502
+        Assert.Contains(raw.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), how.Value);
+        Assert.Contains("100.5", how.Value);                                              // 100.49 and 100.51 are not shown as 100 and 101
+        Assert.DoesNotContain("about 1 point", how.Tooltip);
+        Assert.Contains("0.4 point", how.Tooltip);
+        Assert.Contains("0.6 point", how.Tooltip);
+    }
+
+    [Fact]
+    public void D39_TheWorkingLine_NamesTheFloorTheValueEstimateUses()
+    {
+        var src = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs");
+        Assert.Contains("ContributionModel.IndexFloor", src);
+        var fit = Source("Kor.Operations.Business", "Analytics", "ContributionModel.cs");
+        Assert.Contains("Math.Clamp(EmployeePerformanceService.ProjectIndex(t.P, bandMedians)!.Value, IndexFloor,", fit);
+    }
+
+    // ── D103: no production hours is a dash, not 0% / 0% ────────────────────────────────────────
+
+    [Fact]
+    public void D103_ATypeWithFeesButNoProductionHours_ShowsADashForTheSplit()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.ApplyQuickPick("everything");
+        vm.SetRows(new List<HistoricalProjectRow> { Typed("1", "Steel", fee: 10_000, eng: 0, open: Jan1) });
+        vm.ApplyQuickPick("everything");
+
+        vm.SetConstructionTypeDetail(vm.ConstructionTypeRows.Single(r => r.ConstructionType == "Steel"));
+
+        var split = vm.DetailMetrics.Single(m => m.Label == "Eng / Draft Split");
+        Assert.StartsWith("—", split.Value);
+        Assert.Equal("— (no production hours)", HistoricalAnalyticsViewModel.SplitText(0, 0));
+        Assert.Equal($"{0.6:P0} / {0.4:P0}", HistoricalAnalyticsViewModel.SplitText(0.6, 0.4));
+    }
+
+    // ── D105: Help names every view and puts no number on them ──────────────────────────────────
+
+    [Fact]
+    public void D105_HelpDescribesEveryViewCard_AndCountsNone()
+    {
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
+        var start = help.IndexOf("<!-- VIEW MODES -->", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var section = help[start..];
+
+        Assert.DoesNotMatch(new Regex(@"THE (TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|\d+) VIEW", RegexOptions.IgnoreCase), help);
+        var vm = new HistoricalAnalyticsViewModel();
+        foreach (var card in vm.ViewCards)
+            Assert.Contains($"<Run FontWeight=\"SemiBold\">{card.Name}</Run>", section);
+    }
+
     [Fact]
     public void D23_NoOpenAR_IsMarkedAsNoExposure()
     {
