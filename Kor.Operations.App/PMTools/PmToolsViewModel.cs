@@ -664,22 +664,7 @@ namespace Kor.Operations.PMTools
         }
 
         private void BuildUtilizationPmOptions(List<FinancialsProjectRow> rows)
-        {
-            var keep = SelectedUtilizationPm;
-            var pms = rows
-                .Select(r => (r.Pm ?? "").Trim())
-                .Where(s => s.Length > 0)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            UtilizationPmOptions.Clear();
-            UtilizationPmOptions.Add("All");
-            foreach (var pm in pms)
-                UtilizationPmOptions.Add(pm);
-
-            SelectedUtilizationPm = UtilizationPmOptions.Contains(keep) ? keep : "All";
-        }
+            => SelectedUtilizationPm = UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm);
 
         private void BuildConstructionTypeOptions(List<FinancialsProjectRow> rows)
         {
@@ -836,31 +821,7 @@ namespace Kor.Operations.PMTools
         }
 
         private bool MatchesUtilizationFilters(string pmValue, string riskValue, string projectName, string wbs1)
-        {
-            if (!string.IsNullOrEmpty(_selectedUtilizationPm) &&
-                _selectedUtilizationPm != "All" &&
-                !string.Equals(pmValue, _selectedUtilizationPm, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (!string.IsNullOrEmpty(_selectedUtilizationRisk) &&
-                _selectedUtilizationRisk != "All" &&
-                !string.Equals(riskValue, _selectedUtilizationRisk, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            var q = (_utilizationSearchText ?? "").Trim();
-            if (q.Length > 0 &&
-                (projectName ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 &&
-                (wbs1 ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0)
-            {
-                return false;
-            }
-
-            return true;
-        }
+            => UtilizationRow.MatchesFilters(_selectedUtilizationPm, _selectedUtilizationRisk, _utilizationSearchText, pmValue, riskValue, projectName, wbs1);
 
         // ── IAiContextProvider ──────────────────────────────────────────
 

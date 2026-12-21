@@ -317,10 +317,11 @@ public sealed class OneDefinitionPerMetricTests
         // Row 10464 (C2 NEW INSTANCE 3): every row built from a project takes its confidence level from the badge's one
         // mapping; the 'At risk' rule is held once (TheConfidenceLevel_AndTheAtRiskRule_AreEachHeldOnce).
         ["FromProject"] = ("DeliveryConfidenceCalculator.LevelOf", null),
+        // Row 10464 (C2 NEW INSTANCE 4): the Overview's and PM Tools' utilization tabs filter and list PMs by one rule.
+        ["MatchesUtilizationFilters"] = ("UtilizationRow.MatchesFilters", null),
+        ["BuildUtilizationPmOptions"] = ("UtilizationRow.RebuildPmOptions", null),
 
         // KNOWN COPIES, 21 Dec, row 10464 (NEW INSTANCES in the C2 ledger): one rule in two or more places.
-        ["MatchesUtilizationFilters"] = (null, KnownCopy + "the utilization scope filter, once in FinancialsViewModel and once in PmToolsViewModel"),
-        ["BuildUtilizationPmOptions"] = (null, KnownCopy + "the utilization PM list, once in FinancialsViewModel and once in PmToolsViewModel"),
         ["AppendTrendBlock"] = (null, KnownCopy + "the trend text for Ask AI, identical in the Billed and GL P&L presenters"),
         ["BuildSparklinePoints"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (11 lines differ, 21 Dec)"),
         ["RenderBarsBehindLine"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (34 lines differ)"),
