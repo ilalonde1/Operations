@@ -12,9 +12,14 @@ namespace Kor.Operations.Financials
         public int CriticalCount { get; }
         public int TotalProjects { get; }
 
-        public string HealthyTooltip => $"{HealthyCount} projects - Healthy";
-        public string WatchTooltip => $"{WatchCount} projects - Watch";
-        public string CriticalTooltip => $"{CriticalCount} projects - Critical";
+        // D92 (Codex 20 Dec): the stored series has three buckets; the names say which levels each one holds.
+        public const string HealthyLabel = "High Confidence or Watch";
+        public const string WatchLabel = "At Risk";
+        public const string CriticalLabel = "Critical";
+
+        public string HealthyTooltip => $"{HealthyCount} projects - {HealthyLabel}";
+        public string WatchTooltip => $"{WatchCount} projects - {WatchLabel}";
+        public string CriticalTooltip => $"{CriticalCount} projects - {CriticalLabel}";
 
         public PortfolioTrendPoint(DateTime snapshotDate, int healthy, int watch, int critical, int total)
         {

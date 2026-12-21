@@ -44,7 +44,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Reveals whether pressure is systemic or improving over time.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses weekly snapshots to trend counts by Delivery Risk level.",
+                "Uses weekly snapshots (the last one in each week) of three groups: High Confidence or Watch, At Risk, and Critical. Watch is counted with High Confidence in this series; the four-level counts on screen are today's only.",
             Formula = ""
         };
         d["RiskDrivers"] = new FinancialMetricDefinition

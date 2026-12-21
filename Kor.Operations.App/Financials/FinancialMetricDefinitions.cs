@@ -172,10 +172,18 @@ namespace Kor.Operations.Financials
         private static readonly System.Lazy<Dictionary<string, string>> DisplayNameToKey =
             new(() =>
             {
+                // D95 (Codex 20 Dec): a display name used by two definitions (e.g. two meanings of Backlog) resolves to
+                // nothing rather than to whichever came first; the caller then uses its own key.
                 var m = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+                var ambiguous = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
                 foreach (var kv in Definitions)
-                    if (!string.IsNullOrWhiteSpace(kv.Value.DisplayName) && !m.ContainsKey(kv.Value.DisplayName))
-                        m[kv.Value.DisplayName] = kv.Key;
+                {
+                    var name = kv.Value.DisplayName;
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    if (m.ContainsKey(name)) ambiguous.Add(name);
+                    else m[name] = kv.Key;
+                }
+                foreach (var name in ambiguous) m.Remove(name);
                 return m;
             });
 

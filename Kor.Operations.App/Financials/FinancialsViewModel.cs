@@ -162,6 +162,19 @@ namespace Kor.Operations.Financials
         public double ForecastNext12 { get; private set; }
         public double ForecastMonthsOfBacklog { get; private set; }
         public double ForecastChartMaxValue { get; private set; }
+        // D94 (Codex 20 Dec): the chart's scale is the largest month of either sign; months below zero draw under a zero
+        // line in an area this tall (0 when no month is negative). 110 = the bar converter's MaxHeight in the window.
+        public double ForecastChartNegativeAreaHeight { get; private set; }
+        internal const double ChartBarMaxHeight = 110;
+
+        internal static (double Scale, double NegativeAreaHeight) ChartScale(IEnumerable<double> revenues)
+        {
+            var list = revenues.ToList();
+            if (list.Count == 0) return (0, 0);
+            var scale = list.Max(v => Math.Abs(v));
+            var lowest = list.Min();
+            return (scale, scale > 0 && lowest < 0 ? -lowest / scale * ChartBarMaxHeight : 0);
+        }
         public string ForecastBaselineDisplay { get; private set; } = "—";
         // D14 (Codex 20 Dec): the backlog is the rows on screen; the pace is firm-wide. On the hot list the backlog is
         // labelled as the hot list's and the runway (backlog / firm pace) is not shown, since it mixes the two scopes.
@@ -214,6 +227,7 @@ namespace Kor.Operations.Financials
                 ForecastNext12 = 0;
                 ForecastMonthsOfBacklog = 0;
                 ForecastChartMaxValue = 0;
+                ForecastChartNegativeAreaHeight = 0;
                 ForecastBaselineDisplay = "—";
                 NotifyForecastProperties();
                 return;
@@ -245,7 +259,7 @@ namespace Kor.Operations.Financials
                 ForecastNext6 = 0;
                 ForecastNext12 = 0;
                 ForecastMonthsOfBacklog = 0;
-                ForecastChartMaxValue = ForecastTimeline.Count > 0 ? ForecastTimeline.Max(m => m.Revenue) : 0;
+                (ForecastChartMaxValue, ForecastChartNegativeAreaHeight) = ChartScale(ForecastTimeline.Select(m => m.Revenue));
                 ForecastBaselineDisplay = "(insufficient complete history)";
                 NotifyForecastProperties();
                 return;
@@ -349,9 +363,7 @@ namespace Kor.Operations.Financials
             // Months-of-runway: backlog ÷ baseline. Independent "no-new-wins" warning.
             ForecastMonthsOfBacklog = MonthsOfRunway(ForecastBacklog, baseline, backlogIsFirmWide) ?? 0;
 
-            ForecastChartMaxValue = ForecastTimeline.Count > 0
-                ? ForecastTimeline.Max(m => m.Revenue)
-                : 0;
+            (ForecastChartMaxValue, ForecastChartNegativeAreaHeight) = ChartScale(ForecastTimeline.Select(m => m.Revenue));
 
             NotifyForecastProperties();
         }
@@ -409,6 +421,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ForecastNext12));
             OnPropertyChanged(nameof(ForecastMonthsOfBacklog));
             OnPropertyChanged(nameof(ForecastChartMaxValue));
+            OnPropertyChanged(nameof(ForecastChartNegativeAreaHeight));
             OnPropertyChanged(nameof(ForecastBaselineDisplay));
             OnPropertyChanged(nameof(ForecastBacklogIsFirmWide));
             OnPropertyChanged(nameof(ForecastBacklogTitle));
@@ -504,6 +517,22 @@ namespace Kor.Operations.Financials
         }
 
         public Visibility DataStateVisibility => string.IsNullOrEmpty(DataStateMessage) ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>D90 (Codex 20 Dec): the configured USD to CAD rate / year table, when a value was not used.</summary>
+        public string? FxConfigWarning => FxConfigProblems(_financialsOptions);
+        public Visibility FxConfigWarningVisibility => string.IsNullOrEmpty(FxConfigWarning) ? Visibility.Collapsed : Visibility.Visible;
+
+        internal static string? FxConfigProblems(FinancialsOptions? options)
+        {
+            if (options is null) return null;
+            var problems = new List<string>();
+            if (OrgFx.RateConfigProblem("Financials.Billed.UsdToCadRate", options.BilledUsdToCadRate) is { } billed) problems.Add(billed);
+            if (OrgFx.RateConfigProblem("Financials.Cash.UsdToCadRate", options.CashUsdToCadRate) is { } cash) problems.Add(cash);
+            OrgFx.ParseUsdToCadRateTable(options.UsdToCadRateByYear, out var rejected);
+            if (rejected.Count > 0)
+                problems.Add($"Financials.Billed.UsdToCadRateByYear: {string.Join(", ", rejected.Select(r => $"\"{r}\""))} could not be read (write year:rate, e.g. 2025:1.3985) and is not used.");
+            return problems.Count == 0 ? null : string.Join(" ", problems);
+        }
 
         public int SectionIndex
         {
