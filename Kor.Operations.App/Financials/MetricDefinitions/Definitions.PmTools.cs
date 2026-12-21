@@ -70,7 +70,7 @@ internal static partial class FinancialMetricDefinitions
                 "Engineering hours budgeted for this project.\n\n" +
                 "Purple italic with * = estimated — KOR does not budget hours in Deltek.\n\n" +
                 "HOW ESTIMATES ARE CALCULATED:\n" +
-                "Primary: Peer-based — finds similar completed projects (fee ±50%, same construction type/phase, 50+ hrs) and uses their median eng hours.\n" +
+                "Primary: Peer-based — finds 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee and uses their median eng hours.\n" +
                 "Fallback: Formula — (Fee / Target) × (Combined / EngRate). Only used when fewer than 3 peers found.\n\n" +
                 "The peer-based approach is much more accurate because it accounts for construction type and project complexity, not just fee.",
             Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / EngRate)"
@@ -110,7 +110,7 @@ internal static partial class FinancialMetricDefinitions
                 "Drafting hours budgeted for this project.\n\n" +
                 "Purple italic with * = estimated — KOR does not budget hours in Deltek.\n\n" +
                 "HOW ESTIMATES ARE CALCULATED:\n" +
-                "Primary: Peer-based — finds similar completed projects (fee ±50%, same construction type/phase, 50+ hrs) and uses their median draft hours.\n" +
+                "Primary: Peer-based — finds 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee and uses their median draft hours.\n" +
                 "Fallback: Formula — (Fee / Target) × (Combined / DraftRate). Only used when fewer than 3 peers found.\n\n" +
                 "The peer-based approach is much more accurate because it accounts for construction type and project complexity, not just fee.",
             Formula = "Primary: Peer median | Fallback: (Fee / Target) × (Combined / DraftRate)"

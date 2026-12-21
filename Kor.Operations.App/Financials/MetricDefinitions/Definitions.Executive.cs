@@ -80,7 +80,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "WIP (Unbilled Earned)",
             Description =
                 "WHAT:\n" +
-                "Earned revenue not yet invoiced (contract asset) for the watchlist portfolio.\n\n" +
+                "Earned revenue not yet invoiced (contract asset) for the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows delivery progress that has not been converted into invoices yet, and highlights overbilling risk.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -108,12 +108,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Backlog",
             Description =
                 "WHAT:\n" +
-                "Remaining contracted fee not yet billed across all active firmwide projects.\n\n" +
+                "Remaining contracted fee not yet billed across the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on active work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Firmwide across PR.Status='A' projects. TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = SUM(PRSummaryMain posted) + LedgerAR unposted overlay (covers Deltek's ~3-month close lag). Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD. This is the same calculation get_backlog and the WPF Financials window use.",
-            Formula = "Firmwide Backlog = SUM_active(PR.Fee + HourlyRevenue) - (SUM(PRSummaryMain.Billed) + LedgerAR unposted overlay)"
+                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (D96, Codex 20 Dec: on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = SUM(PRSummaryMain posted) + LedgerAR unposted overlay (covers Deltek's ~3-month close lag). Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
+            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - (SUM(PRSummaryMain.Billed) + LedgerAR unposted overlay)"
         };
         d["Exec_BillingsToDate"] = new FinancialMetricDefinition
         {
@@ -121,12 +121,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billings To Date",
             Description =
                 "WHAT:\n" +
-                "Total fee billed to date across watchlist projects.\n\n" +
+                "Total fee billed to date across the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows invoicing progress and realized billings against the portfolio fee base.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums Total Fee Billed across watchlist projects (no period filter in this KPI card).",
-            Formula = "SUM(TotalFeeBilled) over watchlist projects"
+                "Sums Total Fee Billed across the projects in the current scope (the hot list or All active, as chosen on the Financials window) (no period filter in this KPI card).",
+            Formula = "SUM(TotalFeeBilled) over the projects in the current scope"
         };
         d["Exec_ProjectsOverBudget"] = new FinancialMetricDefinition
         {
@@ -134,7 +134,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Projects Over Budget",
             Description =
                 "WHAT:\n" +
-                "Count of watchlist projects where engineering hours consumed are above the engineering budget.\n\n" +
+                "Count of the projects in the current scope (the hot list or All active, as chosen on the Financials window) where engineering hours consumed are above the engineering budget.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Flags immediate delivery overrun and margin pressure that needs PM action.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -245,12 +245,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "AR Outstanding (Recent Months)",
             Description =
                 "WHAT:\n" +
-                "Period-end AR outstanding trend over recent months for watchlist projects.\n\n" +
+                "Period-end AR outstanding trend over recent months for the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows whether unpaid invoiced balances are improving or accumulating.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "For each closed period, sums PRSummaryMain.AR across watchlist WBS1 and trends the recent series.",
-            Formula = "ARSeries(period) = SUM(PRSummaryMain.AR) by period (watchlist)"
+                "PRSummaryMain.AR is each period's CHANGE in receivables, so the balance at each closed period is the running total of every change up to it (period 0, the opening balance, included), across the projects in scope. Changes of +100 then -20 end at 80.",
+            Formula = "ARBalance(period) = running SUM(PRSummaryMain.AR change) through that period, projects in scope"
         };
         d["Exec_DeliveryRiskCriticalCount"] = new FinancialMetricDefinition
         {
@@ -271,12 +271,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Collection Exposure (AR / 90-day Billed)",
             Description =
                 "WHAT:\n" +
-                "Ratio of current firmwide AR Outstanding to recent invoicing.\n\n" +
+                "Ratio of AR Outstanding to recent invoicing, both for the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
                 "WHY IT MATTERS:\n" +
                 "High values indicate cash collection is lagging recent invoice production.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Numerator = firmwide AR Outstanding in CAD-equivalent (ArFinancialsService). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging. This is the same calculation get_collection_exposure and the WPF Executive Summary tile use.",
-            Formula = "CollectionExposure = AR_Outstanding_CAD_equiv / SUM_last3ClosedPeriods(PRSummaryMain.Billed)"
+                "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (D96, Codex 20 Dec: not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
+            Formula = "CollectionExposure = ArScopedOutstanding_CAD_equiv / SUM_last3ClosedPeriods(PRSummaryMain.Billed) over the same projects"
         };
         d["Exec_UnbilledGap3090"] = new FinancialMetricDefinition
         {

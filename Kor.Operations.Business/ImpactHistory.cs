@@ -15,7 +15,9 @@ namespace Kor.Operations.Financials
     /// <param name="Collected">Cash receipts applied to the AR control account (LedgerAR TransType CR, account 1200).</param>
     /// <param name="ArEnd">AR at month end: today's AR rebuilt backwards through each later month's change on account 1200.</param>
     /// <param name="Dso">ArEnd over the trailing twelve months' invoicing × 365, FirmHealthService's formula; 0 without a year of history.</param>
-    public sealed record ImpactMonth(int Period, double Invoiced, double Collected, double ArEnd, double Dso);
+    /// <param name="DsoKnown">D93 (Codex 20 Dec): false when twelve calendar months of invoicing are not behind this month, so
+    /// a 0 Dso means "not enough history", never zero days.</param>
+    public sealed record ImpactMonth(int Period, double Invoiced, double Collected, double ArEnd, double Dso, bool DsoKnown = true);
 
     /// <summary>A raw LedgerAR month for one currency bucket, before conversion.</summary>
     public sealed record ImpactLedgerRow(int Period, string Bucket, double Invoiced, double Collected, double ArChange);
@@ -65,14 +67,29 @@ GROUP BY Period, {Bucket};";
         /// </summary>
         public static IReadOnlyList<ImpactMonth> Build(IEnumerable<ImpactLedgerRow> rows, double usdToCadRate, double arNowCadEquiv, int lastClosedPeriod)
         {
-            var months = rows
+            var byPeriod = rows
                 .GroupBy(r => r.Period)
-                .Select(g => (Period: g.Key,
+                .ToDictionary(g => g.Key, g => (
                     Invoiced: g.Sum(r => r.Invoiced * Fx(r, usdToCadRate)),
                     Collected: g.Sum(r => r.Collected * Fx(r, usdToCadRate)),
-                    Change: g.Sum(r => r.ArChange * Fx(r, usdToCadRate))))
-                .OrderBy(m => m.Period)
-                .ToList();
+                    Change: g.Sum(r => r.ArChange * Fx(r, usdToCadRate))));
+            // D93 (Codex 20 Dec): every calendar month from the first to the last is present (a month with no ledger lines
+            // is zero), so "the last twelve" are twelve calendar months; a skipped month used to pull in the thirteenth.
+            // A period that is not a calendar month (LedgerAR has period 0 for opening lines) keeps its own place, as before.
+            static bool IsMonth(int p) => p % 100 is >= 1 and <= 12 && p / 100 is >= 1900 and <= 2100;
+            var periods = new SortedSet<int>(byPeriod.Keys);
+            var calendar = byPeriod.Keys.Where(IsMonth).ToList();
+            if (calendar.Count > 0)
+            {
+                for (var p = calendar.Min(); p <= calendar.Max(); p = PeriodMonthsBefore(p, -1))
+                    periods.Add(p);
+            }
+            var months = new List<(int Period, double Invoiced, double Collected, double Change)>();
+            foreach (var p in periods)
+            {
+                byPeriod.TryGetValue(p, out var v); // a missing month is (0, 0, 0)
+                months.Add((p, v.Invoiced, v.Collected, v.Change));
+            }
             var arEnd = new double[months.Count];
             var ar = arNowCadEquiv;
             for (var i = months.Count - 1; i >= 0; i--)
@@ -85,8 +102,9 @@ GROUP BY Period, {Bucket};";
             {
                 if (months[i].Period > lastClosedPeriod) continue;
                 var year = i >= 11 ? months.Skip(i - 11).Take(12).Sum(m => m.Invoiced) : 0.0;
+                var known = i >= 11 && year > 1.0;
                 result.Add(new ImpactMonth(months[i].Period, months[i].Invoiced, months[i].Collected, arEnd[i],
-                    year > 1.0 ? arEnd[i] / year * 365.0 : 0.0));
+                    known ? arEnd[i] / year * 365.0 : 0.0, known));
             }
             return result;
         }

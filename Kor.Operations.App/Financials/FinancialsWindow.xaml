@@ -18,6 +18,8 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
         <fin:RevenueBarHeightConverter x:Key="BarHeight" MaxHeight="110"/>
+        <!-- D94 (Codex 20 Dec): the part of a month below zero, drawn under the zero line. -->
+        <fin:RevenueBarHeightConverter x:Key="BarHeightNegative" MaxHeight="110" Negative="True"/>
         <fin:BoolToActualLabelConverter x:Key="BoolToActualLabel"/>
         <!-- Accent launcher button style (matches PM Tools) — used for standalone-window launchers. -->
         <Style x:Key="Button.Accent" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
@@ -489,6 +491,12 @@
                                 Visibility="{Binding DataStateVisibility}">
                             <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"
                                        AutomationProperties.Name="Financials data state"/>
+                        </Border>
+                        <!-- D90 (Codex 20 Dec): a configured USD to CAD rate that could not be read says so, not a silent 1.36. -->
+                        <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
+                                Visibility="{Binding FxConfigWarningVisibility}">
+                            <TextBlock Text="{Binding FxConfigWarning}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
+                                       AutomationProperties.Name="Exchange rate setting warning"/>
                         </Border>
                         <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
                                 Visibility="{Binding TotalsVisibility}"
@@ -1137,7 +1145,7 @@
                             <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
                                                 ToolTipService.ToolTip="Estimated engineering hours for this project."/>
                             <DataGridTextColumn Header="Budget Src" Binding="{Binding BudgetSource}" Width="85"
-                                                ToolTipService.ToolTip="Where the budget estimate comes from: Deltek (entered in Vantagepoint), Peers (median of similar closed projects), or Formula (fee ÷ target rate). Only Formula budgets are affected by the Target rate setting."/>
+                                                ToolTipService.ToolTip="How this budget was built: Target Rate (fee ÷ target fee per hour, the default method), Peers (n) (median hours of n similar closed projects, Peer method), or Formula (the target-rate formula, used by the Peer method when fewer than 3 peers are found). Budgets entered in Deltek are not read."/>
                             <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPercent, StringFormat={}{0:P0}}" Width="90"
                                                 ToolTipService.ToolTip="Drafting hours spent as % of drafting budget"/>
                             <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercent, StringFormat={}{0:P0}}" Width="90"
@@ -1654,18 +1662,18 @@
                             <StackPanel>
                                 <TextBlock Text="ACTIVE AR" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
                                            ToolTip="Outstanding AR not on a non-Resolved collections case. The number to chase."/>
-                                <TextBlock Text="{Binding ClientsOutstandingRegular, StringFormat={}{0:C0}}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ClientsOutstandingRegularDisplay}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                     <Run Text="90+ days: "/>
-                                    <Run Text="{Binding ClientsOutstanding90PlusRegular, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold" Foreground="#DC2626"/>
+                                    <Run Text="{Binding ClientsOutstanding90PlusRegularDisplay, Mode=OneWay}" FontWeight="SemiBold" Foreground="#DC2626"/>
                                 </TextBlock>
 
                                 <Border BorderBrush="{StaticResource Panel.Border}" BorderThickness="0,1,0,0" Margin="0,6,0,0"
-                                        Visibility="{Binding ClientsHasCollectionsExposure, Converter={StaticResource BoolToVis}}">
+                                        Visibility="{Binding ClientsCollectionsBlockVisible, Converter={StaticResource BoolToVis}}">
                                     <StackPanel Margin="0,5,0,0">
                                         <TextBlock Text="IN COLLECTIONS" FontSize="9" FontWeight="SemiBold" Foreground="#7C2D12"
                                                    ToolTip="Outstanding AR parked on a non-Resolved collections case (Lien, Foreclosure, WriteOff, Open). Different workflow — out of the active chase queue."/>
-                                        <TextBlock Text="{Binding ClientsOutstandingInCollections, StringFormat={}{0:C0}}" FontSize="14" FontWeight="Bold" Foreground="#7C2D12" Margin="0,1,0,0"/>
+                                        <TextBlock Text="{Binding ClientsOutstandingInCollectionsDisplay}" TextWrapping="Wrap" FontSize="14" FontWeight="Bold" Foreground="#7C2D12" Margin="0,1,0,0"/>
                                         <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                             <Run Text="90+: "/>
                                             <Run Text="{Binding ClientsOutstanding90PlusInCollections, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold" Foreground="#7C2D12"/>
@@ -1968,14 +1976,14 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
 
-                                    <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegular, StringFormat={}{0:C0}}" Width="100">
+                                    <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Outstanding AR not on a non-Resolved collections case — the actively-recoverable balance for this client. The 'In Collections' column to the right is held separately (legal limbo)."/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollections, StringFormat={}{0:C0}}" Width="100">
+                                    <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Portion on a non-Resolved collections case (Lien / Foreclosure / WriteOff / Open). Held separately from Active AR — different workflow."/>
@@ -2096,11 +2104,11 @@
                                         <StackPanel>
                                             <TextBlock Text="ACTIVE AR" FontSize="9" FontWeight="SemiBold" Foreground="#9A3412"
                                                        ToolTip="Outstanding AR not on a non-Resolved collections case."/>
-                                            <TextBlock Text="{Binding SelectedClient.OutstandingRegular, StringFormat={}{0:C0}}" FontSize="16" FontWeight="Bold" Foreground="#EA580C"/>
+                                            <TextBlock Text="{Binding SelectedClient.OutstandingRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#EA580C"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
-                                                       Visibility="{Binding SelectedClient.HasCollectionsExposure, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                                       Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                                                 <Run Text="In collections: "/>
-                                                <Run Text="{Binding SelectedClient.OutstandingInCollections, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold"/>
+                                                <Run Text="{Binding SelectedClient.OutstandingInCollectionsDisplay, Mode=OneWay}" FontWeight="SemiBold"/>
                                             </TextBlock>
                                         </StackPanel>
                                     </Border>
@@ -2109,11 +2117,11 @@
                                         <StackPanel>
                                             <TextBlock Text="90+ AGED AR (ACTIVE)" FontSize="9" FontWeight="SemiBold" Foreground="#991B1B"
                                                        ToolTip="Aged 90+ portion of Active AR (excludes invoices on non-Resolved collections cases)."/>
-                                            <TextBlock Text="{Binding SelectedClient.Outstanding90PlusRegular, StringFormat={}{0:C0}}" FontSize="16" FontWeight="Bold" Foreground="#DC2626"/>
+                                            <TextBlock Text="{Binding SelectedClient.Outstanding90PlusRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#DC2626"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
-                                                       Visibility="{Binding SelectedClient.HasCollectionsExposure, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                                                       Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
                                                 <Run Text="In collections 90+: "/>
-                                                <Run Text="{Binding SelectedClient.Outstanding90PlusInCollections, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold"/>
+                                                <Run Text="{Binding SelectedClient.Outstanding90PlusInCollectionsDisplay, Mode=OneWay}" FontWeight="SemiBold"/>
                                             </TextBlock>
                                         </StackPanel>
                                     </Border>
@@ -2163,9 +2171,9 @@
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegular, StringFormat={}{0:C0}}" Width="100"
+                                        <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100"
                                                             ToolTipService.ToolTip="Open AR not on a non-Resolved collections case."/>
-                                        <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollections, StringFormat={}{0:C0}}" Width="100"
+                                        <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100"
                                                             ToolTipService.ToolTip="Portion of this project's AR on a non-Resolved collections case. Held separately from Active AR.">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock">
@@ -2209,6 +2217,10 @@
                                 <TextBlock Text="Revenue Forecast" FontWeight="Bold" FontSize="14" Foreground="#7C3AED"/>
                                 <TextBlock Text="24 months of historical billings + 12-month forecast"
                                            Foreground="{StaticResource Text.Secondary}" FontSize="11" Margin="0,2,0,0"/>
+                                <!-- D16 (Codex 20 Dec): what the history could not place is said here, not dropped silently. -->
+                                <TextBlock Text="{Binding ForecastHistoryNote}" TextWrapping="Wrap" MaxWidth="700"
+                                           Foreground="#B45309" FontSize="11" Margin="0,2,0,0"
+                                           Visibility="{Binding ForecastHistoryNoteVisible, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Foreground="{StaticResource Text.Secondary}" FontSize="11"
                                        VerticalAlignment="Center" Margin="0,0,12,0">
@@ -2347,7 +2359,7 @@
                                     <TextBlock Text="Current Backlog" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Total unbilled fee across all currently active projects — work the firm has won but not yet invoiced."/>
+                                        <Run Text=" Unbilled fee on the projects in the current scope: all active projects on All active, the hot-list jobs only on the hot list (the card title says which). Work won but not yet invoiced."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
@@ -2360,9 +2372,9 @@
                                 </StackPanel>
                             </Border.ToolTip>
                             <StackPanel>
-                                <TextBlock Text="CURRENT BACKLOG" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
+                                <TextBlock Text="{Binding ForecastBacklogTitle}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastBacklog, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#7C3AED" Margin="0,2,0,0"/>
-                                <TextBlock Text="unbilled fee" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastBacklogNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
 
@@ -2381,7 +2393,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" Current Backlog ÷ Baseline pace (the same pace used in the forecast model)."/>
+                                        <Run Text=" Current Backlog ÷ Baseline pace (the same pace used in the forecast model). The pace is firm-wide, so runway is shown on All active only."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2394,8 +2406,8 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="MONTHS OF RUNWAY" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastMonthsOfBacklog, StringFormat={}{0:N1}}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
-                                <TextBlock Text="months at current pace" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastMonthsOfBacklogDisplay}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastRunwayNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
 
@@ -2448,10 +2460,10 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
-                                        <Run Text=" Annual fee-billed projection. If lower than Trailing 12 Months, the existing backlog isn't enough to maintain run rate — BD needs to sell more."/>
+                                        <Run Text=" Annual fee-billed projection from the firm's billing history alone (pace, trend, season). It does not use backlog; for the no-new-wins view see Months of Runway."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11" FontStyle="Italic" Foreground="#6B7280" Margin="0,4,0,0">
-                                        Tapers to zero in late months when backlog depletes — assumes no new wins.
+                                        Not capped by backlog: assumes the firm keeps winning work at its historical pace.
                                     </TextBlock>
                                 </StackPanel>
                             </Border.ToolTip>
@@ -2502,6 +2514,7 @@
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="*"/>
                                                     <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
                                                 </Grid.RowDefinitions>
                                                 <Border Grid.Row="0" VerticalAlignment="Bottom" CornerRadius="3,3,0,0" Width="22"
                                                         HorizontalAlignment="Center">
@@ -2510,7 +2523,7 @@
                                                             <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
                                                             <TextBlock Text="{Binding Revenue, StringFormat={}{0:C0}}"/>
                                                             <TextBlock FontSize="10" Foreground="Gray">
-                                                                <Run Text="{Binding IsActual, Converter={StaticResource BoolToActualLabel}}"/>
+                                                                <Run Text="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}"/>
                                                             </TextBlock>
                                                             <TextBlock FontSize="10" Foreground="#D97706" FontStyle="Italic"
                                                                        Visibility="{Binding IsPartial, Converter={StaticResource BoolToVis}}"
@@ -2542,7 +2555,21 @@
                                                         </MultiBinding>
                                                     </Border.Height>
                                                 </Border>
-                                                <TextBlock Grid.Row="1" Text="{Binding Label}" FontSize="8.5"
+                                                <!-- D94 (Codex 20 Dec): below the zero line, the same height for every month, a negative
+                                                     month's bar in red (it used to draw like an empty month). -->
+                                                <Border Grid.Row="1" BorderBrush="#9CA3AF" BorderThickness="0,1,0,0"
+                                                        Height="{Binding DataContext.ForecastChartNegativeAreaHeight, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                    <Border VerticalAlignment="Top" Width="22" HorizontalAlignment="Center" Background="#DC2626"
+                                                            CornerRadius="0,0,3,3" ToolTip="Below zero: credits in this month were larger than its billings">
+                                                        <Border.Height>
+                                                            <MultiBinding Converter="{StaticResource BarHeightNegative}">
+                                                                <Binding Path="Revenue"/>
+                                                                <Binding Path="DataContext.ForecastChartMaxValue" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                                            </MultiBinding>
+                                                        </Border.Height>
+                                                    </Border>
+                                                </Border>
+                                                <TextBlock Grid.Row="2" Text="{Binding Label}" FontSize="8.5"
                                                            HorizontalAlignment="Center" Margin="0,3,0,0"
                                                            Foreground="{StaticResource Text.Secondary}"/>
                                             </Grid>
@@ -2579,8 +2606,8 @@
                                                     ToolTipService.ToolTip="Calendar month — short month name + 2-digit year"/>
                                 <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat={}{0:C0}}" Width="160"
                                                     ToolTipService.ToolTip="Actual fee billed (historical months) or projected fee billed (forecast months)"/>
-                                <DataGridTextColumn Header="Source" Binding="{Binding IsActual, Converter={StaticResource BoolToActualLabel}}" Width="*"
-                                                    ToolTipService.ToolTip="Actual = sourced from PRSummaryMain. Forecast = computed by the seasonal trend model. Forecast rows are tinted purple."/>
+                                <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*"
+                                                    ToolTipService.ToolTip="Actual = sourced from PRSummaryMain. Actual (partial) = a recent month still being posted (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>

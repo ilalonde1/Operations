@@ -87,27 +87,52 @@ WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = ? AND COLUMN_NAME = ?;";
             ("tkDetail", "Employee"),
         };
 
-    private static readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<string>>>> _cache =
+    // D91 (Codex 20 Dec): only a check that RAN is kept, keyed by source (server, database) and catalog, for
+    // CacheLifetime. A failed check used to be cached as "clean" for the life of the process, across connections.
+    private static readonly ConcurrentDictionary<string, (IReadOnlyList<string> Missing, DateTime CheckedUtc)> _cache =
         new(StringComparer.OrdinalIgnoreCase);
+
+    internal static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>D91: the first entry of the result when the check could not run (validation status unknown).</summary>
+    internal const string CheckFailedPrefix = "(schema check could not run";
 
     /// <summary>
     /// Returns the qualified names (e.g., "AR.InvBalanceSourceCurrency") of
     /// columns the financial loaders expect but the live catalog does not
-    /// have. Empty list = clean. Memoized per catalog for the process
-    /// lifetime; restart the app to force re-validation.
+    /// have. Empty list = clean. A check that could not run returns one entry
+    /// starting with <see cref="CheckFailedPrefix"/> (unknown, not clean) and is
+    /// tried again on the next call.
     /// </summary>
     public static Task<IReadOnlyList<string>> ValidateAsync(
         OdbcConnection cn,
         string catalog,
         CancellationToken ct)
     {
-        var key = (catalog ?? string.Empty).Trim();
-        return _cache.GetOrAdd(key, _ =>
-            new Lazy<Task<IReadOnlyList<string>>>(() => RunValidationAsync(cn, key, ct))
-        ).Value;
+        var trimmed = (catalog ?? string.Empty).Trim();
+        var key = $"{SafeSource(cn)}|{trimmed}";
+        return ValidateAsync(key, () => RunValidationAsync(cn, trimmed, ct), DateTime.UtcNow);
     }
 
-    private static async Task<IReadOnlyList<string>> RunValidationAsync(
+    internal static async Task<IReadOnlyList<string>> ValidateAsync(
+        string key, Func<Task<(IReadOnlyList<string> Missing, bool Ran)>> probe, DateTime nowUtc)
+    {
+        if (_cache.TryGetValue(key, out var hit) && nowUtc - hit.CheckedUtc < CacheLifetime)
+            return hit.Missing;
+
+        var (missing, ran) = await probe().ConfigureAwait(false);
+        if (ran) _cache[key] = (missing, nowUtc);
+        else _cache.TryRemove(key, out _);
+        return missing;
+    }
+
+    private static string SafeSource(OdbcConnection cn)
+    {
+        try { return $"{cn.DataSource}|{cn.Database}"; }
+        catch (Exception ex) when (ex is InvalidOperationException or OdbcException) { return "(unknown source)"; }
+    }
+
+    private static async Task<(IReadOnlyList<string> Missing, bool Ran)> RunValidationAsync(
         OdbcConnection cn,
         string catalog,
         CancellationToken ct)
@@ -153,14 +178,14 @@ WHERE TABLE_NAME IN ({inList});";
                     catalog, missing.Count, string.Join(", ", missing));
             }
 
-            return missing;
+            return (missing, true);
         }
         catch (Exception ex)
         {
             Log.ForContext(typeof(DeltekSchemaValidator)).Warning(ex,
-                "Schema validation could not run on catalog {Catalog}; assuming clean. {ErrorType}: {ErrorMessage}",
+                "Schema validation could not run on catalog {Catalog}; status unknown, tried again next time. {ErrorType}: {ErrorMessage}",
                 catalog, ex.GetType().Name, ex.Message);
-            return Array.Empty<string>();
+            return (new[] { $"{CheckFailedPrefix}: {ex.GetType().Name}: {ex.Message})" }, false);
         }
     }
 }

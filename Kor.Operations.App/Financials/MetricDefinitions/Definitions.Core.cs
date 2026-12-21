@@ -90,7 +90,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The target to compare actual hours against. If hours spent exceeds this, the project is over budget.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses Deltek budget if entered, otherwise estimates from peer projects with similar fees, or a formula based on total fee and billing rates.",
+                "Two methods, chosen under Budget assumptions (the Budget Src column says which built each row): Target Rate (the default): total hours = fee ÷ the target fee per hour, split between engineering and drafting by the two rates; Peers: the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee, else the same formula (Formula). Budgets entered in Deltek are not read.",
             Formula = ""
         };
         d["HoursRemaining"] = new FinancialMetricDefinition
@@ -172,7 +172,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The most stable measure of firm scale. Smooths out monthly variation. Compare to Forecast Next 12 Months to see if existing backlog can sustain run rate.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the trailing 12 complete months. The current in-progress month is excluded to avoid a partial-month dip.",
+                "SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the 12 most recent complete months. The history ends at the latest posted period (which can be the current month); recent months still being posted (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
             Formula = "SUM(PRSummaryMain.BilledFee else Revenue) for trailing 12 complete months"
         };
         d["Forecast_Trailing3"] = new FinancialMetricDefinition
@@ -194,11 +194,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Current Backlog",
             Description =
                 "WHAT:\n" +
-                "Total unbilled fee across all currently active projects — work the firm has won but not yet invoiced.\n\n" +
+                "Unbilled fee on the projects in the current scope — all active projects on All active, the hot-list jobs on the hot list (the card title says which). Work won but not yet invoiced.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Indicates how much fee is locked in from existing contracts — a sales-pipeline-health signal. The 12-month forecast is NOT capped by backlog (it assumes steady-state new wins); see \"Months of Runway\" for the no-new-wins runout.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(Fee − Fee Billed) across active projects (PR.Status = 'A'). Negative balances are clamped to zero.",
+                "SUM(Fee − Fee Billed incl. unposted) across the projects in scope, USA rows at the USD to CAD rate. Negative balances are clamped to zero. Months of Runway uses it only on All active, because the pace it divides by is firm-wide.",
             Formula = "SUM(MAX(0, Fee - FeeBilled)) for active projects"
         };
         d["Forecast_MonthsOfRunway"] = new FinancialMetricDefinition

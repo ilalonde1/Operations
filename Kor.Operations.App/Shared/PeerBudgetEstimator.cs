@@ -7,7 +7,7 @@ namespace Kor.Operations.Shared
 {
     /// <summary>
     /// Peer-based budget estimation shared between FinancialsService and HistoricalAnalyticsService.
-    /// Finds similar completed projects (fee ±30-50%, same construction type/phase/category)
+    /// Finds similar completed projects (fee ±15%, then ±30% when fewer than 3; tiered on construction type/category/phase)
     /// and uses their median eng/draft hours as the budget estimate.
     /// </summary>
     internal static class PeerBudgetEstimator
@@ -25,7 +25,7 @@ namespace Kor.Operations.Shared
 
         /// <summary>
         /// Find similar peers and return median eng/draft hours.
-        /// Adaptive fee range (±30% then ±50%), tiered matching on type/category/phase.
+        /// Adaptive fee range (±15% then ±30%), tiered matching on type/category/phase, the 8 closest in fee.
         /// Returns (0,0,0) if fewer than 3 peers found.
         /// </summary>
         public static (double engHrs, double draftHrs, int peerCount) Estimate(

@@ -17,14 +17,29 @@ WHERE WBS1 NOT LIKE '[A-Z]%' AND WBS1 NOT LIKE '9[A-Z]%' AND WBS1 NOT LIKE '99%'
         {
             if (string.IsNullOrWhiteSpace(period)) return string.Empty;
             var p = period.Trim();
-            if (p.Length == 6 &&
-                int.TryParse(p.Substring(0, 4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var y) &&
-                int.TryParse(p.Substring(4, 2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var m) &&
-                m >= 1 && m <= 12)
+            // D16 (Codex 20 Dec): "000001" used to build year 0 and throw; the one parser below checks the year.
+            return TryParse(p, out var month)
+                ? month.ToString("MMM yyyy", System.Globalization.CultureInfo.CurrentCulture)
+                : p;
+        }
+
+        /// <summary>
+        /// D16 (Codex 20 Dec): the one YYYYMM period parser (Label and the Financials revenue history use it). True for
+        /// a real month, years 1990-2100; false for anything else, e.g. "000001" or the adjustment period "202613".
+        /// </summary>
+        public static bool TryParse(string? period, out System.DateTime monthStart)
+        {
+            monthStart = default;
+            var p = period?.Trim();
+            if (p is null || p.Length != 6) return false;
+            if (!int.TryParse(p.Substring(0, 4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var y)
+                || !int.TryParse(p.Substring(4, 2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var m)
+                || m < 1 || m > 12 || y < 1990 || y > 2100)
             {
-                return new System.DateTime(y, m, 1).ToString("MMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
+                return false;
             }
-            return p;
+            monthStart = new System.DateTime(y, m, 1);
+            return true;
         }
     }
 }
