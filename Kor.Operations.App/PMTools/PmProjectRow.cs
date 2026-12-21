@@ -117,7 +117,7 @@ namespace Kor.Operations.PMTools
         public string EngBudgetDisplay => IsEngBudgetEstimated ? $"{EngBudget:N1} *" : $"{EngBudget:N1}";
         public string DraftBudgetDisplay => IsDraftBudgetEstimated ? $"{DraftBudget:N1} *" : $"{DraftBudget:N1}";
         /// <summary>D08: one tooltip for both estimated budgets (engineering and drafting were two identical copies).</summary>
-        public string BudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : "Formula fallback (<3 peers found).")}";
+        public string BudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : Source.BudgetSource == BudgetSources.TargetRate ? "Fee ÷ the target fee per hour, split between engineering and drafting by the two rates." : "Formula, because fewer than 3 similar closed projects were found.")}";
 
         public double InspHrs { get; private set; }
         public int TotalInspections { get; private set; }
@@ -275,9 +275,9 @@ namespace Kor.Operations.PMTools
                 InspHrs = p.InspHrs,
                 TotalInspections = p.TotalInspections,
                 LastMonthInspections = p.LastMonthInspections,
-                FeePerHours = p.FeePerHours,
-                BilledPerHours = p.BilledPerHours,
-                BilledPerHoursWithUnposted = p.BilledPerHoursWithUnposted,
+                FeePerHours = p.FeePerHours * fx,
+                BilledPerHours = p.BilledPerHours * fx,
+                BilledPerHoursWithUnposted = p.BilledPerHoursWithUnposted * fx,
                 DeliveryRisk = dc.Status,
                 DeliveryRiskTooltip = dc.Tooltip,
                 ConfidenceLevel = level,
