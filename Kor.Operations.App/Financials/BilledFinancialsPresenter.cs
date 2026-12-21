@@ -359,14 +359,6 @@ namespace Kor.Operations.Financials
         private static decimal ReadDecimal(DataRow row, string column)
             => row.Table.Columns.Contains(column) && row[column] is decimal value ? value : 0m;
 
-        private static int FiscalYearStartPeriod(int period, int fyStartMonth)
-        {
-            var year = period / 100;
-            var month = period % 100;
-            var startYear = month >= fyStartMonth ? year : year - 1;
-            return (startYear * 100) + fyStartMonth;
-        }
-
         private static int ReadInt(string raw, int fallback)
         {
             if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
