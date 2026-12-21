@@ -90,6 +90,31 @@ public sealed class PnlPresenterDifferentialTests
         Assert.Equal("net: Polyline (0 points); revexp: 0 children", Cleared(billed: false));
     }
 
+    /// <summary>Codex second review 21 Dec, P1: "Both" copies the sign from the Posted screen's view model. Before Posted was
+    /// ever opened that was false, not the configured sign, so posted net income showed reversed.</summary>
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("", false)]
+    public void TheGlSign_IsTheConfiguredOne_BeforeTheScreenIsOpened(string setting, bool expected)
+        => Assert.Equal(expected, new GlProfitLossViewModel(new FinancialsOptions { PnLGlFlipSign = setting }).FlipSign);
+
+    /// <summary>Codex second review 21 Dec, P2: a first load cancelled during the table lookup (the user switched back to
+    /// Billed) went on to load and write the shared grid. Cancelled, it now stops and says nothing. Offline the lookup
+    /// fails, so this sees the writes after it, not a real late result.</summary>
+    [Fact]
+    public void AFirstGlLoad_CancelledDuringTheTableLookup_WritesNothing()
+    {
+        var error = OnSta(() =>
+        {
+            var p = NewGl(new Screen());
+            var load = p.InitializeAsync();
+            p.Cancel();
+            try { load.GetAwaiter().GetResult(); } catch (Exception ex) { return "threw " + ex.GetType().Name; }
+            return p.ViewModel.ErrorMessage;
+        });
+        Assert.Equal("", error);
+    }
+
     /// <summary>A GL result with no months leaves no cards from the previous load (ApplySummary returned before setting them).</summary>
     [Fact]
     public void GlCards_FromThePreviousLoad_AreCleared_WhenAResultHasNoMonths()

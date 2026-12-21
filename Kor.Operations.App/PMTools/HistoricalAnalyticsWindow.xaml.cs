@@ -79,7 +79,7 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Approved employee ID links did not load.");
-                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own.");
+                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own and these grades are not saved.", ListUnread: true);
             }
         }
 
@@ -94,8 +94,8 @@ namespace Kor.Operations.PMTools
                 // list Ian approves; same-name pairs are shown on the person's details as suggestions, never applied.
                 var links = await LoadApprovedIdentityLinksAsync();
                 var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await _svc.LoadAsync(approvedLinks: links.Links);
-                try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync()); }
-                catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null); }
+                try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync(), links.ListUnread); }
+                catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null, links.ListUnread); }
                 _vm.SetUtilization(utilization);
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
@@ -104,7 +104,7 @@ namespace Kor.Operations.PMTools
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
-                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek.";
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (links.ListUnread ? " " + links.Status : "");
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
                 // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
                 try

@@ -795,7 +795,7 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(TopClientPercentOfTotal));
 
                 RecalcPortfolio();
-                await PersistSnapshotAndLoadTrendAsync(scopeKey, ct);
+                await PersistSnapshotAndLoadTrendAsync(scopeKey, version, ct);
                 if (version != _requestVersion) return;
                 BuildUtilizationPmOptions(snap.Rows);
                 UtilizationView.Refresh();
@@ -976,7 +976,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(PortfolioRiskExposureFee));
         }
 
-        private async Task PersistSnapshotAndLoadTrendAsync(string scope, CancellationToken ct)
+        private async Task PersistSnapshotAndLoadTrendAsync(string scope, int version, CancellationToken ct)
         {
             if (UtilizationRows.Count <= 0)
             {
@@ -984,33 +984,22 @@ namespace Kor.Operations.Financials
                 return;
             }
 
+            // The scope AND the counts of THIS load are what is written (D01; second review 21 Dec, R3): the counts were
+            // read from the live rows after an await, when a newer load may have filled them with the other scope's.
+            var counts = PortfolioHealthCounts.From(UtilizationRows);
             try
             {
                 await _portfolioStore.EnsureSchemaAsync(ct);
-
-                // The scope of THIS load is the scope written and read (D01: passed in, not read from the buttons, which
-                // a newer click may already have changed), so the watchlist and all-active series never mix.
-                var counts = PortfolioHealthCounts.From(UtilizationRows);
                 await _portfolioStore.TryInsertSnapshotAsync(DateTime.Today, scope, counts.Healthy, counts.Watch, counts.Critical, counts.Total, ct);
 
                 var start = DateTime.Today.AddDays(-7 * 12);
                 var rows = await _portfolioStore.LoadSnapshotsAsync(start, scope, ct);
 
-                // Weekly rollup: show last snapshot per week for the last 12 weeks.
-                var weekly = rows
-                    .GroupBy(s =>
-                    {
-                        var d = s.SnapshotDate.Date;
-                        var weekStart = d.AddDays(-(((int)d.DayOfWeek + 6) % 7)); // Monday
-                        return weekStart;
-                    })
-                    .OrderBy(g => g.Key)
-                    .Select(g => g.OrderBy(x => x.SnapshotDate).Last())
-                    .TakeLast(12)
-                    .ToList();
+                if (version != _requestVersion) return; // a newer load owns the trend
 
+                // The store returns the last snapshot of each week (D66); the chart shows the last 12.
                 PortfolioTrend.Clear();
-                foreach (var s in weekly)
+                foreach (var s in rows.TakeLast(12))
                 {
                     PortfolioTrend.Add(new PortfolioTrendPoint(
                         s.SnapshotDate,
@@ -1022,8 +1011,9 @@ namespace Kor.Operations.Financials
             }
             catch
             {
-                // Non-fatal: Financials data can still be displayed without persistence/trend.
-                PortfolioTrend.Clear();
+                // Non-fatal: Financials data can still be displayed without persistence/trend. An overtaken load's failure
+                // or cancellation leaves the newer load's trend alone.
+                if (version == _requestVersion) PortfolioTrend.Clear();
             }
         }
 

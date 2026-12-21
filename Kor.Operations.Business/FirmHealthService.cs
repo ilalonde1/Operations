@@ -206,10 +206,10 @@ WHERE t.TransDate >= ?
   AND t.WBS1 NOT LIKE '99%'
   AND t.Employee IS NOT NULL
   AND LTRIM(RTRIM(t.Employee)) <> ''
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = since });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endExclusive });
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();

@@ -60,9 +60,12 @@ internal static class CollectionsInvoicePicker
         return rows;
     }
 
-    /// <summary>The invoices a save sends: ticked rows that are this case's own or free to take; never one locked to another case.</summary>
-    internal static List<InvoiceRefDto> ToSave(IEnumerable<InvoicePickerRow> rows)
-        => rows.Where(r => r.IsChecked && (r.IsEnabled || r.IsCaseMember))
+    /// <summary>The invoices a save sends: ticked rows that are this case's own or free to take; never one locked to another
+    /// case. The server deletes the case's links that are not sent, so a member the user cannot untick (paid) is always
+    /// sent, and Resolve (<paramref name="keepAllMembers"/>) changes the status, never the case's invoices (second review
+    /// 21 Dec, R1: Select None then Resolve used to delete them all).</summary>
+    internal static List<InvoiceRefDto> ToSave(IEnumerable<InvoicePickerRow> rows, bool keepAllMembers = false)
+        => rows.Where(r => (r.IsCaseMember && (keepAllMembers || !r.IsEnabled)) || (r.IsChecked && (r.IsEnabled || r.IsCaseMember)))
                .Select(r => new InvoiceRefDto(r.WBS1, r.InvoiceNumber))
                .ToList();
 

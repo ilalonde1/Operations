@@ -676,10 +676,17 @@ namespace Kor.Operations.PMTools
         private IReadOnlyDictionary<string, string> _approvedIdentityLinks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private IReadOnlyDictionary<string, string> _identitySuggestions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private string _identityLinkStatus = "";
+        private bool _identityListUnread;
+
+        /// <summary>Second review 21 Dec (D29/D35): a grade built while the approved-ID list could not be read may miss a
+        /// person's earlier hours. Saving it would replace, or for an ungraded person delete, the quarter's saved grade,
+        /// which Compensation reads. So it is not saved.</summary>
+        internal bool GradesMayBeSaved => !_identityListUnread;
 
         /// <summary>D29: the approved earlier-ID links applied, their status line, and the same-name pairs only suggested.</summary>
-        public void SetIdentityLinks(IReadOnlyDictionary<string, string> approved, string status, IReadOnlyDictionary<string, string>? suggestions)
+        public void SetIdentityLinks(IReadOnlyDictionary<string, string> approved, string status, IReadOnlyDictionary<string, string>? suggestions, bool listUnread = false)
         {
+            _identityListUnread = listUnread;
             _approvedIdentityLinks = approved ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             _identityLinkStatus = status ?? "";
             _identitySuggestions = suggestions ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1228,7 +1235,7 @@ namespace Kor.Operations.PMTools
             // Save this quarter's grades (the real grade; no backfill since d667904b, row 10365).
             // D35 (Codex 20 Dec): once per data load, when the grade is built; it used to be written again on every
             // filter change.
-            if (builtNow && groups.Count > 0)
+            if (builtNow && groups.Count > 0 && GradesMayBeSaved)
             {
                 _ = Task.Run(async () =>
                 {

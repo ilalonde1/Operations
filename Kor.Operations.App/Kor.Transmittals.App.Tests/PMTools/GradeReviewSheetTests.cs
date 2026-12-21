@@ -85,6 +85,25 @@ public sealed class GradeReviewSheetTests
                         GradeReviewSheet.FileName("Jo Smith", "E2", new DateTime(2026, 12, 20)));
     }
 
+    /// <summary>Codex second review 21 Dec (D37): the name's time came from DateTime.Today, always 0000, so a second sheet
+    /// on one day overwrote the first. A sheet already there is never the path given out again.</summary>
+    [Fact]
+    public void ASecondSheetOnTheSameDay_GetsItsOwnFile()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("kor-sheet-").FullName;
+        try
+        {
+            var now = new DateTime(2026, 12, 20, 9, 5, 0);
+            var first = GradeReviewSheet.NewSheetPath(dir, Kevin(), now);
+            System.IO.File.WriteAllText(first, "first");
+            var second = GradeReviewSheet.NewSheetPath(dir, Kevin(), now);
+            Assert.EndsWith("0905.pdf", first, StringComparison.Ordinal);
+            Assert.NotEqual(first, second);
+            Assert.False(System.IO.File.Exists(second));
+        }
+        finally { System.IO.Directory.Delete(dir, recursive: true); }
+    }
+
     [Fact]
     public void APersonWithNoGradeGetsTheReasonAndNoScoreLine()
     {

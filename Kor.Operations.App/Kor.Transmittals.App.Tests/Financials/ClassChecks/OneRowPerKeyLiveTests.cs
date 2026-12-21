@@ -51,6 +51,19 @@ public sealed class OneRowPerKeyLiveTests
 
     private static bool Live => Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") == "1";
 
+    /// <summary>Second review 21 Dec, E3: the direct-labor query could not run at all, so Net Multiplier, Labor Margin and
+    /// DSO were blank. Runs the service's own two reads; checks they load and are positive, not that they are right.</summary>
+    [LiveFinancialsFact]
+    public async Task FirmHealth_BothReadsRun()
+    {
+        var (sp, _, _, odbc, fin) = Deltek();
+        using var _sp = sp;
+        var h = await new FirmHealthService(odbc, fin).LoadAsync(CancellationToken.None);
+        _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {h}");
+        Assert.True(h.DataLoaded, "the billed or the direct-labor read failed (see the log)");
+        Assert.True(h.NetMultiplier > 0);
+    }
+
     [LiveFinancialsFact]
     public async Task PerInvoice_ArInvoiceRows_And_CollectionsPicker_HoldOneRowPerInvoice()
     {

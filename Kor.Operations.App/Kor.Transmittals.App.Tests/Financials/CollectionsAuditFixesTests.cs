@@ -85,6 +85,24 @@ public sealed class CollectionsAuditFixesTests
         Assert.Single(CollectionsInvoicePicker.ToSave(rows));
     }
 
+    /// <summary>Codex second review 21 Dec, R1: Select None, then Resolve, sent an empty list and the server deleted every
+    /// invoice link of the case. Paid invoices never leave the case, and Resolve keeps all of the case's own.</summary>
+    [Fact]
+    public void R1_SelectNone_NeverTakesAPaidInvoiceOffTheCase()
+    {
+        var vm = new CollectionsCaseViewModel(ClientAnswering(HttpStatusCode.OK, "[]"), null!);
+        foreach (var r in CollectionsInvoicePicker.Build(new[] { Ar("INV-2", 100m, activeCase: 5) }, new[] { OnCase("INV-1"), OnCase("INV-2") }, caseId: 5))
+            vm.Invoices.Add(r);
+
+        vm.SelectNoneCommand.Execute(null);
+
+        Assert.True(vm.Invoices.Single(r => r.InvoiceNumber == "INV-1").IsChecked);   // paid: shown as staying
+        Assert.False(vm.Invoices.Single(r => r.InvoiceNumber == "INV-2").IsChecked);  // open: the user may take it off
+        foreach (var r in vm.Invoices) r.IsChecked = false;                           // however the tick was lost
+        Assert.Equal("INV-1", Assert.Single(CollectionsInvoicePicker.ToSave(vm.Invoices)).invoiceNumber);
+        Assert.Equal(2, CollectionsInvoicePicker.ToSave(vm.Invoices, keepAllMembers: true).Count);                // Resolve
+    }
+
     [Fact]
     public void D49_AnInvoiceOnAnotherOpenCase_IsNeverSent_EvenIfTicked()
     {

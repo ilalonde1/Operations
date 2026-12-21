@@ -79,18 +79,23 @@ namespace Kor.Operations.Financials
 
             ViewModel.FromDate = startOfRange;
             ViewModel.ToDate = endOfPrevMonth;
-            ViewModel.FlipSign = ViewModel.ReadFlipSignDefault();
             // Match the Billed P&L initial Org filter so the two P&L tabs default
             // to the same Daler-aligned view (CAD by default at KOR; user can pick
             // "" or "USA" via the in-app dropdown when intentionally needed).
             ViewModel.OrgFilter = (_financialsOptions.BilledDefaultOrg ?? "").Trim();
 
+            // P2 (second review 21 Dec): cancelled or overtaken during the table lookup (the user switched back to Billed),
+            // the first load stops here instead of starting a refresh that writes the shared grid and charts.
+            var requestId = ++_requestId;
             await LoadTablesAsync().ConfigureAwait(true);
+            if (requestId != _requestId)
+                return;
             await RefreshAsync(forceRefresh: false).ConfigureAwait(true);
         }
 
         public async Task LoadTablesAsync()
         {
+            var requestId = _requestId;
             try
             {
                 var tables = await _service.GetTablesAsync(CancellationToken.None).ConfigureAwait(true);
@@ -100,6 +105,10 @@ namespace Kor.Operations.Financials
                     ViewModel.Tables.Add(t);
 
                 ViewModel.SelectedTable ??= PickBestDefaultTable(ViewModel.Tables);
+            }
+            catch (Exception) when (requestId != _requestId)
+            {
+                // Overtaken: the screen now shows another mode, so its error line is not this lookup's to write.
             }
             catch (Exception ex)
             {
@@ -381,6 +390,9 @@ namespace Kor.Operations.Financials
         public GlProfitLossViewModel(FinancialsOptions financialsOptions)
         {
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
+            // The configured sign from the start: "Both" reads it from here before Posted was ever opened (second review
+            // 21 Dec, P1; posted net income showed reversed).
+            _flipSign = ReadFlipSignDefault();
         }
 
         public ObservableCollection<GlTableInfo> Tables { get; } = new();

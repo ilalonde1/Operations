@@ -70,10 +70,19 @@ namespace Kor.Operations.PMTools
         /// <summary>Writes the person's sheet as a PDF; returns the path, or null with the reason.</summary>
         public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error)
         {
-            var asOf = DateTime.Today;
-            var path = Path.Combine(folder, FileName(r.EmployeeName, r.EmployeeId, asOf));
+            var asOf = DateTime.Now;
+            var path = NewSheetPath(folder, r, asOf);
             var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, asOf), path, out error);
             return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
+        }
+
+        /// <summary>A path no sheet has yet: a second sheet in the same minute gets " (2)", never the first one's file.</summary>
+        internal static string NewSheetPath(string folder, EmployeeSummaryRow r, DateTime now)
+        {
+            var path = Path.Combine(folder, FileName(r.EmployeeName, r.EmployeeId, now));
+            var stem = path[..^".pdf".Length];
+            for (var n = 2; File.Exists(path); n++) path = $"{stem} ({n}).pdf";
+            return path;
         }
 
         /// <summary>The score as points that add up to the score printed (review 5815): billable time's points rounded, value

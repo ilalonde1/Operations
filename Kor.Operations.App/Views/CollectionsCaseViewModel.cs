@@ -47,9 +47,13 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         });
         SelectNoneCommand = new AsyncRelayCommand(_ =>
         {
+            // Only rows the user can tick: a paid invoice of this case stays on it (second review 21 Dec, R1).
             foreach (var row in Invoices)
             {
-                row.IsChecked = false;
+                if (row.IsEnabled)
+                {
+                    row.IsChecked = false;
+                }
             }
 
             return Task.CompletedTask;
@@ -381,7 +385,7 @@ internal sealed class CollectionsCaseViewModel : ObservableObject
         var saved = false;
         try
         {
-            var picked = CollectionsInvoicePicker.ToSave(Invoices);
+            var picked = CollectionsInvoicePicker.ToSave(Invoices, keepAllMembers: string.Equals(targetStatus, "Resolved", StringComparison.OrdinalIgnoreCase));
 
             // Only persist LienExpiryDate when status is actually Lien — clears stale dates if you escalate to Foreclosure or back.
             var lienExpiry = isLien ? _lienExpiryDate : null;

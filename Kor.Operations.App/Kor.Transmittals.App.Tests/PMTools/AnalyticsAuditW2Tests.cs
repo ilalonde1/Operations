@@ -18,6 +18,19 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// </summary>
 public sealed class AnalyticsAuditW2Tests
 {
+    /// <summary>Second review 21 Dec (D29/D35): grades built without a readable approved-ID list are not saved. Checks the
+    /// decision; that the save asks it was read in code (UpdateEmployeeSummary).</summary>
+    [Fact]
+    public void Grades_AreNotSaved_WhenTheApprovedIdListCouldNotBeRead()
+    {
+        var none = new Dictionary<string, string>();
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetIdentityLinks(none, "No earlier Deltek IDs are approved to combine.", null);
+        Assert.True(vm.GradesMayBeSaved);
+        vm.SetIdentityLinks(none, "could not be read", null, listUnread: true);
+        Assert.False(vm.GradesMayBeSaved);
+    }
+
     private static string Source(params string[] parts)
         => File.ReadAllText(Path.Combine(new[] { XamlStaticResourceOrderTests.GetRepoRoot() }.Concat(parts).ToArray()));
 

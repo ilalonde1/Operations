@@ -14,7 +14,9 @@ namespace Kor.Operations.PMTools
     /// </summary>
     internal sealed class EmployeeIdentityLinkStore
     {
-        internal sealed record Result(IReadOnlyDictionary<string, string> Links, string Status);
+        /// <param name="ListUnread">The list exists or should, but could not be read: the grades may miss a person's earlier
+        /// hours, so they are shown with a warning and never saved over the quarter's saved ones (second review 21 Dec).</param>
+        internal sealed record Result(IReadOnlyDictionary<string, string> Links, string Status, bool ListUnread = false);
 
         private readonly string _cs;
 
