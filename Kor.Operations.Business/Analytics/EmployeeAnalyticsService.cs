@@ -206,11 +206,16 @@ SELECT
     SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
-LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = t.Employee
+LEFT JOIN (
+    SELECT Employee, MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) AS IsActive
+    FROM [{_catalog}].dbo.EMCompany
+    GROUP BY Employee
+) co ON co.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
-  AND t.TransDate IS NOT NULL
-  AND t.TransDate >= DATEADD(week, -12, CAST(GETDATE() AS date))
-  AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
+  -- 12 weeks = the 84 dates ending today; one company row per ID, so two rows cannot double the hours
+  AND t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, CAST(GETDATE() AS date)))
+  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+  AND COALESCE(co.IsActive, 1) = 1
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName,
          DATEADD(day, -DATEDIFF(day, '18991231', CAST(t.TransDate AS date)) % 7, CAST(t.TransDate AS date))
@@ -309,6 +314,7 @@ FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
   AND t.TransDate >= '2020-01-01'
+  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- nothing dated after today (D31)
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1,
          DATEPART(YEAR, t.TransDate), DATEPART(QUARTER, t.TransDate);";
