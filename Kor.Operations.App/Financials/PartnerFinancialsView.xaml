@@ -33,6 +33,28 @@
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+
+        <!-- D74 (Codex 20 Dec): one expand button for all three grids; its glyph follows the row's IsExpanded (the CAD
+             and USD grids had a fixed "+" that stayed "+" when expanded). -->
+        <Style x:Key="PartnerToggleButton" TargetType="Button">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Content" Value="+"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="2,0"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                    <Setter Property="Content" Value="-"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -171,24 +193,7 @@
                             <DataGridTemplateColumn Width="26" CanUserSort="False" CanUserResize="False" CanUserReorder="False">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Button Click="ToggleBtn_Click" BorderThickness="0" Padding="2,0" FocusVisualStyle="{x:Null}" Cursor="Hand" FontSize="10">
-                                            <Button.Style>
-                                                <Style TargetType="Button">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Setter Property="Content" Value="+"/>
-                                                    <Setter Property="Background" Value="Transparent"/>
-                                                    <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsHeader}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
-                                                            <Setter Property="Content" Value="-"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                        </Button>
+                                        <Button Click="ToggleBtn_Click" Style="{StaticResource PartnerToggleButton}"/>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
@@ -249,7 +254,7 @@
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="26">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><Button Content="+" Click="ToggleBtn_Click" Visibility="{Binding IsHeader, Converter={StaticResource BoolToVis}}"/></DataTemplate>
+                                    <DataTemplate><Button Click="ToggleBtn_Click" Style="{StaticResource PartnerToggleButton}"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="PARTNER / PROJECT" Binding="{Binding Label}" Width="260"/>
@@ -293,7 +298,7 @@
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Width="26">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><Button Content="+" Click="ToggleBtn_Click" Visibility="{Binding IsHeader, Converter={StaticResource BoolToVis}}"/></DataTemplate>
+                                    <DataTemplate><Button Click="ToggleBtn_Click" Style="{StaticResource PartnerToggleButton}"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="PARTNER / PROJECT" Binding="{Binding Label}" Width="260"/>
@@ -342,6 +347,8 @@
                                 <TextBlock Text="{Binding YoyCurrentYearTotal, StringFormat={}{0:C0}}" Margin="0,0,18,0"/>
                                 <TextBlock Text="Difference" FontWeight="SemiBold" Margin="0,0,6,0"/>
                                 <TextBlock Text="{Binding YoyDifferenceTotalText}"/>
+                                <!-- D73 (Codex 20 Dec): what the totals compare (a year still being billed is compared with the whole prior year) -->
+                                <TextBlock Text="{Binding YoyBasisText}" Margin="18,0,0,0" Foreground="{StaticResource Text.Secondary}" FontStyle="Italic"/>
                             </StackPanel>
                         </Border>
                         <DataGrid Style="{StaticResource PartnerGridStyle}" ItemsSource="{Binding YoyRows}">

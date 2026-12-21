@@ -22,3 +22,20 @@ extend the types already there. Searched before writing each new member (what wa
 
 Minutes to done (date-read times): D40, D41 and D45 23:43-23:54 (11 min together); D43 and D44 23:54-00:06 (12); D42 with
 them. Area check 21 Dec 00:06: filter above & Speed!=Slow, 522 of 522 pass (508 + 14 new).
+
+## Partner Financials (D71-D74)
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D71 | CONFIRMED | PartnerFinancialsViewModel: `Years = { 2024, 2025, 2026 }` (Jan 2027 not selectable, and the VM then defaulted to 2026); FindLastActivityIndex returned 11 (December) for a year with no billing; RefreshAsync returned at `if (IsLoading)` so a second year asked in flight was dropped, and ApplyRows read SelectedYear (the new year) over the old load's rows; a failed load left the new year on the picker | Years from 2024 to today's year, plus years found in loaded rows; last activity -1 = "No billing in {year}"; every load numbered, only the newest commits, with the year it asked for (ApplyRows takes the year); a failed newest load puts the picker, titles and FX back to the year on screen and says so. A load / clock seam on the VM's own constructor (internal) for the tests. Searched: OrgFx (unchanged, used), no other year-list helper | PartnerFinancialsAuditFixesTests D71_* (4), seen RED 4 of 4 |
+| D72 | CONFIRMED | BuildCharts walked `groups` (partners left in the selected year's grid, filtered on |total| or |YoY|) and matched rows by display name; projects and partners were kept on net totals | 60-month chart from all five years' rows grouped by NormalizePartnerId (the VM's own ID rule), same-name IDs labelled with the ID, colours kept for grid partners; a project or partner is listed when any month of the two years was billed | D72_* (2), seen RED 2 of 2 (each month's chart total = source) |
+| D73 | CONFIRMED (arithmetic); DECISION FOR IAN (basis) | Zero prior year -> YoY text "-" while the growth bar drew; BarWidth = total / max x 250 (negative for a credit year); month segments `Math.Max(4.0, ...)` stacked a credit as +4 px; YTD vs whole prior year and both years at the selected year's FX, unstated | Signed dollar delta shown from a zero prior (only "no change" reads "-"); widths from max(0, total); credits not stacked, the month total is the signed net; the YoY page says what it compares and the FX tooltip says both years use the selected year's rate. DECISION FOR IAN, partial year: (a) keep comparing the year so far with the whole prior year, now labelled; or (b) compare the same months of the prior year (Jan to the last billed month). DECISION FOR IAN, FX: (a) both years at the selected year's rate (constant FX, now stated); or (b) each year at its own year's rate | D73_* (2), seen RED 2 of 2 |
+| D74 | CONFIRMED | Header STREAK showed active months (Jan + Mar = "2 mo") while project rows showed a real streak ("1 mo"); BM_TrendArrow said "active months" while ComputeTrend uses consecutive calendar months; CAD and USD grids' buttons had a fixed Content="+" | Header streak = the same ComputeStreak as projects (active months stay in INFO); definitions say calendar months and streak vs active months; one PartnerToggleButton style (the Combined grid's) used by all three grids | D74_* (2), seen RED 2 of 2 (the glyph by XAML text; how WPF draws it not checked) |
+
+Found while fixing, not changed (not this worker's file): `FinancialAsOfLabelTests.PartnerSurfaceShowsAsOfLabelFromLastActivityPeriod` builds
+the VM on the real clock and expects May 2026; from 1 Jan 2027 the VM opens on 2027 and that test will fail. NEEDS
+Kor.Transmittals.App.Tests/Financials/FinancialAsOfLabelTests.cs (owner: lead): pass the year, `vm.ApplyRows(rows, 2026)`.
+
+Minutes to done: D71-D74 00:07-00:13 (6 min together, written; the area check waited on the shared build lock to 00:19).
+Area check 21 Dec 00:19: filter above & Speed!=Slow, 532 of 532 pass (522 + 10 new).
+Not done: the windows were not opened (the brief forbids starting the app); what WPF draws is read in code only.
