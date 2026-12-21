@@ -233,6 +233,9 @@
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,0,0">
                     <TextBlock Text="{Binding FilterCountText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold"
                                Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                    <!-- D26 (Codex 20 Dec): the default Data filter has no tag, so say it is on. -->
+                    <TextBlock Text="{Binding DefaultFilterNote, Mode=OneWay}" FontSize="11" FontStyle="Italic"
+                               Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <TextBlock Text="narrowed by:" FontSize="11" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" Margin="0,0,6,0"
                                Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVisibility}}"/>
                     <ItemsControl ItemsSource="{Binding ActiveFilterChips}">
@@ -260,8 +263,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="Clear all" Click="ClearAllFilters_Click" Height="22" Padding="8,0" FontSize="11"
-                            Style="{StaticResource Button.Secondary}" ToolTip="Back to the default: every job with hours and a fee"
+                    <Button Content="Reset to default" Click="ClearAllFilters_Click" Height="22" Padding="8,0" FontSize="11"
+                            Style="{StaticResource Button.Secondary}" ToolTip="Back to the default: every job with hours and a fee (the default stays on; pick Every job to include the rest)"
                             Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVisibility}}"/>
                 </WrapPanel>
                 </StackPanel>
@@ -308,18 +311,21 @@
                                 <Run Text="{Binding MedianFeePerHr, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="Bold" FontSize="15" Foreground="#16A34A"/>
                                 <Run Text=" / " Foreground="#9CA3AF"/>
                                 <Run Text="{Binding P75FeePerHr, Mode=OneWay, StringFormat='$\{0:N0\}'}" Foreground="#86EFAC"/>
+                                <!-- D25 (Codex 20 Dec): the sample the figures are taken from (shown jobs with a fee and 50+ production hours). -->
+                                <Run Text="{Binding FeePerHrSample, Mode=OneWay, StringFormat=' · \{0:N0\} jobs, 50+ h'}" Foreground="#9CA3AF" FontSize="10"/>
                             </TextBlock>
                         </StackPanel>
                     </Border>
                     <Border Background="#FAF5FF" CornerRadius="4" Padding="10,4" Margin="0,0,6,0"
-                            ToolTip="How often the total budget estimate (eng+draft combined) was within ±50% of actual production hours. Measured on completed projects only. Typical Error shows the median percentage the estimate is off by.">
+                            ToolTip="How often the actual total hours (eng+draft combined) came to between 50% and 150% of the estimate. Measured on completed projects with 50+ production hours. Typical error is how far actual hours were from the estimate, as a share of the estimate (the median job). A dash: no completed project to measure.">
+                        <!-- D24 (Codex 20 Dec): actual against the estimate throughout; an empty sample is a dash, not 0%. -->
                         <StackPanel>
-                            <TextBlock Text="BUDGET ESTIMATE ACCURACY (±50%)" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
+                            <TextBlock Text="BUDGET ESTIMATE ACCURACY (ACTUAL 50-150% OF ESTIMATE)" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding BudgetAccuracyPct, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="Bold" FontSize="15" Foreground="#7C3AED"/>
+                                <TextBlock Text="{Binding BudgetAccuracyPct, Mode=OneWay, StringFormat='\{0:P0\}', TargetNullValue='—'}" FontWeight="Bold" FontSize="15" Foreground="#7C3AED"/>
                                 <TextBlock VerticalAlignment="Center" Margin="8,0,0,0" FontSize="10.5" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="The median percentage by which estimates differ from actual hours. Lower = more precise. This is the typical error — half of projects are closer, half are further.">
-                                    <Run Text="Typical error: ±"/><Run Text="{Binding MedianAbsError, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="#7C3AED"/>
+                                           ToolTip="How far actual hours were from the estimate, as a share of the estimate, for the median completed job. Lower = more precise: half of projects are closer, half are further.">
+                                    <Run Text="Typical error: ±"/><Run Text="{Binding MedianAbsError, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="#7C3AED"/><Run Text=" of estimate, "/><Run Text="{Binding BudgetAccuracySample, Mode=OneWay}"/><Run Text=" jobs"/>
                                 </TextBlock>
                             </StackPanel>
                         </StackPanel>
@@ -901,14 +907,27 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Accuracy" Binding="{Binding BudgetAccuracyPct, StringFormat='\{0:P0\}'}" Width="68"
-                                        ToolTipService.ToolTip="Budget estimate accuracy for this fee band. Measured on closed projects with 50+ production hours — what % had actual total hours (eng+draft) within ±50% of the estimate.">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
+                    <!-- D24 (Codex 20 Dec): a band with no closed project to measure shows a dash, not 0%. -->
+                    <DataGridTemplateColumn Header="Accuracy" Width="68" SortMemberPath="BudgetAccuracyPct"
+                                        ToolTipService.ToolTip="Budget estimate accuracy for this fee band. Measured on closed projects with 50+ production hours — what % had actual total hours (eng+draft) between 50% and 150% of the estimate. A dash: none to measure.">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock>
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                            <Setter Property="Text" Value="{Binding BudgetAccuracyPct, StringFormat='\{0:P0\}', Mode=OneWay}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ClosedProjectCount}" Value="0">
+                                                    <Setter Property="Text" Value="—"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
                                         ToolTipService.ToolTip="Number of closed projects with 50+ eng hours used to calculate accuracy for this band. Small samples = less reliable.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
@@ -978,14 +997,27 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Accuracy" Binding="{Binding BudgetAccuracyPct, StringFormat='\{0:P0\}'}" Width="68"
-                                        ToolTipService.ToolTip="Budget estimate accuracy for this construction type — what % of closed projects (50+ hrs) had actual total hours within ±50% of the estimate.">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
+                    <!-- D24 (Codex 20 Dec): a type with no closed project to measure shows a dash, not 0%. -->
+                    <DataGridTemplateColumn Header="Accuracy" Width="68" SortMemberPath="BudgetAccuracyPct"
+                                        ToolTipService.ToolTip="Budget estimate accuracy for this construction type — what % of closed projects (50+ hrs) had actual total hours between 50% and 150% of the estimate. A dash: none to measure.">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock>
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                            <Setter Property="Text" Value="{Binding BudgetAccuracyPct, StringFormat='\{0:P0\}', Mode=OneWay}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ClosedProjectCount}" Value="0">
+                                                    <Setter Property="Text" Value="—"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
                                         ToolTipService.ToolTip="Number of closed projects used to calculate accuracy">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>

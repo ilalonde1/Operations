@@ -41,7 +41,7 @@ namespace Kor.Operations.PMTools
             new QuickPick("active", "Active jobs", "Only jobs that are still active in Deltek"),
             new QuickPick("closed", "Closed jobs", "Only jobs that are closed"),
             new QuickPick("thisyear", "Latest year", "Only jobs opened in the latest year that has any jobs on record (usually this year)"),
-            new QuickPick("lastyear", "Year before", "Only jobs opened in the year before the latest year on record"),
+            new QuickPick("lastyear", "Year before", "Only jobs opened in the calendar year before the latest year on record (none shown if that year has no jobs)"),
             new QuickPick("fee25k", "Fee $25K+", "Only jobs with a fee of $25,000 or more and logged hours"),
             new QuickPick("everything", "Every job", "Clear every filter and include jobs with no hours or no fee"),
         };
@@ -56,7 +56,16 @@ namespace Kor.Operations.PMTools
 
         /// <summary>"1,183 of 10,019 projects shown".</summary>
         public string FilterCountText =>
-            $"{VisibleCount.ToString("N0", CultureInfo.InvariantCulture)} of {LoadedCount.ToString("N0", CultureInfo.InvariantCulture)} projects shown";
+            $"{VisibleCount.ToString("N0", CultureInfo.InvariantCulture)} of {LoadedCount.ToString("N0", CultureInfo.InvariantCulture)} projects shown"
+            // D25 (Codex 20 Dec): in the year view, jobs with no open date are in no year row; say how many.
+            + (IsYoYTrendView && _noOpenYearCount > 0
+                ? $" ({_noOpenYearCount.ToString("N0", CultureInfo.InvariantCulture)} with no open date are in no year row)"
+                : "");
+
+        /// <summary>D26 (Codex 20 Dec): the default Data filter is not a tag, so this line says it is on.</summary>
+        public string DefaultFilterNote => _selectedHoursFilter == DefaultHoursFilter
+            ? "Default on: only jobs with hours and a fee (pick Every job to include the rest)"
+            : "";
 
         /// <summary>The Data filter's default: the list opens on jobs with hours and a fee, so that is not shown as a tag.</summary>
         public const string DefaultHoursFilter = "Has Hours + Fee";
@@ -87,6 +96,7 @@ namespace Kor.Operations.PMTools
             foreach (var c in chips) ActiveFilterChips.Add(c);
             OnPropertyChanged(nameof(HasActiveFilters));
             OnPropertyChanged(nameof(FilterCountText));
+            OnPropertyChanged(nameof(DefaultFilterNote));
         }
 
         /// <summary>Removes one tag's filter (back to its default).</summary>
@@ -113,23 +123,30 @@ namespace Kor.Operations.PMTools
         public void ApplyQuickPick(string key)
         {
             var years = YearOptions.Where(y => y != "All").ToList();   // newest first
+            // D26 (Codex 20 Dec): "Year before" is the CALENDAR year before the latest one on record; it used to be the
+            // next year with jobs (2023 when only 2026 and 2023 exist). With a single year on record it still falls back
+            // to every year: HistoricalFilterBarTests.YearPicksFallBackToAllWhenTooFewYearsAreOnRecord pins that (lead's
+            // call, ledger NEEDS).
+            var yearBefore = years.Count > 1 && int.TryParse(years[0], out var latest)
+                ? (latest - 1).ToString(CultureInfo.InvariantCulture) : "All";
             switch (key)
             {
                 case "active": SetFilters(status: "Active", data: DefaultHoursFilter, year: "All"); break;
                 case "closed": SetFilters(status: "Closed", data: DefaultHoursFilter, year: "All"); break;
                 case "thisyear": SetFilters(status: "All", data: DefaultHoursFilter, year: years.Count > 0 ? years[0] : "All"); break;
-                case "lastyear": SetFilters(status: "All", data: DefaultHoursFilter, year: years.Count > 1 ? years[1] : "All"); break;
+                case "lastyear": SetFilters(status: "All", data: DefaultHoursFilter, year: yearBefore, yearMayBeEmpty: true); break;
                 case "fee25k": SetFilters(status: "All", data: Fee25KHoursFilter, year: "All"); break;
                 case "everything": SetFilters(status: "All", data: "All", year: "All"); break;
             }
         }
 
         /// <summary>Sets status, data and year as given and every other filter to its default, then filters once.</summary>
-        private void SetFilters(string status, string data, string year)
+        private void SetFilters(string status, string data, string year, bool yearMayBeEmpty = false)
         {
             _selectedStatus = status;
             _selectedHoursFilter = HoursFilterOptions.Contains(data) ? data : DefaultHoursFilter;
-            _selectedYear = YearOptions.Contains(year) ? year : "All";
+            // D26: a year with no jobs is still that year (0 shown, its tag says which), never silently every year.
+            _selectedYear = YearOptions.Contains(year) || (yearMayBeEmpty && int.TryParse(year, out _)) ? year : "All";
             _selectedPm = "All";
             _selectedDraftingMgr = "All";
             _selectedConstructionType = "All";

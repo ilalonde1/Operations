@@ -193,6 +193,131 @@ public sealed class AnalyticsAuditW2Tests
         Assert.True(a.HasArExposure);
     }
 
+    // ── D24: estimate accuracy is actual against the estimate; an empty sample is not 0% ───────────
+
+    private static HistoricalProjectRow Closed(string wbs1, double estimate, double actual) => new()
+    {
+        Wbs1 = wbs1, Name = wbs1, Status = "C", OpenDate = Jan1, Fee = 10_000, EngHrs = actual, EstEngBudget = estimate,
+    };
+
+    [Fact]
+    public void D24_TypicalError_IsActualAgainstTheEstimate_AndTheTextSaysSo()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 60) });
+
+        Assert.Equal(1.0, vm.BudgetAccuracyPct);           // 60 is within 50%-150% of the estimate
+        Assert.Equal(0.40, vm.MedianAbsError, 6);          // 40% OF THE ESTIMATE
+        Assert.Equal(1, vm.BudgetAccuracySample);
+
+        var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
+        foreach (var text in new[] { xaml, help })
+        {
+            Assert.DoesNotContain("within ±50% of actual", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("estimates differ from actual hours", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("estimates are off by", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void D24_NoComparableJob_IsUnavailable_NotZeroPercent()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 0, actual: 60) });
+
+        Assert.Null(vm.BudgetAccuracyPct);
+        Assert.Equal(0, vm.BudgetAccuracySample);
+    }
+
+    // ── D25: losses stay in the net median, unknowns are counted, the median says its sample ──────
+
+    private static HistoricalProjectRow Typed(string wbs1, string type, double fee, double eng, double sub = 0, DateTime? open = null) => new()
+    {
+        Wbs1 = wbs1, Name = wbs1, Status = "C", OpenDate = open, Fee = fee, EngHrs = eng, SubCost = sub, ConstructionType = type,
+    };
+
+    [Fact]
+    public void D25_ALossMakingJob_StaysInTheNetFeePerHourMedian()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow>
+        {
+            Typed("1", "Concrete", fee: 10_000, eng: 100, open: Jan1),               // net 100/h
+            Typed("2", "Concrete", fee: 20_000, eng: 100, open: Jan1),               // net 200/h
+            Typed("3", "Concrete", fee: 10_000, eng: 100, sub: 15_000, open: Jan1),  // net -50/h: a loss
+        });
+
+        Assert.Equal(100.0, vm.AvgNetFeePerHr, 6);   // median of -50, 100, 200 (was 150: the loss was dropped)
+        Assert.Equal(3, vm.FeePerHrSample);           // the fee/hr median says how many jobs it is the median of
+    }
+
+    [Fact]
+    public void D25_JobsWithNoTypeOrNoYear_AreCounted_NotSilentlyLeftOut()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow>
+        {
+            Typed("1", "Concrete", fee: 10_000, eng: 100, open: Jan1),
+            Typed("2", "",         fee: 10_000, eng: 100, open: Jan1),
+            Typed("3", "Wood",     fee: 10_000, eng: 100, open: null),
+        });
+
+        Assert.Equal(3, vm.ConstructionTypeRows.Sum(r => r.ProjectCount));          // every shown job is in a type row
+        Assert.Contains(vm.ConstructionTypeRows, r => r.ConstructionType == "(No type)");
+
+        vm.ViewMode = "YoY Trend";
+        Assert.Equal(2, vm.YearTrendRows.Sum(r => r.ProjectCount));
+        Assert.Contains("1 with no open date", vm.FilterCountText);                    // and the third is accounted for
+    }
+
+    // ── D26: the filter bar says its default, and "Year before" is the calendar year before ───────
+
+    private static HistoricalAnalyticsViewModel YearsLoaded(params int[] years)
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(years.Select((y, i) => Typed($"{y}{i}", "Concrete", fee: 10_000, eng: 100, open: new DateTime(y, 3, 1))).ToList());
+        return vm;
+    }
+
+    [Fact]
+    public void D26_YearBefore_IsTheCalendarYearBeforeTheLatest_EvenWithAGap()
+    {
+        var vm = YearsLoaded(2026, 2023);
+        vm.ApplyQuickPick("lastyear");
+        Assert.Contains("Year: 2025", vm.ActiveFilterChips.Select(c => c.Text));   // was 2023, the next year on record
+        Assert.Empty(vm.Rows);
+    }
+
+    [Fact]
+    public void D26_TheDefaultDataFilter_IsSaid_AfterClearAll()
+    {
+        var vm = YearsLoaded(2026, 2025);
+        vm.ApplyQuickPick("closed");
+        vm.ClearAllFilters();
+        Assert.Contains("hours and a fee", vm.DefaultFilterNote);
+        vm.ApplyQuickPick("everything");
+        Assert.Equal("", vm.DefaultFilterNote);
+    }
+
+    // ── D27: the AI context gives the typical error as a share, and says whose fee/hr distribution it is ─
+
+    [Fact]
+    public void D27_AiContext_TypicalErrorIsAPercentOfEstimate_AndTheCohortIsNamed()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 75) });
+
+        var projects = AnalyticsAiService.BuildContext(vm);
+        Assert.Contains($"{0.25:P0} of estimate", projects);
+        Assert.DoesNotContain("0 hrs", projects);
+        Assert.Contains("Fee/Hr Distribution (projects", projects);
+
+        vm.ViewMode = HistoricalAnalyticsViewModel.PerformanceSummaryView;
+        var people = AnalyticsAiService.BuildContext(vm);
+        Assert.Contains("Fee/Hr Distribution (people", people);
+    }
+
     [Fact]
     public void D23_NoOpenAR_IsMarkedAsNoExposure()
     {

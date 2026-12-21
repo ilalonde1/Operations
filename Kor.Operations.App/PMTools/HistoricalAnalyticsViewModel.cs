@@ -53,7 +53,8 @@ namespace Kor.Operations.PMTools
         private double _totalSubCost;
         private double _meanEngDelta;
         private double _meanDraftDelta;
-        private double _budgetAccuracyPct;
+        private double? _budgetAccuracyPct;
+        private int _budgetAccuracySample;
         private double _medianAbsError;
         private double _totalArOutstanding;
         private double _firmBillablePct;
@@ -154,7 +155,7 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(HasSelectedEmployee)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(HasSelectedEmployee)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(FilterCountText)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
@@ -279,7 +280,11 @@ namespace Kor.Operations.PMTools
         public double TotalSubCost { get => _totalSubCost; private set => SetField(ref _totalSubCost, value); }
         public double MeanEngDelta { get => _meanEngDelta; private set => SetField(ref _meanEngDelta, value); }
         public double MeanDraftDelta { get => _meanDraftDelta; private set => SetField(ref _meanDraftDelta, value); }
-        public double BudgetAccuracyPct { get => _budgetAccuracyPct; private set => SetField(ref _budgetAccuracyPct, value); }
+        /// <summary>D24 (Codex 20 Dec): share of closed comparable jobs whose actual hours were 50%-150% of the estimate;
+        /// null when there is no comparable job (it used to show 0%).</summary>
+        public double? BudgetAccuracyPct { get => _budgetAccuracyPct; private set => SetField(ref _budgetAccuracyPct, value); }
+        /// <summary>D24: how many closed jobs the accuracy is measured on.</summary>
+        public int BudgetAccuracySample { get => _budgetAccuracySample; private set => SetField(ref _budgetAccuracySample, value); }
         public double MedianAbsError { get => _medianAbsError; private set => SetField(ref _medianAbsError, value); }
         public double TotalArOutstanding { get => _totalArOutstanding; private set => SetField(ref _totalArOutstanding, value); }
         public double FirmBillablePct { get => _firmBillablePct; private set => SetField(ref _firmBillablePct, value); }
@@ -288,6 +293,10 @@ namespace Kor.Operations.PMTools
         public double AvgEngPct { get => _avgEngPct; private set => SetField(ref _avgEngPct, value); }
         public double AvgFeePerHr { get => _avgFeePerHr; private set => SetField(ref _avgFeePerHr, value); }
         public double AvgNetFeePerHr { get => _avgNetFeePerHr; private set => SetField(ref _avgNetFeePerHr, value); }
+        private int _feePerHrSample;
+        /// <summary>D25 (Codex 20 Dec): how many shown jobs (50+ production hours, a fee) the fee-per-hour figures are
+        /// the median and percentiles of, so "Every job" says what it left out.</summary>
+        public int FeePerHrSample { get => _feePerHrSample; private set => SetField(ref _feePerHrSample, value); }
         public double AvgSubPct { get => _avgSubPct; private set => SetField(ref _avgSubPct, value); }
         public double AvgBillablePct { get => _avgBillablePct; private set => SetField(ref _avgBillablePct, value); }
         public double FeePerHrComparisonRate => MedianFeePerHr;
@@ -522,10 +531,13 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices"),
-                new DetailMetric("Budget Accuracy", row.BudgetAccuracyPct.ToString("P0"), "% of closed projects where total estimated hours (eng+draft) were within ±50% of actual production hours"),
+                new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
                 new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
             });
         }
+
+        /// <summary>D24 (Codex 20 Dec): what the accuracy measures, in the order it is computed (actual against the estimate).</summary>
+        private const string AccuracyTooltip = "% of closed projects (50+ production hours) whose actual total hours (eng+draft) came to between 50% and 150% of the estimate. A dash: no closed project to measure.";
 
         public void SetConstructionTypeDetail(ConstructionTypeSummaryRow? row)
         {
@@ -547,7 +559,7 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices"),
-                new DetailMetric("Budget Accuracy", row.BudgetAccuracyPct.ToString("P0"), "% of closed projects where total estimated hours (eng+draft) were within ±50% of actual production hours"),
+                new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
                 new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
             });
         }
@@ -830,7 +842,8 @@ namespace Kor.Operations.PMTools
                 subCost += r.SubCost;
                 arOutstanding += r.ArTotal;
                 if (r.FeePerHr > 0 && r.TotalEngDraft >= MinProdHrs) feePerHrs.Add(r.FeePerHr);
-                if (r.NetFeePerHr > 0 && r.TotalEngDraft >= MinProdHrs) netFeePerHrs.Add(r.NetFeePerHr);
+                // D25 (Codex 20 Dec): signed, so a job that lost money (subs above fee) stays in the net median.
+                if (r.TotalFee > 0 && r.TotalEngDraft >= MinProdHrs) netFeePerHrs.Add(r.NetFeePerHr);
                 if (r.TotalEngDraft >= MinProdHrs) engPcts.Add(r.EngPct);
                 if (r.TotalFee > 0 && r.TotalEngDraft >= MinProdHrs) subPcts.Add(r.SubPctOfFee);
                 if (r.TotalAllHrs >= MinProdHrs) billPcts.Add(r.BillablePct);
@@ -850,6 +863,7 @@ namespace Kor.Operations.PMTools
             var overheadHrs = visible.Sum(r => r.AdminHrs + r.NonBillHrs);
             WeightedOverheadRatio = allHrs > 0 ? overheadHrs / allHrs : 0;
 
+            FeePerHrSample = feePerHrs.Count;   // D25
             MedianFeePerHr = PerformanceScoring.Median(feePerHrs);
             MeanFeePerHr = feePerHrs.Count == 0 ? 0 : feePerHrs.Sum() / feePerHrs.Count;
             // Percentiles need a sorted copy
@@ -893,7 +907,11 @@ namespace Kor.Operations.PMTools
             }
             MeanEngDelta = engDeltas.Count > 0 ? engDeltas.Sum() / engDeltas.Count : 0;
             MeanDraftDelta = draftDeltas.Count > 0 ? draftDeltas.Sum() / draftDeltas.Count : 0;
-            BudgetAccuracyPct = totalComparable > 0 ? (double)withinThreshold / totalComparable : 0;
+            // D24 (Codex 20 Dec): the rule is ACTUAL hours against the ESTIMATE (actual between 50% and 150% of it), and
+            // the typical error is |actual - estimate| as a share of the estimate; the words now say that. No comparable
+            // job = unavailable (null, shown as a dash with its sample of 0), not 0%.
+            BudgetAccuracySample = totalComparable;
+            BudgetAccuracyPct = totalComparable > 0 ? (double)withinThreshold / totalComparable : null;
             MedianAbsError = PerformanceScoring.Median(absErrors);
         }
 
@@ -972,9 +990,10 @@ namespace Kor.Operations.PMTools
         private void RecomputeConstructionTypeSummary(List<HistoricalProjectRow> visible)
         {
             const double MinHrs = 50.0;
+            // D25 (Codex 20 Dec): a job with no construction type is its own "(No type)" row, so the rows add up to the
+            // jobs shown (it used to be left out silently).
             var results = visible
-                .Where(r => !string.IsNullOrWhiteSpace(r.ConstructionType))
-                .GroupBy(r => r.ConstructionType.Trim(), StringComparer.OrdinalIgnoreCase)
+                .GroupBy(r => string.IsNullOrWhiteSpace(r.ConstructionType) ? NoConstructionType : r.ConstructionType.Trim(), StringComparer.OrdinalIgnoreCase)
                 .Select(g =>
                 {
                     var rows = g.ToList();
@@ -1011,9 +1030,18 @@ namespace Kor.Operations.PMTools
             ConstructionTypeRows.ReplaceAll(results);
         }
 
+        /// <summary>D25: the construction-type row for jobs with none recorded.</summary>
+        public const string NoConstructionType = "(No type)";
+
+        private int _noOpenYearCount;
+
         private void RecomputeYearTrend(List<HistoricalProjectRow> visible)
         {
             YearTrendRows.ReplaceAll(YearTrendService.Build(visible, _firmUtilization));
+            // D25 (Codex 20 Dec): YearTrendService groups by the year opened, so a job with no open date is in no row;
+            // the count line says how many, so the year rows reconcile with the jobs shown.
+            _noOpenYearCount = visible.Count(r => !r.OpenYear.HasValue);
+            OnPropertyChanged(nameof(FilterCountText));
         }
 
         private void RecomputeSimilarProjects()
