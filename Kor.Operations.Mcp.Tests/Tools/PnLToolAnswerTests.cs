@@ -71,6 +71,24 @@ public sealed class PnLToolAnswerTests
         Assert.Equal(NotRead, read);
     }
 
+    /// <summary>Expenses are positive spend in both answers, a credit on an expense account is negative, and
+    /// net = revenue - expenses. (The posted read holds expenses negative; its answer used to return them so.)</summary>
+    [Theory]
+    [InlineData(Billed)]
+    [InlineData(Gl)]
+    public async Task Expenses_ArePositiveSpend_TheLargestFirst_AndNetIsRevenueLessExpenses(string tool)
+    {
+        var (answer, _) = await Ask(tool, "CAD", revenue: 1000m, expenses: 380m);   // spends of 100 and 300, a credit of 20
+        var totals = answer.GetProperty("totals");
+        decimal Total(string name) => totals.GetProperty(name).GetDecimal();
+        Assert.Equal((1000m, 380m, 620m, 0.62m), (Total("revenue"), Total("expenses"), Total("net"), Total("margin")));
+        Assert.Equal(Total("net"), Total("revenue") - Total("expenses"));
+        string Top(string list) => string.Join("; ", answer.GetProperty(list).EnumerateArray()
+            .Select(a => FormattableString.Invariant($"{a.GetProperty("label").GetString()} {a.GetProperty("amount").GetDecimal()}")));
+        Assert.Equal("Salaries 300; Rent 100; Refund -20", Top("topExpenseAccounts"));
+        Assert.Equal("Fees 1000", Top("topRevenueAccounts"));
+    }
+
     private const string NotRead = "(not read)";
 
     /// <summary>The tool's answer for 15 March 2026, and the org its read was given.</summary>
@@ -107,7 +125,9 @@ public sealed class PnLToolAnswerTests
     {
         BilledLine Total(string section, string item, decimal v) => new(section, item, "SectionTotal", 0, 0, new Dictionary<int, decimal> { [202603] = v });
         return new BilledFinancialsResult(new[] { 202603 }, new[] { "Mar-26 (202603)" },
-            new[] { Total("Revenue", "Total Revenue", revenue), Total("Expenses", "Total Expenses", expenses), Total("Other Income", "Total Other Income", 0m) },
+            new[] { Total("Revenue", "Total Revenue", revenue), Total("Expenses", "Total Expenses", expenses), Total("Other Income", "Total Other Income", 0m) }
+                .Concat(new[] { ("Revenue", "Fees", revenue), ("Expenses", "Rent", 100m), ("Expenses", "Refund", -20m), ("Expenses", "Salaries", 300m) }
+                    .Select(d => new BilledLine(d.Item1, d.Item2, "Detail", 0, 0, new Dictionary<int, decimal> { [202603] = d.Item3 }))).ToArray(),
             Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202603,
             new BilledPostedReconciliation(revenue, revenue, 0m, 202603));
     }
@@ -119,6 +139,11 @@ public sealed class PnLToolAnswerTests
         foreach (var c in new[] { "Section", "LineItem", "RowKind" }) dt.Columns.Add(c, typeof(string));
         dt.Columns.Add("LineGroupCode", typeof(short));
         dt.Columns.Add(month, typeof(decimal));
+        // As the service returns it with its sign flipped: revenue positive, spend negative.
+        dt.Rows.Add("Revenue", "Fees", "Detail", (short)1, revenue);
+        dt.Rows.Add("Operating Expenses", "Rent", "Detail", (short)2, -100m);
+        dt.Rows.Add("Operating Expenses", "Refund", "Detail", (short)3, 20m);
+        dt.Rows.Add("Operating Expenses", "Salaries", "Detail", (short)4, -300m);
         dt.Rows.Add("Summary", "Total Revenue", "GrandTotal", DBNull.Value, revenue);
         dt.Rows.Add("Summary", "Total Expenses", "GrandTotal", DBNull.Value, -expenses);
         dt.Rows.Add("Summary", "Net Income", "GrandTotal", DBNull.Value, revenue - expenses);

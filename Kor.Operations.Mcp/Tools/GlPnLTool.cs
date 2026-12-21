@@ -114,12 +114,14 @@ public sealed class GlPnLTool
             }
 
             var revenue = SumGrand("Total Revenue");
-            var expenses = SumGrand("Total Expenses");
+            // The service's row holds spend negative (its Net Income is revenue + expenses); the answer gives positive spend,
+            // as get_billed_pnl and the posted expense card do.
+            var expenses = 0m - SumGrand("Total Expenses");
             var net = SumGrand("Net Income");
             var margin = PnLToolRules.Margin(net, revenue);
 
-            // Top N detail rows by absolute amount across the period range.
-            IEnumerable<object> TopDetails(Func<string, bool> sectionFilter, int take)
+            // Top N detail rows by absolute amount across the period range; expense lines as positive spend, like the total.
+            IEnumerable<object> TopDetails(Func<string, bool> sectionFilter, int take, bool spend = false)
             {
                 var rows = new List<(string section, string lineItem, short glGroup, decimal amount)>();
                 foreach (DataRow row in result.Table.Rows)
@@ -135,7 +137,7 @@ public sealed class GlPnLTool
                     {
                         if (row[col] is decimal d) total += d;
                     }
-                    rows.Add((section, lineItem, glGroup, total));
+                    rows.Add((section, lineItem, glGroup, spend ? 0m - total : total));
                 }
                 return rows
                     .OrderByDescending(r => Math.Abs(r.amount))
@@ -161,14 +163,15 @@ public sealed class GlPnLTool
                 currency = PnLToolRules.Currency(orgFilter),
                 glTable = new { tableNo = resolvedTable, tableName },
                 totals = new { revenue, expenses, net, margin },
-                topExpenseAccounts = TopDetails(IsExpenseSection, n),
+                topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),
                 maxPostedPeriod = result.MaxPostedPeriod,
                 methodology =
                     "KOR canonical GL (posted) P&L per GlProfitLossService. " +
                     "Aggregates GLSummary by GLTable section/group for the configured Income Statement table. " +
                     "Revenue groups (default group-type 4/8) + Expense groups (default group-type 5/6/7). " +
-                    "Amounts returned with sign flipped to user convention (revenue positive, expenses positive). " +
+                    "Amounts returned in user convention: revenue positive, expenses positive spend (a credit on an expense account is negative). " +
+                    "Net = Revenue - Expenses. Margin = Net / Revenue, null when there is no revenue. " +
                     "GL is posted with ~3 month lag; `maxPostedPeriod` shows the latest period with posted data. " +
                     "USA-org rows FX-converted to CAD when org is null.",
                 durationMs = (int)sw.ElapsedMilliseconds,
