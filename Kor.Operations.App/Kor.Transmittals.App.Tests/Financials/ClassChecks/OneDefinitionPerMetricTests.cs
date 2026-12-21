@@ -330,7 +330,6 @@ public sealed class OneDefinitionPerMetricTests
         ["BuildExportSnapshot"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (22 lines differ)"),
         ["BindGrid"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies (32 lines differ)"),
         ["ApplySummary"] = (null, KnownCopy + "Billed / GL P&L presenters, parallel copies over different results (52 lines differ)"),
-        ["BuildEmployeeDisplay"] = (null, KnownCopy + "a person's display name, identical in the AR, Backlog and WIP services (not a figure)"),
         ["PeriodColumnHeader"] = (null, KnownCopy + "the MMM-yy (yyyymm) period label, identical in BilledFinancialsService and GlProfitLossService (not a figure)"),
 
         // DIFFERENT THINGS under one name (read 21 Dec: different inputs and purpose).

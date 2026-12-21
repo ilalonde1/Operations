@@ -272,7 +272,8 @@ WHERE a.TableNo = {table.TableNo}");
     /// result while Deltek holds no job with a second master row (PerWbs1 asserts there is none). With KOR_FIN_FINGERPRINT
     /// set to a file path, the first run writes the results of every loader whose SQL holds such a join (rounded to the
     /// cent, one line per loader) and the next run compares and fails on any line that differs.
-    /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, RecentBilledService.LoadAsync,
+    /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, BacklogService.LoadAsync (its PM
+    /// names: the one BuildEmployeeDisplay since fin-r2d item 2), RecentBilledService.LoadAsync,
     /// BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync (periods 202401..202612), RevenueLoader.Load (snapshot
     /// jobs), ProjectAnalyticsService.LoadProjectRowsSync, the snapshot's client rollups, and the Collections picker's Deltek
     /// rows for 12 clients, each list as a set. DOES NOT COMPARE: the order of rows (tied rows reorder with the plan); the PMTools window code-behind queries (CalendarHeatmapPanel,
@@ -296,7 +297,8 @@ WHERE a.TableNo = {table.TableNo}");
 
         Add("ArFinancialsService.LoadAsync", await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None));
         Add("WipFinancialsService.LoadAsync", await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true));
-        Add("RecentBilledService.LoadAsync", await new RecentBilledService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("BacklogService.LoadAsync", await new BacklogService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("RecentBilledService.LoadAsync",await new RecentBilledService(odbc, fin).LoadAsync(CancellationToken.None));
         Add("BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync", await new BilledFinancialsService(odbc, fin).LoadPartnerBilledRevenueByPeriodAsync(202401, 202612, CancellationToken.None));
         Add("ProjectAnalyticsService.LoadProjectRowsSync", new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(CancellationToken.None));
         var snapshot = await new FinancialsService(odbc, fin).GetSnapshotAsync(forceRefresh: true, CancellationToken.None, watchlistOnly: false);

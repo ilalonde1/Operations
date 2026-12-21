@@ -373,7 +373,7 @@ WHERE sm.Period <= ?
                     var projMgr = GetTrimmed(r, 6);
                     var pmFirst = GetTrimmed(r, 7);
                     var pmLast = GetTrimmed(r, 8);
-                    var pm = BuildEmployeeDisplay(projMgr, pmFirst, pmLast);
+                    var pm = ArFinancialsService.BuildEmployeeDisplay(projMgr, pmFirst, pmLast);
                     var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
                     var split = SplitWipNet(rawNet * fx);
 
@@ -412,14 +412,6 @@ WHERE sm.Period <= ?
 
         private static double GetDouble(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? 0.0 : Convert.ToDouble(r.GetValue(ordinal), CultureInfo.InvariantCulture);
-
-        private static string BuildEmployeeDisplay(string employee, string first, string last)
-        {
-            var name = string.Join(" ", new[] { first, last }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
-            if (!string.IsNullOrWhiteSpace(name))
-                return string.IsNullOrWhiteSpace(employee) ? name : $"{name} ({employee})";
-            return employee ?? string.Empty;
-        }
 
         private static string MakeInListPlaceholders(int count)
             => string.Join(", ", Enumerable.Repeat("?", count));

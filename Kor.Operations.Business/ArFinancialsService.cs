@@ -408,7 +408,9 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
             return factory.Create();
         }
 
-        private static string BuildEmployeeDisplay(string employee, string first, string last)
+        /// <summary>A person as the Financials services show them: "First Last (ID)", the name alone with no ID, the ID alone
+        /// with no name. The one copy: BacklogService and WipFinancialsService call it (row 10464, class check C2).</summary>
+        internal static string BuildEmployeeDisplay(string employee, string first, string last)
         {
             var name = string.Join(" ", new[] { first, last }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
             if (!string.IsNullOrWhiteSpace(name))
