@@ -31,8 +31,13 @@ namespace Kor.Operations.PMTools
             sb.AppendLine($"Total Eng Hours: {vm.TotalEngHrs:N0}");
             sb.AppendLine($"Total Draft Hours: {vm.TotalDraftHrs:N0}");
             sb.AppendLine($"Weighted Billable %: {vm.WeightedBillablePct:P0}");
-            sb.AppendLine($"Fee/Hr Distribution: P25=${vm.P25FeePerHr:N0}, Median=${vm.MedianFeePerHr:N0}, P75=${vm.P75FeePerHr:N0}");
-            sb.AppendLine($"Budget Accuracy: {vm.BudgetAccuracyPct:P0} within threshold, Median Abs Error: {vm.MedianAbsError:N0} hrs");
+            // D27 (Codex 20 Dec): the fee/hr figures follow the view (people in Performance Summary, projects otherwise),
+            // so the line names its cohort; the typical error is a share of the estimate (it was printed "0 hrs").
+            var cohort = vm.IsPerformanceSummaryView ? "people, each person's fee per hour" : $"projects, {vm.FeePerHrSample} with 50+ h";
+            sb.AppendLine($"Fee/Hr Distribution ({cohort}): P25=${vm.P25FeePerHr:N0}, Median=${vm.MedianFeePerHr:N0}, P75=${vm.P75FeePerHr:N0}");
+            sb.AppendLine(vm.BudgetAccuracyPct is double acc
+                ? $"Budget Accuracy: {acc:P0} of {vm.BudgetAccuracySample} closed jobs had actual hours 50-150% of estimate; typical error {vm.MedianAbsError:P0} of estimate"
+                : "Budget Accuracy: unavailable (no closed job with an estimate and 50+ h)");
             sb.AppendLine();
 
             // Currently selected project (Projects view)

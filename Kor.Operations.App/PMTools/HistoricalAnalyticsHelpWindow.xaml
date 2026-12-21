@@ -129,7 +129,8 @@
                 </TextBlock>
 
                 <!-- VIEW MODES -->
-                <TextBlock Text="THE FOUR VIEW MODES" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
+                <!-- D105 (Codex 20 Dec): no number in the heading (it said four beside seven view cards); every card is described below. -->
+                <TextBlock Text="THE VIEWS" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Projects</Run> — every project, one row each. Click to see details. This is where you dig into individual projects.
                 </TextBlock>
@@ -165,6 +166,9 @@
                 </ItemsControl>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Fee Bands</Run> — groups projects by fee size ($0-$25K, $25K-$50K, etc). Shows how metrics change with project size. The "Med $/Hr" column shows the median billing rate for each band.
+                </TextBlock>
+                <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
+                    <Run FontWeight="SemiBold">Construction Type</Run> — groups projects by structural system, with jobs that have none recorded in a "(No type)" row. Shows how $/hr, the eng/draft split and estimate accuracy differ between systems.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
                     <Run FontWeight="SemiBold">YoY Trend</Run> — groups projects by the year they were opened. Shows how the firm's metrics are changing over time. Are we getting more efficient? Is $/hr going up or down?
@@ -211,7 +215,7 @@
                     <TextBlock Grid.Row="6" Grid.Column="0" Text="Billable %" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="6" Grid.Column="1" Text="Hours on real billable projects ÷ total hours. Non-billable = any time logged to overhead project numbers (99XXX codes like General Overhead, Vacation, Sick Leave, CPD, Business Development). If someone logs 500 total hours but 200 are on 99XXX projects, their billable % is 60%." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="7" Grid.Column="0" Text="Budget Accuracy" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="7" Grid.Column="1" Text="Of closed projects with 50+ production hours, what % had actual total hours (eng+draft combined) within ±50% of the peer-based estimate. ±50% is the industry-appropriate threshold — structural projects have inherent complexity variance. The 'Typical Error' shows the median percentage estimates are off by." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="7" Grid.Column="1" Text="Of closed projects with 50+ production hours, what % had actual total hours (eng+draft combined) between 50% and 150% of the estimate. That band is the industry-appropriate threshold — structural projects have inherent complexity variance. 'Typical error' is how far actual hours were from the estimate, as a share of the estimate, for the median job. A dash means there is no closed project to measure." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="8" Grid.Column="0" Text="Eng Δ / Draft Δ" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="8" Grid.Column="1" Text="Estimated budget minus actual hours. Positive = estimate was conservative. Negative = actual hours exceeded the estimate." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="9" Grid.Column="0" Text="P25 / P75" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>

@@ -36,6 +36,9 @@ public sealed class HistoricalYoYTrendLiveTests
         static bool Active(HistoricalProjectRow r) => ProjectStatus.IsActive(r.Status);   // the screen's own rule (review 5786)
 
         _out.WriteLine($"LIVE {all.Count} rows, {rows.Count} with hours and a fee. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
+        // D97 (Codex 20 Dec): the $/hr assert runs once per year, so no years at all used to pass.
+        LiveReport.RequireSample("open years since 2015 with jobs that have hours and a fee",
+            rows.Where(r => r.OpenYear >= 2015).Select(r => r.OpenYear).Distinct().Count(), 2);
         _out.WriteLine("year  jobs active   fee($k)   hrs   $/hr-asbuilt  billed%  billed$/hr  closed-jobs $/hr (n)  active-jobs $/hr (n)");
         foreach (var g in rows.Where(r => r.OpenYear >= 2015).GroupBy(r => r.OpenYear!.Value).OrderBy(g => g.Key))
         {

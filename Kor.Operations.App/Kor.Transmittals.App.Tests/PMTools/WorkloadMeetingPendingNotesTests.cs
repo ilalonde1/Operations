@@ -62,7 +62,10 @@ public sealed class WorkloadMeetingPendingNotesTests
             var hold = Interlocked.Exchange(ref HoldNextNoteSave, null);
             if (hold is null) return;
             NoteSaveHeld.Set();
-            hold.Wait(TimeSpan.FromSeconds(10));
+            // D100 (Codex 20 Dec): a hold nobody released used to time out and let the save go on, so the test passed
+            // whether or not it ever released it; now it fails the save, and the test with it.
+            if (!hold.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("A held note save was never released by the test.");
         }
         public string[] LogNow() { lock (Log) return Log.ToArray(); }
 

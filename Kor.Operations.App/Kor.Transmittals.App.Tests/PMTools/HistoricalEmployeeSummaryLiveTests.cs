@@ -56,11 +56,18 @@ public sealed class HistoricalEmployeeSummaryLiveTests
                            $"bill% {r.BillablePct,4:P0} (vs typ {r.BillableRateScore,3:N0}) value {r.ValueIndex,4:0.00} raw {r.RawValueIndex,4:0.00} (vs typ {r.EfficiencyScore,3:N0}) leave {r.LeaveHrs,4:N0} {r.NoGradeReason} " +
                            $"prod24 {r.TotalEngHrs + r.TotalDraftHrs,7:N0} career {r.CareerProductionHrs,7:N0} @ ${r.CareerFeePerHr,4:N0} projects {r.ProjectCount}\n      SYNOPSIS: {r.Synopsis}\n      WHY: {r.Reasoning}");
 
-        Assert.Equal(summary.Count, summary.Select(r => r.EmployeeName.Trim().ToUpperInvariant()).Distinct().Count());
-        var foldedInto = hours.Where(h => !h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase))
-            .Select(h => h.EmployeeId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Assert.All(summary.Where(r => foldedInto.Contains(r.EmployeeId)),
-            r => Assert.True(r.DeltekIds.Count > 1, $"{r.EmployeeName} has folded hours but one ID"));
+        // D98 (Codex 20 Dec): one row per PERSON is one row per Deltek ID here, not per name (two real active namesakes
+        // used to fail a name check). And this run passes no approved links (D29), so no ID may be folded at all; the old
+        // "folded rows have two IDs" check ran over an empty set and passed whatever the loader did.
+        LiveReport.RequireSample("people in the summary", summary.Count, 2);
+        Assert.Equal(summary.Count, summary.Select(r => r.EmployeeId.Trim().ToUpperInvariant()).Distinct().Count());
+        var idOwners = summary.SelectMany(r => r.DeltekIds.Select(id => (Id: id.Trim().ToUpperInvariant(), r.EmployeeId)))
+            .GroupBy(x => x.Id).Where(g => g.Select(x => x.EmployeeId).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            .Select(g => g.Key).ToList();
+        Assert.True(idOwners.Count == 0, "Deltek IDs in more than one person: " + string.Join(", ", idOwners));
+        Assert.All(hours, h => Assert.True(string.IsNullOrWhiteSpace(h.SourceEmployeeId)
+            || h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase),
+            $"{h.SourceEmployeeId} was folded into {h.EmployeeId} with no approved link"));
     }
 
     /// <summary>
@@ -71,6 +78,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// recomputed), so the effect of the rule can be read off. Asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveBdHours()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -84,6 +92,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var summary = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
 
+        LiveReport.RequireSample("graded people", summary.Count, 2);   // D97
         var firmBd = hours.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.RecentTotalHrs);
         _out.WriteLine($"BD+marketing hours, last {EmployeePerformanceService.ReviewWindowMonths} months: all staff {firmBd:N0} h; graded people below.");
         _out.WriteLine("name                     role         score  bill%   BD h  BD%avail  bill%-BD  score if BD did NOT count");
@@ -106,6 +115,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// production hours); then each named person's index on Okanagan jobs and on the rest. Asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveRegionEffect()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -121,6 +131,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         var scored = rows.Where(p => p.TotalEngDraft >= 50 && int.TryParse((p.Wbs1 ?? "").Split('-')[0], out _))
             .Select(p => (P: p, Idx: EmployeePerformanceService.ProjectIndex(p, medians)))
             .Where(x => x.Idx.HasValue).Select(x => (x.P, Idx: x.Idx!.Value)).ToList();
+        LiveReport.RequireSample("projects with an index and 50+ h", scored.Count, 10);   // D97
         var ok = scored.Where(x => Okanagan(x.P)).ToList();
         var rest = scored.Where(x => !Okanagan(x.P)).ToList();
         double HoursWeighted(IEnumerable<(HistoricalProjectRow P, double Idx)> xs) { var l = xs.ToList(); var h = l.Sum(x => x.P.TotalEngDraft); return h > 0 ? l.Sum(x => x.Idx * x.P.TotalEngDraft) / h : 0; }
@@ -161,6 +172,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// fee/hr by open year, and the rank correlation of the grade with each. It asserts nothing about the numbers.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveGradingEvidence()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -179,6 +191,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine($"EVIDENCE excluded={string.Join(",", excluded)}; {summary.Count} people graded; {rows.Count} projects ({rows.Count(Active)} active)");
         _out.WriteLine("name                     score  fee/hr  closed$/hr billed$/hr  active%  meanYr  prodHrs  bill%  eff  health");
         var stats = new List<(double Score, double ActiveShare, double MeanYear, double FeePerHr, double ClosedFph)>();
+        LiveReport.RequireSample("people in the summary", summary.Count(), 2);   // D97
         foreach (var r in summary.OrderByDescending(r => r.ProductivityScore))
         {
             var mine = hours.Where(h => h.EmployeeId.Equals(r.EmployeeId, StringComparison.OrdinalIgnoreCase) && proj.ContainsKey(h.Wbs1))
@@ -216,6 +229,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// halves of their own work measures the work's luck, not the person. Read-only; asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveSplitHalfReliability()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -267,6 +281,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             return on.Sum(h => value(proj[h.Wbs1]) * (h.EngHrs + h.DraftHrs) / proj[h.Wbs1].TotalEngDraft) / tot;
         }
 
+        LiveReport.RequireSample("people built", people.Count(), 2);   // D97
         var byPerson = quarterly.Where(h => idToPerson.ContainsKey(h.EmployeeId))
             .GroupBy(h => idToPerson[h.EmployeeId], StringComparer.OrdinalIgnoreCase).ToList();
         _out.WriteLine($"SPLIT-HALF over {byPerson.Count} people with 500+ production hours; quarters {quarterly.Min(h => h.Year)}-{quarterly.Max(h => h.Year)}; odd vs even quarter index");
@@ -307,6 +322,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// billed, unposted billed, % billed and status; and where their non-production time went. Read-only.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LivePersonBreakdown()
     {
         var who = Environment.GetEnvironmentVariable("KOR_GRADE_PERSON");
@@ -321,6 +337,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         _out.WriteLine($"PERSON {who}: {mine.Select(h => h.EmployeeName).Distinct().FirstOrDefault()} ids {string.Join("+", mine.Select(h => h.SourceEmployeeId).Distinct())}; " +
                        $"period hours all {mine.Sum(h => h.RecentTotalHrs):N1}, billable {mine.Sum(h => h.RecentBillableHrs):N1}, production {mine.Sum(h => h.RecentEngHrs + h.RecentDraftHrs):N1}");
         _out.WriteLine("wbs1       st  myHrs  projProd   contract     posted   unposted  %billed  posted$/hr  incl.unposted$/hr  name");
+        LiveReport.RequireSample($"hour rows for {who}", mine.Count, 1);   // D97
         foreach (var h in mine.Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0 && proj.ContainsKey(h.Wbs1)).OrderByDescending(h => h.RecentEngHrs + h.RecentDraftHrs))
         {
             var p = proj[h.Wbs1];
@@ -343,6 +360,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// Read-only; asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveAdjustedContribution()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -354,6 +372,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        LiveReport.RequireSample("people in the summary", summary.Count(), 2);   // D97
         var names = hours.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().EmployeeName, StringComparer.OrdinalIgnoreCase);
         var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var medians = EmployeePerformanceService.BandMedians(proj.Values);
@@ -408,6 +427,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// Read-only; asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LivePredictiveValidity()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -430,6 +450,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         bool Mature(HistoricalProjectRow p) => !Active(p) || p.PercentBilledWithUnposted >= 0.80;
 
         var q = quarterly.Select(h => (Person: personOf.TryGetValue(h.EmployeeId, out var p) ? p : h.EmployeeId, H: h)).ToList();
+        LiveReport.RequireSample("engineers and drafters graded", staff.Count(), 2);   // D97
         var train = q.Where(x => x.H.Year <= 2024).ToList();
         var test = q.Where(x => x.H.Year >= 2025).ToList();
         var trainProjects = train.Where(x => x.H.EngHrs + x.H.DraftHrs > 0).Select(x => x.H.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -486,6 +507,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// Prints the label counts and the quartiles of each. Asserts nothing.
     /// </summary>
     [Fact]
+    [Trait("Kind", "Report")]   // D97: a readout for a person, with only a minimum-sample check
     public async System.Threading.Tasks.Task LiveWorkloadPattern()
     {
         if (Environment.GetEnvironmentVariable("KOR_FINANCIALS_RENDER_LIVE") != "1") return;
@@ -498,6 +520,7 @@ public sealed class HistoricalEmployeeSummaryLiveTests
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        LiveReport.RequireSample("people in the summary", summary.Count(), 2);   // D97
         var known = rows.Select(r => r.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         static double Cv(IReadOnlyList<double> v)
@@ -771,4 +794,18 @@ public sealed class HistoricalEmployeeSummaryLiveTests
         var den = Math.Sqrt(ra.Sum(x => (x - ma) * (x - ma)) * rb.Sum(y => (y - mb) * (y - mb)));
         return den > 0 ? cov / den : 0;
     }
+}
+
+/// <summary>
+/// D97 (Codex 20 Dec): the live readouts (Kind=Report) printed tables and asserted nothing, so an empty grouping passed
+/// an empty loop. Each now asserts its cohort has a minimum sample before it prints. COVERS: an empty or too-small
+/// cohort fails, naming it. DOES NOT COVER: whether the printed figures are right (a readout is read by a person), or the
+/// runs without KOR_FINANCIALS_RENDER_LIVE, which still return early and count as passed (xunit 2.9.2 has no runtime
+/// skip; a real skip needs a package in the csproj - ledger NEEDS, lead). A same-class fault it would NOT catch: a
+/// cohort of the right size built from the wrong rows.
+/// </summary>
+internal static class LiveReport
+{
+    public static void RequireSample(string what, int count, int minimum)
+        => Assert.True(count >= minimum, $"{what}: {count} in the sample, at least {minimum} needed for this readout to mean anything");
 }

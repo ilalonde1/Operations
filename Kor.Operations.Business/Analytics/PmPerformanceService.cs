@@ -6,17 +6,33 @@ namespace Kor.Operations.PMTools;
 public static class PmPerformanceService
 {
     public static List<PmPerformanceSummaryRow> Build(IReadOnlyList<HistoricalProjectRow> visible)
+        => BuildBy(visible, r => r.Pm);
+
+    /// <summary>
+    /// The one PM / DM summary builder; <paramref name="manager"/> picks the grouping (PM, or drafting manager for
+    /// DmPerformanceService). D22 (Codex 20 Dec): DmPerformanceService used to carry a line-for-line copy of this body.
+    /// </summary>
+    internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager)
     {
         var groups = visible
-            .Where(r => !string.IsNullOrWhiteSpace(r.Pm))
-            .GroupBy(r => r.Pm, StringComparer.OrdinalIgnoreCase)
+            .Where(r => !string.IsNullOrWhiteSpace(manager(r)))
+            .GroupBy(r => manager(r)!, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var rows = g.ToList();
                 var comparable = rows.Where(r => r.EstEngBudget > 0 && r.EngHrs > 0).ToList();
+                // D22 (Codex 20 Dec): a draft-only job was dropped from the drafting delta (its cohort needed eng hours).
+                var draftComparable = rows.Where(r => r.EstDraftBudget > 0 && r.DraftHrs > 0).ToList();
                 var totalAr = rows.Sum(r => r.ArTotal);
                 var ar90 = rows.Sum(r => r.Ar90Plus);
-                var healthyCount = rows.Count(r => r.EstEngBudget <= 0 || r.EngHrs <= r.EstEngBudget * AnalyticsThresholds.OverBudgetFactor);
+                // D23 (Codex 20 Dec): a credit never offsets an aged debt. Aged debit = each job's 90+ balance when it
+                // is owed (> 0); open debit = each job's net AR when owed, and never less than its aged debit. So an
+                // aged credit cannot push the score past 100, and net-credit AR with an aged debt is not an automatic 100.
+                var agedDebit = rows.Sum(r => Math.Max(0, r.Ar90Plus));
+                var openDebit = rows.Sum(r => Math.Max(Math.Max(0, r.ArTotal), Math.Max(0, r.Ar90Plus)));
+                // D22 (Codex 20 Dec): a job with no budget estimate is not "healthy"; it is left out of delivery health.
+                var budgeted = rows.Where(r => r.EstEngBudget > 0).ToList();
+                var healthyCount = budgeted.Count(r => r.EngHrs <= r.EstEngBudget * AnalyticsThresholds.OverBudgetFactor);
                 var clientGroups = rows.Where(r => !string.IsNullOrWhiteSpace(r.ClientId)).GroupBy(r => r.ClientId, StringComparer.OrdinalIgnoreCase).ToList();
                 var uniqueClients = clientGroups.Count;
                 var repeatClients = clientGroups.Count(cg => cg.Count() >= 2);
@@ -36,9 +52,11 @@ public static class PmPerformanceService
                     TotalArOutstanding = totalAr,
                     TotalAr90Plus = ar90,
                     AvgEngDelta = comparable.Count > 0 ? comparable.Average(r => r.EngBudgetDelta) : 0,
-                    AvgDraftDelta = comparable.Count > 0 ? comparable.Average(r => r.DraftBudgetDelta) : 0,
-                    DeliveryHealthScore = rows.Count > 0 ? (double)healthyCount / rows.Count * 100 : 100,
-                    ArManagementScore = totalAr > 0 ? Math.Max(0, (1.0 - ar90 / totalAr) * 100) : 100,
+                    AvgDraftDelta = draftComparable.Count > 0 ? draftComparable.Average(r => r.DraftBudgetDelta) : 0,
+                    // No budgeted job: unmeasured, so the neutral 50 the other unmeasured parts start at (EstimationAccuracyScore).
+                    DeliveryHealthScore = budgeted.Count > 0 ? (double)healthyCount / budgeted.Count * 100 : 50,
+                    ArManagementScore = openDebit > 0 ? Math.Clamp((1.0 - agedDebit / openDebit) * 100, 0, 100) : 100,
+                    HasArExposure = openDebit > 0,
                     UniqueClients = uniqueClients,
                     RepeatClients = repeatClients,
                     AvgMonthsToFirstBill = avgMonthsToFirst,
@@ -52,7 +70,7 @@ public static class PmPerformanceService
         return groups;
     }
 
-    internal static (double AvgMonthsToFirst, double PctIn6) ComputeBillingVelocity(List<HistoricalProjectRow> rows)
+    internal static (double? AvgMonthsToFirst, double PctIn6) ComputeBillingVelocity(List<HistoricalProjectRow> rows)
     {
         var monthsToFirst = new List<double>();
         var totalFee = 0.0;
@@ -60,11 +78,18 @@ public static class PmPerformanceService
 
         foreach (var r in rows)
         {
-            if (!r.OpenDate.HasValue || r.RevenueTimeline == null || r.RevenueTimeline.Count == 0 || r.TotalFee <= 0)
+            // D21 (Codex 20 Dec): a job with a fee and an open date counts in the fee base even when nothing is billed
+            // yet (it used to be skipped, which raised the group's share); the timeline only adds what was billed.
+            if (!r.OpenDate.HasValue || r.TotalFee <= 0)
+                continue;
+            totalFee += r.TotalFee;
+            if (r.RevenueTimeline == null || r.RevenueTimeline.Count == 0)
                 continue;
 
             var openYear = r.OpenDate.Value.Year;
             var openMonth = r.OpenDate.Value.Month;
+            // D21: the first six posting months are the opening month and the five after it, so the cutoff month is
+            // EXCLUDED (open in January: January to June; it used to take July too).
             var sixMonthCutoff = r.OpenDate.Value.AddMonths(6);
 
             var firstRevPeriod = r.RevenueTimeline
@@ -78,17 +103,17 @@ public static class PmPerformanceService
                 if (months >= 0) monthsToFirst.Add(months);
             }
 
-            totalFee += r.TotalFee;
             var openPeriod = $"{openYear}{openMonth:D2}";
             var cutoffPeriod = $"{sixMonthCutoff.Year}{sixMonthCutoff.Month:D2}";
+            // D21: signed, so a credit in those months nets off what was billed (it used to be skipped).
             billedIn6 += r.RevenueTimeline
-                .Where(p => p.Revenue > 0
-                            && string.CompareOrdinal(p.Period, openPeriod) >= 0
-                            && string.CompareOrdinal(p.Period, cutoffPeriod) <= 0)
+                .Where(p => string.CompareOrdinal(p.Period, openPeriod) >= 0
+                            && string.CompareOrdinal(p.Period, cutoffPeriod) < 0)
                 .Sum(p => p.Revenue);
         }
 
-        var avgMonths = monthsToFirst.Count > 0 ? monthsToFirst.Average() : 0;
+        // D21: null = no job has billed yet (shown as a dash); 0 = billed in the opening month (it used to show a dash).
+        double? avgMonths = monthsToFirst.Count > 0 ? monthsToFirst.Average() : null;
         var pctIn6 = Math.Abs(totalFee) > AnalyticsThresholds.RoundingDollarFloor ? billedIn6 / totalFee : 0;
         return (avgMonths, pctIn6);
     }

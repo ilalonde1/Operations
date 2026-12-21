@@ -102,7 +102,9 @@ namespace Kor.Operations.PMTools
                 _vm.SetEmployeeRates(employeeRates);
                 _vm.SetRows(rows);
                 HistGrid.ItemsSource = _vm.Rows;
-                StatusText.Text = $"Loaded {rows.Count} projects — {_vm.VisibleCount} visible.";
+                // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
+                // carries a "visible" number that later filters would leave stale.
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek.";
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
                 // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
                 try

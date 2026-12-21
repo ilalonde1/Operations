@@ -1,0 +1,430 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Kor.Operations.App.Tests;
+using Kor.Operations.PMTools;
+using Xunit;
+
+namespace Kor.Operations.App.Tests.PMTools;
+
+/// <summary>
+/// Codex Financials audit (20 Dec), worker fin-w2: Analytics &amp; Insights findings fixed on branch fin-audit-w2.
+/// COVERS: the view model's project cost (D19), and the source text of the SQL that reads cost rates (D19).
+/// DOES NOT COVER: the SQL run against Deltek (no fake for the ODBC services), the XAML bindings, or the window.
+/// A same-class fault it would NOT catch: a rate read for every ID but keyed under a different ID than the hours.
+/// </summary>
+public sealed class AnalyticsAuditW2Tests
+{
+    private static string Source(params string[] parts)
+        => File.ReadAllText(Path.Combine(new[] { XamlStaticResourceOrderTests.GetRepoRoot() }.Concat(parts).ToArray()));
+
+    /// <summary>The text of one method: from its signature to the next "public " member at the same indent.</summary>
+    private static string Method(string source, string signature)
+    {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{signature} not found");
+        var next = source.IndexOf("\n    public ", start + signature.Length, StringComparison.Ordinal);
+        return next < 0 ? source[start..] : source[start..next];
+    }
+
+    // ── D19: a former employee's hours cost nothing ─────────────────────────────────────────────
+
+    [Fact]
+    public void D19_CostRatesAreReadForEveryId_NotOnlyCurrentStaff()
+    {
+        var src = Source("Kor.Operations.Business", "Analytics", "EmployeeAnalyticsService.cs");
+        var sql = Method(src, "public List<EmployeeRate> LoadEmployeeRatesSync");
+
+        // The hours query reads every ID's time (D30); the rates must cover the same IDs, or a leaver's hours cost 0.
+        Assert.DoesNotMatch(new Regex(@"WHERE\s+UPPER\(COALESCE\(ec\.Status", RegexOptions.IgnoreCase), sql);
+        // One rate row per ID, so two company rows cannot give an ID two rates.
+        Assert.Matches(new Regex(@"GROUP BY\s+e\.Employee", RegexOptions.IgnoreCase), sql);
+    }
+
+    private static HistoricalProjectRow Job(string wbs1) => new()
+    {
+        Wbs1 = wbs1, Name = wbs1, Status = "C", OpenDate = new DateTime(2025, 3, 1), Fee = 10_000, EngHrs = 100, FeeBilled = 10_000,
+    };
+
+    private static EmployeeProjectHours Hours(string emp, string wbs1, double billable) => new()
+    {
+        EmployeeId = emp, SourceEmployeeId = emp, EmployeeName = emp, Wbs1 = wbs1, EngHrs = billable, BillableHrs = billable, TotalHrs = billable,
+    };
+
+    [Fact]
+    public void D19_HoursWithNoCostRate_AreCountedAndFlagged_NotSilentlyCostedAtZero()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("E1", "25001", 100), Hours("LEAVER", "25001", 40) });
+        vm.SetEmployeeRates(new List<EmployeeRate> { new() { EmployeeId = "E1", CostRate = 50, EffectiveCostRate = 50 } });
+        vm.SetRows(new List<HistoricalProjectRow> { Job("25001") });
+
+        var row = vm.Rows.Single(r => r.Wbs1 == "25001");
+        Assert.Equal(5_000, row.TotalCost, 3);
+        Assert.Equal(40, row.UnratedHrs, 3);
+        Assert.True(row.IsCostIncomplete);
+    }
+
+    [Fact]
+    public void D19_AFormerEmployeeWithARate_IsCosted()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("LEAVER", "25001", 100) });
+        vm.SetEmployeeRates(new List<EmployeeRate> { new() { EmployeeId = "LEAVER", CostRate = 50, EffectiveCostRate = 50 } });
+        vm.SetRows(new List<HistoricalProjectRow> { Job("25001") });
+
+        var row = vm.Rows.Single(r => r.Wbs1 == "25001");
+        Assert.Equal(5_000, row.TotalCost, 3);
+        Assert.False(row.IsCostIncomplete);
+    }
+
+    // ── D20: the PM / DM detail's % Billed left out issued-but-unposted invoices the grid counts ──
+
+    [Theory]
+    [InlineData("PM")]
+    [InlineData("DM")]
+    public void D20_DetailPercentBilled_MatchesTheGrid_WithUnpostedInvoices(string role)
+    {
+        var row = new PmPerformanceSummaryRow { Pm = "Alice", ProjectCount = 1, TotalFee = 100, TotalFeeBilled = 40, TotalUnpostedFeeBilled = 20 };
+        var vm = new HistoricalAnalyticsViewModel();
+
+        vm.SetPmSummaryDetail(row, role);
+
+        var billed = vm.DetailMetrics.Single(m => m.Label == "% Billed");
+        Assert.Equal(row.WeightedPctBilledWithUnposted.ToString("P0"), billed.Value);   // the grid's "Billed" column (60%)
+    }
+
+    // ── D21: billing velocity ───────────────────────────────────────────────────────────────────
+
+    private static readonly DateTime Jan1 = new(2025, 1, 1);
+
+    private static HistoricalProjectRow PmJob(string pm, double fee, (string Period, double Revenue)[]? timeline = null,
+        double eng = 10, double estEng = 0, double draft = 0, double estDraft = 0, double ar = 0, double arCurrent = 0, double ar90 = 0) => new()
+    {
+        Wbs1 = Guid.NewGuid().ToString("N"), Pm = pm, DraftingManager = pm, Status = "C", Fee = fee, OpenDate = Jan1,
+        EngHrs = eng, EstEngBudget = estEng, DraftHrs = draft, EstDraftBudget = estDraft, ArTotal = ar, ArCurrent = arCurrent, Ar90Plus = ar90,
+        RevenueTimeline = timeline is null ? null : timeline.Select(t => new PeriodRevenue(t.Period, t.Revenue, t.Revenue)).ToList(),
+    };
+
+    [Fact]
+    public void D21_SixMonthsIsSixMonths_CreditsNet_AndAnUnbilledJobsFeeCounts()
+    {
+        var rows = PmPerformanceService.Build(new[]
+        {
+            PmJob("A", 100, new[] { ("202501", 50.0), ("202502", -10.0), ("202507", 60.0) }),   // July is month 7: outside
+            PmJob("A", 100),                                                                     // nothing billed yet
+        });
+
+        var a = rows.Single();
+        Assert.Equal(0.20, a.PctBilledWithin6Months, 6);     // (50 - 10) of 200
+        Assert.Equal(0.0, a.AvgMonthsToFirstBill);           // billed in the opening month: 0 months, not "none"
+    }
+
+    [Fact]
+    public void D21_NoBillAtAll_IsNotZeroMonths()
+    {
+        var rows = PmPerformanceService.Build(new[] { PmJob("A", 100) });
+        Assert.Null(rows.Single().AvgMonthsToFirstBill);
+    }
+
+    // ── D22: PM / DM score parts ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void D22_TiedFeePerHour_ScoresTheSame_AtTheMidpoint()
+    {
+        var rows = new List<PmPerformanceSummaryRow>
+        {
+            new() { Pm = "A", TotalFee = 1_000, TotalEngHrs = 10 },
+            new() { Pm = "B", TotalFee = 1_000, TotalEngHrs = 10 },
+        };
+
+        PerformanceScoring.ScorePmDmGroups(rows);
+
+        Assert.Equal(50.0, rows[0].RevenueEfficiencyScore, 6);
+        Assert.Equal(50.0, rows[1].RevenueEfficiencyScore, 6);
+    }
+
+    [Fact]
+    public void D22_ADraftOnlyJob_CountsInTheDraftingDelta()
+    {
+        var draftOnly = PmJob("A", 1_000, eng: 0, estEng: 0, draft: 80, estDraft: 50);
+
+        var a = PmPerformanceService.Build(new[] { draftOnly }).Single();
+
+        Assert.Equal(-30.0, a.AvgDraftDelta, 6);
+    }
+
+    [Fact]
+    public void D22_AnUnbudgetedJob_IsNotCountedHealthy()
+    {
+        var over = PmJob("A", 1_000, eng: 200, estEng: 100);
+        var unbudgeted = PmJob("A", 0, eng: 500, estEng: 0);
+
+        var a = PmPerformanceService.Build(new[] { over, unbudgeted }).Single();
+
+        Assert.Equal(0.0, a.DeliveryHealthScore, 6);   // 0 of 1 budgeted job within budget (was 1 of 2 = 50)
+    }
+
+    // ── D23: AR management stays within 0-100 and credits do not hide an aged debt ──────────────
+
+    [Fact]
+    public void D23_AnAgedCredit_DoesNotPushTheScoreAbove100()
+    {
+        var job = PmJob("A", 1_000, ar: 100, arCurrent: 200, ar90: -100);
+
+        var a = PmPerformanceService.Build(new[] { job }).Single();
+
+        Assert.InRange(a.ArManagementScore, 0, 100);
+        Assert.Equal(100.0, a.ArManagementScore, 6);
+    }
+
+    [Fact]
+    public void D23_NetCreditAR_WithAnAgedDebt_IsNotAnAutomatic100()
+    {
+        var credit = PmJob("A", 1_000, ar: -80, arCurrent: -80);
+        var aged = PmJob("A", 1_000, ar: 30, ar90: 30);
+
+        var a = PmPerformanceService.Build(new[] { credit, aged }).Single();
+
+        Assert.Equal(0.0, a.ArManagementScore, 6);     // the only debt is 90+ days old
+        Assert.True(a.HasArExposure);
+    }
+
+    // ── D24: estimate accuracy is actual against the estimate; an empty sample is not 0% ───────────
+
+    private static HistoricalProjectRow Closed(string wbs1, double estimate, double actual) => new()
+    {
+        Wbs1 = wbs1, Name = wbs1, Status = "C", OpenDate = Jan1, Fee = 10_000, EngHrs = actual, EstEngBudget = estimate,
+    };
+
+    [Fact]
+    public void D24_TypicalError_IsActualAgainstTheEstimate_AndTheTextSaysSo()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 60) });
+
+        Assert.Equal(1.0, vm.BudgetAccuracyPct);           // 60 is within 50%-150% of the estimate
+        Assert.Equal(0.40, vm.MedianAbsError, 6);          // 40% OF THE ESTIMATE
+        Assert.Equal(1, vm.BudgetAccuracySample);
+
+        var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
+        foreach (var text in new[] { xaml, help })
+        {
+            Assert.DoesNotContain("within ±50% of actual", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("estimates differ from actual hours", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("estimates are off by", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void D24_NoComparableJob_IsUnavailable_NotZeroPercent()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 0, actual: 60) });
+
+        Assert.Null(vm.BudgetAccuracyPct);
+        Assert.Equal(0, vm.BudgetAccuracySample);
+    }
+
+    // ── D25: losses stay in the net median, unknowns are counted, the median says its sample ──────
+
+    private static HistoricalProjectRow Typed(string wbs1, string type, double fee, double eng, double sub = 0, DateTime? open = null) => new()
+    {
+        Wbs1 = wbs1, Name = wbs1, Status = "C", OpenDate = open, Fee = fee, EngHrs = eng, SubCost = sub, ConstructionType = type,
+    };
+
+    [Fact]
+    public void D25_ALossMakingJob_StaysInTheNetFeePerHourMedian()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow>
+        {
+            Typed("1", "Concrete", fee: 10_000, eng: 100, open: Jan1),               // net 100/h
+            Typed("2", "Concrete", fee: 20_000, eng: 100, open: Jan1),               // net 200/h
+            Typed("3", "Concrete", fee: 10_000, eng: 100, sub: 15_000, open: Jan1),  // net -50/h: a loss
+        });
+
+        Assert.Equal(100.0, vm.AvgNetFeePerHr, 6);   // median of -50, 100, 200 (was 150: the loss was dropped)
+        Assert.Equal(3, vm.FeePerHrSample);           // the fee/hr median says how many jobs it is the median of
+    }
+
+    [Fact]
+    public void D25_JobsWithNoTypeOrNoYear_AreCounted_NotSilentlyLeftOut()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow>
+        {
+            Typed("1", "Concrete", fee: 10_000, eng: 100, open: Jan1),
+            Typed("2", "",         fee: 10_000, eng: 100, open: Jan1),
+            Typed("3", "Wood",     fee: 10_000, eng: 100, open: null),
+        });
+
+        Assert.Equal(3, vm.ConstructionTypeRows.Sum(r => r.ProjectCount));          // every shown job is in a type row
+        Assert.Contains(vm.ConstructionTypeRows, r => r.ConstructionType == "(No type)");
+
+        vm.ViewMode = "YoY Trend";
+        Assert.Equal(2, vm.YearTrendRows.Sum(r => r.ProjectCount));
+        Assert.Contains("1 with no open date", vm.FilterCountText);                    // and the third is accounted for
+    }
+
+    // ── D26: the filter bar says its default, and "Year before" is the calendar year before ───────
+
+    private static HistoricalAnalyticsViewModel YearsLoaded(params int[] years)
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(years.Select((y, i) => Typed($"{y}{i}", "Concrete", fee: 10_000, eng: 100, open: new DateTime(y, 3, 1))).ToList());
+        return vm;
+    }
+
+    [Fact]
+    public void D26_YearBefore_IsTheCalendarYearBeforeTheLatest_EvenWithAGap()
+    {
+        var vm = YearsLoaded(2026, 2023);
+        vm.ApplyQuickPick("lastyear");
+        Assert.Contains("Year: 2025", vm.ActiveFilterChips.Select(c => c.Text));   // was 2023, the next year on record
+        Assert.Empty(vm.Rows);
+    }
+
+    [Fact]
+    public void D26_TheDefaultDataFilter_IsSaid_AfterClearAll()
+    {
+        var vm = YearsLoaded(2026, 2025);
+        vm.ApplyQuickPick("closed");
+        vm.ClearAllFilters();
+        Assert.Contains("hours and a fee", vm.DefaultFilterNote);
+        vm.ApplyQuickPick("everything");
+        Assert.Equal("", vm.DefaultFilterNote);
+    }
+
+    // ── D27: the AI context gives the typical error as a share, and says whose fee/hr distribution it is ─
+
+    [Fact]
+    public void D27_AiContext_TypicalErrorIsAPercentOfEstimate_AndTheCohortIsNamed()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Closed("25001", estimate: 100, actual: 75) });
+
+        var projects = AnalyticsAiService.BuildContext(vm);
+        Assert.Contains($"{0.25:P0} of estimate", projects);
+        Assert.DoesNotContain("0 hrs", projects);
+        Assert.Contains("Fee/Hr Distribution (projects", projects);
+
+        vm.ViewMode = HistoricalAnalyticsViewModel.PerformanceSummaryView;
+        var people = AnalyticsAiService.BuildContext(vm);
+        Assert.Contains("Fee/Hr Distribution (people", people);
+    }
+
+    // ── D36 (second half): a saved-quarter read that fails or cannot run says so in the detail ──────
+
+    [Fact]
+    public async System.Threading.Tasks.Task D36_ASnapshotReadThatCannotRun_SaysSo_InsteadOfDroppingTheTrend()
+    {
+        // In the test host there is no KorTransmittals connection (AppServices not configured or empty), which is the
+        // path a failed or impossible read takes in the app.
+        var vm = new HistoricalAnalyticsViewModel();
+        await vm.SetEmployeeSummaryDetail(new EmployeeSummaryRow { EmployeeId = "E1", EmployeeName = "Alice" });
+
+        var trend = vm.DetailMetrics.SingleOrDefault(m => m.Label == "Saved quarterly grades");
+        Assert.NotNull(trend);
+        Assert.Contains("not", trend!.Value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ── D39: the score's working shows its real inputs, weights and the index floor ─────────────
+
+    [Fact]
+    public async System.Threading.Tasks.Task D39_TheEquationUsesTheUnroundedParts_AndTheWeightsAreStated()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        await vm.SetEmployeeSummaryDetail(new EmployeeSummaryRow
+        {
+            EmployeeId = "E1", EmployeeName = "Alice", GradeRole = "Engineering", HasGrade = true,
+            BillableRateScore = 100.49, EfficiencyScore = 100.51,
+        });
+
+        var how = vm.DetailMetrics.Single(m => m.Label == "How the Score Is Made");
+        var raw = PerformanceScoring.UnclampedFromParts(100.49, 100.51);                  // 75.502
+        Assert.Contains(raw.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), how.Value);
+        Assert.Contains("100.5", how.Value);                                              // 100.49 and 100.51 are not shown as 100 and 101
+        Assert.DoesNotContain("about 1 point", how.Tooltip);
+        Assert.Contains("0.4 point", how.Tooltip);
+        Assert.Contains("0.6 point", how.Tooltip);
+    }
+
+    [Fact]
+    public void D39_TheWorkingLine_NamesTheFloorTheValueEstimateUses()
+    {
+        var src = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs");
+        Assert.Contains("ContributionModel.IndexFloor", src);
+        var fit = Source("Kor.Operations.Business", "Analytics", "ContributionModel.cs");
+        Assert.Contains("Math.Clamp(EmployeePerformanceService.ProjectIndex(t.P, bandMedians)!.Value, IndexFloor,", fit);
+    }
+
+    // ── D103: no production hours is a dash, not 0% / 0% ────────────────────────────────────────
+
+    [Fact]
+    public void D103_ATypeWithFeesButNoProductionHours_ShowsADashForTheSplit()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.ApplyQuickPick("everything");
+        vm.SetRows(new List<HistoricalProjectRow> { Typed("1", "Steel", fee: 10_000, eng: 0, open: Jan1) });
+        vm.ApplyQuickPick("everything");
+
+        vm.SetConstructionTypeDetail(vm.ConstructionTypeRows.Single(r => r.ConstructionType == "Steel"));
+
+        var split = vm.DetailMetrics.Single(m => m.Label == "Eng / Draft Split");
+        Assert.StartsWith("—", split.Value);
+        Assert.Equal("— (no production hours)", HistoricalAnalyticsViewModel.SplitText(0, 0));
+        Assert.Equal($"{0.6:P0} / {0.4:P0}", HistoricalAnalyticsViewModel.SplitText(0.6, 0.4));
+    }
+
+    // ── D105: Help names every view and puts no number on them ──────────────────────────────────
+
+    [Fact]
+    public void D105_HelpDescribesEveryViewCard_AndCountsNone()
+    {
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
+        var start = help.IndexOf("<!-- VIEW MODES -->", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var section = help[start..];
+
+        Assert.DoesNotMatch(new Regex(@"THE (TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|\d+) VIEW", RegexOptions.IgnoreCase), help);
+        var vm = new HistoricalAnalyticsViewModel();
+        foreach (var card in vm.ViewCards)
+            Assert.Contains($"<Run FontWeight=\"SemiBold\">{card.Name}</Run>", section);
+    }
+
+    // ── D97: the live readouts' minimum-sample check fails on an empty cohort ─────────────────────
+
+    [Fact]
+    public void D97_AnEmptyCohort_FailsTheLiveReadout_ANonEmptyOnePasses()
+    {
+        var ex = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => LiveReport.RequireSample("graded people", 0, 2));
+        Assert.Contains("graded people: 0", ex.Message);
+        LiveReport.RequireSample("graded people", 2, 2);
+    }
+
+    [Fact]
+    public void D97_EveryLiveReadout_HasASampleCheck_AndIsMarkedAReport()
+    {
+        var src = Source("Kor.Operations.App", "Kor.Transmittals.App.Tests", "PMTools", "HistoricalEmployeeSummaryLiveTests.cs");
+        var facts = Regex.Matches(src, @"\[Fact\]\s*(\[Trait\(""Kind"", ""Report""\)\][^\n]*\n\s*)?public async System\.Threading\.Tasks\.Task (\w+)\(\)");
+        var reports = facts.Where(m => m.Groups[1].Success).Select(m => m.Groups[2].Value).ToList();
+        Assert.Equal(8, reports.Count);
+        foreach (var name in reports)
+        {
+            var body = Method(src, $"public async System.Threading.Tasks.Task {name}()");
+            Assert.Contains("LiveReport.RequireSample(", body);
+        }
+    }
+
+    [Fact]
+    public void D23_NoOpenAR_IsMarkedAsNoExposure()
+    {
+        var a = PmPerformanceService.Build(new[] { PmJob("A", 1_000) }).Single();
+        Assert.False(a.HasArExposure);
+    }
+}

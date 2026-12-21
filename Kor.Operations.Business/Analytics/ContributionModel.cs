@@ -30,6 +30,10 @@ public static class ContributionModel
     /// <summary>z for an 80% two-sided range.</summary>
     public const double Z80 = 1.2816;
 
+    /// <summary>D39 (Codex 20 Dec): a job's index enters the fit no lower than this (and no higher than
+    /// EmployeePerformanceService.ProjectIndexCap); named so the working shown to people can say so.</summary>
+    public const double IndexFloor = 1.0 / 3;
+
     public static Dictionary<string, ContributionEstimate> Fit(
         IReadOnlyDictionary<string, HistoricalProjectRow> projects,
         IReadOnlyList<EmployeeProjectHours> hours,
@@ -65,7 +69,7 @@ public static class ContributionModel
         {
             var total = t.Team.Values.Sum();
             var w = Math.Min(total, 1000) / 1000.0;
-            var y = Math.Log(Math.Clamp(EmployeePerformanceService.ProjectIndex(t.P, bandMedians)!.Value, 1.0 / 3, 3));
+            var y = Math.Log(Math.Clamp(EmployeePerformanceService.ProjectIndex(t.P, bandMedians)!.Value, IndexFloor, EmployeePerformanceService.ProjectIndexCap));
             var x = t.Team.Select(kv => (I: idx[kv.Key], S: kv.Value / total)).ToArray();
             rowsForResidual.Add((w, y, x));
             foreach (var (i, si) in x)

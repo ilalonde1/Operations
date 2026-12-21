@@ -37,9 +37,14 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        // D100 (Codex 20 Dec): only "LocalDB is not there" makes these tests stand down - the master connection does not
+        // open. It used to be ANY SqlException from CREATE DATABASE, so a real fault (permissions, a bad statement) also
+        // passed green. Once LocalDB answers, every failure is a failure. (Standing down is still an early return per test:
+        // xunit 2.9.2 has no runtime skip, and a real one needs a package in the csproj - ledger NEEDS, lead.)
         try
         {
-            await ExecAsync(MasterCs, $"CREATE DATABASE [{_dbName}];").ConfigureAwait(false);
+            await using var probe = new SqlConnection(MasterCs);
+            await probe.OpenAsync().ConfigureAwait(false);
         }
         catch (SqlException)
         {
@@ -51,6 +56,7 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
             _available = false;
             return;
         }
+        await ExecAsync(MasterCs, $"CREATE DATABASE [{_dbName}];").ConfigureAwait(false);
 
         _cs = $@"Server=(localdb)\MSSQLLocalDB;Database={_dbName};Integrated Security=True;Connect Timeout=30;Pooling=False";
         _available = true;
