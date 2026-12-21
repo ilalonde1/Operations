@@ -167,7 +167,7 @@ SELECT a.WBS1, a.Invoice, pr.Name AS ProjectName,
        DATEDIFF(DAY, a.InvoiceDate, GETDATE()) AS DaysOutstanding
 FROM ARDeduped a
 LEFT JOIN InvoiceAmounts ia ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
-LEFT JOIN C0000052267P_1_KOR00000000.dbo.PR pr ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = ''
+LEFT JOIN C0000052267P_1_KOR00000000.dbo.PR pr ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = '' AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE a.OutstandingBalance > 0";
 
         // Wrap inner for OPENQUERY — every single quote in inner needs to be

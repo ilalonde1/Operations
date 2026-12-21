@@ -116,15 +116,16 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         var (sp, factory, catalog, odbc, fin) = Deltek();
         using var _sp = sp;
         var ar = await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None);
-        var masters = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
-        var custom = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.ProjectCustomTabFields WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
-        _out.WriteLine($"LIVE: {ar.ProjectRows.Count} AR project rows; jobs with more than one blank-WBS2 PR row today: {masters}; with more than one blank-WBS2 custom-field row: {custom}");
+        var wbs2Only = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        var masters = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.PR WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' AND LTRIM(RTRIM(COALESCE(WBS3,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        var custom = Scalar(factory, $"SELECT COUNT(*) FROM (SELECT WBS1 FROM [{catalog}].dbo.ProjectCustomTabFields WHERE LTRIM(RTRIM(COALESCE(WBS2,''))) = '' AND LTRIM(RTRIM(COALESCE(WBS3,''))) = '' GROUP BY WBS1 HAVING COUNT(*) > 1) x");
+        _out.WriteLine($"LIVE: {ar.ProjectRows.Count} AR project rows; jobs with more than one blank-WBS2 PR row today: {wbs2Only}; with more than one blank-WBS2-and-WBS3 PR row: {masters}; custom-field row: {custom}");
         LiveReport.RequireSample("AR project rows", ar.ProjectRows.Count, 20);
-        // The 18 known master joins that hold WBS2 blank but not WBS3 (OneRowPerKeyQueryRegistryTests.KnownMasterJoinsWithoutWbs3)
-        // repeat lines the day a job has a second blank-WBS2 row. Today there is none; this fails when there is.
+        // Every master join holds WBS2 and WBS3 blank (the known list in OneRowPerKeyQueryRegistryTests is empty since
+        // 21 Dec, fin-r2d), so a job with two such rows (NULL beside blank) is the one case left that repeats lines.
         Assert.True(masters == 0 && custom == 0,
-            $"{masters} jobs hold more than one blank-WBS2 PR row and {custom} more than one blank-WBS2 custom-field row: every master join " +
-            "listed in OneRowPerKeyQueryRegistryTests.KnownMasterJoinsWithoutWbs3 now repeats their lines (D101 mechanism)");
+            $"{masters} jobs hold more than one blank-WBS2-and-WBS3 PR row and {custom} more than one such custom-field row: every master " +
+            "join (WBS1, WBS2 blank, WBS3 blank) now repeats their lines (D101 mechanism)");
 
         var dupes = Repeats(ar.ProjectRows, r => r.Wbs1.Trim());
         Assert.True(dupes.Count == 0, "ArFinancialsService project rows repeat a WBS1: " + string.Join(", ", dupes.Take(20)));
@@ -264,6 +265,95 @@ WHERE a.TableNo = {table.TableNo}");
         LiveReport.RequireSample("GL detail lines", detail.Count, 5);
         var dupes = Repeats(detail, r => $"{r["Section"]}|{r["LineGroupCode"]}");
         Assert.True(dupes.Count == 0, "P&L detail repeats a (section, line group): " + string.Join(", ", dupes.Take(20)));
+    }
+
+    /// <summary>
+    /// The DIFFERENTIAL for the master joins (row 10464, fin-r2d): holding WBS3 blank beside WBS2 blank must change no
+    /// result while Deltek holds no job with a second master row (PerWbs1 asserts there is none). With KOR_FIN_FINGERPRINT
+    /// set to a file path, the first run writes the results of every loader whose SQL holds such a join (rounded to the
+    /// cent, one line per loader) and the next run compares and fails on any line that differs.
+    /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, BacklogService.LoadAsync (its PM
+    /// names: the one BuildEmployeeDisplay since fin-r2d item 2), RecentBilledService.LoadAsync,
+    /// BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync (periods 202401..202612), RevenueLoader.Load (snapshot
+    /// jobs), ProjectAnalyticsService.LoadProjectRowsSync, the snapshot's client rollups, and the Collections picker's Deltek
+    /// rows for 12 clients, each list as a set. DOES NOT COMPARE: the order of rows (tied rows reorder with the plan); the PMTools window code-behind queries (CalendarHeatmapPanel,
+    /// StaffHoursDetailWindow, StaffUtilizationWindow) or ArAgingRule (Mcp database), which no test reaches. A same-class
+    /// fault it would NOT catch: a fix that changes a result only when a job has two master rows (none today), since both
+    /// runs then read the same rows; and Deltek data that changes between the two runs shows as a difference.
+    /// </summary>
+    [Fact]
+    public async Task MasterJoins_Fingerprint_IsUnchangedBetweenRuns()
+    {
+        var path = Environment.GetEnvironmentVariable("KOR_FIN_FINGERPRINT");
+        if (!Live || string.IsNullOrWhiteSpace(path)) return;
+        var (sp, factory, _, odbc, fin) = Deltek();
+        using var _sp = sp;
+        var json = new System.Text.Json.JsonSerializerOptions { IncludeFields = true, ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles };
+        json.Converters.Add(new CentsConverter());
+        var lines = new List<string>();
+        // Rows are compared as a set: tied rows of an ORDER BY come back in another order when the plan changes (seen
+        // 21 Dec: AR invoices with equal days past due, Historical jobs with equal fee), which is not a different result.
+        void Add(string name, object? value) => lines.Add(name + " " + Canonical(System.Text.Json.JsonSerializer.SerializeToNode(value, json))?.ToJsonString());
+
+        Add("ArFinancialsService.LoadAsync", await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("WipFinancialsService.LoadAsync", await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true));
+        Add("BacklogService.LoadAsync", await new BacklogService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("RecentBilledService.LoadAsync",await new RecentBilledService(odbc, fin).LoadAsync(CancellationToken.None));
+        Add("BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync", await new BilledFinancialsService(odbc, fin).LoadPartnerBilledRevenueByPeriodAsync(202401, 202612, CancellationToken.None));
+        Add("ProjectAnalyticsService.LoadProjectRowsSync", new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(CancellationToken.None));
+        var snapshot = await new FinancialsService(odbc, fin).GetSnapshotAsync(forceRefresh: true, CancellationToken.None, watchlistOnly: false);
+        Add("FinancialsService.ClientRollups", snapshot.ClientRollups);
+        var jobs = snapshot.Rows.Select(r => r.Wbs1.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(w => w, StringComparer.Ordinal).ToList();
+        using (var cn = factory.Create())
+        {
+            cn.Open();
+            var revenue = Kor.Operations.Financials.Loaders.RevenueLoader.Load(cn, jobs, 1.36, CancellationToken.None, odbc.Catalog);
+            Add("RevenueLoader.Load", revenue);
+        }
+        var clients = Strings(factory, $"SELECT TOP 12 LTRIM(RTRIM(ClientID)) FROM [{DeltekCatalogValidator.ResolveCatalog(odbc.Catalog)}].dbo.AR WHERE ABS(COALESCE(InvBalanceSourceCurrency,0)) > 0.004 AND ClientID IS NOT NULL GROUP BY LTRIM(RTRIM(ClientID)) ORDER BY SUM(InvBalanceSourceCurrency) DESC")
+            .Where(c => System.Text.RegularExpressions.Regex.IsMatch(c, "^[A-Za-z0-9_-]+$")).ToList();
+        foreach (var c in clients)
+            Add("CollectionsRepository.BuildOpenArSql " + c,
+                Rows(factory, InnerOpenQuery(Kor.Operations.Mcp.Collections.CollectionsRepository.BuildOpenArSql(c)))
+                    .Select(r => string.Join("|", r.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + (kv.Value is double or decimal or float ? Math.Round(Convert.ToDouble(kv.Value, CultureInfo.InvariantCulture), 2).ToString("F2", CultureInfo.InvariantCulture) : Convert.ToString(kv.Value, CultureInfo.InvariantCulture)))))
+                    .OrderBy(s => s, StringComparer.Ordinal).ToList());
+
+        foreach (var l in lines) _out.WriteLine($"{l.Substring(0, l.IndexOf(' '))}: {l.Length} chars");
+        if (!System.IO.File.Exists(path))
+        {
+            System.IO.File.WriteAllLines(path, lines);
+            _out.WriteLine($"fingerprint written: {lines.Count} loaders -> {path}");
+            return;
+        }
+        var before = System.IO.File.ReadAllLines(path);
+        System.IO.File.WriteAllLines(path + ".now", lines);
+        var diff = lines.Zip(before, (now, was) => (now, was)).Where(x => x.now != x.was).Select(x => x.now.Substring(0, x.now.IndexOf(' '))).ToList();
+        if (before.Length != lines.Count) diff.Add($"{before.Length} lines before, {lines.Count} now");
+        _out.WriteLine($"fingerprint compared: {lines.Count} loaders, {diff.Count} differ");
+        Assert.True(diff.Count == 0, "results differ from the fingerprint in " + path + " (this run: " + path + ".now):\n  " + string.Join("\n  ", diff));
+    }
+
+    private static System.Text.Json.Nodes.JsonNode? Canonical(System.Text.Json.Nodes.JsonNode? node)
+    {
+        switch (node)
+        {
+            case System.Text.Json.Nodes.JsonArray a:
+                var items = a.Select(i => Canonical(i?.DeepClone())).Select(i => (Text: i?.ToJsonString() ?? "null", Node: i)).OrderBy(x => x.Text, StringComparer.Ordinal).ToList();
+                return new System.Text.Json.Nodes.JsonArray(items.Select(x => x.Node).ToArray());
+            case System.Text.Json.Nodes.JsonObject o:
+                var copy = new System.Text.Json.Nodes.JsonObject();
+                foreach (var kv in o) copy[kv.Key] = Canonical(kv.Value?.DeepClone());
+                return copy;
+            default:
+                return node;
+        }
+    }
+
+    private sealed class CentsConverter : System.Text.Json.Serialization.JsonConverter<double>
+    {
+        public override double Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) => reader.GetDouble();
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, double value, System.Text.Json.JsonSerializerOptions options)
+            => writer.WriteStringValue(double.IsFinite(value) ? Math.Round(value, 2).ToString("F2", CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture));
     }
 
     // ---- helpers (live reads only; nothing here writes) ----

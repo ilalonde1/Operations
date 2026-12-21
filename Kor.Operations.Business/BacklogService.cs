@@ -162,7 +162,7 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
                     ProjectName: GetTrimmed(r, 3),
                     ClientId: GetTrimmed(r, 4),
                     ClientName: GetTrimmed(r, 5),
-                    Pm: BuildEmployeeDisplay(projMgr, GetTrimmed(r, 7), GetTrimmed(r, 8))));
+                    Pm: ArFinancialsService.BuildEmployeeDisplay(projMgr, GetTrimmed(r, 7), GetTrimmed(r, 8))));
             }
             return rows;
         }
@@ -268,14 +268,6 @@ GROUP BY WBS1;";
 
         private static double GetDouble(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? 0.0 : Convert.ToDouble(r.GetValue(ordinal), CultureInfo.InvariantCulture);
-
-        private static string BuildEmployeeDisplay(string employee, string first, string last)
-        {
-            var name = string.Join(" ", new[] { first, last }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
-            if (!string.IsNullOrWhiteSpace(name))
-                return string.IsNullOrWhiteSpace(employee) ? name : $"{name} ({employee})";
-            return employee ?? string.Empty;
-        }
 
         private static double SafeDiv(double n, double d)
             => d > AnalyticsThresholds.RoundingDollarFloor ? n / d : 0.0;

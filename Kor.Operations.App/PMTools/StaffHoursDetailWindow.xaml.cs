@@ -115,6 +115,7 @@ FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.PR pr
        ON pr.WBS1 = t.WBS1
       AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+      AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN (
     SELECT WBS1, MAX(CustProjectPhase) AS CustProjectPhase
     FROM [{catalog}].dbo.ProjectCustomTabFields

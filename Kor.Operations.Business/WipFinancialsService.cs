@@ -252,7 +252,7 @@ SELECT
     SUM({netExpression}) AS Net
 FROM [{_catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE sm.Period <= ?
 GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
 
@@ -323,7 +323,7 @@ SELECT
     MAX(COALESCE(em.LastName,'')) AS PmLastName
 FROM [{_catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.ProjMgr
 LEFT JOIN [{_catalog}].dbo.Clendor cc
@@ -348,7 +348,7 @@ SELECT
     MAX(COALESCE(em.LastName,'')) AS PmLastName
 FROM [{_catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.ProjMgr
 LEFT JOIN [{_catalog}].dbo.Clendor cc
@@ -373,7 +373,7 @@ WHERE sm.Period <= ?
                     var projMgr = GetTrimmed(r, 6);
                     var pmFirst = GetTrimmed(r, 7);
                     var pmLast = GetTrimmed(r, 8);
-                    var pm = BuildEmployeeDisplay(projMgr, pmFirst, pmLast);
+                    var pm = ArFinancialsService.BuildEmployeeDisplay(projMgr, pmFirst, pmLast);
                     var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
                     var split = SplitWipNet(rawNet * fx);
 
@@ -412,14 +412,6 @@ WHERE sm.Period <= ?
 
         private static double GetDouble(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? 0.0 : Convert.ToDouble(r.GetValue(ordinal), CultureInfo.InvariantCulture);
-
-        private static string BuildEmployeeDisplay(string employee, string first, string last)
-        {
-            var name = string.Join(" ", new[] { first, last }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
-            if (!string.IsNullOrWhiteSpace(name))
-                return string.IsNullOrWhiteSpace(employee) ? name : $"{name} ({employee})";
-            return employee ?? string.Empty;
-        }
 
         private static string MakeInListPlaceholders(int count)
             => string.Join(", ", Enumerable.Repeat("?", count));
