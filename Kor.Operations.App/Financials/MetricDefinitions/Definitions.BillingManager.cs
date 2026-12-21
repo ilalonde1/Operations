@@ -43,7 +43,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows whether each partner's invoiced revenue is up or down against the prior year.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last billed month; the YoY page names them), a finished year with the whole prior year; USA rows in both years use the selected year's USD/CAD rate (one stated rate). A change from a zero prior year is shown in dollars (the percent is blank).",
+                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last billed month; the YoY page names them), a finished year with the whole prior year; USA rows in both years use the selected year's USD/CAD rate (one stated rate). While nothing is billed in the year yet, nothing is compared. A change from a prior year that is zero or a net credit is shown in dollars (the percent is blank).",
             Formula = "YoY = SUM(CY LedgerAR invoiced revenue) - SUM(LY LedgerAR invoiced revenue)"
         };
         d["BM_12MoTotal"] = new FinancialMetricDefinition
@@ -69,7 +69,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Reveals billing cadence and late-year/monthly concentration at a glance.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Plots monthly LedgerAR invoiced revenue for the active currency view. Line color follows the trend direction.",
+                "Plots monthly LedgerAR invoiced revenue for the active currency view, to the last billed month while the year is still being billed. Line color follows the trend direction.",
             Formula = "Monthly SUM(-LedgerAR.Amount) for selected year"
         };
         d["BM_TrendArrow"] = new FinancialMetricDefinition
@@ -82,7 +82,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Provides a quick signal for whether invoiced revenue is rising, flat, or falling.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Compares the average of the 3 calendar months ending with the latest billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero; no arrow before June).",
+                "Compares the average of the 3 calendar months ending with the latest billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero). Up or Down is a change of more than 5%; -> is a change within 5% either way. Blank before June, when there are not six months to compare.",
             Formula = "AVG(3 calendar months to the latest billed month) compared with AVG(the 3 before)"
         };
         d["BM_LastMo"] = new FinancialMetricDefinition
