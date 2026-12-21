@@ -14,7 +14,7 @@ using Kor.Operations.PMTools;
 using Xunit;
 using Synth = Kor.Operations.Tests.Financials.Executive.SyntheticDeltekData;
 
-namespace Kor.Operations.Tests.Financials.ClassChecks;
+namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 
 /// <summary>
 /// Class check C1 (board row 10469, office rule 11): EVERY DRILL-DOWN ADDS UP TO THE FIGURE IT OPENS FROM. The class: a
