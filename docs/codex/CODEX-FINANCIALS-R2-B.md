@@ -64,3 +64,5 @@ see this: the all-orgs Billed figure is not CAD + USA + BCC. Whether those rows 
 (GLSummary, the books, never posts them). Not measured: the Billed all-orgs vs per-org totals through the service.
 DECISION FOR IAN: (a) Billed P&L "all orgs" excludes Org-NULL ledger rows, as the GL P&L now does; (b) it keeps them and
 the screen says "all orgs includes unassigned payroll rows".
+
+DONE 21 Dec 2026 12:32: 5 of 5 items with a verdict; 3 fixed (1 C1-N1, 3 PeriodColumnHeader, 5 namespace), 1 NOT A FAULT (2), 1 DECISION FOR IAN (4, presenters); plus 1 NEEDS BilledFinancialsService.cs with DECISION FOR IAN (Billed all-orgs reads the same Org-NULL PP rows); commits 2fdc530c..(this ledger commit), not pushed; App 707 of 707, Mcp 125 of 125; live DrillSumsToParentLiveTests 3 of 3 (GL 37 lines, 0 do not add up).
