@@ -42,7 +42,8 @@ public sealed class FinancialAsOfLabelTests
         [
             new BilledFinancialsService.PartnerBilledRevenueRow(
                 "1", "Partner", "30000", "Project", 202605, "CAD", 100m)
-        ]);
+        ], 2026);   // the year is passed: on the real clock the view opens on today's year, so from 1 Jan 2027 the
+                    // test failed (W3 NEEDS, row 10464)
 
         Assert.Contains("Billed through May 2026", vm.AsOfLabel);
     }
