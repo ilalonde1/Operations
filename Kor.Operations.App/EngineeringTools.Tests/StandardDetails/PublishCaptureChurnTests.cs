@@ -19,7 +19,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// Reads two publishes' Revit exports of the same details (the bridge's exports\standard-details-publish-capture\&lt;stamp&gt;
 /// folders, mirrored to %TEMP%\kor-sd-churn\&lt;stamp&gt; first - rule 9, never read per run over the share; or the folder in
 /// KOR_SD_CHURN_DIR) and compares, per detail: the raw bytes; the decoded page content (the drawing's operators); every other
-/// decoded stream in the file except the XMP /Metadata (fonts, images, forms); the trailer-free document info dates; and the
+/// decoded stream in the file except the XMP /Metadata (fonts, images, forms); the /Info dictionary's CreationDate and ModDate; and the
 /// preview the app stores (CapturedDetailPdf.RenderPreviewAsync), for a sample, plus the same file previewed twice.
 /// Writes churn.txt beside the mirror. Nothing is written anywhere else; no publish, no database.
 ///
@@ -34,6 +34,9 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 public sealed class PublishCaptureChurnTests
 {
     private const int PreviewSample = 40;
+
+    /// <summary>The share of a preview's pixels the previewer (Windows.Data.Pdf) may move on its own between two renders of one PDF.</summary>
+    private const double PreviewNoise = 1e-4;
 
     [Fact]
     public async Task Two_publishes_export_the_same_drawing_to_different_bytes()
@@ -69,12 +72,13 @@ public sealed class PublishCaptureChurnTests
         int previewSame = 0, twiceSame = 0;
         var previewDiffers = new List<string>();
         var twiceDiffers = new List<string>();
+        var differingPngs = new Dictionary<string, (byte[] Older, byte[] Newer)>();
         foreach (var name in previewed)
         {
             var a = await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(older[name]!));
             var b = await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(newer[name]!));
             var again = await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(older[name]!));
-            if (a.Png.AsSpan().SequenceEqual(b.Png)) previewSame++; else previewDiffers.Add(name);
+            if (a.Png.AsSpan().SequenceEqual(b.Png)) previewSame++; else { previewDiffers.Add(name); differingPngs[name] = (a.Png, b.Png); }
             if (a.Png.AsSpan().SequenceEqual(again.Png)) twiceSame++; else twiceDiffers.Add(name);
         }
 
@@ -110,28 +114,26 @@ public sealed class PublishCaptureChurnTests
             }
         }
         File.WriteAllLines(Path.Combine(root, "churn.txt"), lines);
-        // Each preview that differs: how many pixels, and whether the same older file previewed five more times ever differs too.
-        foreach (var name in previewDiffers)
+        // Each preview whose PNG bytes differ: how many decoded pixels differ. The previewer's PNG bytes are not steady (the same
+        // PDF previewed twice differed for 1 of 40 on some runs, 21 Dec, and once by 1 pixel of 3,600,000), so the picture is judged
+        // by its pixels, with the previewer's own noise allowed: at most 1 in 10,000 pixels (PreviewNoise).
+        var pixelsDiffer = new List<string>();
+        foreach (var (name, pngs) in differingPngs)
         {
-            var a = (await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(older[name]!))).Png;
-            var b = (await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(newer[name]!))).Png;
-            var unsteady = 0;
-            for (var i = 0; i < 5; i++)
-            {
-                var again = (await CapturedDetailPdf.RenderPreviewAsync(File.ReadAllBytes(older[name]!))).Png;
-                if (!a.SequenceEqual(again)) unsteady++;
-            }
-            var (pa, pb) = (Pixels(a), Pixels(b));
-            var differ = pa.Length == pb.Length ? Enumerable.Range(0, pa.Length / 4).Count(i => pa.AsSpan(i * 4, 4).SequenceEqual(pb.AsSpan(i * 4, 4)) == false) : -1;
-            lines.Add($"  preview {name}: {differ} of {pa.Length / 4} pixels differ; same file previewed 5 more times differed {unsteady} of 5");
-            if (unsteady > 0 && !twiceDiffers.Contains(name)) twiceDiffers.Add(name);
+            var (pa, pb) = (Pixels(pngs.Older), Pixels(pngs.Newer));
+            var differ = pa.Length == pb.Length ? Enumerable.Range(0, pa.Length / 4).Count(i => !pa.AsSpan(i * 4, 4).SequenceEqual(pb.AsSpan(i * 4, 4))) : -1;
+            lines.Add($"  preview {name}: {differ} of {pa.Length / 4} pixels differ");
+            if (differ < 0 || differ > pa.Length / 4 * PreviewNoise) pixelsDiffer.Add(name);
         }
         File.WriteAllLines(Path.Combine(root, "churn.txt"), lines);
 
-        // The finding, held: a stored preview that differs between publishes is explained by a drawing that changed or by the
-        // previewer itself differing on one file. A difference that is neither is a third cause nobody has looked at yet.
-        var unexplained = previewDiffers.Except(contentDiffers).Except(twiceDiffers).ToList();
-        Assert.True(unexplained.Count == 0, $"previews differ with equal content and a steady previewer: {string.Join(", ", unexplained)}"
+        // The claim the catalogue history's comment rests on: two publishes' exports draw the same. A red here is either a
+        // drawing that really changed between the two mirrored publishes (look at it) or an export that varies the drawing itself.
+        Assert.True(contentSame == both.Count, $"decoded page content differs for {both.Count - contentSame} of {both.Count}: "
+            + string.Join(", ", contentDiffers.Take(20)) + Environment.NewLine + string.Join(Environment.NewLine, lines));
+        // And the stored picture: with the drawing the same, no more preview pixels move than the previewer moves by itself.
+        var unexplained = pixelsDiffer.Except(contentDiffers).ToList();
+        Assert.True(unexplained.Count == 0, $"preview pixels differ with equal content: {string.Join(", ", unexplained)}"
             + Environment.NewLine + string.Join(Environment.NewLine, lines));
     }
 

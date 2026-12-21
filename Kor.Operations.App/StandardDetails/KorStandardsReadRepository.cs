@@ -509,7 +509,9 @@ FROM detail.RenderedImage WHERE EntityKind=N'detail' AND EntityKey=@key", cn);
     /// (walk 9 Dec, row 9677: every Publish to Master logs a Pdf and a Png row for each of ~573 details, so one publish filled
     /// the 1000-row view). The PDF bytes move a few bytes every publish because Revit's export varies its wrapper (dates, the
     /// document id, XMP, the font's checksum), not the drawing: 572 of 572 decoded page contents were equal between the 17 and
-    /// 18 Dec publishes (PublishCaptureChurnTests). A capture made outside a publish names its one detail.</summary>
+    /// 18 Dec publishes (PublishCaptureChurnTests). Lines group by Basis and ChangedBy: a publish's Basis carries its own time, so
+    /// publishes stay apart; captures sharing any other Basis would merge into one "N details" line (21 Dec: 0 such groups hold more
+    /// than one detail in detail.GovernanceLog), and a capture alone names its detail.</summary>
     internal const string CatalogueHistorySql = @"
 SELECT TOP(1000) DetailNumber, Field, FromValue, ToValue, ChangedBy, ChangedAtUtc, Basis
 FROM (

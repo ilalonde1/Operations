@@ -419,6 +419,7 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.DoesNotContain("Utc", headers);
+        Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);
     }
 

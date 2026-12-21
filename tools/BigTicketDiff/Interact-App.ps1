@@ -45,6 +45,7 @@ if ($SelfTest) {
     # KOR-1001, 9 Dec (row 9677): physical 950,-1087 on a 96 DPI monitor above the primary, system DPI 120 -> read 1187,-1359.
     $p = ConvertTo-SystemAwarePoint 950 -1087 96 120
     if ([math]::Abs($p.X - 1187.5) -gt 1e-9 -or [math]::Abs($p.Y - (-1358.75)) -gt 1e-9) { $failures += "9 Dec window: got $($p.X),$($p.Y)" }
+    # and that is the rectangle measured on 9 Dec (1187,-1359), to the pixel the system rounded to
     if ([math]::Abs($p.X - 1187) -ge 1 -or [math]::Abs($p.Y - (-1359)) -ge 1) { $failures += "9 Dec window is not within 1 px of the measured 1187,-1359" }
     # its size: physical 1934x1046 -> 2417.5x1307.5 read (25% too large)
     $s = ConvertTo-SystemAwarePoint 1934 1046 96 120
@@ -214,7 +215,6 @@ if ($Screenshot) {
     Start-Sleep -Milliseconds 400
     $rect = $window.Current.BoundingRectangle
     $bitmap = New-Object System.Drawing.Bitmap([int]$rect.Width,[int]$rect.Height)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $hwnd = [IntPtr]$window.Current.NativeWindowHandle
     # Windows may refuse SetForegroundWindow (another process has the foreground): the screen at the window's rectangle is
     # then some other window (21 Dec live run: a terminal). Only a window in front is copied off the screen; otherwise the
