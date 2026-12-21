@@ -63,6 +63,10 @@ public sealed class PmPerformanceTool
                         totalSubCost = r.TotalSubCost,
                         avgEngDelta = r.AvgEngDelta,
                         avgDraftDelta = r.AvgDraftDelta,
+                        meanAbsEngError = r.MeanAbsEngError,
+                        estimatedEngJobs = r.EstimatedEngJobs,
+                        meanAbsDraftError = r.MeanAbsDraftError,
+                        estimatedDraftJobs = r.EstimatedDraftJobs,
                         deliveryHealthScore = r.DeliveryHealthScore,
                         estimationAccuracyScore = r.EstimationAccuracyScore,
                         revenueEfficiencyScore = r.RevenueEfficiencyScore,
@@ -79,7 +83,10 @@ public sealed class PmPerformanceTool
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
                     "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +
-                    "it times AnalyticsThresholds.OverBudgetFactor (EngHrs <= EstEngBudget * OverBudgetFactor; no budgeted job = 50); EstimationAccuracyScore = inverted percentile of |AvgEngDelta|; RevenueEfficiencyScore = " +
+                    $"it times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
+                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsEngError, the mean absolute " +
+                    "per-job engineering error |estimate - actual| over estimatedEngJobs jobs (0 = best; no estimated job = not ranked, 50); " +
+                    "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
                     "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - aged 90+ debit / open debit), credits never offsetting an " +
                     "aged debt, 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,

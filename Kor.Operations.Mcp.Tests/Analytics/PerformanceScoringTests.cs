@@ -30,6 +30,26 @@ public sealed class PerformanceScoringTests
     }
 
     [Fact]
+    public void ScorePmDmGroups_AZeroErrorRanksBest_AndNoEstimatedJobIsNotRanked()
+    {
+        // D22 (Codex 20 Dec, round 2): a perfect estimate (error 0) used to be left unranked at 50, as if unmeasured.
+        var rows = new List<PmPerformanceSummaryRow>
+        {
+            PmRow(avgEngDelta: 0.0, feePerHour: 100),
+            PmRow(avgEngDelta: 10.0, feePerHour: 100),
+            PmRow(avgEngDelta: -20.0, feePerHour: 100),
+            PmRow(avgEngDelta: 0.0, feePerHour: 100, estimatedJobs: 0),   // no estimated job: unmeasured
+        };
+
+        PerformanceScoring.ScorePmDmGroups(rows);
+
+        Assert.Equal(100.0, rows[0].EstimationAccuracyScore, 6);
+        Assert.Equal(50.0, rows[1].EstimationAccuracyScore, 6);
+        Assert.Equal(0.0, rows[2].EstimationAccuracyScore, 6);
+        Assert.Equal(50.0, rows[3].EstimationAccuracyScore, 6);   // the neutral start value, not ranked
+    }
+
+    [Fact]
     public void ScoreWithinRole_ComparesEachPartWithTheTypicalPersonInTheRole()
     {
         // Row 10365: no ranking. Typical = the median graded person of the same role; 100 = typical;
@@ -123,12 +143,16 @@ public sealed class PerformanceScoringTests
         Assert.Equal(4.0, PerformanceScoring.Median([8.0, 2.0, 6.0, 2.0]), 6);
     }
 
-    private static PmPerformanceSummaryRow PmRow(double avgEngDelta, double feePerHour)
+    // D22 round 2: estimation ranks the mean absolute per-job error over the estimated jobs, so the helper sets those
+    // (one estimated job, its error the given delta's size); AvgEngDelta is kept as the signed figure the detail shows.
+    private static PmPerformanceSummaryRow PmRow(double avgEngDelta, double feePerHour, int estimatedJobs = 1)
         => new()
         {
             TotalFee = feePerHour * 10.0,
             TotalEngHrs = 10.0,
             AvgEngDelta = avgEngDelta,
+            MeanAbsEngError = Math.Abs(avgEngDelta),
+            EstimatedEngJobs = estimatedJobs,
             DeliveryHealthScore = 80.0,
             ArManagementScore = 100.0,
         };

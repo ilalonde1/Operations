@@ -175,7 +175,6 @@ public sealed class AnalyticsAuditW2Tests
     public void D22_DraftingManagers_AreScoredOnDraftingHours()
     {
         // A: engineering on budget, drafting 2x over. B: engineering 2x over, drafting 10% over (within budget).
-        // (A delta of exactly 0 is not ranked today - the zero-error fault W2 put on row 10464, fixed separately.)
         var a = PmJob("A", 1_000, eng: 110, estEng: 100, draft: 200, estDraft: 100);
         var b = PmJob("B", 1_000, eng: 200, estEng: 100, draft: 110, estDraft: 100);
 
@@ -187,6 +186,38 @@ public sealed class AnalyticsAuditW2Tests
         Assert.True(dm["B"].EstimationAccuracyScore > dm["A"].EstimationAccuracyScore, "DM estimation ranks the drafting delta");
         Assert.Equal(100.0, pm["A"].DeliveryHealthScore, 6);   // the PM view is unchanged: engineering hours
         Assert.Equal(0.0, pm["B"].DeliveryHealthScore, 6);
+    }
+
+    // D22 round 2 (row 10464): estimation ranks the mean ABSOLUTE per-job error. A: +50 and -50 hours (signed mean 0,
+    // it used to be unranked as if perfect). B: both jobs exact (it used to be unranked too). C: 10 under on both.
+    [Fact]
+    public void D22_OppositeJobErrorsDoNotCancel_AndAPerfectEstimateRanksBest()
+    {
+        var rows = PmPerformanceService.Build(new[]
+        {
+            PmJob("A", 1_000, eng: 50, estEng: 100), PmJob("A", 1_000, eng: 150, estEng: 100),
+            PmJob("B", 1_000, eng: 100, estEng: 100), PmJob("B", 1_000, eng: 100, estEng: 100),
+            PmJob("C", 1_000, eng: 90, estEng: 100), PmJob("C", 1_000, eng: 90, estEng: 100),
+            PmJob("D", 1_000, eng: 90, estEng: 0),   // no estimate: not ranked
+        }).ToDictionary(r => r.Pm);
+
+        Assert.Equal(50.0, rows["A"].MeanAbsEngError, 6);
+        Assert.Equal(2, rows["A"].EstimatedEngJobs);
+        Assert.Equal(0, rows["D"].EstimatedEngJobs);
+        Assert.Equal(100.0, rows["B"].EstimationAccuracyScore, 6);
+        Assert.Equal(50.0, rows["C"].EstimationAccuracyScore, 6);
+        Assert.Equal(0.0, rows["A"].EstimationAccuracyScore, 6);
+        Assert.Equal(50.0, rows["D"].EstimationAccuracyScore, 6);
+
+        // Drafting managers: the same rule on drafting hours.
+        var dm = DmPerformanceService.Build(new[]
+        {
+            PmJob("E", 1_000, draft: 40, estDraft: 50), PmJob("E", 1_000, draft: 60, estDraft: 50),
+            PmJob("F", 1_000, draft: 50, estDraft: 50),
+        }).ToDictionary(r => r.Pm);
+        Assert.Equal(10.0, dm["E"].MeanAbsDraftError, 6);
+        Assert.Equal(100.0, dm["F"].EstimationAccuracyScore, 6);
+        Assert.Equal(0.0, dm["E"].EstimationAccuracyScore, 6);
     }
 
     // ── D23: AR management stays within 0-100 and credits do not hide an aged debt ──────────────
@@ -444,18 +475,29 @@ public sealed class AnalyticsAuditW2Tests
     public void D23_ToolAndPromptText_DescribeTheScoreAsTheServiceComputesIt()
     {
         var pmTool = Source("Kor.Operations.Mcp", "Tools", "PmPerformanceTool.cs");
+        var dmTool = Source("Kor.Operations.Mcp", "Tools", "DmPerformanceTool.cs");
         var ask = Source("Kor.Operations.Mcp", "Ai", "AskService.cs");
-        foreach (var text in new[] { pmTool, ask })
+        foreach (var text in new[] { pmTool, dmTool, ask })
         {
             Assert.DoesNotMatch(new Regex(@"Ar90Plus ?/ ?ArTotal"), text);   // D23: aged debit over open debit
             Assert.DoesNotMatch(new Regex(@"% of projects (NOT|not) over budget"), text);   // D22: budgeted jobs only
+            Assert.DoesNotContain("not over it", text);                    // the 1.35 factor is said
+            Assert.DoesNotMatch(new Regex(@"\|Avg(Eng|Draft)Delta\|"), text);   // D22 round 2: the mean ABSOLUTE error is ranked
             Assert.Contains("aged 90+ debit / open debit", text);
         }
+        Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", pmTool);
+        Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", dmTool);
+        Assert.Contains("inverted percentile of meanAbsEngError", pmTool);
+        Assert.Contains("inverted percentile of meanAbsDraftError", dmTool);
         Assert.Contains("no budgeted job = 50", pmTool);
         Assert.Contains("no budgeted project = 50", ask);
+        // A const prompt cannot read the constant, so it says the number: this fails if the constant moves without it.
+        Assert.Equal(1.35, Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor);
+        Assert.Contains("EstEngBudget * OverBudgetFactor, 1.35 today", ask);
         // be5d58ad: drafting managers are scored on drafting hours, so their line no longer says "same definitions".
         Assert.DoesNotContain("component definitions as PM Performance", ask);
-        Assert.Contains("|AvgDraftDelta|", ask);
+        Assert.Contains("ranks meanAbsDraftError", ask);
+        Assert.Contains("percentile rank of meanAbsEngError", ask);
     }
 
     // ── D105: Help names every view and puts no number on them ──────────────────────────────────
