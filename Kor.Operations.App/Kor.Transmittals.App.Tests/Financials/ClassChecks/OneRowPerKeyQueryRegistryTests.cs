@@ -229,7 +229,6 @@ public sealed class OneRowPerKeyQueryRegistryTests
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, int> KnownMasterJoinsWithoutWbs3 = new Dictionary<string, int>(StringComparer.Ordinal)
     {
-        ["Kor.Operations.App/Financials/Loaders/RevenueLoader.cs"] = 2,
         ["Kor.Operations.App/PMTools/CalendarHeatmapPanel.xaml.cs"] = 1,
         ["Kor.Operations.App/PMTools/StaffHoursDetailWindow.xaml.cs"] = 1,
         ["Kor.Operations.App/PMTools/StaffUtilizationWindow.xaml.cs"] = 1,
