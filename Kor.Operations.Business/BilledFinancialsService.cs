@@ -200,7 +200,7 @@ SELECT
     SUM(-l.Amount) AS Amount
 FROM [{_catalog}].dbo.LedgerAR l
 LEFT JOIN [{_catalog}].dbo.PR pr
-  ON pr.WBS1 = l.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  ON pr.WBS1 = l.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.Principal
 WHERE l.Period BETWEEN ? AND ?
