@@ -392,8 +392,8 @@ namespace Kor.Operations.Financials
         public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
         public string LastMoPeriodLabel { get; private set; } = "";
         public string TwoMoAgoPeriodLabel { get; private set; } = "";
-        /// <summary>D73 (Codex 20 Dec): what the YoY compares, said beside it: a year still being billed is compared,
-        /// as it always was, with the WHOLE prior year (whether to align the months is Ian's decision).</summary>
+        /// <summary>D73 (Ian 21 Dec): what the YoY compares, said beside it: a year still being billed is compared
+        /// with the same months of the prior year; a finished year with the whole prior year.</summary>
         public string YoyBasisText { get; private set; } = "";
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
@@ -492,8 +492,14 @@ namespace Kor.Operations.Financials
             AsOfLabel = lastIdx >= 0 ? FinancialPostingPeriodLabels.BilledThrough(selectedPeriods[lastIdx]) : $"No billing in {y}";
             LastMoPeriodLabel = lastIdx >= 0 ? FormatPeriodLabel(selectedPeriods[lastIdx]) : $"none in {y}";
             TwoMoAgoPeriodLabel = lastIdx >= 1 ? FormatPeriodLabel(selectedPeriods[lastIdx - 1]) : "";
-            YoyBasisText = lastIdx >= 0 && lastIdx < 11 && y >= _today().Year
-                ? $"{y} is billed through {MonthAbbr[lastIdx]}: {y} to date is compared with all of {y - 1}."
+            // D73 (Ian 21 Dec, #157839): a year still being billed is compared with the SAME months of the prior year
+            // (January to the last billed month); a finished year with the whole prior year. One choice, used by the
+            // grids' YoY, the headers and the YoY page alike. It used to compare the year to date with all of the prior year.
+            var stillBilling = lastIdx >= 0 && lastIdx < 11 && y >= _today().Year;
+            var comparedSelected = stillBilling ? selectedPeriods.Take(lastIdx + 1).ToArray() : selectedPeriods;
+            var comparedPrior = stillBilling ? priorPeriods.Take(lastIdx + 1).ToArray() : priorPeriods;
+            YoyBasisText = stillBilling
+                ? $"{y} is billed through {MonthAbbr[lastIdx]}: Jan-{MonthAbbr[lastIdx]} {y} is compared with Jan-{MonthAbbr[lastIdx]} {y - 1}."
                 : $"All of {y} compared with all of {y - 1}.";
             OnPropertyChanged(nameof(AsOfLabel));
             OnPropertyChanged(nameof(AsOfVisibility));
@@ -502,15 +508,15 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyBasisText));
 
             _detailsByHeader.Clear();
-            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, lastIdx, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
-            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
-            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
+            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
+            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
+            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
 
             ReplaceRows(CombinedRows, combinedGroups);
             ReplaceRows(CadRows, cadGroups);
             ReplaceRows(UsdRows, usdGroups);
             BuildCharts(sourceRows, combinedGroups, y);
-            BuildYoy(sourceRows, selectedPeriods, priorPeriods);
+            BuildYoy(sourceRows, comparedSelected, comparedPrior);
             AddYearsFrom(sourceRows);
 
             OnPropertyChanged(nameof(IsFxProvisional));
@@ -539,6 +545,7 @@ namespace Kor.Operations.Financials
             IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows,
             IReadOnlyList<int> selectedPeriods,
             IReadOnlyList<int> priorPeriods,
+            IReadOnlyList<int> comparedPriorPeriods,
             int lastIdx,
             Func<BilledFinancialsService.PartnerBilledRevenueRow, double> fx,
             Func<BilledFinancialsService.PartnerBilledRevenueRow, bool> include)
@@ -560,7 +567,7 @@ namespace Kor.Operations.Financials
                     {
                         var projectSource = g.Where(r => string.Equals(string.IsNullOrWhiteSpace(r.Wbs1) ? "(unassigned)" : r.Wbs1.Trim(), p.Key, StringComparison.OrdinalIgnoreCase)).ToList();
                         var monthly = Monthly(projectSource, selectedPeriods, fx);
-                        var priorTotal = Total(projectSource, priorPeriods, fx);
+                        var priorTotal = Total(projectSource, comparedPriorPeriods, fx);   // D73: the compared months only
                         // D72 (Codex 20 Dec): a project is listed when any month of the two years was billed; a +100 / -100
                         // year nets to zero but was active, and it used to vanish.
                         if (!AnyMonth(monthly) && !AnyMonth(Monthly(projectSource, priorPeriods, fx)))
@@ -569,7 +576,7 @@ namespace Kor.Operations.Financials
                     }
 
                     var headerMonthly = Monthly(g, selectedPeriods, fx);
-                    var headerPrior = Total(g, priorPeriods, fx);
+                    var headerPrior = Total(g, comparedPriorPeriods, fx);                // D73
                     var header = PartnerFinancialsFlatRow.Header(g.Key.Name, projectRows.Count, headerMonthly, headerPrior, lastIdx);
                     return (Key: g.Key.Id, Header: header, Projects: projectRows.OrderByDescending(r => r.TotalBilled).ToList());
                 })
@@ -676,7 +683,7 @@ namespace Kor.Operations.Financials
         private void BuildYoy(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> rows, IReadOnlyList<int> selectedPeriods, IReadOnlyList<int> priorPeriods)
         {
             YoyRows.Clear();
-            for (var i = 0; i < 12; i++)
+            for (var i = 0; i < selectedPeriods.Count; i++)   // D73: the compared months (all 12, or Jan to the last billed)
             {
                 var ly = rows.Where(r => r.Period == priorPeriods[i]).Sum(CombinedAmount);
                 var cy = rows.Where(r => r.Period == selectedPeriods[i]).Sum(CombinedAmount);

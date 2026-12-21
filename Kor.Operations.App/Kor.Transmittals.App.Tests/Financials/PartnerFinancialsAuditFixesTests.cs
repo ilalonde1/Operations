@@ -134,6 +134,41 @@ public sealed class PartnerFinancialsAuditFixesTests
         Assert.Equal(500.0, header.YoyDelta, 6);
     }
 
+    // D73 (Ian 21 Dec, #157839): a year still being billed is compared with the SAME months of the prior year (January
+    // to the last billed month), never with the whole prior year. 2026 billed Jan-Mar at 100 a month; 2025 billed every
+    // month at 100: the comparison is 300 against 300 (no change), not 300 against 1,200 (-900).
+    [Fact]
+    public void D73_AYearStillBeingBilled_IsComparedWithTheSameMonthsOfThePriorYear()
+    {
+        var vm = Vm(new DateTime(2026, 4, 15));
+        var rows = Enumerable.Range(1, 12).Select(m => R("E1", "Pat", "30001", 202500 + m, 100m))
+            .Concat(Enumerable.Range(1, 3).Select(m => R("E1", "Pat", "30001", 202600 + m, 100m)))
+            .ToArray();
+
+        vm.ApplyRows(rows, 2026);
+
+        var header = vm.CombinedRows.Single(r => r.IsHeader);
+        Assert.Equal(0.0, header.YoyDelta, 6);
+        Assert.Equal(300.0, vm.YoyLastYearTotal, 6);
+        Assert.Equal(300.0, vm.YoyCurrentYearTotal, 6);
+        Assert.Contains("Jan", vm.YoyBasisText);
+        Assert.Contains("Mar", vm.YoyBasisText);
+    }
+
+    [Fact]
+    public void D73_AFinishedYear_IsComparedWithTheWholePriorYear()
+    {
+        var vm = Vm(new DateTime(2027, 2, 1));
+        var rows = Enumerable.Range(1, 12).Select(m => R("E1", "Pat", "30001", 202500 + m, 100m))
+            .Concat(Enumerable.Range(1, 3).Select(m => R("E1", "Pat", "30001", 202600 + m, 100m)))
+            .ToArray();
+
+        vm.ApplyRows(rows, 2026);
+
+        Assert.Equal(-900.0, vm.CombinedRows.Single(r => r.IsHeader).YoyDelta, 6);   // 2026 is over: all of it vs all of 2025
+        Assert.Equal(1200.0, vm.YoyLastYearTotal, 6);
+    }
+
     [Fact]
     public void D73_CreditsNeverGiveANegativeWidthOrAPositiveStack()
     {

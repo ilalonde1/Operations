@@ -347,7 +347,7 @@
                                 <TextBlock Text="{Binding YoyCurrentYearTotal, StringFormat={}{0:C0}}" Margin="0,0,18,0"/>
                                 <TextBlock Text="Difference" FontWeight="SemiBold" Margin="0,0,6,0"/>
                                 <TextBlock Text="{Binding YoyDifferenceTotalText}"/>
-                                <!-- D73 (Codex 20 Dec): what the totals compare (a year still being billed is compared with the whole prior year) -->
+                                <!-- D73 (Ian 21 Dec): what the totals compare (a year still being billed: the same months of the prior year) -->
                                 <TextBlock Text="{Binding YoyBasisText}" Margin="18,0,0,0" Foreground="{StaticResource Text.Secondary}" FontStyle="Italic"/>
                             </StackPanel>
                         </Border>
