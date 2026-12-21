@@ -16,6 +16,20 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Windows;
 namespace Kor.Operations.Financials
 {
+    /// <summary>
+    /// D96 / class check C2 (row 10464, round 2): the budget sources the Overview writes into BudgetSource, named once,
+    /// so the Budget Src tooltip, the KPI Dictionary and the class check read the same names (the check used to parse
+    /// this file's text for them).
+    /// </summary>
+    public static class BudgetSources
+    {
+        public const string TargetRate = "Target Rate";
+        public const string Formula = "Formula";
+        public const string PeersName = "Peers";
+        public static string Peers(int count) => $"{PeersName} ({count})";
+        public static IReadOnlyList<string> All { get; } = new[] { TargetRate, PeersName, Formula };
+    }
+
     // Labor codes: Kor.Operations.Business/Analytics/LaborCodes.cs (one copy for the app and the analytics services)
 
     internal static class FinancialsOverheadRate
@@ -408,7 +422,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     // Target Rate mode: formula for everything
                     engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
                     draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
-                    budgetSource = "Target Rate";
+                    budgetSource = BudgetSources.TargetRate;
                 }
                 else
                 {
@@ -420,13 +434,13 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     {
                         engBudget = peerEng;
                         draftBudget = peerDraft;
-                        budgetSource = $"Peers ({pc})";
+                        budgetSource = BudgetSources.Peers(pc);
                     }
                     else
                     {
                         engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
                         draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
-                        budgetSource = "Formula";
+                        budgetSource = BudgetSources.Formula;
                     }
                 }
 
@@ -2256,7 +2270,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
         /// <summary>Number of peer projects used for budget estimate (0 = formula fallback).</summary>
         public int BudgetPeerCount { get; set; }
-        public string BudgetSource { get; set; } = "Formula";
+        public string BudgetSource { get; set; } = BudgetSources.Formula;
 
         internal DeliveryConfidenceCalculator.Result? DeliveryResult { get; set; }
         public string HealthStatus => DeliveryResult?.Status ?? "High Confidence";

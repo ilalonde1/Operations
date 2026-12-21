@@ -214,11 +214,11 @@ public sealed class OneDefinitionPerMetricTests
     [Fact]
     public void TheBudgetSourceTooltipAndTheDictionary_NameExactlyTheSourcesTheOverviewWrites()
     {
-        // The sources FinancialsService writes into BudgetSource (it needs Deltek to run, so read from its source).
-        var service = File.ReadAllText(Path.Combine(App, "Financials", "FinancialsService.cs"));
-        var written = Regex.Matches(service, @"budgetSource\s*=\s*\$?""([A-Za-z ]+?)(?:\s*\(\{[^""]*)?""")
-            .Select(m => m.Groups[1].Value.Trim()).Distinct().ToList();
-        Assert.True(written.Count >= 2, "budget sources not found in FinancialsService: " + string.Join(", ", written));
+        // The sources FinancialsService writes into BudgetSource: the named list it writes from (review 5890 minor, row
+        // 10464 round 2 - this used to parse FinancialsService.cs with a regex). The SQL-backed writer itself cannot run
+        // offline; that it uses only these names is held by the constants, not by a text read.
+        var written = BudgetSources.All.ToList();
+        Assert.True(written.Count >= 2, "budget sources not found: " + string.Join(", ", written));
 
         var xaml = XDocument.Load(Path.Combine(App, "Financials", "FinancialsWindow.xaml"));
         var col = xaml.Descendants().Single(e => (string?)e.Attribute("Header") == "Budget Src");
