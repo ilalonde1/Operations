@@ -151,6 +151,37 @@ public sealed class EmployeeIdentityTests
     }
 
     [Fact]
+    public void TwoActiveNamesakesStayTwoPeople_AndAConfirmedPairIsOne_WithExactHours()
+    {
+        // D98 (Codex 20 Dec): the live check asserted one row per NAME, which two real active namesakes would fail. People
+        // are Deltek IDs (or an approved pair, which the loader has already given one EmployeeId): two namesakes stay two,
+        // with their own hours, and an approved pair is one person with both IDs and the sum of their hours.
+        var rows = EmployeePerformanceService.Build(
+            [Project("P1", fee: 10_000, engHrs: 300), Project("P2", fee: 5_000, engHrs: 120)],
+            [
+                Namesake("E1", "P1", engHrs: 100),
+                Namesake("E2", "P1", engHrs: 200),
+                Hours("E3", "E3", "P2", engHrs: 50, hire: new DateTime(2024, 1, 1)),
+                Hours("E3", "OLD3", "P2", engHrs: 70, hire: new DateTime(2010, 1, 1)),
+            ],
+            []);
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(2, rows.Select(r => r.EmployeeName).Distinct().Count());   // so a one-row-per-name check would fail here
+        Assert.Equal(100.0, Assert.Single(rows, r => r.EmployeeId == "E1").TotalEngHrs, 6);
+        Assert.Equal(200.0, Assert.Single(rows, r => r.EmployeeId == "E2").TotalEngHrs, 6);
+        var pair = Assert.Single(rows, r => r.EmployeeId == "E3");
+        Assert.Equal(120.0, pair.TotalEngHrs, 6);
+        Assert.Equal(new[] { "E3", "OLD3" }, pair.DeltekIds);
+    }
+
+    private static EmployeeProjectHours Namesake(string id, string wbs1, double engHrs) => new()
+    {
+        EmployeeId = id, SourceEmployeeId = id, EmployeeName = "Alex Smith", Wbs1 = wbs1,
+        EngHrs = engHrs, TotalHrs = engHrs, RecentEngHrs = engHrs, RecentTotalHrs = engHrs, HireDate = new DateTime(2020, 1, 1),
+    };
+
+    [Fact]
     public void RowsWithNoSourceIdStillCarryTheirOwnId()
     {
         // Callers that build hours without SourceEmployeeId (older tests, the MCP smoke) keep working.

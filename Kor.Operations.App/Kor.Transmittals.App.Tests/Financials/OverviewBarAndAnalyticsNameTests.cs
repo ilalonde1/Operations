@@ -73,6 +73,54 @@ public sealed class OverviewBarAndAnalyticsNameTests
         Assert.Single(Regex.Matches(financials, $@"Click=""{handler}"""));
     }
 
+    /// <summary>
+    /// D99 (Codex 20 Dec): a button can keep its name and its Click and still be hidden, which every check above passes.
+    /// COVERS: the element that wires each of these handlers carries no literal Visibility Collapsed/Hidden and no literal
+    /// IsEnabled False on its own tag. DOES NOT COVER: a hide by binding, style, trigger or code-behind, or a collapsed
+    /// parent (that needs the rendered window's automation peers - ledger NEEDS). Dump Deltek Schema is left out on
+    /// purpose: it is collapsed in the XAML and shown only to admins. A same-class fault it would NOT catch: a launcher
+    /// moved inside a panel whose Visibility is bound to a flag that is never true.
+    /// </summary>
+    [Theory]
+    [InlineData("ScopeWatchlist_Click")]
+    [InlineData("ScopeAllActive_Click")]
+    [InlineData("RecalculateBtn_Click")]
+    [InlineData("ShowCommandCenter_Click")]
+    [InlineData("ShowExecutiveSummary_Click")]
+    [InlineData("PnLReportBtn_Click")]
+    [InlineData("ShowPartnerFinancials_Click")]
+    [InlineData("ShowClients_Click")]
+    [InlineData("ShowForecast_Click")]
+    [InlineData("StaffUtilizationBtn_Click")]
+    [InlineData("HistoricalAnalyticsBtn_Click")]
+    [InlineData("CollectionsBtn_Click")]
+    [InlineData("RefreshBtn_Click")]
+    [InlineData("CloseBtn_Click")]
+    [InlineData("MetricDictionaryBtn_Click")]
+    public void D99_No_launcher_is_hidden_or_disabled_by_a_literal_attribute(string handler)
+    {
+        var financials = Read("Financials", "FinancialsWindow.xaml");
+        Assert.Equal("", LiteralHide(financials, handler));
+    }
+
+    [Theory]
+    [InlineData("<Button Content=\"Go\" Click=\"X_Click\" Visibility=\"Collapsed\"/>", "Visibility=\"Collapsed\"")]
+    [InlineData("<Button Visibility=\"Hidden\"\n   Click=\"X_Click\">", "Visibility=\"Hidden\"")]
+    [InlineData("<MenuItem Header=\"Go\" IsEnabled=\"False\" Click=\"X_Click\"/>", "IsEnabled=\"False\"")]
+    [InlineData("<Button Click=\"X_Click\" Visibility=\"{Binding Shown}\"/>", "")]
+    [InlineData("<Button Click=\"X_Click\"/>\n<Button Click=\"Y_Click\" Visibility=\"Collapsed\"/>", "")]
+    public void D99_The_literal_hide_detector_reads_only_the_handlers_own_tag(string xaml, string expected)
+        => Assert.Equal(expected, LiteralHide(xaml, "X_Click"));
+
+    /// <summary>The literal hide on the tag that wires <paramref name="handler"/>, or "" if none (or no such tag).</summary>
+    private static string LiteralHide(string xaml, string handler)
+    {
+        var tag = Regex.Match(xaml, $@"<\w+\b[^<>]*\bClick=""{Regex.Escape(handler)}""[^<>]*>");
+        if (!tag.Success) return "";
+        var hide = Regex.Match(tag.Value, @"Visibility=""(Collapsed|Hidden)""|IsEnabled=""False""");
+        return hide.Success ? hide.Value : "";
+    }
+
     [Fact]
     public void Every_click_handler_in_the_code_behind_is_wired_in_the_window()
     {

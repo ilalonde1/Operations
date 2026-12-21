@@ -397,6 +397,30 @@ public sealed class AnalyticsAuditW2Tests
             Assert.Contains($"<Run FontWeight=\"SemiBold\">{card.Name}</Run>", section);
     }
 
+    // ── D97: the live readouts' minimum-sample check fails on an empty cohort ─────────────────────
+
+    [Fact]
+    public void D97_AnEmptyCohort_FailsTheLiveReadout_ANonEmptyOnePasses()
+    {
+        var ex = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => LiveReport.RequireSample("graded people", 0, 2));
+        Assert.Contains("graded people: 0", ex.Message);
+        LiveReport.RequireSample("graded people", 2, 2);
+    }
+
+    [Fact]
+    public void D97_EveryLiveReadout_HasASampleCheck_AndIsMarkedAReport()
+    {
+        var src = Source("Kor.Operations.App", "Kor.Transmittals.App.Tests", "PMTools", "HistoricalEmployeeSummaryLiveTests.cs");
+        var facts = Regex.Matches(src, @"\[Fact\]\s*(\[Trait\(""Kind"", ""Report""\)\][^\n]*\n\s*)?public async System\.Threading\.Tasks\.Task (\w+)\(\)");
+        var reports = facts.Where(m => m.Groups[1].Success).Select(m => m.Groups[2].Value).ToList();
+        Assert.Equal(8, reports.Count);
+        foreach (var name in reports)
+        {
+            var body = Method(src, $"public async System.Threading.Tasks.Task {name}()");
+            Assert.Contains("LiveReport.RequireSample(", body);
+        }
+    }
+
     [Fact]
     public void D23_NoOpenAR_IsMarkedAsNoExposure()
     {
