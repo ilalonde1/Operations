@@ -28,12 +28,19 @@ namespace Kor.Operations.PMTools
             _projectService = new ProjectAnalyticsService(opts, financialsOpts, EstimatePeerBudget);
         }
 
-        public async Task<(List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, List<EmployeeProjectHours> EmployeeHours, List<EmployeeWeeklyHours> WeeklyUtilization, List<EmployeeRate> EmployeeRates)> LoadAsync(CancellationToken ct = default)
+        /// <summary>D29: same-name pairs the name match PROPOSES (old ID -> current ID); shown, never applied.</summary>
+        public Task<IReadOnlyDictionary<string, string>> SuggestIdentityLinksAsync(CancellationToken ct = default)
+            => Task.Run(() => _employeeService.SuggestLinksSync(ct), ct);
+
+        /// <param name="approvedLinks">D29: the earlier-ID -> current-ID pairs Ian approved (KorTransmittals
+        /// dbo.EmployeeIdentityLink); null or empty grades every Deltek ID on its own.</param>
+        public async Task<(List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, List<EmployeeProjectHours> EmployeeHours, List<EmployeeWeeklyHours> WeeklyUtilization, List<EmployeeRate> EmployeeRates)> LoadAsync(CancellationToken ct = default, IReadOnlyDictionary<string, string>? approvedLinks = null)
         {
+            var links = approvedLinks ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var rowsTask = Task.Run(() => _projectService.LoadProjectRowsSync(ct), ct);
             var timelineTask = Task.Run(() => _projectService.LoadRevenueTimelineSync(ct), ct);
             var utilizationTask = Task.Run(() => _firmService.LoadFirmUtilizationSync(ct), ct);
-            var employeeTask = Task.Run(() => _employeeService.LoadEmployeeProjectHoursSync(ct), ct);
+            var employeeTask = Task.Run(() => _employeeService.LoadEmployeeProjectHoursSync(links, ct), ct);
             var weeklyTask = Task.Run(() => _employeeService.LoadEmployeeWeeklyUtilizationSync(ct), ct);
             var ratesTask = Task.Run(() => _employeeService.LoadEmployeeRatesSync(ct), ct);
             await Task.WhenAll(rowsTask, timelineTask, utilizationTask, employeeTask, weeklyTask, ratesTask).ConfigureAwait(false);

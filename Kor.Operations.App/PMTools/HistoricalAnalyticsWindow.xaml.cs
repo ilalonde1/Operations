@@ -69,6 +69,20 @@ namespace Kor.Operations.PMTools
             SummaryDetailContent.Visibility = (!hasProject && hasSummary) ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        private static async Task<EmployeeIdentityLinkStore.Result> LoadApprovedIdentityLinksAsync()
+        {
+            var empty = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var cs = Kor.Operations.Services.AppServices.Get<App.Options.DatabaseOptions>().KorTransmittalsDb;
+            if (string.IsNullOrWhiteSpace(cs))
+                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list cannot be read (no KorTransmittals connection), so every Deltek ID is graded on its own.");
+            try { return await new EmployeeIdentityLinkStore(cs).LoadAsync(System.Threading.CancellationToken.None); }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Approved employee ID links did not load.");
+                return new EmployeeIdentityLinkStore.Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own.");
+            }
+        }
+
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
             _vm.IsLoading = true;
@@ -76,7 +90,12 @@ namespace Kor.Operations.PMTools
             StatusText.Text = "Loading historical data from Deltek...";
             try
             {
-                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await _svc.LoadAsync();
+                // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
+                // list Ian approves; same-name pairs are shown on the person's details as suggestions, never applied.
+                var links = await LoadApprovedIdentityLinksAsync();
+                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await _svc.LoadAsync(approvedLinks: links.Links);
+                try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync()); }
+                catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null); }
                 _vm.SetUtilization(utilization);
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
@@ -96,7 +115,12 @@ namespace Kor.Operations.PMTools
                         catch (Exception pex) { Serilog.Log.Warning(pex, "The open person's details did not refresh with the trend (the trend itself loaded)."); }
                     }
                 }
-                catch (Exception qex) { Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load."); }
+                catch (Exception qex)
+                {
+                    // D36 (Codex 20 Dec): a failed trend load says so; it used to leave "loading" on screen for good.
+                    Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load.");
+                    _vm.SetQuarterlyHoursFailed();
+                }
             }
             catch (Exception ex)
             {

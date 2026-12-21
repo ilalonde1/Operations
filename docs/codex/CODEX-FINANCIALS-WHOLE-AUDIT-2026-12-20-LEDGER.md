@@ -58,3 +58,16 @@ Found while fixing (goes to D96 and the how-to words): the Budget Src column too
 | D104 | CONFIRMED | ScoreWithinRole: one graded person is the median and scores 75; a zero typical scores 100 on that part | Fewer than 2 graded people in the role, or a typical of zero: no grade, with the reason. The old test that asserted "alone in a role scores 75" was changed to the new rule | PerformanceScoringTests (changed), Mcp.Tests 124 of 124 |
 
 D29 (the approved ID list) is area 5b. Until it is applied, the loader folds NO IDs by name (Ian: names only suggest).
+
+## Area 5b - Who is the same person, and the grade screens (D29, D34-D38)
+
+| ID | Verdict | Read at | Fix | Test |
+|---|---|---|---|---|
+| D29 / X32 | CONFIRMED | EmployeeIdentity.BuildAliasMap folded an inactive ID into the one active ID with the same first and last name; EmployeeAnalyticsService applied it to the hours | Ian 20 Dec "Approved list, names only suggest": the hours use only pairs in KorTransmittals dbo.EmployeeIdentityLink (migration 015, written, NOT applied: Ian's yes); the name match only proposes pairs, shown on the person's details as "Possible earlier ID (not combined)"; with the table missing every ID is graded on its own and the details say why. The MCP grade tool and smoke calibrator use no links | Mcp EmployeeIdentityTests (the suggestion rule, unchanged); window wiring read in code |
+| D34 | CONFIRMED | SetEmployeeSummaryDetail awaited the trend read and then published for whatever row it started with | After the await, nothing is published unless the same person is still selected | read in code |
+| D35 | CONFIRMED | SaveSnapshotsAsync ran on every pass of the employee view (each filter change) | Saved once per data load, when the grade is built | read in code |
+| D36 | CONFIRMED (first half) | A failed quarterly read left the trend line on "loading" | Failed state: "could not be read ... reopen to try again". The second half (a snapshot read failure silently dropping the trend card) is left as it was: the card is shown only when there are 2+ snapshots, and a failure is logged | read in code |
+| D37 | CONFIRMED | File name = name + date: two people with the same printable name, or two sheets in a day, overwrote each other | Name + Deltek ID + date and time (HHmm) | GradeReviewSheetTests (changed + new assert) |
+| D38 | CONFIRMED | No-grade sheet printed the trust points; "The full list is in the app" (the app lists 25); working lines called status "ACTIVE" closed (only "A" was active) | No trust points without a grade; promise removed; ProjectStatus.IsActive (A or ACTIVE) on the working lines | GradeReviewSheetTests (changed) |
+
+Owed for the grades before anything ships (Ian 20 Dec): the before/after grade per person (live run, develop vs this branch); the list of same-name pairs for Ian to approve; the trust figures re-measured on the 24-month fit (HistoricalEmployeeSummaryLiveTests, KOR_FINANCIALS_RENDER_LIVE=1). D39 (how the score is explained: weights and rounding) is still open.

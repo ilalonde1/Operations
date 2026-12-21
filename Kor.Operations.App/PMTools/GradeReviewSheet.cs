@@ -32,8 +32,8 @@ namespace Kor.Operations.PMTools
 
             if (!r.HasGrade)
             {
-                doc.ParagraphSection("No grade", $"No grade is given: {r.NoGradeReason}. A grade needs at least {EmployeePerformanceService.MinGradeProductionHours:N0} production hours in the period.");
-                doc.BulletSection(GradeTrust.Heading, GradeTrust.Points);
+                // D38 (Codex 20 Dec): a sheet without a grade makes no claims about a grade (the trust points were printed here).
+                doc.ParagraphSection("No grade", $"No grade is given: {r.NoGradeReason}.");
                 return doc.Finish();
             }
 
@@ -59,7 +59,8 @@ namespace Kor.Operations.PMTools
             };
             evidence.AddRange(r.Working.Take(8).Select(w =>
                 $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
-            if (r.Working.Count > 8) evidence.Add($"…and {r.Working.Count - 8} more projects ({r.Working.Skip(8).Sum(w => w.Hours):N0} h). The full list is in the app.");
+            // D38: no promise the app does not keep (its detail lists the 25 largest).
+            if (r.Working.Count > 8) evidence.Add($"…and {r.Working.Count - 8} more projects ({r.Working.Skip(8).Sum(w => w.Hours):N0} h).");
             doc.BulletSection("The evidence behind it (largest jobs first)", evidence);
 
             doc.BulletSection(GradeTrust.Heading, GradeTrust.Points.Append(GradeTrust.MeasuredOn));
@@ -70,7 +71,7 @@ namespace Kor.Operations.PMTools
         public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error)
         {
             var asOf = DateTime.Today;
-            var path = Path.Combine(folder, FileName(r.EmployeeName, asOf));
+            var path = Path.Combine(folder, FileName(r.EmployeeName, r.EmployeeId, asOf));
             var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, asOf), path, out error);
             return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
         }
@@ -94,10 +95,14 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>The sheet's file name: the person's name with characters Windows refuses replaced.</summary>
-        internal static string FileName(string employeeName, DateTime asOf)
+        /// D37 (Codex 20 Dec): the Deltek ID and the time are in the name, so two people with the same printable name,
+        /// or two sheets on one day, never overwrite each other.
+        internal static string FileName(string employeeName, string employeeId, DateTime asOf)
         {
-            var safe = string.Concat((employeeName ?? "").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
-            return $"Review sheet - {(safe.Length > 0 ? safe : "unnamed")} - {asOf:yyyy-MM-dd}.pdf";
+            static string Safe(string s) => string.Concat((s ?? "").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+            var name = Safe(employeeName);
+            var id = Safe(employeeId);
+            return $"Review sheet - {(name.Length > 0 ? name : "unnamed")}{(id.Length > 0 ? $" ({id})" : "")} - {asOf:yyyy-MM-dd HHmm}.pdf";
         }
 
         /// <summary>The bullet lines of a reasons / actions block, without their "• " marks.</summary>

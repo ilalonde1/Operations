@@ -77,9 +77,12 @@ public sealed class GradeReviewSheetTests
     [Fact]
     public void TheFileNameHasNoCharacterWindowsRefuses()
     {
-        var name = GradeReviewSheet.FileName("A/B: C*D?", new DateTime(2026, 12, 20));
-        Assert.Equal("Review sheet - A_B_ C_D_ - 2026-12-20.pdf", name);
-        Assert.Equal("Review sheet - unnamed - 2026-12-20.pdf", GradeReviewSheet.FileName("  ", new DateTime(2026, 12, 20)));
+        var name = GradeReviewSheet.FileName("A/B: C*D?", "E0062", new DateTime(2026, 12, 20, 9, 5, 0));
+        Assert.Equal("Review sheet - A_B_ C_D_ (E0062) - 2026-12-20 0905.pdf", name);
+        Assert.Equal("Review sheet - unnamed - 2026-12-20 0905.pdf", GradeReviewSheet.FileName("  ", "", new DateTime(2026, 12, 20, 9, 5, 0)));
+        // D37 (Codex 20 Dec): two people whose names print the same get two files.
+        Assert.NotEqual(GradeReviewSheet.FileName("Jo Smith", "E1", new DateTime(2026, 12, 20)),
+                        GradeReviewSheet.FileName("Jo Smith", "E2", new DateTime(2026, 12, 20)));
     }
 
     [Fact]
@@ -93,7 +96,8 @@ public sealed class GradeReviewSheetTests
 
         Assert.Contains("No grade is given: under 500 production hours.", html);
         Assert.DoesNotContain("Score = ", html);
-        Assert.Contains(GradeTrust.Heading, html);
+        // D38 (Codex 20 Dec): no grade, so no claims about how far to trust one.
+        Assert.DoesNotContain(GradeTrust.Heading, html);
     }
 
     [Fact]

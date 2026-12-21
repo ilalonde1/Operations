@@ -379,6 +379,8 @@ namespace Kor.Operations.PMTools
                     var snapshots = (await store.LoadTrendAsync(row.EmployeeId, row.DeltekIds))
                         .Where(s => Math.Abs(s.ProductivityScore - PerformanceScoring.ScoreFromParts(s.BillableRateScore, s.EfficiencyScore)) <= 0.5)
                         .ToList();
+                    // D34 (Codex 20 Dec): a slow read for an earlier click must not fill in the person now selected.
+                    if (!ReferenceEquals(SelectedEmployee, row)) return;
                     if (snapshots.Count >= 2)
                     {
                         var newest = snapshots[snapshots.Count - 1];
@@ -453,7 +455,17 @@ namespace Kor.Operations.PMTools
             };
             if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
-                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the first and last names match exactly and just one of the IDs is active."));
+                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). D29 (20 Dec): combined only when the pair is on the approved list (KorTransmittals EmployeeIdentityLink), never by name alone."));
+            // D29: a same-name earlier ID that is NOT approved is shown, not counted.
+            var suggested = _identitySuggestions
+                .Where(kv => string.Equals(kv.Value, row.EmployeeId, StringComparison.OrdinalIgnoreCase)
+                          && !_approvedIdentityLinks.ContainsKey(kv.Key))
+                .Select(kv => kv.Key)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (suggested.Count > 0)
+                metrics.Insert(2, new DetailMetric("Possible earlier ID", string.Join(", ", suggested) + " (not combined)",
+                    "A former Deltek ID with exactly this person's first and last name. It is NOT counted in this grade until the pair is approved (KorTransmittals EmployeeIdentityLink). " + _identityLinkStatus));
             // The reasoning first: what lifted the grade and what pulled it down, in points (Ian 19 Dec, row 10365).
             // The synopsis leads it in bold (Ian 19 Dec: "even one line in bold that states that at the top of the explanation").
             // The actions get their own box under a bold heading, right after the explanation (Ian 19 Dec: "the things to
@@ -470,7 +482,7 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
             foreach (var w in row.Working.Take(25))
                 metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
-                    $"{w.Wbs1} ({(string.Equals(w.Status?.Trim(), "A", StringComparison.OrdinalIgnoreCase) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}. This person's hours here in the period: {w.Hours:N0}."));
+                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}. This person's hours here in the period: {w.Hours:N0}."));
             if (row.Working.Count > 25)
                 metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
             metrics.Add(DetailMetric.Explanation(
@@ -582,11 +594,33 @@ namespace Kor.Operations.PMTools
         /// <summary>The trend's noise band in points of typical, once the quarterly hours are in (EmployeeTrend).</summary>
         public double? TrendBand { get => _trendBand; private set { if (SetField(ref _trendBand, value)) OnPropertyChanged(nameof(GradePlainTrend)); } }
         private bool _quarterlyLoaded;
+        private bool _quarterlyFailed;
         public string GradePlainTrend => TrendBand is double band
             ? $"Trend (in each person's details): billable time in the last 4 quarters (this one so far) against the 4 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0} points); otherwise Steady. Shown for reviews, not part of the score."
+            : _quarterlyFailed
+                ? "Trend: the quarterly hours could not be read from Deltek, so no trend is shown. Close and reopen this window to try again."
             : _quarterlyLoaded
                 ? "Trend: not enough quarterly hours on record to tell a real change from the normal wobble, so no trend is shown."
                 : "Trend (in each person's details): billable time in the last 4 quarters against the 4 before - loading.";
+
+        /// <summary>D36 (Codex 20 Dec): the quarterly read failed; the trend says so instead of "loading" for good.</summary>
+        public void SetQuarterlyHoursFailed()
+        {
+            _quarterlyFailed = true;
+            OnPropertyChanged(nameof(GradePlainTrend));
+        }
+
+        private IReadOnlyDictionary<string, string> _approvedIdentityLinks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private IReadOnlyDictionary<string, string> _identitySuggestions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private string _identityLinkStatus = "";
+
+        /// <summary>D29: the approved earlier-ID links applied, their status line, and the same-name pairs only suggested.</summary>
+        public void SetIdentityLinks(IReadOnlyDictionary<string, string> approved, string status, IReadOnlyDictionary<string, string>? suggestions)
+        {
+            _approvedIdentityLinks = approved ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            _identityLinkStatus = status ?? "";
+            _identitySuggestions = suggestions ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
 
         /// <summary>Per-person hours by quarter since 2020, for the trend; the grade is rebuilt once with them.</summary>
         public void SetQuarterlyHours(List<QuarterlyEmployeeHours> hours)
@@ -1083,8 +1117,10 @@ namespace Kor.Operations.PMTools
 
             // Graded on EVERY project, never the filtered view: a grade must not move with the screen's filters (row 10365).
             // So it is built once per data load (the ContributionModel fit is the costly part) and reused on filter changes.
+            var builtNow = false;
             if (_gradeCache is null)
             {
+                builtNow = true;
                 _gradeCache = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
                 // The billable-time trend, shown not scored (Ian 20 Dec #157085), from the quarterly hours once they load.
                 TrendBand = _quarterlyHours.Count > 0 ? EmployeeTrend.Apply(_gradeCache, _quarterlyHours) : null;
@@ -1106,8 +1142,10 @@ namespace Kor.Operations.PMTools
             EmployeeSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
 
-            // Save this quarter's grades (the real grade; no backfill since d667904b, row 10365)
-            if (groups.Count > 0)
+            // Save this quarter's grades (the real grade; no backfill since d667904b, row 10365).
+            // D35 (Codex 20 Dec): once per data load, when the grade is built; it used to be written again on every
+            // filter change.
+            if (builtNow && groups.Count > 0)
             {
                 _ = Task.Run(async () =>
                 {
