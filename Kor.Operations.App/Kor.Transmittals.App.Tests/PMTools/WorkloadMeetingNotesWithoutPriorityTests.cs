@@ -34,6 +34,8 @@ public sealed class WorkloadMeetingNotesWithoutPriorityTests
         var meeting = new WorkloadMeeting { Id = Guid.NewGuid(), MeetingDate = new DateTime(2026, 11, 30) };
         vm.Meetings.Add(meeting);
         vm.SelectedMeeting = meeting;   // the latest meeting, so it is editable
+        // No dispatcher runs here, so the read of its rows never ends: end it by hand. A meeting still being read takes no note.
+        typeof(WorkloadMeetingPanelViewModel).GetMethod("SetMeetingUnread", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(vm, new object[] { false });
         vm.CurrentProjects.Add(new WorkloadMeetingProject { MeetingId = meeting.Id, Wbs1 = "31251-01", Priority = 1 });
         return (vm, meeting.Id);
     }
