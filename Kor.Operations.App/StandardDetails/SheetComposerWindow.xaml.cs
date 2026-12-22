@@ -76,7 +76,7 @@ public partial class SheetComposerWindow : Window
             var (ok, message, _) = await _projectSetWriter!.SaveProjectSetAsync(set, by);
             return (ok, message);
         };
-        _askText = (question, start) => AskText(question, start);
+        _askText = (question, start) => TextPrompt.Ask(this, ProjectSetCaption, question, "Rename", ProjectSetPayload.MaxName, initial: start);
         _removeProjectSheet = (id, by) => _projectSetWriter!.RemoveProjectSheetAsync(id, by);
         _canContribute = canContribute;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
@@ -399,8 +399,6 @@ public partial class SheetComposerWindow : Window
     /// sheet's viewports are where the master has them: never.</summary>
     private bool FitsItself => !_placedByHand && !_frame.Office;
 
-    /// <summary>The one layout: even cells in the drawing area, each detail as big as its cell allows. False, and nothing is
-    /// touched, when a detail would be narrower than can be read.</summary>
     private const double FitGapMm = 20;
 
     /// <summary>The fitted width of each detail, or null when one would be narrower than can be read (TryFitLayout's rule, untouched).</summary>
@@ -418,6 +416,8 @@ public partial class SheetComposerWindow : Window
         return (columns, (SheetWidthMm - TitleBlockWidthMm - FitGapMm * (columns + 1)) / columns, (SheetHeightMm - FitGapMm * (rows + 1)) / rows);
     }
 
+    /// <summary>The one layout: even cells in the drawing area, each detail as big as its cell allows. False, and nothing is
+    /// touched, when a detail would be narrower than can be read.</summary>
     private bool TryFitLayout(System.Collections.Generic.IReadOnlyList<ComposerPlacementDisplayRow> details)
     {
         if (FitWidths(details) is not { } widths) return false;
@@ -1330,7 +1330,7 @@ public partial class SheetComposerWindow : Window
 
     private async void SaveToProject_Click(object sender, RoutedEventArgs e)
     {
-        if (RefuseProjectSetAction()) return;
+        if (_busy || RefuseProjectSetAction()) return;
         PlacementsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
         PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
 
@@ -1338,44 +1338,49 @@ public partial class SheetComposerWindow : Window
         ProjectSheetSave sheetSave;
         var chosen = ChosenSet;
         var reused = false;
-        if (chosen is null && !OfficeMode && !string.IsNullOrWhiteSpace(CurrentJobNumber))
+        System.Collections.Generic.List<ComposerPlacementDisplayRow> sent;
+        ProjectSheetSaveResult result;
+        // Busy from the first read (review 6078): a second click while the set is looked up must not save the sheet twice.
+        ToggleBusy(true);
+        try
         {
-            // Griffin 3.1 (row 10472): "New set…" with no name typed is the job's "Details" set. A live set of that name (or of the name
-            // typed) is the job's already - one live name per job (UX_ProjectSet_LiveName, db 197) - so the sheet goes into it.
+            if (chosen is null && !OfficeMode && !string.IsNullOrWhiteSpace(CurrentJobNumber))
+            {
+                // Griffin 3.1 (row 10472): "New set…" with no name typed is the job's "Details" set. A live set of that name (or of the name
+                // typed) is the job's already - one live name per job (UX_ProjectSet_LiveName, db 197) - so the sheet goes into it.
+                try
+                {
+                    var name = NewSetName();
+                    chosen = (await _loadSets(CurrentJobNumber, ProjectSetAccess.JobOwner))
+                        .FirstOrDefault(s => string.Equals(s.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                    reused = chosen is not null;
+                }
+                catch (Exception ex)
+                {
+                    _tell(ex.Message, ProjectSetCaption + " - not saved", MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            sent = _placements.ToList(); // in the order BuildProjectSave writes them
             try
             {
-                var name = NewSetName();
-                chosen = (await _loadSets(CurrentJobNumber, ProjectSetAccess.JobOwner))
-                    .FirstOrDefault(s => string.Equals(s.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
-                reused = chosen is not null;
+                (setSave, sheetSave) = BuildProjectSave(chosen, reused);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _tell(ex.Message, ProjectSetCaption, MessageBoxImage.Information);
+                return;
+            }
+
+            try
+            {
+                result = await _saveSetAndSheet(setSave, chosen?.Id, sheetSave, _actorIdentity);
             }
             catch (Exception ex)
             {
-                _tell(ex.Message, ProjectSetCaption + " - not saved", MessageBoxImage.Warning);
-                return;
+                result = new ProjectSheetSaveResult(false, ex.Message, null, null);
             }
-        }
-
-        var sent = _placements.ToList(); // in the order BuildProjectSave writes them
-        try
-        {
-            (setSave, sheetSave) = BuildProjectSave(chosen, reused);
-        }
-        catch (InvalidOperationException ex)
-        {
-            MessageBox.Show(this, ex.Message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        ToggleBusy(true);
-        ProjectSheetSaveResult result;
-        try
-        {
-            result = await _saveSetAndSheet(setSave, chosen?.Id, sheetSave, _actorIdentity);
-        }
-        catch (Exception ex)
-        {
-            result = new ProjectSheetSaveResult(false, ex.Message, null, null);
         }
         finally
         {
@@ -1630,6 +1635,8 @@ public partial class SheetComposerWindow : Window
     // This puts a COPY on the canvas as a new, unsaved sheet of the job: Add to set adds it to the job's set (never the office set - no
     // office sheet id is kept), and nothing here can write the office sheet or the MASTER.
 
+    internal const string CopyWhileBusy = "Compose Sheet is still working (a search or a save). Click Use on this job again when it has finished.";
+
     internal const string CopyNeedsJobMode = "A job's copy is made outside the office standard sheets. Untick \"Edit the office standard sheets\" first, then click Use on this job again.";
 
     /// <summary>Puts a copy of the office standard sheet <paramref name="sheetNumber"/> (of the collection <paramref name="collection"/>,
@@ -1638,7 +1645,11 @@ public partial class SheetComposerWindow : Window
     internal async Task<bool> UseOfficeSheetAsync(string collection, string sheetNumber)
     {
         if (IsVisible && !_firstLoad.Task.IsCompleted) await _firstLoad.Task; // a window just shown: its catalogue read goes first
-        if (_busy) return false;
+        if (_busy)
+        {
+            _tell(CopyWhileBusy, ProjectSetCaption, MessageBoxImage.Information);
+            return false;
+        }
         if (OfficeMode)
         {
             _tell(CopyNeedsJobMode, ProjectSetCaption, MessageBoxImage.Information);
@@ -1823,31 +1834,12 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
+        // Reloading the sets puts the set's stored instructions in the box: instructions typed and not yet saved stay (review 6078).
+        var typedInstructions = ProjectInstructionsBox.Text;
+        var instructionsEdited = !string.Equals(typedInstructions.Trim(), _loadedSetInstructions.Trim(), StringComparison.Ordinal);
         await LoadSetsAsync(set.Id);
+        if (instructionsEdited) ProjectInstructionsBox.Text = typedInstructions;
         SummaryText.Text = $"Renamed the set \"{set.Name}\" to \"{name}\". Its sheets are unchanged.";
-    }
-
-    /// <summary>One line of text from the person, or null when they cancel. A small box over this window.</summary>
-    private string? AskText(string question, string start)
-    {
-        var box = new TextBox { Text = start, Margin = new Thickness(0, 8, 0, 12), Height = 30, VerticalContentAlignment = VerticalAlignment.Center, MaxLength = ProjectSetPayload.MaxName };
-        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(ok);
-        buttons.Children.Add(cancel);
-        var panel = new StackPanel { Margin = new Thickness(16) };
-        panel.Children.Add(new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(box);
-        panel.Children.Add(buttons);
-        var window = new Window
-        {
-            Owner = this, Title = ProjectSetCaption, Content = panel, Width = 460, SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
-        };
-        ok.Click += (_, _) => window.DialogResult = true;
-        window.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
-        return window.ShowDialog() == true ? box.Text : null;
     }
 
     /// <summary>Null when this user may retire the set; the writer must exist and the role must fit the SET's owner.</summary>
@@ -2307,6 +2299,37 @@ public partial class SheetComposerWindow : Window
     /// <summary>The window is not a dialog any more (Ian 21 Dec, row 10472: the main window stays usable while composing), so Cancel
     /// closes it; setting DialogResult would throw on a window opened with Show.</summary>
     private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+    internal const string CloseWithUnsavedWork = "Close Compose Sheet? The sheet on the canvas has changes that are not saved in a set, and they are lost.";
+
+    /// <summary>Review 6078: the dialog used to block closing the main window; now the composer closes with it (it is owned), or by its own
+    /// Cancel or x. Whichever, a sheet with unsaved changes is not dropped without a yes.</summary>
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (_closeConfirmed) return;
+        if (HasUnsavedChanges(_placements.Count, _savedSheet, SheetSnapshot()) && !_ask(CloseWithUnsavedWork)) e.Cancel = true;
+        else _closeConfirmed = true;
+    }
+
+    // WPF closes an owned window with its owner and ignores a cancel there, so the question is asked as the OWNER starts to close.
+    private bool _closeConfirmed;
+
+    private void Owner_Closing(object? sender, CancelEventArgs e)
+    {
+        if (e.Cancel || _closeConfirmed) return;
+        Activate();
+        Window_Closing(this, e);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (Owner is { } owner)
+        {
+            owner.Closing += Owner_Closing;
+            Closed += (_, _) => owner.Closing -= Owner_Closing;
+        }
+    }
 
     private sealed class ComposerDetailDisplayRow
     {

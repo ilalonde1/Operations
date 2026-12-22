@@ -236,7 +236,7 @@ public sealed class StandardDetailsLiveRenderTests
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
         int steelRows = 0, offered = 0, everyApproved = 0;
-        string found = "", nothing = "", modeless = "", copied = "";
+        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "";
         string[] disciplines = Array.Empty<string>();
 
         var thread = new Thread(() =>
@@ -308,7 +308,15 @@ public sealed class StandardDetailsLiveRenderTests
                         Render(composer, Path.Combine(outputDirectory, "compose-use-on-job-D1.05.png"));
                     }
                     catch (Exception ex) { inside = ex; }
-                    finally { composer.Close(); }
+                    finally
+                    {
+                        // The copy is unsaved: closing asks first (review 6078). Asked here, the answer is yes, with no box on the screen.
+                        var asked = new List<string>();
+                        typeof(SheetComposerWindow).GetField("_ask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                            .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return true; }));
+                        composer.Close();
+                        closeAsked = string.Join("|", asked);
+                    }
                 }
 
                 window.Close();
@@ -324,6 +332,7 @@ public sealed class StandardDetailsLiveRenderTests
             $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
         Assert.Equal("1 composer, main enabled True", modeless);
         Assert.StartsWith("True ", copied); // the live D1.05's details are copied (their count and the sheet's name follow)
+        Assert.Equal(SheetComposerWindow.CloseWithUnsavedWork, closeAsked);
         File.AppendAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"), Environment.NewLine + "use on job: " + copied);
         Assert.Equal(everyApproved, offered);
         Assert.True(offered > steelRows, $"The composer offers {offered}, the Steel list has {steelRows}.");

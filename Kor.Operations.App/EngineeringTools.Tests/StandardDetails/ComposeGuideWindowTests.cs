@@ -1002,6 +1002,52 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Review 6078: a second Add to set click while the job's sets are still being read saves nothing more; the job's own "Details"
+    /// set, reused, keeps its instructions unless the person says yes to replacing them with the ones typed.</summary>
+    [Fact]
+    public void A_second_click_saves_once_and_a_reused_sets_instructions_are_replaced_only_on_a_yes()
+    {
+        var seen = Run(() =>
+        {
+            var log = new List<string>();
+            foreach (var answer in new[] { false, true })
+            {
+                var world = new World(canPublish: false, canContribute: true);
+                var w = world.Window;
+                world.Type(w.ProjectNumberBox, "31180-01");
+                world.Leave(w.ProjectNumberBox);
+                world.Type(w.SheetNameBox, "Foundations");
+                world.Leave(w.SheetNameBox);
+                world.Add(0);
+                world.Click(w.SkipNotesButton);
+                world.Click(w.SaveToProjectButton); // makes "Details", with no instructions
+                world.Click(w.NewSetSheetButton);
+                w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last(); // "New set…": the next save reuses Details
+                w.ProjectInstructionsBox.Text = "Use 25 MPa";
+                world.Type(w.SheetNameBox, "Walls");
+                world.Leave(w.SheetNameBox);
+                world.Add(1);
+                world.Click(w.SkipNotesButton);
+                world.AskAnswer = answer;
+                var saves = world.Saves.Count;
+                world.SetReadGate = new TaskCompletionSource();
+                world.RaiseClick(w.SaveToProjectButton);
+                world.RaiseClick(w.SaveToProjectButton); // the second click, while the first is reading the sets
+                world.SetReadGate.SetResult();
+                world.Settle();
+                log.Add($"answer {answer}: saves {world.Saves.Count - saves}, {world.SetsOf("31180-01")}, asked {world.Asked.Count(q => q.Contains("Save your general project instructions"))}, "
+                    + $"instructions [{w.SetCombo.Items.OfType<ProjectSetRow>().Single().Instructions}]");
+            }
+
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "answer False: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions []",
+            "answer True: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions [Use 25 MPa]",
+        }, seen);
+    }
+
     /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
     /// changes the order, which is the order Add to set stores; the room sign says whether Add will find room, before Add is clicked.</summary>
     [Fact]
@@ -1180,8 +1226,11 @@ public sealed class ComposeGuideWindowTests
                 Views.TryGetValue(number, out var views) ? views : new[] { new DetailOccurrenceChoice(OccurrenceOf(number), 7000, number + " VIEW", "DraftingView") })));
             Replace("_choose", (Func<string, IReadOnlyList<string>, int?>)((question, choices) => { Chosen.Add(question + " | " + string.Join(" | ", choices)); return ChooseAnswer; }));
             Replace("_tell", (Action<string, string, MessageBoxImage>)((message, _, _) => Told.Add(message)));
-            Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)((job, owner) => Task.FromResult<IReadOnlyList<ProjectSetRow>>(
-                _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray())));
+            Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)(async (job, owner) =>
+            {
+                if (SetReadGate is { } gate) await gate.Task; // a test holds the read open, as a slow database would
+                return _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray();
+            }));
             Replace("_loadSetContent", (Func<int, Task<ProjectSetContent>>)(id => Task.FromResult(
                 new ProjectSetContent(_sets[id].Sheets.Select(s => s.Sheet).ToArray(), _sets[id].Sheets.SelectMany(s => s.Rows).ToArray()))));
             Replace("_saveSetAndSheet", (Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>>)(
@@ -1211,6 +1260,12 @@ public sealed class ComposeGuideWindowTests
         }
 
         internal SheetComposerWindow Window { get; }
+
+        /// <summary>While set, every read of a job's sets waits for it.</summary>
+        internal TaskCompletionSource? SetReadGate { get; set; }
+
+        /// <summary>A button's click raised as a person's second click lands: straight to the handler, whatever the button's state.</summary>
+        internal void RaiseClick(Button button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
         internal List<string> Renames { get; } = new();
         internal List<int> Removed { get; } = new();
@@ -1366,6 +1421,7 @@ public sealed class ComposeGuideWindowTests
                 return new ProjectSheetSaveResult(false, KorStandardsPromoterRepository.SaveRefusal(KorStandardsPromoterRepository.StaleSheet, "52046"), null, null);
             var id = set?.ProjectSetId ?? existing ?? _nextId++;
             if (!_sets.ContainsKey(id)) _sets[id] = (new ProjectSetRow(id, set!.Owner, set.JobNumber, set.Name, set.Instructions ?? "", 0), new());
+            else if (set is not null) _sets[id] = (_sets[id].Set with { Name = set.Name, Instructions = set.Instructions ?? "" }, _sets[id].Sheets);
             var sheets = _sets[id].Sheets;
             var sheetId = sheet.ProjectSheetId ?? _nextId++;
             _versions[sheetId] = _versions.GetValueOrDefault(sheetId) + 1;
