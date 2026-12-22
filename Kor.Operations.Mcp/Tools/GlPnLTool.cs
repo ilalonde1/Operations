@@ -159,6 +159,7 @@ public sealed class GlPnLTool
             var payload = new
             {
                 period = PnLToolRules.Period(result.Periods),
+                periodNote = PnLToolRules.PeriodNote(result.Periods),
                 org = orgFilter,
                 currency = PnLToolRules.Currency(orgFilter),
                 glTable = new { tableNo = resolvedTable, tableName },

@@ -266,7 +266,7 @@ namespace Kor.Operations.Financials
                     a.ArOutstandingRows,
                     a.ArInvoiceRows,
                     a.BacklogRows,
-                    a.BudgetBurnRows));
+                    a.BudgetBurnRows) { Scoped = a.Scoped });
             }
         }
 
@@ -511,6 +511,8 @@ namespace Kor.Operations.Financials
         public IReadOnlyList<KpiBacklogRow>? BacklogRows { get; }
         public IReadOnlyList<KpiBillingsRow>? BillingsRows { get; }
         public IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows { get; }
+        /// <summary>Item 5: built from the jobs of the scope chosen; the copied text says which.</summary>
+        public bool Scoped { get; init; }
         public IReadOnlyList<KpiDeliveryRiskRow>? DeliveryRiskRows { get; }
         public IReadOnlyList<KpiUtilizationRow>? UtilizationRows { get; }
 
@@ -640,6 +642,8 @@ namespace Kor.Operations.Financials
         public IReadOnlyList<KpiArInvoiceRow>? ArInvoiceRows { get; }
         public IReadOnlyList<KpiBacklogRow>? BacklogRows { get; }
         public IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows { get; }
+        /// <summary>Item 5: built from the jobs of the scope chosen; the copied text says which.</summary>
+        public bool Scoped { get; init; }
 
         public AlertVm(
             string title,
