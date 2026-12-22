@@ -108,13 +108,15 @@ public sealed class BilledPnLTool
                 org = orgFilter,
                 currency = PnLToolRules.Currency(orgFilter),
                 totals = new { revenue, expenses, otherIncome, net, margin },
+                // Q6 (round 3): the dividend from KOR's own US company (GL account 4500) over the same months and org; not in net.
+                ownDividendLeftOut = result.Reconciliation.OwnDividend,
                 topExpenseAccounts = TopN("Expenses", n),
                 topRevenueAccounts = TopN("Revenue", n),
                 topOtherIncomeAccounts = TopN("Other Income", n),
                 maxBilledPeriod = result.MaxBilledPeriod,
                 methodology =
                     "KOR canonical Billed P&L per BilledFinancialsService (Batch 73). " +
-                    "Revenue = LedgerAR signed-inverted on accounts {4001,4003,4210,4220,4240}, exclude 4260; 4500 (dividend income) is not billing and is only in the GL P&L. " +
+                    "Revenue = LedgerAR signed-inverted on accounts {4001,4003,4210,4220,4240}, exclude 4260; 4500 (the dividend from KOR's own US company) is not billing: it is NOT in this net; `ownDividendLeftOut` is its amount for the same months and org, name it when you give this net. " +
                     "Expenses = LedgerAR+LedgerAP+LedgerEX+LedgerMisc, less the lines Deltek does not post to the GL (SkipGL = 'Y'), over 5xxx+6xxx+7xxx+8200+8300, exclude 7290 (Deltek suspense) and 7970 (FX G&L). " +
                     "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970, credit-positive (a gain raises net). " +
                     "Net = Revenue + Other Income - Expenses. " +

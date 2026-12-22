@@ -588,6 +588,8 @@ namespace Kor.Operations.Financials
         // D16 (row 2451): the one hit test, shared.
         private static bool IsDataGridRowDoubleClick(MouseButtonEventArgs e) => Kor.Operations.Shared.DataGridHitTest.IsRowClick(e);
 
+        private static bool IsOwnDividendRow(DataRow r) => r["LineGroupCode"] is short code && GlProfitLossService.IsOwnDividendLine(code);
+
         private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
         {
             var result = _postedDrillPresenter.CurrentResult;
@@ -616,6 +618,19 @@ namespace Kor.Operations.Financials
                     src = detailRows.Where(r => BucketOf(r) == "Income");
                 else if (string.Equals(lineItem, "Total Expenses", StringComparison.OrdinalIgnoreCase))
                     src = detailRows.Where(r => BucketOf(r) == "Expense");
+                else if (string.Equals(lineItem, GlProfitLossService.NetWithOwnDividend, StringComparison.Ordinal))
+                    // Q6 (round 3): the lines Net Income counts, and the dividend line it leaves out.
+                    src = detailRows.Where(r => BucketOf(r) is "Income" or "Expense" || IsOwnDividendRow(r));
+                else if (string.Equals(lineItem, GlProfitLossService.NetWithoutOwnDividend, StringComparison.Ordinal))
+                {
+                    // Net Income, less the dividend its statement line holds.
+                    static decimal? Neg(decimal? v) => v is decimal d ? -d : null;
+                    var net = result.Table.Rows.Cast<DataRow>().Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == "Net Income")
+                        .Select(r => new PnLContributorRow("Net Income", ReadDecimal(r, "Current"), ReadNullable(r, "Prior"), ReadNullable(r, "YTD"), ReadNullable(r, "TTM"), ReadNullable(r, "PctOfRevenue")));
+                    var less = detailRows.Where(IsOwnDividendRow)
+                        .Select(r => new PnLContributorRow("Less: " + Convert.ToString(r["LineItem"]), -ReadDecimal(r, "Current"), Neg(ReadNullable(r, "Prior")), Neg(ReadNullable(r, "YTD")), Neg(ReadNullable(r, "TTM")), Neg(ReadNullable(r, "PctOfRevenue"))));
+                    return net.Concat(less).ToList();
+                }
                 else
                     src = detailRows.Where(r => BucketOf(r) is "Income" or "Expense");
             }
@@ -841,6 +856,8 @@ namespace Kor.Operations.Financials
                 PeriodLabel = periodLabel ?? string.Empty;
                 Period = period;
                 LineGroupCode = lineGroupCode;
+                // K1 (round 3): never set, so every drill was told its posted line was $0.
+                AmountRaw = amount;
                 Amount = amount.ToString("C0", CultureInfo.CurrentCulture);
             }
         }

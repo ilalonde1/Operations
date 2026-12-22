@@ -122,7 +122,7 @@ namespace Kor.Operations.Financials
                 if (line.IsIncome) income += line.ByPeriod.Values.Sum();
                 else expense += line.ByPeriod.Values.Sum();
             }
-            var dividend = LoadOwnDividend(cn, catalog, fromPeriod, toPeriod, flipSign, (decimal)usdToCadRate, cancelToken).Sum(l => l.ByPeriod.Values.Sum());
+            var dividend = LoadOwnDividend(cn, catalog, fromPeriod, toPeriod, null, flipSign, (decimal)usdToCadRate, cancelToken).Sum(l => l.ByPeriod.Values.Sum());
             return ((double)income, (double)expense, (double)(income + expense), (double)dividend);
         }
 
@@ -335,7 +335,9 @@ namespace Kor.Operations.Financials
                 var incomeTypes = ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes);
                 var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
                 var offStatement = LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken);
-                if (convertUsaToCad) offStatement.AddRange(LoadOwnDividend(cn, catalog, minP, maxP, flipSign, usdToCadRate, cancelToken));
+                // Q6 (round 3): the dividend is a named line under every org; one org's totals keep it, so it is marked as in them.
+                offStatement.AddRange(LoadOwnDividend(cn, catalog, minP, maxP, orgFilter, flipSign, usdToCadRate, cancelToken)
+                    .Where(d => !offStatement.Any(l => l.Code == d.Code)));
                 AddOffStatementLines(dt, offStatement, colByPeriod, incomeTypes, expenseTypes);
                 AddSectionTotals(dt, periodColumnNames);
                 AddGrandTotals(
@@ -343,6 +345,7 @@ namespace Kor.Operations.Financials
                     periodColumnNames,
                     incomeTypes,
                     expenseTypes);
+                AddOwnDividendNet(dt, periodColumnNames, colByPeriod, offStatement);
                 // Findings 4 and 5: Current, the comparisons, TTM and the trends end at a complete month.
                 var lastComplete = PrSummaryPeriod.LastComplete(maxPostedPeriod, DateTime.Today);
                 ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, lastComplete, flipSign);
@@ -914,12 +917,12 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
         /// Account 7955 (California income tax, 62,609 USD in 12 months) was left out of the GL P&amp;L, the Net Income tile and
         /// get_gl_pnl. When the account is added to the table in Deltek its line here goes away, so it is never counted twice.
         /// </summary>
-        public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod, bool LeftOut = false)
+        public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod, bool LeftOut = false, bool InTotals = false)
         {
             private string Number => Account.Length > 4 ? Account[..4] : Account;
             /// <summary>4xxx and 8xxx are income, 5xxx, 6xxx, 7xxx and 9xxx expense.</summary>
             public bool IsIncome => Account[0] is '4' or '8';
-            public string Section => LeftOut ? LeftOutSection : IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
+            public string Section => InTotals ? OwnDividendInTotalsSection : LeftOut ? LeftOutSection : IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
             public string LineItem => $"{(Name.Length > 0 ? Name : "Account")} ({Account})";
             /// <summary>The line's code for its drill: the account number, negative, so it never meets a Deltek line group.</summary>
             public short Code => (short)-int.Parse(Number, NumberStyles.None, CultureInfo.InvariantCulture);
@@ -936,11 +939,75 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
         /// <summary>The section of the lines shown but not counted.</summary>
         public const string LeftOutSection = "Left out of All orgs (already counted as the US company's own profit)";
 
+        // Q6 (round 3, row 10464): "Net Income" says on each screen what is in it. One name for the dividend, everywhere.
+        public const string OwnDividendName = "Dividend from KOR's own US company";
+
+        /// <summary>The section of the dividend's named line under one org: its money is already in that org's totals.</summary>
+        public const string OwnDividendInTotalsSection = "Named again, already in the totals above (account 4500)";
+
+        public const string NetWithOwnDividend = "Net Income with the dividend from KOR's own US company (account 4500)";
+        public const string NetWithoutOwnDividend = "Net Income without the dividend from KOR's own US company (account 4500)";
+
+        /// <summary>Beside a Net Income that leaves the dividend out: the amount and why. Empty when there is none.</summary>
+        public static string OwnDividendLeftOutText(decimal amount, string why)
+            => Math.Abs(amount) < 0.5m ? ""
+                : string.Format(CultureInfo.CurrentCulture, "Left out: the dividend of {0:C0} from KOR's own US company (account 4500), {1}.", amount, why);
+
+        /// <summary>Beside a Net Income that holds the dividend (GL P&amp;L, one org): the amount and the net without it.</summary>
+        public static string OwnDividendIncludedText(decimal amount, decimal netWithout)
+            => Math.Abs(amount) < 0.5m ? ""
+                : string.Format(CultureInfo.CurrentCulture, "Includes the dividend of {0:C0} from KOR's own US company (account 4500). Without it: {1:C0}.", amount, netWithout);
+
+        public const string OwnDividendAlreadyCounted = "whose profit is already counted";
+        public const string OwnDividendNotBilling = "which is not billing; the GL P&L shows it as its own line";
+
+        /// <summary>The second net row: over all orgs (dividend left out) the net WITH it; under one org (dividend in the
+        /// totals) the net WITHOUT it. No row when the range has no dividend.</summary>
+        public static void AddOwnDividendNet(
+            DataTable dt, string[] periodColumnNames, Dictionary<int, string> colByPeriod, IReadOnlyList<OffStatementLine> offStatement)
+        {
+            var dividend = offStatement.FirstOrDefault(l => l.Code == OwnDividendCode);
+            var net = dt.Rows.Cast<DataRow>().FirstOrDefault(r =>
+                string.Equals(Convert.ToString(r["RowKind"]), "GrandTotal", StringComparison.Ordinal)
+                && string.Equals(Convert.ToString(r["LineItem"]), "Net Income", StringComparison.Ordinal));
+            if (dividend == null || net == null) return;
+            // Left out of the totals: add it. In the totals (InTotals, or an account on no statement line): take it off.
+            var sign = dividend.LeftOut ? 1m : -1m;
+            var row = dt.NewRow();
+            row["Section"] = net["Section"];
+            row["LineItem"] = dividend.LeftOut ? NetWithOwnDividend : NetWithoutOwnDividend;
+            row["RowKind"] = "GrandTotal";
+            row["LineGroupCode"] = DBNull.Value;
+            row["SectionSort"] = net["SectionSort"];
+            row["LineSort"] = int.MaxValue - 97;
+            foreach (var col in periodColumnNames)
+                row[col] = net[col] is decimal d ? d : 0m;
+            foreach (var p in dividend.ByPeriod)
+                if (colByPeriod.TryGetValue(p.Key, out var c))
+                    row[c] = (row[c] is decimal d ? d : 0m) + (sign * p.Value);
+            dt.Rows.Add(row);
+        }
+
+        /// <summary>The dividend of a built statement over its months, and the net income beside the grid's own: (amount,
+        /// the other net, true when the grid's Net Income leaves the dividend out). Null when the range has no dividend.</summary>
+        public static (decimal Dividend, decimal OtherNet, bool LeftOut)? OwnDividendOf(DataTable table, IReadOnlyList<string> periodColumnNames)
+        {
+            decimal Sum(DataRow r) => periodColumnNames.Sum(c => table.Columns.Contains(c) && r[c] is decimal d ? d : 0m);
+            var rows = table.Rows.Cast<DataRow>().ToList();
+            var other = rows.FirstOrDefault(r => Convert.ToString(r["RowKind"]) == "GrandTotal"
+                && Convert.ToString(r["LineItem"]) is NetWithOwnDividend or NetWithoutOwnDividend);
+            var net = rows.FirstOrDefault(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == "Net Income");
+            if (other == null || net == null) return null;
+            var leftOut = Convert.ToString(other["LineItem"]) == NetWithOwnDividend;
+            var dividend = leftOut ? Sum(other) - Sum(net) : Sum(net) - Sum(other);
+            return (dividend, Sum(other), leftOut);
+        }
+
         private static string IsNotOwnDividend(string account) => $"LEFT(LTRIM({account}), 4) <> '{OwnDividendAccount}'";
 
         /// <summary>The dividend account over all orgs, as its own line: none when it has no money in the range.</summary>
         private static List<OffStatementLine> LoadOwnDividend(
-            OdbcConnection cn, string catalog, int minPeriod, int maxPeriod, bool flipSign, decimal usdToCadRate, CancellationToken cancelToken)
+            OdbcConnection cn, string catalog, int minPeriod, int maxPeriod, string? orgFilter, bool flipSign, decimal usdToCadRate, CancellationToken cancelToken)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -949,12 +1016,22 @@ SELECT s.Account, COALESCE(ca.Name, '') AS Name, s.Period, s.Org, SUM(s.Amount) 
 FROM [{catalog}].dbo.GLSummary s
 LEFT JOIN [{catalog}].dbo.CA ca ON ca.Account = s.Account
 WHERE s.Period >= ? AND s.Period <= ?
-  AND LEFT(LTRIM(s.Account), 4) = '{OwnDividendAccount}'
+  AND LEFT(LTRIM(s.Account), 4) = '{OwnDividendAccount}'{(string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND s.Org = ?")}
 GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = maxPeriod });
-            return GroupOffStatement(ReadAccountRows(cmd, cancelToken), flipSign, convertUsaToCad: true, usdToCadRate)
-                .Select(l => l with { Name = "Dividend from KOR's own US company", LeftOut = true }).ToList();
+            if (!string.IsNullOrWhiteSpace(orgFilter))
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter.Trim() });
+            return OwnDividendLines(ReadAccountRows(cmd, cancelToken), flipSign, allOrgs: string.IsNullOrWhiteSpace(orgFilter), usdToCadRate);
+        }
+
+        /// <summary>The dividend rows as its named line: over all orgs left out of the totals (USA in CAD); under one org a
+        /// line that repeats what that org's statement line already counts, so it is of a type no total counts either.</summary>
+        public static List<OffStatementLine> OwnDividendLines(
+            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool allOrgs, decimal usdToCadRate)
+        {
+            return GroupOffStatement(rows, flipSign, convertUsaToCad: allOrgs, usdToCadRate)
+                .Select(l => l with { Name = OwnDividendName, LeftOut = allOrgs, InTotals = !allOrgs }).ToList();
         }
 
         /// <summary>True when no line the statement SHOWS holds the account. Binds one parameter: the table number.</summary>
@@ -1034,8 +1111,8 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
         {
             var after = dt.Rows.Cast<DataRow>().Select(r => r["SectionSort"] is int i ? i : 0).DefaultIfEmpty(0).Max();
             foreach (var line in offStatement)
-                AddLine(dt, line.Section, after + (line.LeftOut ? 3 : line.IsIncome ? 1 : 2),
-                    line.LeftOut ? (short)0 : (line.IsIncome ? incomeGroupTypes : expenseGroupTypes).Min(),
+                AddLine(dt, line.Section, after + (line.InTotals ? 4 : line.LeftOut ? 3 : line.IsIncome ? 1 : 2),
+                    line.LeftOut || line.InTotals ? (short)0 : (line.IsIncome ? incomeGroupTypes : expenseGroupTypes).Min(),
                     line.LineItem, -line.Code, line.Code, colByPeriod,
                     line.ByPeriod.ToDictionary(p => (line.Code, p.Key), p => p.Value));
         }
@@ -1070,6 +1147,29 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             return factory.Create();
         }
 
+        /// <summary>The code of the dividend's own line (All orgs: left out; one org: named, already in its statement line).</summary>
+        public static readonly short OwnDividendCode = (short)-int.Parse(OwnDividendAccount, CultureInfo.InvariantCulture);
+
+        public static bool IsOwnDividendLine(short glGroup) => glGroup == OwnDividendCode;
+
+        /// <summary>Which ledger rows a line's drill holds. The dividend line: its account alone (one parameter). Another
+        /// negative code: that account, on no shown statement line (two). A statement line: its account ranges (two), less
+        /// the dividend over all orgs, where it is left out of the totals; under one org it stays in its line.</summary>
+        public static string DrillMembershipSql(string catalog, short glGroup, bool allOrgs)
+            => IsOwnDividendLine(glGroup)
+                ? "LEFT(LTRIM(l.Account), 4) = ?"
+                : glGroup < 0
+                ? $"LEFT(LTRIM(l.Account), 4) = ? AND {OnNoShownLineSql(catalog, "l.Account")}"
+                : (allOrgs ? IsNotOwnDividend("l.Account") + " AND " : "") + $@"EXISTS
+(
+    SELECT 1
+    FROM [{catalog}].dbo.GLGroupDetail gd
+    WHERE gd.TableNo = ?
+      AND gd.GLGroup = ?
+      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
+      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
+)";
+
         public async Task<IReadOnlyList<LedgerTransactionDrilldownRow>> LoadLineItemTransactionsAsync(
             short tableNo,
             short glGroup,
@@ -1096,20 +1196,9 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
                 // An off-statement line (LoadOffStatement) has the negative of its account number as its code; so has the
                 // dividend line of All orgs, whose account IS on a statement line (that line's own drill leaves it out there).
-                var isOwnDividend = convertUsaToCad && glGroup == (short)-int.Parse(OwnDividendAccount, CultureInfo.InvariantCulture);
-                var membership = isOwnDividend
-                    ? "LEFT(LTRIM(l.Account), 4) = ?"
-                    : glGroup < 0
-                    ? $"LEFT(LTRIM(l.Account), 4) = ? AND {OnNoShownLineSql(catalog, "l.Account")}"
-                    : (convertUsaToCad ? IsNotOwnDividend("l.Account") + " AND " : "") + $@"EXISTS
-(
-    SELECT 1
-    FROM [{catalog}].dbo.GLGroupDetail gd
-    WHERE gd.TableNo = ?
-      AND gd.GLGroup = ?
-      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
-      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
-)";
+                // Q6 (round 3): under one org the dividend line is named too (its account stays in its statement line there).
+                var isOwnDividend = IsOwnDividendLine(glGroup);
+                var membership = DrillMembershipSql(catalog, glGroup, convertUsaToCad);
                 cmd.CommandText = $@"
 SELECT
     l.Source,

@@ -119,6 +119,16 @@ public sealed class GlPnLTool
             var expenses = 0m - SumGrand("Total Expenses");
             var net = SumGrand("Net Income");
             var margin = PnLToolRules.Margin(net, revenue);
+            // Q6 (round 3): the answer says what its net holds of the dividend from KOR's own US company (account 4500).
+            var own = GlProfitLossService.OwnDividendOf(result.Table, result.PeriodColumnNames);
+            var ownDividend = own is { } o ? new
+            {
+                account = GlProfitLossService.OwnDividendAccount,
+                amount = o.Dividend,
+                inNet = !o.LeftOut,
+                netWithDividend = o.LeftOut ? o.OtherNet : net,
+                netWithoutDividend = o.LeftOut ? net : o.OtherNet,
+            } : null;
 
             // Top N detail rows by absolute amount across the period range; expense lines as positive spend, like the total.
             IEnumerable<object> TopDetails(Func<string, bool> sectionFilter, int take, bool spend = false)
@@ -163,6 +173,7 @@ public sealed class GlPnLTool
                 currency = PnLToolRules.Currency(orgFilter),
                 glTable = new { tableNo = resolvedTable, tableName },
                 totals = new { revenue, expenses, net, margin },
+                ownDividend,
                 topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),
                 leftOut = TopDetails(s => string.Equals(s, GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),
@@ -176,7 +187,9 @@ public sealed class GlPnLTool
                     "statement line' or 'Revenue on no statement line') and counted in the totals. " +
                     "Net = Revenue - Expenses. Margin = Net / Revenue, null when there is no revenue. " +
                     "With org null, account 4500 (the dividend KOR's Canadian books receive from KOR's own US company) is NOT in the totals: " +
-                    "that company's profit is already counted. It is in `leftOut`; name it when you give a firmwide net. With org CAD it is revenue. " +
+                    "that company's profit is already counted. It is in `leftOut`; name it when you give a firmwide net. With one org (CAD) it IS in revenue and net. " +
+                    "`ownDividend` (null when the range has none) gives its amount, whether `totals.net` holds it (`inNet`), and the net both ways (`netWithDividend`, `netWithoutDividend`): " +
+                    "whenever you give a net income, say which of the two it is and give the dividend's amount. The Executive Summary tile and the Billed P&L never hold it. " +
                     "The current calendar month is unfinished: do not compare it. " +
                     "`maxPostedPeriod` shows the latest period with posted data (there is no 3-month posting lag: on 21 Dec 2026 the GL held every month through November 2026). " +
                     "USA-org rows FX-converted to CAD when org is null.",

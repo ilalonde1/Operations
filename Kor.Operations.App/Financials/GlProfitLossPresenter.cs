@@ -457,6 +457,17 @@ namespace Kor.Operations.Financials
             private set { _summaryExpenses = value ?? ""; OnPropertyChanged(); }
         }
 
+        /// <summary>Q6 (round 3): under the Net Income card, what the figure holds of the dividend from KOR's own US company
+        /// (account 4500), with the amount. Blank when the range has none.</summary>
+        public string SummaryNetNote
+        {
+            get => _summaryNetNote;
+            private set { _summaryNetNote = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(SummaryNetNoteVisibility)); }
+        }
+
+        private string _summaryNetNote = "";
+        public Visibility SummaryNetNoteVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(SummaryNetNote);
+
         public string SummaryNet
         {
             get => _summaryNet;
@@ -512,6 +523,7 @@ namespace Kor.Operations.Financials
             SummaryRevenue = "";
             SummaryExpenses = "";
             SummaryNet = "";
+            SummaryNetNote = "";
             SummaryMargin = "";
         }
 
@@ -579,6 +591,11 @@ namespace Kor.Operations.Financials
             // income rows + expense rows, so the expense card shows -(Total Expenses).
             (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true, revenueIsPositive: result.FlipSign);
+            SummaryNetNote = GlProfitLossService.OwnDividendOf(table, periodColumns) is { } own
+                ? own.LeftOut
+                    ? GlProfitLossService.OwnDividendLeftOutText(own.Dividend, GlProfitLossService.OwnDividendAlreadyCounted) + $" With it: {own.OtherNet:C0}."
+                    : GlProfitLossService.OwnDividendIncludedText(own.Dividend, own.OtherNet)
+                : "";
             SetMaxPostedPeriod(result.MaxPostedPeriod);
             AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate)}.";
         }
