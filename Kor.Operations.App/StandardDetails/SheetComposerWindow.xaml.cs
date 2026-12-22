@@ -47,6 +47,8 @@ public partial class SheetComposerWindow : Window
     private readonly Func<string, Task<byte[]?>> _loadArt;
     private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
     private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
+    // A detail's stored drawing for a PDF (Create PDF sheet, Combine PDF); a field so a test prints without a database, as the fields beside it.
+    private readonly Func<string, Task<ProjectDrawing?>> _loadProjectDrawing;
     private readonly Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>> _saveSetAndSheet;
     // F01 (audit 18 Dec): an office placement names the MASTER view it shows (its occurrence). The MASTER's file name (every occurrence is
     // recorded under it), the read of a detail's views there, and the question when there is more than one: fields so a test stands in.
@@ -91,6 +93,7 @@ public partial class SheetComposerWindow : Window
         _tell = (message, title, image) => MessageBox.Show(this, message, title, MessageBoxButton.OK, image);
         _loadSets = _catalogRepository.LoadProjectSetsAsync;
         _loadSetContent = _catalogRepository.LoadProjectSetContentAsync;
+        _loadProjectDrawing = _catalogRepository.LoadProjectDrawingAsync;
         _saveSetAndSheet = (set, existingId, sheet, by) => _projectSetWriter!.SaveSetAndSheetAsync(set, existingId, sheet, by);
         _composer = composer;
         _canPublish = canPublish;
@@ -745,6 +748,9 @@ public partial class SheetComposerWindow : Window
     /// order and its title for this job, so the PDF matches the window (Griffin 3.4). Internal so a test prints what the window shows.</summary>
     internal async Task<CustomSheetSpec> BuildCanvasPdfSpecAsync(DateTime generatedUtc)
     {
+        // An office standard sheet is no job's: it prints no job note and no instruction pages. Its set's own Instructions sit in the
+        // (hidden) box while it is open and are not the drafter's (review 6416).
+        var office = OfficeMode || _frame.Office;
         var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
         // A copy, with each detail's number taken now: a tick in the main window may change the sheet while this awaits (review 6090),
         // and the numbers printed are those of the list as it stood when the PDF was asked for (cold look 22 Dec).
@@ -752,7 +758,7 @@ public partial class SheetComposerWindow : Window
         {
             var center = ReadPlacementCenter(row);
             var size = ComputePlacementSizeMm(row);
-            var drawing = await _catalogRepository.LoadProjectDrawingAsync(row.DetailNumber)
+            var drawing = await _loadProjectDrawing(row.DetailNumber)
                 ?? throw new InvalidOperationException($"{row.DetailNumber} is no longer approved. Refresh the catalogue before preparing the project PDF.");
             var detailPdf = drawing.Pdf;
             if (detailPdf is not { Length: > 0 })
@@ -768,7 +774,7 @@ public partial class SheetComposerWindow : Window
                 size.Width,
                 size.Height,
                 drawing.Title,
-                row.Instructions,
+                office ? string.Empty : row.Instructions,
                 CaptureSource(drawing.CapturedAtUtc),
                 KeptAsSaved: KeptAsStored(row.StoredBox, ToProjectPayload(row)),
                 SheetDetailNumber: sheetNumber, // as the list and the tag showed it (null on an office sheet)
@@ -787,7 +793,7 @@ public partial class SheetComposerWindow : Window
             // No Project # (or an office sheet, which is no job's): the personal sheet - no project panel and no overlap refusal
             // (review 4873/4874); its instruction pages only when something was typed for the drafter (row 10472 item 6).
             OfficeMode || string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? null : ProjectNumberBox.Text.Trim(),
-            ProjectInstructionsBox.Text.Trim(),
+            office ? string.Empty : ProjectInstructionsBox.Text.Trim(),
             CheckLayout: _frame.Clamps);
     }
 
@@ -2237,7 +2243,7 @@ public partial class SheetComposerWindow : Window
                 {
                     if (!drawings.TryGetValue(p.DetailNumber, out var drawing))
                     {
-                        drawing = await _catalogRepository.LoadProjectDrawingAsync(p.DetailNumber);
+                        drawing = await _loadProjectDrawing(p.DetailNumber);
                         drawings[p.DetailNumber] = drawing;
                     }
 
@@ -2540,11 +2546,14 @@ public partial class SheetComposerWindow : Window
     }
 
     internal static bool TitleEditAsked(RoutedEventArgs? how)
-        => how is MouseButtonEventArgs { ClickCount: >= 2 } or KeyEventArgs { Key: Key.F2 };
+        // F2 and a programmatic BeginEdit reach BeginningEdit with no event (DataGrid's BeginEditCommand), a double-click with its
+        // mouse event; a second single click and a typed character come with theirs and are not an ask.
+        => how is null or MouseButtonEventArgs { ClickCount: >= 2 } or KeyEventArgs { Key: Key.F2 };
 
     private void PlacementsGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        // The cells' bindings write as they are typed, so the note is already in its row here.
+        // Project changes writes as it is typed, so the note is already in its row here; a title is written when its cell is left, and
+        // its change refreshes the states then (Placement_PropertyChanged).
         JudgeField();
     }
 

@@ -1317,6 +1317,14 @@ public sealed class ComposeGuideWindowTests
             var first = office.Window.PlacementsGrid.Items[0]!;
             log.Add($"office: No. {office.Window.SheetNumberColumn.Visibility}, title read-only {office.Window.TitleColumn.IsReadOnly}, "
                 + $"number [{World.Of(first, "SheetNumberText")}] tag {World.Of(first, "TagText")}");
+            // Review 6416: the office set's own Instructions are in the hidden box while its sheet is open; the sheet's own PDF is still one
+            // page with no job note - built by the window's Create PDF code.
+            office.Window.ProjectInstructionsBox.Text = "The office standard sheets of this collection.";
+            var officeSpec = office.Window.BuildCanvasPdfSpecAsync(DateTime.UtcNow);
+            office.Pump(officeSpec);
+            using (var officePdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(officeSpec.Result)))
+                log.Add($"office pdf: {officePdf.NumberOfPages} page, instruction pages {CustomPdfSheetComposer.PrintsInstructionPages(officeSpec.Result)}, "
+                    + $"numbered {officeSpec.Result.Placements.Count(p => p.SheetDetailNumber is not null)} of {officeSpec.Result.Placements.Count}");
             return log;
         });
         Assert.Equal(new[]
@@ -1334,6 +1342,7 @@ public sealed class ComposeGuideWindowTests
             "401 characters: KOR-D-01003: the title for this job is longer than 400 characters, the most a project sheet keeps.",
             "before 213: The sheet is saved, but its 2 job titles were not: this database does not hold job titles yet. They are still on the canvas, and Create PDF sheet prints them. Tell the Standard Details gatekeeper.",
             "office: No. Collapsed, title read-only True, number [] tag KOR-D-01315",
+            "office pdf: 1 page, instruction pages False, numbered 0 of 3",
         }, seen);
     }
 
@@ -1391,7 +1400,8 @@ public sealed class ComposeGuideWindowTests
     }
 
     /// <summary>Cold look 22 Dec: a title is edited for the job only when asked for - a double-click or F2 - not by a second single click
-    /// on the cell a row is dragged by, nor by a key typed on it.</summary>
+    /// on the cell a row is dragged by, nor by a key typed on it. No event at all is F2 (DataGrid.BeginEditCommand) or a BeginEdit call.
+    /// DOES NOT raise a real F2 or double-click on the grid: it holds the rule the handler applies, not WPF's routing to it.</summary>
     [Fact]
     public void A_title_is_edited_only_on_a_double_click_or_F2()
     {
@@ -1414,7 +1424,7 @@ public sealed class ComposeGuideWindowTests
                 $"none {SheetComposerWindow.TitleEditAsked(null)}",
             };
         });
-        Assert.Equal(new[] { "single False", "double True", "F2 True", "a letter False", "typed text False", "none False" }, seen);
+        Assert.Equal(new[] { "single False", "double True", "F2 True", "a letter False", "typed text False", "none True" }, seen);
     }
 
     /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
@@ -1650,6 +1660,7 @@ public sealed class ComposeGuideWindowTests
                 Replace("_loadDetails", (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(_ => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
                     Enumerable.Range(1, 40).Select(i => new SheetComposerDetailRow($"KOR-D-{1000 + i:00000}", $"Detail {i}", "Concrete", "typical", $"View {i}")).ToArray())));
                 Replace("_loadArt", (Func<string, Task<byte[]?>>)(_ => Task.FromResult<byte[]?>(null)));
+                Replace("_loadProjectDrawing", (Func<string, Task<ProjectDrawing?>>)(number => Task.FromResult<ProjectDrawing?>(new ProjectDrawing("Title of " + number, null, null))));
             }
 
             Replace("_ask", (Func<string, bool>)(question => { Asked.Add(question); return AskAnswer; }));
