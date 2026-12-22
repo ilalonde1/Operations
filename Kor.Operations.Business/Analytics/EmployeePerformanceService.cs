@@ -36,7 +36,7 @@ public static class EmployeePerformanceService
     public const int ReviewWindowMonths = 24;
     /// <summary>The one sentence that says which period each part of a grade covers (Ian 21 Dec, #157883: "keep the
     /// whole-job rate"); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> in words.</summary>
-    public const string PeriodRule = "The jobs that count, the person's hours on them, their share of each team and their billable time are from the last 24 months; what each job bills per hour of engineering and drafting is taken over the job's whole life.";
+    public const string PeriodRule = "The jobs that count, the person's hours on them, their share of each team and their billable time are from the last 24 months; what each job bills per hour of engineering and drafting is taken over the job's whole life. " + HistoricalProjectRow.HoursIncompleteRule;
     public const double MinGradeProductionHours = 500;
     /// <summary>A single project's value index never counts for more than this.</summary>
     public const double ProjectIndexCap = 3.0;
@@ -87,18 +87,19 @@ public static class EmployeePerformanceService
         // Finding 8: on the Total Fee, as the Fee Bands tab. Before overage, 60058-24 (billed 181,297, fixed fee 0) was a "$0-25K" job.
         => FeeBands.First(b => p.TotalFee < b.Max || b.Max == double.MaxValue).Label;
 
-    /// <summary>Billed fee (posted + unposted) per production hour of a project.</summary>
-    public static double BilledPerHour(HistoricalProjectRow p) => p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0;
+    /// <summary>Billed fee (posted + unposted) per production hour of a project; 0 = no rate. A job with labour before
+    /// 2019 has none (A3): its billing is whole and its hours are not, so the rate would be too high.</summary>
+    public static double BilledPerHour(HistoricalProjectRow p) => !p.HoursIncomplete && p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0;
 
     /// <summary>Median billed $/hr per fee band, over projects with BandMedianMinHours+ production hours and a bill.</summary>
     public static Dictionary<string, double> BandMedians(IEnumerable<HistoricalProjectRow> projects)
-        => projects.Where(p => p.TotalEngDraft >= BandMedianMinHours && p.FeeBilledWithUnposted > 0)
+        => projects.Where(p => p.TotalEngDraft >= BandMedianMinHours && p.FeeBilledWithUnposted > 0 && !p.HoursIncomplete)
             .GroupBy(FeeBandOf)
             .ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Select(BilledPerHour).ToList()));
 
     /// <summary>A project's value index: its billed $/hr ÷ its fee band's median, capped; null when no median.</summary>
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
-        => medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
+        => !p.HoursIncomplete && medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
 
     /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
     /// move with the screen's filters.</param>
@@ -161,7 +162,7 @@ public static class EmployeePerformanceService
                         var perHour = BilledPerHour(p);
                         var band = FeeBandOf(p);
                         return new GradeWorkingLine(p.Wbs1, p.Name, p.Status, hrs, perHour, perHour * hrs,
-                            band, medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0);
+                            band, p.HoursIncomplete ? 0 : medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0, p.HoursIncomplete);
                     })
                     .OrderByDescending(w => w.Hours)
                     .ToList();
@@ -192,6 +193,9 @@ public static class EmployeePerformanceService
                 // ── Career (whole history), beside the period ──
                 var careerProd = onProjects.Sum(e => e.EngHrs + e.DraftHrs);
                 var careerBilled = onProjects.Sum(e => BilledPerHour(projectLookup[e.Wbs1]) * (e.EngHrs + e.DraftHrs));
+                // A3: the rate is over the hours of the jobs that have one.
+                var careerRatedProd = onProjects.Where(e => !projectLookup[e.Wbs1].HoursIncomplete).Sum(e => e.EngHrs + e.DraftHrs);
+                var unratedHrs = working.Where(w => w.HoursIncomplete).Sum(w => w.Hours);
                 // D32 (Codex 20 Dec): leave is taken out of the career base too, as it is for the period ("same measure").
                 var careerAll = allEntries.Sum(e => e.TotalHrs) - allEntries.Sum(e => e.LeaveHrs);
                 var careerOwnBillable = allEntries.Sum(e => e.BillableHrs) + BdCreditWeight * allEntries.Where(e => IsBd(e.Wbs1)).Sum(e => e.TotalHrs);
@@ -205,7 +209,7 @@ public static class EmployeePerformanceService
                 var role = prod == 0 ? "No recent production" : engHrs >= draftHrs ? "Engineering" : "Drafting";
                 var reason = prod == 0 ? "No engineering or drafting hours in the period"
                     : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
-                    : !hasEstimate ? $"No billed job with a team worked on in the last {ReviewWindowMonths} months to measure the value of the work"
+                    : !hasEstimate ? $"No billed job with a team worked on in the last {ReviewWindowMonths} months to measure the value of the work" + (unratedHrs > 0 ? " (jobs with labour before 2019 are not rated: their hours are not in Deltek)" : "")
                     : "";
                 return new EmployeeSummaryRow
                 {
@@ -222,6 +226,7 @@ public static class EmployeePerformanceService
                     TotalAllHrs = Math.Max(0, available),
                     LeaveHrs = leave,
                     AttributedFee = working.Sum(w => w.BilledShare),
+                    UnratedProductionHrs = unratedHrs,
                     AvgProjectFee = worked.Count > 0 ? worked.Average(w => projectLookup[w.Wbs1].TotalFee) : 0,
                     PrimaryRole = role,
                     GradeRole = role,
@@ -243,7 +248,7 @@ public static class EmployeePerformanceService
                         .ToList(),
                     Working = working,
                     CareerProductionHrs = careerProd,
-                    CareerFeePerHr = careerProd > 0 ? careerBilled / careerProd : 0,
+                    CareerFeePerHr = careerRatedProd > 0 ? careerBilled / careerRatedProd : 0,
                     CareerBillablePct = careerAll > 0 ? careerOwnBillable / careerAll : 0,
                     CareerProjectCount = onProjects.Where(e => e.EngHrs + e.DraftHrs > 0).Select(e => e.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                     ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,

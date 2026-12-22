@@ -42,6 +42,8 @@ public static class PmPerformanceService
                 var uniqueClients = clientGroups.Count;
                 var repeatClients = clientGroups.Count(cg => cg.Count() >= 2);
                 var (avgMonthsToFirst, pctIn6) = ComputeBillingVelocity(rows);
+                // A3: a job with labour before 2019 is in every total and in delivery, estimation and AR; no rate reads it.
+                var unrated = rows.Where(r => r.HoursIncomplete).ToList();
 
                 return new PmPerformanceSummaryRow
                 {
@@ -55,6 +57,11 @@ public static class PmPerformanceService
                     TotalDraftHrs = rows.Sum(r => r.DraftHrs),
                     TotalAllHrs = rows.Sum(r => r.TotalAllHrs),
                     TotalSubCost = rows.Sum(r => r.SubCost),
+                    UnratedJobs = unrated.Count,
+                    UnratedFee = unrated.Sum(r => r.TotalFee),
+                    UnratedBilled = unrated.Sum(r => r.FeeBilledWithUnposted),
+                    UnratedSubCost = unrated.Sum(r => r.SubCost),
+                    UnratedHrs = unrated.Sum(r => r.TotalEngDraft),
                     TotalArOutstanding = totalAr,
                     TotalAr90Plus = ar90,
                     AvgEngDelta = comparable.Count > 0 ? comparable.Average(r => r.EngBudgetDelta) : 0,

@@ -38,9 +38,11 @@ namespace Kor.Operations.PMTools
 
         /// <summary>Fee attributed proportionally based on employee's share of each project's production hours.</summary>
         public double AttributedFee { get; init; }
-        /// <summary>Attributed fee ÷ production hours (eng + draft).</summary>
-        public double FeePerHr => (TotalEngHrs + TotalDraftHrs) > 0
-            ? AttributedFee / (TotalEngHrs + TotalDraftHrs) : 0;
+        /// <summary>A3: the period's production hours on jobs with labour before 2019, which have no rate.</summary>
+        public double UnratedProductionHrs { get; init; }
+        /// <summary>Attributed fee ÷ production hours (eng + draft) on the jobs that have a rate (A3).</summary>
+        public double FeePerHr => (TotalEngHrs + TotalDraftHrs - UnratedProductionHrs) > 0
+            ? AttributedFee / (TotalEngHrs + TotalDraftHrs - UnratedProductionHrs) : 0;
 
         public double AvgProjectFee { get; init; }
         public string PrimaryRole { get; init; } = "";
@@ -211,5 +213,5 @@ namespace Kor.Operations.PMTools
 {
     /// <summary>One project's part of a person's billed-fee figure in the review period (row 10365: show the working).</summary>
     public sealed record GradeWorkingLine(string Wbs1, string ProjectName, string Status, double Hours, double ProjectBilledPerHour, double BilledShare,
-        string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0);
+        string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0, bool HoursIncomplete = false);
 }
