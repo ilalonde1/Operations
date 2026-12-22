@@ -267,7 +267,7 @@
                                                    FontSize="10"
                                                    FontWeight="SemiBold"/>
                                     </Border>
-                                    <TextBlock Text="{Binding Title}" Foreground="{StaticResource Text.Secondary}" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding DisplayTitle}" Foreground="{StaticResource Text.Secondary}" FontSize="11" FontWeight="SemiBold"/>
                                 </DockPanel>
 
                                 <TextBlock Grid.Row="1" Text="{Binding ValueText}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"
@@ -327,7 +327,7 @@
 
                                         <StackPanel Margin="10">
                                             <DockPanel LastChildFill="False">
-                                                <TextBlock Text="{Binding Title}"
+                                                <TextBlock Text="{Binding DisplayTitle}"
                                                            Foreground="{StaticResource Text.Secondary}"
                                                            FontSize="12"
                                                            VerticalAlignment="Center"/>
@@ -392,7 +392,7 @@
                             <DataTemplate>
                                 <Button Style="{StaticResource MetricCardButton}" Margin="0,0,0,8" Click="AlertCard_Click">
                                     <StackPanel Margin="10">
-                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold"/>
                                         <TextBlock Text="{Binding Message}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                     </StackPanel>
                                 </Button>

@@ -493,6 +493,8 @@ namespace Kor.Operations.Financials
     public sealed class KpiCardVm
     {
         public string Title { get; }
+        /// <summary>What the card shows as its title (OverBudgetNames.ShownTitle).</summary>
+        public string DisplayTitle => OverBudgetNames.ShownTitle(Title);
         public string ValueText { get; }
         /// <summary>The value, and for a tile with no figure the reason, so it can be read without opening the tile.</summary>
         public string ValueToolTip => string.IsNullOrWhiteSpace(StatusMessage) ? ValueText : $"{ValueText}: {StatusMessage}";
@@ -551,6 +553,8 @@ namespace Kor.Operations.Financials
     public sealed class TrendCardVm
     {
         public string Title { get; }
+        /// <summary>What the card shows as its title (OverBudgetNames.ShownTitle).</summary>
+        public string DisplayTitle => OverBudgetNames.ShownTitle(Title);
         public string ValueText { get; }
         public string StatusMessage { get; }
         public Visibility StatusVisibility { get; }
@@ -636,6 +640,8 @@ namespace Kor.Operations.Financials
     public sealed class AlertVm
     {
         public string Title { get; }
+        /// <summary>What the card shows as its title (OverBudgetNames.ShownTitle).</summary>
+        public string DisplayTitle => OverBudgetNames.ShownTitle(Title);
         public string Message { get; }
         public IReadOnlyList<KpiProjectDrilldownRow>? ProjectDrilldownRows { get; }
         public IReadOnlyList<KpiArOutstandingRow>? ArOutstandingRows { get; }

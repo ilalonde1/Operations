@@ -199,4 +199,8 @@ public static class OverBudgetNames
     public const string Engineering = "over the engineering hours budget";
     /// <summary>Jobs whose engineering plus drafting hours are past the two budgets together (the Overview's hours left and over).</summary>
     public const string EngineeringPlusDrafting = "engineering plus drafting";
+    /// <summary>Item 7 (row 10464): the title a tile or alert shows. "Projects Over Budget" counts jobs over the ENGINEERING HOURS budget,
+    /// and the tile said only "Projects Over Budget 87"; the Overview and PM Capacity already name the budget. The data title is
+    /// unchanged (the drill, the proof and the dictionary key on it).</summary>
+    public static string ShownTitle(string title) => title == "Projects Over Budget" ? "Projects Over Budget (engineering hours)" : title;
 }
