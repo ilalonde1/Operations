@@ -14,7 +14,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// WHAT IT RESOLVES, as kor_review's select() would: --repo-root, else the folder the step runs in (cd, pushd, Set-Location and
 /// literal variables, the role guard's ShellWalk); --shas (each sha), --piece BASE..TIP (its first-parent non-merge commits), a range
 /// X..Y, one sha, or the default (@{upstream}..HEAD, else HEAD --not --remotes). The commits it would review are those whose newest
-/// verdict is not 'approve' (with --again, all of them); --per-commit reviews the same commits, so it is judged the same way.
+/// verdict is not 'approve' (with --again, all of them), plus the commit a `git commit` earlier in the same command (same repo) is
+/// about to make, whose parent is today's HEAD - the hook runs before the command (review 6176); --per-commit reviews the same
+/// commits, so it is judged the same way.
 /// ALWAYS ALLOWED: a commit to review whose newest verdict is 'changes' (a re-review after 'changes'); a parent on another line
 /// (reachable from a ref other than this branch and its upstream, e.g. develop for a branch's first commit, or another worker's
 /// branch); a parent whose Claude-Session trailer differs from the commit's; an approve older than N minutes; the override
@@ -45,39 +47,57 @@ public static partial class CommitProofGuard
     /// <summary>R5's answer: a refusal, an allowed override (its reason), or neither. A failure to read throws (the caller logs and allows).</summary>
     public sealed record Once(Refusal? Refusal, string? Override);
 
+    // review 6176: its own timeout, not the other partial file's T (static initialisers across partial files have no set order)
+    private static readonly TimeSpan OnceT = TimeSpan.FromSeconds(1);
     private const string ReviewEnv = @"\A\s*(?:(?:export\s+)?[A-Za-z_]\w*=(?:""[^""]*""|'[^']*'|\S*)\s+)*(?:timeout\s+\S+\s+)?";
     private const string ReviewPython = ReviewEnv + @"(?:\S*[/\\])?(?:python[\w.]*|py)(?:\s+-\S+)*\s+";
-    private static readonly Regex OverrideSet = new(@"(?:\A|[\s;&|])(?:export\s+)?\$?(?:env:)?" + OverrideVar + @"\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>\S*))", I, T);
-    private static readonly Regex Sha = new(@"\A[0-9a-f]{40}\z", RegexOptions.CultureInvariant, T);
+    // the override only as an assignment: a step of its own, or in the env prefix of the review step itself - never quoted text
+    // inside another step (a commit message naming it)
+    private static readonly Regex OverrideSet = new(@"\A\s*(?:[A-Za-z_]\w*=(?:""[^""]*""|'[^']*'|\S*)\s+)*(?:export\s+)?\$?(?:env:)?"
+        + OverrideVar + @"\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>\S*))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, OnceT);
+    private static readonly Regex Sha = new(@"\A[0-9a-f]{40}\z", RegexOptions.CultureInvariant, OnceT);
 
-    /// <summary>R5 for a Bash / PowerShell command; null when no review step is in it.</summary>
+    /// <summary>The commit a `git commit` earlier in the same command is about to make: the hook runs before the command, so it is
+    /// not in git yet (review 6176's BLOCKING finding: `git commit ... &amp;&amp; kor_review.py review` was 13 of the 14 replay refusals).</summary>
+    private const string Coming = "0000000000000000000000000000000000000000";
+
+    /// <summary>One review step: the folder it runs in, whether a git commit in that folder comes before it in the command, and the
+    /// override assigned before it or in its own env prefix (null = none).</summary>
+    private sealed record ReviewAt(Step Step, string? Dir, List<string?> CommitDirs, string? Override);
+
+    /// <summary>R5 for a Bash / PowerShell command; null when no kor_review is named in it.</summary>
     public static Once? ReviewOnce(string tool, string command, string? cwd, ReviewWorld world)
     {
         if (tool is not ("Bash" or "PowerShell") || !command.Contains("kor_review", StringComparison.OrdinalIgnoreCase)) return null;
-        var reviews = ReviewSteps(command, tool, cwd, 0).ToList();
-        if (reviews.Count == 0) return new(null, null);
-        var reason = OverrideSet.Matches(command).LastOrDefault()?.Groups["v"].Value.Trim();
-        var words = reason is null ? 0 : reason.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-        if (words >= OverrideWords) return new(null, reason);
-        foreach (var (step, dir) in reviews)
-            if (Judge(step, dir, world) is { } why)
-                return new(new(OnceRule, why + (reason is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
+        foreach (var r in ReviewSteps(command, tool, cwd, 0, new List<string?>(), null))
+        {
+            var words = r.Override is null ? 0 : r.Override.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+            if (words >= OverrideWords) return new(null, r.Override);
+            if (Judge(r, world) is { } why)
+                return new(new(OnceRule, why + (r.Override is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
+        }
         return new(null, null);
     }
 
-    /// <summary>Each review step with the folder it runs in: top-level steps, and those inside ( ) or { } (the 21 Dec composer
-    /// worker ran `git commit ... && (python ... review > f 2>&1; echo ...)` four times).</summary>
-    private static IEnumerable<(Step Step, string? Dir)> ReviewSteps(string command, string tool, string? cwd, int depth)
+    /// <summary>Each review step in order: top-level steps, and those inside ( ) or { } (the 21 Dec composer worker ran
+    /// `git commit ... &amp;&amp; (python ... review &gt; f 2&gt;&amp;1; echo ...)` four times). <paramref name="commits"/> collects the folders of
+    /// the git commits met so far; <paramref name="set"/> the override assigned so far.</summary>
+    private static IEnumerable<ReviewAt> ReviewSteps(string command, string tool, string? cwd, int depth, List<string?> commits, string? set)
     {
         foreach (var s in Steps(command, tool))
         {
-            if (Review.IsMatch(s.Text)) yield return (s, DirAt(command, s.Start, tool, cwd));
+            var dir = DirAt(command, s.Start, tool, cwd);
+            var assigned = OverrideSet.Match(s.Text) is { Success: true } m ? m.Groups["v"].Value.Trim() : null;
+            if (Review.IsMatch(s.Text))
+                yield return new(s, dir, commits.ToList(), assigned ?? set);
             else if (depth < 3 && s.Text.Length > 2 && s.Text[0] is '(' or '{' && s.Text.Contains("kor_review", StringComparison.OrdinalIgnoreCase))
             {
                 var inner = s.Text[1..].TrimEnd();
                 if (inner.EndsWith(s.Text[0] == '(' ? ')' : '}')) inner = inner[..^1];
-                foreach (var x in ReviewSteps(inner, tool, DirAt(command, s.Start, tool, cwd), depth + 1)) yield return x;
+                foreach (var x in ReviewSteps(inner, tool, dir, depth + 1, commits, set)) yield return x;
             }
+            if (Commit.IsMatch(s.Text)) commits.Add(dir);
+            if (assigned is not null) set = assigned;
         }
     }
 
@@ -87,9 +107,10 @@ public static partial class CommitProofGuard
             .Steps().LastOrDefault(x => x.Segment.Depth == 0 && !x.Assigned)?.Dir ?? cwd;
 
     /// <summary>The refusal's text for the review step, or null (allow). Throws when git or the board cannot be read.</summary>
-    private static string? Judge(Step step, string? walked, ReviewWorld w)
+    private static string? Judge(ReviewAt at, ReviewWorld w)
     {
-        var a = ReviewArgs(step.Words);
+        var a = ReviewArgs(at.Step.Words);
+        var walked = at.Dir;
         var dir = a.RepoRoot is { } r ? CoordinatorRoleGuard.Resolve(r, walked) ?? r : walked;
         if (dir is null || !Directory.Exists(dir)) throw new InvalidOperationException($"R5: the review's folder is unknown or missing ({dir ?? "-"})");
         string G(params string[] args) => w.Git(dir, args) ?? throw new InvalidOperationException($"R5: git {string.Join(' ', args)} failed in {dir}");
@@ -103,9 +124,18 @@ public static partial class CommitProofGuard
         else if (a.Range is { } range) shas = range.Contains("..") ? Lines(G("rev-list", "--reverse", range)) : new() { G("rev-parse", "--verify", "--quiet", range + "^{commit}").Trim() };
         else shas = string.IsNullOrEmpty(upstream) ? Lines(G("rev-list", "--reverse", "HEAD", "--not", "--remotes")) : Lines(G("rev-list", "--reverse", "@{upstream}..HEAD"));
         shas = shas.Select(s => s.ToLowerInvariant()).Where(s => Sha.IsMatch(s)).ToList();
+        var parent = shas.Count == 0 ? new Dictionary<string, string>()
+            : Lines(G(new[] { "rev-list", "--no-walk", "--parents" }.Concat(shas).ToArray()))
+                .Select(l => l.Split(' ')).Where(p => p.Length > 1).ToDictionary(p => p[0].ToLowerInvariant(), p => p[1].ToLowerInvariant());
+        // a git commit in this repo earlier in the command makes a commit the review will take (the default range, or a range to
+        // HEAD): it is pending and its parent is today's HEAD
+        var toHead = a.Piece is null && a.Shas.Count == 0 && (a.Range is null || Regex.IsMatch(a.Range, @"\.\.(?:HEAD)?\z", RegexOptions.None, OnceT));
+        if (toHead && at.CommitDirs.Any(c => SameRepo(c, dir)))
+        {
+            parent[Coming] = G("rev-parse", "HEAD").Trim().ToLowerInvariant();
+            shas.Add(Coming);
+        }
         if (shas.Count == 0) return null;
-        var parent = Lines(G(new[] { "rev-list", "--no-walk", "--parents" }.Concat(shas).ToArray()))
-            .Select(l => l.Split(' ')).Where(p => p.Length > 1).ToDictionary(p => p[0].ToLowerInvariant(), p => p[1].ToLowerInvariant());
         var now = Newest(repo, shas.Concat(parent.Values).Distinct().ToList(), w.Board);
         string? Verdict(string s) => now.TryGetValue(s, out var v) ? v.Verdict : null;
         var pending = shas.Where(s => a.Again || Verdict(s) != "approve").ToList();
@@ -115,10 +145,10 @@ public static partial class CommitProofGuard
         {
             if (!parent.TryGetValue(s, out var p) || pending.Contains(p) || !now.TryGetValue(p, out var pv) || pv.Verdict != "approve" || pv.At < since) continue;
             if (OtherLine(dir, p, upstream, w) is not null) continue;
-            var (ts, tp) = (Trailer(dir, s, w), Trailer(dir, p, w));
+            var (ts, tp) = (s == Coming ? "" : Trailer(dir, s, w), Trailer(dir, p, w));
             if (ts.Length > 0 && tp.Length > 0 && !ts.Equals(tp, StringComparison.Ordinal)) continue;   // two sessions' commits
             var ago = (w.Now() - pv.At).TotalMinutes;
-            return $"{s[..10]}'s parent {p[..10]} on this branch line got an 'approve' {ago.ToString("0", CultureInfo.InvariantCulture)} min ago "
+            return $"{(s == Coming ? "the commit this command makes" : s[..10])}'s parent {p[..10]} on this branch line got an 'approve' {ago.ToString("0", CultureInfo.InvariantCulture)} min ago "
                    + $"(oversight.Review {pv.Id}), so this is a review per commit (#133805, #132094). One kor_review over the whole unpushed range, "
                    + $"once, before push: keep committing, then review once and push. A re-review after 'changes' is always allowed. A new piece "
                    + $"that really needs its own review now: {OverrideVar}=\"<why, at least {OverrideWords} words>\" in front of the command (logged).";

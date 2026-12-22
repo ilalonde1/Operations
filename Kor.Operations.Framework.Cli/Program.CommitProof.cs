@@ -29,7 +29,7 @@ public static partial class Program
         if (r is null)
         {
             CommitProofGuard.Once? once;
-            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, CommitProofWorld.Value ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : BoardRows(board))); }
+            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, CommitProofWorld.Value ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : s => BoardTimeGuard.ReadRows(board, s))); }
             catch (Exception e) { log(e); return false; }
             if (once?.Override is { } why)
             {
@@ -46,19 +46,4 @@ public static partial class Program
             : "deny: " + reason);
         return true;
     }
-
-    /// <summary>A board reader on the caller's own connection (its transaction, so a test's rolled-back rows are seen).</summary>
-    private static BoardTimeGuard.BoardReader BoardRows(BrainDb board) => select =>
-    {
-        using var c = board.Command(select, 10);
-        using var rd = c.ExecuteReader();
-        var rows = new List<IReadOnlyDictionary<string, object?>>();
-        while (rd.Read())
-        {
-            var row = new Dictionary<string, object?>(StringComparer.Ordinal);
-            for (var i = 0; i < rd.FieldCount; i++) row[rd.GetName(i)] = rd.IsDBNull(i) ? null : rd.GetValue(i);
-            rows.Add(row);
-        }
-        return rows;
-    };
 }

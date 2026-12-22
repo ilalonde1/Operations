@@ -129,6 +129,13 @@ public static partial class BoardTimeGuard
     public static IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadBoard(string select, int commandTimeoutSeconds)
     {
         using var db = BrainDb.OpenRead(KorStandardsConnection.Login.Board, snapshot: false, connectTimeoutSeconds: commandTimeoutSeconds > 10 ? 15 : 3);
+        return ReadRows(db, select, commandTimeoutSeconds);
+    }
+
+    /// <summary>The SELECT's rows on an open connection (its transaction: a test's rolled-back rows are seen). Row 10474's R5 reads the
+    /// caller's board through it.</summary>
+    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadRows(BrainDb db, string select, int commandTimeoutSeconds = 10)
+    {
         using var c = db.Command(select, commandTimeoutSeconds);
         using var r = c.ExecuteReader();
         var rows = new List<IReadOnlyDictionary<string, object?>>();

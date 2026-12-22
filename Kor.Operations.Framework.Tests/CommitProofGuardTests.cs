@@ -199,6 +199,7 @@ public sealed class CommitProofGuardTests : IDisposable
             ["rev-list --reverse @{upstream}..HEAD"] = B,
             [$"rev-list --no-walk --parents {B}"] = $"{B} {A}",
             ["symbolic-ref -q HEAD"] = "refs/heads/sd-x",
+            ["rev-parse HEAD"] = B,
             [$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x\nrefs/remotes/origin/sd-x\nrefs/remotes/origin/HEAD",
             [$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {A}"] = "",
             [$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {B}"] = "",
@@ -358,7 +359,17 @@ public sealed class CommitProofGuardTests : IDisposable
             if ((string?)r["firstVerdict"] is { } fv) repo.Rows.Add((B, fv, At.AddMinutes(-5)));
             if ((bool)r["otherLine"]!)
                 repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x\nrefs/remotes/origin/develop";
-            var got = R5((string)r["command"]!, repo) is not null;
+            var command = (string)r["command"]!;
+            if (command.StartsWith("git commit", StringComparison.Ordinal))
+            {
+                // the hook's moment: the command's own commit is not made yet. A per-commit cycle's parent A is HEAD (pushed: nothing
+                // unpushed; unpushed: A alone, approved); otherwise B (already in the range, not approved) is HEAD
+                var cycle = (string)r["class"]! is "pushed-parent" or "unpushed-parent";
+                repo.Git["rev-parse HEAD"] = cycle ? A : B;
+                repo.Git["rev-list --reverse @{upstream}..HEAD"] = (string)r["class"]! == "pushed-parent" ? "" : cycle ? A : B;
+                repo.Git[$"rev-list --no-walk --parents {A}"] = $"{A} {C}";
+            }
+            var got = R5(command, repo) is not null;
             if (got != (bool)r["refuse"]!) off.Add($"#{r["n"]} {r["at"]} {r["class"]}: {(got ? "refused" : "allowed")}");
         }
         Assert.True(off.Count == 0, string.Join("\n", off));
@@ -397,11 +408,14 @@ public sealed class CommitProofGuardTests : IDisposable
         Assert.Contains("R5: git", File.ReadAllText($"{_t}/hook.log"));
     }
 
-    /// <summary>Real git and the real board read (rolled back): a repo with A then B on main, A approved a minute ago.</summary>
+    /// <summary>Real git and the real board read (rolled back): A committed on main and approved a minute ago. The hook runs BEFORE
+    /// the command, so `git commit ... &amp;&amp; review` is judged while B does not exist yet (review 6176): with A unpushed, then pushed;
+    /// then B committed and reviewed on its own; then allowed once develop holds A.</summary>
     [Fact]
-    public void R5_OnRealGitAndTheBoard_RefusesOnItsOwnLine_AllowsOnceDevelopHoldsTheParent()
+    public void R5_OnRealGitAndTheBoard_RefusesOnItsOwnLine_BeforeTheCommitExists_AllowsOnceDevelopHoldsTheParent()
     {
         var root = $"{_t}/r5-{Guid.NewGuid().ToString("N")[..12]}";
+        var remote = $"{_t}/remote-{Guid.NewGuid().ToString("N")[..8]}.git";
         Directory.CreateDirectory(root);
         string Git(params string[] args)
         {
@@ -412,23 +426,34 @@ public sealed class CommitProofGuardTests : IDisposable
         Git("init", "-q", "-b", "main");
         Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "A");
         var a = Git("rev-parse", "HEAD");
-        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "B");
         using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         using (var c = board.Command($"INSERT oversight.Review (Repo, Sha, ReviewerSession, Verdict, Summary, RecordedBy, RecordedAtUtc) "
                                      + $"VALUES (N'{Path.GetFileName(root)}', '{a}', N'zz-test-r5', N'approve', N'test', N'zz-test', DATEADD(minute, -1, SYSDATETIMEOFFSET()))"))
             c.ExecuteNonQuery();
-        var reader = (BoardTimeGuard.BoardReader)(select =>
-        {
-            using var c = board.Command(select);
-            using var rd = c.ExecuteReader();
-            var rows = new List<IReadOnlyDictionary<string, object?>>();
-            while (rd.Read()) rows.Add(Enumerable.Range(0, rd.FieldCount).ToDictionary(i => rd.GetName(i), i => rd.IsDBNull(i) ? null : rd.GetValue(i)));
-            return rows;
-        });
-        var world = CommitProofGuard.ReviewWorld.Live(reader);
-        Assert.Equal(CommitProofGuard.OnceRule, CommitProofGuard.ReviewOnce("Bash", Quoted, root, world)!.Refusal?.Rule);
+        var world = CommitProofGuard.ReviewWorld.Live(s => BoardTimeGuard.ReadRows(board, s));
+        string? Judge(string command) => CommitProofGuard.ReviewOnce("Bash", command, root, world)!.Refusal?.Rule;
+        var chained = "git add -A && git commit -q -m \"B\" && " + Quoted + " 2>&1 | tail -8";
+        Assert.Equal(CommitProofGuard.OnceRule, Judge(chained));                            // A unpushed and approved: the range holds no pending commit yet
+        Assert.Null(Judge("git commit -q -m \"B\" -- x && " + Quoted + " --shas " + a[..10]));   // --shas names only A, approved: nothing to review
+        Git("init", "-q", "--bare", remote);
+        Git("remote", "add", "origin", remote);
+        Git("push", "-q", "-u", "origin", "main");
+        Assert.Equal(CommitProofGuard.OnceRule, Judge(chained));                            // A pushed: the range is empty until B is made
+        Assert.Null(Judge(Quoted));                                                         // nothing unpushed, no commit coming
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "B");
+        Assert.Equal(CommitProofGuard.OnceRule, Judge(Quoted));                             // B made, reviewed on its own
         Git("branch", "develop", a);
-        Assert.Null(CommitProofGuard.ReviewOnce("Bash", Quoted, root, world)!.Refusal);
+        Assert.Null(Judge(Quoted));                                                         // A is develop's: B is a branch's first commit
+        Assert.Null(Judge(chained));
+    }
+
+    [Fact]
+    public void R5_TheOverride_QuotedInACommitMessage_LiftsNothing()
+    {
+        var command = $"git commit -q -m \"{CommitProofGuard.OverrideVar}=\\\"a new piece the lead asked for after the push\\\"\" && {Quoted}";
+        var once = Once(command, new FakeRepo())!;
+        Assert.Null(once.Override);
+        Assert.Equal(CommitProofGuard.OnceRule, once.Refusal?.Rule);
     }
 
     [Fact]
