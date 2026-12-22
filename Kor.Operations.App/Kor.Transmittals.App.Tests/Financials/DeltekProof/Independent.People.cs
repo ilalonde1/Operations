@@ -1,0 +1,267 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Kor.Operations.App.Tests.Financials.DeltekProof;
+
+/// <summary>Staff Utilization and Analytics. A score is a KOR method, not a Deltek figure: its inputs are summed here from raw rows,
+/// then the PUBLISHED formula is worked again for every person, with this file's own solver.</summary>
+internal sealed partial class Independent
+{
+    private static bool BillableTime(Time t) => t.Code is not (70 or 80) && ClientJob(t.W1);
+
+    private void Staff()
+    {
+        var active = _company.Where(c => c.Value.Active).Select(c => c.Key).ToList();
+        var byPerson = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).ToLookup(t => t.Emp, Ic);
+        var ytd = (_today - new DateTime(_today.Year, 1, 1)).Days + 1;
+        foreach (var (label, days) in new[] { ("4 weeks", 28), ("8 weeks", 56), ("12 weeks", 84), ("26 weeks", 182), ("52 weeks", 364), ("Year to date", ytd) })
+        {
+            var p = $"8 Staff Utilization / {label} / ";
+            foreach (var id in active)
+            {
+                double Since(int n) => byPerson[id].Where(t => t.Date >= _today.AddDays(1 - n)).Sum(t => t.Hours);
+                var rows = byPerson[id].Where(t => t.Date >= _today.AddDays(1 - days)).ToList();
+                var weeks = days / 7.0;
+                var hours = rows.Sum(t => t.Hours);
+                var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
+                var billable = rows.Where(BillableTime).Sum(t => t.Hours);
+                var cost = (double)rows.Sum(t => t.Amount * JobFx(t.W1));
+                var available = 37.5 * weeks - leave;
+                _f.Put(p + "This Week [h]", id, Since(7));
+                _f.Put(p + "4-Wk Avg [h]", id, Since(28) / 4);
+                _f.Put(p + "Period Total [h]", id, hours);
+                _f.Put(p + "Period Avg [h]", id, hours / weeks);
+                _f.Put(p + "Overtime [h]", id, rows.Sum(t => t.Ot));
+                _f.Put(p + "Leave [h]", id, leave);
+                _f.Put(p + "Labor Cost [$]", id, cost);
+                _f.Put(p + "OT Cost [$]", id, (double)rows.Sum(t => t.OtAmt * JobFx(t.W1)));
+                _f.Put(p + "Cost per billable hour [$]", id, billable > 0 ? cost / billable : (double?)null);
+                _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
+                _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
+                _f.Put(p + "Utilization % [r]", id, rows.Count == 0 || available < 37.5 ? null : (hours - leave) / available);
+            }
+        }
+    }
+
+    private sealed class Past
+    {
+        public Job J = null!;
+        public double Fx, Fee, Billed, Posted, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
+        public double Production => Eng + Draft;
+        public double PerHour => Production > 0 ? Billed / Production : 0;
+    }
+
+    private void Analytics()
+    {
+        foreach (var (old, now) in ApprovedLinks) _f.Put("9 Analytics / approved ID links [n]", old + ">" + now, 1.0);
+        var time = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).ToList();
+        var byJob = time.ToLookup(t => t.W1, Ic);
+        var arByJob = _ar.ToLookup(a => a.W1, Ic);
+        double CostRate(string id) => id.StartsWith("P", StringComparison.OrdinalIgnoreCase) ? PartnerCost : _company.TryGetValue(id, out var c) ? c.Cost : 0;
+        var past = new Dictionary<string, Past>(Ic);
+        foreach (var j in Jobs.Values)
+        {
+            var rows = byJob[j.W1].ToList();
+            var x = new Past { J = j, Fx = j.Fx, Fee = j.PublishedFee * j.Fx, Billed = j.Billed * j.Fx, Posted = j.Posted * j.Fx, Sub = j.Sub * j.Fx, EngBudget = j.EngBudget, DraftBudget = j.DraftBudget, Ar = j.Ar * j.Fx };
+            x.Eng = rows.Where(t => t.Code is 10 or 30).Sum(t => t.Hours);
+            x.Draft = rows.Where(t => t.Code == 20).Sum(t => t.Hours);
+            x.All = rows.Sum(t => t.Hours);
+            x.Cost = rows.Where(t => t.Emp.Length > 0 && BillableTime(t)).Sum(t => t.Hours * CostRate(t.Emp));
+            x.Old = (double)arByJob[j.W1].Where(a => OpenAr(a) && DaysOld(a.Age) > 90).Sum(a => a.Balance) * j.Fx;
+            foreach (var inv in arByJob[j.W1].GroupBy(a => a.Invoice, Ic))
+            {
+                var balance = (double)inv.Sum(a => a.Balance) * j.Fx;
+                if (inv.Sum(a => a.Balance) <= 0.004m) continue;
+                x.Owed += balance;
+                if (DaysOld(inv.Max(a => a.Age)) > 90) x.OwedOld += balance;
+            }
+            past[j.W1] = x;
+        }
+
+        const string p = "9 Analytics / project totals / ";
+        foreach (var x in past.Values)
+        {
+            var k = x.J.W1;
+            _f.Put(p + "every job, Total Fee [$]", k, x.Fee);
+            _f.Put(p + "every job, Billed [$]", k, x.Billed);
+            _f.Put(p + "every job, Labour cost [$]", k, x.Cost);
+            _f.Put(p + "every job, Margin (posted billing less cost) [$]", k, x.Posted - x.Cost);
+            _f.Put(p + "every job, Eng hours [h]", k, x.Eng);
+            _f.Put(p + "every job, Draft hours [h]", k, x.Draft);
+            _f.Put(p + "every job, All hours [h]", k, x.All);
+            _f.Put(p + "every job, Fee per hour [$]", k, Ratio(x.Fee, x.Production));
+            _f.Put(p + "every job, Net fee per hour [$]", k, Ratio(x.Fee - x.Sub, x.Production));
+            _f.Put(p + "every job, Sub cost [$]", k, x.Sub);
+            _f.Put(p + "every job, AR [$]", k, x.Ar);
+            _f.Put(p + "every job, AR 90+ [$]", k, x.Old);
+        }
+        var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
+        var sample = shown.Where(x => x.Production >= 50).ToList();
+        var closed = sample.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
+        _f.One(p + "Projects shown [n]", (double)shown.Count);
+        _f.One(p + "Total Fee [$]", shown.Sum(x => x.Fee));
+        _f.One(p + "Eng share [r]", shown.Sum(x => x.Eng) / shown.Sum(x => x.Production));
+        _f.One(p + "Median fee per hour [$]", Median(sample.Select(x => x.Fee / x.Production)));
+        _f.One(p + "Median fee per hour, jobs in the sample [n]", (double)sample.Count);
+        _f.One(p + "Budget accuracy, KOR method [r]", (double)closed.Count(r => r is >= 0.5 and <= 1.5) / closed.Count);
+        _f.One(p + "Typical error, KOR method [r]", Median(closed.Select(r => Math.Abs(r - 1))));
+        // "Firm billable %": every hour ever booked, every employee, as its definition says (no date limit is stated).
+        var ever = _time.Where(t => !t.Rejected && t.Date.HasValue).ToList();
+        _f.One(p + "Firm billable % [r]", ever.Where(BillableTime).Sum(t => t.Hours) / ever.Sum(t => t.Hours));
+        _f.One(p + "Total sub cost [$]", shown.Sum(x => x.Sub));
+        _f.One(p + "Total AR outstanding [$]", shown.Sum(x => x.Ar));
+
+        Managers("PM Summary", shown, x => PersonName(x.J.M.Pm), x => (x.EngBudget, x.Eng));
+        Managers("DM Summary", shown, x => PersonName(x.J.Dm), x => (x.DraftBudget, x.Draft));
+        People(past, time);
+    }
+
+    private void Managers(string view, List<Past> shown, Func<Past, string> who, Func<Past, (double Budget, double Hours)> scored)
+    {
+        var p = $"9 Analytics / {view} / ";
+        var groups = shown.Where(x => who(x).Length > 0).GroupBy(who, Ic).Select(g =>
+        {
+            var rated = g.Select(scored).Where(b => b.Budget > 0).ToList();
+            var estimated = rated.Where(b => b.Hours > 0).ToList();
+            return (Name: g.Key, Rows: g.ToList(), PerHour: g.Sum(x => x.Fee) / g.Sum(x => x.Production),
+                Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,
+                Error: estimated.Count == 0 ? (double?)null : estimated.Average(b => Math.Abs(b.Budget - b.Hours)),
+                Ar: g.Sum(x => x.Owed) > 0 ? 100 * (1 - g.Sum(x => x.OwedOld) / g.Sum(x => x.Owed)) : 100);
+        }).ToList();
+        // Rank share 0-100: beaten by none = 100, ties share the middle.
+        static double Rank(double mine, List<double> all, bool lowIsGood)
+            => all.Count < 2 ? 50 : 100 * (all.Count(v => lowIsGood ? v > mine : v < mine) + 0.5 * (all.Count(v => v == mine) - 1)) / (all.Count - 1);
+        var errors = groups.Where(g => g.Error.HasValue).Select(g => g.Error!.Value).ToList();
+        var rates = groups.Where(g => g.PerHour > 0).Select(g => g.PerHour).ToList();
+        foreach (var g in groups)
+        {
+            var estimation = g.Error is double e ? Rank(e, errors, true) : 50;
+            var revenue = g.PerHour > 0 ? Rank(g.PerHour, rates, false) : 50;
+            _f.Put(p + "Projects [n]", g.Name, (double)g.Rows.Count);
+            _f.Put(p + "Total Fee [$]", g.Name, g.Rows.Sum(x => x.Fee));
+            _f.Put(p + "% Billed [r]", g.Name, g.Rows.Sum(x => x.Billed) / g.Rows.Sum(x => x.Fee));
+            _f.Put(p + "Eng hours [h]", g.Name, g.Rows.Sum(x => x.Eng));
+            _f.Put(p + "Draft hours [h]", g.Name, g.Rows.Sum(x => x.Draft));
+            _f.Put(p + "Fee per hour [$]", g.Name, g.PerHour);
+            _f.Put(p + "Sub % of fee [r]", g.Name, g.Rows.Sum(x => x.Sub) / g.Rows.Sum(x => x.Fee));
+            _f.Put(p + "AR 90+ [$]", g.Name, g.Rows.Sum(x => x.Old));
+            _f.Put(p + "Score part Delivery, KOR method [r]", g.Name, g.Delivery);
+            _f.Put(p + "Score part Estimation, KOR method [r]", g.Name, estimation);
+            _f.Put(p + "Score part Revenue, KOR method [r]", g.Name, revenue);
+            _f.Put(p + "Score part AR, KOR method [r]", g.Name, g.Ar);
+            _f.Put(p + "Score, KOR method [n]", g.Name, Math.Round(0.3 * g.Delivery + 0.3 * estimation + 0.2 * revenue + 0.2 * g.Ar, 0));
+        }
+    }
+
+
+    private void People(Dictionary<string, Past> past, List<Time> time)
+    {
+        const string p = "9 Analytics / Performance Summary / ";
+        foreach (var row in Grade(past, time))
+        {
+            _f.Put(p + "Projects [n]", row.Id, (double)row.Jobs);
+            _f.Put(p + "Eng hours, 24 months [h]", row.Id, row.Eng);
+            _f.Put(p + "Draft hours, 24 months [h]", row.Id, row.Draft);
+            _f.Put(p + "Billable hours incl. half BD [h]", row.Id, row.Billable);
+            _f.Put(p + "BD hours [h]", row.Id, row.BdHours);
+            _f.Put(p + "Leave hours [h]", row.Id, row.LeaveHours);
+            _f.Put(p + "Available hours [h]", row.Id, row.Available);
+            _f.Put(p + "Billable % [r]", row.Id, row.Available > 0 ? row.Billable / row.Available : 0);
+            _f.Put(p + "Fee credited [$]", row.Id, row.Credit);
+            _f.Put(p + "Value index, KOR method [r]", row.Id, row.Value);
+            _f.Put(p + "Score, KOR method [n]", row.Id, row.Score);
+        }
+    }
+
+    private sealed record Person(string Id, int Jobs, double Eng, double Draft, double Billable, double BdHours, double LeaveHours, double Available, double Credit, double Value, double? Score);
+
+    private List<Person> Grade(Dictionary<string, Past> past, List<Time> time)
+    {
+        var since = _today.AddMonths(-24);
+        string Who(string id) => ApprovedLinks.GetValueOrDefault(id, id);
+        static int Band(double fee) => fee < 25e3 ? 0 : fee < 50e3 ? 1 : fee < 100e3 ? 2 : fee < 250e3 ? 3 : fee < 500e3 ? 4 : fee < 1e6 ? 5 : 6;
+        var typical = past.Values.Where(x => x.Production >= 50 && x.Billed > 0).GroupBy(x => Band(x.Fee)).ToDictionary(g => g.Key, g => Median(g.Select(x => x.PerHour)));
+        double? Index(Past x) => typical.TryGetValue(Band(x.Fee), out var m) && m > 0 ? Math.Min(3, x.PerHour / m) : null;
+
+        var recent = time.Where(t => t.Date >= since && t.Emp.Length > 0).ToList();
+        var made = recent.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).ToList();
+        // The value half: each job's ln(billed per hour / typical for its size) against each person's share of its hours.
+        // A person's hours on a job count per Deltek ID, only where that ID's net is above zero.
+        var teams = made.GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], Team: g.GroupBy(t => t.Emp, Ic).Select(e => (e.Key, H: e.Sum(t => t.Hours))).Where(e => e.H > 0)
+                .GroupBy(e => Who(e.Key), Ic).ToDictionary(e => e.Key, e => e.Sum(v => v.H), Ic)))
+            .Where(t => t.Team.Values.Sum() >= 50 && t.X.Billed > 0 && Index(t.X).HasValue).ToList();
+        var people = teams.SelectMany(t => t.Team.Keys).Distinct(Ic).ToList();
+        var at = people.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, Ic);
+        var n = people.Count;
+        var a = new double[n, n];
+        var b = new double[n];
+        for (var i = 0; i < n; i++) a[i, i] = 8;   // the published ridge strength
+        foreach (var (x, team) in teams)
+        {
+            var total = team.Values.Sum();
+            var w = Math.Min(total, 1000) / 1000;
+            var y = Math.Log(Math.Clamp(Index(x)!.Value, 1.0 / 3, 3));
+            foreach (var (one, h1) in team)
+            {
+                b[at[one]] += w * h1 / total * y;
+                foreach (var (two, h2) in team) a[at[one], at[two]] += w * h1 / total * h2 / total;
+            }
+        }
+        var effect = Solve(a, b);
+        var value = people.ToDictionary(id => id, id => Math.Exp(effect[at[id]]), Ic);
+
+        var rows = new List<(Person P, string Role, bool Graded)>();
+        foreach (var id in time.Where(t => t.Emp.Length > 0).Select(t => Who(t.Emp)).Distinct(Ic))
+        {
+            if (_company.TryGetValue(id, out var c) && !c.Active) continue;
+            var ids = ApprovedLinks.Where(l => Ic.Equals(l.Value, id)).Select(l => l.Key).Append(id).ToList();
+            if (ids.Any(NotListed.Contains)) continue;
+            var mine = recent.Where(t => ids.Contains(t.Emp, Ic)).ToList();
+            var jobs = made.Where(t => ids.Contains(t.Emp, Ic)).GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], H: g.Sum(t => t.Hours))).Where(g => Math.Abs(g.H) > 0.004).ToList();
+            var eng = Math.Max(0, mine.Where(t => t.Code is 10 or 30 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
+            var draft = Math.Max(0, mine.Where(t => t.Code == 20 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
+            var bd = mine.Where(t => Bd.Contains(t.W1)).Sum(t => t.Hours);
+            var leave = mine.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
+            var billable = mine.Where(BillableTime).Sum(t => t.Hours) + 0.5 * bd;
+            var available = Math.Max(0, mine.Sum(t => t.Hours) - leave);
+            var career = time.Where(t => ids.Contains(t.Emp, Ic) && t.Code is 10 or 20 or 30 && ids.Contains(t.Emp, Ic) && past.ContainsKey(t.W1)).Sum(t => t.Hours);
+            var count = jobs.Count(g => g.H > 0);
+            if (!(available > 0 && count > 0) && career <= 0) continue;
+            rows.Add((new Person(id, count, eng, draft, billable, bd, leave, available, jobs.Sum(g => g.H * g.X.PerHour), value.GetValueOrDefault(id, 1), null),
+                eng >= draft ? "Engineering" : "Drafting", eng + draft >= 500 && value.ContainsKey(id)));
+        }
+        var result = new List<Person>();
+        foreach (var role in rows.GroupBy(r => r.Graded ? r.Role : ""))
+        {
+            var typicalBillable = Median(role.Select(r => r.P.Billable / r.P.Available));
+            var typicalValue = Median(role.Select(r => r.P.Value));
+            foreach (var r in role)
+                result.Add(!r.Graded || role.Count() < 2 ? r.P : r.P with
+                {
+                    Score = Math.Round(Math.Clamp(75 + 0.4 * (r.P.Billable / r.P.Available / typicalBillable * 100 - 100) + 0.6 * (r.P.Value / typicalValue * 100 - 100), 0, 100), 0),
+                });
+        }
+        return result;
+    }
+
+    /// <summary>Solves a symmetric positive system by Cholesky (the app uses Gauss-Jordan, so the two cannot share a slip).</summary>
+    private static double[] Solve(double[,] a, double[] b)
+    {
+        var n = b.Length;
+        var l = new double[n, n];
+        for (var i = 0; i < n; i++)
+            for (var j = 0; j <= i; j++)
+            {
+                var s = a[i, j];
+                for (var k = 0; k < j; k++) s -= l[i, k] * l[j, k];
+                l[i, j] = i == j ? Math.Sqrt(s) : s / l[j, j];
+            }
+        var x = (double[])b.Clone();
+        for (var i = 0; i < n; i++) { for (var k = 0; k < i; k++) x[i] -= l[i, k] * x[k]; x[i] /= l[i, i]; }
+        for (var i = n - 1; i >= 0; i--) { for (var k = i + 1; k < n; k++) x[i] -= l[k, i] * x[k]; x[i] /= l[i, i]; }
+        return x;
+    }
+}

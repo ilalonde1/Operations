@@ -1,0 +1,464 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace Kor.Operations.App.Tests.Financials.DeltekProof;
+
+/// <summary>Executive Summary, the two P&amp;Ls, Clients, Partner Financials and the Collections picker, from raw rows.</summary>
+internal sealed partial class Independent
+{
+    private bool OpenAr(Receivable a) => Math.Abs(a.Balance) > 0.004m;
+
+    private void ExecutiveScoped(string scope, List<Job> jobs)
+    {
+        var p = $"2 Executive / {scope} / ";
+        var mine = jobs.ToDictionary(j => j.W1, j => j, Ic);
+        var fees = jobs.Sum(j => j.Fee * j.Fx);
+        var billed = jobs.Sum(j => j.Billed * j.Fx);
+        _f.One(p + "Backlog as shown [$0]", fees - billed);
+        _f.One(p + "Billings To Date as shown [$0]", billed);
+        _f.Declare(p + "Over budget by job, hours over [h]");
+        foreach (var j in jobs)
+        {
+            var left = (j.Fee - j.Billed) * j.Fx;
+            if (Math.Abs(left) > 0.004) _f.Put(p + "Backlog by job [$]", j.W1, left);
+            if (Math.Abs(j.Billed * j.Fx) > 0.004)
+            {
+                _f.Put(p + "Billings by job [$]", j.W1, j.Billed * j.Fx);
+                _f.Put(p + "Billings by job, share [r]", j.W1, j.Billed * j.Fx / billed);
+            }
+            if (j.EngBudget > 0 && j.Eng > j.EngBudget) _f.Put(p + "Over budget by job, hours over [h]", j.W1, j.Eng - j.EngBudget);
+        }
+        var over = (double)jobs.Count(j => j.EngBudget > 0 && j.Eng > j.EngBudget);
+        _f.One(p + "Portfolio Delivery Risk [n]", (double)jobs.Count(j => j.Level <= 1));
+        _f.One(p + "Projects Over Budget [n]", over);
+        _f.One(p + "Alert Projects Over Budget [n]", over);
+
+        var rows = _postings.Where(x => mine.ContainsKey(x.W1)).ToList();
+        // Closed months only: the month's last day is before today.
+        var last = rows.Where(x => IsMonth(x.Period, out var m) && new DateTime(m / 100, m % 100, 1).AddMonths(1) <= _today).Max(x => int.Parse(x.Period, CultureInfo.InvariantCulture));
+        double Sum(int from, int to, Func<Posting, decimal> what) => (double)rows.Where(x => IsMonth(x.Period, out var m) && m >= from && m <= to).Sum(x => what(x) * JobFx(x.W1));
+        var from3 = AddMonths(last, -2);
+        _f.One(p + "Latest period [n]", (double)last);
+        _f.One(p + "Earned, latest period [$]", Sum(last, last, x => x.Fee));
+        _f.One(p + "Earned, last 3 periods [$]", Sum(from3, last, x => x.Fee));
+        _f.One(p + "Invoiced, latest period [$]", Sum(last, last, x => x.Billed));
+        var billed3 = Sum(from3, last, x => x.Billed);
+        _f.One(p + "Invoiced, last 3 periods [$]", billed3);
+        _f.One(p + "Unbilled gap, last 3 periods [$]", Sum(from3, last, x => x.Fee) - billed3);
+        for (var i = 0; i < 12; i++)
+        {
+            var m = AddMonths(last, i - 11);
+            _f.Put(p + "Earned trend [$]", $"{i:00}", Sum(m, m, x => x.Fee));
+            _f.Put(p + "Invoiced trend [$]", $"{i:00}", Sum(m, m, x => x.Billed));
+            // AR holds each period's change; the balance is every change up to the month, the opening one included.
+            _f.Put(p + "AR trend [$]", $"{i:00}", (double)rows.Where(x => (int.TryParse(x.Period, out var q) ? q : 0) <= m).Sum(x => x.Ar * JobFx(x.W1)));
+        }
+        _f.One(p + "AR Outstanding (Recent Months) as shown [$0]", (double)rows.Where(x => (int.TryParse(x.Period, out var q) ? q : 0) <= last).Sum(x => x.Ar * JobFx(x.W1)));
+        foreach (var (name, what) in new (string, Func<Posting, decimal>)[] { ("Earned by job, last 3 periods [$]", x => x.Fee), ("Invoiced by job, last 3 periods [$]", x => x.Billed) })
+        {
+            _f.Declare(p + name);
+            foreach (var g in rows.Where(x => IsMonth(x.Period, out var m) && m >= from3 && m <= last).GroupBy(x => x.W1, Ic))
+            {
+                var v = (double)g.Sum(x => what(x) * JobFx(x.W1));
+                if (Math.Abs(v) > 0.004) _f.Put(p + name, g.Key, v);
+            }
+        }
+        _f.One(p + "Real-time invoiced since the latest period [$]", (double)Invoices.Where(e => mine.ContainsKey(e.W1) && e.Period > last).Sum(e => -e.Amount * Fx(e.Org)));
+        var arScope = jobs.Sum(j => j.Ar * j.Fx);
+        _f.One(p + "AR of the jobs in scope [$]", arScope);
+        _f.One(p + "Collection exposure [r]", billed3 > 0.004 ? arScope / billed3 : (double?)null);
+
+        var burn = jobs.Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
+        var fires = burn >= 0.60 && burn - billed / fees >= 0.15;
+        _f.One(p + "Alert Billing Lagging Burn, shown or not [n]", fires ? 1.0 : 0.0);
+        _f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", fires ? jobs.Count(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15) : (double?)null);
+    }
+
+    private void ExecutiveFirmWide()
+    {
+        const string p = "2 Executive / firm-wide / ";
+        // Cash: accounts 1110, 1120 and 1170 only (Ian's ruling), each in its bank record's org.
+        var banks = _raw.Rows("Bank").Select(r => (Account: r[1].Trim(), Org: r[2].Trim())).Where(b => CashAccounts.Contains(b.Account[..4])).Distinct().ToList();
+        bool Mine(string account, string org, (string Account, string Org) b) => account.StartsWith(b.Account[..4], StringComparison.Ordinal) && org.Equals(b.Org, StringComparison.OrdinalIgnoreCase);
+        var now = P(_today);
+        var latest = _gl.Where(g => g.Period <= now && banks.Any(b => Mine(g.Account, g.Org, b))).Max(g => g.Period);
+        var from = AddMonths(latest, -2);
+        double cad = 0, usd = 0, later = 0;
+        foreach (var b in banks)
+        {
+            var posted = _gl.Where(g => g.Period <= latest && Mine(g.Account, g.Org, b)).Sum(g => g.Amount);
+            var ledgers = _ledger.Where(e => e.Period >= from && e.Date is DateTime d && d.Date <= _today && Mine(e.Account, e.Org, b)).Sum(e => e.Amount);
+            var held = _gl.Where(g => g.Period >= from && g.Period <= latest && Mine(g.Account, g.Org, b)).Sum(g => g.Amount);
+            var balance = (double)(posted + ledgers - held);
+            _f.Put(p + "Cash by account [$]", $"{b.Account}/{b.Org}", balance);
+            if (IsUsa(b.Org)) usd += balance; else cad += balance;
+            later += (double)((ledgers - held) * Fx(b.Org));
+            // A second route to the same balance: every ledger line ever booked to the account, to today, with no summary at all.
+            _notes.Add($"Cash {b.Account} {b.Org}: {balance:#,0.00} by the summary plus later lines; {_ledger.Where(e => e.Date is DateTime d && d.Date <= _today && Mine(e.Account, e.Org, b)).Sum(e => e.Amount):#,0.00} by every ledger line to today");
+        }
+        var cash = cad + usd * (double)Usd;
+        _f.One(p + "Cash Position [$]", cash);
+        _f.One(p + "Cash Position as shown [$0]", cash);
+        _f.One(p + "Cash, CAD accounts [$]", cad);
+        _f.One(p + "Cash, USD accounts [$]", usd);
+        _f.One(p + "Cash, not yet in the summary [$]", later);
+        var periods = _gl.Where(g => g.Period <= latest && banks.Any(b => Mine(g.Account, g.Org, b))).Select(g => g.Period).Distinct().OrderByDescending(x => x).Take(12).ToList();
+        foreach (var m in periods)
+            _f.Put(p + "Cash month-ends [$]", m.ToString(CultureInfo.InvariantCulture), (double)_gl.Where(g => g.Period <= m && banks.Any(b => Mine(g.Account, g.Org, b))).Sum(g => g.Amount * Fx(g.Org)));
+
+        // Receivables: open balances, USD jobs converted by the job's org, aged on the due date (else the invoice date).
+        var open = _ar.Where(OpenAr).ToList();
+        var ar = (double)open.Sum(a => a.Balance * JobFx(a.W1));
+        var over60 = (double)open.Where(a => DaysOld(a.Age) > 60).Sum(a => a.Balance * JobFx(a.W1));
+        _f.One(p + "AR Outstanding [$]", ar);
+        _f.One(p + "AR Outstanding as shown [$0]", ar);
+        _f.One(p + "AR, CAD jobs [$]", (double)open.Where(a => JobFx(a.W1) == 1m).Sum(a => a.Balance));
+        _f.One(p + "AR, USD jobs [$]", (double)open.Where(a => JobFx(a.W1) != 1m).Sum(a => a.Balance));
+        _f.One(p + "AR over 60 days [$]", over60);
+        _f.One(p + "AR over 60 days as shown [$0]", over60);
+        _f.One(p + "Alert AR over 60 days [$0]", over60);
+        _f.One(p + "Liquidity as shown [$0]", cash + ar);
+        foreach (var g in open.GroupBy(a => a.W1, Ic))
+        {
+            double Between(int lo, int hi) => (double)g.Where(a => a.Age.HasValue && DaysOld(a.Age) >= lo && DaysOld(a.Age) <= hi).Sum(a => a.Balance * JobFx(a.W1));
+            var parts = new[] { (double)g.Sum(a => a.Balance * JobFx(a.W1)), Between(int.MinValue + 1, 30), Between(31, 60), Between(61, 90), Between(91, int.MaxValue) };
+            if (parts.All(v => Math.Abs(v) < 0.005)) continue;
+            foreach (var (name, v) in new[] { "total", "0-30", "31-60", "61-90", "90+" }.Zip(parts)) _f.Put(p + $"AR by job, {name} [$]", g.Key, v);
+        }
+        foreach (var g in open.GroupBy(a => a.W1 + "/" + a.Invoice, Ic)) _f.Put(p + "AR by invoice [$]", g.Key, (double)g.Sum(a => a.Balance * JobFx(a.W1)));
+
+        // The 12 whole months before this one.
+        var end = new DateTime(_today.Year, _today.Month, 1);
+        var start = end.AddMonths(-12);
+        var revenue = (double)Invoices.Where(e => e.Period >= P(start) && e.Period < P(end)).Sum(e => -e.Amount * Fx(e.Org));
+        var labour = (double)_time.Where(t => !t.Rejected && t.Emp.Length > 0 && t.Date >= start && t.Date < end && t.Code is not (70 or 80) && ClientJob(t.W1)).Sum(t => t.Amount * JobFx(t.W1));
+        _f.One(p + "Net service revenue, 12 months [$]", revenue);
+        _f.One(p + "Direct labour cost, 12 months [$]", labour);
+        _f.One(p + "Net Multiplier [r]", revenue / labour);
+        _f.One(p + "Net Multiplier as shown [2dp]", revenue / labour);
+        _f.One(p + "Labor Margin as shown [$0]", revenue - labour);
+        _f.One(p + "Days Sales Outstanding [r]", ar / revenue * 365);
+
+        var lastPosted = _gl.Max(g => g.Period);
+        var gl = GlLines(1500, AddMonths(lastPosted, -11), lastPosted, "");
+        var income = (double)gl.Where(l => l.Type is 4 or 8).Sum(l => l.Amount);
+        var spend = -(double)gl.Where(l => l.Type is 5 or 6 or 7).Sum(l => l.Amount) - (double)Unmapped(1500, AddMonths(lastPosted, -11), lastPosted, "").Sum(u => u.Amount);
+        _f.One(p + "Net Income 12 months, revenue [$]", income);
+        _f.One(p + "Net Income 12 months, expenses [$]", spend);
+        _f.One(p + "Net Income 12 months [$]", income - spend);
+        _f.One(p + "Net Income as shown [$0]", income - spend);
+        _notes.Add($"GL net income {AddMonths(lastPosted, -11)}..{lastPosted}: {income - spend:#,0.00} by Income Statement table 1500; {-_gl.Where(g => g.Period >= AddMonths(lastPosted, -11) && g.Period <= lastPosted && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9').Sum(g => g.Amount * Fx(g.Org)):#,0.00} by a plain sum of accounts 4000 to 9999");
+
+        // Utilization: the 30 whole days before today, active staff only.
+        var window = _time.Where(t => !t.Rejected && t.Emp.Length > 0 && t.Date >= _today.AddDays(-30) && t.Date < _today && (!_company.TryGetValue(t.Emp, out var c) || c.Active)).ToList();
+        bool Billable(Time t) => t.Code is not (70 or 80) && ClientJob(t.W1);
+        var total = window.Sum(t => t.Hours);
+        var billable = window.Where(Billable).Sum(t => t.Hours);
+        _f.One(p + "Utilization [r]", billable / total);
+        _f.One(p + "Utilization as shown [%1]", billable / total);
+        _f.One(p + "Utilization billable hours [h]", billable);
+        _f.One(p + "Utilization total hours [h]", total);
+        foreach (var g in window.GroupBy(t => t.W1.Length == 0 ? "(no project)" : t.W1, Ic))
+        {
+            var (a, b) = (g.Sum(t => t.Hours), g.Where(Billable).Sum(t => t.Hours));
+            if (Math.Abs(a) < 0.004 && Math.Abs(b) < 0.004) continue;
+            _f.Put(p + "Utilization by job, total [h]", g.Key, a);
+            _f.Put(p + "Utilization by job, billable [h]", g.Key, b);
+        }
+    }
+
+    private readonly List<string> _notes = new();
+
+    internal decimal CashMonthEnd(int period, string account) => _gl.Where(g => g.Period <= period && g.Account.StartsWith(account, StringComparison.Ordinal)).Sum(g => g.Amount);
+
+    private void BilledPnl()
+    {
+        var (from, to) = AppFigures.BilledDefault(_today);
+        var months = Enumerable.Range(0, 12).Select(i => AddMonths(P(from), i)).Where(m => m <= P(to)).ToList();
+        static bool Expense(Entry e) => e.A4 is "8200" or "8300" || (e.A4.Length == 4 && e.A4[0] is '5' or '6' or '7' && e.A4 is not ("7290" or "7970"));
+        static bool Other(Entry e) => e.A4 == "7970" || (e.A4.Length == 4 && e.A4[0] == '8' && e.A4 is not ("8200" or "8300"));
+        foreach (var org in new[] { "CAD", "USA", "BCC", "" })
+        {
+            var p = $"3 Billed P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
+            // What Deltek marks "do not post to the general ledger" is not an expense of the company: it is a second copy (see the notes).
+            bool InOrg(string o) => org.Length == 0 ? o.ToUpperInvariant() is "CAD" or "USA" or "BCC" : o.Equals(org, StringComparison.OrdinalIgnoreCase);
+            decimal Rate(string o) => org.Length == 0 ? Fx(o) : 1m;
+            var range = _ledger.Where(e => e.Period >= P(from) && e.Period <= P(to) && InOrg(e.Org)).ToList();
+            var parts = new (string Section, List<Entry> Rows, int Sign)[]
+            {
+                ("Revenue", range.Where(e => e.Ledger == "LedgerAR" && e.Type == "IN" && RevenueAccounts.Contains(e.A4)).ToList(), -1),
+                ("Expenses", range.Where(e => !e.NotInGl && Expense(e)).ToList(), 1),
+                ("Other Income", range.Where(e => !e.NotInGl && Other(e)).ToList(), -1),
+            };
+            var totals = new Dictionary<string, decimal[]>();
+            foreach (var (section, rows, sign) in parts)
+            {
+                totals[section] = months.Select(m => rows.Where(e => e.Period == m).Sum(e => sign * e.Amount * Rate(e.Org))).ToArray();
+                foreach (var g in rows.GroupBy(e => e.Account, Ic))
+                    foreach (var m in months) _f.Put(p + $"{section} by account and month [$]", $"{g.Key}/{m}", (double)g.Where(e => e.Period == m).Sum(e => sign * e.Amount * Rate(e.Org)));
+            }
+            var net = months.Select((_, i) => totals["Revenue"][i] + totals["Other Income"][i] - totals["Expenses"][i]).ToArray();
+            for (var i = 0; i < months.Count; i++)
+            {
+                var m = months[i].ToString(CultureInfo.InvariantCulture);
+                _f.Put(p + "Total Revenue by month [$]", m, totals["Revenue"][i]);
+                _f.Put(p + "Total Expenses by month [$]", m, totals["Expenses"][i]);
+                _f.Put(p + "Total Other Income by month [$]", m, totals["Other Income"][i]);
+                _f.Put(p + "Net Income by month [$]", m, net[i]);
+            }
+            var rev = totals["Revenue"].Sum();
+            _f.One(p + "card Revenue [$]", rev);
+            _f.One(p + "card Expenses [$]", totals["Expenses"].Sum());
+            _f.One(p + "card Net Income [$]", net.Sum());
+            _f.One(p + "card Net Margin [r]", Math.Abs(rev) > 0.01m ? net.Sum() / rev : (decimal?)null);
+            // Current is the latest month in the range with billing; the range starts in January, so year to date is every month to it.
+            var billedTo = Invoices.Where(e => InOrg(e.Org)).Select(e => e.Period).DefaultIfEmpty(0).Max();
+            var at = billedTo == 0 || months.All(m => m > billedTo) ? months.Count - 1 : months.FindLastIndex(m => m <= billedTo);
+            void Columns(string key, decimal[] v)
+            {
+                var prior = at > 0 ? v[at - 1] : (decimal?)null;
+                _f.Put(p + "column Current [$]", key, v[at]);
+                _f.Put(p + "column Prior [$]", key, prior);
+                _f.Put(p + "column MoM [$]", key, v[at] - prior);
+                _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
+                _f.Put(p + "column YTD [$]", key, v.Take(at + 1).Sum());
+                _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
+                _f.Put(p + "column PctOfRevenue [r]", key, totals["Revenue"][at] != 0 ? v[at] / totals["Revenue"][at] : null);
+            }
+            foreach (var (section, rows, sign) in parts)
+            {
+                Columns("Total " + section, totals[section]);
+                foreach (var g in rows.GroupBy(e => e.Account, Ic)) Columns(section + "/" + g.Key, months.Select(m => g.Where(e => e.Period == m).Sum(e => sign * e.Amount * Rate(e.Org))).ToArray());
+            }
+            Columns("Net Income", net);
+            var posted = _gl.Where(g => g.Period >= P(from) && g.Period <= P(to) && InOrg(g.Org) && g.Account.Length >= 4 && RevenueAccounts.Contains(g.Account[..4])).Sum(g => -g.Amount * Rate(g.Org));
+            _f.One(p + "reconciliation, posted [$]", posted);
+            _f.One(p + "reconciliation, difference [$]", rev - posted);
+            if (org.Length == 0) _notes.Add($"Billed P&L, ledger lines with no org left out of All orgs: {_ledger.Count(e => e.Period >= P(from) && e.Period <= P(to) && e.Org.Length == 0 && e.Ledger != "LedgerAR" && (Expense(e) || Other(e)))} lines, {_ledger.Where(e => e.Period >= P(from) && e.Period <= P(to) && e.Org.Length == 0 && e.Ledger != "LedgerAR" && (Expense(e) || Other(e))).Sum(e => e.Amount):#,0.00}");
+        }
+    }
+
+    private sealed record GlLine(string Section, int Type, string Group, int Period, decimal Amount);
+
+    /// <summary>Income Statement table lines: GLSummary summed over each line group's account ranges, revenue positive.</summary>
+    private List<GlLine> GlLines(int table, int from, int to, string org)
+    {
+        static string Pad(string a) => a.Trim().PadLeft(13, '0');
+        var kinds = _raw.Rows("GLParentGroup").ToDictionary(r => r[0], r => (Name: r[1].Trim(), Type: RawDeltek.Int(r[2])));
+        var sections = _raw.Rows("GLParentHeading").Where(r => RawDeltek.Int(r[0]) == table).Select(r => r[1]).ToList();
+        var groups = _raw.Rows("GLParentDetail").Where(r => RawDeltek.Int(r[0]) == table).Select(r => (Section: r[1], Group: r[2])).ToList();
+        var ranges = _raw.Rows("GLGroupDetail").Where(r => RawDeltek.Int(r[0]) == table).ToLookup(r => r[1], r => (From: Pad(r[2]), To: Pad(r[3])));
+        var gl = _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(g => (g.Account, g.Period)).Select(g => (A: Pad(g.Key.Account), g.Key.Period, Amount: g.Sum(x => -x.Amount * (org.Length == 0 ? Fx(x.Org) : 1m)))).ToList();
+        var months = Enumerable.Range(0, 400).Select(i => AddMonths(from, i)).TakeWhile(m => m <= to).ToList();
+        return (from s in sections from g in groups.Where(g => g.Section == s) from m in months
+                select new GlLine(kinds[s].Name, kinds[s].Type, g.Group, m, gl.Where(x => x.Period == m && ranges[g.Group].Any(r => string.CompareOrdinal(x.A, r.From) >= 0 && string.CompareOrdinal(x.A, r.To) <= 0)).Sum(x => x.Amount))).ToList();
+    }
+
+    /// <summary>Income and expense accounts (4000 to 9999) with money that no line of the table holds: they are in the ledger, not on the statement.</summary>
+    private List<(string Account, string Org, int Period, decimal Amount)> Unmapped(int table, int from, int to, string org)
+    {
+        static string Pad(string a) => a.Trim().PadLeft(13, '0');
+        var sections = _raw.Rows("GLParentHeading").Where(r => RawDeltek.Int(r[0]) == table).Select(r => r[1]).ToHashSet();
+        var groups = _raw.Rows("GLParentDetail").Where(r => RawDeltek.Int(r[0]) == table && sections.Contains(r[1])).Select(r => r[2]).ToHashSet();
+        var ranges = _raw.Rows("GLGroupDetail").Where(r => RawDeltek.Int(r[0]) == table && groups.Contains(r[1])).Select(r => (From: Pad(r[2]), To: Pad(r[3]))).ToList();
+        return _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9' && g.Amount != 0
+                && !ranges.Any(r => string.CompareOrdinal(Pad(g.Account), r.From) >= 0 && string.CompareOrdinal(Pad(g.Account), r.To) <= 0))
+            .Select(g => (g.Account, g.Org, g.Period, -g.Amount * (org.Length == 0 ? Fx(g.Org) : 1m))).ToList();
+    }
+
+    private void GlPnl()
+    {
+        _f.One("3 GL P&L / table opened [n]", 1500.0);
+        var (from, to) = AppFigures.GlDefault(_today);
+        foreach (var org in new[] { "CAD", "USA", "" })
+        {
+            var p = $"3 GL P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
+            var lines = GlLines(1500, P(from), P(to), org);
+            var months = lines.Select(l => l.Period).Distinct().OrderBy(m => m).ToList();
+            var posted = _gl.Where(g => org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)).Max(g => g.Period);
+            var current = months.Last(m => m <= posted);
+            foreach (var l in lines) _f.Put(p + "lines by month [$]", $"{l.Section}/{l.Group}/{l.Period}", l.Amount);
+            foreach (var g in lines.GroupBy(l => (l.Section, l.Period))) _f.Put(p + "section totals by month [$]", $"Total {g.Key.Section}/{g.Key.Period}", g.Sum(l => l.Amount));
+            decimal[] By(Func<GlLine, bool> which) => months.Select(m => lines.Where(l => l.Period == m && which(l)).Sum(l => l.Amount)).ToArray();
+            var income = By(l => l.Type is 4 or 8);
+            var spend = By(l => l.Type is 5 or 6 or 7);
+            foreach (var u in Unmapped(1500, P(from), P(to), org)) (u.Account[0] is '4' or '8' ? income : spend)[months.IndexOf(u.Period)] += u.Amount;
+            var net = income.Zip(spend, (a, b) => a + b).ToArray();
+            var at = months.IndexOf(current);
+            void Columns(string key, decimal[] v)
+            {
+                var prior = at > 0 ? v[at - 1] : (decimal?)null;
+                _f.Put(p + "column Current [$]", key, v[at]);
+                _f.Put(p + "column Prior [$]", key, prior);
+                _f.Put(p + "column MoM [$]", key, v[at] - prior);
+                _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
+                _f.Put(p + "column YTD [$]", key, months.Contains(current / 100 * 100 + 1) ? months.Select((m, i) => m / 100 == current / 100 && m <= current ? v[i] : 0).Sum() : null);
+                _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
+                _f.Put(p + "column PctOfRevenue [r]", key, income[at] != 0 ? v[at] / income[at] : null);
+            }
+            foreach (var g in lines.GroupBy(l => (l.Section, l.Group))) Columns($"{g.Key.Section}/{g.Key.Group}", months.Select(m => g.Where(l => l.Period == m).Sum(l => l.Amount)).ToArray());
+            foreach (var (name, v) in new[] { ("Total Revenue", income), ("Total Expenses", spend), ("Net Income", net) })
+            {
+                Columns(name, v);
+                for (var i = 0; i < months.Count; i++) _f.Put(p + $"{name} by month [$]", months[i].ToString(CultureInfo.InvariantCulture), v[i]);
+            }
+            _f.One(p + "card Revenue [$]", income.Sum());
+            _f.One(p + "card Expenses [$]", -spend.Sum());
+            _f.One(p + "card Net Income [$]", net.Sum());
+            _f.One(p + "card Net Margin [r]", net.Sum() / income.Sum());
+            _notes.Add($"GL P&L {(org.Length == 0 ? "All orgs" : org)} {months[0]}..{months[^1]}: net {net.Sum():#,0.00}; plain sum of accounts 4000 to 9999 {-_gl.Where(g => g.Period >= P(from) && g.Period <= P(to) && (org.Length == 0 || g.Org == org) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9').Sum(g => g.Amount * (org.Length == 0 ? Fx(g.Org) : 1m)):#,0.00}");
+        }
+    }
+
+    private Dictionary<string, string>? _clientOf;
+    /// <summary>A job's client: the client on its most recent invoice, else the one on the job.</summary>
+    private Dictionary<string, string> ClientOf => _clientOf ??= Jobs.Values.ToDictionary(j => j.W1, j => _latestClient.Value.GetValueOrDefault(j.W1) ?? j.M.Client, Ic);
+    private Lazy<Dictionary<string, string>> _latestClient => new(() => _ar.Where(a => a.Client.Length > 0).GroupBy(a => a.W1, Ic)
+        .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Issued ?? a.Due ?? DateTime.MinValue).ThenByDescending(a => a.Invoice, Ic).First().Client, Ic));
+
+    private void Clients()
+    {
+        const string p = "4 Clients / ";
+        var owner = ClientOf;
+        var debts = new Dictionary<string, List<(string W1, double Total, double Old)>>(Ic);
+        foreach (var g in _ar.Where(a => OpenAr(a) && owner.ContainsKey(a.W1)).GroupBy(a => (C: (a.Client.Length > 0 ? a.Client : owner[a.W1]).ToUpperInvariant(), W: a.W1.ToUpperInvariant())))
+        {
+            if (!debts.TryGetValue(g.Key.C, out var list)) debts[g.Key.C] = list = new();
+            list.Add((g.Key.W, (double)g.Sum(a => a.Balance * JobFx(a.W1)), (double)g.Where(a => DaysOld(a.Age) > 90).Sum(a => a.Balance * JobFx(a.W1))));
+        }
+        var rows = Jobs.Values.GroupBy(j => owner[j.W1], Ic).ToDictionary(g => g.Key, g => g.ToList(), Ic);
+        var list2 = new List<(string Id, int N, int Active, double Fee, double Billed, double Owed, double Old, bool Cold)>();
+        foreach (var id in rows.Keys.Union(debts.Keys, Ic))
+        {
+            var jobs = rows.GetValueOrDefault(id) ?? new();
+            var owed = debts.GetValueOrDefault(id) ?? new();
+            double fee = jobs.Sum(j => j.Fee * j.Fx), billed = jobs.Sum(j => j.Billed * j.Fx), ar = owed.Sum(o => o.Total), old = owed.Sum(o => o.Old);
+            if (new[] { fee, billed, ar, old }.All(v => Math.Abs(v) <= 0.004)) continue;
+            var cost = jobs.Sum(j => j.LabourPosted * j.Fx);
+            var profit = billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead;
+            var activity = jobs.Select(j => j.M.Active ? _today : j.M.Close ?? j.M.Open).Max();
+            var active = jobs.Count(j => j.M.Active);
+            list2.Add((id, jobs.Count, active, fee, billed, ar, old, active == 0 && activity is DateTime a && (_today - a).TotalDays > 365));
+            var k = id.Length == 0 ? "(none)" : id;
+            _f.Put(p + "grid Projects [n]", k, (double)jobs.Count);
+            _f.Put(p + "grid Active projects [n]", k, (double)active);
+            _f.Put(p + "grid Lifetime Fee [$]", k, fee);
+            _f.Put(p + "grid Billed [$]", k, billed);
+            _f.Put(p + "grid Average fee [$]", k, jobs.Count > 0 ? fee / jobs.Count : 0);
+            _f.Put(p + "grid % Billed [r]", k, Ratio(billed, fee));
+            _f.Put(p + "grid Multiplier [r]", k, cost > 0.004 ? billed / cost : 0);
+            _f.Put(p + "grid Margin [r]", k, Ratio(profit, billed));
+            _f.Put(p + "grid Profit [$]", k, profit);
+            _f.Put(p + "grid Outstanding [$]", k, ar);
+            _f.Put(p + "grid Outstanding 90+ [$]", k, old);
+            foreach (var j in jobs)
+            {
+                _f.Put(p + "client's jobs, Total Fee [$]", k + "/" + j.W1, j.Fee * j.Fx);
+                _f.Put(p + "client's jobs, Billed [$]", k + "/" + j.W1, j.Billed * j.Fx);
+                _f.Put(p + "client's jobs, Outstanding [$]", k + "/" + j.W1, owed.Where(o => Ic.Equals(o.W1, j.W1)).Sum(o => o.Total));
+            }
+            foreach (var o in owed.Where(o => !jobs.Any(j => Ic.Equals(j.W1, o.W1))))
+            {
+                _f.Put(p + "client's jobs, Total Fee [$]", k + "/" + o.W1, 0.0);
+                _f.Put(p + "client's jobs, Billed [$]", k + "/" + o.W1, 0.0);
+                _f.Put(p + "client's jobs, Outstanding [$]", k + "/" + o.W1, o.Total);
+            }
+        }
+        var clients = list2.Where(c => c.N > 0).ToList();
+        var top = list2.Where(c => c.Id.Length > 0 && _clientNames.GetValueOrDefault(c.Id, "").Length > 0).OrderByDescending(c => c.Fee).First();
+        _f.One(p + "Clients [n]", (double)clients.Count);
+        _f.One(p + "Repeat clients % [r]", (double)clients.Count(c => c.N > 1) / clients.Count);
+        _f.One(p + "Lifetime Fee [$]", list2.Sum(c => c.Fee));
+        _f.One(p + "Lifetime Billed [$]", list2.Sum(c => c.Billed));
+        _f.One(p + "Outstanding AR [$]", list2.Sum(c => c.Owed));
+        _f.One(p + "Outstanding AR 90+ [$]", list2.Sum(c => c.Old));
+        _f.One(p + "Clients at AR risk [n]", (double)list2.Count(c => c.Old > 5000));
+        _f.One(p + "Cold clients [n]", (double)list2.Count(c => c.Cold));
+        _f.One(p + "Top client fee [$]", top.Fee);
+        _f.One(p + "Top client % of total [r]", top.Fee / list2.Sum(c => c.Fee));
+    }
+
+    private string PartnerOf(string w1)
+    {
+        var id = _master.TryGetValue(w1, out var m) ? m.Principal : "";
+        var name = id.Length == 0 ? "(unassigned)" : PersonName(id);
+        return name == "James DesRoches" ? "Jim DesRoches" : name;   // the name he goes by, as in Daler's deck
+    }
+
+    private void Partners()
+    {
+        foreach (var year in new[] { _today.Year, _today.Year - 1 })
+        {
+            var rate = PartnerUsd[year];
+            var inv = Invoices.Where(e => e.Period / 100 >= year - 4 && e.Period / 100 <= year)
+                .Select(e => (e.W1, e.Period, Usa: _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org), Amount: -e.Amount)).ToList();
+            var last = inv.Where(e => e.Period / 100 == year).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Amount)) > 0.004m).Max(g => g.Key.Period) % 100;
+            var compared = year >= _today.Year ? last : 12;
+            foreach (var (grid, which, usd) in new[] { ("CAD+USD", (bool?)null, rate), ("CAD", false, 1m), ("USD", true, 1m) })
+            {
+                var p = $"6 Partner / {year} / {grid} / ";
+                var rows = inv.Where(e => which is null || e.Usa == which).Select(e => (e.W1, e.Period, V: e.Amount * (e.Usa ? usd : 1m))).ToList();
+                foreach (var partner in rows.GroupBy(e => PartnerOf(e.W1)))
+                {
+                    var any = false;
+                    foreach (var job in partner.GroupBy(e => e.W1, Ic))
+                    {
+                        var both = Months(job.Select(e => (e.Period, e.V)), year).Concat(Months(job.Select(e => (e.Period, e.V)), year - 1));
+                        if (both.All(v => Math.Abs(v) <= 0.004)) continue;
+                        any = true;
+                        Row("job", partner.Key + "/" + job.Key, job.Select(e => (e.Period, e.V)).ToList());
+                    }
+                    if (any) Row("partner", partner.Key, partner.Select(e => (e.Period, e.V)).ToList());
+                }
+                void Row(string level, string key, List<(int Period, decimal V)> v)
+                {
+                    var m = Months(v, year);
+                    for (var i = 0; i < 12; i++) _f.Put(p + $"{level} months [$]", $"{key}/{i + 1:00}", m[i]);
+                    _f.Put(p + $"{level} total [$]", key, m.Sum());
+                    _f.Put(p + $"{level} last month [$]", key, m[last - 1]);
+                    _f.Put(p + $"{level} month before [$]", key, last > 1 ? m[last - 2] : 0);
+                    _f.Put(p + $"{level} streak [n]", key, (double)m.Take(last).Reverse().TakeWhile(x => Math.Abs(x) > 0.004).Count());
+                    _f.Put(p + $"{level} YoY [$]", key, m.Sum() - Months(v, year - 1).Take(compared).Sum());
+                }
+            }
+            var q = $"6 Partner / {year} / ";
+            var cad = inv.Select(e => (e.Period, V: e.Amount * (e.Usa ? rate : 1m))).ToList();
+            for (var i = 0; i < 60; i++) _f.Put(q + "60-month chart totals [$]", $"{i:00}", (double)cad.Where(e => e.Period == (year - 4 + i / 12) * 100 + i % 12 + 1).Sum(e => e.V));
+            var (now, before) = (Months(cad, year), Months(cad, year - 1));
+            for (var i = 0; i < compared; i++)
+            {
+                var name = CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(i + 1);
+                _f.Put(q + "YoY last year by month [$]", name, before[i]);
+                _f.Put(q + "YoY this year by month [$]", name, now[i]);
+            }
+            _f.One(q + "YoY last year total [$]", before.Take(compared).Sum());
+            _f.One(q + "YoY this year total [$]", now.Take(compared).Sum());
+        }
+        static double[] Months(IEnumerable<(int Period, decimal V)> v, int year) { var l = v.ToList(); return Enumerable.Range(1, 12).Select(m => (double)l.Where(e => e.Period == year * 100 + m).Sum(e => e.V)).ToArray(); }
+    }
+
+    /// <summary>The case editor's invoice list: every invoice still owed by a client, its issued amount, and what is paid.</summary>
+    private void CollectionsPicker()
+    {
+        const string p = "7 Collections / invoice picker / ";
+        foreach (var c in _ar.Where(a => a.Balance != 0 && a.Client.Length > 0).Select(a => a.Client).Distinct(Ic)) _f.Put(p + "clients asked [n]", c, 1.0);
+        var issued = _ledger.Where(e => e.Ledger == "LedgerAR" && e.Type == "IN").GroupBy(e => (e.W1 + "/" + e.Doc).ToUpperInvariant()).ToDictionary(g => g.Key, g => Math.Abs(g.Sum(e => e.Amount)));
+        foreach (var g in _ar.Where(a => a.Client.Length > 0).GroupBy(a => (a.Client.ToUpperInvariant(), (a.W1 + "/" + a.Invoice).ToUpperInvariant())))
+        {
+            var owed = g.Sum(a => a.Balance);
+            if (owed <= 0) continue;
+            var key = g.Key.Item2;
+            decimal? original = issued.TryGetValue(key, out var o) ? o : null;
+            _f.Put(p + "Outstanding [$]", key, owed);
+            _f.Put("7 Collections / installed server / Outstanding [$]", key, owed);
+            _f.Put("7 Collections / installed server / Original [$]", key, original);
+            _f.Put(p + "Original [$]", key, original);
+            _f.Put(p + "Paid [$]", key, original - owed);
+            _f.Put(p + "Days outstanding [n]", key, g.Max(a => a.Issued) is DateTime d ? (_today - d.Date).TotalDays : (double?)null);
+        }
+    }
+}
