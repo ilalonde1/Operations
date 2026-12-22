@@ -45,7 +45,7 @@ internal sealed partial class Independent
                 _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
                 _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
                 _f.Put(p + "Utilization % [r]", id, rows.Count == 0 || available < 37.5 ? null : (hours - leave) / available);
-                StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave);
+                StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave, weeks, Since(7));
             }
         }
     }

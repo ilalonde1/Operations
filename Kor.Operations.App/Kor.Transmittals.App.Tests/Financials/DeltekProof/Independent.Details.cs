@@ -95,14 +95,25 @@ internal sealed partial class Independent
     }
     private ILookup<string, Receivable>? _arByJob;
 
-    private void StaffDetails(string p, string id, int days, bool any, double fourWeekAverage, double hours, double leave)
+    private void StaffDetails(string p, string id, int days, bool any, double fourWeekAverage, double hours, double leave, double weeks, double weekHours)
     {
-        var weeks = days / 7.0;
-        var average = hours / weeks;
+        var (arrow, status) = StaffArrowAndStatus(days, any, fourWeekAverage, hours, leave, weeks, weekHours);
+        _f.Put(p + "Trend arrow [n]", id, arrow);
+        _f.Text(p + "Status [n]", id, status);
+    }
+
+    /// <summary>The published Staff Utilization rule, worked from raw figures (round 3, C7). <paramref name="weeks"/> is the
+    /// part of the period on or after the hire date, over 7; <paramref name="weekHours"/> the hours of the last 7 days.</summary>
+    internal static (double? Arrow, string Status) StaffArrowAndStatus(int days, bool any, double fourWeekAverage, double hours, double leave, double weeks, double weekHours)
+    {
+        // A13, from the raw figures: availability and the period's average run from the hire date; no arrow when the period is
+        // the 4 weeks, when the last 7 days hold no time (that week's timesheet is not in), or when the person has 4 weeks or less.
+        var average = weeks > 0 ? hours / weeks : 0;
         var available = 37.5 * weeks - leave;
-        _f.Put(p + "Trend arrow [n]", id, !any || days <= 28 ? (double?)null : fourWeekAverage > average * 1.10 ? 1 : fourWeekAverage < average * 0.90 ? -1 : 0);
+        double? arrow = !any || days <= 28 || weekHours == 0 || weeks <= 4 ? (double?)null : fourWeekAverage > average * 1.10 ? 1 : fourWeekAverage < average * 0.90 ? -1 : 0;
         var share = (hours - leave) / available;
-        _f.Text(p + "Status [n]", id, !any ? "No time" : available < 37.5 ? "On leave" : share >= 0.90 ? "High" : share >= 0.60 ? "Normal" : "Low");
+        var short1 = available < 37.5;   // less than one week available
+        return (arrow, !any ? "No time" : short1 && weeks < days / 7.0 && leave <= 0 ? "New hire" : short1 ? "On leave" : share >= 0.90 ? "High" : share >= 0.60 ? "Normal" : "Low");
     }
 
     /// <summary>"Staff hours detail": one person's 84 days, by job and by week (Monday to Sunday).</summary>
