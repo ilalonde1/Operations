@@ -17,7 +17,8 @@ namespace Kor.Operations.Financials
         // D86 (Codex 20 Dec): the Overview's Total Fee for this row, to show when the breakdown does not tie to it.
         private readonly double _projectTotalFee;
         private readonly double _billedToDate;
-        private readonly string _org;
+        /// <summary>Finding 7: the window shows CAD, so a USA job's fees and invoices are converted as they are read.</summary>
+        private readonly double _fx;
         private bool _teamLoaded;
         private bool _teamLoading;
         private bool _feeBreakdownExpanded;
@@ -28,9 +29,9 @@ namespace Kor.Operations.Financials
             project ??= new FinancialsProjectRow();
             InitializeComponent();
             _wbs1 = (project.Wbs1 ?? string.Empty).Trim();
-            _projectTotalFee = project.TotalFee;
-            _billedToDate = project.FeeBilledWithUnposted;
-            _org = project.Org ?? "";
+            _projectTotalFee = project.TotalFeeCad;
+            _billedToDate = project.FeeBilledCad;
+            _fx = project.Fx;
 
             TeamBreakdownGrid.ItemsSource = _teamRows;
             DataContext = new ProjectFinancialDetailVm(project);
@@ -74,7 +75,7 @@ ORDER BY WBS2, WBS3";
                         var wbs3 = r.GetString(1).Trim();
                         var ct = r.GetString(2).Trim();
                         var rm = r.GetString(3).Trim();
-                        var fee = Convert.ToDouble(r.GetValue(4));
+                        var fee = Convert.ToDouble(r.GetValue(4)) * _fx;
                         var name = r.GetString(5).Trim();
                         prRows.Add((wbs2, wbs3, ct, rm, fee, name));
                     }
@@ -92,7 +93,7 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                     using var r2 = await Task.Run(() => cmd2.ExecuteReader());
                     if (r2.Read())
                     {
-                        parentFee = Convert.ToDouble(r2.GetValue(0));
+                        parentFee = Convert.ToDouble(r2.GetValue(0)) * _fx;
                     }
                 }
 
@@ -107,7 +108,7 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                     {
                         var wbs2 = r3.GetString(0).Trim();
                         var wbs3 = r3.GetString(1).Trim();
-                        var rev = Convert.ToDouble(r3.GetValue(2));
+                        var rev = Convert.ToDouble(r3.GetValue(2)) * _fx;
                         revLookup[(wbs2, wbs3)] = rev;
                     }
                 }
@@ -140,8 +141,7 @@ ORDER BY WBS2, WBS3";
 
                 // Classify elements into breakdown categories (D86: one rule, ClassifyFeeElements)
                 var targetRate = options.TargetBillingRate > 0 ? options.TargetBillingRate : AnalyticsThresholds.DefaultTargetBillingRate;
-                var usdToCad = OrgFx.ParseUsdToCadRate(Kor.Operations.Services.AppServices.GetOptional<FinancialsOptions>()?.BilledUsdToCadRate);
-                var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, TargetRateInJobCurrency(targetRate, _org, usdToCad));
+                var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, targetRate);
                 var initialPhases = new ObservableCollection<FeeBreakdownRow>(classified.Initial);
                 var fixedExtras = new ObservableCollection<FeeBreakdownRow>(classified.FixedExtras);
                 var absorbedExtras = new ObservableCollection<FeeBreakdownRow>(classified.Absorbed);
@@ -253,11 +253,6 @@ ORDER BY WBS2, WBS3";
                 Serilog.Log.Warning(ex, "Failed to load fee elements for {Wbs1}", _wbs1);
             }
         }
-
-        /// <summary>R11a (second review 21 Dec): the target is a CAD rate and a USA job's fees are USD, so the target is put in
-        /// USD before a phase's fee per hour is held against it (USD 150/h is CAD 204/h, not under 185).</summary>
-        internal static double TargetRateInJobCurrency(double targetRateCad, string? org, double usdToCadRate)
-            => OrgFx.IsUsaOrg(org) && usdToCadRate > 0 ? targetRateCad / usdToCadRate : targetRateCad;
 
         /// <summary>R10g: the total leaves out hourly billing that nets below zero (the Overview's rule); empty when it is in.</summary>
         internal static string HourlyLeftOutNote(double hourlyRevenue, double countedInTotal)
@@ -725,6 +720,7 @@ ORDER BY TotalHours DESC";
             public Visibility RiskDriversVisibility { get; }
             public Visibility NoRiskDriversVisibility { get; }
 
+            public string CurrencyNote { get; }
             public double FixedFee { get; }
             public double Fee { get; }
             public double FeeBilled { get; }
@@ -780,18 +776,21 @@ ORDER BY TotalHours DESC";
                 InspectionsLeftText = Kor.Operations.PMTools.InspectionAllowanceRules.LeftText(
                     allowance is { } a ? Kor.Operations.PMTools.InspectionAllowanceRules.Left(a, TotalInspections) : null);
 
-                FixedFee = p?.Fee ?? 0.0;
-                Fee = p?.TotalFee ?? 0.0;
-                FeeBilled = p?.FeeBilled ?? 0.0;
-                UnpostedFeeBilled = p?.UnpostedFeeBilled ?? 0.0;
-                FeeBilledWithUnposted = p?.FeeBilledWithUnposted ?? 0.0;
-                SubconsultantCost = p?.SubconsultantCost ?? 0.0;
+                // Finding 7: every amount in CAD, as on the Overview.
+                var fx = p?.Fx ?? 1.0;
+                CurrencyNote = fx == 1.0 ? "Amounts in CAD." : $"Amounts in CAD; this is a US job, converted from USD at {fx.ToString("0.####", CultureInfo.InvariantCulture)}.";
+                FixedFee = (p?.Fee ?? 0.0) * fx;
+                Fee = p?.TotalFeeCad ?? 0.0;
+                FeeBilled = (p?.FeeBilled ?? 0.0) * fx;
+                UnpostedFeeBilled = (p?.UnpostedFeeBilled ?? 0.0) * fx;
+                FeeBilledWithUnposted = p?.FeeBilledCad ?? 0.0;
+                SubconsultantCost = p?.SupplierCostCad ?? 0.0;
                 PercentBilled = p?.PercentBilled ?? SafeDiv(FeeBilled, Fee);
                 PercentBilledWithUnposted = p?.PercentBilledWithUnposted ?? SafeDiv(FeeBilledWithUnposted, Fee);
                 HasUnpostedBilling = p?.HasUnpostedBilling ?? false;
                 Multiplier      = p?.Multiplier      ?? 0.0;
                 Margin          = p?.Margin          ?? 0.0;
-                ProfitDollars   = p?.ProfitDollars   ?? 0.0;
+                ProfitDollars   = p?.ProfitCad       ?? 0.0;
                 MultiplierTier  = p?.MultiplierTier  ?? "NoData";
                 MarginTier      = p?.MarginTier      ?? "NoData";
 
@@ -826,7 +825,7 @@ ORDER BY TotalHours DESC";
                 // R11b: the badge's own gap, so the flag never stands beside "No active delivery risks detected".
                 BurnRiskVisibility = HoursBudgeted > 0 && PercentHoursSpent - PercentBilledWithUnposted > AnalyticsThresholds.DeliveryGapThreshold ? Visibility.Visible : Visibility.Collapsed;
                 OverBudgetVisibility = HoursBudgeted > 0 && HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
-                OverbilledVisibility = p is { FeeBeforeOverage: > 0 } && Fee > p.FeeBeforeOverage + 0.5 ? Visibility.Visible : Visibility.Collapsed;
+                OverbilledVisibility = p is { FeeBeforeOverage: > 0 } && Fee > (p.FeeBeforeOverage * fx) + 0.5 ? Visibility.Visible : Visibility.Collapsed;
                 SubconsultantCostVisibility = SubconsultantCost > 0 ? Visibility.Visible : Visibility.Collapsed;
 
                 var dc = DeliveryConfidenceCalculator.Compute(p);
@@ -879,10 +878,12 @@ ORDER BY TotalHours DESC";
                 }
 
                 // D87 (Codex 20 Dec): the same test as the Overbilled badge (posted + pending), not posted only.
-                if (p is { FeeBeforeOverage: > 0 } && Fee > p.FeeBeforeOverage + 0.5)
+                if (p is { FeeBeforeOverage: > 0 } && Fee > (p.FeeBeforeOverage * p.Fx) + 0.5)
                 {
-                    var pctOver = SafeDiv(Fee - p.FeeBeforeOverage, p.FeeBeforeOverage);
-                    candidates.Add((0, pctOver, $"Billed {pctOver:P0} past the fixed fee and hourly work; that is part of the total fee."));
+                    // Finding 15: in dollars first; a small overage read "Billed 0% past the fixed fee".
+                    var over = Fee - (p.FeeBeforeOverage * p.Fx);
+                    var pctOver = SafeDiv(over, p.FeeBeforeOverage * p.Fx);
+                    candidates.Add((0, pctOver, $"Billed {over:C0}{(pctOver >= 0.005 ? $" ({pctOver:P0})" : "")} past the fixed fee and hourly work; that is part of the total fee."));
                 }
 
                 if (hoursBudgeted > 0.0)

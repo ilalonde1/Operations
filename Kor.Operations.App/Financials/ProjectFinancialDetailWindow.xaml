@@ -206,7 +206,10 @@
                 <!-- SECTION 1: Summary Panel -->
                 <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
                     <StackPanel>
-                        <TextBlock Text="Summary" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Margin="0,0,0,8">
+                            <Run Text="Summary" FontWeight="SemiBold"/>
+                            <Run Text="{Binding CurrencyNote, Mode=OneWay}" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
+                        </TextBlock>
 
                         <!-- A WrapPanel (row 2454): as a horizontal StackPanel, under HorizontalScrollBarVisibility="Disabled",
                              every figure past the window's width was cut off (at the default 1400 px, from "Inspections Last Month" on). -->
@@ -252,7 +255,7 @@
                                 <TextBlock Text="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="15" Style="{StaticResource UnpostedBillingCellStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10" Visibility="{Binding SubconsultantCostVisibility}">
-                                <TextBlock Text="Sub/AP Cost" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
+                                <TextBlock Text="Supplier Costs" Foreground="{StaticResource Text.Secondary}" FontSize="11" ToolTip="{fin:FinancialMetricTooltip Key=Hist_SubCost}"/>
                                 <TextBlock Text="{Binding SubconsultantCost, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
