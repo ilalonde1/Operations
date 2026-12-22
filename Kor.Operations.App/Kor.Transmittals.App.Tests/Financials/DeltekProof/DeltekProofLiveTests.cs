@@ -1,0 +1,144 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Kor.Operations.App.Options;
+using Kor.Operations.App.Tests.PMTools;
+using Kor.Operations.Data;
+using Kor.Operations.Financials;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Kor.Operations.App.Tests.Financials.DeltekProof;
+
+/// <summary>
+/// One live read for the whole proof: the raw tables, then the app's figures, then the raw tables' counts and sums again
+/// (Deltek changed meanwhile = said, not hidden). With KOR_PROOF_CACHE set to a folder the read is kept there, and a later
+/// run with the same folder REPLAYS it (for working on a difference; the output says REPLAY, and it proves nothing new).
+/// </summary>
+public sealed class ProofRun
+{
+    internal Figures App { get; private set; } = new();
+    internal Figures Own { get; private set; } = new();
+    internal List<string> NotReached { get; } = new();
+    internal List<string> Log { get; } = new();
+    internal string Stability { get; private set; } = "";
+    internal DateTime Today { get; private set; }
+    internal IReadOnlyList<string> DataQuality { get; private set; } = Array.Empty<string>();
+    private Task? _ready;
+    private readonly object _gate = new();
+
+    internal Task ReadyAsync() { lock (_gate) return _ready ??= Task.Run(LoadAsync); }
+
+    private async Task LoadAsync()
+    {
+        var cache = Environment.GetEnvironmentVariable("KOR_PROOF_CACHE");
+        var keep = !string.IsNullOrWhiteSpace(cache);
+        var dir = keep ? cache! : Path.Combine(Path.GetTempPath(), "kor-deltek-proof-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RawDeltek raw;
+            var meta = Path.Combine(dir, "meta.txt");
+            if (keep && File.Exists(meta))
+            {
+                var lines = File.ReadAllLines(meta);
+                Today = DateTime.ParseExact(lines[0], "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                Stability = lines[1];
+                NotReached.AddRange(lines.Skip(2));
+                Log.Add($"REPLAY of the read kept in {dir}, taken {lines[0]}");
+                raw = RawDeltek.FromFolder(dir);
+                App = Figures.Load(Path.Combine(dir, "app.txt"));
+            }
+            else
+            {
+                Today = DateTime.Today;
+                Log.Add($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}");
+                using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+                var db = $"[{DeltekCatalogValidator.ResolveCatalog(sp.GetRequiredService<DeltekOdbcOptions>().Catalog)}].dbo";
+                using var cn = sp.GetRequiredService<VpOdbcDsnFactory>().Create();
+                cn.Open();
+                var before = RawDeltek.Fingerprint(cn, db);
+                raw = RawDeltek.Read(cn, db, dir, Log.Add);
+                App = await AppFigures.CaptureAsync(sp, NotReached, Log.Add);
+                var after = RawDeltek.Fingerprint(cn, db);
+                Stability = before == after ? "Deltek did not change during the read" : $"DELTEK CHANGED during the read: before {before} | after {after}";
+                if (keep)
+                {
+                    App.Save(Path.Combine(dir, "app.txt"));
+                    File.WriteAllLines(meta, new[] { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Stability }.Concat(NotReached));
+                }
+            }
+            var own = new Independent(raw, Today);
+            Own = own.Calculate();
+            DataQuality = own.DataQuality();
+            Log.Add(Stability);
+        }
+        finally
+        {
+            if (!keep && Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+}
+
+/// <summary>
+/// Ian, 21 Dec: "I want this to be unimpeachable data. It HAS to be." Every figure of the Financials and Analytics screens,
+/// calculated again from raw Deltek tables (<see cref="Independent"/>) and compared with what the app gives
+/// (<see cref="AppFigures"/>), one test per screen, each listing all its differences before it fails.
+/// COVERS: every group both sides name; every row of a grid (row count, sum, largest single gap). DOES NOT COVER: the XAML
+/// (a right figure under a wrong label), the Fee Bands / Construction Type / YoY Trend tabs of Analytics, the stored weekly
+/// trends, the accountants' year-end entries. A same-class fault it would NOT catch: a wrong entry in Deltek itself, or a
+/// definition both sides share that is not what the partners mean. Run: KOR_FINANCIALS_RENDER_LIVE=1, own process.
+/// </summary>
+[Trait("Speed", "Slow")]
+public sealed class DeltekProofLiveTests : IClassFixture<ProofRun>
+{
+    private readonly ProofRun _run;
+    private readonly ITestOutputHelper _out;
+    public DeltekProofLiveTests(ProofRun run, ITestOutputHelper output) { _run = run; _out = output; }
+
+    [LiveFinancialsFact] public Task S1_Overview() => Prove("1 Overview", 80);
+    [LiveFinancialsFact] public Task S2_ExecutiveSummary() => Prove("2 Executive", 60);
+    [LiveFinancialsFact] public Task S3_BilledAndGlProfitAndLoss() => Prove("3 ", 60);
+    [LiveFinancialsFact] public Task S4_Clients() => Prove("4 Clients", 20);
+    [LiveFinancialsFact] public Task S5_Forecast() => Prove("5 Forecast", 12);
+    [LiveFinancialsFact] public Task S6_PartnerFinancials() => Prove("6 Partner", 60);
+    [LiveFinancialsFact] public Task S7_Collections() => Prove("7 Collections", 4);
+    [LiveFinancialsFact] public Task S8_StaffAndPmTools() => Prove("8 ", 80);
+    [LiveFinancialsFact] public Task S9_Analytics() => Prove("9 Analytics", 40);
+
+    /// <summary>What in Deltek itself looks wrong and moves a figure: printed for Daler, never a failure of the app.</summary>
+    [LiveFinancialsFact]
+    [Trait("Kind", "Report")]
+    public async Task DataQualityList()
+    {
+        await _run.ReadyAsync();
+        foreach (var l in _run.Log) _out.WriteLine(l);
+        foreach (var l in _run.DataQuality) _out.WriteLine(l);
+        LiveReport.RequireSample("data-quality lines", _run.DataQuality.Count, 1);
+    }
+
+    private async Task Prove(string screen, int fewestFigures)
+    {
+        await _run.ReadyAsync();
+        foreach (var l in _run.Log) _out.WriteLine(l);
+        var groups = _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal).ToList();
+        var results = groups.Select(g => Figures.Compare(g, _run.App, _run.Own)).ToList();
+        foreach (var r in results)
+        {
+            _out.WriteLine(string.Join("|", r.Matches ? "MATCHES" : "DIFFERS", r.Group, r.AppRows, r.OwnRows,
+                r.AppSum.ToString("0.######", CultureInfo.InvariantCulture), r.OwnSum.ToString("0.######", CultureInfo.InvariantCulture),
+                r.LargestGap.ToString("0.#########", CultureInfo.InvariantCulture), r.Off));
+            foreach (var e in r.Examples) _out.WriteLine("      " + e);
+        }
+        var off = results.Where(r => !r.Matches).ToList();
+        _out.WriteLine($"{screen}: {results.Count - off.Count} of {results.Count} figures match");
+        foreach (var n in _run.NotReached) _out.WriteLine("NOT REACHED: " + n);
+        Assert.True(_run.NotReached.Count == 0, "NOT REACHED: " + string.Join("; ", _run.NotReached));
+        LiveReport.RequireSample("figures compared", results.Count, fewestFigures);
+        Assert.True(off.Count == 0, $"{off.Count} of {results.Count} figures differ from Deltek:\n  " + string.Join("\n  ", off.Select(r => $"{r.Group}: app {r.AppSum:#,0.00}, Deltek {r.OwnSum:#,0.00}, {r.Off} rows off; {string.Join("; ", r.Examples.Take(3))}")));
+    }
+}
