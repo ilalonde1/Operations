@@ -100,4 +100,84 @@ public sealed class FourthReviewFixesTests
         Assert.Equal($"Range total {0m:C0} | CAD | Double-click a month to see invoices/transactions", Billed(0m, DBNull.Value));
         Assert.Equal($"Range total {1234m:C0} | CAD | Double-click a month to see invoices/transactions", Billed(1234m, DBNull.Value));
     }
+
+    // ── 2: one writer of a raw table's file, and each caller's bytes as they were ──────────────────────────────────────
+    private sealed class SampleCommand : DbCommand
+    {
+        private readonly DataTable _rows;
+        public SampleCommand(DataTable rows) => _rows = rows;
+        [AllowNull] public override string CommandText { get; set; } = "";
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; }
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get; set; }
+        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+        protected override DbTransaction? DbTransaction { get; set; }
+        public override void Cancel() { }
+        public override int ExecuteNonQuery() => throw new NotSupportedException();
+        public override object? ExecuteScalar() => throw new NotSupportedException();
+        public override void Prepare() { }
+        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => _rows.CreateDataReader();
+    }
+
+    private static DataTable Sample()
+    {
+        var dt = new DataTable();
+        foreach (var (name, type) in new[] { ("Text", typeof(string)), ("When", typeof(DateTime)), ("Money", typeof(decimal)), ("Count", typeof(int)), ("Ratio", typeof(double)) })
+            dt.Columns.Add(name, type);
+        dt.Rows.Add("  A\tb\r\nc  ", new DateTime(2026, 12, 22, 13, 5, 9), 1234.50m, 7, 0.5);
+        dt.Rows.Add(DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+        dt.Rows.Add("plain", new DateTime(2019, 1, 1), -0.10m, 0, 1e-7);
+        return dt;
+    }
+
+    /// <summary>The saved sample: what each writer put in its file for <see cref="Sample"/> before there was one writer.</summary>
+    private static string SavedSample(string text)
+        => text + "\t2026-12-22T13:05:09\t1234.50\t7\t0.5" + Environment.NewLine + "\t\t\t\t" + Environment.NewLine + "plain\t2019-01-01T00:00:00\t-0.10\t0\t1E-07" + Environment.NewLine;
+
+    private static byte[] Written(Action<DbCommand, string, string, Action<string>> write)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-raw-writer-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var log = new List<string>();
+            using (var cmd = new SampleCommand(Sample())) write(cmd, dir, "T", log.Add);
+            Assert.StartsWith("    raw T: 3 rows in ", Assert.Single(log));
+            return File.ReadAllBytes(Path.Combine(dir, "T.tsv"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Item2_Prove2RawsFile_IsByteForByteWhatItWas_Trimmed()
+    {
+        // Prove2Raw.Write is the caller's own entry, before and after: this test passes on both, which is the point of it.
+        var bytes = Written((cmd, dir, name, log) => Static(typeof(Prove2Raw), "Write", cmd, dir, name, log));
+        Assert.Equal(new UTF8Encoding(false).GetBytes(SavedSample("A b  c")), bytes);
+    }
+
+    [Fact]
+    public void Item2_RawDelteksFile_IsByteForByteWhatItWas_NotTrimmed()
+    {
+        var bytes = Written((cmd, dir, name, log) => Static(typeof(RawDeltek), "Write", cmd, dir, name, false, log));
+        Assert.Equal(new UTF8Encoding(false).GetBytes(SavedSample("  A b  c  ")), bytes);
+        // And the same writer, told to trim, is Prove2Raw's.
+        Assert.Equal(new UTF8Encoding(false).GetBytes(SavedSample("A b  c")), Written((cmd, dir, name, log) => Static(typeof(RawDeltek), "Write", cmd, dir, name, true, log)));
+    }
+
+    [Fact]
+    public void Item2_ThereIsOneWriter_InRawDeltek()
+    {
+        string Src(string file) => File.ReadAllText(Path.Combine(Root(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", file));
+        static int Count(string text, string part) => text.Split(part).Length - 1;
+        var (raw, prove2) = (Src("RawDeltek.cs"), Src("Prove2Raw.cs"));
+        Assert.Equal(1, Count(raw, "IFormattable f =>"));
+        Assert.Equal(1, Count(raw, "name + \".tsv\"), false, new UTF8Encoding(false))"));
+        Assert.Equal(0, Count(prove2, "IFormattable"));
+        Assert.Equal(0, Count(prove2, "name + \".tsv\""));
+        Assert.Contains("RawDeltek.Write(cmd, dir, name, trim: true, log)", prove2);
+    }
 }
