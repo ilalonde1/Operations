@@ -67,8 +67,8 @@ namespace Kor.Operations.PMTools
         public string BillableTrendExplained => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before && TrendBand is double band
             ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 4 quarters before, {now:0} in the last 4 quarters (this one so far). " +
               (BillableTrend == "Steady"
-                  ? $"A change of {System.Math.Abs(now - before):0} points is within the normal wobble (±{band:0}), so it is Steady."
-                  : $"A change of {now - before:+0;-0} points is bigger than the normal wobble (±{band:0}), so it is {BillableTrend}.") +
+                  ? $"A change of {System.Math.Abs(now - before):0.0} points is within the normal wobble (±{band:0.0}), so it is Steady."
+                  : $"A change of {now - before:+0.0;-0.0} points is bigger than the normal wobble (±{band:0.0}), so it is {BillableTrend}.") +
               " Shown for reviews; it does not change the score."
             : "Not enough hours in one of the two years to compare.";
 
@@ -213,5 +213,8 @@ namespace Kor.Operations.PMTools
 {
     /// <summary>One project's part of a person's billed-fee figure in the review period (row 10365: show the working).</summary>
     public sealed record GradeWorkingLine(string Wbs1, string ProjectName, string Status, double Hours, double ProjectBilledPerHour, double BilledShare,
-        string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0, bool HoursIncomplete = false);
+        string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0, bool HoursIncomplete = false,
+        // P9 (round 2): true when the JOB itself passes the test of the jobs the typical rate is the median of
+        // (EmployeePerformanceService.InTypicalPool). The reasons compare a job with typical only when it does.
+        bool InTypicalPool = true);
 }
