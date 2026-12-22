@@ -156,6 +156,7 @@ internal static partial class AppFigures
         f.One(q + "Next 3 months, KOR method [$]", vm.ForecastNext3);
         f.One(q + "Next 12 months, KOR method [$]", vm.ForecastNext12);
         f.One(q + "Months of runway, KOR method [r]", vm.ForecastMonthsOfBacklogDisplay == "—" ? null : vm.ForecastMonthsOfBacklog);
+        Prove1Forecast(f, q, vm);   // row 10574
         foreach (var m in vm.ForecastTimeline)
             f.Put(q + (m.IsActual ? "chart, months billed [$]" : "chart, months projected, KOR method [$]"), m.MonthStart.ToString("yyyyMM", CultureInfo.InvariantCulture), m.Revenue);
     }
@@ -290,6 +291,7 @@ internal static partial class AppFigures
         f.One(p + "Cold clients [n]", (double)vm.ClientsColdCount);
         f.One(p + "Top client fee [$]", vm.TopClientFee);
         f.One(p + "Top client % of total [r]", vm.TopClientPercentOfTotal);
+        Prove1Clients(f, snap, vm);   // row 10574
         foreach (var c in snap.ClientRollups)
         {
             var k = c.ClientId.Length == 0 ? "(none)" : c.ClientId;
@@ -416,6 +418,7 @@ internal static partial class AppFigures
             PartnerCharts(f, q, vm);
             f.One(q + "YoY last year total [$]", vm.YoyLastYearTotal);
             f.One(q + "YoY this year total [$]", vm.YoyCurrentYearTotal);
+            Prove1Partner(f, q, vm);   // row 10574
         }
     }
 
@@ -693,5 +696,6 @@ internal static partial class AppFigures
             f.Put(e + "Value index, KOR method [r]", k, r.ValueIndex);
             f.Put(e + "Score, KOR method [n]", k, r.HasGrade ? r.ProductivityScore : null);
         }
+        await Prove1AnalyticsAsync(f, vm, rows, links.Links, odbc, fin);   // row 10574
     }
 }

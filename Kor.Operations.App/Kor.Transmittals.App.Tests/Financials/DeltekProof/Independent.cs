@@ -256,6 +256,7 @@ internal sealed partial class Independent
         Staff();
         StaffHoursDetail();
         Analytics();
+        Prove1Partner();   // row 10574
         return _f;
     }
 
@@ -376,6 +377,7 @@ internal sealed partial class Independent
         _f.One(p + "Next 3 months, KOR method [$]", next.Take(3).Sum(x => x.v));
         _f.One(p + "Next 12 months, KOR method [$]", next.Sum(x => x.v));
         _f.One(p + "Months of runway, KOR method [r]", firmWide ? backlog / pace : (double?)null);
+        Prove1Forecast(p, pace, slope, months, complete.Count, last, backlog);   // row 10574
     }
 
     private void PmTools(string scope, List<Job> jobs)
