@@ -16,4 +16,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Kor.Operations.FileSync.Service\Kor.Operations.FileSync.Service.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- One real Bank of Canada response (22 Dec 2026), the canned answer of FxDailyRatesTests; also linked by the app tests. -->
+    <None Update="Fixtures\boc-valet-FXUSDCAD.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 </Project>

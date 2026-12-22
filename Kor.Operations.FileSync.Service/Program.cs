@@ -5,6 +5,7 @@ using Kor.Operations.FileSync.Service.Authentication;
 using Kor.Operations.FileSync.Service.ControlPlane;
 using Kor.Operations.FileSync.Service.Jobs;
 using Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
+using Kor.Operations.FileSync.Service.Jobs.FxDailyRates;
 using Kor.Operations.FileSync.Service.Jobs.KorMapSync;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
@@ -24,6 +25,11 @@ using Microsoft.Graph;
 using Microsoft.Identity.Client;
 using Microsoft.Kiota.Abstractions.Authentication;
 using Serilog;
+
+// One pass of the US dollar rate fetch by hand (row 10572): fx-rates [--dry-run]. It needs the KorTransmittals
+// connection only, so it runs before the service's own settings are validated.
+if (FxRatesConsole.IsVerb(args))
+    return await FxRatesConsole.RunAsync(args);
 
 var builder = Host.CreateApplicationBuilder(args);
 
@@ -93,6 +99,8 @@ builder.Services.AddSingleton<IJobRunner, KorMapSyncRunner>();
 builder.Services.AddSingleton<IJobRunner, Kor.Operations.FileSync.Service.Jobs.ProjectFolderWatch.ProjectFolderWatchRunner>();
 builder.Services.AddSingleton<IWorkloadReminderDeltekReader, WorkloadReminderDeltekReader>();
 builder.Services.AddSingleton<IJobRunner, WorkloadFridayReminderRunner>();
+builder.Services.AddSingleton<IFxDailyRateStore, SqlFxDailyRateStore>();
+builder.Services.AddSingleton<IJobRunner, FxDailyRatesRunner>();
 builder.Services.AddSingleton<IJobRunner, WatcherSyncRunner>();
 builder.Services.AddSingleton<IWatcherState, WatcherState>();
 builder.Services.AddSingleton<JobRunnerRegistry>();
@@ -125,3 +133,5 @@ finally
 {
     Log.CloseAndFlush();
 }
+
+return 0;
