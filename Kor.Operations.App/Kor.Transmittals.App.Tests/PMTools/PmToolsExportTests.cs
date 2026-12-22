@@ -147,7 +147,7 @@ public sealed class PmToolsExportTests
             var row = ws.CellsUsed().Single(c => c.GetString() == "31300-01").Address.RowNumber;
             int Col(string header) => ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber;
             Assert.Equal(0.6.ToString("P0"), ws.Cell(row, Col("% Billed")).GetString());
-            Assert.Equal(600, ws.Cell(row, Col("Billed/Hrs")).GetDouble(), 6);
+            Assert.Equal(600, ws.Cell(row, Col("Billed/Hrs (CAD)")).GetDouble(), 6);
         }
         finally { File.Delete(path); }
     }
@@ -190,8 +190,8 @@ public sealed class PmToolsExportTests
                 var row = ws.CellsUsed().Single(c => c.GetString() == "90001-01").Address.RowNumber;
                 return ws.Cell(row, ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber).GetDouble();
             }
-            Assert.Equal(136_000, Cell(capacity, "Fee"), 6);
-            foreach (var header in new[] { "Fee", "Fee/Hrs", "Billed/Hrs" })
+            Assert.Equal(136_000, Cell(capacity, "Fee (CAD)"), 6);
+            foreach (var header in new[] { "Fee (CAD)", "Fee/Hrs (CAD)", "Billed/Hrs (CAD)" })
                 Assert.Equal(Cell(groups, header), Cell(capacity, header), 6);
         }
         finally { Directory.Delete(dir, true); }

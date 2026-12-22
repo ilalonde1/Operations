@@ -10,9 +10,9 @@ D3 [Phase] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 E3 [Const Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 F3 [Category] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 G3 [Draft Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-H3 [Fee] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+H3 [Fee (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 I3 [% Billed] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-J3 [Unbilled] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+J3 [Unbilled (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 K3 [Drafting Mgr] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 L3 [Eng Budget] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 M3 [Eng Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
@@ -23,8 +23,8 @@ Q3 [Draft Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 R3 [Draft %] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 S3 [Draft Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 T3 [Insp] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-U3 [Fee/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-V3 [Billed/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+U3 [Fee/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+V3 [Billed/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 W3 [Delivery Risk] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 A4 [Conor] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False
 B4 [2 projects] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False

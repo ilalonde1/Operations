@@ -347,7 +347,7 @@ namespace Kor.Operations.Financials
         }
 
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
-        /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in unlabelled USD.</summary>
+        /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in USD, and the header now names the currency.</summary>
         internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate, string basis)
         {
             using var wb = new XLWorkbook();
@@ -365,7 +365,7 @@ namespace Kor.Operations.Financials
                     "Eng Hours",
                     "Remaining Eng Hours",
                     "% Eng Used",
-                    "Fee",
+                    "Fee (CAD)",
                     "% Billed",
                     "Risk",
                     "SeverityScore"
@@ -380,7 +380,7 @@ namespace Kor.Operations.Financials
                     "Draft Hours",
                     "Remaining Draft Hours",
                     "% Draft Used",
-                    "Fee",
+                    "Fee (CAD)",
                     "% Billed",
                     "Risk",
                     "SeverityScore"

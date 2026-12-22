@@ -369,7 +369,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             if (!loaded && !alreadyListed.Any(m => m.StartsWith(name, StringComparison.Ordinal))) lines.Add(name + " " + why);
         }
         Add(firmHealth.DataLoaded, "Net Multiplier / DSO:", "the billed or labor-cost read failed; Labor Margin is affected too.");
-        Add(glPnl.DataLoaded, "GL Net Income:", "not loaded (the read failed, nothing is posted yet, or the Income Statement table was not found).");
+        Add(glPnl.DataLoaded, "GL Net Income:", "not loaded (the read failed, nothing is posted yet, or the Income Statement table was not found or has no sections).");
         return lines;
     }
 

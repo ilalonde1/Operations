@@ -24,8 +24,8 @@ namespace Kor.Operations.PMTools
             WriteTitle(ws, $"{label} Capacity — {DateTime.Now:MMM d, yyyy}", 5, basis);
 
             string[] headers = isEngineering
-                ? new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee", "% Billed", "Eng Budget", "Eng Hours", "Remaining", "% Used", "Fee/Hrs", "Billed/Hrs", "Risk" }
-                : new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee", "% Billed", "Draft Budget", "Draft Hours", "Remaining", "% Used", "Fee/Hrs", "Billed/Hrs", "Risk" };
+                ? new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee (CAD)", "% Billed", "Eng Budget", "Eng Hours", "Remaining", "% Used", "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Risk" }
+                : new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee (CAD)", "% Billed", "Draft Budget", "Draft Hours", "Remaining", "% Used", "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Risk" };
 
             WriteHeaderRow(ws, 3, headers);
             ws.SheetView.FreezeRows(3);
@@ -82,10 +82,10 @@ namespace Kor.Operations.PMTools
             WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, basis);
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
-                                  "Fee", "% Billed", "Unbilled",
+                                  "Fee (CAD)", "% Billed", "Unbilled (CAD)",
                                   "Drafting Mgr", "Eng Budget", "Eng Hrs", "Eng %", "Eng Remaining",
                                   "Draft Budget", "Draft Hrs", "Draft %", "Draft Remaining",
-                                  "Insp", "Fee/Hrs", "Billed/Hrs", "Delivery Risk" };
+                                  "Insp", "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Delivery Risk" };
 
             WriteHeaderRow(ws, 3, headers);
             ws.SheetView.FreezeRows(3);
@@ -130,9 +130,9 @@ namespace Kor.Operations.PMTools
             WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, basis);
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
-                                  "Fee", "% Billed", "Unbilled",
+                                  "Fee (CAD)", "% Billed", "Unbilled (CAD)",
                                   "Drafting Mgr", "Eng %", "Eng Remaining", "Draft %", "Draft Remaining",
-                                  "Fee/Hrs", "Billed/Hrs", "Delivery Risk", "Notes" };
+                                  "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Delivery Risk", "Notes" };
             WriteHeaderRow(ws, 3, headers);
             ws.SheetView.FreezeRows(3);
 
@@ -205,9 +205,9 @@ namespace Kor.Operations.PMTools
             ["Const Type"] = (c, p) => c.Value = p.ConstructionType,
             ["Category"] = (c, p) => c.Value = p.ProjectCategory,
             ["Draft Type"] = (c, p) => c.Value = p.DraftingType,
-            ["Fee"] = (c, p) => WriteNumber(c, p.Fee, Money),
+            ["Fee (CAD)"] = (c, p) => WriteNumber(c, p.Fee, Money),
             ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilledWithUnposted, p.PercentBilledWithUnpostedText),
-            ["Unbilled"] = (c, p) => WriteNumber(c, p.FeeRemaining, Money, redWhenNegative: true),
+            ["Unbilled (CAD)"] = (c, p) => WriteNumber(c, p.FeeRemaining, Money, redWhenNegative: true),
             ["Drafting Mgr"] = (c, p) => c.Value = p.DraftingManager,
             ["Eng Budget"] = (c, p) => WriteBudgetCell(c, p.EngBudget, p.IsEngBudgetEstimated),
             ["Eng Hrs"] = (c, p) => WriteNumber(c, p.EngHrs, Hours),
@@ -218,8 +218,8 @@ namespace Kor.Operations.PMTools
             ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftPercentText, isBudgetBurn: true),
             ["Draft Remaining"] = (c, p) => WriteNumber(c, p.RemainingDraftHours, Hours, redWhenNegative: true),
             ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
-            ["Fee/Hrs"] = (c, p) => WriteNumber(c, p.FeePerHours, Money),
-            ["Billed/Hrs"] = (c, p) => WriteNumber(c, p.BilledPerHoursWithUnposted, Money),
+            ["Fee/Hrs (CAD)"] = (c, p) => WriteNumber(c, p.FeePerHours, Money),
+            ["Billed/Hrs (CAD)"] = (c, p) => WriteNumber(c, p.BilledPerHoursWithUnposted, Money),
             ["Delivery Risk"] = (c, p) => WriteRiskCell(c, p.DeliveryRisk),
         };
 
