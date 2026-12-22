@@ -420,7 +420,7 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
         KpiUtilizationRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: {N(p.BillableHours)} billable / {N(p.TotalHours)} recorded hours; "
             + $"nonbillable {N(p.NonBillableHours)} hours; utilization {(p.TotalHours > 0 ? P(p.UtilizationPct) : "not measurable (corrections only)")}.",
         TrendPayerRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}, payer {p.PayerName}: amount {Money(p.Amount)}; "
-            + $"earned {Money(p.RevenueAmount)}; invoiced {Money(p.BilledAmount)}; AR {Money(p.ArOutstandingAmount)}.",
+            + $"invoiced {Money(p.BilledAmount)}; AR {Money(p.ArOutstandingAmount)}.",
         _ => throw new ArgumentException("Unsupported Executive Summary drilldown row.", nameof(row)),
     };
 

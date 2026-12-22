@@ -11,11 +11,8 @@ public sealed class TrendPayerRowVm
     public string Pm { get; }
     public string PayerName { get; }
     public string AmountText { get; }
-    public string RevenueText { get; }
     public string BilledText { get; }
-    public string UnbilledText { get; }
     public string ArOutstandingText { get; }
-    public string BilledVsRevenueText { get; }
     public string ArVsBilledText { get; }
 
     public TrendPayerRowVm(
@@ -24,7 +21,6 @@ public sealed class TrendPayerRowVm
         string pm,
         string payerName,
         double amount,
-        double? revenueAmount,
         double? billedAmount,
         double? arOutstandingAmount)
     {
@@ -33,11 +29,8 @@ public sealed class TrendPayerRowVm
         Pm = pm ?? string.Empty;
         PayerName = payerName ?? string.Empty;
         AmountText = amount.ToString("C0", CultureInfo.CurrentCulture);
-        RevenueText = Money(revenueAmount);
         BilledText = Money(billedAmount);
-        UnbilledText = Money(revenueAmount - billedAmount);
         ArOutstandingText = Money(arOutstandingAmount);
-        BilledVsRevenueText = Ratio(billedAmount, revenueAmount);
         ArVsBilledText = Ratio(arOutstandingAmount, billedAmount);
     }
 

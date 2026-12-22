@@ -340,19 +340,6 @@
                                                                FontSize="10"
                                                                FontWeight="SemiBold"/>
                                                 </Border>
-                                                <Border DockPanel.Dock="Right"
-                                                        Background="#FFE8F5E9"
-                                                        BorderBrush="#FF81C784"
-                                                        BorderThickness="1"
-                                                        CornerRadius="10"
-                                                        Padding="6,1"
-                                                        Margin="8,0,0,0"
-                                                        Visibility="{Binding BadgeVisibility}">
-                                                    <TextBlock Text="{Binding BadgeText}"
-                                                               Foreground="#FF2E7D32"
-                                                               FontSize="10"
-                                                               FontWeight="SemiBold"/>
-                                                </Border>
                                             </DockPanel>
                                             <TextBlock Text="{Binding ValueText}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                             <TextBlock Text="{Binding StatusMessage}"

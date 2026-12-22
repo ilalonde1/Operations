@@ -108,7 +108,11 @@ public sealed record ExecutiveSummaryDeltekData(
     string SeriesLatestPeriod = "",
     // D12 (Codex 20 Dec): set (by ExecutiveSummaryService) when the active-collections-case lookup did not run, so the
     // in-collections split above is unknown, not zero. Null = the lookup ran (an empty set is a known zero).
-    string? CollectionsSplitUnknownReason = null);
+    string? CollectionsSplitUnknownReason = null,
+    // Finding 6 (row 10464): the allowance for doubtful accounts (GL account 1205), CAD-equivalent; null = not read.
+    double? ArDoubtfulAllowance = null,
+    // Finding 1: the dividend from KOR's own US company, left out of the three GL figures above.
+    double GlOwnDividend12Mo = 0.0);
 
 public sealed record TrendPayerAmountRow(
     string Wbs1,
@@ -275,6 +279,15 @@ public sealed class ExecutiveSummaryDeltekLoader
                 loaderFailures.Add($"AR: {ex.GetType().Name}: {ex.Message}");
             }
 
+            double? allowance = null;
+            try { allowance = LoadDoubtfulAllowance(cn, billedFxRate, ct); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to load the doubtful accounts allowance in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
+                loaderFailures.Add($"Allowance for doubtful accounts: {ex.GetType().Name}: {ex.Message}");
+            }
+
             FirmHealthResult firmHealth;
             try { firmHealth = _firmHealthService.Load(cn, ar.FirmwideOutstandingCadEquiv, billedFxRate, ct); }
             catch (OperationCanceledException) { throw; }
@@ -303,6 +316,7 @@ public sealed class ExecutiveSummaryDeltekLoader
                 with
                 {
                     ArLoaded = arOk,
+                    ArDoubtfulAllowance = allowance,
                     CashLoaded = cashOk,
                     // D56 (Codex 20 Dec)
                     RevenueLoaded = revenue.SeriesLoaded,
@@ -320,6 +334,20 @@ public sealed class ExecutiveSummaryDeltekLoader
                     FirmHealthToPeriod = firmHealth.ToPeriod,
                 };
         }, ct);
+    }
+
+    /// <summary>The balance of account 1205, the allowance for doubtful accounts (a credit, returned positive), CAD-equivalent.</summary>
+    private double LoadDoubtfulAllowance(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
+    {
+        using var cmd = cn.CreateCommand();
+        cmd.CommandTimeout = SqlTimeouts.Batch;
+        cmd.CommandText = $"SELECT Org, SUM(-Amount) FROM [{_catalog}].dbo.GLSummary WHERE LEFT(LTRIM(Account), 4) = '1205' GROUP BY Org;";
+        using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+        using var r = cmd.ExecuteReader();
+        var total = 0.0;
+        while (r.Read())
+            total += ExecutiveSummaryLoaderSupport.GetDouble(r, 1) * (OrgFx.IsUsaOrg(ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0)) ? usdToCadRate : 1.0);
+        return total;
     }
 
     private OdbcConnection OpenConnection()
@@ -454,6 +482,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             GlPnlToPeriod: glPnl.ToPeriod,
             GlPnlMaxPostedPeriod: glPnl.MaxPostedPeriod,
             GlPnlDataLoaded: glPnl.DataLoaded,
+            GlOwnDividend12Mo: glPnl.OwnDividend12Mo,
             SeriesLatestPeriod: revenue.Series.Periods.Count == 0 ? "" : revenue.Series.Periods[^1].Period);
     }
 

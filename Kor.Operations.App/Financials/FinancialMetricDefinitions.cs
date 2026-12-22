@@ -271,14 +271,6 @@ namespace Kor.Operations.Financials
                 {
                     new KpiRelationship("Exec_NetProfit", "pre-overhead labor margin — gap to this number ≈ firm overhead burden"),
                 },
-                ["Exec_Revenue3090"] = new[]
-                {
-                    new KpiRelationship("Exec_Billed3090", "invoiced side of the same window — UnbilledGap = Earned (this) - Invoiced"),
-                },
-                ["Exec_Billed3090"] = new[]
-                {
-                    new KpiRelationship("Exec_Revenue3090", "earned side of the same window — UnbilledGap = Earned - Invoiced (this)"),
-                },
                 ["Billed_Net"] = new[]
                 {
                     new KpiRelationship("Billed_Revenue", "income side (Net = Revenue + Other Income − Expenses; Other Income has no card of its own)"),

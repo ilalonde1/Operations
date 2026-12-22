@@ -501,8 +501,6 @@ namespace Kor.Operations.Financials
         public string ValueText { get; }
         public string StatusMessage { get; }
         public Visibility StatusVisibility { get; }
-        public string BadgeText { get; }
-        public Visibility BadgeVisibility { get; }
         public string ScopeBadgeText { get; }
         public Visibility ScopeBadgeVisibility { get; }
 
@@ -519,8 +517,6 @@ namespace Kor.Operations.Financials
             ValueText = t.ValueText ?? "";
             StatusMessage = t.StatusMessage ?? "";
             StatusVisibility = string.IsNullOrWhiteSpace(StatusMessage) ? Visibility.Collapsed : Visibility.Visible;
-            BadgeText = t.IsAligned ? "Aligned" : string.Empty;
-            BadgeVisibility = t.IsAligned ? Visibility.Visible : Visibility.Collapsed;
             ScopeBadgeText = ScopeBadgeTextFor(t.Scope);
             ScopeBadgeVisibility = string.IsNullOrWhiteSpace(ScopeBadgeText) ? Visibility.Collapsed : Visibility.Visible;
 

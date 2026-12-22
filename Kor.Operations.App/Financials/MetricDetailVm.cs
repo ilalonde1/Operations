@@ -248,21 +248,6 @@ public sealed class MetricDetailVm : ObservableObject
         get
         {
             if (_trendPayerGrid.RowCount == 0) return string.Empty;
-            if (string.Equals(Title, "Revenue (Earned) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
-            {
-                var earned = SumOrUnread(r => r.RevenueAmount);
-                var billed = SumOrUnread(r => r.BilledAmount);
-                var gap = earned - billed;
-                var positiveGapCount = _trendPayerGrid.AllRows.Count(r => (r.RevenueAmount - r.BilledAmount) > AnalyticsThresholds.RoundingDollarFloor);
-                return string.Format(
-                    CultureInfo.CurrentCulture,
-                    "Earned {0} | Invoiced {1} | Unbilled gap {2} | Positive gap projects {3:N0}",
-                    TrendPayerRowVm.Money(earned),
-                    TrendPayerRowVm.Money(billed),
-                    TrendPayerRowVm.Money(gap),
-                    positiveGapCount);
-            }
-
             if (string.Equals(Title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
             {
                 var billed = SumOrUnread(r => r.BilledAmount);
@@ -631,13 +616,6 @@ public sealed class MetricDetailVm : ObservableObject
             TrendPayerPageSize,
             rows =>
             {
-                if (string.Equals(Title, "Revenue (Earned) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
-                {
-                    return rows
-                        .OrderByDescending(r => (r.RevenueAmount - r.BilledAmount))
-                        .ThenByDescending(r => r.RevenueAmount);
-                }
-
                 if (string.Equals(Title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase))
                 {
                     return rows
@@ -665,7 +643,6 @@ public sealed class MetricDetailVm : ObservableObject
                 r.Pm,
                 r.PayerName,
                 r.Amount,
-                r.RevenueAmount,
                 r.BilledAmount,
                 r.ArOutstandingAmount),
             OnPropertyChanged,
@@ -773,13 +750,12 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} | {1} {2} | PM {3} | {4:C0} | Earned {5} | Invoiced {6} | AR {7}",
+                    "- {0} | {1} {2} | PM {3} | {4:C0} | Invoiced {5} | AR {6}",
                     row.PayerName ?? "",
                     row.Wbs1 ?? "",
                     row.ProjectName ?? "",
                     row.Pm ?? "",
                     row.Amount,
-                    TrendPayerRowVm.Money(row.RevenueAmount),
                     TrendPayerRowVm.Money(row.BilledAmount),
                     TrendPayerRowVm.Money(row.ArOutstandingAmount)));
             }
@@ -943,8 +919,7 @@ public sealed class MetricDetailVm : ObservableObject
         if (kind != MetricKind.Trend || string.IsNullOrWhiteSpace(title))
             return false;
 
-        return string.Equals(title, "Revenue (Earned) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase) ||
+        return string.Equals(title, "Billings (Invoiced) (latest 1 / 3 periods)", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(title, "AR Outstanding (Recent Months)", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(title, "Delivery Risk (Critical Count)", StringComparison.OrdinalIgnoreCase);
     }
@@ -972,7 +947,6 @@ public sealed class MetricDetailVm : ObservableObject
             (MetricKind.Kpi, "Projects Over Budget") => "Exec_ProjectsOverBudget",
             (MetricKind.Kpi, "Utilization") => "Exec_Utilization30",
 
-            (MetricKind.Trend, "Revenue (Earned) (latest 1 / 3 periods)") => "Exec_Revenue3090",
             (MetricKind.Trend, "Billings (Invoiced) (latest 1 / 3 periods)") => "Exec_Billed3090",
             (MetricKind.Trend, "AR Outstanding (Recent Months)") => "Exec_ArOutstandingRecent",
             (MetricKind.Trend, "Delivery Risk (Critical Count)") => "Exec_DeliveryRiskCriticalCount",

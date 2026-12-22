@@ -64,6 +64,30 @@ namespace Kor.Operations.Financials
                 : string.Format(CultureInfo.CurrentCulture, " {0:C0} CAD-equivalent of open AR has no due or invoice date, {1}", undated, then);
         }
 
+        /// <summary>Finding 16 (row 10464): what the Net Service Revenue holds, and the two USD rates behind the ratio.</summary>
+        internal const string NsrBasisText =
+            "Net Service Revenue is every invoice line on the billing accounts, so it includes reimbursed expenses (accounts 4210 and 4220, about 1% of it). " +
+            "USD is converted at the fixed rate of these screens, while Deltek costs hours on USA jobs at the rate of the day.";
+
+        /// <summary>Finding 1 (row 10464): the dividend from KOR's own US company, named where it is left out.</summary>
+        internal static string OwnDividendText(ExecutiveSummaryDeltekData d)
+            => Math.Abs(d.GlOwnDividend12Mo) <= AnalyticsThresholds.RoundingDollarFloor ? ""
+                : string.Format(CultureInfo.CurrentCulture, " Left out: the dividend of {0:C0} from KOR's own US company (account 4500), whose profit is already counted.", d.GlOwnDividend12Mo);
+
+        /// <summary>
+        /// Finding 6 (row 10464): how much of the AR is old, and what the books already allow for not being paid. The caption said
+        /// AR "typically settles within 30-60 days" while 71% of it was over 60 days old.
+        /// </summary>
+        internal static string ArQualityText(ExecutiveSummaryDeltekData d)
+        {
+            var old = d.ArFirmwideOutstanding > AnalyticsThresholds.RoundingDollarFloor
+                ? string.Format(CultureInfo.CurrentCulture, "{0:P0} of it ({1:C0}) is more than 60 days old.", d.ArFirmwideOver60 / d.ArFirmwideOutstanding, d.ArFirmwideOver60)
+                : "none is owed.";
+            return old + (d.ArDoubtfulAllowance is { } allowance
+                ? string.Format(CultureInfo.CurrentCulture, " The books hold an allowance of {0:C0} for AR that may never be paid (account 1205), not taken off here.", allowance)
+                : " The books' allowance for doubtful accounts (account 1205) could not be read.");
+        }
+
         /// <summary>E1 (second review 21 Dec): the breakdown flag is false both when the amounts could not be read (no rows)
         /// and when only the project names could not (the rows and their amounts are good). These two tell them apart.</summary>
         private static bool BreakdownAmountsRead(ExecutiveSummaryDeltekData d)
@@ -345,11 +369,12 @@ namespace Kor.Operations.Financials
 
                 var subText = string.Format(
                     CultureInfo.CurrentCulture,
-                    "Cash on hand {0:C0} + firmwide AR {1:C0}{2} = {3:C0} of near-cash assets. AR is what clients have been billed but haven't paid yet — typically settles within 30-60 days. All values CAD-equivalent.",
+                    "Cash on hand {0:C0} + firmwide AR {1:C0}{2} = {3:C0} of near-cash assets. AR is what clients have been billed but haven't paid yet; {4} All values CAD-equivalent.",
                     cashCadEquiv,
                     arFirmwideCadEquiv,
                     arBreakdown,
-                    liquidity);
+                    liquidity,
+                    ArQualityText(deltek));
                 if (!deltek.CashOverlayLoaded) subText += " " + CashGlOnlyText(deltek);
 
                 return new ExecutiveKpi(
@@ -693,7 +718,7 @@ namespace Kor.Operations.Financials
                 var multiplier = deltek.NetMultiplier;
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    FirmHealthWindowText() + "firmwide Net Service Revenue ({0:C0}) over Direct Labor Cost ({1:C0}). AEC industry rule of thumb: ≥ 3.0 healthy, ≥ 3.5 strong.",
+                    FirmHealthWindowText() + "firmwide Net Service Revenue ({0:C0}) over Direct Labor Cost ({1:C0}). AEC industry rule of thumb: ≥ 3.0 healthy, ≥ 3.5 strong. " + NsrBasisText,
                     deltek.NetServiceRevenue12Mo,
                     deltek.DirectLaborCost12Mo);
                 return new ExecutiveKpi(
@@ -717,7 +742,7 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    FirmHealthWindowText() + "Net Service Revenue ({0:C0}) minus Direct Labor Cost ({1:C0}). Labor-margin lens: overhead (rent, software, admin, IT, marketing) is NOT subtracted. For the true bottom line including overhead see the Net Income (T12mo) tile or the GL P&L tab.",
+                    FirmHealthWindowText() + "Net Service Revenue ({0:C0}) minus Direct Labor Cost ({1:C0}). Labor-margin lens: overhead (rent, software, admin, IT, marketing) is NOT subtracted. For the true bottom line including overhead see the Net Income (T12mo) tile or the GL P&L tab. " + NsrBasisText,
                     deltek.NetServiceRevenue12Mo,
                     deltek.DirectLaborCost12Mo);
                 return new ExecutiveKpi(
@@ -751,11 +776,12 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "Trailing 12 months posted ({0} - {1}) firmwide Net Income from GLSummary: Revenue {2:C0} - Expenses {3:C0}. Includes ALL chart-of-accounts overhead (rent, software, admin staff, IT, marketing, principal compensation). This is the bottom-line P&L number - same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.",
+                    "12 complete months ({0} - {1}): firmwide Net Income from GLSummary: Revenue {2:C0} - Expenses {3:C0}. Includes ALL chart-of-accounts overhead (rent, software, admin staff, IT, marketing, principal compensation). This is the bottom-line P&L number - same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
                     FormatPeriod(deltek.GlPnlFromPeriod),
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
-                    deltek.GlExpenses12Mo);
+                    deltek.GlExpenses12Mo,
+                    OwnDividendText(deltek));
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",
@@ -918,11 +944,10 @@ namespace Kor.Operations.Financials
             // D63 (Codex 20 Dec): one row per project over the union of the revenue and billing breakdowns, built by key
             // before sorting. The revenue list used to start from revenue rows only, so a project billed with no
             // revenue vanished from the earned-gap list (and the 251st project of a top-250 list read as $0 AR).
-            List<TrendPayerRow> PayerRowsByProject(bool useRevenueAsAmount, bool withArOnly = false)
+            List<TrendPayerRow> PayerRowsByProject(bool withArOnly)
             {
                 if (deltek == null) return new List<TrendPayerRow>();
                 static string Key(TrendPayerAmountRow x) => (x.Wbs1 ?? string.Empty).Trim();
-                var revenueByWbs = deltek.RevenuePayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
                 var billedByWbs = deltek.BilledPayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
                 var arByWbs = deltek.ArPayerRows.GroupBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount), StringComparer.OrdinalIgnoreCase);
                 // E8 (second review 21 Dec): the billings list also carries projects with open AR and no billing, so its AR adds up.
@@ -933,7 +958,6 @@ namespace Kor.Operations.Financials
                     .Select(key =>
                     {
                         rowByWbs.TryGetValue(key, out var proj);
-                        revenueByWbs.TryGetValue(key, out var revenue);
                         billedByWbs.TryGetValue(key, out var billed);
                         arByWbs.TryGetValue(key, out var ar);
                         return new TrendPayerRow(
@@ -941,8 +965,7 @@ namespace Kor.Operations.Financials
                             ProjectName: proj?.Name ?? string.Empty,
                             Pm: proj?.Pm ?? string.Empty,
                             PayerName: nameByWbs[key],
-                            Amount: useRevenueAsAmount ? revenue : billed,
-                            RevenueAmount: revenue,
+                            Amount: billed,
                             BilledAmount: billed,
                             // E1 (second review 21 Dec): a failed AR read is "not known" on every row, never $0.
                             ArOutstandingAmount: deltek.ArLoaded ? ar : null);
@@ -957,45 +980,8 @@ namespace Kor.Operations.Financials
             // last 3) rather than calendar windows, since PRSummaryMain posts ~3
             // months behind real-time at KOR. Calendar windows produce misleading
             // $0 headlines in the steady state.
-            trends.Add(SafeTrend("Revenue (Earned) (latest 1 / 3 periods)", () =>
-            {
-                if (deltek == null) return ExecutiveTrend.DataUnavailable("Revenue (Earned) (latest 1 / 3 periods)", "Deltek PRSummaryMain dataset unavailable.", ScopeKind.Scoped);
-                if (rows.Count == 0) return ExecutiveTrend.DataUnavailable("Revenue (Earned) (latest 1 / 3 periods)", "No projects in current scope.", ScopeKind.Scoped);
-                // D56 (Codex 20 Dec): a failed series read is unavailable; two zeros from a failure are never "aligned".
-                if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("Revenue (Earned) (latest 1 / 3 periods)", "The PRSummaryMain read from Deltek failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
-                var gap30 = deltek.Revenue30 - deltek.Billed30;
-                var gap90 = deltek.Revenue90 - deltek.Billed90;
-                var isAligned = Math.Abs(gap30) <= AnalyticsThresholds.RoundingDollarFloor && Math.Abs(gap90) <= AnalyticsThresholds.RoundingDollarFloor;
-                var v = string.Format(
-                    CultureInfo.CurrentCulture,
-                    "Latest period: Earned {0:C0} / Invoiced {1:C0} | Last 3 periods: Earned {2:C0} / Invoiced {3:C0}",
-                    deltek.Revenue30,
-                    deltek.Billed30,
-                    deltek.Revenue90,
-                    deltek.Billed90) + RealtimeSegment("Real-time invoiced");
-                var payerRows = PayerRowsByProject(useRevenueAsAmount: true);
-                var topGap = payerRows
-                    .Select(r => new { r.PayerName, Gap = (r.RevenueAmount ?? 0) - (r.BilledAmount ?? 0) })
-                    .OrderByDescending(x => x.Gap)
-                    .FirstOrDefault();
-                // D62 (Codex 20 Dec): the windows are periods, not days ("30d / 90d" described the latest 1 and 3 periods).
-                var status = isAligned
-                    ? "Unbilled gap is ~0 in both windows (earned and invoiced are aligned)."
-                    : (topGap != null && topGap.Gap > AnalyticsThresholds.RoundingDollarFloor)
-                        ? string.Format(
-                            CultureInfo.CurrentCulture,
-                            "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}  •  Top unbilled project: {2} ({3:C0})",
-                            gap30,
-                            gap90,
-                            topGap.PayerName,
-                            topGap.Gap)
-                        : string.Format(CultureInfo.CurrentCulture, "Unbilled gap: latest period {0:C0} | last 3 periods {1:C0}", gap30, gap90);
-                if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
-                // C3-N2 (row 10464): the rows' AR column comes from the AR read; a failed one is said, not shown as $0 AR.
-                if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the rows' AR column is not filled.";
-                return new ExecutiveTrend("Revenue (Earned) (latest 1 / 3 periods)", v, status, deltek.RevenueSeries, payerRows, Scope: ScopeKind.Scoped, IsAligned: isAligned);
-            }, "Deltek/ODBC PRSummaryMain"));
-
+            // Finding 3 (row 10464): there is no "Revenue (Earned)" trend. Deltek's Revenue equals its Billed on 46,017 of the
+            // 46,025 client rows (KOR does not run Revenue Generation), so "earned" and its "unbilled gap" measured nothing.
             trends.Add(SafeTrend("Billings (Invoiced) (latest 1 / 3 periods)", () =>
             {
                 if (deltek == null) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "Deltek PRSummaryMain dataset unavailable.", ScopeKind.Scoped);
@@ -1008,7 +994,7 @@ namespace Kor.Operations.Financials
                     deltek.Billed30,
                     deltek.Billed90) + RealtimeSegment("Real-time");
                 var amountsRead = BreakdownAmountsRead(deltek);
-                var payerRows = PayerRowsByProject(useRevenueAsAmount: false, withArOnly: amountsRead);
+                var payerRows = PayerRowsByProject(withArOnly: amountsRead);
                 // D64 (Codex 20 Dec): exposure = AR / billing of the last 3 periods only when that billing is positive.
                 // AR 500 with no billing used to show 0% exposure, and a credit-only base a negative ratio; both are now
                 // "not measurable", and projects with open AR but no positive recent billing are counted on their own.
@@ -1052,10 +1038,6 @@ namespace Kor.Operations.Financials
                 if (rows.Count == 0) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "No projects in current scope.", ScopeKind.Scoped);
                 if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "The PRSummaryMain read from Deltek failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
                 var latest = (deltek.ArSeries == null || deltek.ArSeries.Length == 0) ? 0.0 : deltek.ArSeries[deltek.ArSeries.Length - 1];
-                var revenueByWbs = deltek.RevenuePayerRows.ToDictionary(
-                    x => (x.Wbs1 ?? string.Empty).Trim(),
-                    x => x.Amount,
-                    StringComparer.OrdinalIgnoreCase);
                 var billedByWbs = deltek.BilledPayerRows.ToDictionary(
                     x => (x.Wbs1 ?? string.Empty).Trim(),
                     x => x.Amount,
@@ -1066,7 +1048,6 @@ namespace Kor.Operations.Financials
                     {
                         var key = (r.Wbs1 ?? string.Empty).Trim();
                         rowByWbs.TryGetValue(key, out var proj);
-                        revenueByWbs.TryGetValue(key, out var revenue);
                         billedByWbs.TryGetValue(key, out var billed);
                         return new TrendPayerRow(
                             Wbs1: r.Wbs1 ?? string.Empty,
@@ -1074,7 +1055,6 @@ namespace Kor.Operations.Financials
                             Pm: proj?.Pm ?? string.Empty,
                             PayerName: r.PayerName,
                             Amount: r.Amount,
-                            RevenueAmount: amountsRead ? revenue : null,
                             BilledAmount: amountsRead ? billed : null,
                             ArOutstandingAmount: r.Amount);
                     })
@@ -1092,10 +1072,10 @@ namespace Kor.Operations.Financials
                     : asOf + " Top AR projects (today): " + string.Join("; ", topAr);
                 // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
                 if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
-                // C3-N4 (row 10464): the rows' earned / invoiced columns come from the per-project breakdown; say when it failed.
+                // C3-N4 (row 10464): the rows' invoiced column comes from the per-project breakdown; say when it failed.
                 if (!deltek.RevenuePayerRowsLoaded) status += amountsRead
                     ? BreakdownFailedText(deltek)
-                    : " The per-project breakdown could not be read, so the rows' earned and invoiced columns are not filled.";
+                    : " The per-project breakdown could not be read, so the rows' invoiced column is not filled.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "Deltek/ODBC PRSummaryMain"));
 
@@ -1454,8 +1434,7 @@ namespace Kor.Operations.Financials
         double[]? Values,
         IReadOnlyList<TrendPayerRow>? TrendPayerRows = null,
         IReadOnlyList<KpiDeliveryRiskRow>? DeliveryRiskRows = null,
-        ScopeKind Scope = ScopeKind.None,
-        bool IsAligned = false)
+        ScopeKind Scope = ScopeKind.None)
     {
         public static ExecutiveTrend NotSourced(string title, string message, ScopeKind scope = ScopeKind.None)
             => new(title, "N/A", message, null, Scope: scope);
@@ -1600,7 +1579,6 @@ namespace Kor.Operations.Financials
         string Pm,
         string PayerName,
         double Amount,
-        double? RevenueAmount,
         double? BilledAmount,
         double? ArOutstandingAmount);
 }

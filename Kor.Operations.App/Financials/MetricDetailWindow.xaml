@@ -1349,16 +1349,7 @@
                                         <DataGridTextColumn Header="Trend Amount" Binding="{Binding AmountText}" Width="120">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Earned" Binding="{Binding RevenueText}" Width="110">
-                                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
-                                        </DataGridTextColumn>
                                         <DataGridTextColumn Header="Invoiced" Binding="{Binding BilledText}" Width="110">
-                                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
-                                        </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Unbilled Gap" Binding="{Binding UnbilledText}" Width="115">
-                                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
-                                        </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Billed/Earned" Binding="{Binding BilledVsRevenueText}" Width="105">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="AR/Invoiced" Binding="{Binding ArVsBilledText}" Width="105">
