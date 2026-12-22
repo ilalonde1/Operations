@@ -65,7 +65,7 @@ public sealed class ReconciliationTests
     [Fact]
     public void Billings_IncludesUnpostedFeeBilledOverlay()
     {
-        // Real-world scenario: PRSummaryMain posted FeeBilled lags ~3 months at KOR.
+        // PRSummaryMain holds no row for invoices of a month it has not posted yet.
         // UnpostedFeeBilled is the LedgerAR overlay capturing invoices already cut
         // but not yet rolled up into PRSummaryMain. The Billings KPI must include
         // that overlay so the dashboard shows real-time invoicing state, not

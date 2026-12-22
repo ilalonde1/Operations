@@ -10,8 +10,8 @@ namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
 /// What was invoiced in the latest and the last 3 closed PRSummaryMain periods, and the answer to "earned vs invoiced":
-/// KOR has no earned figure (finding 3, row 10464). Period-anchored (Deltek's posting
-/// lag would otherwise collapse a strict calendar window to ~$0).
+/// KOR has no earned figure (finding 3, row 10464). Period-anchored (PRSummaryMain
+/// holds amounts by period, not by date, so a calendar window would take part of a month as $0).
 /// </summary>
 [McpServerToolType]
 public sealed class EarnedVsInvoicedTool

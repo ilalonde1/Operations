@@ -375,6 +375,12 @@ public sealed class Round3WordsTests
         Assert.DoesNotContain("Posting runs behind", window);
         Assert.Contains(found, window);
         Assert.DoesNotContain("3-month posting lag at KOR", Src("Kor.Operations.App", "Financials", "Loaders", "RevenueLoader.cs"));
+        // 22 Dec: two comments still gave the lag as the reason, and /ask denied it and then called a figure months out of date.
+        Assert.DoesNotContain("3 month lag", Src("Kor.Operations.App", "Financials", "Loaders", "RevenueLoader.cs"));
+        Assert.DoesNotContain("billing lag", Src("Kor.Operations.App", "Financials", "FinancialsViewModel.cs"));
+        var ask = Src("Kor.Operations.Mcp", "Ai", "AskService.cs");
+        Assert.DoesNotContain("months out of date", ask);
+        Assert.Contains("will miss the overlay: the entries of the current month that GLSummary does not hold yet.", ask);
         Assert.DoesNotContain("~3 months of posting lag", Src("Kor.Operations.Business", "CashFinancialsService.cs"));
         Assert.Contains(found, new BilledFinancialsViewModel(new FinancialsOptions()).ReconciliationTooltip);
     }

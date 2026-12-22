@@ -84,10 +84,10 @@ internal static class RevenueLoader
             seriesLoaded = false;
         }
 
-        // PRSummaryMain posts on period close (~3 month lag at KOR), so a strict
-        // calendar window (today−30 / today−90) collapses to $0 in the steady state
-        // and produces misleading "we invoiced $0 in 90 days" headlines. Use the
-        // latest closed PERIOD instead — always meaningful, regardless of lag.
+        // PRSummaryMain holds amounts by accounting PERIOD, not by date, so a calendar
+        // window (today−30 / today−90) would take part of a month, or a month that has no
+        // row yet, as $0. Use the latest periods it holds instead. (There is no 3-month
+        // posting lag: see the note on the LedgerAR read below.)
         // 30d slot → latest 1 period; 90d slot → last 3 closed periods.
         var sortedPeriods = series.Periods
             .OrderBy(p => p.EndDate)

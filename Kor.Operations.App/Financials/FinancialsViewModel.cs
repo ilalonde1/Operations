@@ -230,7 +230,7 @@ namespace Kor.Operations.Financials
         /// Recompute the forecast timeline (24 months actual + 12 months projected).
         /// Model (median-based — robust to lumpy invoicing):
         ///   1. Detect partial months — recent months with revenue &lt; 40% of historical median are
-        ///      treated as still-being-posted (typical 60-90 day Deltek billing lag) and excluded
+        ///      treated as not fully invoiced yet (the month in progress, or one still being billed) and excluded
         ///      from baseline/trend/seasonal computation. Still shown in the chart with visual
         ///      distinction.
         ///   2. Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 of COMPLETE
