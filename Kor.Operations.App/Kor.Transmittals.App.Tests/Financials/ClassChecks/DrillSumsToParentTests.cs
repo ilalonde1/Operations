@@ -127,8 +127,8 @@ public sealed class DrillSumsToParentTests
             ["Kpi|Cash Position|CashAccountRows"] = ("Sum", "", c => Near(c.D.CashCombinedCadEquivalent,
                 Kpi(c, "Cash Position").CashAccountRows!.Sum(a => IsUsa(a.Currency) ? a.Balance * c.D.CashUsdToCadRate : a.Balance))),
             ["Kpi|Cash Position|CashHistoryRows"] = ("Disclosed", "D59", c =>
-                Kpi(c, "Cash Position").SubText.Contains("History rows are posted GL month-ends", StringComparison.Ordinal) ? null
-                    : "the history rows are posted month-ends, not the tile; the card does not say so"),
+                Kpi(c, "Cash Position").SubText.Contains("History rows show what the GL summary holds up to each month, without what is only in the ledgers", StringComparison.Ordinal) ? null
+                    : "the history rows hold the GL summary only, not the tile; the card does not say so"),
             ["Kpi|AR Outstanding|ArOutstandingRows"] = ("Sum", "", c => Near(c.D.ArFirmwideOutstanding, Kpi(c, "AR Outstanding").ArOutstandingRows!.Sum(r => r.Total))),
             ["Kpi|AR Outstanding|ArInvoiceRows"] = ("Sum", "", c => Near(c.D.ArFirmwideOutstanding, Kpi(c, "AR Outstanding").ArInvoiceRows!.Sum(r => r.Balance))),
             ["Kpi|AR > 60 Days|ArOutstandingRows"] = ("Sum", "D61", c => Near(c.D.ArFirmwideOver60, Kpi(c, "AR > 60 Days").ArOutstandingRows!.Sum(r => r.Total))),

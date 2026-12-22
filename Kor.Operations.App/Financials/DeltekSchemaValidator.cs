@@ -12,6 +12,18 @@ using Serilog;
 
 namespace Kor.Operations.Financials;
 
+/// <summary>Reads the schema check's messages, once for the Executive Summary banner and the Morning Brief.</summary>
+public static class SchemaCheckMessages
+{
+    /// <summary>D91 (Codex 20 Dec): a "(schema check could not run" entry is UNKNOWN, not drift; only missing columns are drift.</summary>
+    public static (IReadOnlyList<string> Missing, IReadOnlyList<string> CouldNotRun) Split(IEnumerable<string>? messages)
+    {
+        var byKind = (messages ?? Array.Empty<string>())
+            .ToLookup(m => m.StartsWith(DeltekSchemaValidator.CheckFailedPrefix, StringComparison.Ordinal));
+        return (byKind[false].ToList(), byKind[true].ToList());
+    }
+}
+
 /// <summary>
 /// Verifies that the columns the financial loaders depend on actually exist in
 /// the live Deltek catalog. A Deltek upgrade that renames or drops a column

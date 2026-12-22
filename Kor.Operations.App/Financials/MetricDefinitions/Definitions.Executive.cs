@@ -19,7 +19,7 @@ internal static partial class FinancialMetricDefinitions
                 "Fast signal for liquidity and near-term operating flexibility.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Two-layer canonical calc per CashFinancialsService. Posted layer = cumulative SUM(GLSummary.Amount) " +
-                "for each CFGBanks-registered (Account, Org) pair through the latest closed GL period, bucketed by Org " +
+                "for each CFGBanks-registered (Account, Org) pair through the latest period it has entries for (often the current, unfinished month), bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
                 "same (Account, Org) pairs over the last three GL periods up to today, less what GLSummary already holds for them, added to the matching " +
                 "Org bucket so the headline reflects real activity (Deltek's GL has ~3-month posting lag at KOR; pure " +

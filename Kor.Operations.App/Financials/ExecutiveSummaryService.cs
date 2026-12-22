@@ -42,7 +42,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>D60: the caveat of every tile built on cash whose sub-ledger read failed (Cash Position, Liquidity).</summary>
         private static string CashGlOnlyText(ExecutiveSummaryDeltekData d) => string.Format(CultureInfo.CurrentCulture,
-            "GL ONLY: posted balance at the end of period {0}. The read of later sub-ledger activity failed, so receipts and payments since then are not included.",
+            "GL ONLY: what Deltek's GL summary holds, up to period {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
             d.CashPeriod ?? "");
 
         /// <summary>E1 (second review 21 Dec): the breakdown flag is false both when the amounts could not be read (no rows)
@@ -272,19 +272,19 @@ namespace Kor.Operations.Financials
         deltek.CashCombinedCadEquivalent));
     var breakdown = string.Join("  •  ", lines);
 
-    // D59/D60 (Codex 20 Dec): say what the figure is made of. It is the posted GL balance at the period end PLUS
-    // sub-ledger activity dated after it (through today); the caption used to say "GL balances as of period" only,
-    // and a failed overlay read looked like no activity.
+    // D59/D60 (Codex 20 Dec): say what the figure is made of: what GLSummary holds PLUS what the ledgers hold up to
+    // today that it does not yet (CashFinancialsService.UnpostedCash). The newest period is often an unfinished month,
+    // partly in the summary, so it is not called a month-end and the rest is not "dated after it" (row 10464, 21 Dec).
     var overlayText = deltek.CashOverlayLoaded
         ? string.Format(CultureInfo.CurrentCulture,
-            "Posted GL balance at the end of period {0}, plus {1:C0} CAD-equivalent of sub-ledger activity dated after it through today.",
+            "What Deltek's GL summary holds, up to period {0}, plus {1:C0} CAD-equivalent that is in the ledgers up to today but not yet in the GL summary.",
             deltek.CashPeriod ?? "", deltek.CashOverlayCadEquivalent)
         : CashGlOnlyText(deltek);
 
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + "  " + breakdown + ". History rows are posted GL month-ends (no sub-ledger activity), CAD-equivalent at the same rate.",
+        overlayText + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent at the same rate; the newest month may be unfinished.",
         "",
         null,
         deltek.CashHistory

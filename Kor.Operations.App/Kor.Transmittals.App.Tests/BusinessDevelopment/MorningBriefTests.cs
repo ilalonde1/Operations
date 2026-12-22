@@ -316,6 +316,21 @@ public sealed class MorningBriefTests
         Assert.DoesNotContain("partial", string.Join(" ", Assert.Single(facts, f => f.Name == "Utilization" + scopeSuffix).Lines), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Row 10464: a schema check that could not run is unknown, not drift; a missing column beside it still is.</summary>
+    [Fact]
+    public void ASchemaCheckThatCouldNotRun_IsNotCalledDrift()
+    {
+        var result = new ExecutiveSummaryResult(Now, new List<ExecutiveKpi>(), new List<ExecutiveTrend>(), new List<ExecutiveAlert>(),
+            SchemaDriftMessages: new[] { "(schema check could not run: OdbcException: timeout)", "AR.SomeColumn" });
+
+        var lines = MorningFacts.ExecutiveFacts(result, 1)[0].Lines;
+
+        var failed = Assert.Single(lines, l => l.Contains("OdbcException: timeout", StringComparison.Ordinal));
+        Assert.Contains("could not run", failed, StringComparison.Ordinal);
+        Assert.DoesNotContain("drift", failed, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Schema drift: AR.SomeColumn", lines);
+    }
+
     /// <summary>
     /// Checks invoice presentation without regrouping or inventing a due date.
     /// Does not validate live invoice grain, snapshot scope, constructors/configuration, or engine ages/balances.

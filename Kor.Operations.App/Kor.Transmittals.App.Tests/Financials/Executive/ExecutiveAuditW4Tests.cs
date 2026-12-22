@@ -83,6 +83,20 @@ public sealed class ExecutiveAuditW4Tests
         Assert.Contains("GL ONLY", T.Kpi(T.Build(deltek: deltek), "Cash Position").SubText, StringComparison.Ordinal);
     }
 
+    /// <summary>Row 10464: the newest period is often an unfinished month, so the caption calls nothing a month-end, and the
+    /// added part is what the GL summary lacks, whatever its date.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCashCaption_SaysWhatIsAdded_AndNamesNoMonthEnd(bool overlayLoaded)
+    {
+        var text = T.Kpi(T.Build(deltek: SyntheticDeltekData.Default() with { CashOverlayLoaded = overlayLoaded }), "Cash Position").SubText;
+        Assert.Contains("202604", text, StringComparison.Ordinal);
+        Assert.Contains("not yet in the GL summary", text, StringComparison.Ordinal);
+        foreach (var wrong in new[] { "at the end of", "month-end", "dated after" })
+            Assert.DoesNotContain(wrong, text, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>E5 (Codex second review): December was partly in the GL summary, so the app looked only for lines dated after
     /// December and left out the rest of it (live 21 Dec 2026: 17,062.50). What the summary lacks is added, never twice.</summary>
     [Fact]

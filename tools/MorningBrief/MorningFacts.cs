@@ -296,7 +296,9 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
         if (!r.DeltekLoaded) gaps.Add("Deltek supplement unavailable.");
         if (!r.TrendLoaded) gaps.Add(trendNote ?? "Portfolio trend unavailable.");
         gaps.AddRange((r.LoaderFailureMessages ?? Array.Empty<string>()).Select(message => "Loader: " + message));
-        gaps.AddRange((r.SchemaDriftMessages ?? Array.Empty<string>()).Select(message => "Schema drift: " + message));
+        var (missingColumns, checkFailures) = SchemaCheckMessages.Split(r.SchemaDriftMessages);
+        gaps.AddRange(missingColumns.Select(message => "Schema drift: " + message));
+        gaps.AddRange(checkFailures.Select(message => "The Deltek schema check could not run, so whether a column is missing is unknown: " + message));
         var facts = new List<MorningFact>
         {
             new("Executive Summary coverage",

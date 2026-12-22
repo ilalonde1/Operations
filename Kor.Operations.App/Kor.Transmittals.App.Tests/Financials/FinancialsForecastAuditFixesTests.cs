@@ -73,6 +73,31 @@ public sealed class FinancialsForecastAuditFixesTests
         Assert.Contains("latest posted period could not be read", note);
     }
 
+    /// <summary>Row 10464: period 0 is Deltek's opening balance, not a missing month; a real unplaced period still warns.</summary>
+    [Fact]
+    public void TheOpeningBalancePeriod_IsNotReportedAsMissing()
+    {
+        var only0 = new System.Collections.Generic.Dictionary<string, double> { ["0"] = 1_078_105 };
+        Assert.Null(FinancialsService.RevenueHistoryNote(true, only0, null));
+
+        var both = new System.Collections.Generic.Dictionary<string, double> { ["0"] = 1_078_105, ["202613"] = 5 };
+        var note = FinancialsService.RevenueHistoryNote(true, both, null);
+        Assert.Contains("1 period(s)", note);
+        Assert.Contains("202613", note);
+        Assert.DoesNotContain("078", note);
+    }
+
+    /// <summary>Row 10464: the Forecast's backlog counts an over-billed job as zero and the Overview's does not; the tile says so.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheBacklogTile_SaysOverBilledJobsCountAsZero(bool firmWide)
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        typeof(FinancialsViewModel).GetProperty("ForecastBacklogIsFirmWide")!.SetValue(vm, firmWide);
+        Assert.Contains("over-billed jobs count as zero", vm.ForecastBacklogNote, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true, 10.0)]
     [InlineData(false, null)]

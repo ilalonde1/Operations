@@ -1664,8 +1664,10 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
         }
 
         /// <summary>D16 (Codex 20 Dec): what the revenue history could not place, for the chart; null when nothing.</summary>
-        internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unmapped, DateTime? fallbackEnd)
+        /// <remarks>Period 0 is Deltek's opening balance, not a month that went missing, so it is not reported (row 10464).</remarks>
+        internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unplaced, DateTime? fallbackEnd)
         {
+            var unmapped = unplaced.Where(kv => kv.Key.Trim().Trim('0').Length > 0).ToList();
             var parts = new List<string>();
             if (!calendarRead)
                 parts.Add("the accounting calendar could not be read, so periods are placed by their YYYYMM number");

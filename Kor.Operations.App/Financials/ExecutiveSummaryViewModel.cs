@@ -54,13 +54,11 @@ namespace Kor.Operations.Financials
         private IReadOnlyList<string> _schemaDrift = Array.Empty<string>();
         private IReadOnlyList<string> _loaderFailures = Array.Empty<string>();
 
-        // D91 (Codex 20 Dec): a "(schema check could not run" entry is UNKNOWN, not drift; only missing columns are drift.
         public string SchemaDriftBanner
         {
             get
             {
-                var couldNotRun = _schemaDrift.Where(m => m.StartsWith(DeltekSchemaValidator.CheckFailedPrefix, StringComparison.Ordinal)).ToList();
-                var missing = _schemaDrift.Except(couldNotRun).ToList();
+                var (missing, couldNotRun) = SchemaCheckMessages.Split(_schemaDrift);
                 var parts = new List<string>();
                 if (missing.Count > 0)
                     parts.Add($"Deltek schema drift detected — these expected columns are missing from the live catalog: {string.Join(", ", missing)}. Tiles depending on these columns may show $0 or empty values. Verify the Deltek upgrade or update DeltekSchemaValidator.ExpectedColumns.");
