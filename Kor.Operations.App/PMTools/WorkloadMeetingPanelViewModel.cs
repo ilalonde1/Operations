@@ -107,6 +107,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
             var previousMeeting = _selectedMeeting;
             _selectedMeeting = value;
+            _meetingReading = value is not null;
             OnPropertyChanged();
             // Round 1, 26 and 23: the other meeting's priorities and notes go at once; its own text came with the list. They
             // used to stay under the new date until its rows were read, and for good when that read failed. Notes still on
@@ -115,14 +116,15 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             OnPropertyChanged(nameof(IsCurrentMeeting));
             OnPropertyChanged(nameof(IsViewingPastMeeting));
             OnPropertyChanged(nameof(MeetingHeading));
-            var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
+            OnPropertyChanged(nameof(ShowNoPrioritiesYet));
+            var gen =System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
             _ = HandleSelectedMeetingChangedAsync(previousMeeting, value, gen);
         }
     }
 
-    /// <summary>The latest meeting, with its rows read: the only one that can be edited. While its rows could not be read it
-    /// is not editable, or a note typed on a job would replace the one in the database that was never shown.</summary>
-    public bool IsCurrentMeeting => !_meetingUnread && IsLatestSelected;
+    /// <summary>The latest meeting, with its rows read: the only one that can be edited. While its rows are being read,
+    /// or could not be, it is not editable, or a note typed on a job would replace the one in the database that was never shown.</summary>
+    public bool IsCurrentMeeting => !_meetingUnread && !_meetingReading && IsLatestSelected;
 
     private bool IsLatestSelected => SelectedMeeting != null && Meetings.Count > 0 && SelectedMeeting.Id == Meetings[0].Id;
 
@@ -130,10 +132,14 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     // Round 1, 26: true after a read of the selected meeting (or of the meeting list) failed, until one succeeds.
     private bool _meetingUnread;
+    // True from the moment a meeting is picked (or the window opens) until its rows are in or the read failed.
+    private bool _meetingReading;
 
+    /// <summary>The end of a read: its rows are in (false) or it failed (true).</summary>
     private void SetMeetingUnread(bool unread)
     {
         _meetingUnread = unread;
+        _meetingReading = false;
         OnPropertyChanged(nameof(IsCurrentMeeting));
         OnPropertyChanged(nameof(IsViewingPastMeeting));
         OnPropertyChanged(nameof(ShowNoPrioritiesYet));
@@ -145,7 +151,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         : "Workload Meeting — (no meeting yet)";
 
     /// <summary>"No priorities set yet" is said of a meeting that was read, never of one that was not.</summary>
-    public bool ShowNoPrioritiesYet => !HasPriorityProjects && !_meetingUnread;
+    public bool ShowNoPrioritiesYet => !HasPriorityProjects && !_meetingUnread && !_meetingReading;
 
     private void ShowMeetingWithoutRows(WorkloadMeeting? meeting)
     {
@@ -431,6 +437,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     /// <summary>Why the report email cannot be drafted now, or null when everything it says was read (round 1, 20).</summary>
     public string? ReportRefusal =>
         _meetingUnread ? "The report was not drafted: this meeting's priorities could not be read."
+        : _meetingReading ? "The report was not drafted: this meeting's priorities are still being read. Try again in a moment."
         : HasDeadlinesError ? "The report was not drafted: the deadlines could not be read from Deltek, and the report would tell the PMs that their jobs have none. Press Refresh, then try again."
         : !_deadlinesRead ? "The report was not drafted: the deadlines are still being read from Deltek. Try again in a moment."
         : JobNamesReading ? "The report was not drafted: the names and PMs of some jobs are still being read from Deltek. Try again in a moment."
@@ -833,6 +840,12 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             {
                 // Fresh user-initiated action — invalidate any in-flight stale async loads.
                 var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    if (_selectedMeeting is not null) return;   // a reload keeps the rows on screen until the new ones are in
+                    _meetingReading = true;
+                    OnPropertyChanged(nameof(ShowNoPrioritiesYet));
+                });
 
                 await _store.EnsureTablesAsync().ConfigureAwait(false);
                 // The grid's notes gate binds this; it is known only once EnsureTablesAsync has looked.
@@ -865,14 +878,17 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 await _dispatcher.InvokeAsync(() =>
                 {
                     // Rows of a meeting still in the list are its own, read earlier; anything else on screen was not read.
-                    if (_selectedMeeting is null || !Meetings.Contains(_selectedMeeting))
+                    var kept = _selectedMeeting is not null && Meetings.Contains(_selectedMeeting) && !_meetingUnread && !_meetingReading;
+                    if (!kept)
                     {
                         _selectedMeeting = null;
                         OnPropertyChanged(nameof(SelectedMeeting));
                         ShowMeetingWithoutRows(null);
                         SetMeetingUnread(true);
                     }
-                    MeetingError = "The meetings could not be read, so no priorities are shown. Check your connection, then close and reopen this window.";
+                    MeetingError = kept
+                        ? "The meetings could not be read again. The priorities shown were read earlier and may be out of date. Check your connection, then close and reopen this window."
+                        : "The meetings could not be read, so no priorities are shown. Check your connection, then close and reopen this window.";
                 });
             }
         }).ConfigureAwait(false);

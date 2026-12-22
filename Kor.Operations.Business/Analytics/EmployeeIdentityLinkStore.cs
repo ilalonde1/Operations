@@ -55,7 +55,7 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 onError(ex);
-                return new Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own and these grades are not saved.", ListUnread: true);
+                return new Result(empty, "The approved-ID list could not be read, so every Deltek ID is graded on its own.", ListUnread: true);
             }
         }
     }

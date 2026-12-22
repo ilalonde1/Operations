@@ -68,7 +68,7 @@ public sealed class AnalyticsSecondReviewTests
         Assert.False(marked[1].IsGradable);
     }
 
-    private static readonly Regex NotAfterToday = new(@"TransDate < DATEADD\(day, 1, CAST\(GETDATE\(\) AS date\)\)");
+    private static readonly Regex NotAfterToday = new(@"TransDate < DATEADD\(day, 1, CAST\(GETDATE\(\) AS date\)\)|\{JobCostSql\.NotAfterToday\}");   // the shared text is read by CodeReviewFiguresTests
 
     [Fact]
     public void JobHours_LeaveOutTimeDatedAfterToday()

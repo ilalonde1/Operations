@@ -140,19 +140,23 @@ public sealed class ArAgingRule : IAlertRule
             // Row 10464: no alerts would read as no overdue AR, and AlertRunner only logs an exception, so a failed read is
             // itself an alert. The subject carries the date: an alert repeated within 7 days is dropped as a duplicate.
             _logger.LogError(ex, "ArAgingRule could not read AR ageing; the run says so in an alert.");
-            alerts.Add(CouldNotRead(ex, DateTime.Today));
+            alerts.Add(CouldNotRead(ex, DateTime.Today, alerts.Count));
         }
 
         return alerts;
     }
 
-    private RichAlert CouldNotRead(Exception ex, DateTime today) => new(
+    /// <summary>The alert for a failed read. A read that broke off after some invoices were listed keeps those alerts, so then
+    /// it says the list may be incomplete, not that the run says nothing.</summary>
+    public RichAlert CouldNotRead(Exception ex, DateTime today, int alreadyListed) => new(
         RuleId: RuleId,
         Section: Section,
         Severity: AlertSeverity.High,
-        Title: "AR ageing could not be read",
+        Title: alreadyListed == 0 ? "AR ageing could not be read" : "AR ageing could not be read in full",
         Body: $"The check for invoices over 90 days old could not read Deltek on {today:yyyy-MM-dd} ({ex.GetType().Name}). " +
-              "This run therefore says nothing about overdue invoices: it does not mean there are none. The MCP server log has the full error.",
+              (alreadyListed == 0 ? "This run therefore says nothing about overdue invoices: it does not mean there are none. "
+                  : $"The read broke off after {alreadyListed} overdue invoice(s), listed in this run; the list may be incomplete. ") +
+              "The MCP server log has the full error.",
         Subject: $"read-failed-{today:yyyy-MM-dd}");
 
     /// <summary>The alert for one invoice. The client totals are the client's invoices in THIS invoice's currency.

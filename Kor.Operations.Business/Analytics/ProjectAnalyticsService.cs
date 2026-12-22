@@ -121,7 +121,7 @@ LEFT JOIN (
              THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
-      AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- D31: nothing dated after today, as in the person's hours
+      AND {JobCostSql.NotAfterToday} -- D31: nothing dated after today, as in the person's hours
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
 LEFT JOIN (
@@ -287,6 +287,16 @@ ORDER BY pr.Fee DESC;";
             }
         }
     }
+
+    /// <summary>The firm's billing by month, newest first, over client jobs only (PrSummaryPeriod.IsClientJob, the rule of the
+    /// Forecast and get_earned_vs_invoiced), from rows that hold their months in CAD (AttachRevenueTimelines).</summary>
+    public static IReadOnlyList<(string Period, double Billed, int Projects)> ClientBillingByPeriod(IEnumerable<HistoricalProjectRow> rows)
+        => rows.Where(r => PrSummaryPeriod.IsClientJob(r.Wbs1))
+            .SelectMany(r => r.RevenueTimeline ?? new List<PeriodRevenue>())
+            .GroupBy(p => p.Period, StringComparer.Ordinal)
+            .Select(g => (Period: g.Key, Billed: g.Sum(p => p.Billed), Projects: g.Count()))
+            .OrderByDescending(p => p.Period, StringComparer.Ordinal)
+            .ToList();
 
     private void ApplyPeerBudgetEstimates(List<HistoricalProjectRow> rows)
     {

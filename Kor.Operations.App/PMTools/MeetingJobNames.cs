@@ -41,14 +41,21 @@ namespace Kor.Operations.PMTools
         /// <summary>Reads the jobs not asked for yet. True when there is something new to show (names, or the failure).</summary>
         internal async Task<bool> ReadAsync(IEnumerable<string> wbs1s, CancellationToken ct)
         {
-            var missing = wbs1s.Where(w => !string.IsNullOrWhiteSpace(w) && _asked.Add(w)).ToList();
-            if (missing.Count == 0) return false;
+            var wanted = wbs1s.Where(w => !string.IsNullOrWhiteSpace(w)).ToList();
+            var missing = wanted.Where(_asked.Add).ToList();
+            if (missing.Count == 0)
+            {
+                // A failure is over when every job still wanted is known: the others are in the grid now, or in no meeting shown.
+                if (Error is null || !wanted.All(_known.ContainsKey)) return false;
+                Error = null;
+                return true;
+            }
             _reads++;
             try
             {
                 var read = await _read(missing, ct).ConfigureAwait(true);
                 foreach (var w in missing) _known[w] = read.TryGetValue(w, out var n) ? n : null;
-                if (_asked.All(_known.ContainsKey)) Error = null;
+                if (wanted.All(_known.ContainsKey)) Error = null;
                 return true;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

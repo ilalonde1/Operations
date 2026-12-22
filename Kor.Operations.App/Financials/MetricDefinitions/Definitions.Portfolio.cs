@@ -116,9 +116,9 @@ internal static partial class FinancialMetricDefinitions
                 "PAIRS WITH:\n" +
                 "Multiplier is the LABOR lens (does not subtract overhead). The Margin and Profit columns on the same row are the OVERHEAD-INCLUSIVE lens. A project with Multiplier 2.8 (labor-decent) can show a negative Margin once overhead is allocated; both readings are simultaneously true.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project across LaborCodes 10–60 (Engineering, Drafting, Checking, Inspection, DocPrep, General). Admin (70) and NonBillable (80) are firm overhead and excluded so the per-project number reconciles with the firm-wide Net Multiplier.\n" +
+                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project across LaborCodes 10–60 (Engineering, Drafting, Checking, Inspection, DocPrep, General). Labor before January 2019, when the timesheets begin, is the total Deltek posted (EarlierLaborCost). Admin (70) and NonBillable (80) are firm overhead and excluded so the per-project number reconciles with the firm-wide Net Multiplier.\n" +
                 "Shows '—' (no badge) when the project has no booked labor yet — avoids meaningless infinities on inception-stage projects.",
-            Formula = "ProjectMultiplier = FeeBilledWithUnposted ÷ (EngLaborCost + DraftLaborCost + InspLaborCost + DocPrepLaborCost + GenLaborCost)"
+            Formula = "ProjectMultiplier = FeeBilledWithUnposted ÷ (EngLaborCost + DraftLaborCost + InspLaborCost + DocPrepLaborCost + GenLaborCost + EarlierLaborCost)"
         };
 
         d["ProjectMargin"] = new FinancialMetricDefinition

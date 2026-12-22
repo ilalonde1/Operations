@@ -14,8 +14,9 @@ namespace Kor.Operations.App.Tests.Financials;
 /// COVERS: intercompany, staff, partner and overhead jobs left out of the Revenue Forecast history, get_earned_vs_invoiced /
 /// get_collection_exposure; one default Income Statement table for the GL P&amp;L tab, the Net Income tile and
 /// get_gl_pnl; an account in two detail groups counted once when only one of its sections is shown; and that no PRSummaryMain
-/// read sums the firm with no rule on WBS1. DOES NOT COVER: the SQL itself (CodexDataQuestionsLiveTests.LiveScreenFigures
-/// does, live). A same-class fault it would NOT catch: a firm-wide sum over LedgerAR or tkDetail that takes those jobs in.
+/// read sums the firm with no rule on WBS1: in its SQL, or by PrSummaryPeriod.IsClientJob in the file that reads it per job (a
+/// file that calls it for one read and forgets another would pass). DOES NOT COVER: the SQL itself (CodexDataQuestionsLiveTests.LiveScreenFigures
+/// does, live). A same-class fault it would NOT catch: a firm-wide sum over tkDetail, or over LedgerAR by its own SQL, that takes those jobs in.
 /// </summary>
 public sealed class ClientJobsAndGlTableTests
 {
@@ -103,11 +104,19 @@ public sealed class ClientJobsAndGlTableTests
             foreach (var file in Directory.EnumerateFiles(Path.Combine(root, folder), "*.cs", SearchOption.AllDirectories))
             {
                 if (file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
-                foreach (Match m in literals.Matches(File.ReadAllText(file)))
+                var text = File.ReadAllText(file);
+                // Grouping by job leaves nothing out: such a read passes only where its file drops the other jobs in code
+                // (ClientJobs tests above run the two reducers), or where it is a builder whose callers are looked at below.
+                var dropsInCode = text.Contains("PrSummaryPeriod.IsClientJob(", StringComparison.Ordinal);
+                var builder = Path.GetFileName(file) is "BillingSql.cs" or "JobCostSql.cs";
+                if (!builder && !dropsInCode && text.Contains("BillingSql.BilledPerPeriodAndWbs1(", StringComparison.Ordinal))
+                    bare.Add($"{Path.GetFileName(file)}: BillingSql.BilledPerPeriodAndWbs1 with no rule on the job");
+                foreach (Match m in literals.Matches(text))
                 {
                     found++;
                     var sql = m.Value.Replace("\r\n", "\n").Replace("\n", "\r\n");
-                    if (!Regex.IsMatch(sql, @"WBS1\s*(IN\s*\(|NOT LIKE|=\s*\?)|GROUP BY[^;]*WBS1|SELECT WBS1, SUM\("))
+                    if (!Regex.IsMatch(sql, @"WBS1\s*(IN\s*\(|NOT LIKE|=\s*\?)")
+                        && !((dropsInCode || builder) && Regex.IsMatch(sql, @"GROUP BY[^;]*WBS1|SELECT WBS1, SUM\(")))
                         bare.Add($"{Path.GetFileName(file)}: {Regex.Replace(sql, @"\s+", " ")[..Math.Min(120, Regex.Replace(sql, @"\s+", " ").Length)]}");
                 }
             }

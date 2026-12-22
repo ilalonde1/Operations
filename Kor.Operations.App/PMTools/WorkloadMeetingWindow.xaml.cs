@@ -545,8 +545,8 @@ namespace Kor.Operations.PMTools
                 var projects = ProjectsByWbs1();
                 _meetingPanel.RefreshPriorityProjects(wbs1 =>
                     projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm, proj.DraftingManager) : _jobNames.For(wbs1));
-                _meetingPanel.JobNamesError = _jobNames.Error;
                 ReadMissingJobNames(projects);
+                _meetingPanel.JobNamesError = _jobNames.Error;   // after it: with nothing left to read it ends an old failure at once
                 _meetingPanel.JobNamesReading = _jobNames.Reading;
 
                 // Spec R9: refresh each group's prioritised totals in place (no rebuild, no jump).

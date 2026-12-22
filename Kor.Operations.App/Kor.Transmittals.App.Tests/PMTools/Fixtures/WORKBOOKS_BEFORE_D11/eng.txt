@@ -8,14 +8,14 @@ B3 [Project #] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 C3 [PM] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 D3 [Phase] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 E3 [Const Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-F3 [Fee] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+F3 [Fee (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 G3 [% Billed] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 H3 [Eng Budget] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 I3 [Eng Hours] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 J3 [Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 K3 [% Used] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-L3 [Fee/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-M3 [Billed/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+L3 [Fee/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+M3 [Billed/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 N3 [Risk] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 A4 [Name 31251-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 B4 [31251-01] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False

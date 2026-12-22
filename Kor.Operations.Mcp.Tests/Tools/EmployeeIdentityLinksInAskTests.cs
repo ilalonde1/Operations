@@ -31,5 +31,6 @@ public sealed class EmployeeIdentityLinksInAskTests
         Assert.NotNull(seen);
         Assert.True(bad.ListUnread);
         Assert.Contains("could not be read", bad.Status);
+        Assert.DoesNotContain("saved", bad.Status);   // get_employee_performance returns this text and saves nothing
     }
 }

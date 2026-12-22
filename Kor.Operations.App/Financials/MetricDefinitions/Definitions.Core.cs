@@ -273,8 +273,8 @@ internal static partial class FinancialMetricDefinitions
                 "Italic + amber when not-yet-posted invoices are in the figure.",
             Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(TotalFee) over the client's projects"
         };
-        // R15a (second review 21 Dec): the Clients grid's labour is PRSummaryMain.LaborCost over the client's projects, not the
-        // Overview's time codes 10-60, so the three columns say what they are instead of borrowing the project entries.
+        // R15a (second review 21 Dec): these columns sum over a client's projects, active and closed; the labour is the
+        // Overview's (JobCostSql, code review 21 Dec). The three columns say what they are instead of borrowing the project entries.
         d["Client_Multiplier"] = new FinancialMetricDefinition
         {
             Key = "Client_Multiplier",
@@ -285,8 +285,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Red below 2.0, amber from 2.0 to 3.0, green from 3.0. It does not subtract overhead or outside costs; Margin and Profit beside it do.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices, including any not yet posted) divided by its labour cost, each summed over the projects first, USA projects at the USD to CAD rate. Labour cost is the project labour cost Deltek posts (PRSummaryMain). The Overview adds up timesheet cost of time codes 10 to 60 instead, so the two can differ. Shows a dash when no labour cost is posted.",
-            Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(PRSummaryMain.LaborCost) over the client's projects"
+                "The client's billing (its jobs' invoices, including any not yet posted) divided by its labour cost, each summed over the projects first, USA projects at the USD to CAD rate. Labour cost is the Overview's: timesheet cost of time codes 10 to 60 up to today, plus the total Deltek posted before 2019, when the timesheets begin. Shows a dash when there is no labour cost.",
+            Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(DirectLaborCost) over the client's projects"
         };
         d["Client_Margin"] = new FinancialMetricDefinition
         {
@@ -307,7 +307,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "What the client's projects made after labour, outside costs and a share of overhead, active and closed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (the project labour cost Deltek posts), minus the supplier costs on its projects, minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.",
+                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (timesheet cost of time codes 10 to 60 up to today, plus the total Deltek posted before 2019), minus the supplier costs on its projects, minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.",
             Formula = "Billing - LaborCost - supplier invoices - LaborCost * OverheadRate"
         };
         d["HealthyProjects"] = new FinancialMetricDefinition

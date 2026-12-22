@@ -362,7 +362,7 @@
                                ToolTip="Red row: This project earns less per hour (after supplier costs) than about 75% of the projects shown. May indicate underpricing or scope creep."/>
                     <Border Background="#FFFBEB" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="High supplier costs" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
-                               ToolTip="Amber row: Over 40% of this project's fee was paid to outside firms. Less revenue stays in-house."/>
+                               ToolTip="Amber row: Supplier costs (supplier invoices and staff expense claims) are over 40% of this project's fee. Less revenue stays in-house."/>
                     <TextBlock Text="Red text" Foreground="#DC2626" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="= invoices over 90 days old" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
                                ToolTip="Red text means this project has invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Client may need a follow-up call."/>

@@ -334,7 +334,7 @@ sum of the column, used to compare; it is not always a figure that means somethi
 | All active / job Billed per hour (sum of 781 rows) | Billed / hours on all eight codes, CAD | 98486.15 | 97807.59 | DIFFERS: 19 of 781, cause P1 |
 | All active / job Fee (sum of 781 rows) | Contract fee plus hourly billing, CAD | 31891159.20 | 32889084.82 | DIFFERS: 107 of 781, cause P4 |
 | All active / job Fee per hour (sum of 781 rows) | Fee / (engineering + drafting hours), CAD | 1047537.81 | 1073574.63 | DIFFERS: 103 of 781, cause P4 |
-| All active / job Original fee (sum of 781 rows) | Amount issued on the invoice (LedgerAR) | 29474308.01 | 30472233.63 | DIFFERS: 107 of 781, cause P4 |
+| All active / job Original fee (sum of 781 rows) | Contract fee plus hourly billing, less the extras (phases starting with X), CAD | 29474308.01 | 30472233.63 | DIFFERS: 107 of 781, cause P4 |
 | Hot list / PM group fee (sum of 9 rows) | Fees of the manager's jobs, CAD | 6850125.00 | 7211786.00 | DIFFERS: 1 of 9, cause P4 |
 | Hot list / PM group unbilled (sum of 9 rows) | Fee less billed, the manager's jobs | 2817287.65 | 3179448.66 | DIFFERS: 2 of 9, cause P1 and P4 |
 | Hot list / job % billed (sum of 60 rows) | Billed / fee | 26.2539 | 31.2508 | DIFFERS: 6 of 60, cause P1 and P4 |
@@ -343,7 +343,7 @@ sum of the column, used to compare; it is not always a figure that means somethi
 | Hot list / job Billed per hour (sum of 60 rows) | Billed / hours on all eight codes, CAD | 14272.27 | 14272.10 | DIFFERS: 1 of 60, cause P1 |
 | Hot list / job Fee (sum of 60 rows) | Contract fee plus hourly billing, CAD | 6850125.00 | 7211786.00 | DIFFERS: 5 of 60, cause P4 |
 | Hot list / job Fee per hour (sum of 60 rows) | Fee / (engineering + drafting hours), CAD | 190539.91 | 191634.83 | DIFFERS: 5 of 60, cause P4 |
-| Hot list / job Original fee (sum of 60 rows) | Amount issued on the invoice (LedgerAR) | 6220500.00 | 6582161.00 | DIFFERS: 5 of 60, cause P4 |
+| Hot list / job Original fee (sum of 60 rows) | Contract fee plus hourly billing, less the extras (phases starting with X), CAD | 6220500.00 | 6582161.00 | DIFFERS: 5 of 60, cause P4 |
 
 ### Analytics
 
@@ -732,77 +732,77 @@ sum of the column, used to compare; it is not always a figure that means somethi
 
 | Figure | Definition | App | Deltek | Result |
 |---|---|---|---|---|
-| 12 weeks / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 12 weeks / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 19.0570 | 19.0570 | MATCHES |
-| 12 weeks / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1575.46 | 1575.46 | MATCHES |
-| 12 weeks / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 615013.12 | 615013.12 | MATCHES |
-| 12 weeks / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1054.50 | 1054.50 | MATCHES |
-| 12 weeks / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 22802.31 | 22802.31 | MATCHES |
-| 12 weeks / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 311.00 | 311.00 | MATCHES |
-| 12 weeks / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 882.00 | 882.00 | MATCHES |
-| 12 weeks / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 10584.00 | 10584.00 | MATCHES |
+| 12 weeks / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| 12 weeks / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 19.0570 | 19.0570 | MATCHES |
+| 12 weeks / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1575.46 | 1575.46 | MATCHES |
+| 12 weeks / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 615013.12 | 615013.12 | MATCHES |
+| 12 weeks / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 1054.50 | 1054.50 | MATCHES |
+| 12 weeks / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 22802.31 | 22802.31 | MATCHES |
+| 12 weeks / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 311.00 | 311.00 | MATCHES |
+| 12 weeks / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 882.00 | 882.00 | MATCHES |
+| 12 weeks / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 10584.00 | 10584.00 | MATCHES |
 | 12 weeks / Projects (sum of 25 rows) | Different client jobs worked on in the period | 564 | 564 | MATCHES |
-| 12 weeks / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| 12 weeks / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | 12 weeks / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 23.4823 | 23.4823 | MATCHES |
-| 26 weeks / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 26 weeks / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 18.8656 | 18.8656 | MATCHES |
-| 26 weeks / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1588.55 | 1588.55 | MATCHES |
-| 26 weeks / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1371072.16 | 1371072.16 | MATCHES |
-| 26 weeks / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 2420.50 | 2420.50 | MATCHES |
-| 26 weeks / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 50961.65 | 50961.65 | MATCHES |
-| 26 weeks / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 690.50 | 690.50 | MATCHES |
-| 26 weeks / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 906.67 | 906.67 | MATCHES |
-| 26 weeks / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 23573.50 | 23573.50 | MATCHES |
+| 26 weeks / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| 26 weeks / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 18.8656 | 18.8656 | MATCHES |
+| 26 weeks / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1588.55 | 1588.55 | MATCHES |
+| 26 weeks / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 1371072.16 | 1371072.16 | MATCHES |
+| 26 weeks / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 2420.50 | 2420.50 | MATCHES |
+| 26 weeks / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 50961.65 | 50961.65 | MATCHES |
+| 26 weeks / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 690.50 | 690.50 | MATCHES |
+| 26 weeks / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 906.67 | 906.67 | MATCHES |
+| 26 weeks / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 23573.50 | 23573.50 | MATCHES |
 | 26 weeks / Projects (sum of 25 rows) | Different client jobs worked on in the period | 876 | 876 | MATCHES |
-| 26 weeks / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| 26 weeks / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | 26 weeks / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 24.2174 | 24.2174 | MATCHES |
-| 4 weeks / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 4 weeks / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 20.0262 | 20.0262 | MATCHES |
-| 4 weeks / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1500.78 | 1500.78 | MATCHES |
-| 4 weeks / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 171232.04 | 171232.04 | MATCHES |
-| 4 weeks / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 159.50 | 159.50 | MATCHES |
-| 4 weeks / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 3396.67 | 3396.67 | MATCHES |
-| 4 weeks / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 45.50 | 45.50 | MATCHES |
-| 4 weeks / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 4 weeks / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 2978.50 | 2978.50 | MATCHES |
+| 4 weeks / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| 4 weeks / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 20.0262 | 20.0262 | MATCHES |
+| 4 weeks / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1500.78 | 1500.78 | MATCHES |
+| 4 weeks / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 171232.04 | 171232.04 | MATCHES |
+| 4 weeks / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 159.50 | 159.50 | MATCHES |
+| 4 weeks / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 3396.67 | 3396.67 | MATCHES |
+| 4 weeks / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 45.50 | 45.50 | MATCHES |
+| 4 weeks / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 744.62 | 744.62 | MATCHES |
+| 4 weeks / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 2978.50 | 2978.50 | MATCHES |
 | 4 weeks / Projects (sum of 25 rows) | Different client jobs worked on in the period | 349 | 349 | MATCHES |
-| 4 weeks / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| 4 weeks / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | 4 weeks / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 19.7966 | 19.7966 | MATCHES |
-| 52 weeks / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 52 weeks / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 18.4933 | 18.4933 | MATCHES |
-| 52 weeks / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1622.97 | 1622.97 | MATCHES |
-| 52 weeks / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 2731630.69 | 2731630.69 | MATCHES |
-| 52 weeks / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 4567.00 | 4567.00 | MATCHES |
-| 52 weeks / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 98202.17 | 98202.17 | MATCHES |
-| 52 weeks / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1334.50 | 1334.50 | MATCHES |
-| 52 weeks / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 903.19 | 903.19 | MATCHES |
-| 52 weeks / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 46966.00 | 46966.00 | MATCHES |
+| 52 weeks / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| 52 weeks / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 18.4933 | 18.4933 | MATCHES |
+| 52 weeks / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1622.97 | 1622.97 | MATCHES |
+| 52 weeks / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 2731630.69 | 2731630.69 | MATCHES |
+| 52 weeks / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 4567.00 | 4567.00 | MATCHES |
+| 52 weeks / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 98202.17 | 98202.17 | MATCHES |
+| 52 weeks / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 1334.50 | 1334.50 | MATCHES |
+| 52 weeks / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 903.19 | 903.19 | MATCHES |
+| 52 weeks / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 46966.00 | 46966.00 | MATCHES |
 | 52 weeks / Projects (sum of 25 rows) | Different client jobs worked on in the period | 1251 | 1251 | MATCHES |
-| 52 weeks / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| 52 weeks / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | 52 weeks / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 24.1553 | 24.1553 | MATCHES |
-| 8 weeks / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| 8 weeks / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 19.8019 | 19.8019 | MATCHES |
-| 8 weeks / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1519.25 | 1519.25 | MATCHES |
-| 8 weeks / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 393532.95 | 393532.95 | MATCHES |
-| 8 weeks / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 446.00 | 446.00 | MATCHES |
-| 8 weeks / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 13923.31 | 13923.31 | MATCHES |
-| 8 weeks / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 189.00 | 189.00 | MATCHES |
-| 8 weeks / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 848.00 | 848.00 | MATCHES |
-| 8 weeks / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 6784.00 | 6784.00 | MATCHES |
+| 8 weeks / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| 8 weeks / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 19.8019 | 19.8019 | MATCHES |
+| 8 weeks / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1519.25 | 1519.25 | MATCHES |
+| 8 weeks / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 393532.95 | 393532.95 | MATCHES |
+| 8 weeks / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 446.00 | 446.00 | MATCHES |
+| 8 weeks / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 13923.31 | 13923.31 | MATCHES |
+| 8 weeks / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 189.00 | 189.00 | MATCHES |
+| 8 weeks / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 848.00 | 848.00 | MATCHES |
+| 8 weeks / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 6784.00 | 6784.00 | MATCHES |
 | 8 weeks / Projects (sum of 25 rows) | Different client jobs worked on in the period | 482 | 482 | MATCHES |
-| 8 weeks / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| 8 weeks / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | 8 weeks / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 22.5398 | 22.5398 | MATCHES |
-| Year to date / 4-Wk Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 744.62 | 744.62 | MATCHES |
-| Year to date / Billable % (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 18.8268 | 18.8268 | MATCHES |
-| Year to date / Cost per billable hour (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1592.72 | 1592.72 | MATCHES |
-| Year to date / Labor Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 2663343.59 | 2663343.59 | MATCHES |
-| Year to date / Leave (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 4393.50 | 4393.50 | MATCHES |
-| Year to date / OT Cost (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 96628.16 | 96628.16 | MATCHES |
-| Year to date / Overtime (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 1311.50 | 1311.50 | MATCHES |
-| Year to date / Period Avg (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 902.73 | 902.73 | MATCHES |
-| Year to date / Period Total (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 45781.50 | 45781.50 | MATCHES |
+| Year to date / 4-Wk Avg (sum of 25 rows) | Each person's hours in the 28 days ending today, divided by 4; active staff | 744.62 | 744.62 | MATCHES |
+| Year to date / Billable % (sum of 25 rows) | Each person's billable hours / all hours in the period (client jobs, not codes 70 or 80) | 18.8268 | 18.8268 | MATCHES |
+| Year to date / Cost per billable hour (sum of 25 rows) | Each person's labour cost / billable hours in the period, CAD | 1592.72 | 1592.72 | MATCHES |
+| Year to date / Labor Cost (sum of 25 rows) | Cost of each person's hours in the period, as Deltek holds it, CAD | 2663343.59 | 2663343.59 | MATCHES |
+| Year to date / Leave (sum of 25 rows) | Each person's hours in the period on the five leave numbers | 4393.50 | 4393.50 | MATCHES |
+| Year to date / OT Cost (sum of 25 rows) | Cost of each person's overtime hours in the period, CAD | 96628.16 | 96628.16 | MATCHES |
+| Year to date / Overtime (sum of 25 rows) | Each person's overtime and special overtime hours in the period | 1311.50 | 1311.50 | MATCHES |
+| Year to date / Period Avg (sum of 25 rows) | Each person's hours in the period / its weeks (days / 7) | 902.73 | 902.73 | MATCHES |
+| Year to date / Period Total (sum of 25 rows) | Each person's hours in the period, every code, less rejected lines | 45781.50 | 45781.50 | MATCHES |
 | Year to date / Projects (sum of 25 rows) | Different client jobs worked on in the period | 1246 | 1246 | MATCHES |
-| Year to date / This Week (sum of 25 rows) | Billable hours / all hours, active staff, the 30 days before today | 494.50 | 494.50 | MATCHES |
+| Year to date / This Week (sum of 25 rows) | Each person's hours in the 7 days ending today; active staff | 494.50 | 494.50 | MATCHES |
 | Year to date / Utilization % (sum of 25 rows) | (Hours less leave) / (37.5 x weeks less leave) | 24.1393 | 24.1393 | MATCHES |
 
 ### Workload Meeting
@@ -860,8 +860,8 @@ sum of the column, used to compare; it is not always a figure that means somethi
 | Performance Summary / BD hours (sum of 20 rows) | Hours on 99999-10 and 99999-01 | 1028.50 | 1028.50 | MATCHES |
 | Performance Summary / Billable % (sum of 20 rows) | Billable hours / hours (Performance Summary: BD at half, leave out) | 17.6170 | 17.6170 | MATCHES |
 | Performance Summary / Billable hours incl. half BD (sum of 20 rows) | Client-job hours not on codes 70 or 80, plus half of BD | 63358.25 | 63358.25 | MATCHES |
-| Performance Summary / Draft hours, 24 months (sum of 20 rows) | Invoices by month; partner is the job's Principal today | 22369.50 | 22369.50 | MATCHES |
-| Performance Summary / Eng hours, 24 months (sum of 20 rows) | Invoices by month; partner is the job's Principal today | 39383.50 | 39383.50 | MATCHES |
+| Performance Summary / Draft hours, 24 months (sum of 20 rows) | Hours on code 20, client jobs, last 24 months | 22369.50 | 22369.50 | MATCHES |
+| Performance Summary / Eng hours, 24 months (sum of 20 rows) | Hours on codes 10 and 30, client jobs, last 24 months | 39383.50 | 39383.50 | MATCHES |
 | Performance Summary / Leave hours (sum of 20 rows) | Hours on the five leave numbers | 8270.50 | 8270.50 | MATCHES |
 | Performance Summary / Projects (sum of 20 rows) | Client jobs with production hours by the person, last 24 months | 1737 | 1737 | MATCHES |
 | approved ID links | Earlier Deltek IDs counted as a current person (Ian's approved list) | 1 | 1 | MATCHES |

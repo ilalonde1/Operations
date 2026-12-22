@@ -75,8 +75,8 @@ public sealed class HistoricalEmployeeSummaryLiveTests
     /// Ian 21 Dec ("yes to both", #157880): the value half of the grade measured BOTH ways, for him to choose. LIFETIME (the
     /// grade today): a job's billed per production hour over its whole life. WINDOW: the same grade built from the last
     /// ReviewWindowMonths only, billing and hours. Same builder, same people, same billable half; only the project rows
-    /// differ, and the fee bands stay on the whole contract fee. Read-only; prints; asserts the sample and that the unposted
-    /// billing rebuilt here equals the loader's.
+    /// differ, and the fee bands stay on the whole contract fee. Read-only; prints; asserts the sample and that every job's
+    /// billed equals its invoices, read here on their own.
     /// LIMITS: billing is by month and hours by day, so the window's first month is whole for billing; bills follow the work,
     /// so jobs started lately read low in WINDOW. Approved ID links are not read; KOR_GRADE_LINKS stands in. A fault it would NOT
     /// show: billing posted to the wrong month.
@@ -124,26 +124,21 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var usd = OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate);
         var recent = hours.GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (Eng: g.Sum(h => h.RecentEngHrs), Draft: g.Sum(h => h.RecentDraftHrs)), StringComparer.OrdinalIgnoreCase);
-        static int Per(PeriodRevenue p) => int.TryParse(p.Period, out var v) ? v : 0;
-        double Unposted(HistoricalProjectRow p, int since)
-        {
-            if (!issued.TryGetValue(p.Wbs1, out var m)) return 0;
-            var fx = OrgFx.IsUsaOrg(p.Org) ? usd : 1.0;
-            var posted = (p.RevenueTimeline ?? new List<PeriodRevenue>()).GroupBy(Per).ToDictionary(g => g.Key, g => g.Sum(x => x.Billed));
-            return m.Where(kv => kv.Key >= since).Sum(kv => Math.Max(0, kv.Value * fx - posted.GetValueOrDefault(kv.Key)));
-        }
+        // Billed is the job's invoices (Ian 21 Dec; BillingSql), in CAD: every one for LIFETIME, those of the window's months for WINDOW.
+        double Billed(HistoricalProjectRow p, int since) => !issued.TryGetValue(p.Wbs1, out var m) ? 0
+            : m.Where(kv => kv.Key >= since).Sum(kv => kv.Value) * (OrgFx.IsUsaOrg(p.Org) ? usd : 1.0);
 
-        var mine = rows.Sum(p => Unposted(p, 0));
-        var loader = rows.Sum(p => p.UnpostedFeeBilled);
-        _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {rows.Count} jobs; unposted billing, all time: here {mine:N0}, the loader {loader:N0}; window from {fromPeriod}.");
-        Assert.True(Math.Abs(mine - loader) < 1.0, $"unposted billing rebuilt as {mine:N2}, the loader says {loader:N2}");
+        _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {rows.Count} jobs; billed, all time: here {rows.Sum(p => Billed(p, 0)):N2}, the loader {rows.Sum(p => p.FeeBilledWithUnposted):N2}; window from {fromPeriod}.");
+        var off = rows.Where(p => Math.Abs(Billed(p, 0) - p.FeeBilledWithUnposted) > 0.01).ToList();
+        LiveReport.RequireSample("jobs with invoices", rows.Count(p => Billed(p, 0) != 0), 100);
+        Assert.True(off.Count == 0, $"{off.Count} of {rows.Count} jobs are not billed what their invoices add up to: "
+            + string.Join("; ", off.Take(5).Select(p => $"{p.Wbs1} invoices {Billed(p, 0):N2}, the loader {p.FeeBilledWithUnposted:N2}")));
 
         var windowRows = rows.Select(p => new HistoricalProjectRow
         {
             Wbs1 = p.Wbs1, Name = p.Name, Pm = p.Pm, DraftingManager = p.DraftingManager, Phase = p.Phase, Status = p.Status, Org = p.Org,
             OpenDate = p.OpenDate, CloseDate = p.CloseDate, ConstructionType = p.ConstructionType, Fee = p.Fee, HourlyRevenue = p.HourlyRevenue,
-            FeeBilled = (p.RevenueTimeline ?? new List<PeriodRevenue>()).Where(x => Per(x) >= fromPeriod).Sum(x => x.Billed),
-            UnpostedFeeBilled = Unposted(p, fromPeriod),
+            FeeBilled = Billed(p, fromPeriod),
             EngHrs = recent.GetValueOrDefault(p.Wbs1).Eng, DraftHrs = recent.GetValueOrDefault(p.Wbs1).Draft,
         }).ToList();
 

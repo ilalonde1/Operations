@@ -91,14 +91,17 @@ public sealed class CashTool
                 bcc = result.Bcc,
                 combinedCadEquivalent = result.CombinedCadEquivalent,
             },
-            unpostedOverlay = new
+            // False when the ledger read failed: the figures are then the GL summary only, as the app's tile says.
+            ledgersRead = result.OverlayLoaded,
+            unpostedOverlay = !result.OverlayLoaded ? null : new
             {
                 cad = result.UnpostedOverlay.Cad,
                 usa = result.UnpostedOverlay.Usa,
                 bcc = result.UnpostedOverlay.Bcc,
             },
             // Row 10464: ledger lines on a cash account that match no single bank account; null when there are none.
-            ledgerLinesNotMatchedToABankAccount = result.UnmatchedCad == 0.0 && result.UnmatchedUsd == 0.0 ? null : new
+            ledgerLinesNotMatchedToABankAccount = !result.OverlayLoaded ? (object)"not known: the ledgers could not be read"
+                : result.UnmatchedCad == 0.0 && result.UnmatchedUsd == 0.0 ? null : new
             {
                 cad = result.UnmatchedCad,
                 usd = result.UnmatchedUsd,
@@ -124,6 +127,7 @@ public sealed class CashTool
                 totalCadEquivalent = h.Cad + (h.Usa * result.UsdToCadRate) + h.Bcc,
             }),
             methodology =
+                (result.OverlayLoaded ? "" : "The ledgers could not be read, so the balances hold only what the GL summary holds and are NOT real-time: say so. When they are read: ") +
                 "Canonical KOR cash position per CashFinancialsService (real-time, Batch 105). " +
                 "Posted layer = cumulative GLSummary.Amount for CFGBanks-registered accounts through the " +
                 "latest period it has entries for (often the current, unfinished month), bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +

@@ -766,6 +766,8 @@ namespace Kor.Operations.Financials
             ErrorMessage = "";
             NotifyLoadState();
             if (IsSwitchingScope) ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", null);
+            // Clicked back before the other scope came in: the rows and figures on screen are this scope's again.
+            else if (_shownWatchlistOnly is not null) ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);
 
             try
             {
@@ -920,10 +922,12 @@ namespace Kor.Operations.Financials
         /// <summary>D01: after a failed or cancelled switch the scope buttons show the scope of the rows on screen.</summary>
         private void RevertScopeToShownRows(string? error)
         {
-            if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
+            if (_shownWatchlistOnly is not bool shown) return;
+            var switched = shown != _showWatchlistOnly;
+            if (switched) ShowWatchlistOnly = shown;
+            ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);   // always: the summary is built from these rows next
+            if (switched)
             {
-                ShowWatchlistOnly = shown;
-                ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);
                 if (!string.IsNullOrEmpty(error))
                     ErrorMessage = error + $"\n\nThe window still shows the {(shown ? "hot list" : "all active")} projects.";
             }

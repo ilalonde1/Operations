@@ -25,6 +25,23 @@ public sealed class CashAndArAnswerTests
         Assert.Equal(1, json.RootElement.GetProperty("durationMs").GetInt32());
     }
 
+    /// <summary>Code review 21 Dec: when the ledger read failed, the zero overlay and "no unmatched lines" were given as facts.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cash_SaysWhenTheLedgersCouldNotBeRead(bool read)
+    {
+        using var json = JsonDocument.Parse(CashTool.Answer(CashFinancialsResult.Empty with { OverlayLoaded = read }, 1));
+        var root = json.RootElement;
+        Assert.True(root.TryGetProperty("ledgersRead", out var said));
+        Assert.Equal(read, said.GetBoolean());
+        Assert.Equal(read ? JsonValueKind.Object : JsonValueKind.Null, root.GetProperty("unpostedOverlay").ValueKind);
+        var lines = root.GetProperty("ledgerLinesNotMatchedToABankAccount");
+        if (read) { Assert.Equal(JsonValueKind.Null, lines.ValueKind); return; }
+        Assert.Contains("not known", lines.GetString(), StringComparison.Ordinal);
+        Assert.StartsWith("The ledgers could not be read", root.GetProperty("methodology").GetString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Ar_StatesTheUndatedAmount_SoTheBucketsAddUp()
     {

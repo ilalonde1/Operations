@@ -80,8 +80,7 @@ public sealed class ProjectDetailTool
                     totalFee = row.TotalFee,
                     feeBilled = row.FeeBilled,
                     unpostedFeeBilled = row.UnpostedFeeBilled,
-                    percentBilled = row.PercentBilled,
-                    percentBilledWithUnposted = row.PercentBilledWithUnposted,
+                    percentBilled = row.PercentBilledWithUnposted,   // every invoice, as get_at_risk_projects and margin
                     engHrs = row.EngHrs,
                     draftHrs = row.DraftHrs,
                     totalEngDraft = row.TotalEngDraft,
@@ -129,7 +128,7 @@ public sealed class ProjectDetailTool
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                     "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +
                     "unpostedFeeBilled = every invoice of the job (LedgerAR), the second being the part in months Deltek has " +
-                    "not posted; totalCost = direct labour at cost + subCost (supplier costs from the ledgers) + overhead at the firm's rate on that labour; margin = those invoices less totalCost, the Overview's Profit, " +
+                    "not posted; percentBilled = both over totalFee; totalCost = direct labour at cost + subCost (supplier costs from the ledgers) + overhead at the firm's rate on that labour; margin = those invoices less totalCost, the Overview's Profit, " +
                     "hours by LaborCode bucket, AR aging from the AR table, EstEngBudget from the target-rate " +
                     "formula, and the job's invoices per period (LedgerAR), which add up to feeBilled + unpostedFeeBilled.",
                 durationMs = (int)sw.ElapsedMilliseconds,

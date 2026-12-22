@@ -135,14 +135,20 @@ namespace Kor.Operations.Financials
             HashSet<short> expenseGroupTypes)
         {
             decimal income = 0m, expense = 0m;
+            var any = false;
             foreach (var section in shownSections)
             {
+                any = true;
                 var total = lines.Where(l => l.Section == section.Code).Sum(l => amountByGroup.TryGetValue(l.Group, out var a) ? a : 0m);
                 if (incomeGroupTypes.Contains(section.GroupType)) income += total;
                 if (expenseGroupTypes.Contains(section.GroupType)) expense += total;
             }
-            return (income, expense);
+            // Refused as the grid refuses it (D81): the tile showed $0 for such a table; now it says it was not loaded.
+            return any ? (income, expense) : throw new InvalidOperationException(NoSectionsText("The GL table"));
         }
+
+        private static string NoSectionsText(string table) =>
+            $"{table} has no section mapping (GLParentDetail / GLParentGroup), so its lines cannot be classified as revenue or expense. Pick another table or set up the mapping in Deltek.";
 
         public sealed record BuildResult(
             DataTable Table,
@@ -277,8 +283,7 @@ namespace Kor.Operations.Financials
                     // D81 (Codex 20 Dec): with no section (parent group) mapping nothing says which lines are revenue
                     // and which are expense; every line used to get group type 0, so the totals read $0 beside real
                     // detail. Refuse with the reason instead of showing zero totals.
-                    throw new InvalidOperationException(
-                        $"GL table {tableNo} has no section mapping (GLParentDetail / GLParentGroup), so its lines cannot be classified as revenue or expense. Pick another table or set up the mapping in Deltek.");
+                    throw new InvalidOperationException(NoSectionsText($"GL table {tableNo}"));
                 }
 
                 var incomeTypes = ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes);

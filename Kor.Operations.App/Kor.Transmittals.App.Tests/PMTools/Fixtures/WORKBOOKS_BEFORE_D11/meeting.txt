@@ -10,16 +10,16 @@ C3 [Project Name] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 D3 [PM] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 E3 [Phase] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 F3 [Const Type] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-G3 [Fee] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+G3 [Fee (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 H3 [% Billed] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-I3 [Unbilled] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+I3 [Unbilled (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 J3 [Drafting Mgr] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 K3 [Eng %] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 L3 [Eng Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 M3 [Draft %] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 N3 [Draft Remaining] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-O3 [Fee/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
-P3 [Billed/Hrs] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+O3 [Fee/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
+P3 [Billed/Hrs (CAD)] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 Q3 [Delivery Risk] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 R3 [Notes] fmt= font=FF000000 b=True i=False fill=FFF3F4F6 merged=False
 A4 [] fmt= font=FF000000 b=True i=False fill=FFEFF6FF merged=False

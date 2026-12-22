@@ -112,7 +112,7 @@ public sealed class AdversarialRound1FiguresTests
         var files = new[] { "Financials", "PMTools" }.SelectMany(d => Directory.GetFiles(Path.Combine(Root, "Kor.Operations.App", d), "*.*", SearchOption.AllDirectories))
             .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".xaml", StringComparison.Ordinal)).ToList();
         Assert.True(files.Count > 50);
-        Assert.Empty(files.SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\b[Ss]ubconsultants?\b|""Sub Cost""|Sub/AP|""Sub%""").Select(m => $"{Path.GetFileName(f)}: {m.Value}")));
+        Assert.Empty(files.SelectMany(f => Regex.Matches(File.ReadAllText(f), @"(?i:\bsubconsultants?\b|\bsub costs?\b|\boutside firms?\b)|Sub/AP|""Sub%""").Select(m => $"{Path.GetFileName(f)}: {m.Value}")));
     }
 
     [Fact]
