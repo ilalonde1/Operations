@@ -134,6 +134,8 @@
 4 | 3 Billed P&L / {org} / reconciliation, posted [$]
 1 | 3 GL P&L / table opened [n]
 3 | 3 GL P&L / {org} / Net Income by month [$]
+1 | 3 GL P&L / {org} / Net Income with the dividend from KOR's own US company (account 4500) by month [$]
+1 | 3 GL P&L / {org} / Net Income without the dividend from KOR's own US company (account 4500) by month [$]
 3 | 3 GL P&L / {org} / Total Expenses by month [$]
 3 | 3 GL P&L / {org} / Total Revenue by month [$]
 3 | 3 GL P&L / {org} / card Expenses [$]
