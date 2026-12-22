@@ -262,8 +262,8 @@ internal sealed partial class Independent
             }
             var chosen = Choose(false);
             if (!chosen.Select(c => c.X).ToHashSet().SetEquals(Choose(true).Select(c => c.X))) edge.Add(k);
-            // Two jobs equally far in fee: the one with the higher fee in Deltek first, as the list is read.
-            var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenByDescending(c => c.X.J.M.Fee ?? decimal.MinValue).ToList();
+            // "The 8 closest in fee; equally close, the lower job number first" (row 10574: it was the order Deltek returned the rows in).
+            var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenBy(c => c.X.J.W1, StringComparer.Ordinal).ToList();
             if (ranked.Count > 8 && Math.Abs(ranked[7].Fee - fee) == Math.Abs(ranked[8].Fee - fee)) { tied++; tiedJobs.Add(k); }
             var peers = ranked.Take(8).Select(c => c.X).ToList();
             if (peers.Count == 0) none++;

@@ -560,7 +560,7 @@ public sealed class AnalyticsAuditW2Tests
     {
         var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
         var estimator = Source("Kor.Operations.App", "Shared", "PeerBudgetEstimator.cs");
-        Assert.Contains("new[] { 0.15, 0.30 }", estimator);   // the bands the help names below
+        Assert.Contains("new[] { 0.15m, 0.30m }", estimator);   // the bands the help names below (decimal since row 10574: a fee exactly on a limit is inside it)
         Assert.Contains(".Take(8)", estimator);
 
         Assert.DoesNotContain("±50%", help);   // the estimator never used ±50%

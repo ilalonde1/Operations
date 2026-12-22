@@ -1150,70 +1150,14 @@ namespace Kor.Operations.PMTools
                 return;
             }
 
-            // Find closed projects with 50+ production hours, adaptive fee range, tiered matching
-            var phase = (sel.Phase ?? "").Trim();
-            var constType = (sel.ConstructionType ?? "").Trim();
-            var projCat = (sel.ProjectCategory ?? "").Trim();
-            var hasPhase = !string.IsNullOrWhiteSpace(phase);
-            var hasType = !string.IsNullOrWhiteSpace(constType);
-            var hasCat = !string.IsNullOrWhiteSpace(projCat);
-
-            // Adaptive fee range: ±15% tight, ±30% fallback (matches PeerBudgetEstimator)
-            List<HistoricalProjectRow>? pool = null;
-            foreach (var pct in new[] { 0.15, 0.30 })
-            {
-                var feeMin = sel.TotalFee * (1.0 - pct);
-                var feeMax = sel.TotalFee * (1.0 + pct);
-
-                var candidates = _allRows
-                    .Where(r => r.Wbs1 != sel.Wbs1
-                        && !ProjectStatus.IsActive(r.Status)
-                        && r.TotalEngDraft >= 50
-                        && r.TotalFee >= feeMin && r.TotalFee <= feeMax)
-                    .ToList();
-
-                if (candidates.Count < 3) continue;
-
-                // Tiered: type+cat+phase → type+phase → type+cat → type → phase → all
-                var pools = new List<List<HistoricalProjectRow>>();
-
-                if (hasType && hasCat && hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.ProjectCategory ?? "").Trim().Equals(projCat, StringComparison.OrdinalIgnoreCase)
-                        && (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType && hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType && hasCat)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.ProjectCategory ?? "").Trim().Equals(projCat, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                pools.Add(candidates);
-
-                pool = pools.FirstOrDefault(p => p.Count >= 3);
-                if (pool != null) break;
-            }
-
-            if (pool == null || pool.Count < 3) pool = new List<HistoricalProjectRow>();
-
-            // Rank by fee proximity, take top 8
-            var peers = pool
-                .OrderBy(r => Math.Abs(r.TotalFee - sel.TotalFee))
-                .Take(8)
-                .ToList();
+            // Closed projects with 50+ production hours; the fee limits, the tiers and the order are the one rule
+            // PeerBudgetEstimator.Choose holds (row 10574: this was a second copy, and it dropped a fee exactly on a limit).
+            var peers = Kor.Operations.Shared.PeerBudgetEstimator.Choose(
+                _allRows.Where(r => r.Wbs1 != sel.Wbs1
+                    && !ProjectStatus.IsActive(r.Status)
+                    && r.TotalEngDraft >= 50),
+                sel.TotalFee, sel.Phase, sel.ConstructionType, sel.ProjectCategory,
+                r => r.TotalFee, r => r.Phase, r => r.ConstructionType, r => r.ProjectCategory, r => r.Wbs1);
 
             SimilarProjects.ReplaceAll(peers);
             PeerCount = peers.Count;
