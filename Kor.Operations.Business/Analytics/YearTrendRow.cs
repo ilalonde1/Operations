@@ -9,6 +9,9 @@ public sealed class YearTrendRow
     public double AvgFee { get; init; }
     public double AvgFeePerHr { get; init; }
     public double AvgNetFeePerHr { get; init; }
+    /// <summary>How many of the year's jobs its dollars per hour leaves out (HistoricalProjectRow.RateRule).</summary>
+    public int UnratedJobs { get; init; }
+    public string RateNote => HistoricalProjectRow.RateNote(UnratedJobs, ProjectCount);
     public double WeightedEngPct { get; init; }
     /// <summary>Drafting as a share of production hours (eng + draft); 0 when there are none. Jim, 18 Dec (X33).</summary>
     public double WeightedDraftPct { get; init; }
@@ -39,7 +42,7 @@ public sealed class YearTrendRow
     public bool IsInProgress => ActiveFeePct > InProgressThreshold;
 
     /// <summary>The $/hr cell's note, in plain words.</summary>
-    public string FeePerHrNote => IsInProgress
+    public string FeePerHrNote => (IsInProgress
         ? $"In progress: {ActiveFeePct:P0} of this year's fee is on jobs still active. $/hr is fee ÷ hours logged so far, so it falls as those jobs' hours are logged."
-        : "Fee per production hour (contract fee ÷ engineering + drafting hours logged).";
+        : "Total fee of the jobs opened this year ÷ their engineering + drafting hours logged so far, finished or not.") + " " + RateNote;
 }

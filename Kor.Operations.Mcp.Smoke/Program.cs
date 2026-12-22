@@ -163,6 +163,11 @@ static List<string> Evaluate(CalibratedExpectation expectation, AskCallResult ca
             failures.Add($"[NUMBER-MISMATCH] expected {Format(value.ExpectedAmount)} for {value.Label}");
     }
 
+    foreach (var words in expectation.WordsMissingFrom(call.Answer))
+    {
+        failures.Add($"[WORDS-MISSING] the answer does not say \"{words}\"");
+    }
+
     if (call.DurationMs > maxDurationMs)
         failures.Add($"[TOO-SLOW] {call.DurationMs} ms > {maxDurationMs} ms");
 

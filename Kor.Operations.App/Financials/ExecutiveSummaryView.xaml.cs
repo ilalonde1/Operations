@@ -117,7 +117,7 @@ namespace Kor.Operations.Financials
                 arOutstandingRows: a.ArOutstandingRows,
                 arInvoiceRows: a.ArInvoiceRows,
                 backlogRows: a.BacklogRows,
-                budgetBurnRows: a.BudgetBurnRows), Kor.Operations.Services.AppServices.Get<FinancialsService>())
+                budgetBurnRows: a.BudgetBurnRows) { ScopeLine = ScopeLineOf(a.Scoped ? "Scoped" : "") }, Kor.Operations.Services.AppServices.Get<FinancialsService>())
             {
                 Owner = owner
             };

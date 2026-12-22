@@ -8,6 +8,9 @@ namespace Kor.Operations.PMTools
         public double TotalFee { get; init; }
         public double AvgFeePerHr { get; init; }
         public double AvgNetFeePerHr { get; init; }
+        /// <summary>How many of these jobs the dollars per hour leaves out (HistoricalProjectRow.RateRule).</summary>
+        public int UnratedJobs { get; init; }
+        public string RateNote => HistoricalProjectRow.RateNote(UnratedJobs, ProjectCount);
         public double WeightedEngPct { get; init; }
         public double WeightedDraftPct { get; init; }
         /// <summary>D103: no production hours (both shares 0) shows a dash in the cells; as YearTrendRow.HasProduction.</summary>

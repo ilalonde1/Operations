@@ -45,6 +45,7 @@ namespace Kor.Operations.PMTools
             // so the line names its cohort; the typical error is a share of the estimate (it was printed "0 hrs").
             var cohort = people ? "people, each person's fee per hour" : $"projects, {vm.FeePerHrSample} with 50+ h";
             sb.AppendLine($"Fee/Hr Distribution ({cohort}): P25=${vm.P25FeePerHr:N0}, Median=${vm.MedianFeePerHr:N0}, P75=${vm.P75FeePerHr:N0}");
+            if (!people) sb.AppendLine(vm.RateNote);
             if (!people) sb.AppendLine(vm.BudgetAccuracyPct is double acc
                 ? $"Budget Accuracy: {acc:P0} of {vm.BudgetAccuracySample} closed jobs had actual hours 50-150% of estimate; typical error {vm.MedianAbsError:P0} of estimate"
                 : "Budget Accuracy: unavailable (no closed job with an estimate and 50+ h)");
@@ -62,7 +63,9 @@ namespace Kor.Operations.PMTools
                     : $"Billed: ${sel.FeeBilled:N0} ({sel.PercentBilled:P0})";
                 sb.AppendLine($"  Fee: ${sel.TotalFee:N0} (fixed ${sel.Fee:N0} + hourly ${sel.HourlyRevenue:N0}) | {selBilled}");
                 sb.AppendLine($"  Supplier Costs: ${sel.SubCost:N0} | Supplier %: {sel.SubPctOfFee:P0}");
-                sb.AppendLine($"  Net Fee: ${sel.NetFee:N0} | Fee/Hr: ${sel.FeePerHr:N0} | Net $/Hr: ${sel.NetFeePerHr:N0}");
+                sb.AppendLine(sel.HoursIncomplete
+                    ? $"  Net Fee: ${sel.NetFee:N0} | Fee/Hr and Net $/Hr: none. {HistoricalProjectRow.RateRule}"
+                    : $"  Net Fee: ${sel.NetFee:N0} | Fee/Hr: ${sel.FeePerHr:N0} | Net $/Hr: ${sel.NetFeePerHr:N0}");
                 sb.AppendLine($"  Eng Hours: {sel.EngHrs:N0} | Draft Hours: {sel.DraftHrs:N0} | Eng/Draft: {sel.EngPct:P0}/{sel.DraftPct:P0}");
                 sb.AppendLine($"  Insp Hours: {sel.InspHrs:N0} | Total All Hours: {sel.TotalAllHrs:N0} | Billable %: {sel.BillablePct:P0}");
                 sb.AppendLine($"  Est Eng Budget: {sel.EstEngBudget:N0} | Est Draft Budget: {sel.EstDraftBudget:N0} | Peers: {sel.BudgetPeerCount}");

@@ -51,13 +51,7 @@ namespace Kor.Operations.Financials
         /// every month has ended. The one wording for the label beside the totals, the Excel workbook and the Ask-AI lines.</summary>
         internal static string UnfinishedMonthNote(int[] periods, DateTime? today = null)
         {
-            if (periods.Length == 0) return "";
-            var day = (today ?? DateTime.Today).Date;
-            var now = (day.Year * 100) + day.Month;
-            if (periods[^1] < now) return "";
-            if (periods[0] > now) return "These months have not begun.";
-            var running = string.Create(CultureInfo.InvariantCulture, $"{Month(now)} is not finished: its figures run to {day:d MMM yyyy} and will change.");
-            return periods[^1] > now ? $"{running} The months after it have not begun." : running;
+            return PnlMonths.UnfinishedNote(periods, today);   // one wording, shared with the /ask tools (item 5)
         }
 
         private static string Month(int period) => PrSummaryPeriod.Label(period.ToString(CultureInfo.InvariantCulture));
@@ -314,6 +308,10 @@ namespace Kor.Operations.Financials
                 ws.Cell(row, (2 * f) + 1).Value = filters[f].Label;
                 ws.Cell(row, (2 * f) + 2).Value = filters[f].Value;
             }
+            row += 2;
+            // P10 (round 2): the same note as on the screen, above the table.
+            ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
+            ws.Cell(row, 1).Style.Font.Italic = true;
             row += 2;
 
             var headers = new List<string> { "Section", "Line Item" };

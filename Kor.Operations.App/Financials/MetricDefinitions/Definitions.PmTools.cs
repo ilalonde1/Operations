@@ -208,7 +208,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nThe total fee divided by the engineering (with checking) and drafting hours charged. Inspection and other hours are not in it.\n\n" +
                 "WHY IT MATTERS:\nShows the effective hourly rate implied by the project's fee and effort to date. A declining value over time signals scope creep or underestimated effort. Compare against the firm's target billing rate.\n\n" +
-                "HOW IT IS CALCULATED:\nFee ÷ (Eng Hrs + Draft Hrs); checking is part of Eng Hrs. Returns $0 if none have been logged.",
+                "HOW IT IS CALCULATED:\nFee ÷ (Eng Hrs + Draft Hrs); checking is part of Eng Hrs. A dash if none have been logged. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule,
             Formula = "Fee / (Eng Hrs + Draft Hrs)"
         };
         d["PmTools_BilledPerHours"] = new FinancialMetricDefinition
@@ -219,7 +219,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\nThe total fee billed to date divided by ALL hours charged to the project, including non-billable time.\n\n" +
                 "WHY IT MATTERS:\nReveals the true revenue per hour of effort — including the inspection, administration and other hours that Fee/Hrs leaves out. A large gap between Fee/Hrs and Billed/Hrs means those hours are large, or that much of the fee is not billed yet.\n\n" +
                 // Row 10464 (fin-r2g): the screens show BilledPerHoursWithUnposted (FinancialsService), so the HOW states that figure.
-                "HOW IT IS CALCULATED:\nThe job's invoices in Deltek (LedgerAR), including any not yet posted, ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). Returns $0 if no hours have been logged.\n\n" +
+                "HOW IT IS CALCULATED:\nThe job's invoices in Deltek (LedgerAR), including any not yet posted, ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). A dash if no hours have been logged. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule + "\n\n" +
                 "NOTE:\nItalic + amber when some of the invoices are in a month Deltek has not posted for the job yet. The figure does not change when it is posted.",
             Formula = "(Fee Billed + Unposted Fee Billed) / (all 8 labor code hours)"
         };

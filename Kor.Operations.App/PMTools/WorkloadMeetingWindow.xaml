@@ -1306,7 +1306,7 @@
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
-                                                    <DataGridTextColumn Header="Fee/Hrs" Binding="{Binding FeePerHours, StringFormat={}{0:C0}}" Width="80" IsReadOnly="True"
+                                                    <DataGridTextColumn Header="Fee/Hrs" Binding="{Binding FeePerHours, StringFormat={}{0:$#,##0;-$#,##0;—}}" Width="80" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
@@ -1315,7 +1315,7 @@
                                                             </Style>
                                                         </DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
-                                                    <DataGridTextColumn Header="Billed/Hrs" Binding="{Binding BilledPerHoursWithUnposted, StringFormat={}{0:C0}}" Width="85" IsReadOnly="True"
+                                                    <DataGridTextColumn Header="Billed/Hrs" Binding="{Binding BilledPerHoursWithUnposted, StringFormat={}{0:$#,##0;-$#,##0;—}}" Width="85" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">

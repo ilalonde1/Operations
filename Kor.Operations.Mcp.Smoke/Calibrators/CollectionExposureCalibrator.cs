@@ -20,9 +20,15 @@ internal sealed class CollectionExposureCalibrator : CalibratorBase
         var ratio = billedTask.Result.Billed90 > 0.004
             ? (decimal)(arTask.Result.FirmwideOutstandingCadEquiv / billedTask.Result.Billed90)
             : 0m;
+        // Item 8 (row 10464), after A8 (17b3c141): the tool no longer claims to match the Executive Summary tile. Its figure is FIRM-WIDE
+        // (AR on every job with an open balance, active or closed, over the billing of every client job in the latest 3 closed periods),
+        // which is what is computed above, and its description says the answer must always name that scope: the answer is held to it.
         return new CalibratedExpectation(
-            "Collection exposure ratio",
+            "Collection exposure, firm-wide (closed jobs included)",
             [new ExpectedToolCall("get_collection_exposure", [])],
-            [new ExpectedAnswerValue("collection exposure", ratio)]);
+            [new ExpectedAnswerValue("firm-wide collection exposure (not the Executive Summary tile, which counts active jobs in scope)", ratio)])
+        {
+            RequiredWords = ["firm-wide"],
+        };
     }
 }

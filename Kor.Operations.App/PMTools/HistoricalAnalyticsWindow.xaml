@@ -311,6 +311,7 @@
                                 <Run Text="{Binding P75FeePerHr, Mode=OneWay, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Foreground="#86EFAC"/>
                                 <!-- D25 (Codex 20 Dec): the sample the figures are taken from (shown jobs with a fee and 50+ production hours). -->
                                 <Run Text="{Binding FeePerHrSample, Mode=OneWay, StringFormat=' · \{0:N0\} jobs, 50+ h'}" Foreground="#9CA3AF" FontSize="10"/>
+                                <Run Text="{Binding UnratedText, Mode=OneWay}" Foreground="#9CA3AF" FontSize="10" ToolTip="{Binding RateNote, Mode=OneWay}"/>
                             </TextBlock>
                         </StackPanel>
                     </Border>
@@ -552,17 +553,17 @@
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding FeePerHr, StringFormat='$\{0:N0\}'}" Width="52">
+                    <DataGridTextColumn Header="$/Hr" Binding="{Binding FeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="52">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="{Binding DataContext.FeePerHrComparisonTooltip, RelativeSource={RelativeSource AncestorType=DataGrid}}"/></Style>
                         </DataGridTextColumn.HeaderStyle>
-                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Style.Triggers><DataTrigger Binding="{Binding HoursIncomplete}" Value="True"><Setter Property="ToolTip" Value="{Binding RateReason}"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding NetFeePerHr, StringFormat='$\{0:N0\}'}" Width="58">
+                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding NetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="The fee less supplier costs, per production hour. Low Net$/Hr = the project is less profitable than it looks."/></Style>
                         </DataGridTextColumn.HeaderStyle>
-                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Style.Triggers><DataTrigger Binding="{Binding HoursIncomplete}" Value="True"><Setter Property="ToolTip" Value="{Binding RateReason}"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="46">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
@@ -649,7 +650,7 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="60"
+                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="60"
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -719,7 +720,7 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="60"
+                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="60"
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -865,13 +866,17 @@
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
-                                        ToolTipService.ToolTip="Avg fee per production hour for this band">
+                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
-                                        ToolTipService.ToolTip="Avg (fee minus subs) per production hour">
+                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
                                         ToolTipService.ToolTip="Engineering as % of production hours">
@@ -959,13 +964,17 @@
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_TotalFee}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
-                                        ToolTipService.ToolTip="Fee per production hour for this construction type">
+                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
+                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
                                         ToolTipService.ToolTip="Engineering as % of production hours">
@@ -1058,8 +1067,8 @@
                                         ToolTipService.ToolTip="Average project fee for this year">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="58"
-                                        ToolTipService.ToolTip="Fee per production hour for this year">
+                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle>
                             <!-- A year whose fee is mostly on active jobs reads high until their hours land (Ian 20 Dec, 2026 at $729/hr). -->
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -1079,9 +1088,13 @@
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
+                    <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
                                         ToolTipService.ToolTip="Engineering as % of production hours">
@@ -1290,7 +1303,7 @@
                                 </TextBlock>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding NetFee, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
                                 <TextBlock Grid.Row="5" Grid.Column="0" Text="Fee / Hr" Style="{StaticResource MetricLabel}" ToolTip="{Binding DataContext.FeePerHrComparisonTooltip, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding FeePerHr, StringFormat='$\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
+                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding FeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}', Mode=OneWay}" ToolTip="{Binding RateReason}" Style="{StaticResource MetricValue}"/>
                                 <TextBlock Grid.Row="5" Grid.Column="2" Style="{StaticResource MetricCompare}" Margin="6,2,0,2"
                                            Text="{Binding DataContext.FeePerHrComparisonRate, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='vs ${0:N0}'}">
                                     <TextBlock.Foreground>
@@ -1302,7 +1315,7 @@
                                 <TextBlock Grid.Row="6" Grid.Column="0" Style="{StaticResource MetricLabel}" ToolTip="(Fee minus Subs) ÷ production hours. The REAL rate the firm earns per hour. This is the number that matters.">
                                     <Run Text="Net $ / Hr"/><Run Text=" (net fee ÷ prod hrs)" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                                 </TextBlock>
-                                <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding NetFeePerHr, StringFormat='$\{0:N0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
+                                <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding NetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}', Mode=OneWay}" ToolTip="{Binding RateReason}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
                                 <TextBlock Grid.Row="6" Grid.Column="2" Style="{StaticResource MetricCompare}" Margin="6,2,0,2"
                                            Text="{Binding DataContext.AvgNetFeePerHr, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='vs ${0:N0}'}">
                                     <TextBlock.Foreground>
@@ -1498,7 +1511,7 @@
                                     <DataGridTextColumn Header="Draft" Binding="{Binding DraftHrs, StringFormat='\{0:N0\}'}" Width="50">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="$/Hr" Binding="{Binding FeePerHr, StringFormat='$\{0:N0\}'}" Width="50">
+                                    <DataGridTextColumn Header="$/Hr" Binding="{Binding FeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="50">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                 </DataGrid.Columns>

@@ -116,7 +116,7 @@ internal static partial class FinancialMetricDefinitions
                 "On Billed that row is Revenue + Other Income - Expenses; Other Income is named under the figure when there is any. " +
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
-                "signed Net Income directly.",
+                "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote,
             Formula = ""
         };
         d["GlPnL_NetMarginPeriod"] = new FinancialMetricDefinition
@@ -235,7 +235,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Normalizes changes so small and large lines are comparable.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "MoM % = (Current - Prior) / Prior. Blank when there is no Prior or Prior is 0.",
+                "MoM % = (Current - Prior) / Prior. Blank when there is no Prior, when Prior is 0, and when Prior is not an amount of the line's own kind: zero or less on a revenue line or on Net Income (a loss), zero or more on an expense line (a credit). A percent of such a month would read backwards.",
             Formula = ""
         };
         d["GlPnL_YTD"] = new FinancialMetricDefinition

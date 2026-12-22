@@ -43,3 +43,10 @@ public static class SmokeCoverageValidator
         }
     }
 }
+
+/// <summary>Item 8 (row 10464): the words an answer must carry and does not, case ignored.</summary>
+public static class SmokeWords
+{
+    public static IReadOnlyList<string> Missing(IEnumerable<string> required, string? answer)
+        => required.Where(w => (answer ?? "").IndexOf(w, StringComparison.OrdinalIgnoreCase) < 0).ToList();
+}

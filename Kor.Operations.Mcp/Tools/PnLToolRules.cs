@@ -11,7 +11,11 @@ namespace Kor.Operations.Mcp.Tools;
 internal static class PnLToolRules
 {
     /// <summary>Added to each period parameter's description.</summary>
-    internal const string WholeMonths = " Whole months are read: any day means its whole month.";
+    internal const string WholeMonths = " Every month the range touches is read, from its first day: any day means that month. A month that has not ended is read as it stands today, and the result's periodNote says so.";
+
+    /// <summary>Item 5 (row 10464): the app's own words for the months returned (PnlMonths): "Whole months ..." only when every
+    /// month has ended; otherwise the month in progress, the date its figures run to, and any month not begun.</summary>
+    internal static string PeriodNote(int[] periods, DateTime? today = null) => PnlMonths.Label(periods, today);
 
     /// <summary>
     /// The org to read, in Deltek's spelling ("usa" is USA); null is the explicit firm-wide rollup. False with the reason
@@ -47,7 +51,7 @@ internal static class PnLToolRules
     /// <summary>Net / revenue, null without revenue (the screens leave it blank there), not 0%.</summary>
     internal static decimal? Margin(decimal net, decimal revenue) => GlProfitLossService.ShareOfRevenue(net, revenue);
 
-    /// <summary>The whole months the service read, not the days asked for: 15 March alone reads all of March.</summary>
+    /// <summary>The months the service read, not the days asked for: 15 March alone reads March from its first to its last day (to today, if March is not over: see PeriodNote).</summary>
     internal static object Period(int[] periods) => new
     {
         start = MonthStart(periods[0]).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

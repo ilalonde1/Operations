@@ -704,7 +704,7 @@ namespace Kor.Operations.Financials
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
                     deltek.GlExpenses12Mo,
-                    OwnDividendText(deltek));
+                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote);   // P10
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",
@@ -1193,7 +1193,7 @@ namespace Kor.Operations.Financials
                     return new ExecutiveAlert(
                         t,
                         message,
-                        ProjectDrilldownRows: overBudgetProjects);
+                        ProjectDrilldownRows: overBudgetProjects) { Scoped = true };
                 }
 
                 if (t.IndexOf("Backlog", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1201,7 +1201,7 @@ namespace Kor.Operations.Financials
                     return new ExecutiveAlert(
                         t,
                         message,
-                        BacklogRows: backlogRows);
+                        BacklogRows: backlogRows) { Scoped = true };
                 }
 
                 if (t.IndexOf("Burn", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -1210,7 +1210,7 @@ namespace Kor.Operations.Financials
                     return new ExecutiveAlert(
                         t,
                         message,
-                        BudgetBurnRows: laggingBurnRows);
+                        BudgetBurnRows: laggingBurnRows) { Scoped = true };
                 }
 
                 return new ExecutiveAlert(t, message);
@@ -1367,7 +1367,12 @@ namespace Kor.Operations.Financials
         IReadOnlyList<KpiArOutstandingRow>? ArOutstandingRows = null,
         IReadOnlyList<KpiArInvoiceRow>? ArInvoiceRows = null,
         IReadOnlyList<KpiBacklogRow>? BacklogRows = null,
-        IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows = null);
+        IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows = null)
+    {
+        /// <summary>Item 5 (row 10464): the alert is built from the jobs of the scope chosen (over budget, backlog, billing lagging burn), not
+        /// from the whole firm (the AR alerts). Its copied text then names the scope, as a scoped KPI tile's does (B4).</summary>
+        public bool Scoped { get; init; }
+    }
 
     public sealed record KpiProjectDrilldownRow(
         string Wbs1,

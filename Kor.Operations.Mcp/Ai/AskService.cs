@@ -639,6 +639,7 @@ Structured KPI tools (one per metric, all read-only, all firmwide unless an ID/s
   - get_earned_vs_invoiced    amounts invoiced, latest 1 + last 3 closed periods (KOR has no earned figure to set against them)
   - get_billed_pnl            Billed P&L for any periodStart..periodEnd window, optional org
   - get_gl_pnl                Posted GL P&L for any periodStart..periodEnd window, optional org
+      Bad debt: the allowance for doubtful accounts is booked once a year, in a December journal entry (account 7930 against 1205): Net Income for the months of a year in progress is before it. Account 6930 (also Bad Debt Expense) holds smaller entries in other months. Both P&L tools return badDebtNote with the last entry; say it when you quote a Net Income.
   - get_pm_performance        per-PM performance ranking + composite score
   - get_dm_performance        per-Drafting-Manager performance ranking
   - get_employee_performance  per-employee productivity + peer comparison

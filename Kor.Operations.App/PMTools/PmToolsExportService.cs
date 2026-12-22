@@ -68,8 +68,8 @@ namespace Kor.Operations.PMTools
             // P2 (round 2): with no budget there is no "% used": a dash, not 0%.
             if (System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
             else ws.Cell(ri, 11).Value = UtilizationRow.NoBudgetDash;
-            WriteNumber(ws.Cell(ri, 12), project.FeePerHours * fx, Money);
-            WriteNumber(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted * fx, Money);
+            WriteRate(ws.Cell(ri, 12), project.FeePerHours * fx, project.HoursIncomplete);
+            WriteRate(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted * fx, project.HoursIncomplete);
             WriteRiskCell(ws.Cell(ri, 14), risk);
         }
 
@@ -220,8 +220,8 @@ namespace Kor.Operations.PMTools
             ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftPercentText, isBudgetBurn: true),
             ["Draft Remaining"] = (c, p) => WriteNumber(c, p.RemainingDraftHours, Hours, redWhenNegative: true),
             ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
-            ["Fee/Hrs (CAD)"] = (c, p) => WriteNumber(c, p.FeePerHours, Money),
-            ["Billed/Hrs (CAD)"] = (c, p) => WriteNumber(c, p.BilledPerHoursWithUnposted, Money),
+            ["Fee/Hrs (CAD)"] = (c, p) => WriteRate(c, p.FeePerHours, p.HoursIncomplete),
+            ["Billed/Hrs (CAD)"] = (c, p) => WriteRate(c, p.BilledPerHoursWithUnposted, p.HoursIncomplete),
             ["Delivery Risk"] = (c, p) => WriteRiskCell(c, p.DeliveryRisk),
         };
 
@@ -234,6 +234,13 @@ namespace Kor.Operations.PMTools
 
         private const string Money = "$#,##0";
         private const string Hours = "0.0";
+
+        /// <summary>The text of a dollars-per-hour cell on a job left out by HistoricalProjectRow.RateRule: a dash and the reason.</summary>
+        internal const string NoRateText = "— (labour before 1 January 2019: those hours are not in Deltek)";
+        private static void WriteRate(IXLCell cell, double value, bool hoursIncomplete)
+        {
+            if (hoursIncomplete) cell.Value = NoRateText; else WriteNumber(cell, value, Money);
+        }
 
         private static void WriteNumber(IXLCell cell, double value, string format, bool redWhenNegative = false)
         {

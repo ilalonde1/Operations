@@ -1173,9 +1173,9 @@
                             <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercent, StringFormat={}{0:P0}}" Width="90"
                                                 ToolTipService.ToolTip="Engineering hours spent as % of engineering budget"/>
 
-                            <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:C2}}" Width="110"
+                            <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
                                                 ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it."/>
-                            <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursCad, StringFormat={}{0:C2}}" Width="110"
+                            <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_BilledPerHours}">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>

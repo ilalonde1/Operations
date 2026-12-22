@@ -275,6 +275,21 @@ public sealed class Round2PartnerTests
     }
 
     [Fact]
+    public void P10_TheBadDebtNote_IsOnThePnl_ItsExport_TheTile_TheDictionary_AndTheTools()
+    {
+        var note = FinancialCaveats.BadDebtNote;
+        Assert.Equal("Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account 7930, Bad Debt Expense, against account 1205), so the months of a year in progress carry none and their Net Income is before it. " +
+                     "The last entry, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
+        Assert.Contains("{x:Static finb:FinancialCaveats.BadDebtNote}", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml"));
+        Assert.Contains("ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
+        Assert.Contains("OwnDividendText(deltek) + \" \" + FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
+        Assert.Contains(note, Def("GlPnL_NetIncomePeriod"));
+        Assert.Contains(note, Def("Exec_GlNetIncome"));
+        foreach (var tool in new[] { "GlPnLTool.cs", "BilledPnLTool.cs" })
+            Assert.Contains("badDebtNote = FinancialCaveats.BadDebtNote", Src("Kor.Operations.Mcp", "Tools", tool));
+    }
+
+    [Fact]
     public void P11_ReceivablesIncludeGst_IsSaidOnArDsoAndTheRatio()
     {
         Assert.Contains(FinancialCaveats.ArIncludesGst, Def("Exec_ArOutstanding"));

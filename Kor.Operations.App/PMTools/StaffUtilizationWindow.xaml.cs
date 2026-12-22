@@ -373,7 +373,8 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
             var periodHrs      = periodRegHrs + periodOvtHrs;
             var fourWkAvg      = fourWkHrs / 4.0;
             // A13 (round 2, accountant): a person is available from the hire date. E0062, hired 3 August 2026, read 37% "Low"
-            // over 52 weeks because the 32 weeks before the hire counted as available. Deltek's leaving date is not read
+            // over 52 weeks because the 32 weeks before the hire counted as available. Deltek's leaving date is not read: item 7
+            // (21 Dec) found none on the list (R2LeavingDateProbeTests, live: 25 people, 0 with EMCompany.TerminationDate);
             // (the column was not confirmed), and the roster is active employees only.
             var weeks          = WeeksEmployed(period, asOf, hireDate);
             var hiredInPeriod  = weeks < period.Weeks;

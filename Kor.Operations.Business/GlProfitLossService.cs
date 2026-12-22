@@ -344,6 +344,9 @@ namespace Kor.Operations.Financials
                     incomeTypes,
                     expenseTypes);
                 // Findings 4 and 5: Current, the comparisons, TTM and the trends end at a complete month.
+                // Item 3 (row 10464, 21 Dec): a month that has not begun and holds no amount on any line is blank (a dash on screen and
+                // in the workbook), not $0, as on the Billed P&L (B9). After the totals, so they add the same.
+                BlankMonthsNotBegun(dt, periods.ToArray(), periodColumnNames, DateTime.Today);
                 var lastComplete = PrSummaryPeriod.LastComplete(maxPostedPeriod, DateTime.Today);
                 ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, lastComplete, flipSign);
 
@@ -359,6 +362,34 @@ namespace Kor.Operations.Financials
          }
 
         private static int ToPeriod(DateTime d) => (d.Year * 100) + d.Month;
+
+        /// <summary>Item 3: blanks each month after <paramref name="today"/>'s in which no detail line has an amount. Returns the months blanked.</summary>
+        public static List<int> BlankMonthsNotBegun(DataTable dt, int[] periods, string[] periodColumnNames, DateTime today)
+        {
+            var now = ToPeriod(today);
+            var blanked = new List<int>();
+            for (var i = 0; i < periods.Length; i++)
+            {
+                var col = periodColumnNames[i];
+                if (periods[i] <= now) continue;
+                if (dt.Rows.Cast<DataRow>().Any(r => string.Equals(Convert.ToString(r["RowKind"]), "Detail", StringComparison.OrdinalIgnoreCase) && r[col] is decimal d && d != 0m)) continue;
+                foreach (DataRow r in dt.Rows) r[col] = DBNull.Value;
+                blanked.Add(periods[i]);
+            }
+            return blanked;
+        }
+
+        /// <summary>Item 3: a month-on-month percent only on a prior month that is an amount of the line's own kind: above zero for
+        /// income and net income, below zero for an expense line (shown negative when revenue is shown positive; the other way round in
+        /// Deltek's own sign). A loss of 100 after a loss of 50 read +100.0%; a credit on an expense line did the same.</summary>
+        public static bool HasMoMPct(decimal prior, bool expenseLine, bool revenuePositive)
+            => prior != 0m && (prior > 0m) == (expenseLine != revenuePositive);
+
+        /// <summary>An expense detail line, an expense section's total, or Total Expenses.</summary>
+        public static bool IsExpenseRow(DataRow r, HashSet<short> expenseGroupTypes)
+            => string.Equals(Convert.ToString(r["RowKind"]), "GrandTotal", StringComparison.OrdinalIgnoreCase)
+                ? string.Equals(Convert.ToString(r["LineItem"]), "Total Expenses", StringComparison.OrdinalIgnoreCase)
+                : r["SectionGroupType"] is short gt && expenseGroupTypes.Contains(gt);
 
         private static void AddLine(
             DataTable dt,
@@ -495,6 +526,7 @@ namespace Kor.Operations.Financials
             var curIdx = window.CurrentIndex;
             var priorIdx = window.PriorIndex;
 
+            var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
             var curCol = periodColumnNames[curIdx];
             var priorCol = priorIdx >= 0 ? periodColumnNames[priorIdx] : null;
 
@@ -522,7 +554,7 @@ namespace Kor.Operations.Financials
                     var mom = cur - prior;
                     r["Prior"] = prior;
                     r["MoM"] = mom;
-                    if (prior != 0m)
+                    if (HasMoMPct(prior, IsExpenseRow(r, expenseTypes), flipSign))
                         r["MoMPct"] = mom / prior;
                 }
 

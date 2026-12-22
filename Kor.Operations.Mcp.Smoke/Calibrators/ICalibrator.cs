@@ -27,6 +27,13 @@ internal sealed record CalibratedExpectation(
     public string ExpectedTool => ExpectedToolCalls.FirstOrDefault()?.ToolName ?? "";
     public string ExpectedInputJsonContains => ExpectedToolCalls.FirstOrDefault()?.InputJsonContains.FirstOrDefault() ?? "";
     public decimal? ExpectedAmount => ExpectedValues.FirstOrDefault()?.ExpectedAmount;
+
+    /// <summary>Item 8 (row 10464): words the answer must carry, case ignored: the scope a tool says must always be named with its figure.</summary>
+    public IReadOnlyList<string> RequiredWords { get; init; } = [];
+
+    /// <summary>The required words the answer does not carry.</summary>
+    public IReadOnlyList<string> WordsMissingFrom(string? answer)
+        => SmokeWords.Missing(RequiredWords, answer);
 }
 
 internal abstract class CalibratorBase : ICalibrator

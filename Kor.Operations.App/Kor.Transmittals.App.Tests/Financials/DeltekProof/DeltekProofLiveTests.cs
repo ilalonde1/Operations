@@ -107,7 +107,7 @@ public sealed class DeltekProofCollection : ICollectionFixture<ProofRun> { }
 /// calculated again from raw Deltek tables (<see cref="Independent"/>) and compared with what the app gives
 /// (<see cref="AppFigures"/>), one test per screen, each listing all its differences before it fails.
 /// COVERS: every group both sides name; every row of a grid (row count, sum, largest single gap). DOES NOT COVER: the XAML
-/// (a right figure under a wrong label), the Fee Bands / Construction Type / YoY Trend tabs of Analytics, the stored weekly
+/// (a right figure under a wrong label), the stored weekly
 /// trends, the accountants' year-end entries. A same-class fault it would NOT catch: a wrong entry in Deltek itself, or a
 /// definition both sides share that is not what the partners mean. Run: KOR_FINANCIALS_RENDER_LIVE=1, own process.
 /// </summary>
@@ -161,18 +161,30 @@ public sealed class DeltekProofLiveTests
     }
 
     /// <summary>
-    /// P10 (round 2), a report: what raw GLSummary holds on account 6930 (named "bad debt" in JobCostSql), by month and
-    /// currency. The finding said bad debt is booked once a year in December ($251,734 plus US$194,166 in 2025); the
-    /// live read of 21 Dec 2026 shows entries in many months on this account and neither amount, so no note was written.
+    /// P10 (round 2): the bad debt note on the P&amp;L, its export and the Net Income tile is a sentence with a date and two
+    /// amounts in it, so it is held to raw GLSummary here: the account's last month with an entry, its amount in each
+    /// currency to the dollar, and that every month with an entry since 2021 is a December (7930 also holds four receipt lines
+    /// of under 800 dollars in all, November 2019 to April 2020). It fails at the next year-end
+    /// entry, which is when the words must change. Item 10: the account is 7930; 6930 is printed beside it. Does NOT check that
+    /// no third account holds bad debt.
     /// </summary>
     [LiveFinancialsFact]
-    [Trait("Kind", "Report")]
-    public async Task P10_WhatTheLedgerHoldsOnTheBadDebtAccount()
+    public async Task P10_TheBadDebtNote_IsWhatTheLedgerHolds()
     {
         await _run.ReadyAsync();
-        foreach (var m in _run.GlAccount("6930").GroupBy(r => (r.Period, Usa: OrgFx.IsUsaOrg(r.Org)))
-            .Select(g => (g.Key.Period, g.Key.Usa, Amount: g.Sum(x => x.Amount))).Where(m => m.Amount != 0).OrderBy(m => m.Period))
-            _out.WriteLine($"GLSummary 6930 {m.Period} {(m.Usa ? "USA" : "CAD")} {m.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
+        var months = _run.GlAccount(FinancialCaveats.BadDebtAccount)
+            .GroupBy(r => (r.Period, Usa: OrgFx.IsUsaOrg(r.Org)))
+            .Select(g => (g.Key.Period, g.Key.Usa, Amount: g.Sum(x => x.Amount)))
+            .Where(m => m.Amount != 0).OrderBy(m => m.Period).ToList();
+        foreach (var m in months) _out.WriteLine($"GLSummary {FinancialCaveats.BadDebtAccount} {m.Period} {(m.Usa ? "USA" : "CAD")} {m.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
+        Assert.NotEmpty(months);
+        var last = months.Max(m => m.Period);
+        Assert.Equal(FinancialCaveats.BadDebtLastPeriod, last);
+        Assert.Equal(FinancialCaveats.BadDebtLastCad, Math.Round(Math.Abs(months.Where(m => m.Period == last && !m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
+        Assert.Equal(FinancialCaveats.BadDebtLastUsd, Math.Round(Math.Abs(months.Where(m => m.Period == last && m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
+        foreach (var r in _run.GlAccount(FinancialCaveats.BadDebtOtherAccount).Where(r => r.Amount != 0).OrderBy(r => r.Period)) _out.WriteLine($"GLSummary {FinancialCaveats.BadDebtOtherAccount} {r.Period} {r.Org} {r.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
+        var notDecember = months.Where(m => m.Period >= 202101 && m.Period % 100 != 12).Select(m => m.Period).Distinct().ToList();
+        Assert.True(notDecember.Count == 0, "bad debt entries outside December since 2021: " + string.Join(", ", notDecember));
     }
 
     /// <summary>What in Deltek itself looks wrong and moves a figure: printed for Daler, never a failure of the app.</summary>
