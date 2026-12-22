@@ -340,6 +340,14 @@ namespace Kor.Operations.Financials
             var window = GlProfitLossService.ExecutiveWindow(result.Periods, PrSummaryPeriod.LastComplete(result.MaxBilledPeriod, DateTime.Today), fyStartMonth);
             var curIdx = window.CurrentIndex;
             var priorIdx = window.PriorIndex;
+            if (curIdx < 0)
+            {
+                // Row 10574 (22 Dec 2026): no month of the range is complete, so there is no Current to show or compare. A range of
+                // months not begun read Current 0, Prior 0 and YTD 0; December to January read Current 0 and Prior -360.
+                foreach (DataRow row in dt.Rows)
+                    row["IsAllZero"] = result.PeriodColumnNames.All(c => ReadDecimal(row, c) == 0m);
+                return;
+            }
             var curCol = result.PeriodColumnNames[curIdx];
             var priorCol = priorIdx >= 0 ? result.PeriodColumnNames[priorIdx] : null;
             var revenueCurrent = FindGrandValue(dt, "Total Revenue", curCol);
