@@ -90,8 +90,10 @@ public partial class StandardDetailsWindow : Window
         Picks.Ticked += Picked;
         Browser.GroupPdf += async (collection, button) => await OpenCollectionPdfAsync(collection, button); // a click's handler
         DocumentsGrid.SelectionChanged += DocumentsGrid_SelectionChanged; // after the browser's own (its thumbnails follow first)
+        DocumentsGrid.SizeChanged += DocumentsGrid_SizeChanged; // the discipline column only where it has the room (polish item 1)
         _previewZoom = new PreviewZoomPan(PreviewImage, PreviewSurface);
-        _previewZoom.Changed += () => FitPreviewButton.Visibility = _previewZoom.IsFitted ? Visibility.Collapsed : Visibility.Visible;
+        // Hidden, not collapsed: its strip under the drawing keeps its height, so the drawing does not jump as Fit comes and goes.
+        _previewZoom.Changed += () => FitPreviewButton.Visibility = _previewZoom.IsFitted ? Visibility.Hidden : Visibility.Visible;
         Closed += (_, _) => _closed = true;
         Loaded += StandardDetailsWindow_Loaded;
     }
@@ -287,15 +289,18 @@ public partial class StandardDetailsWindow : Window
         finally { _readingCatalogue = false; }
     }
 
-    /// <summary>The list read again as it is filtered now, the drawings read again when shown, the same row selected and the list where it was.</summary>
+    /// <summary>The list read again as it is filtered now, the drawings read again when shown, the same row selected and the list where it was.
+    /// One rule (polish item 6): the person's latest choice wins. The row and the place put back are those the person had when the rows were
+    /// swapped (a row picked while it read is kept, not snapped back); a read of the person's own that started meanwhile (a chip, a search, a
+    /// tab) overtakes this one, which then puts nothing back; and the row's collection is left open or closed as the person left it.</summary>
     private async Task ReadCatalogueAgainAsync(bool moved)
     {
-        var selected = DocumentsGrid.SelectedItem as DocumentRow;
-        var scrolled = ListScroller()?.VerticalOffset;
         var said = ActivityMessageText.Text;
         var mode = (_partsMode, _sheetsMode);
         Browser.ForgetPictures();
+        var generation = _catalogLoadGeneration + 1; // LoadDocumentsUiAsync takes the next one before it first waits
         await LoadDocumentsUiAsync();
+        if (generation != _catalogLoadGeneration) return; // overtaken by the person's own read: what it shows is theirs
         if (_catalogueLoadFailed)
         {
             _catalogueWatch.Unsee(); // tried again at the next minute; the read's own words stay
@@ -303,13 +308,16 @@ public partial class StandardDetailsWindow : Window
         }
 
         if (mode != (_partsMode, _sheetsMode)) return; // the person went to another tab meanwhile: that tab is theirs
+        var selected = _chosenAtSwap;
+        var scrolled = _scrolledAtSwap;
         // A part by its family and type (its label may repeat); a detail or sheet by its number.
         if (selected is not null && CatalogRows.FirstOrDefault(x => selected.IsPart
                 ? x.IsPart && x.FamilyName == selected.FamilyName && x.TypeName == selected.TypeName
                 : string.Equals(x.DetailNumber, selected.DetailNumber, StringComparison.OrdinalIgnoreCase)) is { } row)
-            DocumentsGrid.SelectedItem = row;
+            Browser.SelectKeepingGroups(row); // a collection the person closed is not opened again for it
         // The collections open again as their headers load (as Back to the sheet waits): only then is the list as tall as it was.
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        if (generation != _catalogLoadGeneration) return;
         DocumentsGrid.UpdateLayout();
         if (scrolled is { } offset) ListScroller()?.ScrollToVerticalOffset(offset);
         if (ActivityMessageText.Text == said) // the read said nothing of its own (picks no longer listed)
@@ -572,7 +580,7 @@ public partial class StandardDetailsWindow : Window
         var text = label switch
         {
             "Approved" => "Approved",
-            "Pending" => "Pending review",
+            "Pending" => "Pending", // one word everywhere: the list, the count and this pill (polish item 10)
             "Held" => "On hold",
             "Rejected" => "Rejected",
             "Active" => "Active",
@@ -649,10 +657,40 @@ public partial class StandardDetailsWindow : Window
         ListStatusColumn.Header = _partsMode ? "STATUS" : MayDecide ? "STATUS, CAPTURED" : "DRAWING CAPTURED";
         ListPickColumn.Visibility = _partsMode || _korStandardsRepo is null ? Visibility.Collapsed : Visibility.Visible;
         ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : _sheetsMode ? 76 : 104);
+        // Polish item 1: a detail number on one line ("KOR-D-01001", not "KOR- / D-01001" at 1060 or three pieces at the list's least width):
+        // its column is never squeezed below the number (98, as the composer's), and the discipline gives way instead (FitListColumns).
+        ListIdColumn.MinWidth = _partsMode ? 0 : _sheetsMode ? 60 : DetailNumberWidth;
         ListGroupColumn.Width = new DataGridLength(_partsMode ? 140 : 96); // a palette ("Fasteners / Bolts") reads whole (cold look 21 Dec), wrapping
         ListStatusColumn.Width = new DataGridLength(_partsMode || MayDecide ? 142 : 128); // an engineer's: a date or "Not ready yet" (112 emptied that pill)
-        PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);
+        ListStatusColumn.MinWidth = 112; // "Approved" and its dot whole in the pill (polish item 2)
+        // The foot of the margin is the band of Fit and the capture date (PreviewFooter, 30 high): a fitted drawing ends above it (polish item 5).
+        PreviewImage.Margin = sheetLayout ? new Thickness(10, 10, 10, 32) : new Thickness(26, 26, 26, 32);
         PreviewEmpty.MaxWidth = sheetLayout ? 520 : 360;
+        FitListColumns();
+    }
+
+    /// <summary>"KOR-D-01234" at the list's size with its margins: the number column's least width.</summary>
+    internal const double DetailNumberWidth = 98;
+
+    /// <summary>The least the list needs with its discipline column: the tick, the number, a title of two words a line, the discipline, the
+    /// status and the scroll bar.</summary>
+    internal static double WidthWithDiscipline(double statusWidth) => 36 + DetailNumberWidth + 140 + 96 + statusWidth + 18;
+
+    /// <summary>The DISCIPLINE column, on Details, only where the list has the room for it beside a whole number and a readable title (the
+    /// chips and the pane's subtitle say the discipline too). Sheets have none (their collection is the group); Parts keep their palette.</summary>
+    private void FitListColumns()
+    {
+        var wanted = !_sheetsMode;
+        var room = _partsMode || DocumentsGrid.ActualWidth <= 0 || DocumentsGrid.ActualWidth >= WidthWithDiscipline(ListStatusColumn.Width.Value);
+        var visibility = wanted && room ? Visibility.Visible : Visibility.Collapsed;
+        if (ListGroupColumn.Visibility != visibility) ListGroupColumn.Visibility = visibility;
+    }
+
+    private void DocumentsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // After the layout pass, never inside it: a column shown or hidden while the DataGrid arranges its cells throws (DataGridCellsPanel,
+        // index out of range - seen in the live walk). The grid's own width does not change with it, so this does not come round again.
+        if (e.WidthChanged) Dispatcher.BeginInvoke(FitListColumns, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
 

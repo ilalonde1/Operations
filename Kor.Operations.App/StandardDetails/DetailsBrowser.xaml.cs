@@ -37,6 +37,8 @@ public partial class DetailsBrowser : UserControl
     public DetailsBrowser()
     {
         InitializeComponent();
+        DocumentsGrid.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(DocumentsGrid_ScrollChanged));
+        DocumentsGrid.SizeChanged += DocumentsGrid_SizeChanged;
         Loaded += (_, _) => Watch(true);
         Unloaded += (_, _) => Watch(false);
     }
@@ -335,12 +337,54 @@ public partial class DetailsBrowser : UserControl
     // The list and the thumbnails are side by side: a row picked in the list is brought into view among the thumbnails.
     private void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (DocumentsGrid.SelectedItem is DocumentRow row)
+        if (DocumentsGrid.SelectedItem is DocumentRow row && !_selectingQuietly)
         {
             OpenGroupOf(row); // a row chosen (here, or by a jump or Back) is shown: its group open, and in view (nothing moves for a row clicked)
             DocumentsGrid.ScrollIntoView(row);
+            _selectedWasInView = true;
         }
-        ShowSelectedTile(scroll: true);
+        else if (DocumentsGrid.SelectedItem is null) _selectedWasInView = false;
+        ShowSelectedTile(scroll: !_selectingQuietly);
+    }
+
+    private bool _selectingQuietly;
+
+    /// <summary>The row selected again after the list was read again by itself (the window's minute): its group is left as the person
+    /// left it (closed stays closed) and nothing scrolls; the host puts the list back where it was (polish item 6).</summary>
+    internal void SelectKeepingGroups(DocumentRow row)
+    {
+        _selectingQuietly = true;
+        try { DocumentsGrid.SelectedItem = row; }
+        finally { _selectingQuietly = false; }
+    }
+
+    // Polish item 4: after a resize the selected row stays in view, if it was in view before it (one the person scrolled away from is
+    // left where they put it). "In view" is kept up by selections and by scrolls that were not a resize's.
+    private bool _selectedWasInView;
+
+    private void DocumentsGrid_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.ViewportHeightChange != 0 || e.ViewportWidthChange != 0 || e.ExtentHeightChange != 0) return; // a resize's or a re-read's, not a scroll
+        _selectedWasInView = SelectedRowInView();
+    }
+
+    private void DocumentsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_selectedWasInView || DocumentsGrid.SelectedItem is not DocumentRow row) return;
+        // After the new size is laid out (rows wrap again at a new width): only then is it known where the row is.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(DocumentsGrid.SelectedItem, row) && !SelectedRowInView()) DocumentsGrid.ScrollIntoView(row);
+            _selectedWasInView = true;
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Whether the selected row is wholly within the list's box now.</summary>
+    internal bool SelectedRowInView()
+    {
+        if (DocumentsGrid.SelectedItem is not { } item || DocumentsGrid.ItemContainerGenerator.ContainerFromItem(item) is not DataGridRow { IsVisible: true } row) return false;
+        var top = row.TranslatePoint(new Point(0, 0), DocumentsGrid).Y;
+        return top >= 0 && top + row.ActualHeight <= DocumentsGrid.ActualHeight + 0.5;
     }
 
     /// <summary>One detail in the right pane (the host's pane), as the Individual switch shows it, without saving it as the person's choice:
@@ -349,6 +393,16 @@ public partial class DetailsBrowser : UserControl
     {
         _notChosen = true;
         try { IndividualSwitch.IsChecked = true; }
+        finally { _notChosen = false; }
+    }
+
+    /// <summary>The person went back (Back to the sheet, another tab): the switch shows their saved choice again, not the one detail a jump
+    /// from a sheet showed (polish item 7: Details stayed on Individual for the session though Thumbnails was saved). Saves nothing.</summary>
+    internal void ReturnToSavedView()
+    {
+        if (ThumbnailsSwitch.IsChecked == View.Thumbnails) return;
+        _notChosen = true;
+        try { (View.Thumbnails ? ThumbnailsSwitch : IndividualSwitch).IsChecked = true; }
         finally { _notChosen = false; }
     }
 
@@ -462,7 +516,17 @@ public partial class DetailsBrowser
 
     private static IEnumerable<DocumentRow> GroupRows(object? group) => (group as CollectionViewGroup)?.Items.OfType<DocumentRow>() ?? Enumerable.Empty<DocumentRow>();
 
-    private void ShowOpen(GroupToggle toggle) => toggle.IsChecked = _openGroups.Contains(GroupName(toggle.DataContext));
+    // Groups the person opened or closed by hand during a search (or opened by selecting a row in them): kept when the search is cleared
+    // (polish item 6, the person's latest choice wins). Null when no search is on.
+    private Dictionary<string, bool>? _chosenDuringSearch;
+    private bool _showingOpen;
+
+    private void ShowOpen(GroupToggle toggle)
+    {
+        _showingOpen = true; // set from the kept state, not a click
+        try { toggle.IsChecked = _openGroups.Contains(GroupName(toggle.DataContext)); }
+        finally { _showingOpen = false; }
+    }
 
     private void GroupToggle_Loaded(object sender, RoutedEventArgs e)
     {
@@ -487,6 +551,7 @@ public partial class DetailsBrowser
         if (sender is not GroupToggle toggle) return;
         var name = GroupName(toggle.DataContext);
         if (toggle.IsChecked == true) _openGroups.Add(name); else _openGroups.Remove(name);
+        if (!_showingOpen && _chosenDuringSearch is not null) _chosenDuringSearch[name] = toggle.IsChecked == true;
     }
 
     private void ShowOpenGroups()
@@ -501,17 +566,29 @@ public partial class DetailsBrowser
     {
         if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
         _openBeforeSearch ??= new HashSet<string>(_openGroups, StringComparer.OrdinalIgnoreCase);
+        _chosenDuringSearch ??= new(StringComparer.OrdinalIgnoreCase);
         foreach (var group in groups) _openGroups.Add(GroupName(group));
         ShowOpenGroups();
     }
 
-    /// <summary>The search was cleared: the groups as they were before it.</summary>
+    /// <summary>The search was cleared: the groups as they were before it, with what the person opened or closed during it kept.</summary>
     internal void EndSearchGroups()
     {
         if (_openBeforeSearch is null) return;
-        _openGroups = _openBeforeSearch;
+        _openGroups = AfterSearch(_openBeforeSearch, _chosenDuringSearch ?? new());
         _openBeforeSearch = null;
+        _chosenDuringSearch = null;
         ShowOpenGroups();
+    }
+
+    /// <summary>The groups open after a search is cleared: those open before it, then each the person opened or closed during it, as
+    /// they left it (the latest choice wins).</summary>
+    internal static HashSet<string> AfterSearch(IEnumerable<string> openBefore, IReadOnlyDictionary<string, bool> chosenDuring)
+    {
+        var open = new HashSet<string>(openBefore, StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, isOpen) in chosenDuring)
+            if (isOpen) open.Add(name); else open.Remove(name);
+        return open;
     }
 
     /// <summary>Opens the group a row is in, so selecting or scrolling to it shows it.</summary>
@@ -521,6 +598,7 @@ public partial class DetailsBrowser
         var group = groups.FirstOrDefault(g => GroupRows(g).Contains(row));
         if (group is null) return;
         _openGroups.Add(GroupName(group));
+        if (_chosenDuringSearch is not null) _chosenDuringSearch[GroupName(group)] = true; // the row the person chose stays shown after the search
         ShowOpenGroups();
     }
 

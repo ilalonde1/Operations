@@ -107,6 +107,9 @@ public partial class StandardDetailsWindow
 
     internal static string PickedText(int details, int sheets) => Counted(details, sheets) + " picked";
 
+    /// <summary>The line under the count: what the ticks are for.</summary>
+    internal const string PicksAreFor = "Ticked for Make PDF"; // one line at 1060 (a sentence took three and cost the list a row)
+
     internal static string Counted(int details, int sheets)
         => string.Join(", ", new[] { details > 0 ? Plural(details, "detail") : "", sheets > 0 ? Plural(sheets, "sheet") : "" }.Where(x => x != ""));
 
@@ -151,7 +154,8 @@ public partial class StandardDetailsWindow
         var (details, sheets) = PickedCount();
         PickBar.Visibility = Picks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         PickCountText.Text = PickedText(details, sheets);
-        PickNoteText.Text = _showPicked ? PickedElsewhere(details, sheets, _sheetsMode) : "";
+        // What the picks are for, on every tab (polish item 12: on Sheets and Parts "1 detail picked" did not say why it was there).
+        PickNoteText.Text = _showPicked ? PickedElsewhere(details, sheets, _sheetsMode) : PicksAreFor;
         PickNoteText.Visibility = PickNoteText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         ShowPickedButtonText.Text = _showPicked ? "Back to the list" : "Show picked";
         ShowPickedButton.Visibility = _partsMode ? Visibility.Collapsed : Visibility.Visible; // a part cannot be picked
@@ -409,8 +413,8 @@ public partial class StandardDetailsWindow
 
         var label = button.Content as System.Windows.Controls.TextBlock ?? new System.Windows.Controls.TextBlock { Text = "Open PDF" };
         var rows = sheets.Select(s => DetailRow(s, MayDecide, sheetsMode: true, picks: null)).ToList();
-        await OpenAsOnePdfAsync(button, label, rows, $"KOR Standard Details — {collection}", "", $"Sheets-{collection}", cover: false);
-        if (ActivityMessageText.Text.StartsWith("Opened", StringComparison.Ordinal))
-            SetActivityMessage($"{ActivityMessageText.Text} {CollectionPdfNote(collection, sheets.Count)}", ActivityMessageText.Text.Contains("missing", StringComparison.Ordinal) ? BannerTone.Warning : BannerTone.Success);
+        // Judged by what the build returned, not by the status line (polish item 8): the line may say something else by then.
+        if (await OpenAsOnePdfAsync(button, label, rows, $"KOR Standard Details — {collection}", "", $"Sheets-{collection}", cover: false) is { } opened)
+            SetActivityMessage($"{opened.Said} {CollectionPdfNote(collection, sheets.Count)}", opened.Missing > 0 ? BannerTone.Warning : BannerTone.Success);
     }
 }

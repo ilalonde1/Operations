@@ -318,20 +318,39 @@
                     </Grid>
                     <!-- drawing box: plain white (Griffin 1.4 and 2.3: no grid lines). The wheel zooms at the pointer, a drag moves the drawing,
                          Fit shows it whole (PreviewZoomPan; Ian 21 Dec: the Click to zoom window goes). -->
+                    <!-- Polish item 5: Fit and the "captured" date sat on the drawing and covered it when zoomed. They are in a white band along
+                         the frame's foot now, over the drawing's own bottom margin (PreviewImage's, ApplyCatalogModeLayout): a fitted drawing ends
+                         above it, a zoomed one goes under it, and the frame is no smaller (a row of its own cost a gatekeeper's drawing its least
+                         height at 1060 x 640). -->
                     <Border Grid.Row="1" BorderBrush="#FFE1E4E8" BorderThickness="1" CornerRadius="8" Background="White" ClipToBounds="True">
-                        <Grid x:Name="PreviewSurface" Background="White">
+                        <Grid>
+                        <Grid x:Name="PreviewSurface" Background="White" ClipToBounds="True">
                             <Image x:Name="PreviewImage" Stretch="Uniform" Margin="26" Visibility="Collapsed"
                                    RenderOptions.BitmapScalingMode="HighQuality" Cursor="SizeAll"
                                    ToolTip="Turn the wheel to zoom, drag to move it, Fit to see it whole"/>
                             <TextBlock x:Name="PreviewEmpty" Text="Select a detail to see its drawing."
                                        IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" MaxWidth="360" TextWrapping="Wrap" FontSize="13" Foreground="#FF7B8B9A"/>
-                            <Button x:Name="FitPreviewButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" Visibility="Collapsed"
-                                    Style="{StaticResource RejectButtonStyle}" Click="FitPreview_Click" ToolTip="Show the whole drawing again">
-                                <TextBlock Text="Fit" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
-                            <TextBlock x:Name="DrawingFootnote" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,8"
+                        </Grid>
+                        <Grid x:Name="PreviewFooter" VerticalAlignment="Bottom" Height="30" Background="White"
+                              Visibility="{Binding Visibility, ElementName=PreviewImage}">
+                            <TextBlock x:Name="DrawingFootnote" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
                                        Text="" FontSize="10.5" FontStyle="Italic" Foreground="#FFAEB4BB" Visibility="Collapsed"/>
+                            <Button x:Name="FitPreviewButton" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Hidden"
+                                    Click="FitPreview_Click" ToolTip="Show the whole drawing again" Cursor="Hand">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="b" CornerRadius="6" Background="White" BorderBrush="#FFD5DAE0" BorderThickness="1" Padding="12,3">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFF6F7F9"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <TextBlock Text="Fit" Foreground="#FF48515B" FontSize="12" FontWeight="SemiBold"/>
+                            </Button>
+                        </Grid>
                         </Grid>
                     </Border>
                     <!-- action bar -->
@@ -340,8 +359,8 @@
                         <!-- Open PDF, and beside it Export to CAD (#156958): a detail's drawing as a DWG with the office layers, made on
                              the Revit computer. Shown only where the app is set up to reach that computer (StandardDetails.BridgeRoot). -->
                         <StackPanel Orientation="Horizontal">
-                            <!-- In a slot of its own: on the narrowest panes the slot folds and Open PDF is under "..." too (FitActionRow); the
-                                 button keeps the visibility the window gives it. -->
+                            <!-- Open PDF is always a button here, never under "..." (polish item 13, FitActionRow); the button keeps the visibility
+                                 the window gives it. -->
                             <Border x:Name="OpenPdfSlot">
                             <Button x:Name="OpenSheetPdfButton"
                                     Width="108"
@@ -368,7 +387,6 @@
                                 <TextBlock Text="..." Foreground="#FF48515B" FontSize="14" FontWeight="Bold"/>
                                 <Button.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem x:Name="OpenPdfMenuItem" Header="Open PDF" Click="OpenSheetPdf_Click"/>
                                         <MenuItem x:Name="ExportCadMenuItem" Header="Export to CAD" Click="ExportCad_Click"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
@@ -437,7 +455,6 @@
             <Button x:Name="OpenFileButton" Click="OpenFile_Click"/>
             <Button x:Name="SubmitButton" Click="Submit_Click"/>
             <Button x:Name="PublishButton" Click="Publish_Click"/>
-            <Button x:Name="RefreshButtonLegacy" Click="Refresh_Click"/>
             <Button x:Name="SearchButtonLegacy" Click="Search_Click"/>
         </Grid>
     </Grid>

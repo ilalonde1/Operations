@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Kor.Operations.StandardDetails;
@@ -135,6 +136,26 @@ public sealed class StandardDetailsPicksTests
         Assert.Equal(new[] { "D-1", "D-2" }, StandardDetailsWindow.CollectionSheets(catalogue, "concrete tower - d").Select(x => x.DetailNumber));
         Assert.Equal(new[] { "U-1" }, StandardDetailsWindow.CollectionSheets(catalogue, "Uncollected").Select(x => x.DetailNumber));
         Assert.Equal("Wood Frame: no PDF of the whole set is kept, so it was made from its 9 sheets, in order.", StandardDetailsWindow.CollectionPdfNote("Wood Frame", 9));
+    }
+
+    /// <summary>Polish item 6: clearing a search puts back the collections open before it, and keeps what the person opened or closed
+    /// during it (the latest choice wins). Item 13: "..." holds Export to CAD only, and only where the row cannot hold it; Open PDF never
+    /// folds. Item 1: the discipline column needs a list wider than the least one (470) at 1060.
+    /// Not covered here: the live window's own wiring of these (the walks render it).</summary>
+    [Fact]
+    public void A_cleared_search_keeps_the_persons_groups_and_the_row_folds_only_export_to_cad()
+    {
+        var before = new[] { "Concrete tower - D", "Wood frame - E1" };
+        var during = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { ["Concrete tower - E"] = true, ["wood frame - e1"] = false };
+        Assert.Equal(new[] { "Concrete tower - D", "Concrete tower - E" }, DetailsBrowser.AfterSearch(before, during).OrderBy(x => x));
+        Assert.Equal(before, DetailsBrowser.AfterSearch(before, new Dictionary<string, bool>()).OrderBy(x => x));
+
+        Assert.False(StandardDetailsWindow.FoldsExportCad(exportCadShown: false, room: 200, openPdf: 108, decide: 224)); // nothing to fold: no lone "..."
+        Assert.False(StandardDetailsWindow.FoldsExportCad(true, room: 0, openPdf: 108, decide: 224)); // a row not measured yet
+        Assert.False(StandardDetailsWindow.FoldsExportCad(true, room: 487, openPdf: 108, decide: 224));
+        Assert.True(StandardDetailsWindow.FoldsExportCad(true, room: 400, openPdf: 108, decide: 224));
+
+        Assert.True(StandardDetailsWindow.WidthWithDiscipline(142) > 470); // at the least width the number keeps its line, the discipline goes
     }
 
     /// <summary>Cold look 21 Dec: the count over the list breaks only between its parts, never inside one, and no line starts with a dot.</summary>

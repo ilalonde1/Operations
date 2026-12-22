@@ -191,6 +191,8 @@ public partial class StandardDetailsWindow
 
     private int _catalogLoadGeneration;
     private string _searchOpened = ""; // the search the Sheets collections were last opened for
+    private DocumentRow? _chosenAtSwap;  // the selected row just before the last read's rows replaced the list's
+    private double? _scrolledAtSwap;    // and where the list was scrolled then
 
     /// <summary>The catalogue's mark, or null when it cannot be read (no catalogue, or the read failed: logged).</summary>
     private async Task<string?> ReadCatalogueMarkAsync()
@@ -262,6 +264,10 @@ public partial class StandardDetailsWindow
                     }
                 }
                 _catalogueLoadFailed = false;
+                // The row and the place the person has at the moment the rows are swapped, not when the read began: a row picked while it
+                // read is theirs (polish item 6). The automatic re-read puts these back.
+                _chosenAtSwap = DocumentsGrid.SelectedItem as DocumentRow;
+                _scrolledAtSwap = ListScroller()?.VerticalOffset;
                 // What was just read is where the next move is measured from (no second read after the person's own write); if the catalogue
                 // moved meanwhile, the drawings may have too: they are read again when shown.
                 if (_catalogueWatch.Moved(mark)) Browser.ForgetPictures();
@@ -432,7 +438,6 @@ public partial class StandardDetailsWindow
     private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { Browser.ForgetPictures(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); await ShowProposalCountAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(ToolsButton);
     private void GatekeeperButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(GatekeeperButton);
@@ -451,6 +456,7 @@ public partial class StandardDetailsWindow
     {
         if (!UiReady || _switchingTab) return;
         SetWayBack(null); // the person has gone elsewhere on their own
+        Browser.ReturnToSavedView(); // and Details shows their saved view again, not the one detail a jump showed (polish item 7)
         await SwitchCatalogModeAsync(ReferenceEquals(sender, PartsTab), ReferenceEquals(sender, SheetsTab));
     }
 
@@ -515,6 +521,7 @@ public partial class StandardDetailsWindow
     {
         if (_wayBack is not { } back) return;
         SetWayBack(null);
+        Browser.ReturnToSavedView(); // the jump's Individual was not the person's choice: Details is as they saved it when they come back (polish item 7)
         UiReady = false;
         SelectedDiscipline = back.Discipline;
         SelectedKind = back.Kind;
@@ -550,8 +557,8 @@ public partial class StandardDetailsWindow
         SetCatalogMode(parts, sheets);
         ListIdColumn.Header = _partsMode ? "PART" : _sheetsMode ? "SHEET" : "DETAIL #";
         ListGroupColumn.Header = _partsMode ? "PALETTE" : _sheetsMode ? "COLLECTION" : "DISCIPLINE";
-        // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title
-        ListGroupColumn.Visibility = _sheetsMode ? Visibility.Collapsed : Visibility.Visible;
+        // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title (FitListColumns, in
+        // ApplyCatalogModeLayout below, shows it on Details only where there is room)
         KindFilterCombo.IsEnabled = !_partsMode;
         SheetGroupsButton.Visibility = _sheetsMode && _korStandardsRepo is not null ? Visibility.Visible : Visibility.Collapsed; // build 1
         ApplyCatalogModeLayout(null);
@@ -631,12 +638,12 @@ public partial class StandardDetailsWindow
             : $"Details on this sheet ({details.Count}) - click one to open it";
         foreach (var (number, title) in details)
         {
-            // The whole title (walk 2: cut at 45 characters). A chip too long for the pane wraps inside itself.
+            // One line each (polish item 3: at 1060 a chip that wrapped to two lines was cut in half by the strip, which shows whole rows of
+            // one-line chips, ChipRow). A title too long for the strip is trimmed; the whole of it is the chip's tooltip.
             var button = new Button
             {
-                // A WrapPanel measures its children unbounded, so the text needs its own limit to wrap at all.
-                // As wide as the strip allows (cold look 21 Dec: at 500 a long title took a second line the strip then cut).
-                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(240, DetailTitleText.ActualWidth - 20) },
+                // A WrapPanel measures its children unbounded, so the text needs its own limit to trim at all: as wide as the strip allows.
+                Content = new TextBlock { Text = $"{number}  {title}", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(240, DetailTitleText.ActualWidth - 20) },
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = number,
                 ToolTip = $"{number}  {title}",
@@ -1730,12 +1737,13 @@ public partial class StandardDetailsWindow
     }
 
     /// <summary>These rows as one PDF, for Open list as PDF (with its cover) and Make PDF (straight to the drawings). One at a time:
-    /// both buttons are off until it has opened.</summary>
-    private async Task OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
+    /// both buttons are off until it has opened. Returns what was opened (its words and how many pages had no art), or null when
+    /// nothing was: a caller judges by this, never by the status line (polish item 8).</summary>
+    private async Task<PdfOpened?> OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
     {
         if (_openingReviewSet || rows.Count == 0)
         {
-            return;
+            return null;
         }
 
         var name = label.Text;
@@ -1744,7 +1752,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
             MessageBox.Show(this, "KorStandards catalog is not configured.", $"Standard Details - {name}", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return null;
         }
 
         _openingReviewSet = true;
@@ -1770,19 +1778,20 @@ public partial class StandardDetailsWindow
             var bytes = result.Pdf;
             var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, fileName);
             var missing = result.ArtIssues.Count;
-            var opened = cover ? $"{items.Count} detail(s)" : Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet));
-            SetActivityMessage(
-                missing == 0
-                    ? $"Opened {opened} as one PDF."
-                    : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
-                missing == 0 ? BannerTone.Success : BannerTone.Warning);
+            var opened = Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet)); // "1 detail", "3 details, 2 sheets" (was "detail(s)")
+            var said = missing == 0
+                ? $"Opened {opened} as one PDF."
+                : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.";
+            SetActivityMessage(said, missing == 0 ? BannerTone.Success : BannerTone.Warning);
             Log.Information("Standard Details: {What} opened, {Count} details, {Missing} without art, {Path}", what, items.Count, missing, path);
+            return new PdfOpened(said, missing);
         }
         catch (Exception ex)
         {
             SetActivityMessage($"{(cover ? "Review set" : "The PDF")} could not be built.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: {What} failed.", what);
             ShowScrollableMessage($"Standard Details - {name}", ex.Message, MessageBoxImage.Error);
+            return null;
         }
         finally
         {
@@ -1792,6 +1801,9 @@ public partial class StandardDetailsWindow
             OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }
+
+    /// <summary>A PDF opened: what the status line said of it, and how many of its pages had no art (placeholder pages).</summary>
+    private sealed record PdfOpened(string Said, int Missing);
 
     /// <summary>What a detail's PDF page says of it. The drawing and its date are read when the page is made, not taken from the list.</summary>
     private static ReviewSetItem PdfItem(DocumentRow row)
@@ -2201,23 +2213,26 @@ public partial class StandardDetailsWindow
     private bool _exportCadShown;
     private const double ExportCadRoom = 130; // the button (MinWidth 120) and its 10 px gap
 
+    // Polish item 13: ONE rule for the row, whatever the pane shows it beside (the list or the thumbnails) - Open PDF is always a button of
+    // its own (it went under "..." on the narrowest panes, leaving a lone "..." where it was), and only Export to CAD goes under "..." when the
+    // row cannot hold it. Where even Open PDF, Reject and Approve do not fit, the row's own panel puts Reject and Approve under Open PDF.
     private void FitActionRow()
     {
         var room = ActionRow.ActualWidth;
         var decide = DecideButtons.IsVisible ? DecideButtons.DesiredSize.Width : 0;
         var openPdf = OpenSheetPdfButton.Visibility == Visibility.Visible ? OpenSheetPdfButton.Width : 0;
-        const double more = 58; // "..." and its gap
-        var narrow = _exportCadShown && room > 0 && decide > 0 && openPdf + ExportCadRoom + 4 + decide > room;
-        // Narrower still: Open PDF joins it under "..." (Reject and Approve stay buttons: the gatekeeper's decision is never in a menu).
-        var narrowest = room > 0 && decide > 0 && openPdf > 0 && openPdf + (_exportCadShown ? more : 0) + 4 + decide > room;
+        var narrow = FoldsExportCad(_exportCadShown, room, openPdf, decide);
         ExportCadButton.Visibility = _exportCadShown && !narrow ? Visibility.Visible : Visibility.Collapsed;
-        OpenPdfSlot.Visibility = narrowest ? Visibility.Collapsed : Visibility.Visible;
+        OpenPdfSlot.Visibility = Visibility.Visible;
         ExportCadMenuItem.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
-        OpenPdfMenuItem.Visibility = narrowest ? Visibility.Visible : Visibility.Collapsed;
-        OpenPdfMenuItem.IsEnabled = OpenSheetPdfButton.IsEnabled;
-        MoreActionsButton.Visibility = narrow || narrowest ? Visibility.Visible : Visibility.Collapsed;
-        MoreActionsButton.ToolTip = narrowest ? (_exportCadShown ? "More: Open PDF, Export to CAD" : "More: Open PDF") : "More: Export to CAD";
+        MoreActionsButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        MoreActionsButton.ToolTip = "More: Export to CAD";
     }
+
+    /// <summary>Whether Export to CAD goes under "..." (the row cannot hold Open PDF, it and the decide buttons side by side). Only it ever
+    /// does: "..." is never shown without it. An unmeasured row (0, a pane not shown) folds nothing.</summary>
+    internal static bool FoldsExportCad(bool exportCadShown, double room, double openPdf, double decide)
+        => exportCadShown && room > 0 && decide > 0 && openPdf + ExportCadRoom + 4 + decide > room;
 
     private void ActionRow_SizeChanged(object sender, SizeChangedEventArgs e)
     {

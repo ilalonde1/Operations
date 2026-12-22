@@ -39,7 +39,20 @@ public sealed class SheetComposerAccessTests
 
     [Fact]
     public void The_count_beside_the_heading_counts_the_details_on_the_sheet()
-        => Assert.Equal("12 detail(s)", SheetComposerWindow.PlacementSummary(12));
+        => Assert.Equal("12 details", SheetComposerWindow.PlacementSummary(12));
+
+    // Polish items 15 and 18: "1 detail", never "detail(s)"; a search's matches are counted as matches, of what was loaded when that is known.
+    [Theory]
+    [InlineData(1, null, false, "1 detail", "1 approved detail loaded.")]
+    [InlineData(572, null, false, "572 details", "572 approved details loaded.")]
+    [InlineData(1, 572, true, "1 detail", "Matches: 1 of 572 approved details.")]
+    [InlineData(3, 572, true, "3 details", "Matches: 3 of 572 approved details.")]
+    [InlineData(1, null, true, "1 detail", "Matches: 1 approved detail.")]
+    public void Counts_say_one_detail_or_n_details_and_a_search_says_how_many_match(int n, int? loaded, bool filtered, string onSheet, string listed)
+    {
+        Assert.Equal(onSheet, SheetComposerWindow.PlacementSummary(n));
+        Assert.Equal(listed, SheetComposerWindow.ListedSummary(n, loaded, filtered));
+    }
 
     [Fact]
     public void The_composer_writes_no_revit_file()

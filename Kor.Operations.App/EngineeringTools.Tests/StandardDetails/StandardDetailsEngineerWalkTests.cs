@@ -481,8 +481,9 @@ public sealed class StandardDetailsEngineerWalkTests
     }
 
     /// <summary>The main window under the shared check: its list's own rule stays this walk's. DetailTitleText may be cut: a long title is
-    /// trimmed by design, with its full words under the pointer (checked above: "the title's full words are not under the pointer").</summary>
-    private static readonly LayoutRules MainWindowRules = new() { CheckLists = false, CutAllowed = new HashSet<string> { "DetailTitleText" } };
+    /// trimmed by design, with its full words under the pointer (checked above: "the title's full words are not under the pointer"). So may a sheet's
+    /// detail chips (SheetDetailsWrap): one line each since polish item 3, a long title trimmed and whole in the chip's tooltip.</summary>
+    private static readonly LayoutRules MainWindowRules = new() { CheckLists = false, CutAllowed = new HashSet<string> { "DetailTitleText", "SheetDetailsWrap" } };
 
     // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.
     private static IEnumerable<string> CutHeadings(StandardDetailsWindow window)

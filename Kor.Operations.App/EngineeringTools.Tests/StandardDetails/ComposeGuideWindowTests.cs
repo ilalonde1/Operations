@@ -176,7 +176,7 @@ public sealed class ComposeGuideWindowTests
 
         Assert.Equal(new[]
         {
-            "Pdf>CombinePdfButton 1 set(s) saved for 31180-01. Picked \"Typical details\": choose another in the Set list, or New set to name one.",
+            "Pdf>CombinePdfButton 1 set saved for 31180-01. Picked \"Typical details\": choose another in the Set list, or New set to name one.",
             "opened Pdf>CombinePdfButton",
             "fitted Save>SaveToProjectButton",
             "office Set>FindSetsButton",
