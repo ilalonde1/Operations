@@ -83,11 +83,6 @@ public sealed class FailedReadExecutiveSummaryClassTests
         {
             "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd",
         }, null),
-        ("WipDataLoaded", "D70", "WIP", true, new[]
-        {
-            "WipUnbilled", "WipOverbilled", "WipUnbilledNet", "WipUnbilledPeriod", "WipProjectRows", "FirmWipUnbilled",
-            "FirmWipOverbilled", "FirmWipNet", "RevenueGenerationDetected",
-        }, "the WIP (Unbilled Earned) tile is hidden (ExecutiveSummaryService.HideUnbilledEarned)"),
         ("FirmHealthDataLoaded", "D55", "trailing-12-month firm health", true, new[]
         {
             "NetServiceRevenue12Mo", "DirectLaborCost12Mo", "NetMultiplier", "NetProfit12Mo", "DaysSalesOutstanding",
@@ -369,7 +364,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
 /// <summary>
 /// Class check C3, part two (board row 10469): EVERY LOADER AND SERVICE THAT READS DELTEK, GIVEN A READ THAT FAILS,
 /// EITHER THROWS THE FAILURE OR RETURNS A RESULT THAT SAYS "NOT LOADED" - never a result that looks like a successful
-/// zero. Codex 20 Dec findings of the class it covers: D56 (RevenueLoader, Backlog, Utilization, RecentBilled), D70 (WIP),
+/// zero. Codex 20 Dec findings of the class it covers: D56 (RevenueLoader, Backlog, Utilization, RecentBilled),
 /// D55 (cash, firm health), D91 (schema check), and any member added later.
 ///
 /// Members, found by reflection (not listed): in the App and Business assemblies, every type whose namespace is under
@@ -420,7 +415,7 @@ public sealed class FailedReadLoaderProbeTests
     private static readonly Dictionary<string, string> FindingOf = new(StringComparer.Ordinal)
     {
         ["RevenueLoader"] = "D56", ["BacklogService"] = "D56", ["UtilizationService"] = "D56", ["RecentBilledService"] = "D56",
-        ["WipFinancialsService"] = "D70", ["CashFinancialsService"] = "D55/D60", ["FirmHealthService"] = "D55",
+        ["CashFinancialsService"] = "D55/D60", ["FirmHealthService"] = "D55",
         ["ArFinancialsService"] = "D55", ["DeltekSchemaValidator"] = "D91", ["FinancialsService"] = "D02/D12/D16",
     };
 
@@ -658,9 +653,6 @@ public sealed class FailedReadScreenClassTests
         // Executive Summary: FailedReadExecutiveSummaryClassTests, tile by tile.
         [Bus + "ArFinancialsService.cs::LoadInvoiceArBalances"] = "Executive", [Bus + "ArFinancialsService.cs::LoadFirmwideArTotals"] = "Executive",
         [Bus + "UtilizationService.cs::LoadUtilization30ProjectRows"] = "Executive", [Bus + "UtilizationService.cs::LoadUtilization30Firmwide"] = "Executive",
-        [Bus + "WipFinancialsService.cs::LoadWipProjectBreakdownByProject"] = "Executive", [Bus + "WipFinancialsService.cs::DetectRevenueGeneration"] = "Executive",
-        [Bus + "WipFinancialsService.cs::LoadFirmwideWipBalance"] = "Executive", [Bus + "WipFinancialsService.cs::LoadMaxPrSummaryPeriod"] = "Executive",
-        [Bus + "WipFinancialsService.cs::UnbilledColumnHasAny"] = "Executive",
         [Bus + "CashFinancialsService.cs::LoadBankAccounts"] = "Executive", [Bus + "CashFinancialsService.cs::LoadCashHistory"] = "Executive",
         [Bus + "CashFinancialsService.cs::LoadUnpostedCashOverlay"] = "Executive", [Bus + "CashFinancialsService.cs::LoadPostedCash"] = "Executive",
         [Bus + "CashFinancialsService.cs::FindLatestGlPeriodForAccounts"] = "Executive",

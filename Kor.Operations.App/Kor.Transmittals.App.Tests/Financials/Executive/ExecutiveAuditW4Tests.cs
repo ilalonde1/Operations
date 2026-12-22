@@ -190,14 +190,14 @@ public sealed class ExecutiveAuditW4Tests
         var today = new DateTime(2026, 12, 20);
         var pr = new Dictionary<string, PrAgg>
         {
-            ["202601"] = new("202601", 10, 10, 100, 0, 0, 0),
-            ["202604"] = new("202604", 20, 20, -40, 0, 0, 0),
+            ["202601"] = new("202601", 10, 10, 100),
+            ["202604"] = new("202604", 20, 20, -40),
         };
         var series = RevenueLoader.BuildSeries(pr, new Dictionary<string, CalRow>(), points: 12, today);
         Assert.Equal(new[] { "202601", "202602", "202603", "202604" }, series.Periods.Select(p => p.Period));
         Assert.Equal(new[] { 100d, 100d, 100d, 60d }, series.Periods.Select(p => p.Ar));
 
-        var futureOnly = new Dictionary<string, PrAgg> { ["202701"] = new("202701", 5, 5, 5, 0, 0, 0) };
+        var futureOnly = new Dictionary<string, PrAgg> { ["202701"] = new("202701", 5, 5, 5) };
         Assert.Empty(RevenueLoader.BuildSeries(futureOnly, new Dictionary<string, CalRow>(), points: 12, today).Periods);
     }
 

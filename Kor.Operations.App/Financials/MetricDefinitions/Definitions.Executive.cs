@@ -74,34 +74,6 @@ internal static partial class FinancialMetricDefinitions
                 "Sums open AR where DueDate (or InvoiceDate if DueDate is null) is older than today minus 60 days. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
             Formula = "SUM(InvBalance) WHERE COALESCE(DueDate,InvoiceDate) < Today-60"
         };
-        d["Exec_WipUnbilled"] = new FinancialMetricDefinition
-        {
-            Key = "Exec_WipUnbilled",
-            DisplayName = "WIP (Unbilled Earned)",
-            Description =
-                "WHAT:\n" +
-                "Earned revenue not yet invoiced (contract asset) for the projects in the current scope (the hot list or All active, as chosen on the Financials window).\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Shows delivery progress that has not been converted into invoices yet, and highlights overbilling risk.\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "As of the latest closed period, we compute a balance and show three numbers: earned (asset), overbilled (liability), and net = earned - overbilled. Positive Net means earned-not-yet-invoiced; negative Net means overbilled.\n" +
-                "If PRSummaryMain.Unbilled is populated, Diff = Unbilled. If Unbilled is empty, Diff = Revenue - Billed, accumulated through the as-of period. KOR stores Revenue and Billed as positive values, and Deltek's Unbilled column agrees in sign with Revenue - Billed.\n" +
-                "The Executive Summary card also shows a firmwide breakdown using the same branch as the drilldown so totals tie out.",
-            Formula = "Earned=SUM(max(Diff,0)); Overbilled=SUM(max(-Diff,0)); Net=Earned-Overbilled (Diff = Unbilled, or Revenue - Billed when Unbilled is empty)"
-        };
-        d["Exec_WipFirmwide"] = new FinancialMetricDefinition
-        {
-            Key = "Exec_WipFirmwide",
-            DisplayName = "WIP (Firmwide)",
-            Description =
-                "WHAT:\n" +
-                "Firmwide view of earned-unbilled vs overbilled (contract asset/liability) as of the latest closed period.\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Provides context so a watchlist that nets to zero is not misleading.\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "Across all projects in PRSummaryMain through the latest closed period: Diff = Unbilled when populated, otherwise Diff = Revenue - Billed. Positive Diff = earned-not-yet-invoiced; negative Diff = overbilled. Earned = SUM(max(Diff,0)); Overbilled = SUM(max(-Diff,0)); Net = SUM(Diff).",
-            Formula = "Firmwide cumulative: Diff = Unbilled or Revenue - Billed; Earned=SUM(max(Diff,0)); Overbilled=SUM(max(-Diff,0)); Net=SUM(Diff)"
-        };
         d["Exec_Backlog"] = new FinancialMetricDefinition
         {
             Key = "Exec_Backlog",

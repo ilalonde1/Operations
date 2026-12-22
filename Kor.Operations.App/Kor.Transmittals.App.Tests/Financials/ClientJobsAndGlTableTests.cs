@@ -12,7 +12,7 @@ namespace Kor.Operations.App.Tests.Financials;
 /// <summary>
 /// Row 10464 (Codex's DATA questions E7/E13 and P5, answered live 21 Dec 2026), on made-up rows.
 /// COVERS: intercompany, staff, partner and overhead jobs left out of the Revenue Forecast history, get_earned_vs_invoiced /
-/// get_collection_exposure and get_wip; one default Income Statement table for the GL P&amp;L tab, the Net Income tile and
+/// get_collection_exposure; one default Income Statement table for the GL P&amp;L tab, the Net Income tile and
 /// get_gl_pnl; an account in two detail groups counted once when only one of its sections is shown; and that no PRSummaryMain
 /// read sums the firm with no rule on WBS1. DOES NOT COVER: the SQL itself (CodexDataQuestionsLiveTests.LiveScreenFigures
 /// does, live). A same-class fault it would NOT catch: a firm-wide sum over LedgerAR or tkDetail that takes those jobs in.
@@ -62,23 +62,6 @@ public sealed class ClientJobsAndGlTableTests
         Assert.False(sums.ContainsKey(("202611", "USA")));
     }
 
-    [Fact]
-    public void FirmWip_LeavesOutIntercompanyJobs()
-    {
-        var wip = WipFinancialsService.SumFirmWip(new[]
-        {
-            ("60067-01", "USA", 100.0),
-            ("30862-01", "CAD", -40.0),
-            ("XICRV-CA", "CAD", 2_938_252.65),
-            ("9OHVA-00", "CAD", 239_106.89),
-            ("XICAP-US", "USA", -2_048_707.55),
-        }, usdToCadRate: 1.36);
-
-        Assert.Equal(136, wip.Earned, 6);
-        Assert.Equal(40, wip.Overbilled, 6);
-        Assert.Equal(96, wip.Net, 6);
-    }
-
     /// <summary>Deltek's own seven Income Statement tables, in the order it returns them.</summary>
     [Fact]
     public void DefaultTable_IsTheGroupedExpensesStatement_NotTheFirst()
@@ -113,8 +96,6 @@ public sealed class ClientJobsAndGlTableTests
     public void NoPrSummaryRead_SumsTheFirmWithoutARuleOnTheJob()
     {
         var root = Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot();
-        // Probes that ask whether a column is used at all; neither shows an amount.
-        var probes = new[] { "WHERE ABS(COALESCE(Unbilled,0)) > 0.01", "GROUP BY Period\r\nORDER BY Period DESC", "WHERE Period IN (" };
         var literals = new Regex("\\$?@?\\$?\"(?:[^\"]|\"\")*dbo\\.PRSummaryMain(?:[^\"]|\"\")*\"", RegexOptions.CultureInvariant);
         var found = 0;
         var bare = new List<string>();
@@ -126,12 +107,11 @@ public sealed class ClientJobsAndGlTableTests
                 {
                     found++;
                     var sql = m.Value.Replace("\r\n", "\n").Replace("\n", "\r\n");
-                    if (probes.Any(p => sql.Contains(p, StringComparison.Ordinal)) && Path.GetFileName(file) == "WipFinancialsService.cs") continue;
                     if (!Regex.IsMatch(sql, @"WBS1\s*(IN\s*\(|NOT LIKE|=\s*\?)|GROUP BY[^;]*WBS1|SELECT WBS1, SUM\("))
                         bare.Add($"{Path.GetFileName(file)}: {Regex.Replace(sql, @"\s+", " ")[..Math.Min(120, Regex.Replace(sql, @"\s+", " ").Length)]}");
                 }
             }
-        Assert.True(found >= 10, $"only {found} PRSummaryMain queries found; the scan reads the wrong text");
+        Assert.True(found >= 8, $"only {found} PRSummaryMain queries found; the scan reads the wrong text");
         Assert.True(bare.Count == 0, $"{bare.Count} of {found} PRSummaryMain queries sum the firm with no rule on WBS1 (use PrSummaryPeriod.IsClientJob):\n" + string.Join("\n", bare));
     }
 }

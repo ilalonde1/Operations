@@ -33,10 +33,10 @@ public sealed class ArRunningBalanceTests
     {
         var pr = new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase)
         {
-            ["0"] = new("0", 0, 0, 1_000, 0, 0, 0),
-            ["202508"] = new("202508", 10, 10, 200, 0, 0, 0),
-            ["202509"] = new("202509", 10, 10, -300, 0, 0, 0),
-            ["202510"] = new("202510", 10, 10, 50, 0, 0, 0),
+            ["0"] = new("0", 0, 0, 1_000),
+            ["202508"] = new("202508", 10, 10, 200),
+            ["202509"] = new("202509", 10, 10, -300),
+            ["202510"] = new("202510", 10, 10, 50),
         };
 
         var series = RevenueLoader.BuildSeries(pr, new Dictionary<string, CalRow>(), points: 2);

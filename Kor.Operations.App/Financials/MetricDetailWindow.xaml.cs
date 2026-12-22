@@ -74,18 +74,6 @@ public partial class MetricDetailWindow : Window
         vm.GoToNextArInvoicePage();
     }
 
-    private void PreviousWipPage_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MetricDetailVm vm) return;
-        vm.GoToPreviousWipPage();
-    }
-
-    private void NextWipPage_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MetricDetailVm vm) return;
-        vm.GoToNextWipPage();
-    }
-
     private void PreviousBacklogPage_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is not MetricDetailVm vm) return;

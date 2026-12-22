@@ -31,7 +31,6 @@ namespace Kor.Operations.Financials
                 cashAccountRows: kpi.CashAccountRows,
                 arOutstandingRows: kpi.ArOutstandingRows,
                 arInvoiceRows: kpi.ArInvoiceRows,
-                wipUnbilledRows: kpi.WipUnbilledRows,
                 backlogRows: kpi.BacklogRows,
                 billingsRows: kpi.BillingsRows,
                 budgetBurnRows: kpi.BudgetBurnRows,

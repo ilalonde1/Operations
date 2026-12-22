@@ -367,7 +367,6 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
         { ProjectDrilldownRows: { } rows } => rows,
         { CashHistoryRows: { } rows } => rows,
         { ArOutstandingRows: { } rows } => rows,
-        { WipUnbilledRows: { } rows } => rows,
         { BacklogRows: { } rows } => rows,
         { BillingsRows: { } rows } => rows,
         { BudgetBurnRows: { } rows } => rows,
@@ -407,8 +406,6 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
             + $"31–60 {Money(p.Aged31To60)}; 61–90 {Money(p.Aged61To90)}; 90+ {Money(p.Aged90Plus)}; oldest invoice {D(p.OldestInvoiceDate)}.",
         KpiArInvoiceRow p => $"{p.Wbs1} {p.ProjectName}, invoice {p.Invoice}, client {p.ClientName} ({p.ClientId}), PM {p.Pm}: "
             + $"balance {Money(p.Balance)}; invoice date {D(p.InvoiceDate)}; {p.DaysPastDue} {(p.DueDate.HasValue ? "days past due" : "days since invoice")}.",
-        KpiWipUnbilledRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}, period {p.Period}: earned {Money(p.Earned)}; "
-            + $"overbilled {Money(p.Overbilled)}; net {Money(p.Net)}; net/fee {P(p.NetAsPercentOfFee)}.",
         KpiBacklogRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: fee {Money(p.Fee)}; billed {Money(p.FeeBilled)}; "
             + $"unposted {Money(p.UnpostedFeeBilled)}; backlog {Money(p.Backlog)}; billed {P(p.PercentBilled)}.",
         KpiBillingsRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: billed {Money(p.FeeBilled)}; unposted {Money(p.UnpostedFeeBilled)}; "

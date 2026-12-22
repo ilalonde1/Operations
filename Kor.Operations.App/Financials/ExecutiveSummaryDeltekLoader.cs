@@ -39,14 +39,6 @@ public sealed record ExecutiveSummaryDeltekData(
     double ArFirmwideUsdToCadRate,
     IReadOnlyList<ArProjectOutstandingRow> ArProjectRows,
     IReadOnlyList<ArInvoiceOutstandingRow> ArInvoiceRows,
-    double WipUnbilled,
-    double WipOverbilled,
-    double WipUnbilledNet,
-    string WipUnbilledPeriod,
-    IReadOnlyList<WipProjectBreakdownRow> WipProjectRows,
-    double FirmWipUnbilled,
-    double FirmWipOverbilled,
-    double FirmWipNet,
     double Revenue30,
     double Revenue90,
     double Billed30,
@@ -57,8 +49,6 @@ public sealed record ExecutiveSummaryDeltekData(
     double[] RevenueSeries,
     double[] BilledSeries,
     double[] ArSeries,
-    bool RevenueGenerationDetected,
-    bool WipDataLoaded,
     IReadOnlyList<string>? SchemaDriftMessages = null,
     double LedgerArInvoicedSinceLatestPosted = 0.0,
     int LedgerArInvoicedSincePeriod = 0,
@@ -120,9 +110,9 @@ public sealed record TrendPayerAmountRow(
     double Amount);
 
 internal sealed record CalRow(string Period, DateTime StartDate, DateTime EndDate);
-internal sealed record PrAgg(string Period, double Revenue, double Billed, double Ar, double UnbilledNet, double UnbilledEarned, double Overbilled);
-internal sealed record SeriesPeriod(string Period, DateTime EndDate, double Revenue, double Billed, double Ar, double UnbilledNet, double UnbilledEarned, double Overbilled);
-internal sealed record BuiltSeries(List<SeriesPeriod> Periods, double LatestUnbilledEarned, double LatestOverbilled, double LatestUnbilledNet, string LatestPeriod);
+internal sealed record PrAgg(string Period, double Revenue, double Billed, double Ar);
+internal sealed record SeriesPeriod(string Period, DateTime EndDate, double Revenue, double Billed, double Ar);
+internal sealed record BuiltSeries(List<SeriesPeriod> Periods);
 
 public sealed class ExecutiveSummaryDeltekLoader
 {
@@ -132,7 +122,6 @@ public sealed class ExecutiveSummaryDeltekLoader
     private readonly ArFinancialsService _arService;
     private readonly FirmHealthService _firmHealthService;
     private readonly UtilizationService _utilizationService;
-    private readonly WipFinancialsService _wipService;
 
     public ExecutiveSummaryDeltekLoader(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
     {
@@ -142,7 +131,6 @@ public sealed class ExecutiveSummaryDeltekLoader
         _arService = new ArFinancialsService(_odbcOptions, _financialsOptions);
         _firmHealthService = new FirmHealthService(_odbcOptions, _financialsOptions);
         _utilizationService = new UtilizationService(_odbcOptions, _financialsOptions);
-        _wipService = new WipFinancialsService(_odbcOptions, _financialsOptions);
         // D69 (Codex 20 Dec): this loader's catalog, resolved once (blank = the KOR default, like every Business service),
         // and passed to RevenueLoader and GlPnlT12moLoader. A blank option used to inherit another loader's override.
         _catalog = DeltekCatalogValidator.ResolveCatalog(odbcOptions.Catalog);
@@ -171,7 +159,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        // Note: empty wbs1 list is allowed. Cash, firmwide AR, and firmwide WIP-draft
+        // Note: empty wbs1 list is allowed. Cash and firmwide AR
         // do not depend on a project list — losing all of them when scope filters to
         // zero projects would silently hide the firm's headline financials.
 
@@ -205,14 +193,14 @@ public sealed class ExecutiveSummaryDeltekLoader
 
             // Two FX rates are tracked separately so cash-on-hand FX can diverge from
             // billed-revenue FX if needed: Cash uses Financials.Cash.UsdToCadRate; AR/
-            // revenue/WIP and project rollups elsewhere use Financials.Billed.UsdToCadRate.
+            // revenue and project rollups elsewhere use Financials.Billed.UsdToCadRate.
             // They default to the same value but can be configured independently.
             var billedFxRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
 
             // Capture per-loader exceptions in a list the UI surfaces as an amber
             // "Loader Failures" banner. Without this, a loader catch silently
             // returns Empty and the user sees a $0 tile with no clue why
-            // (the AR=$0 and WIP=$0 incidents both manifested this way).
+            // (the AR=$0 incident manifested this way).
             var loaderFailures = new List<string>();
 
             CashFinancialsResult cash;
@@ -240,21 +228,6 @@ public sealed class ExecutiveSummaryDeltekLoader
             if (!revenue.SeriesLoaded) loaderFailures.Add("Revenue: the PRSummaryMain series read failed.");
             if (!revenue.PayerRowsLoaded) loaderFailures.Add("Revenue: the per-project breakdown read failed.");
             if (!revenue.RealtimeLoaded) loaderFailures.Add("Revenue: the real-time LedgerAR read failed.");
-
-            // D70 (Codex 20 Dec): the WIP tile is hidden (ExecutiveSummaryService.HideUnbilledEarned), so its read is
-            // not run; the data says "not loaded" rather than carrying a firm-wide read nobody sees.
-            WipFinancialsResult wip = WipFinancialsResult.Empty;
-            if (!ExecutiveSummaryService.HideUnbilledEarned)
-            {
-                try { wip = _wipService.Load(cn, wbs1, billedFxRate, ct); }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "Failed to load WIP data in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
-                    wip = WipFinancialsResult.Empty;
-                    loaderFailures.Add($"WIP: {ex.GetType().Name}: {ex.Message}");
-                }
-            }
 
             UtilizationResult utilization;
             try { utilization = _utilizationService.Load(cn, wbs1, ct); }
@@ -312,7 +285,7 @@ public sealed class ExecutiveSummaryDeltekLoader
 
             // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
             if (cashOk && !cash.OverlayLoaded) loaderFailures.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
-            return Assemble(cash, utilization, ar, wip, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
+            return Assemble(cash, utilization, ar, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
                 with
                 {
                     ArLoaded = arOk,
@@ -414,7 +387,6 @@ public sealed class ExecutiveSummaryDeltekLoader
         CashFinancialsResult cash,
         UtilizationResult utilization,
         ArFinancialsResult ar,
-        WipFinancialsResult wip,
         RevenueLoadResult revenue,
         FirmHealthResult firmHealth,
         GlPnlT12moLoadResult glPnl,
@@ -454,15 +426,11 @@ public sealed class ExecutiveSummaryDeltekLoader
             ar.FirmwideOutstandingCadEquiv, ar.FirmwideOver60CadEquiv,
             ar.FirmwideOutstandingCad, ar.FirmwideOutstandingUsa, ar.UsdToCadRate,
             ar.ProjectRows, ar.InvoiceRows,
-            wip.WipUnbilled, wip.WipOverbilled, wip.WipUnbilledNet, wip.WipUnbilledPeriod, wip.WipProjectRows,
-            wip.FirmWipUnbilled, wip.FirmWipOverbilled, wip.FirmWipNet,
             revenue.Revenue30, revenue.Revenue90, revenue.Billed30, revenue.Billed90,
             revenue.RevenuePayerRows, revenue.BilledPayerRows, arPayerRows,
             revenue.Series.Periods.Select(p => p.Revenue).ToArray(),
             revenue.Series.Periods.Select(p => p.Billed).ToArray(),
             revenue.Series.Periods.Select(p => p.Ar).ToArray(),
-            wip.RevenueGenerationDetected,
-            wip.DataLoaded,
             schemaDrift,
             LedgerArInvoicedSinceLatestPosted: revenue.LedgerArInvoicedSinceLatestPosted,
             LedgerArInvoicedSincePeriod: revenue.LedgerArInvoicedSincePeriod,

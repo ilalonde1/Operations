@@ -16,21 +16,19 @@ public sealed class ScopeKindTests
     [InlineData("Days Sales Outstanding")]
     public void Firmwide_Kpis_HaveFirmwideScope(string title)
     {
-        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default(revenueGenerationDetected: true));
+        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default());
 
         Assert.Equal(AppFin.ScopeKind.Firmwide, ExecutiveSummaryTestSupport.Kpi(result, title).Scope);
     }
 
     [Theory]
-    // "WIP (Unbilled Earned)" hidden until Daler defines KOR's WIP methodology
-    // (ExecutiveSummaryService.cs hideUnbilledEarned). Re-add when re-enabled.
     [InlineData("Backlog")]
     [InlineData("Billings To Date")]
     [InlineData("Portfolio Delivery Risk")]
     [InlineData("Projects Over Budget")]
     public void Scoped_Kpis_HaveScopedScope(string title)
     {
-        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default(revenueGenerationDetected: true));
+        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default());
 
         Assert.Equal(AppFin.ScopeKind.Scoped, ExecutiveSummaryTestSupport.Kpi(result, title).Scope);
     }
@@ -41,7 +39,7 @@ public sealed class ScopeKindTests
     [InlineData("Delivery Risk (Critical Count)")]
     public void Scoped_Trends_HaveScopedScope(string title)
     {
-        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default(revenueGenerationDetected: true));
+        var result = ExecutiveSummaryTestSupport.Build(deltek: SyntheticDeltekData.Default());
 
         Assert.Equal(AppFin.ScopeKind.Scoped, ExecutiveSummaryTestSupport.Trend(result, title).Scope);
     }

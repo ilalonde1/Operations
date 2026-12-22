@@ -238,12 +238,6 @@ GROUP BY e.FirstName + ' ' + e.LastName, u.Id ORDER BY 1, 2";
             while (r.Read()) _out.WriteLine("    " + string.Join(" | ", Enumerable.Range(0, r.FieldCount).Select(i => r.IsDBNull(i) ? "NULL" : Convert.ToString(r.GetValue(i), CultureInfo.InvariantCulture)?.Trim())));
         }
 
-        await Part("WIP (get_wip)", async () =>
-        {
-            var w = await new WipFinancialsService(odbc, fin).LoadAsync(ct, failOnReadError: true);
-            _out.WriteLine($"    period {w.WipUnbilledPeriod}; firm earned {w.FirmWipUnbilled:N2}, overbilled {w.FirmWipOverbilled:N2}, net {w.FirmWipNet:N2}; rows {w.WipProjectRows.Count}, their net {w.WipUnbilledNet:N2}");
-            foreach (var r in w.WipProjectRows.Take(5).Concat(w.WipProjectRows.OrderByDescending(x => x.Earned).Take(5))) _out.WriteLine($"    {r.Wbs1} | {r.ProjectName} | earned {r.Earned:N2} | overbilled {r.Overbilled:N2}");
-        });
         await Part("Earned vs invoiced (get_earned_vs_invoiced, get_collection_exposure)", async () =>
         {
             var b = await new RecentBilledService(odbc, fin).LoadAsync(ct);

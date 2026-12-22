@@ -33,10 +33,6 @@ namespace Kor.Operations.Financials
         // stale numbers during a working session. Click Refresh to force-bypass.
         private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
-        // The WIP (Unbilled Earned) tile stays hidden until finance signs off. D70 (Codex 20 Dec): the loader reads this
-        // too, so it does not run the WIP read for a tile nobody sees.
-        internal static readonly bool HideUnbilledEarned = true;
-
         // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
         private const string ArReadFailed = "The AR read from Deltek failed";
 
@@ -531,84 +527,6 @@ namespace Kor.Operations.Financials
             // Per-project FX so breakdown totals match the CAD-equivalent headline tile.
             var fxRate = snap?.UsdToCadRate ?? 1.36;
 
-            // Hide the "WIP (Unbilled Earned)" card unconditionally until finance
-            // signs off on showing it. The WIP math is fixed to KOR's Deltek sign
-            // convention (positive = earned-not-yet-invoiced), but publishing the
-            // tile is still a business decision pending finance-lead approval.
-            if (!HideUnbilledEarned)
-            {
-                                    kpis.Add(SafeKpi("WIP (Unbilled Earned)", () =>
-            {
-                if (deltek == null)
-                    return ExecutiveKpi.DataUnavailable("WIP (Unbilled Earned)", "Deltek PRSummaryMain dataset unavailable.", ScopeKind.Scoped);
-                if (!deltek.WipDataLoaded)
-                    return ExecutiveKpi.DataUnavailable(
-                        "WIP (Unbilled Earned)",
-                        "WIP data unavailable — check Deltek connection.",
-                        ScopeKind.Scoped);
-                if (!deltek.RevenueGenerationDetected)
-                    return ExecutiveKpi.DataUnavailable(
-                        "WIP (Unbilled Earned)",
-                        "Revenue Generation disabled in Deltek — WIP cannot be computed.",
-                        ScopeKind.Scoped);
-
-                var period = string.IsNullOrWhiteSpace(deltek.WipUnbilledPeriod) ? "n/a" : deltek.WipUnbilledPeriod;
-                var wipRows = deltek.WipProjectRows
-                    .Select(w =>
-                    {
-                        rowByWbs.TryGetValue((w.Wbs1 ?? string.Empty).Trim(), out var proj);
-                        var rawFee = proj?.TotalFee ?? 0.0;
-                        var feeCad = OrgFx.IsUsaOrg(proj?.Org) ? rawFee * fxRate : rawFee;
-                        var pctFee = Math.Abs(feeCad) > AnalyticsThresholds.RoundingDollarFloor
-                            ? (w.Net / feeCad)
-                            : 0.0;
-                        return new KpiWipUnbilledRow(
-                            Wbs1: w.Wbs1 ?? string.Empty,
-                            ProjectName: proj?.Name ?? string.Empty,
-                            Pm: proj?.Pm ?? string.Empty,
-                            Earned: w.Earned,
-                            Overbilled: w.Overbilled,
-                            Net: w.Net,
-                            NetAsPercentOfFee: pctFee,
-                            Period: w.Period);
-                    })
-                    .ToList();
-                if (wipRows.Count == 0)
-                {
-                    wipRows.Add(new KpiWipUnbilledRow(
-                        Wbs1: "Portfolio",
-                        ProjectName: "No project-level WIP rows returned; showing portfolio totals",
-                        Pm: "",
-                        Earned: deltek.WipUnbilled,
-                        Overbilled: deltek.WipOverbilled,
-                        Net: deltek.WipUnbilledNet,
-                        NetAsPercentOfFee: 0.0,
-                        Period: period));
-                }
-
-                var sub =
-                    "Firmwide as of period " + period + ": earned " + deltek.FirmWipUnbilled.ToString("C0") +
-                    " | overbilled " + deltek.FirmWipOverbilled.ToString("C0") +
-                    " | net " + deltek.FirmWipNet.ToString("C0") + "." + "\n" +
-                    "Current scope (watchlist or all-active): earned " + deltek.WipUnbilled.ToString("C0") +
-                    " | overbilled " + deltek.WipOverbilled.ToString("C0") +
-                    " | net " + deltek.WipUnbilledNet.ToString("C0") + "." + "\n" +
-                    "Source: PRSummaryMain. Uses Unbilled column when populated, else proxy = cumulative (BilledFee else Revenue) − Billed.";
-
-                return new ExecutiveKpi(
-                    "WIP (Unbilled Earned)",
-                    deltek.WipUnbilled.ToString("C0"),
-                    sub,
-                    "",
-                    null,
-                    null,
-                    null,
-                    null,
-                    wipRows,
-                    Scope: ScopeKind.Scoped);
-            }, "Deltek/ODBC PRSummaryMain"));
-            }
-
             kpis.Add(SafeKpi("Backlog", () =>
             {
                 if (headline == null) return ExecutiveKpi.DataUnavailable("Backlog", "Deltek/ODBC snapshot unavailable.", ScopeKind.Scoped);
@@ -649,7 +567,6 @@ namespace Kor.Operations.Financials
                     $"{headline.TotalUnbilled:C0}",
                     "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
                     "",
-                    null,
                     null,
                     null,
                     null,
@@ -697,7 +614,6 @@ namespace Kor.Operations.Financials
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
                     "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
                     "",
-                    null,
                     null,
                     null,
                     null,
@@ -1412,7 +1328,6 @@ namespace Kor.Operations.Financials
         IReadOnlyList<KpiCashHistoryRow>? CashHistoryRows = null,
         IReadOnlyList<KpiArOutstandingRow>? ArOutstandingRows = null,
         IReadOnlyList<KpiArInvoiceRow>? ArInvoiceRows = null,
-        IReadOnlyList<KpiWipUnbilledRow>? WipUnbilledRows = null,
         IReadOnlyList<KpiBacklogRow>? BacklogRows = null,
         IReadOnlyList<KpiBillingsRow>? BillingsRows = null,
         IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows = null,
@@ -1511,16 +1426,6 @@ namespace Kor.Operations.Financials
         DateTime? DueDate,
         int DaysPastDue,
         double Balance);
-
-    public sealed record KpiWipUnbilledRow(
-        string Wbs1,
-        string ProjectName,
-        string Pm,
-        double Earned,
-        double Overbilled,
-        double Net,
-        double NetAsPercentOfFee,
-        string Period);
 
     public sealed record KpiBacklogRow(
         string Wbs1,

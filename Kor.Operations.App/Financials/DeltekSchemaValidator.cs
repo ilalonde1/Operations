@@ -77,7 +77,6 @@ WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = ? AND COLUMN_NAME = ?;";
             ("PRSummaryMain", "BilledFee"),
             ("PRSummaryMain", "Revenue"),
             ("PRSummaryMain", "Billed"),
-            ("PRSummaryMain", "Unbilled"),
             ("PRSummaryMain", "AR"),
             ("LedgerAR", "TransType"),
             ("LedgerAR", "Amount"),

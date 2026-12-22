@@ -34,7 +34,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 ///
 /// COMPARES: key uniqueness of every listed result; per-WBS1 AR total = AR lines; per-invoice AR total = firmwide AR;
 /// per-client AR = the AR of the invoices billed to that client (D11); per-invoice original amount on the Collections
-/// picker = LedgerAR IN lines (D47); per-employee hours = tkDetail lines. DOES NOT COMPARE: fee, billed, cost, WIP or GL
+/// picker = LedgerAR IN lines (D47); per-employee hours = tkDetail lines. DOES NOT COMPARE: fee, billed, cost or GL
 /// amounts against a source (GL sums are fin-c1's, D81), the Collections DB side of the picker (the active-case lookup,
 /// D49, and the alert's case-link exclusion, D106, run only on the Mcp database, whose connection string lives only on
 /// APP01), the screens' filters, or any query listed NOTREACHED in the registry. Same-class fault it would NOT catch:
@@ -154,7 +154,6 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         var lists = new List<(string Name, IReadOnlyList<string> Wbs1)>
         {
             ("UtilizationService project rows", (await new UtilizationService(odbc, fin).LoadAsync(CancellationToken.None)).ProjectRows.Select(r => r.Wbs1).ToList()),
-            ("WipFinancialsService project rows", (await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true)).WipProjectRows.Select(r => r.Wbs1).ToList()),
             ("BacklogService top projects", (await new BacklogService(odbc, fin).LoadAsync(CancellationToken.None)).TopProjects.Select(r => r.Wbs1).ToList()),
             ("ProjectAnalyticsService (Historical) project rows", new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(CancellationToken.None).Select(r => r.Wbs1).ToList()),
         };
@@ -280,7 +279,7 @@ WHERE a.TableNo = {table.TableNo}");
     /// result while Deltek holds no job with a second master row (PerWbs1 asserts there is none). With KOR_FIN_FINGERPRINT
     /// set to a file path, the first run writes the results of every loader whose SQL holds such a join (rounded to the
     /// cent, one line per loader) and the next run compares and fails on any line that differs.
-    /// COMPARES: every field of ArFinancialsService.LoadAsync, WipFinancialsService.LoadAsync, BacklogService.LoadAsync (its PM
+    /// COMPARES: every field of ArFinancialsService.LoadAsync, BacklogService.LoadAsync (its PM
     /// names: the one BuildEmployeeDisplay since fin-r2d item 2), RecentBilledService.LoadAsync,
     /// BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync (periods 202401..202612), RevenueLoader.Load (snapshot
     /// jobs), ProjectAnalyticsService.LoadProjectRowsSync, the snapshot's client rollups, and the Collections picker's Deltek
@@ -304,7 +303,6 @@ WHERE a.TableNo = {table.TableNo}");
         void Add(string name, object? value) => lines.Add(name + " " + Canonical(System.Text.Json.JsonSerializer.SerializeToNode(value, json))?.ToJsonString());
 
         Add("ArFinancialsService.LoadAsync", await new ArFinancialsService(odbc, fin).LoadAsync(CancellationToken.None));
-        Add("WipFinancialsService.LoadAsync", await new WipFinancialsService(odbc, fin).LoadAsync(CancellationToken.None, failOnReadError: true));
         Add("BacklogService.LoadAsync", await new BacklogService(odbc, fin).LoadAsync(CancellationToken.None));
         Add("RecentBilledService.LoadAsync",await new RecentBilledService(odbc, fin).LoadAsync(CancellationToken.None));
         Add("BilledFinancialsService.LoadPartnerBilledRevenueByPeriodAsync", await new BilledFinancialsService(odbc, fin).LoadPartnerBilledRevenueByPeriodAsync(202401, 202612, CancellationToken.None));

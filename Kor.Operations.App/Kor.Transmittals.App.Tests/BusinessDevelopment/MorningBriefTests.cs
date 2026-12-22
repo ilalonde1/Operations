@@ -214,7 +214,7 @@ public sealed class MorningBriefTests
     public void Coo_source_uses_the_executive_engine_and_references_the_App()
     {
         var source = Source("tools/MorningBrief/MorningFacts.cs");
-        foreach (var forbidden in new[] { "new WipFinancialsService", "new ArFinancialsService", "new FirmAnalyticsService", "new ProjectAnalyticsService", "ChargeType" })
+        foreach (var forbidden in new[] { "new ArFinancialsService", "new FirmAnalyticsService", "new ProjectAnalyticsService", "ChargeType" })
             Assert.DoesNotContain(forbidden, source, StringComparison.Ordinal);
         foreach (var required in new[] { "new FinancialsService", "new ExecutiveSummaryService", "watchlistOnly: false",
             "existingSnapshot: snap", "existingTrend: Array.Empty<PortfolioTrendPoint>()",
@@ -260,7 +260,6 @@ public sealed class MorningBriefTests
             template with { Title = "AR projects", ArOutstandingRows = ar },
             template with { Title = "Cash accounts", CashAccountRows = accounts, CashHistoryRows = history },
             template with { Title = "Cash history", CashHistoryRows = history },
-            template with { Title = "WIP", WipUnbilledRows = new[] { new KpiWipUnbilledRow("P", "Project", "PM", 1000, 200, 800, .8, "202608") } },
             template with { Title = "Backlog", BacklogRows = backlog },
             template with { Title = "Billings", BillingsRows = new[] { new KpiBillingsRow("P", "Project", "PM", 200, 50, 1000, .2, .5) } },
             template with { Title = "Budget burn", BudgetBurnRows = burn },

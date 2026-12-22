@@ -148,8 +148,8 @@ public sealed class ExecutiveSecondReviewTests
     {
         var pr = new Dictionary<string, PrAgg>
         {
-            ["202611"] = new("202611", 10, 10, 0, 0, 0, 0),
-            ["202612"] = new("202612", 20, 20, 0, 0, 0, 0),
+            ["202611"] = new("202611", 10, 10, 0),
+            ["202612"] = new("202612", 20, 20, 0),
         };
         string Latest(DateTime today) => RevenueLoader.BuildSeries(pr, new Dictionary<string, CalRow>(), points: 12, today).Periods[^1].Period;
         Assert.Equal("202611", Latest(new DateTime(2026, 12, 31)));

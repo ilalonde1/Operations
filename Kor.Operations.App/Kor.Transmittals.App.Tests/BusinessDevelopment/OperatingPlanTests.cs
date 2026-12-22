@@ -187,13 +187,13 @@ public sealed class OperatingPlanTests
             new Kor.Operations.Financials.ExecutiveKpi("Net Income (T12mo)", "$504,065", "", ""),
             new Kor.Operations.Financials.ExecutiveKpi("Utilization", "70.8%", "", ""),
             new Kor.Operations.Financials.ExecutiveKpi("Cash Position", "($22,799)", "", ""),
-            new Kor.Operations.Financials.ExecutiveKpi("WIP (Firmwide)", "Data unavailable", "", "")), none, months, null);
+            new Kor.Operations.Financials.ExecutiveKpi("Liquidity (Cash + AR)", "Data unavailable", "", "")), none, months, null);
         Assert.Equal(160, kpis["Exec.DaysSalesOutstanding"]);
         Assert.Equal(2.49, kpis["Exec.NetMultiplier"]);
         Assert.Equal(504_065, kpis["Exec.NetIncomeT12mo"]);
         Assert.Equal(70.8, kpis["Exec.Utilization"]);
         Assert.Equal(-22_799, kpis["Exec.CashPosition"]);
-        Assert.False(kpis.ContainsKey("Exec.WIPFirmwide"));
+        Assert.False(kpis.ContainsKey("Exec.LiquidityCashAR"));
 
         // Hours past budget: the KPI's own rows, positive overruns only, no rate applied.
         static Kor.Operations.Financials.KpiProjectDrilldownRow Over(double hours) => new("30001-01", "P", "PM", hours, 1.5, 0.9, 0.9, false);

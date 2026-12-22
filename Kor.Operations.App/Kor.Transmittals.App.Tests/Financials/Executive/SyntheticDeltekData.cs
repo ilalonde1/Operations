@@ -22,9 +22,7 @@ internal static class SyntheticDeltekData
         double billed30 = 8_000,
         double revenue90 = 30_000,
         double billed90 = 24_000,
-        double arScopedOutstanding = 0,
-        bool wipDataLoaded = true,
-        bool revenueGenerationDetected = true)
+        double arScopedOutstanding = 0)
     {
         arProjectRows ??= Array.Empty<AppFin.ArProjectOutstandingRow>();
         arInvoiceRows ??= Array.Empty<AppFin.ArInvoiceOutstandingRow>();
@@ -66,14 +64,6 @@ internal static class SyntheticDeltekData
             ArFirmwideUsdToCadRate: arFx,
             ArProjectRows: arProjectRows,
             ArInvoiceRows: arInvoiceRows,
-            WipUnbilled: 1_000,
-            WipOverbilled: 0,
-            WipUnbilledNet: 1_000,
-            WipUnbilledPeriod: "202604",
-            WipProjectRows: Array.Empty<AppFin.WipProjectBreakdownRow>(),
-            FirmWipUnbilled: 1_000,
-            FirmWipOverbilled: 0,
-            FirmWipNet: 1_000,
             Revenue30: revenue30,
             Revenue90: revenue90,
             Billed30: billed30,
@@ -84,8 +74,6 @@ internal static class SyntheticDeltekData
             RevenueSeries: new[] { revenue30, revenue90 },
             BilledSeries: new[] { billed30, billed90 },
             ArSeries: new[] { calculatedArFirmwide },
-            RevenueGenerationDetected: revenueGenerationDetected,
-            WipDataLoaded: wipDataLoaded,
             NetServiceRevenue12Mo: 4_000_000,
             DirectLaborCost12Mo: 1_250_000,
             NetMultiplier: 4_000_000.0 / 1_250_000.0,

@@ -497,7 +497,6 @@ namespace Kor.Operations.Financials
         public IReadOnlyList<KpiCashAccountRow>? CashAccountRows { get; }
         public IReadOnlyList<KpiArOutstandingRow>? ArOutstandingRows { get; }
         public IReadOnlyList<KpiArInvoiceRow>? ArInvoiceRows { get; }
-        public IReadOnlyList<KpiWipUnbilledRow>? WipUnbilledRows { get; }
         public IReadOnlyList<KpiBacklogRow>? BacklogRows { get; }
         public IReadOnlyList<KpiBillingsRow>? BillingsRows { get; }
         public IReadOnlyList<KpiBudgetBurnRow>? BudgetBurnRows { get; }
@@ -520,7 +519,6 @@ namespace Kor.Operations.Financials
             CashAccountRows = k.CashAccountRows;
             ArOutstandingRows = k.ArOutstandingRows;
             ArInvoiceRows = k.ArInvoiceRows;
-            WipUnbilledRows = k.WipUnbilledRows;
             BacklogRows = k.BacklogRows;
             BillingsRows = k.BillingsRows;
             BudgetBurnRows = k.BudgetBurnRows;

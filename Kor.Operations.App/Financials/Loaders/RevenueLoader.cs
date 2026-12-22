@@ -32,7 +32,7 @@ internal sealed record RevenueLoadResult(
 {
     internal static readonly RevenueLoadResult Empty = new(
         new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase),
-        new BuiltSeries(new List<SeriesPeriod>(), 0.0, 0.0, 0.0, "n/a"),
+        new BuiltSeries(new List<SeriesPeriod>()),
         0.0,
         0.0,
         0.0,
@@ -80,7 +80,7 @@ internal static class RevenueLoader
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to build revenue series in {Loader}.", nameof(RevenueLoader));
-            series = new BuiltSeries(new List<SeriesPeriod>(), 0.0, 0.0, 0.0, "n/a");
+            series = new BuiltSeries(new List<SeriesPeriod>());
             seriesLoaded = false;
         }
 
@@ -276,17 +276,14 @@ ORDER BY Period;";
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
             // Bucket by Org so USA-org per-period sums can be FX-converted before being added
-            // to the period total (Revenue, Billed, AR, Unbilled split). Otherwise WIP-derived
-            // metrics (BuiltSeries, Earned, Overbilled) inherit a CAD+USD mix.
+            // to the period total (Revenue, Billed, AR). Otherwise the series
+            // inherits a CAD+USD mix.
             cmd.CommandText = $@"
 SELECT sm.Period,
        CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
        SUM({BillingSql.Earned("sm")}) AS Revenue,
        SUM(COALESCE(sm.Billed,0))   AS Billed,
-       SUM(COALESCE(sm.AR,0))       AS AR,
-       SUM(COALESCE(sm.Unbilled,0)) AS UnbilledNet,
-       SUM(CASE WHEN COALESCE(sm.Unbilled,0) > 0 THEN COALESCE(sm.Unbilled,0) ELSE 0 END) AS UnbilledEarned,
-       SUM(CASE WHEN COALESCE(sm.Unbilled,0) < 0 THEN -COALESCE(sm.Unbilled,0) ELSE 0 END) AS Overbilled
+       SUM(COALESCE(sm.AR,0))       AS AR
 FROM [{catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
@@ -309,9 +306,6 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 var rev = ExecutiveSummaryLoaderSupport.GetDouble(r, 2) * fx;
                 var billed = ExecutiveSummaryLoaderSupport.GetDouble(r, 3) * fx;
                 var ar = ExecutiveSummaryLoaderSupport.GetDouble(r, 4) * fx;
-                var unbilledNet = ExecutiveSummaryLoaderSupport.GetDouble(r, 5) * fx;
-                var unbilledEarned = ExecutiveSummaryLoaderSupport.GetDouble(r, 6) * fx;
-                var overbilled = ExecutiveSummaryLoaderSupport.GetDouble(r, 7) * fx;
 
                 if (acc.TryGetValue(period, out var existing))
                 {
@@ -319,15 +313,12 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                     {
                         Revenue = existing.Revenue + rev,
                         Billed = existing.Billed + billed,
-                        Ar = existing.Ar + ar,
-                        UnbilledNet = existing.UnbilledNet + unbilledNet,
-                        UnbilledEarned = existing.UnbilledEarned + unbilledEarned,
-                        Overbilled = existing.Overbilled + overbilled
+                        Ar = existing.Ar + ar
                     };
                 }
                 else
                 {
-                    acc[period] = new PrAgg(period, rev, billed, ar, unbilledNet, unbilledEarned, overbilled);
+                    acc[period] = new PrAgg(period, rev, billed, ar);
                 }
             }
         }
@@ -471,11 +462,6 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         var asOf = (today ?? DateTime.Today).Date;
         // Accumulate before any period is dropped, so period "0" and unparseable periods still count.
         var arBalance = RunningArBalance(prByPeriod.Values.Select(p => new KeyValuePair<string, double>(p.Period, p.Ar)));
-        var unbilledColumnHasAny =
-            prByPeriod.Values.Any(p =>
-                Math.Abs(p.UnbilledNet) > 1e-9 ||
-                Math.Abs(p.UnbilledEarned) > 1e-9 ||
-                Math.Abs(p.Overbilled) > 1e-9);
 
         DateTime PeriodEnd(string period)
         {
@@ -493,24 +479,7 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         }
 
         var list = prByPeriod.Values
-            .Select(p =>
-            {
-                var unbilledNet = p.UnbilledNet;
-                var unbilledEarned = p.UnbilledEarned;
-                var overbilled = p.Overbilled;
-
-                if (!unbilledColumnHasAny &&
-                    Math.Abs(unbilledNet) < 1e-9 && Math.Abs(unbilledEarned) < 1e-9 && Math.Abs(overbilled) < 1e-9 &&
-                    (Math.Abs(p.Revenue) > 1e-9 || Math.Abs(p.Billed) > 1e-9))
-                {
-                    var proxy = p.Revenue - p.Billed;
-                    unbilledNet = proxy;
-                    if (proxy > 0) unbilledEarned = proxy;
-                    else if (proxy < 0) overbilled = -proxy;
-                }
-
-                return new SeriesPeriod(p.Period, PeriodEnd(p.Period), p.Revenue, p.Billed, arBalance[p.Period], unbilledNet, unbilledEarned, overbilled);
-            })
+            .Select(p => new SeriesPeriod(p.Period, PeriodEnd(p.Period), p.Revenue, p.Billed, arBalance[p.Period]))
             .Where(p => p.EndDate != DateTime.MinValue)
             .OrderBy(p => p.EndDate)
             .ToList();
@@ -522,28 +491,12 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
         // E7 (second review 21 Dec): a month is closed the day after it ends. On its last day it is still open, the same
         // rule RecentBilledService uses.
         var closed = FillMonthGaps(list.Where(p => p.EndDate < asOf).ToList(), cal);
-        list = closed;
         var use = closed;
 
         if (use.Count > points)
             use = use.TakeLast(points).ToList();
 
-        if (!unbilledColumnHasAny)
-        {
-            var closedAll = closed.Count > 0 ? closed : list;
-            var latestPeriod = closedAll.Count == 0 ? "n/a" : closedAll[^1].Period;
-            var balanceNet = closedAll.Sum(p => p.UnbilledNet);
-            var balanceEarned = Math.Max(balanceNet, 0.0);
-            var balanceOverbilled = Math.Max(-balanceNet, 0.0);
-            return new BuiltSeries(use, balanceEarned, balanceOverbilled, balanceNet, latestPeriod);
-        }
-
-        var latestClosed = use.Count == 0 ? null : use[^1];
-        var latestEarned = latestClosed == null ? 0.0 : latestClosed.UnbilledEarned;
-        var latestOverbilled = latestClosed == null ? 0.0 : latestClosed.Overbilled;
-        var latestNet = latestClosed == null ? 0.0 : latestClosed.UnbilledNet;
-        var latestPeriodOut = latestClosed == null ? "n/a" : latestClosed.Period;
-        return new BuiltSeries(use, latestEarned, latestOverbilled, latestNet, latestPeriodOut);
+        return new BuiltSeries(use);
     }
 
     /// <summary>D62: inserts each calendar month missing between the first and last yyyyMM period, with zero flows and
@@ -560,7 +513,7 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
                 {
                     var key = m.ToString("yyyyMM", CultureInfo.InvariantCulture);
                     var end = cal.TryGetValue(key, out var c) ? c.EndDate.Date : m.AddMonths(1).AddDays(-1);
-                    filled.Add(new SeriesPeriod(key, end, 0.0, 0.0, prev.Ar, 0.0, 0.0, 0.0));
+                    filled.Add(new SeriesPeriod(key, end, 0.0, 0.0, prev.Ar));
                 }
             }
             filled.Add(p);

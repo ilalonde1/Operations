@@ -22,7 +22,6 @@ public sealed class MetricDetailVm : ObservableObject
     private const int ProjectPageSize = 12;
     private const int ArPageSize = 12;
     private const int ArInvoicePageSize = 12;
-    private const int WipPageSize = 12;
     private const int BacklogPageSize = 12;
     private const int BillingsPageSize = 12;
     private const int BudgetBurnPageSize = 12;
@@ -34,7 +33,6 @@ public sealed class MetricDetailVm : ObservableObject
     private readonly UnpagedGrid<KpiCashAccountRow, CashAccountRowVm> _cashAccountsGrid;
     private readonly PaginatedGrid<KpiArOutstandingRow, ArOutstandingRowVm> _arOutstandingGrid;
     private readonly PaginatedGrid<KpiArInvoiceRow, ArInvoiceRowVm> _arInvoiceGrid;
-    private readonly PaginatedGrid<KpiWipUnbilledRow, WipUnbilledRowVm> _wipGrid;
     private readonly PaginatedGrid<KpiBacklogRow, BacklogRowVm> _backlogGrid;
     private readonly PaginatedGrid<KpiBillingsRow, BillingsRowVm> _billingsGrid;
     private readonly PaginatedGrid<KpiBudgetBurnRow, BudgetBurnRowVm> _budgetBurnGrid;
@@ -113,28 +111,6 @@ public sealed class MetricDetailVm : ObservableObject
     public bool CanGoToPreviousArInvoicePage => _arInvoiceGrid.CanGoPrev;
     public bool CanGoToNextArInvoicePage => _arInvoiceGrid.CanGoNext;
     public string ArInvoicePageText => _arInvoiceGrid.PageText;
-    public ObservableCollection<WipUnbilledRowVm> PagedWipUnbilledRows => _wipGrid.PagedRows;
-    public Visibility WipUnbilledVisibility => _wipGrid.HasRows ? Visibility.Visible : Visibility.Collapsed;
-    public string WipUnbilledCountText => $"{_wipGrid.RowCount:N0} projects";
-    public bool CanGoToPreviousWipPage => _wipGrid.CanGoPrev;
-    public bool CanGoToNextWipPage => _wipGrid.CanGoNext;
-    public string WipPageText => _wipGrid.PageText;
-    public string WipCompositionSummaryText
-    {
-        get
-        {
-            if (_wipGrid.RowCount == 0) return string.Empty;
-            var earned = _wipGrid.AllRows.Sum(r => r.Earned);
-            var over = _wipGrid.AllRows.Sum(r => r.Overbilled);
-            var net = _wipGrid.AllRows.Sum(r => r.Net);
-            var overCount = _wipGrid.AllRows.Count(r => r.Overbilled > AnalyticsThresholds.RoundingDollarFloor);
-            var pctOver = _wipGrid.RowCount == 0 ? 0.0 : overCount / (double)_wipGrid.RowCount;
-            return string.Format(
-                CultureInfo.CurrentCulture,
-                "Earned {0:C0} | Overbilled {1:C0} | Net {2:C0} | Overbilled projects {3:N0} ({4:P1})",
-                earned, over, net, overCount, pctOver);
-        }
-    }
     public ObservableCollection<BacklogRowVm> PagedBacklogRows => _backlogGrid.PagedRows;
     public Visibility BacklogVisibility => _backlogGrid.HasRows ? Visibility.Visible : Visibility.Collapsed;
     public string BacklogCountText => $"{_backlogGrid.RowCount:N0} projects";
@@ -302,7 +278,6 @@ public sealed class MetricDetailVm : ObservableObject
         IReadOnlyList<KpiCashAccountRow>? cashAccountRows = null,
         IReadOnlyList<KpiArOutstandingRow>? arOutstandingRows = null,
         IReadOnlyList<KpiArInvoiceRow>? arInvoiceRows = null,
-        IReadOnlyList<KpiWipUnbilledRow>? wipUnbilledRows = null,
         IReadOnlyList<KpiBacklogRow>? backlogRows = null,
         IReadOnlyList<KpiBillingsRow>? billingsRows = null,
         IReadOnlyList<KpiBudgetBurnRow>? budgetBurnRows = null,
@@ -471,29 +446,6 @@ public sealed class MetricDetailVm : ObservableObject
             nameof(CanGoToPreviousArInvoicePage),
             nameof(CanGoToNextArInvoicePage),
             nameof(ArInvoicePageText));
-        _wipGrid = new PaginatedGrid<KpiWipUnbilledRow, WipUnbilledRowVm>(
-            WipPageSize,
-            rows => rows.OrderByDescending(r => r.Overbilled).ThenByDescending(r => r.Earned),
-            r => new WipUnbilledRowVm(
-                r.Wbs1,
-                r.ProjectName,
-                r.Pm,
-                r.Earned,
-                r.Overbilled,
-                r.Net,
-                r.NetAsPercentOfFee,
-                r.Period),
-            OnPropertyChanged,
-            () =>
-            {
-                OnPropertyChanged(nameof(WipUnbilledVisibility));
-                OnPropertyChanged(nameof(WipUnbilledCountText));
-                OnPropertyChanged(nameof(WipCompositionSummaryText));
-            },
-            nameof(PagedWipUnbilledRows),
-            nameof(CanGoToPreviousWipPage),
-            nameof(CanGoToNextWipPage),
-            nameof(WipPageText));
         _backlogGrid = new PaginatedGrid<KpiBacklogRow, BacklogRowVm>(
             BacklogPageSize,
             rows => rows.OrderByDescending(r => r.Backlog),
@@ -662,7 +614,6 @@ public sealed class MetricDetailVm : ObservableObject
         _cashAccountsGrid.Load(cashAccountRows ?? Array.Empty<KpiCashAccountRow>());
         _arOutstandingGrid.Load(arOutstandingRows ?? Array.Empty<KpiArOutstandingRow>());
         _arInvoiceGrid.Load(arInvoiceRows ?? Array.Empty<KpiArInvoiceRow>());
-        _wipGrid.Load(wipUnbilledRows ?? Array.Empty<KpiWipUnbilledRow>());
         _backlogGrid.Load(backlogRows ?? Array.Empty<KpiBacklogRow>());
         _billingsGrid.Load(billingsRows ?? Array.Empty<KpiBillingsRow>());
         _budgetBurnGrid.Load(budgetBurnRows ?? Array.Empty<KpiBudgetBurnRow>());
@@ -936,7 +887,6 @@ public sealed class MetricDetailVm : ObservableObject
             (MetricKind.Kpi, "Liquidity (Cash + AR)") => "Exec_Liquidity",
             (MetricKind.Kpi, "AR Outstanding") => "Exec_ArOutstanding",
             (MetricKind.Kpi, "AR > 60 Days") => "Exec_ArOver60",
-            (MetricKind.Kpi, "WIP (Unbilled Earned)") => "Exec_WipUnbilled",
             (MetricKind.Kpi, "Backlog") => "Exec_Backlog",
             (MetricKind.Kpi, "Billings To Date") => "Exec_BillingsToDate",
             (MetricKind.Kpi, "Net Multiplier") => "Exec_NetMultiplier",
@@ -997,16 +947,6 @@ public sealed class MetricDetailVm : ObservableObject
     public void GoToNextArInvoicePage()
     {
         _arInvoiceGrid.NextPage();
-    }
-
-    public void GoToPreviousWipPage()
-    {
-        _wipGrid.PrevPage();
-    }
-
-    public void GoToNextWipPage()
-    {
-        _wipGrid.NextPage();
     }
 
     public void GoToPreviousBacklogPage()
