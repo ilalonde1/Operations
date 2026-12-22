@@ -374,6 +374,9 @@ public sealed class Round3WordsTests
         var window = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
         Assert.DoesNotContain("Posting runs behind", window);
         Assert.Contains(found, window);
+        // Fourth code review, item 3: the forecast bar's tooltip still gave posting as the reason a month is left out of the baseline.
+        Assert.DoesNotContain("Still being posted in Deltek", window);
+        Assert.Contains("Text=\"⚠ Not fully invoiced yet — excluded from baseline\"", window);
         Assert.DoesNotContain("3-month posting lag at KOR", Src("Kor.Operations.App", "Financials", "Loaders", "RevenueLoader.cs"));
         // 22 Dec: two comments still gave the lag as the reason, and /ask denied it and then called a figure months out of date.
         Assert.DoesNotContain("3 month lag", Src("Kor.Operations.App", "Financials", "Loaders", "RevenueLoader.cs"));

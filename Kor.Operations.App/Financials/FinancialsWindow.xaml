@@ -2565,7 +2565,7 @@
                                                             </TextBlock>
                                                             <TextBlock FontSize="10" Foreground="#D97706" FontStyle="Italic"
                                                                        Visibility="{Binding IsPartial, Converter={StaticResource BoolToVis}}"
-                                                                       Text="⚠ Still being posted in Deltek — excluded from baseline"/>
+                                                                       Text="⚠ Not fully invoiced yet — excluded from baseline"/>
                                                         </StackPanel>
                                                     </Border.ToolTip>
                                                     <Border.Style>
