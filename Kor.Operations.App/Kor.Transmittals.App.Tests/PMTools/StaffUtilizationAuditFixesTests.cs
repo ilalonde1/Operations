@@ -70,7 +70,7 @@ public sealed class StaffUtilizationAuditFixesTests
     }
 
     private static StaffUtilizationRow Row(StaffUtilizationPeriod p, double fourWk, double reg, double leave, bool hasEntries = true)
-        => StaffUtilizationRow.Build(p, AsOf, "E1", "Ann Example", weekHrs: 0, fourWkHrs: fourWk,
+        => StaffUtilizationRow.Build(p, AsOf, "E1", "Ann Example", weekHrs: 37.5 /* A13: a week with no time has no arrow */, fourWkHrs: fourWk,
             periodRegHrs: reg, periodOvtHrs: 0, billableHrs: reg - leave, leaveHrs: leave, projectCount: 1,
             periodLaborCost: 0, periodOvtCost: 0, hasEntries: hasEntries);
 

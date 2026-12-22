@@ -220,7 +220,8 @@ namespace Kor.Operations.PMTools
                     periodLaborCost: GetDouble(r, 8),
                     periodOvtCost:   GetDouble(r, 9),
                     leaveHrs:        GetDouble(r, 10),
-                    hasEntries:      GetDouble(r, 11) > 0));
+                    hasEntries:      GetDouble(r, 11) > 0,
+                    hireDate:        r.IsDBNull(12) ? null : Convert.ToDateTime(r.GetValue(12), System.Globalization.CultureInfo.InvariantCulture)));
             }
             return loaded;
         }
@@ -265,9 +266,10 @@ SELECT
     COALESCE(h.WeekHrs, 0), COALESCE(h.FourWkHrs, 0), COALESCE(h.PeriodRegHrs, 0), COALESCE(h.PeriodOvtHrs, 0),
     COALESCE(h.BillableHrs, 0), COALESCE(h.ProjectCount, 0), COALESCE(h.PeriodLaborCost, 0), COALESCE(h.PeriodOvertimeCost, 0),
     COALESCE(h.LeaveHrs, 0),
-    CASE WHEN h.Employee IS NULL THEN 0 ELSE 1 END AS HasEntries
+    CASE WHEN h.Employee IS NULL THEN 0 ELSE 1 END AS HasEntries,
+    ro.HireDate
 FROM (
-    SELECT Employee
+    SELECT Employee, MIN(HireDate) AS HireDate
     FROM [{catalog}].dbo.EMCompany
     GROUP BY Employee
     HAVING MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) = 1
@@ -341,6 +343,10 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         /// (no time logged, or on leave for the whole period).</summary>
         public double? UtilizationPct { get; set; }
         public double LeaveHrs { get; set; }
+        /// <summary>A13: the hire date in Deltek (the earliest, when a person has more than one company row), and the weeks of
+        /// the period from it; availability and the period average are over those weeks.</summary>
+        public DateTime? HireDate { get; set; }
+        public double WeeksAvailable { get; set; }
         public bool HasTime { get; set; } = true;
         public string Status        { get; set; } = "";
         public string BillableStatus => BillablePct is not double pct ? "" : pct >= 0.85 ? "Good" : pct >= 0.65 ? "Fair" : "Low";
@@ -349,22 +355,39 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         /// D41 (Codex 20 Dec): a person with no time in the period is "No time" (unknown), not Low; leave is not work:
         /// Utilization % = (hours logged - leave) / (37.5 x weeks - leave), and a period with less than one week
         /// available is "On leave"; the trend needs a period longer than its own 4 weeks (at 4 weeks it is "—").</summary>
+        /// <summary>A13: the weeks of the period the person was employed: from the later of the period's first day and the
+        /// hire date, to the as-of date; the whole period when Deltek holds no hire date.</summary>
+        internal static double WeeksEmployed(StaffUtilizationPeriod period, DateTime asOf, DateTime? hireDate)
+        {
+            period = period.On(asOf);
+            var start = period.StartFrom(asOf);
+            if (hireDate is DateTime hired && hired.Date > start) start = hired.Date;
+            return Math.Max(0, (StaffUtilizationPeriod.EndBefore(asOf) - start).Days) / 7.0;
+        }
+
         public static StaffUtilizationRow Build(StaffUtilizationPeriod period, DateTime asOf, string employeeId, string employeeName,
             double weekHrs, double fourWkHrs, double periodRegHrs, double periodOvtHrs, double billableHrs, double leaveHrs,
-            int projectCount, double periodLaborCost, double periodOvtCost, bool hasEntries)
+            int projectCount, double periodLaborCost, double periodOvtCost, bool hasEntries, DateTime? hireDate = null)
         {
             period             = period.On(asOf);
             var periodHrs      = periodRegHrs + periodOvtHrs;
             var fourWkAvg      = fourWkHrs / 4.0;
-            var periodAvg      = periodHrs / period.Weeks;
-            var availableHrs   = StaffUtilizationPeriod.WeekTarget * period.Weeks - leaveHrs;
+            // A13 (round 2, accountant): a person is available from the hire date. E0062, hired 3 August 2026, read 37% "Low"
+            // over 52 weeks because the 32 weeks before the hire counted as available. Deltek's leaving date is not read
+            // (the column was not confirmed), and the roster is active employees only.
+            var weeks          = WeeksEmployed(period, asOf, hireDate);
+            var hiredInPeriod  = weeks < period.Weeks;
+            var periodAvg      = weeks > 0 ? periodHrs / weeks : 0;
+            var availableHrs   = StaffUtilizationPeriod.WeekTarget * weeks - leaveHrs;
             var onLeave        = hasEntries && availableHrs < StaffUtilizationPeriod.WeekTarget;
             double? utilizationPct = !hasEntries || onLeave ? null : (periodHrs - leaveHrs) / availableHrs;
             double? billablePct = periodHrs > 0 ? billableHrs / periodHrs : null;
             double? costPerBillableHr = billableHrs > 0 ? periodLaborCost / billableHrs : null;
 
             // Trend: is the 4-wk pace meaningfully above/below the period average? Not when the period IS the 4 weeks.
-            var trend = !hasEntries || period.Days <= 28 ? "—"
+            // A13: and not when the last 7 days hold no time (the week's timesheet is not in, so the 4-week pace is a week
+            // short: 6 of 9 down arrows on 21 Dec), nor when the person was hired inside those 4 weeks.
+            var trend = !hasEntries || period.Days <= 28 || weekHrs == 0 || weeks <= 4 ? "—"
                       : fourWkAvg > periodAvg * 1.10 ? "↑"
                       : fourWkAvg < periodAvg * 0.90 ? "↓"
                       : "→";
@@ -391,7 +414,10 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
                 UtilizationPct        = utilizationPct,
                 LeaveHrs              = leaveHrs,
                 HasTime               = hasEntries,
+                HireDate              = hireDate,
+                WeeksAvailable        = weeks,
                 Status = !hasEntries ? "No time"
+                       : onLeave && hiredInPeriod && leaveHrs <= 0 ? "New hire"
                        : onLeave ? "On leave"
                        : utilizationPct >= 0.90 ? "High"
                        : utilizationPct >= 0.60 ? "Normal"
