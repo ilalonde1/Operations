@@ -105,6 +105,10 @@ namespace Kor.Operations.Financials
         // ── Portfolio-level KPIs (computed from full ClientRows, not the filtered view) ──
         // R5a (second review 21 Dec): a client is one with a project; a row that only holds AR is not counted.
         public int ClientsTotalCount => ClientRows.Count(c => c.ProjectCount > 0);
+        /// <summary>Row 10574 (22 Dec): the clients with a project that are not listed, said under the figure with their count.</summary>
+        public ClientsLeftOut ClientsLeftOut { get; private set; } = ClientsLeftOut.None;
+        public string ClientsLeftOutNote => ClientsLeftOut.NotListedNote(ClientsTotalCount);
+        public Visibility ClientsLeftOutNoteVisibility => ClientsLeftOutNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         public int ClientsRepeatCount => ClientRows.Count(c => c.IsRepeatClient);
         /// <summary>A12: the clients with a job that has a fee or a billing; the base of the repeat share.</summary>
         public int ClientsWithValuedJobCount => ClientRows.Count(c => c.ValuedProjectCount > 0);
@@ -848,6 +852,7 @@ namespace Kor.Operations.Financials
                 ClientRows.Clear();
                 foreach (var c in snap.ClientRollups)
                     ClientRows.Add(c);
+                ClientsLeftOut = snap.ClientsLeftOut;
                 ClientsCollectionsSplitUnknownReason = snap.CollectionsSplitUnknownReason;
                 ClientView.Refresh();
                 RecomputeForecast(snap.RevenueHistory, snap.Rows, snap.UsdToCadRate, backlogIsFirmWide: !watchlistOnly);
@@ -856,6 +861,8 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ForecastHistoryNoteVisible));
                 OnPropertyChanged(nameof(ClientCountDisplay));
                 OnPropertyChanged(nameof(ClientsTotalCount));
+                OnPropertyChanged(nameof(ClientsLeftOutNote));
+                OnPropertyChanged(nameof(ClientsLeftOutNoteVisibility));
                 OnPropertyChanged(nameof(ClientsRepeatCount));
                 OnPropertyChanged(nameof(ClientsWithValuedJobCount));   // Q1 (round 3): the base of the repeat share read 0 after the load
                 OnPropertyChanged(nameof(ClientsRepeatPercent));
@@ -1129,7 +1136,8 @@ namespace Kor.Operations.Financials
                         s.HealthyCount,
                         s.WatchCount,
                         s.CriticalCount,
-                        s.TotalProjects));
+                        s.TotalProjects,
+                        s.StoredUtc?.ToLocalTime()));
                 }
             }
             catch (Exception ex)

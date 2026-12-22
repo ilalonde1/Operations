@@ -116,7 +116,8 @@ namespace Kor.Operations.Financials
             foreach (var p in periodColumns)
                 grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: "Dec-26 (202612)" and the info icon
 
-            grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
+            // Row 10574: with no complete month in the range there is no Current; it is a dash, as a month not begun is.
+            grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120, NoFigure));
             grid.Columns.Add(MakeNumericTemplateColumn(header("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("MoM", "GlPnL_MoM"), "[MoM]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("MoM %", "GlPnL_MoMPct"), "[MoMPct]", "{0:P1}", 90));
@@ -267,7 +268,8 @@ namespace Kor.Operations.Financials
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
             /// <summary>B9: true where the month has no figure (it has not begun); the workbook shows a dash there.</summary>
             public bool[] PeriodBlank { get; init; } = Array.Empty<bool>();
-            public decimal Current { get; init; }
+            /// <summary>Null when the range holds no complete month (row 10574); the workbook shows a dash there, as the grid does.</summary>
+            public decimal? Current { get; init; } = 0m;
             public decimal? Prior { get; init; }
             public decimal? MoM { get; init; }
             public decimal? MoMPct { get; init; }
@@ -296,7 +298,7 @@ namespace Kor.Operations.Financials
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
                     PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
-                    Current = r["Current"] is decimal cur ? cur : 0m,
+                    Current = r["Current"] is decimal cur ? cur : (decimal?)null,
                     Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
                     MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
                     MoMPct = r["MoMPct"] is decimal mp ? mp : (decimal?)null,
@@ -363,7 +365,8 @@ namespace Kor.Operations.Financials
                     if (i < r.PeriodBlank.Length && r.PeriodBlank[i]) ws.Cell(row, colIndex++).Value = NoFigure;
                     else ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
 
-                ws.Cell(row, colIndex++).Value = r.Current;
+                if (r.Current is { } current) ws.Cell(row, colIndex++).Value = current;
+                else ws.Cell(row, colIndex++).Value = NoFigure;
                 BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.Prior);
                 BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoM);
                 BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.MoMPct);

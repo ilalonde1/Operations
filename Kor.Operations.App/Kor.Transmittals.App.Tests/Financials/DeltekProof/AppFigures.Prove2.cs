@@ -259,7 +259,8 @@ internal static partial class AppFigures
             f.Put(p + "delivery risk, engineering hours remaining [h]", r.Wbs1, r.RemainingHours);
         }
         f.One(p + "delivery risk, rows listed [n]", (double)risk.DeliveryRiskRows!.Count);
-        foreach (var (name, value) in Parts(Of(risk).DeliveryRiskSummaryText)) f.Put(p + "delivery risk line [n]", name, value);
+        // Row 10574: the screen names the third count in full; the comparison keeps its key, "Over budget" (the count is the same one).
+        foreach (var (name, value) in Parts(Of(risk).DeliveryRiskSummaryText)) f.Put(p + "delivery risk line [n]", name == MetricDetailVm.DeliveryRiskOverLabel ? "Over budget" : name, value);
 
         // The alert's own table is there only while the alert fires.
         var burn = result.Alerts.SingleOrDefault(a => a.Title.StartsWith("Billing Lagging", StringComparison.Ordinal));

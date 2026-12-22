@@ -534,6 +534,13 @@ namespace Kor.Operations.Financials
             var window = ExecutiveWindow(periods, maxPostedPeriod, fyStartMonth);
             var curIdx = window.CurrentIndex;
             var priorIdx = window.PriorIndex;
+            if (curIdx < 0)
+            {
+                // No complete month in the range (row 10574): Current, Prior, MoM, YTD, TTM and % Rev stay blank.
+                foreach (DataRow r in dt.Rows)
+                    r["IsAllZero"] = periodColumnNames.All(c => !(r[c] is decimal d && d != 0m));
+                return;
+            }
 
             var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
             var curCol = periodColumnNames[curIdx];
@@ -633,7 +640,8 @@ namespace Kor.Operations.Financials
         /// month. Prior = the month before it, -1 if not in the range. YTD = fiscal-year start through Current, null if
         /// the range does not reach back to the fiscal-year start. TTM = the 12 months ending at Current, null if the
         /// range holds fewer. The old code took TTM as the last 12 DISPLAYED months (two unposted months in, two posted
-        /// out) and treated a missing prior or year start as zero.
+        /// out) and treated a missing prior or year start as zero. CurrentIndex is -1, and the rest empty, when a last
+        /// month is given and no month of the range is on or before it: the callers leave the columns blank.
         /// </summary>
         public static (int CurrentIndex, int PriorIndex, IReadOnlyList<int>? YtdIndexes, IReadOnlyList<int>? TtmIndexes)
             ExecutiveWindow(IReadOnlyList<int> periods, int? lastPostedPeriod, int fyStartMonth)
@@ -644,8 +652,11 @@ namespace Kor.Operations.Financials
                 var clampedIdx = -1;
                 for (var i = 0; i < periods.Count; i++)
                     if (periods[i] <= lastPostedPeriod.Value) clampedIdx = i;
-                if (clampedIdx >= 0)
-                    curIdx = clampedIdx;
+                // Row 10574 (22 Dec 2026): a range that begins after the last complete month has no Current. It took the range's
+                // last month, so January to March 2027 read Current 0, Prior 0 and YTD 0 beside the dashes of months not begun.
+                if (clampedIdx < 0)
+                    return (-1, -1, null, null);
+                curIdx = clampedIdx;
             }
 
             var priorIdx = curIdx >= 1 ? curIdx - 1 : -1;

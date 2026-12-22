@@ -403,7 +403,7 @@
                                         <TextBlock Style="{StaticResource InfoIconText}"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="{Binding HoursRemaining, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="15"/>
+                                <TextBlock Text="{Binding HoursRemainingText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentHoursSpent}" Cursor="Hand">
@@ -412,7 +412,7 @@
                                         <TextBlock Style="{StaticResource InfoIconText}"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="{Binding PercentHoursSpent, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="15"/>
+                                <TextBlock Text="{Binding PercentHoursSpentText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
 
                             <StackPanel Margin="0,0,18,10">

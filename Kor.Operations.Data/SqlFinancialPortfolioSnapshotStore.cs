@@ -100,7 +100,7 @@ BEGIN
 END";
 
         public const string LoadSql = @"
-SELECT SnapshotDate, HealthyCount, WatchCount, CriticalCount, TotalProjects
+SELECT SnapshotDate, HealthyCount, WatchCount, CriticalCount, TotalProjects, CreatedUtc
 FROM dbo.FinancialPortfolioSnapshot
 WHERE SnapshotDate >= @StartDate AND Scope = @Scope
 ORDER BY SnapshotDate;";
@@ -135,7 +135,9 @@ ORDER BY SnapshotDate;";
             }, ct);
         }
 
-        public sealed record SnapshotRow(DateTime SnapshotDate, int HealthyCount, int WatchCount, int CriticalCount, int TotalProjects);
+        /// <summary><paramref name="StoredUtc"/>: when the day's row was last written (row 10574, 22 Dec 2026), so a screen that
+        /// shows a stored count beside live rows can say when it was counted.</summary>
+        public sealed record SnapshotRow(DateTime SnapshotDate, int HealthyCount, int WatchCount, int CriticalCount, int TotalProjects, DateTime? StoredUtc = null);
 
         public async Task<List<SnapshotRow>> LoadSnapshotsAsync(DateTime startDateLocal, string scope, CancellationToken ct = default)
         {
@@ -156,7 +158,8 @@ ORDER BY SnapshotDate;";
                     var watch = r.GetInt32(2);
                     var critical = r.GetInt32(3);
                     var total = r.GetInt32(4);
-                    list.Add(new SnapshotRow(d.Date, healthy, watch, critical, total));
+                    DateTime? storedUtc = r.IsDBNull(5) ? null : DateTime.SpecifyKind(r.GetDateTime(5), DateTimeKind.Utc);
+                    list.Add(new SnapshotRow(d.Date, healthy, watch, critical, total, storedUtc));
                 }
                 // D66 (Codex 20 Dec): every reader gets the same weekly series (the last row of each Monday-started
                 // week). The Financials screen collapsed weeks while the Executive Summary charted raw daily rows.
