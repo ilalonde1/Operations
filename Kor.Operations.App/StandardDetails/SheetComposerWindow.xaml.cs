@@ -15,6 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace Kor.Operations.StandardDetails;
@@ -175,14 +176,53 @@ public partial class SheetComposerWindow : Window
         DetailsGrid.SelectionChanged += DetailsGrid_SelectionChanged;
         DetailsGrid.MouseDoubleClick += DetailsGrid_MouseDoubleClick;
         Picks.Ticked += Picks_Ticked;
-        Closed += (_, _) => Picks.Ticked -= Picks_Ticked; // the session outlives this window
+        Picks.Changed += Picks_Changed;
+        Closed += (_, _) => { Picks.Ticked -= Picks_Ticked; Picks.Changed -= Picks_Changed; }; // the session outlives this window
+        FindBrowser.ThumbnailList.PreviewMouseLeftButtonDown += Thumbnails_DoubleClick;
+    }
+
+    /// <summary>The picks changed without a person's tick (the main window's Clear, a pick no longer listed): the sheet is not emptied by
+    /// that bookkeeping - its details are ticked again, once the change and any tick that came with it have been handled (review 6085).</summary>
+    private bool _reticking;
+
+    private void Picks_Changed(string? number)
+    {
+        if (_syncingTicks || _reticking) return;
+        _reticking = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _reticking = false;
+            if (_saving) return; // the held ticks are applied after the save, and they resync
+            _syncingTicks = true;
+            try
+            {
+                foreach (var detail in _placements.Select(p => p.DetailNumber).Where(n => !Picks.Contains(n)).ToList()) Picks.Tick(RowFor(detail), true);
+            }
+            finally
+            {
+                _syncingTicks = false;
+            }
+        }));
+    }
+
+    /// <summary>A double-click on a thumbnail places it, as on a row of the list (its first click selected it).</summary>
+    private void Thumbnails_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount != 2 || _busy || e.OriginalSource is not DependencyObject source || FindParent<CheckBox>(source) is not null) return;
+        if (DetailsGrid.SelectedItem is DocumentRow) Add_Click(sender, new RoutedEventArgs());
     }
 
     /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window).</summary>
     private async void Picks_Ticked(DocumentRow row, bool on)
     {
         if (_syncingTicks || row.IsSheet || row.IsPart) return;
-        var onSheet = _placements.FirstOrDefault(p => string.Equals(p.DetailNumber, row.DetailNumber, StringComparison.OrdinalIgnoreCase));
+        if (_saving)
+        {
+            _heldTicks.Add((row, on)); // applied when Add to set has finished (review 6085)
+            return;
+        }
+
+        var onSheet =_placements.FirstOrDefault(p => string.Equals(p.DetailNumber, row.DetailNumber, StringComparison.OrdinalIgnoreCase));
         if (!on)
         {
             if (onSheet is not null) RemovePlacement(onSheet);
@@ -293,7 +333,7 @@ public partial class SheetComposerWindow : Window
         }
         finally
         {
-            if (generation == _loadGeneration) ToggleBusy(false);
+            ToggleBusy(false); // always: busy is a count, and this read's ToggleBusy(true) is its own
         }
 
         if (listed.Count > 0 && MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
@@ -394,8 +434,10 @@ public partial class SheetComposerWindow : Window
             if (_placements.Any(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) { added = true; return; }
             if (!_listed.TryGetValue(number, out var detail))
             {
-                _allApproved ??= (await _loadDetails(string.Empty)).GroupBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                // Read again when the number is not in what was read before: it may have been approved since (review 6085).
+                if (_allApproved is null || !_allApproved.ContainsKey(number))
+                    _allApproved = (await _loadDetails(string.Empty)).GroupBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                 if (!_allApproved.TryGetValue(number, out detail))
                 {
                     added = true; // not taken back: a tick of a detail this sheet cannot hold stays the person's
@@ -1298,6 +1340,8 @@ public partial class SheetComposerWindow : Window
             _jobInstructionsFromSetBeforeOffice = _instructionsFromSet;
             _instructionsFromSet = false; // the box is emptied for the office sets just below
             _jobSheetNameBeforeOffice = SheetNameBox.Text;
+            // Review 6085: whether the sheet put aside has unsaved changes, judged now (its snapshot needs it on the canvas), for closing.
+            _jobAsideUnsaved = HasUnsavedChanges(_placements.Count, _savedSheet, SheetSnapshot(office: false));
             _jobCanvasBeforeOffice = (_placements.ToList(), _frame, _openSheetId, _openSheetSetId);
             _jobGuideBeforeOffice = (_savedSheet, _notesSkipped, _newSheetStarted, _placedByHand);
             (_notesSkipped, _newSheetStarted) = (false, false);
@@ -1466,9 +1510,31 @@ public partial class SheetComposerWindow : Window
         OpenSetSheet_Click(sender, new RoutedEventArgs());
     }
 
+    // Review 6085: while Add to set is in flight (its reads and the save) the sheet does not change under it - ticks made meanwhile, here or
+    // in the main window, are held and applied after - and what is recorded as saved is what was sent.
+    private bool _saving;
+    private readonly System.Collections.Generic.List<(DocumentRow Row, bool On)> _heldTicks = new();
+
     private async void SaveToProject_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy || RefuseProjectSetAction()) return;
+        if (_busy || _saving) return;
+        _saving = true;
+        try
+        {
+            await SaveToProjectAsync();
+        }
+        finally
+        {
+            _saving = false;
+            var held = _heldTicks.ToList();
+            _heldTicks.Clear();
+            foreach (var (row, on) in held) Picks_Ticked(row, on);
+        }
+    }
+
+    private async Task SaveToProjectAsync()
+    {
+        if (RefuseProjectSetAction()) return;
         PlacementsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
         PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
 
@@ -1477,6 +1543,7 @@ public partial class SheetComposerWindow : Window
         var chosen = ChosenSet;
         var reused = false;
         System.Collections.Generic.List<ComposerPlacementDisplayRow> sent;
+        string sentSnapshot;
         ProjectSheetSaveResult result;
         // Busy from the first read (review 6078): a second click while the set is looked up must not save the sheet twice.
         ToggleBusy(true);
@@ -1511,6 +1578,7 @@ public partial class SheetComposerWindow : Window
                 return;
             }
 
+            sentSnapshot = SheetSnapshot(); // what is sent is what is recorded as saved (review 6085)
             try
             {
                 result = await _saveSetAndSheet(setSave, chosen?.Id, sheetSave, _actorIdentity);
@@ -1546,7 +1614,7 @@ public partial class SheetComposerWindow : Window
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         MarkSheetOnCanvas();
-        (_newSheetStarted, _savedSheet) = (false, SheetSnapshot()); // saved as it stands: the next step is the PDF
+        (_newSheetStarted, _savedSheet) = (false, sentSnapshot); // saved as it was sent: the next step is the PDF
         SummaryText.Text = result.Message; // not the set count the reload left there
         RefreshActionStates();
     }
@@ -1809,6 +1877,10 @@ public partial class SheetComposerWindow : Window
                 var content = await _loadSetContent(office.Id);
                 if (content.Sheets.FirstOrDefault(s => string.Equals(s.SheetNumber?.Trim(), sheetNumber.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } sheet)
                     continue;
+                // Review 6085: a sheet of that number found in ANOTHER office set is copied only on a yes.
+                if (!string.Equals(office.Name.Trim(), collection.Trim(), StringComparison.OrdinalIgnoreCase)
+                    && !_ask($"{sheetNumber} is not in the office set \"{collection}\"; \"{office.Name}\" has a sheet {sheetNumber} ({sheet.SheetName}). Copy that one?"))
+                    return false;
                 var stored = content.PlacementsOf(sheet.Id);
                 var thumbnails = new System.Collections.Generic.Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in stored)
@@ -2411,8 +2483,14 @@ public partial class SheetComposerWindow : Window
 
     private bool HasSheetName => !string.IsNullOrWhiteSpace(SheetNameBox.Text);
 
+    // Review 6085: work can now overlap (a main-window tick, a search as it is typed, a save), so busy is a count: the window is free again
+    // when the last piece of work ends, not the first. Every ToggleBusy(true) is paired with a ToggleBusy(false) in a finally.
+    private int _busyCount;
+
     private void ToggleBusy(bool busy)
     {
+        _busyCount = Math.Max(0, _busyCount + (busy ? 1 : -1));
+        busy = _busyCount > 0;
         _busy = busy;
         _typing = false; // work started or finished: whatever was being typed is in its box
         // A visible cue, not just dead controls: the window said nothing at all while it worked.
@@ -2489,9 +2567,13 @@ public partial class SheetComposerWindow : Window
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_closeConfirmed) return;
-        if (HasUnsavedChanges(_placements.Count, _savedSheet, SheetSnapshot()) && !_ask(CloseWithUnsavedWork)) e.Cancel = true;
+        var unsaved = HasUnsavedChanges(_placements.Count, _savedSheet, SheetSnapshot())
+                      || (OfficeMode && _jobCanvasBeforeOffice is not null && _jobAsideUnsaved); // the job's sheet put aside for the office sets
+        if (unsaved && !_ask(CloseWithUnsavedWork)) e.Cancel = true;
         else _closeConfirmed = true;
     }
+
+    private bool _jobAsideUnsaved;
 
     // WPF closes an owned window with its owner and ignores a cancel there, so the question is asked as the OWNER starts to close.
     private bool _closeConfirmed;

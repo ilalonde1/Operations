@@ -1051,6 +1051,10 @@ public sealed class ComposeGuideWindowTests
             world.Settle();
             log.Add($"not approved: sheet [{Sheet()}] ticked [{Ticked()}] {w.SummaryText.Text}");
 
+            session.Picks.Clear(); // the main window's Clear: bookkeeping, not a person's untick - the sheet keeps its details, ticked again
+            world.Settle();
+            log.Add($"cleared there: sheet [{Sheet()}] ticked [{Ticked()}]");
+
             w.FindBrowser.Discipline = "Steel";
             var reload = w.LoadDetailsAsync();
             world.Pump(reload);
@@ -1066,7 +1070,43 @@ public sealed class ComposeGuideWindowTests
             "added: ticked [KOR-D-01651 KOR-D-01009 KOR-D-01001 KOR-D-01002]",
             "x: sheet [KOR-D-01001 KOR-D-01002] ticked [KOR-D-01651 KOR-D-01001 KOR-D-01002]",
             "not approved: sheet [KOR-D-01001 KOR-D-01002] ticked [KOR-D-01651 KOR-D-01001 KOR-D-01002 KOR-D-09999] KOR-D-09999 is ticked but not on this sheet: only approved details with a view to place go on a sheet.",
+            "cleared there: sheet [KOR-D-01001 KOR-D-01002] ticked [KOR-D-01001 KOR-D-01002]",
             "Steel chip: 0 listed",
+        }, seen);
+    }
+
+    /// <summary>Review 6085: a tick made in the main window while Add to set is reading and saving waits for it: the sheet saved is the one
+    /// sent, the detail goes on after, and the sheet then reads as changed since the save.</summary>
+    [Fact]
+    public void A_tick_during_Add_to_set_waits_for_the_save()
+    {
+        var seen = Run(() =>
+        {
+            var session = new DetailsBrowserSession();
+            var world = new World(canPublish: false, canContribute: true, session: session);
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            world.Add(0);
+            world.Click(w.SkipNotesButton);
+            world.SetReadGate = new TaskCompletionSource();
+            world.RaiseClick(w.SaveToProjectButton);
+            session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-01004", Title = "Detail 4" }, true);
+            var during = string.Join(" ", w.CanvasPlacements().Select(p => p.DetailNumber));
+            world.SetReadGate.SetResult();
+            world.Settle();
+            return new List<string>
+            {
+                $"during the save: [{during}]",
+                $"saved [{string.Join(" ", world.Saves.Last().Placements.Select(p => p.DetailNumber))}], sheet now [{string.Join(" ", w.CanvasPlacements().Select(p => p.DetailNumber))}], {world.Guide()}",
+            };
+        });
+        Assert.Equal(new[]
+        {
+            "during the save: [KOR-D-01001]",
+            "saved [KOR-D-01001], sheet now [KOR-D-01001 KOR-D-01004], Save>SaveToProjectButton",
         }, seen);
     }
 
