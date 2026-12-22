@@ -122,14 +122,7 @@ public sealed class OfficeBuildLiveTests
         Assert.Null(await new KorStandardsReadRepository(Conn("KorStandardsDb")).LoadLastOfficeBuildAsync(document)); // nothing survived
     }
 
-    private static string Conn(string name)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
-        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
-        return XDocument.Load(Path.Combine(dir!.FullName, "App.config")).Descendants("connectionStrings").Elements("add")
-            .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
-    }
+    private static string Conn(string name) => SourceAppConfig.ConnectionString(name);
 
     private sealed class LiveOfficeBuildFactAttribute : FactAttribute
     {

@@ -22,8 +22,10 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// (detail.SaveProjectSheet with the sheet's row version, as Update in set sends it). It WRITES KorStandards and never runs in a
 /// normal run: KOR_SD_9677_MOVES=plan prints what it would do; =apply saves; =check only reads back. Every target's stored Left/Top
 /// must equal its recorded OLD value (or already its NEW value) before anything is saved, else nothing is saved.
-/// COVERS: the stored layout after the save (all 21 field changes on 20 boxes at the new place, every other field and every other placement of the 8
-/// sheets unchanged). DOES NOT COVER: the MASTER (moved only by the next publish), the printed result (rendered and looked at
+/// COVERS: =check asserts the 21 changed fields read back at their new value; =apply checks every sheet before the first save and
+/// sends every other field of every placement as loaded. It does NOT itself compare the untouched fields and placements after the
+/// save: that was a before/after diff of all office placements outside this test (21 Dec 20:3x, 580 of 600 identical, 20 differing
+/// only in Left or Top; progress file lanes/2026-12-21/PROGRESS-SD-9677-DATA.md). DOES NOT COVER: the MASTER (moved only by the next publish), the printed result (rendered and looked at
 /// separately), the composer window itself. A same-class fault it would NOT catch: a move that clears the stored box but lands the
 /// printed content on something that is not a catalogue viewport (the NORTH arrow, a sheet line) - only the render shows that.
 /// </summary>
@@ -64,7 +66,7 @@ public sealed class OfficeSheetCleanup9677Tests
     };
 
     [Fact]
-    public void The_move_list_is_20_moves_on_8_sheets_one_field_each()
+    public void The_move_list_is_21_field_changes_on_20_boxes_on_8_sheets()
     {
         Assert.Equal(21, Moves.Length);
         Assert.Equal(20, Moves.Select(m => (m.Sheet, m.Detail)).Distinct().Count());
@@ -118,7 +120,8 @@ public sealed class OfficeSheetCleanup9677Tests
             return;
         }
 
-        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        // Build and check EVERY sheet before the first save (review 6164): a refusal on a later sheet leaves nothing saved.
+        var checkedSheets = new List<(ProjectSetRow Set, ProjectSheetRow Sheet, int Rows, List<ProjectPlacementPayload> Payload)>();
         foreach (var (set, sheet, rows) in work)
         {
             var sheetNumber = sheet.SheetNumber!.Trim();
@@ -146,10 +149,16 @@ public sealed class OfficeSheetCleanup9677Tests
                     payload.Select(p => new CustomSheetPlacementSpec(p.DetailNumber, null, (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm)).ToList(),
                     ProjectSetAccess.OfficeJobNumber),
                 office: true, keptAsStored: i => !moved[i]);
+            checkedSheets.Add((set, sheet, rows.Count, payload));
+        }
 
+        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        foreach (var (set, sheet, rowCount, payload) in checkedSheets)
+        {
+            var sheetNumber = sheet.SheetNumber!.Trim();
             var toMove = Moves.Count(m => m.Sheet == sheetNumber);
             var already = Moves.Where(m => m.Sheet == sheetNumber).Select(m => states[Array.IndexOf(Moves, m)]).Count(s => s == "NEW");
-            _out.WriteLine($"{mode.ToUpperInvariant()} set {set.Id} '{set.Name}' sheet {sheet.Id} {sheetNumber}: {rows.Count} placements, {toMove} moved ({already} already at new), check passed");
+            _out.WriteLine($"{mode.ToUpperInvariant()} set {set.Id} '{set.Name}' sheet {sheet.Id} {sheetNumber}: {rowCount} placements, {toMove} moved ({already} already at new), check passed");
             if (mode != "apply" || already == toMove) continue;
 
             var saved = await promoter.SaveSetAndSheetAsync(null, set.Id,
@@ -185,7 +194,8 @@ public sealed class OfficeSheetCleanup9677Tests
                         var drawing = await reader.LoadProjectDrawingAsync(p.DetailNumber);
                         placements.Add(new CustomSheetPlacementSpec(p.DetailNumber, drawing?.Pdf is { Length: > 0 } pdf ? pdf : null,
                             p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm, drawing?.Title ?? p.Title, p.Instructions,
-                            SheetComposerWindow.CaptureSource(drawing?.CapturedAtUtc), KeptAsSaved: true));
+                            drawing is null ? "No longer an approved catalogue detail - check before drafting" // as SheetComposerWindow's set PDF
+                                : SheetComposerWindow.CaptureSource(drawing.CapturedAtUtc), KeptAsSaved: true));
                     }
 
                     var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
@@ -204,14 +214,7 @@ public sealed class OfficeSheetCleanup9677Tests
         _out.WriteLine($"WROTE {path} ({result.Pdf.Length} bytes); art issues {result.ArtIssues.Count}: {string.Join("; ", result.ArtIssues.Select(a => a.DetailNumber + " " + a.Reason))}");
     }
 
-    private static string Conn(string name)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
-        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
-        return XDocument.Load(Path.Combine(dir!.FullName, "App.config")).Descendants("connectionStrings").Elements("add")
-            .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
-    }
+    private static string Conn(string name) => SourceAppConfig.ConnectionString(name);
 
     private sealed class GatedFactAttribute : FactAttribute
     {
