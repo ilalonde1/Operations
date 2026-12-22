@@ -81,7 +81,7 @@ namespace Kor.Operations.PMTools
             var groupLabel = byDrafter ? "Drafter Groups" : byDraftingManager ? "Drafting Mgr Groups" : "PM Groups";
             var ws = wb.Worksheets.Add(groupLabel);
 
-            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, groups.SelectMany(g => g.Projects).Select(p => p.HoursIncomplete)));
+            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
@@ -129,7 +129,7 @@ namespace Kor.Operations.PMTools
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
 
-            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis, groups.SelectMany(g => g.Projects).Select(p => p.HoursIncomplete)));
+            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
@@ -294,6 +294,10 @@ namespace Kor.Operations.PMTools
         internal static string FilterWords(params (string Name, string? Value)[] filters)
             => string.Join(", ", filters.Where(f => !string.IsNullOrWhiteSpace(f.Value) && !string.Equals(f.Value!.Trim(), "All", StringComparison.OrdinalIgnoreCase))
                 .Select(f => $"{f.Name} {f.Value!.Trim()}"));
+
+        /// <summary>Each job of the groups once: grouped by drafter, a job stands under every drafter who worked on it.</summary>
+        private static IEnumerable<bool> JobsOnce(IReadOnlyList<PmGroupViewModel> groups)
+            => groups.SelectMany(g => g.Projects).DistinctBy(p => p.Wbs1, System.StringComparer.OrdinalIgnoreCase).Select(p => p.HoursIncomplete);
 
         /// <summary>The sheet's basis line with the pre-2019 labour rule and how many of its jobs the two dollars-per-hour columns leave out
         /// (HistoricalProjectRow.RateRule; waits for Ian's yes).</summary>

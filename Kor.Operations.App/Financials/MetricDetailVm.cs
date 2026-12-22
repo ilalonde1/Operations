@@ -628,7 +628,7 @@ public sealed class MetricDetailVm : ObservableObject
     public string ToClipboardText()
     {
         var lines = new List<string>(64);
-        lines.Add($"{KindLabel}: {Title}".Trim());
+        lines.Add($"{KindLabel}: {OverBudgetNames.ShownTitle(Title)}".Trim());
         if (ScopeLine.Length > 0)
             lines.Add(ScopeLine);
         if (!string.IsNullOrWhiteSpace(ValueText))

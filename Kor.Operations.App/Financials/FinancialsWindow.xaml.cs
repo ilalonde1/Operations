@@ -462,7 +462,7 @@ namespace Kor.Operations.Financials
             if (rowCount > 3)
             {
                 // V2 (second code review): the table begins at the headings in row 3. Built from the used range, its header row was the title.
-                ws.Range(3, 1, rowCount, headers.Length).CreateTable().Theme = XLTableTheme.TableStyleLight9;
+                PnlPresenterParts.MakeTable(ws.Range(3, 1, rowCount, headers.Length));
 
                 var severityCol = headers.Length; // SeverityScore
                 var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range

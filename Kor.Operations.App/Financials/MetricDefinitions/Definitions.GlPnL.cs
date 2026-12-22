@@ -279,7 +279,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Makes cost structure and overhead intensity immediately obvious.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Pct of Revenue = Current / Total Revenue (Current). Blank when that revenue is 0.",
+                "Pct of Revenue = Current / Total Revenue (Current). Blank when that revenue is zero or less.\n\n" +
+                "The second net row (Net Income with, or without, the dividend from KOR's own US company) is a share of the revenue on its own basis: Total Revenue with, or without, that dividend. The lines that open from that row are shares of the same revenue.",
             Formula = ""
         };
         d["GlPnL_Export"] = new FinancialMetricDefinition

@@ -557,7 +557,8 @@ namespace Kor.Operations.Financials
                     return;
 
                 var title = $"{lineItem} Breakdown";
-                var subtitle = $"{contributors.Count:N0} contributing line items | {_postedDrillPresenter.AppliedBasis}";
+                var ownRevenue = _postedDrillPresenter.CurrentResult is { } shown && OtherNetsRevenue(shown, lineItem) is { } revenue ? $" | % Rev is of {revenue:C0}, the revenue on this row's basis" : "";
+                var subtitle = $"{contributors.Count:N0} contributing line items{ownRevenue} | {_postedDrillPresenter.AppliedBasis}";
                 ShowDrilldownWindow(title, subtitle, contributors);
                 return;
             }
@@ -586,6 +587,16 @@ namespace Kor.Operations.Financials
 
         private static bool IsOwnDividendRow(DataRow r) => r["LineGroupCode"] is short code && GlProfitLossService.IsOwnDividendLine(code);
 
+        /// <summary>The revenue the second net row (with, or without, the dividend) is a share of; null for every other row.</summary>
+        private static decimal? OtherNetsRevenue(GlProfitLossService.BuildResult result, string lineItem)
+        {
+            if (lineItem is not (GlProfitLossService.NetWithOwnDividend or GlProfitLossService.NetWithoutOwnDividend)) return null;
+            decimal Total(string line) => result.Table.Rows.Cast<DataRow>()
+                .Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == line)
+                .Select(r => ReadDecimal(r, "Current")).FirstOrDefault();
+            return GlProfitLossService.RevenueOnTheOtherNetsBasis(Total("Total Revenue"), Total(lineItem), Total("Net Income"));
+        }
+
         private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
         {
             var result = _postedDrillPresenter.CurrentResult;
@@ -602,6 +613,11 @@ namespace Kor.Operations.Financials
                 => r.Table.Columns.Contains(GlProfitLossService.TotalBucketColumn)
                     ? Convert.ToString(r[GlProfitLossService.TotalBucketColumn]) ?? string.Empty
                     : string.Empty;
+
+            // The second net row is a share of the revenue on its own basis (GlProfitLossService.RevenueOnTheOtherNetsBasis), so its lines are too:
+            // as shares of Total Revenue they added up to another percent in a month with a dividend.
+            var ownBasis = OtherNetsRevenue(result, lineItem);
+            decimal? Share(DataRow r) => ownBasis is { } revenue ? GlProfitLossService.ShareOfRevenue(ReadDecimal(r, "Current"), revenue, result.FlipSign) : ReadNullable(r, "PctOfRevenue");
 
             IEnumerable<DataRow> src = detailRows;
             if (string.Equals(rowKind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
@@ -622,9 +638,9 @@ namespace Kor.Operations.Financials
                     // Net Income, less the dividend its statement line holds.
                     static decimal? Neg(decimal? v) => v is decimal d ? -d : null;
                     var net = result.Table.Rows.Cast<DataRow>().Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == "Net Income")
-                        .Select(r => new PnLContributorRow("Net Income", ReadDecimal(r, "Current"), ReadNullable(r, "Prior"), ReadNullable(r, "YTD"), ReadNullable(r, "TTM"), ReadNullable(r, "PctOfRevenue")));
+                        .Select(r => new PnLContributorRow("Net Income", ReadDecimal(r, "Current"), ReadNullable(r, "Prior"), ReadNullable(r, "YTD"), ReadNullable(r, "TTM"), Share(r)));
                     var less = detailRows.Where(IsOwnDividendRow)
-                        .Select(r => new PnLContributorRow("Less: " + Convert.ToString(r["LineItem"]), -ReadDecimal(r, "Current"), Neg(ReadNullable(r, "Prior")), Neg(ReadNullable(r, "YTD")), Neg(ReadNullable(r, "TTM")), Neg(ReadNullable(r, "PctOfRevenue"))));
+                        .Select(r => new PnLContributorRow("Less: " + Convert.ToString(r["LineItem"]), -ReadDecimal(r, "Current"), Neg(ReadNullable(r, "Prior")), Neg(ReadNullable(r, "YTD")), Neg(ReadNullable(r, "TTM")), Neg(Share(r))));
                     return net.Concat(less).ToList();
                 }
                 else
@@ -638,7 +654,7 @@ namespace Kor.Operations.Financials
                     prior: ReadNullable(r, "Prior"),
                     ytd: ReadNullable(r, "YTD"),
                     ttm: ReadNullable(r, "TTM"),
-                    pctRev: ReadNullable(r, "PctOfRevenue")))
+                    pctRev: Share(r)))
                 .OrderByDescending(r => Math.Abs(r.CurrentRaw))
                 .ToList();
         }
@@ -673,9 +689,11 @@ namespace Kor.Operations.Financials
         private static decimal? ReadNullable(DataRow row, string col)
             => row.Table.Columns.Contains(col) && row[col] is decimal d ? d : null;
 
-        private void ShowDrilldownWindow<T>(string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick = null)
+        /// <summary>The breakdown windows' grid, its columns made from the row type's properties. (22 Dec 2026: WPF pays no attention
+        /// to [Browsable(false)], so PeriodLabel, PeriodInt and AmountRaw stood beside Period and Amount, AmountRaw with a 0 where
+        /// the Amount is a dash. A property so marked now makes no column, and [DisplayName] is the heading.)</summary>
+        internal static DataGrid DrilldownGrid(System.Collections.IEnumerable rows)
         {
-            var owner = Window.GetWindow(this);
             var grid = new DataGrid
             {
                 AutoGenerateColumns = true,
@@ -686,9 +704,22 @@ namespace Kor.Operations.Financials
                 CanUserResizeRows = false,
                 HeadersVisibility = DataGridHeadersVisibility.Column,
                 GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
-                Margin = new Thickness(0, 8, 0, 0),
-                ItemsSource = rows
+                Margin = new Thickness(0, 8, 0, 0)
             };
+            grid.AutoGeneratingColumn += (_, e) =>
+            {
+                if (e.PropertyDescriptor is not PropertyDescriptor property) return;
+                if (property.IsBrowsable) e.Column.Header = property.DisplayName;
+                else e.Cancel = true;
+            };
+            grid.ItemsSource = rows;
+            return grid;
+        }
+
+        private void ShowDrilldownWindow<T>(string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick = null)
+        {
+            var owner = Window.GetWindow(this);
+            var grid = DrilldownGrid(rows);
             if (onRowDoubleClick != null)
             {
                 grid.MouseDoubleClick += (_, e) =>
@@ -816,11 +847,13 @@ namespace Kor.Operations.Financials
 
         private sealed class PnLContributorRow
         {
+            [DisplayName("Line Item")]
             public string LineItem { get; }
             public string Current { get; }
             public string Prior { get; }
             public string YTD { get; }
             public string TTM { get; }
+            [DisplayName("% Rev")]
             public string PercentOfRevenue { get; }
 
             [Browsable(false)]
@@ -842,6 +875,7 @@ namespace Kor.Operations.Financials
         {
             [Browsable(false)]
             public string LineItem { get; }
+            [DisplayName("Period")]
             public string PeriodLabel { get; }
             public string Amount { get; }
             [Browsable(false)]

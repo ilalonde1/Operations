@@ -91,7 +91,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_FeePerHr", Category = "Analytics & Insights",
             DisplayName = "Fee/Hr",
-            Description = "Total fee (billed or not yet) divided by the engineering and drafting hours logged so far. A dash when there are no hours. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule + " The same rule holds for Net$/Hr and for the $/Hr, Net$/Hr and Med $/Hr of Fee Bands, Construction Type and YoY Trend, whose \"No rate\" column counts the jobs left out.",
+            Description = "Total fee (billed or not yet) divided by the engineering and drafting hours logged so far. A dash when there are no hours. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule + " The same rule holds for Net$/Hr, for the $/Hr and Net$/Hr of Fee Bands, Construction Type and YoY Trend, and for the Med $/Hr of the first two; their \"No rate\" columns count the jobs left out.",
             Formula = "Fee / (Eng Hrs + Draft Hrs)"
         };
         d["Hist_EstEngBgt"] = new FinancialMetricDefinition

@@ -114,7 +114,7 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 120, NoFigure));   // B9: a month with no figure is a dash
+                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 140, NoFigure));   // B9: a month with no figure is a dash; 140: "Dec-26 (202612)" and the info icon
 
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));
@@ -132,21 +132,18 @@ namespace Kor.Operations.Financials
 
         private static DataGridTemplateColumn MakeLineItemColumn(object header)
         {
-            var root = new FrameworkElementFactory(typeof(StackPanel));
-            root.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
-            root.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-
             var text = new FrameworkElementFactory(typeof(TextBlock));
-            text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            // A name longer than the column wraps: "Net Income without the dividend from KOR's own US company (account 4500)" was cut.
+            text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            text.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
             text.SetBinding(TextBlock.TextProperty, new Binding("[LineItem]"));
             text.SetBinding(FrameworkElement.ToolTipProperty, new Binding("[LineItem]"));
             text.SetBinding(TextBlock.MarginProperty, new Binding("[RowKind]") { Converter = LineIndent });
-            root.AppendChild(text);
 
             return new DataGridTemplateColumn
             {
                 Header = header,
-                CellTemplate = new DataTemplate { VisualTree = root },
+                CellTemplate = new DataTemplate { VisualTree = text },
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
                 MinWidth = LineItemMinWidth
             };
@@ -231,6 +228,31 @@ namespace Kor.Operations.Financials
 
         // ── the Excel workbook ──────────────────────────────────────────────────────────────────────────────────
 
+        /// <summary>Makes a workbook range a table whose headings can be read: white on slate, both set on the cells. (22 Dec 2026: the
+        /// table style writes its headings in white, and the P&amp;L's cells had a pale grey fill of their own, so nothing was to be seen.)
+        /// Both P&amp;L workbooks and the Overview's utilization workbook use it.</summary>
+        internal static void MakeTable(IXLRange range)
+        {
+            range.CreateTable().Theme = XLTableTheme.TableStyleLight9;
+            var headings = range.FirstRow().Style;
+            headings.Font.Bold = true;
+            headings.Font.FontColor = XLColor.White;
+            headings.Fill.BackgroundColor = XLColor.FromHtml("#3F5364");
+        }
+
+        /// <summary>How many lines a text takes in a column this many characters wide, broken at its spaces.</summary>
+        private static int WrappedLines(string text, double columnWidth)
+        {
+            var room = Math.Max(1, (int)columnWidth - 1);
+            var (lines, used) = (1, 0);
+            foreach (var word in text.Split(' '))
+            {
+                if (used > 0 && used + 1 + word.Length > room) { lines++; used = 0; }
+                used += word.Length + (used > 0 ? 1 : 0);
+            }
+            return lines;
+        }
+
         internal sealed class ExportSnapshot
         {
             public string[] PeriodHeaders { get; init; } = Array.Empty<string>();
@@ -303,6 +325,7 @@ namespace Kor.Operations.Financials
             ws.Cell(row, 1).Style.Font.FontSize = 16;
             row++;
 
+            var filterRow = row;
             for (var f = 0; f < filters.Count; f++)
             {
                 ws.Cell(row, (2 * f) + 1).Value = filters[f].Label;
@@ -324,9 +347,6 @@ namespace Kor.Operations.Financials
                 var cell = ws.Cell(row, c + 1);
                 cell.Value = headers[c];
                 cell.Style.Font.Bold = true;
-                cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#F3F4F6");
-                cell.Style.Border.BottomBorder = XLBorderStyleValues.Thin;
-                cell.Style.Border.BottomBorderColor = XLColor.FromHtml("#E5E7EB");
             }
 
             ws.SheetView.FreezeRows(row);
@@ -386,12 +406,18 @@ namespace Kor.Operations.Financials
 
                 // V3 (second code review): from the headings down; the title and the note above them do not set a column's width.
                 ws.Columns(1, 2).AdjustToContents(dataStart - 1, lastRow);
-                ws.Columns(3, headers.Count).Width = 14;
+                // Room for a heading and its filter button: "Oct-26 (202610)" was cut at 14.
+                for (var c = 1; c <= headers.Count; c++) ws.Column(c).Width = Math.Max(c < 3 ? ws.Column(c).Width : 14, headers[c - 1].Length + 4);
 
-                var rng = ws.Range(dataStart - 1, 1, lastRow, headers.Count);
-                var tbl = rng.CreateTable();
-                tbl.Theme = XLTableTheme.TableStyleLight9;
+                MakeTable(ws.Range(dataStart - 1, 1, lastRow, headers.Count));
             }
+
+            // The filters stand side by side, so a long one ("1500 - Income Statement Grouped Expenses") was cut by the next: each
+            // wraps in its own column and the row is as high as the longest. The last has nothing on its right and runs on.
+            var texts = Enumerable.Range(1, Math.Max(0, (2 * filters.Count) - 1)).Select(c => ws.Cell(filterRow, c)).ToList();
+            foreach (var cell in texts) cell.Style.Alignment.WrapText = true;
+            ws.Row(filterRow).Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            ws.Row(filterRow).Height = 15 * texts.Select(c => WrappedLines(c.GetString(), c.WorksheetColumn().Width)).DefaultIfEmpty(1).Max();
 
             // V3: the note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
             // set here, with a line to spare for where the words break.
