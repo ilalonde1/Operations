@@ -41,9 +41,9 @@ public sealed class SheetComposerAccessTests
     public void Create_pdf_sheet_says_when_the_project_number_is_what_it_still_needs()
     {
         // Ian 22 Dec (Griffin 3.1): a PDF needs the Project # too; a missing name or detail is said first, as before.
-        Assert.Equal("Create PDF sheet needs the project number.", SheetComposerWindow.DescribeActionState(false, true, 2, needsProjectNumber: true));
+        Assert.Equal("Create PDF sheet needs the Project #.", SheetComposerWindow.DescribeActionState(false, true, 2, needsProjectNumber: true));
         Assert.Equal("Create PDF sheet needs a sheet name.", SheetComposerWindow.DescribeActionState(false, false, 2, needsProjectNumber: true));
-        Assert.Equal("Enter the project number first.", CustomPdfSheetComposer.ProjectNumberFirst);
+        Assert.Equal("Enter the Project # first.", CustomPdfSheetComposer.ProjectNumberFirst);
     }
 
     [Fact]

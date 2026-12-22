@@ -56,7 +56,7 @@ internal static class CustomPdfSheetComposer
     private const double PointsPerMillimeter = 72.0 / 25.4;
 
     /// <summary>What a sheet with no Project # is told, by the save, by Find sets and by Create PDF sheet alike.</summary>
-    internal const string ProjectNumberFirst = "Enter the project number first.";
+    internal const string ProjectNumberFirst = "Enter the Project # first.";
 
     internal static byte[] Build(CustomSheetSpec spec)
         => BuildWithReport(spec).Pdf;

@@ -311,7 +311,7 @@ internal sealed record ProjectSetUiState(
         if (Office) return OfficeNextStep();
         return CurrentStep() switch
         {
-            ComposeStep.Job => "Type the job number.",
+            ComposeStep.Job => "Type the Project #.",
             ComposeStep.Set => "Click Find sets to see the job's sets.",
             ComposeStep.Name => "Name this sheet, for example \"Foundations\".",
             ComposeStep.Details => "Find a detail, then click Add.",

@@ -287,10 +287,10 @@ public sealed class ComposeGuideWindowTests
             "Printed on the PDF. Project detail sets need the Standard Details contributor role or higher.",
             "Collapsed|Collapsed|True",
             "Job,Name the sheet,Add details,Notes,PDF",
-            "Type the job number. Every sheet needs it: it is printed on the PDF. | job line: no job yet | box shown Visible",
-            "Job>ProjectNumberBox | Create PDF sheet needs the project number.",
-            "told: Enter the project number first. | Job>ProjectNumberBox",
-            "no spec without a job: Enter the project number first.",
+            "Type the Project #. Every sheet needs it: it is printed on the PDF. | job line: no job yet | box shown Visible",
+            "Job>ProjectNumberBox | Create PDF sheet needs the Project #.",
+            "told: Enter the Project # first. | Job>ProjectNumberBox",
+            "no spec without a job: Enter the Project # first.",
             "Notes>PlacementsGrid | Create PDF sheet: this page only, no set needed. | job line: job 31180-01: a PDF only",
             "Pdf>CreatePdfSheetButton",
             "pdf: 2 pages, panel True, told 1",
@@ -1643,6 +1643,249 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    private const string SetHasItsOwn = "You typed general project instructions, and the set \"Typical details\" has its own. Keep what you typed, or use the set's? "
+        + "What you keep is saved as the set's instructions the next time you save a sheet to it. [Keep what I typed] [Use the set's instructions]";
+
+    /// <summary>Board row 10595 (Ian: nothing a person typed is dropped silently). General project instructions typed before the job's sets
+    /// are listed were replaced, with no question, by the first set's when the sets loaded. Now the window asks, with two named answers.
+    /// Kept: they are the person's own, so "New set…" afterwards leaves them, picking the set again asks again, and the next save stores them
+    /// as the set's - after which the reload asks nothing and they are the set's (New set… then clears them, the 8 Dec walk-2 rule).
+    /// Covers: Enter in the Project # box, Find sets, the Set list, Add to set's reload. Does not cover: the box itself on screen (pictured
+    /// below, never opened here), a set changed by someone else between the list and the save.</summary>
+    [Fact]
+    public void Instructions_typed_before_the_sets_load_are_kept_when_the_person_says_so()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            w.ProjectInstructionsBox.Text = "Use 25 MPa";
+            world.Enter(w.ProjectNumberBox); // Enter finds the job's sets
+            var log = new List<string>
+            {
+                $"sets loaded: asked {world.Either.Count}, set {(w.SetCombo.SelectedItem as ProjectSetRow)?.Name}, box [{w.ProjectInstructionsBox.Text}]",
+                world.Either.LastOrDefault() ?? "no question",
+            };
+            w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last(); // "New set…"
+            world.Settle();
+            log.Add($"new set: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            w.SetCombo.SelectedItem = w.SetCombo.Items[0]; // the set again: its instructions would replace what was typed
+            world.Settle();
+            log.Add($"the set again: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            world.Type(w.SheetNameBox, "Walls");
+            world.Leave(w.SheetNameBox);
+            world.Add(1);
+            world.Click(w.SaveToProjectButton);
+            log.Add($"saved: asked {world.Either.Count}, {world.InstructionsOf("31180-01")}, box [{w.ProjectInstructionsBox.Text}]");
+            w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last();
+            world.Settle();
+            log.Add($"new set after the save: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "sets loaded: asked 1, set Typical details, box [Use 25 MPa]",
+            SetHasItsOwn,
+            "new set: asked 1, box [Use 25 MPa]",
+            "the set again: asked 2, box [Use 25 MPa]",
+            "saved: asked 2, Typical details [Use 25 MPa], box [Use 25 MPa]",
+            "new set after the save: asked 2, box []",
+        }, seen);
+    }
+
+    /// <summary>Board row 10595, the other answer and the cases that must not ask (the sets are loaded again after every save: it must not nag).
+    /// Taking the set's instructions shows them, and they are then the set's: "New set…" clears them (walk 2, 8 Dec).</summary>
+    [Fact]
+    public void Taking_the_sets_instructions_replaces_what_was_typed_and_an_empty_or_equal_box_is_never_asked_about()
+    {
+        var seen = Run(() =>
+        {
+            var log = new List<string>();
+            World Start(string typed)
+            {
+                var world = new World(canPublish: false, canContribute: true);
+                world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+                world.Type(world.Window.ProjectNumberBox, "31180-01");
+                world.Leave(world.Window.ProjectNumberBox);
+                world.Window.ProjectInstructionsBox.Text = typed;
+                return world;
+            }
+
+            var taken = Start("Use 25 MPa");
+            taken.KeepTyped = false;
+            taken.Click(taken.Window.FindSetsButton);
+            log.Add($"take the set's: asked {taken.Either.Count}, box [{taken.Window.ProjectInstructionsBox.Text}]");
+            taken.Window.SetCombo.SelectedItem = taken.Window.SetCombo.Items.Cast<object>().Last();
+            taken.Settle();
+            log.Add($"then new set: asked {taken.Either.Count}, box [{taken.Window.ProjectInstructionsBox.Text}]");
+
+            var empty = Start("");
+            empty.Click(empty.Window.FindSetsButton);
+            log.Add($"empty box: asked {empty.Either.Count}, box [{empty.Window.ProjectInstructionsBox.Text}]");
+            empty.Click(empty.Window.FindSetsButton); // the same set listed again, its text untouched
+            log.Add($"listed again: asked {empty.Either.Count}, box [{empty.Window.ProjectInstructionsBox.Text}]");
+            empty.Type(empty.Window.SheetNameBox, "Walls");
+            empty.Leave(empty.Window.SheetNameBox);
+            empty.Add(1);
+            empty.Click(empty.Window.SaveToProjectButton); // the save lists the sets again
+            log.Add($"after a save: asked {empty.Either.Count}, box [{empty.Window.ProjectInstructionsBox.Text}]");
+
+            var equal = Start("  Use the project's own grid lines.  ");
+            equal.Click(equal.Window.FindSetsButton);
+            log.Add($"the same words: asked {equal.Either.Count}, box [{equal.Window.ProjectInstructionsBox.Text}]");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "take the set's: asked 1, box [Use the project's own grid lines.]",
+            "then new set: asked 1, box []",
+            "empty box: asked 0, box [Use the project's own grid lines.]",
+            "listed again: asked 0, box [Use the project's own grid lines.]",
+            "after a save: asked 0, box [Use the project's own grid lines.]",
+            "the same words: asked 0, box [Use the project's own grid lines.]",
+        }, seen);
+    }
+
+    /// <summary>Board row 10595: a loaded set's instructions, edited in the box and not saved, were dropped with no question by picking another
+    /// set, "New set…" or another Project #. Each asks now. The 8 Dec rule holds: the set's text UNEDITED never goes to a new set, and is
+    /// not asked about (A_new_set_does_not_inherit_the_previous_sets_instructions).</summary>
+    [Fact]
+    public void Edits_to_a_sets_instructions_are_asked_about_before_another_set_a_new_set_or_another_project_drops_them()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.SeedJobSet("Stairs", "");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            var log = new List<string> { $"listed: asked {world.Either.Count}, set {(w.SetCombo.SelectedItem as ProjectSetRow)?.Name}, box [{w.ProjectInstructionsBox.Text}]" };
+            void Pick(object choice, string what)
+            {
+                w.SetCombo.SelectedItem = choice;
+                world.Settle();
+                log.Add($"{what}: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            }
+
+            w.ProjectInstructionsBox.Text = "Use the project's own grid lines. Concrete 25 MPa.";
+            world.KeepTyped = false;
+            Pick(w.SetCombo.Items[1], "edited, then Stairs, not kept");
+            log.Add(world.Either.Last());
+            Pick(w.SetCombo.Items[0], "back to Typical details");
+            Pick(w.SetCombo.Items.Cast<object>().Last(), "unedited, then new set");
+
+            Pick(w.SetCombo.Items[0], "Typical details again");
+            w.ProjectInstructionsBox.Text = "Use the project's own grid lines. Concrete 25 MPa.";
+            world.KeepTyped = true;
+            Pick(w.SetCombo.Items.Cast<object>().Last(), "edited, then new set, kept");
+            log.Add(world.Either.Last());
+
+            world.KeepTyped = false;
+            Pick(w.SetCombo.Items[0], "kept text, then Typical details, not kept");
+            w.ProjectInstructionsBox.Text = "Grid lines as the architect's.";
+            world.Type(w.ProjectNumberBox, "31180-02"); // another job: the set is no longer chosen
+            world.Leave(w.ProjectNumberBox);
+            log.Add($"edited, then another Project #: asked {world.Either.Count}, set {w.SetCombo.SelectedItem}, box [{w.ProjectInstructionsBox.Text}]");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "listed: asked 0, set Typical details, box [Use the project's own grid lines.]",
+            "edited, then Stairs, not kept: asked 1, box []",
+            "You typed general project instructions, and the set \"Stairs\" has none. Keep what you typed, or clear the box? "
+                + "What you keep is saved as the set's instructions the next time you save a sheet to it. [Keep what I typed] [Clear the box]",
+            "back to Typical details: asked 1, box [Use the project's own grid lines.]",
+            "unedited, then new set: asked 1, box []",
+            "Typical details again: asked 1, box [Use the project's own grid lines.]",
+            "edited, then new set, kept: asked 2, box [Use the project's own grid lines. Concrete 25 MPa.]",
+            "You changed the general project instructions of the set \"Typical details\", and that set is no longer the one chosen. "
+                + "Keep what you typed for a new set, or clear the box? [Keep what I typed] [Clear the box]",
+            "kept text, then Typical details, not kept: asked 3, box [Use the project's own grid lines.]",
+            "edited, then another Project #: asked 4, set New set…, box []",
+        }, seen);
+    }
+
+    /// <summary>Board row 10595: Rename set and Remove sheet list the sets again and change no instructions, so an edit not yet saved stays
+    /// in the box and nothing is asked (review 6078 for the rename; Remove sheet dropped it silently before). It is still the set's text
+    /// edited: leaving the set afterwards asks.</summary>
+    [Fact]
+    public void Renaming_a_set_or_removing_a_sheet_keeps_edited_instructions_without_a_question()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            w.ProjectInstructionsBox.Text = "Use the project's own grid lines. Concrete 25 MPa.";
+            world.TextAnswer = "Typical details 2";
+            world.Click(w.RenameSetButton);
+            var log = new List<string> { $"renamed to {(w.SetCombo.SelectedItem as ProjectSetRow)?.Name}: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]" };
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.RemoveSetSheetButton);
+            log.Add($"sheet removed {world.Removed.Count}: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            world.KeepTyped = false;
+            w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last(); // "New set…"
+            world.Settle();
+            log.Add($"then new set, not kept: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "renamed to Typical details 2: asked 0, box [Use the project's own grid lines. Concrete 25 MPa.]",
+            "sheet removed 1: asked 0, box [Use the project's own grid lines. Concrete 25 MPa.]",
+            "then new set, not kept: asked 1, box []",
+        }, seen);
+    }
+
+    /// <summary>The question's own box (EitherPrompt), with each of the three questions the composer asks, pictured at the width it opens at
+    /// and checked by the shared layout check: the words whole, the two buttons whole and apart. Does not cover: the window's frame and title.</summary>
+    [Fact]
+    public void The_question_about_typed_instructions_is_pictured_with_its_two_answers()
+    {
+        Directory.CreateDirectory(Pictures);
+        var seen = Run(() =>
+        {
+            var log = new List<string>();
+            var questions = new[]
+            {
+                ("own", SheetComposerWindow.KeepTypedQuestion("Typical details", setHasInstructions: true), SheetComposerWindow.UseTheSets),
+                ("none", SheetComposerWindow.KeepTypedQuestion("Stairs", setHasInstructions: false), SheetComposerWindow.ClearTheBox),
+                ("left", SheetComposerWindow.KeepEditedQuestion("Typical details"), SheetComposerWindow.ClearTheBox),
+            };
+            foreach (var (name, question, second) in questions)
+            {
+                var (content, first, other) = EitherPrompt.Build(question, SheetComposerWindow.KeepWhatITyped, second);
+                var root = new Border { Background = Brushes.White, Child = content };
+                root.Measure(new Size(464, double.PositiveInfinity)); // a 480 px box less its frame
+                root.Arrange(new Rect(new Size(464, root.DesiredSize.Height)));
+                root.UpdateLayout();
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                var bitmap = new RenderTargetBitmap(464, (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(root);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using (var stream = File.Create(Path.Combine(Pictures, $"instructions-question-{name}.png"))) encoder.Save(stream);
+                log.Add($"{name}: [{first.Content}] [{other.Content}] default {first.IsDefault} esc {first.IsCancel}, faults {string.Join("; ", LayoutFaults.Of(root, new LayoutRules()))}");
+            }
+
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "own: [Keep what I typed] [Use the set's instructions] default True esc True, faults ",
+            "none: [Keep what I typed] [Clear the box] default True esc True, faults ",
+            "left: [Keep what I typed] [Clear the box] default True esc True, faults ",
+        }, seen);
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint relation);
 
@@ -1699,6 +1942,14 @@ public sealed class ComposeGuideWindowTests
             }
 
             Replace("_ask", (Func<string, bool>)(question => { Asked.Add(question); return AskAnswer; }));
+            // Board row 10595: the two-answer question before a set's instructions replace what was typed. Also in Asked, so a test that
+            // counts questions sees one it did not expect.
+            Replace("_askEither", (Func<string, string, string, bool>)((question, first, second) =>
+            {
+                Either.Add($"{question} [{first}] [{second}]");
+                Asked.Add(question);
+                return KeepTyped;
+            }));
             // F01: the MASTER's views of each detail - one each unless a test says otherwise - and the which-view question.
             Replace("_officeDocument", "KOR-Standard-Details-R24.rvt");
             Replace("_loadOccurrences", (Func<string, Task<IReadOnlyList<DetailOccurrenceChoice>>>)(number => Task.FromResult<IReadOnlyList<DetailOccurrenceChoice>>(
@@ -1785,6 +2036,19 @@ public sealed class ComposeGuideWindowTests
         internal List<string> Asked { get; } = new();
 
         internal bool AskAnswer { get; set; } = true;
+
+        /// <summary>Every two-answer question with its two buttons, and the answer: the first (keep what was typed) unless a test says otherwise.</summary>
+        internal List<string> Either { get; } = new();
+
+        internal bool KeepTyped { get; set; } = true;
+
+        /// <summary>A job set with its own general project instructions and one saved sheet.</summary>
+        internal void SeedJobSet(string name, string instructions)
+            => Save(new ProjectSetSave(null, "31180-01", name, instructions, "job"), null, new ProjectSheetSave(null, "Sheet of " + name, null, 914.4, 609.6,
+                new[] { Placed("KOR-D-01001", 20, 20, 200, 150) }));
+
+        /// <summary>The instructions each set of the job holds, as "name [instructions]".</summary>
+        internal string InstructionsOf(string job) => string.Join(" | ", _sets.Values.Where(s => s.Set.JobNumber == job).Select(s => $"{s.Set.Name} [{s.Set.Instructions}]"));
 
         /// <summary>F01: a detail's views in the MASTER, where a test gives more (or none); every which-view question and its choices; the answer.</summary>
         internal Dictionary<string, DetailOccurrenceChoice[]> Views { get; } = new(StringComparer.OrdinalIgnoreCase);
