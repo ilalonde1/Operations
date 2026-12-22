@@ -580,7 +580,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
+                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,

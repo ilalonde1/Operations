@@ -70,7 +70,7 @@ namespace Kor.Operations.Financials
             => string.IsNullOrWhiteSpace(org)
                 ? (periods is { Length: > 0 }
                     ? "CAD (" + fx.RatesNote(periods[0] / 100, periods[^1] / 100).TrimEnd('.') + ")"
-                    : "CAD (US dollars at each year's average rate)")
+                    : "CAD (US dollars at each year's rate)")
                 : OrgFx.IsUsaOrg(org) ? "USD" : "CAD";
 
         /// <summary>The org and currency in one phrase, for the labels and the drill captions.</summary>

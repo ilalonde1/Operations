@@ -98,13 +98,19 @@ namespace Kor.Operations.Financials
         }
         public Visibility SelectedClientFxSplitVisibility => string.IsNullOrWhiteSpace(_selectedClientFxSplit) ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>The jobs whose billed to date the split of a client covers: the jobs its Lifetime Billed counts. A row
+        /// listed only because the client is owed on ANOTHER client's job (IsReceivableOnly) adds nothing to Lifetime Billed,
+        /// so it is left out here too, or the split's total would exceed the figure beside it (second review 22 Dec, B2).</summary>
+        internal static IReadOnlyList<string> BilledJobsOf(ClientRollupRow client)
+            => client.Projects.Where(p => !p.IsReceivableOnly).Select(p => p.Wbs1).ToList();
+
         internal async Task LoadSelectedClientFxSplitAsync(ClientRollupRow? client)
         {
             SelectedClientFxSplit = "";
-            if (client is null || client.Projects.Count == 0) return;
+            if (client is null || BilledJobsOf(client).Count == 0) return;
             try
             {
-                var text = await _svc.BilledSplitTextAsync(client.Projects.Select(p => p.Wbs1), CancellationToken.None).ConfigureAwait(true);
+                var text = await _svc.BilledSplitTextAsync(BilledJobsOf(client), CancellationToken.None).ConfigureAwait(true);
                 if (ReferenceEquals(_selectedClient, client)) SelectedClientFxSplit = text;   // a slower answer for a client no longer open is dropped
             }
             catch (Exception ex)

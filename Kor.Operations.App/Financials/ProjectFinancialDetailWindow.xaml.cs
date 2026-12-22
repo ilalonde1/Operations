@@ -20,6 +20,7 @@ namespace Kor.Operations.Financials
         private readonly double _billedToDate;
         /// <summary>Finding 7: the window shows CAD, so a USA job's fees and invoices are converted as they are read.</summary>
         private readonly double _fx;
+        private readonly FxRates? _rates;   // the read the job's row was converted on: the split by year uses it too (second review, N2)
         private bool _teamLoaded;
         private bool _teamLoading;
         private bool _feeBreakdownExpanded;
@@ -34,6 +35,7 @@ namespace Kor.Operations.Financials
             _hoursIncomplete = project.HoursIncomplete;   // the pre-2019 labour rule: no dollars per hour on any line of this job
             _billedToDate = project.FeeBilledCad;
             _fx = project.Fx;
+            _rates = project.Rates;
 
             TeamBreakdownGrid.ItemsSource = _teamRows;
             DataContext = new ProjectFinancialDetailVm(project);
@@ -46,7 +48,7 @@ namespace Kor.Operations.Financials
         {
             try
             {
-                var text = await Kor.Operations.Services.AppServices.Get<FinancialsService>().BilledSplitTextAsync(new[] { _wbs1 }, System.Threading.CancellationToken.None);
+                var text = await Kor.Operations.Services.AppServices.Get<FinancialsService>().BilledSplitTextAsync(new[] { _wbs1 }, System.Threading.CancellationToken.None, _rates);
                 FxSplitText.Text = text;
                 FxSplitText.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
             }
@@ -812,7 +814,7 @@ ORDER BY TotalHours DESC";
 
                 // Finding 7: every amount in CAD, as on the Overview.
                 var fx = p?.Fx ?? 1.0;
-                CurrencyNote = fx == 1.0 ? "Amounts in CAD." : $"Amounts in CAD; this is a US job, converted from USD at {fx.ToString("0.####", CultureInfo.InvariantCulture)}.";
+                CurrencyNote = fx == 1.0 ? "Amounts in CAD." : $"Amounts in CAD; this is a US job, converted from USD at {FxRates.RateText((decimal)fx)}.";
                 FixedFee = (p?.Fee ?? 0.0) * fx;
                 Fee = p?.TotalFeeCad ?? 0.0;
                 FeeBilled = (p?.FeeBilled ?? 0.0) * fx;

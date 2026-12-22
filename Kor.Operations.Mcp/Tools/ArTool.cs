@@ -40,7 +40,7 @@ public sealed class ArTool
         "invoices with daysPastDue + client name. " +
         "Wraps ArFinancialsService (same code path as the WPF AR tile), so numbers match by construction. " +
         "Use this instead of querying AR + PR + Clendor directly - the canonical version applies the " +
-        "Org-bucketed FX conversion (USA -> CAD at the average rate of the current year: a balance converts in the year of its date) that ad-hoc SUMs miss.")]
+        "Org-bucketed FX conversion (USA -> CAD at the current year's rate: a balance converts in the year of its date) that ad-hoc SUMs miss.")]
     public async Task<string> GetArAsync(CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -130,7 +130,7 @@ public sealed class ArTool
                 "The balances include the GST on the invoices; billings do not, so AR set against billings (DSO, AR/Invoiced) reads higher by the tax. " +
                 "Scope: every job, the staff, partner and intercompany numbers included (the Clients screen counts client jobs only). " +
                 "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
-                "the average US dollar rate of the current year, a balance at today's date). Over60 = balances where DATEDIFF(day, " +
+                "the US dollar rate of the current year, a balance at today's date). Over60 = balances where DATEDIFF(day, " +
                 "COALESCE(DueDate, InvoiceDate), Today) > 60. Project rows aggregated by WBS1 + Org " +
                 "(FX applied per row). Invoice detail joins Clendor for client name. " +
                 "Aging anchor is COALESCE(DueDate, InvoiceDate) - same anchor used by the CRM and " +

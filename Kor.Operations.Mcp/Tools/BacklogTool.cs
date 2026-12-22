@@ -83,7 +83,7 @@ public sealed class BacklogTool
                     "{4001,4003,4210,4220,4240}. feeBilled is the part in months Deltek has posted for the job, " +
                     "unpostedFeeBilled the part in months it has not (information only); Billed is their sum. " +
                     "Backlog = TotalFee - Billed. FX: USA-org projects " +
-                    "converted to CAD-equivalent before summing, at the average US dollar rate of the current year (backlog is a position as of today). " +
+                    "converted to CAD-equivalent before summing, at the US dollar rate of the current year (backlog is a position as of today). " +
                     "PercentBilled denominator is TotalFee. Drilldown rows JOIN PR + Clendor + EMMain " +
                     "for resolved names - surface clientName, NEVER raw clientId.",
                 durationMs = (int)sw.ElapsedMilliseconds,

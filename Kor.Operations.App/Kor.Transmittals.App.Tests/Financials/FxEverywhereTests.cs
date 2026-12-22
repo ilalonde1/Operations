@@ -201,7 +201,7 @@ public sealed class FxEverywhereTests
         Assert.Equal("CAD (US dollars at each year's average rate: 2025 1.3985; 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026))",
             PnlPresenterParts.Currency(null, Fx, new[] { 202511, 202512, 202601 }));
         Assert.Equal("USD", PnlPresenterParts.Currency("USA", Fx, new[] { 202601 }));
-        Assert.Equal("CAD (US dollars at each year's average rate)", PnlPresenterParts.Currency("", Fx));
+        Assert.Equal("CAD (US dollars at each year's rate)", PnlPresenterParts.Currency("", Fx));
 
         var window = FinancialsViewModel.FxRateNoteFor(Fx);
         Assert.StartsWith("US dollars at the 2026 average rate: 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", window, StringComparison.Ordinal);

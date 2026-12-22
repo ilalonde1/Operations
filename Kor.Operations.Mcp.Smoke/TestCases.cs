@@ -30,7 +30,7 @@ internal static class TestCases
         new(
             "Combined Apr-2024 expenses",
             "What were combined firm-wide Billed P&L expenses for April 2024? Give the total.",
-            "Billed P&L screen. Org filter: all orgs (CAD, USA, BCC). Amounts in CAD (US dollars at each year's average rate). Range: 2024-04-01 to 2024-04-30.",
+            "Billed P&L screen. Org filter: all orgs (CAD, USA, BCC). Amounts in CAD (US dollars at each year's rate). Range: 2024-04-01 to 2024-04-30.",
             ["get_billed_pnl"],
             sp => new BilledPnLCombinedCalibrator((SmokeServices)sp)),
         new(

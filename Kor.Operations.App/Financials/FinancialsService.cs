@@ -262,24 +262,26 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
         /// never for every grid row. Null when none of the jobs is a US-dollar job with an invoice: no split is shown.
         /// The rates are the snapshot's own read, so the split and the total it opens from rest on one read.
         /// </summary>
-        internal async Task<FxYearSplit?> GetBilledSplitByYearAsync(IReadOnlyList<string> wbs1s, CancellationToken ct)
+        internal async Task<FxYearSplit?> GetBilledSplitByYearAsync(IReadOnlyList<string> wbs1s, CancellationToken ct, FxRates? rates = null)
         {
             ct.ThrowIfCancellationRequested();
             var list = wbs1s.Select(w => (w ?? string.Empty).Trim()).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (list.Count == 0) return null;
             var (factory, catalog) = Deltek();
-            var fx = LoadFx;
+            // The read the total on screen was converted on, when the caller holds it (a job's row carries its own); else this
+            // service's snapshot read. A service that has loaded no snapshot takes a read now (the Billings detail of the tiles).
+            var fx = rates ?? LoadFx;
             var byYear = await Task.Run(() => LoadUsaBilledByYearSync(factory, catalog, list, ct), ct).ConfigureAwait(false);
             return FxYearSplit.Build(fx, byYear);
         }
 
         /// <summary>The split as the text a detail shows: "" when there is none to show (Canadian-dollar jobs), and a plain
         /// sentence when it could not be read. Never throws except on cancel.</summary>
-        internal async Task<string> BilledSplitTextAsync(IEnumerable<string> wbs1s, CancellationToken ct)
+        internal async Task<string> BilledSplitTextAsync(IEnumerable<string> wbs1s, CancellationToken ct, FxRates? rates = null)
         {
             try
             {
-                var split = await GetBilledSplitByYearAsync(wbs1s.ToList(), ct).ConfigureAwait(false);
+                var split = await GetBilledSplitByYearAsync(wbs1s.ToList(), ct, rates).ConfigureAwait(false);
                 return split?.ToText() ?? "";
             }
             catch (OperationCanceledException) { throw; }
@@ -631,6 +633,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     BilledPerHoursWithUnposted = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
                     UsdToCadRate = UsdToCadRate,
+                    Rates = LoadFx,   // the read this row was converted on: its detail window splits by year on the same read
                 };
                 row.BudgetPeerCount = peerCount;
                 row.BudgetSource = budgetSource;
@@ -2222,6 +2225,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         /// <summary>The rate the snapshot was built with.</summary>
         public double UsdToCadRate { get; set; } = FxRates.UnloadedRate;
         public double Fx => OrgFx.IsUsaOrg(Org) ? UsdToCadRate : 1.0;
+        // The one read of the US dollar rule this row was converted on (set by the snapshot load); null on a row built by hand.
+        public FxRates? Rates { get; set; }
         public double TotalFeeCad => TotalFee * Fx;
         public double FeeBilledCad => FeeBilledWithUnposted * Fx;
         public double SupplierCostCad => SubconsultantCost * Fx;

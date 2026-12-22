@@ -46,6 +46,13 @@ To withdraw one: DELETE FROM dbo.FxYearFinalRate WHERE RateYear = 2026;  (the ye
 Until this script is applied the app and the MCP server convert exactly as they did before (the configured
 rates), say the rate tables are not set up, and mark every converted figure provisional. Nothing fails.
 
+CHANGES EVEN BEFORE 017 (with the app and MCP release that carries the rule, whether or not this script has run):
+  - Partner Financials, the 2026 page: the 2025 rows of the year-over-year convert at the configured 2025 rate, not at
+    the 2026 one as before, so the two partner pages agree on 2025. Accepted by the lead on 22 Dec 2026.
+  - Every converted figure is marked provisional and names the configured rate as configured, not as an average.
+  - Nothing else moves until the tables hold rates: every other figure converts at the configured rates as before
+    (live comparison of 22 Dec 2026: 1,236 of 1,242 cases match with the tables absent).
+
 APPLY as sa on KOR-APP01\SQLEXPRESS, database KorTransmittals, on Ian's yes, BEFORE or AFTER the FileSync
 service that carries the job is deployed (either order is safe: without the row the job skips; without the
 runner a manual fire lands on the no-op runner). The first run of the job fills dbo.FxDailyRate from the
