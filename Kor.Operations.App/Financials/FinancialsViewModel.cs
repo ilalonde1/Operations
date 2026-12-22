@@ -473,8 +473,32 @@ namespace Kor.Operations.Financials
         // Before any load has finished there are no rows to name, so it is the scope picked (it read Watchlist whatever was picked).
         internal string ShownScopeKey => (_shownWatchlistOnly ?? _showWatchlistOnly) ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
         internal string ShownScopeLabel => (_shownWatchlistOnly ?? _showWatchlistOnly) ? "Watchlist" : "All Active";
+
+        /// <summary>
+        /// The Executive Summary tab was pressed. D03 (Codex 20 Dec): the summary is built from the rows on screen and labelled
+        /// with THEIR scope; with nothing loaded there is no count to state, so the scope line is left out.
+        /// B8 (row 10464, 21 Dec): while another scope is being read its button is already lit, so nothing is rebuilt from the
+        /// rows of the scope before: the read that is running builds the summary for the new scope, or goes back if it fails.
+        /// </summary>
+        internal Task ShowExecutiveSummaryAsync()
+        {
+            SectionIndex = 1;
+            if (IsSwitchingScope) return Task.CompletedTask;
+            if (LastSnapshot is null) ExecutiveSummary.SetScope("", 0);
+            else ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);
+            return ExecutiveSummary.RefreshAsync(
+                forceRefresh: false,
+                existingSnapshot: LastSnapshot,
+                existingTrend: LastSnapshot is null ? null : PortfolioTrend.ToArray(),
+                existingUtilRows: LastSnapshot is null ? null : UtilizationRows.ToArray(),
+                ct: CancellationToken.None,
+                trendScope: ShownScopeKey);
+        }
         /// <summary>The line under the title of the utilization export: which jobs and which currency, as in PM Tools.</summary>
         internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate);
+        /// <summary>B3 (row 10464): the line for a workbook of the filtered capacity list: the filter, the jobs listed and the jobs in scope.</summary>
+        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate, listed,
+            Kor.Operations.PMTools.PmToolsExportService.FilterWords(("PM", SelectedUtilizationPm), ("risk", SelectedUtilizationRisk), ("search", UtilizationSearchText)));
 
         /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
         public bool IsAppliedTargetRateBudget => _appliedTargetRateBudget;

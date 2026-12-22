@@ -129,15 +129,17 @@ namespace Kor.Operations.PMTools
         public Visibility DataStateVisibility => DataStateMessage.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>Round 1, 18: which jobs the figures cover, said in both windows and in every export.</summary>
-        public string ScopeText => _shownWatchlistOnly switch
-        {
-            null => "",
-            true => $"Deltek hot list only: {ProjectRows.Count:N0} job{(ProjectRows.Count == 1 ? "" : "s")}, not every active job.",
-            false => $"All active jobs: {ProjectRows.Count:N0}.",
-        };
+        public string ScopeText => PmToolsExportService.ScopeLine(_shownWatchlistOnly, ProjectRows.Count);
         public string ProjectCountLabel => _shownWatchlistOnly == true ? "Hot-List Projects" : "Active Projects";
         /// <summary>The line under the title of the PM Tools workbooks: the scope and the currency.</summary>
         internal string ExportBasis => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate);
+        /// <summary>B3 (row 10464): the line for a workbook of a filtered list: the filter, the jobs listed and the jobs in scope.</summary>
+        internal string ExportBasisFor(int listed, string filter) => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate, listed, filter);
+        internal string UtilizationFilterWords => PmToolsExportService.FilterWords(("PM", _selectedUtilizationPm), ("risk", _selectedUtilizationRisk), ("search", _utilizationSearchText));
+        internal string GroupsFilterWords => PmToolsExportService.FilterWords(("phase", _selectedPhase), ("construction type", _selectedConstructionType),
+            ("my projects only, PM", _showMyProjectsOnly && !string.IsNullOrEmpty(_currentUserName) ? _currentUserName : null), ("search", _projectSearchText));
+        /// <summary>The PM Groups and meeting workbooks: the jobs in the groups shown (a job under two drafters counts once).</summary>
+        internal string GroupsExportBasis => ExportBasisFor(PmGroups.SelectMany(g => g.Projects).Select(p => p.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(), GroupsFilterWords);
 
         private void NotifyDataState()
         {

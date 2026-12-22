@@ -314,7 +314,7 @@ namespace Kor.Operations.PMTools
                 var groups = _vm.PmGroups.ToList();
                 var byDm = _vm.GroupByDraftingManager;
                 var byDrafter = _vm.GroupByDrafter;
-                var basis = _vm.ExportBasis;
+                var basis = _vm.GroupsExportBasis;
                 await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
                     () => Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, basis, byDm, byDrafter)),
                     () => OpenExportedWorkbook(path),
@@ -453,7 +453,7 @@ namespace Kor.Operations.PMTools
 
             var groups = _vm.PmGroups.ToList();
             var notes = _meetingPanel.MeetingNotes ?? string.Empty;
-            var basis = _vm.ExportBasis;
+            var basis = _vm.GroupsExportBasis;
             var path = sfd.FileName;
 
             await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
