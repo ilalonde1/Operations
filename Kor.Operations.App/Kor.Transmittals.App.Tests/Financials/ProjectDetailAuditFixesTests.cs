@@ -18,6 +18,16 @@ namespace Kor.Operations.App.Tests.Financials;
 /// </summary>
 public sealed class ProjectDetailAuditFixesTests
 {
+    /// <summary>Row 10464: an undated timesheet line showed as day "01", "Mon Jan 01, 0001" in its tooltip.</summary>
+    [Fact]
+    public void AnUndatedTimesheetLine_SaysNoDate()
+    {
+        var undated = new TimesheetDayEntry { Date = null, Hours = 2 };
+        Assert.Equal("no date", undated.DisplayDay);
+        Assert.StartsWith("No date", undated.Tooltip, System.StringComparison.Ordinal);
+        Assert.Equal("07", new TimesheetDayEntry { Date = new System.DateTime(2026, 12, 7) }.DisplayDay);
+    }
+
     [Fact]
     public void D85_DisciplineShares_AreOfTheHoursInTheGrid()
     {

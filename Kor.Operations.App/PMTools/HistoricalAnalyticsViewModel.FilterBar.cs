@@ -139,13 +139,23 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        /// <summary>Puts a picked year with no jobs in the Opened list (newest first, after "All"), so the box can show it.</summary>
+        private void ListYear(string year)
+        {
+            if (!int.TryParse(year, NumberStyles.None, CultureInfo.InvariantCulture, out var y) || YearOptions.Contains(year)) return;
+            var at = 1;
+            while (at < YearOptions.Count && int.TryParse(YearOptions[at], out var listed) && listed > y) at++;
+            YearOptions.Insert(at, year);
+        }
+
         /// <summary>Sets status, data and year as given and every other filter to its default, then filters once.</summary>
         private void SetFilters(string status, string data, string year, bool yearMayBeEmpty = false)
         {
             _selectedStatus = status;
             _selectedHoursFilter = HoursFilterOptions.Contains(data) ? data : DefaultHoursFilter;
             // D26: a year with no jobs is still that year (0 shown, its tag says which), never silently every year.
-            _selectedYear = YearOptions.Contains(year) || (yearMayBeEmpty && int.TryParse(year, out _)) ? year : "All";
+            if (yearMayBeEmpty) ListYear(year);
+            _selectedYear = YearOptions.Contains(year) ? year : "All";
             _selectedPm = "All";
             _selectedDraftingMgr = "All";
             _selectedConstructionType = "All";

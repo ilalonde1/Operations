@@ -534,7 +534,7 @@ namespace Kor.Operations.PMTools
             };
             if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
-                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). D29 (20 Dec): combined only when the pair is on the approved list (KorTransmittals EmployeeIdentityLink), never by name alone."));
+                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the pair is on the approved list (KorTransmittals EmployeeIdentityLink), never by name alone."));
             // D29: a same-name earlier ID that is NOT approved is shown, not counted.
             var suggested = _identitySuggestions
                 .Where(kv => string.Equals(kv.Value, row.EmployeeId, StringComparison.OrdinalIgnoreCase)
@@ -561,11 +561,11 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
             foreach (var w in row.Working.Take(25))
                 metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
-                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours, over its whole life = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00} (D39). This person's hours here in the period: {w.Hours:N0}."));
+                    $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours, over its whole life = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00}. This person's hours here in the period: {w.Hours:N0}."));
             if (row.Working.Count > 25)
                 metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
             metrics.Add(DetailMetric.Explanation(
-                "How the grade works (row 10365):\n\n" +
+                "How the grade works:\n\n" +
                 $"1. Period: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
                 $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave taken out). BD helps, but less than directly billable work.\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant (tested 21 Dec 2026: it predicts results on new jobs moderately, 0.39 out of 1, against 0.36 for a plain average). It comes with an 80% range.\n" +
@@ -782,6 +782,9 @@ namespace Kor.Operations.PMTools
                                   .Distinct()
                                   .OrderByDescending(y => y))
                 YearOptions.Add(y);
+            // The one year that may be picked with no jobs in it ("Year before") stays picked, and listed, over a reload.
+            if (YearOptions.Count > 1 && int.TryParse(YearOptions[1], out var latest) && int.TryParse(savedYear, out var saved) && saved == latest - 1)
+                ListYear(savedYear);
             _selectedYear = YearOptions.Contains(savedYear) ? savedYear : "All";
             OnPropertyChanged(nameof(SelectedYear));
 

@@ -258,5 +258,10 @@ public sealed class HistoricalFilterBarTests
         Assert.Equal("2025", vm.SelectedYear);
         Assert.Contains("Year: 2025", vm.ActiveFilterChips.Select(c => c.Text));
         Assert.Equal("0 of 1 projects shown", vm.FilterCountText);
+        // Row 10464: the Opened list can show the year picked, and a reload keeps it.
+        Assert.Equal(new[] { "All", "2026", "2025" }, vm.YearOptions);
+        vm.SetRows(new List<HistoricalProjectRow> { Job("26001", "Only", "A", 2026, 50_000, 80, "Alice") });
+        Assert.Equal("2025", vm.SelectedYear);
+        Assert.Contains("2025", vm.YearOptions);
     }
 }

@@ -563,7 +563,7 @@ ORDER BY TransDate";
                         monthTotal += total;
                         days.Add(new TimesheetDayEntry
                         {
-                            Date = d.Date ?? DateTime.MinValue,
+                            Date = d.Date,
                             Hours = total,
                             OvtHrs = d.Ovt + d.SpecialOvt,
                             Comment = d.Comment,
@@ -1034,17 +1034,18 @@ ORDER BY TotalHours DESC";
 
     internal sealed class TimesheetDayEntry
     {
-        public DateTime Date { get; init; }
+        /// <summary>Null for a line Deltek holds without a date.</summary>
+        public DateTime? Date { get; init; }
         public double Hours { get; init; }
         public double OvtHrs { get; init; }
         public string? Comment { get; init; }
-        public string DisplayDay => Date.ToString("dd");
+        public string DisplayDay => Date?.ToString("dd") ?? "no date";
         public string DisplayHours => $"{Hours:N1}";
         public string Tooltip
         {
             get
             {
-                var line = $"{Date:ddd MMM dd, yyyy} — {Hours:N1} hrs";
+                var line = $"{Date?.ToString("ddd MMM dd, yyyy") ?? "No date"} — {Hours:N1} hrs";
                 if (OvtHrs > 0) line += $" ({Hours - OvtHrs:N1} reg + {OvtHrs:N1} ovt)";
                 if (!string.IsNullOrWhiteSpace(Comment)) line += $"\n{Comment}";
                 return line;

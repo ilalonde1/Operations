@@ -629,7 +629,7 @@
                     </Style>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Project Manager" Binding="{Binding Pm}" Width="*"
+                    <DataGridTextColumn Header="Project Manager" Binding="{Binding Pm}" Width="*" MinWidth="140"
                                         ToolTipService.ToolTip="Aggregated metrics across all visible projects for this project manager"/>
                     <DataGridTextColumn Header="#" Binding="{Binding ProjectCount}" Width="40"
                                         ToolTipService.ToolTip="Number of projects managed">
@@ -699,7 +699,7 @@
                     </Style>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Drafting Manager" Binding="{Binding Pm}" Width="*"
+                    <DataGridTextColumn Header="Drafting Manager" Binding="{Binding Pm}" Width="*" MinWidth="140"
                                         ToolTipService.ToolTip="Aggregated metrics across all visible projects for this drafting manager"/>
                     <DataGridTextColumn Header="#" Binding="{Binding ProjectCount}" Width="40"
                                         ToolTipService.ToolTip="Number of projects managed">
@@ -788,7 +788,7 @@
                     </Style>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Employee" Binding="{Binding EmployeeName}" Width="*">
+                    <DataGridTextColumn Header="Employee" Binding="{Binding EmployeeName}" Width="*" MinWidth="140">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="Employee name from Deltek"/></Style>
                         </DataGridTextColumn.HeaderStyle>
@@ -865,7 +865,7 @@
                     </Style>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Fee Band" Binding="{Binding Band}" Width="*"
+                    <DataGridTextColumn Header="Fee Band" Binding="{Binding Band}" Width="*" MinWidth="120"
                                         ToolTipService.ToolTip="Projects grouped by fee range"/>
                     <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="65"
                                         ToolTipService.ToolTip="Number of projects in this group">
@@ -888,7 +888,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours (D103).">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
@@ -959,7 +959,7 @@
                     </Style>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Construction Type" Binding="{Binding ConstructionType}" Width="*"
+                    <DataGridTextColumn Header="Construction Type" Binding="{Binding ConstructionType}" Width="*" MinWidth="200"
                                         ToolTipService.ToolTip="Structural system type from Deltek"/>
                     <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="65"
                                         ToolTipService.ToolTip="Number of projects in this group">
@@ -982,7 +982,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours (D103).">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
@@ -1098,7 +1098,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
-                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours (D103).">
+                                        ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
@@ -1483,7 +1483,7 @@
                                       HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                       HorizontalGridLinesBrush="#E5E7EB" RowHeight="22" FontSize="11"
                                       MaxHeight="200" BorderThickness="1" BorderBrush="#E5E7EB" Background="White"
-                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                       Margin="0,0,0,8">
                                 <DataGrid.ColumnHeaderStyle>
                                     <Style TargetType="DataGridColumnHeader">
@@ -1498,7 +1498,7 @@
                                 </DataGrid.ColumnHeaderStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="70"/>
-                                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="150"/>
                                     <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat='$\{0:#,##0\}'}" Width="75">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
@@ -1536,7 +1536,7 @@
                                       HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                       HorizontalGridLinesBrush="#E5E7EB" RowHeight="20" FontSize="11"
                                       MaxHeight="180" BorderThickness="1" BorderBrush="#E5E7EB" Background="White"
-                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                       Margin="0,0,0,4">
                                 <DataGrid.ColumnHeaderStyle>
                                     <Style TargetType="DataGridColumnHeader">
@@ -1552,11 +1552,11 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Period" Binding="{Binding Period}" Width="70"
                                                         ToolTipService.ToolTip="Accounting period (YYYYMM format)"/>
-                                    <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat='$\{0:#,##0\}'}" Width="*"
+                                    <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat='$\{0:#,##0\}'}" Width="*" MinWidth="90"
                                                         ToolTipService.ToolTip="Fee billed in this period">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='$\{0:#,##0\}'}" Width="*"
+                                    <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='$\{0:#,##0\}'}" Width="*" MinWidth="90"
                                                         ToolTipService.ToolTip="Amount invoiced to client in this period">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>

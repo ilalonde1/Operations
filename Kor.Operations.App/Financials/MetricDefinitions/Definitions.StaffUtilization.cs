@@ -19,7 +19,7 @@ internal static partial class FinancialMetricDefinitions
                 "↑ = 4-wk avg > period avg × 1.10 (more than 10% above baseline)\n" +
                 "↓ = 4-wk avg < period avg × 0.90 (more than 10% below baseline)\n" +
                 "→ = within ±10% of the period baseline (stable)\n" +
-                "— = no trend: nothing logged in the period, or the period is 4 weeks (it would compare the 4 weeks with themselves; D41, Codex 20 Dec)"
+                "— = no trend: nothing logged in the period, or the period is 4 weeks (it would compare the 4 weeks with themselves)"
         };
         d["StaffUtil_ThisWeek"] = new FinancialMetricDefinition
         {
@@ -122,7 +122,7 @@ internal static partial class FinancialMetricDefinitions
             Key = "StaffUtil_Projects", Category = "Staff",
             DisplayName = "Project Count (period)",
             Description =
-                "WHAT:\nNumber of distinct real jobs this person logged hours to over the chosen period (12 weeks unless changed). Overhead and leave codes (WBS1 starting with a letter, 9-letter or 99) are not jobs and are not counted (D41, Codex 20 Dec).\n\n" +
+                "WHAT:\nNumber of distinct real jobs this person logged hours to over the chosen period (12 weeks unless changed). Overhead and leave codes (WBS1 starting with a letter, 9-letter or 99) are not jobs and are not counted.\n\n" +
                 "WHY IT MATTERS:\nVery high project counts can indicate excessive context-switching overhead, coordination cost, and diluted focus. Very low counts (1–2) may indicate good focus or narrow specialization.\n\n" +
                 "HOW IT IS CALCULATED:\nCOUNT(DISTINCT WBS1) over real job numbers in tkDetail on the period's dates ending today (today included, nothing dated after it).",
             Formula = "COUNT(DISTINCT WBS1 WHERE WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%' AND TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
@@ -132,7 +132,7 @@ internal static partial class FinancialMetricDefinitions
             Key = "StaffUtil_UtilizationPct", Category = "Staff",
             DisplayName = "Utilization %",
             Description =
-                "WHAT:\nHow fully a staff member's available time is being used relative to the 37.5 hr/week full-time standard. Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides (D41, Codex 20 Dec: a week all on leave read High).\n\n" +
+                "WHAT:\nHow fully a staff member's available time is being used relative to the 37.5 hr/week full-time standard. Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides.\n\n" +
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks in the period - leave hours).\n" +
                 "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\").\n\n" +
