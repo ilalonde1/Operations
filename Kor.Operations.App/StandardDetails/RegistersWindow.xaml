@@ -32,14 +32,17 @@
 
             <Border Grid.Row="0" Background="{StaticResource DialogHero}" CornerRadius="10,10,0,0" Padding="14,12">
                 <StackPanel>
-                    <TextBlock Text="Standards Registers" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TitleText" Text="Standards Registers" FontSize="17" FontWeight="SemiBold"/>
                     <TextBlock x:Name="SubtitleText" TextWrapping="Wrap"
                                Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
                 </StackPanel>
             </Border>
 
             <TabControl Grid.Row="1" Margin="12,10,12,6" BorderThickness="0" Background="Transparent">
-                <TabItem Header="Details Register">
+                <!-- Ian 22 Dec (Griffin 4): the three registers are the gatekeeper's. Opened from Tools > My proposals, or by anyone who is
+                     not a gatekeeper, the window is its Proposals tab alone (RegistersWindow.ProposalsOnly): the other three are not shown
+                     and not loaded. -->
+                <TabItem x:Name="DetailsTab" Header="Details Register">
                     <Grid Margin="0,10,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -83,7 +86,7 @@
                     </Grid>
                 </TabItem>
 
-                <TabItem Header="Components Register">
+                <TabItem x:Name="ComponentsTab" Header="Components Register">
                     <Grid Margin="0,10,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>

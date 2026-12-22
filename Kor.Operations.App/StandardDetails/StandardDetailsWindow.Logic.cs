@@ -1483,22 +1483,28 @@ public partial class StandardDetailsWindow
         return text.ToString();
     }
 
+    /// <summary>Gatekeeper > Registers and catalogue history (Ian 22 Dec, Griffin 4: out of Tools). The window itself shows the three
+    /// registers to a gatekeeper only, so the old hidden RegistersButton wired here cannot show them to anyone else either.</summary>
     private async void Registers_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: false);
 
     /// <summary>Row 10369: the gatekeeper's Proposals list is the Registers' Proposals tab (the window that already lists, approves and
     /// rejects with a reason); Accept on a new detail runs the existing Add detail from here.</summary>
     private async void Proposals_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: true);
 
-    private async Task OpenRegistersAsync(bool showProposals)
+    /// <summary>Tools > My proposals, for everyone (Ian 22 Dec): the same window with its Proposals tab alone, on the person's own proposals.</summary>
+    private async void MyProposals_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: true, proposalsOnly: true);
+
+    private async Task OpenRegistersAsync(bool showProposals, bool proposalsOnly = false)
     {
         if (_repo == null || _korStandardsRepo == null)
         {
-            MessageBox.Show(this, "KorStandards catalog is not configured; the registers are unavailable.", "Standard Details — Registers", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, proposalsOnly ? "KorStandards catalog is not configured; your proposals are unavailable." : "KorStandards catalog is not configured; the registers are unavailable.",
+                proposalsOnly ? "Standard Details — My proposals" : "Standard Details — Registers", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         var dlg = new RegistersWindow(_korStandardsRepo, _repo, _promoterRepo, _policy?.CanApproveOrReject() == true, _userIdentity, _masterPublishOptions,
-            MayDecide ? async proposal => (await AddDetailsAsync(proposal)).FirstOrDefault() : null, showProposals) { Owner = this };
+            MayDecide ? async proposal => (await AddDetailsAsync(proposal)).FirstOrDefault() : null, showProposals, proposalsOnly) { Owner = this };
         dlg.ShowDialog();
         await ShowProposalCountAsync();
     }
@@ -1556,7 +1562,7 @@ public partial class StandardDetailsWindow
         // so `throw` always rethrows the original failure, never a cleanup error (DeleteFiles on a locked file: A_failed_cleanup_is_logged_and_never_hides_the_original).
         catch { if (dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); throw; }
         if (!ok && dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); // nothing was proposed, so its copied drawing goes too
-        SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
+        SetActivityMessage(ok ? $"{message} You see the outcome under Tools > My proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
         if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         await ShowProposalCountAsync();
     }
@@ -1738,11 +1744,13 @@ public partial class StandardDetailsWindow
     /// <summary>
     /// The whole filtered list as ONE PDF for Bluebeam markup, built from the store at the moment of the
     /// click. Never saved anywhere but the viewer's temp folder, so there is no package to keep current:
-    /// every engineer who clicks gets the set as it is right now. Decisions still go through Approve /
-    /// Reject here; the marked-up PDF is what the gatekeeper works from in Revit.
+    /// whoever clicks gets the set as it is right now. Decisions still go through Approve /
+    /// Reject here; the marked-up PDF is what the gatekeeper works from in Revit. The gatekeeper's alone since Ian's ruling of
+    /// 22 Dec on Griffin 1.3 (the button is shown by ShowForRole); an engineer has Make PDF and each collection's Open PDF.
     /// </summary>
     private async void OpenReviewSet_Click(object sender, RoutedEventArgs e)
     {
+        if (!MayDecide) return; // the button is not shown to anyone else; a click raised some other way does nothing
         var rows = CatalogRows.Where(x => x.IsDetail).ToList();
         if (rows.Count == 0)
         {

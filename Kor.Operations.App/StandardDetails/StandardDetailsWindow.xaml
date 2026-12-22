@@ -130,7 +130,7 @@
                          admins (StandardDetailsMenu), with a publisher-only section at its foot. Tools is the same for everyone. -->
                     <Button x:Name="GatekeeperButton" Margin="0,0,10,0" Visibility="Collapsed"
                             Style="{StaticResource ToolsButtonStyle}" Click="GatekeeperButton_Click"
-                            ToolTip="The gatekeeper's tasks: edit, retire, reconcile">
+                            ToolTip="The gatekeeper's tasks: proposals, edit, retire, reconcile, the registers">
                         <TextBlock x:Name="GatekeeperButtonText" Text="Gatekeeper  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
                         <Button.ContextMenu>
                             <ContextMenu>
@@ -142,6 +142,9 @@
                                 <MenuItem x:Name="RetireDetailMenuItem" Header="Retire detail..." Click="RetireDetail_Click"/>
                                 <Separator/>
                                 <MenuItem x:Name="ReconcileMenuItem" Header="Reconcile with the model..." Click="Reconcile_Click"/>
+                                <Separator/>
+                                <!-- Ian 22 Dec (Griffin 4): out of Tools, the gatekeeper's alone. -->
+                                <MenuItem x:Name="RegistersMenuItem" Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <Separator x:Name="PublisherSeparator" Visibility="Collapsed"/>
                                 <MenuItem x:Name="PublishMenuItem" Header="Publish to Master..." Click="PublishToMaster_Click" Visibility="Collapsed"/>
                                 <MenuItem x:Name="SaveLayoutMenuItem" Header="Save layout from Master..." Click="SaveLayout_Click" Visibility="Collapsed"
@@ -151,7 +154,7 @@
                     </Button>
                     <Button x:Name="ToolsButton"
                             Style="{StaticResource ToolsButtonStyle}" Click="ToolsButton_Click"
-                            ToolTip="Compose a sheet, add the KOR details to your Bluebeam, see the registers">
+                            ToolTip="Compose a sheet, add the KOR details to your Bluebeam, propose a detail and see your proposals">
                         <TextBlock Text="Tools  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
                         <Button.ContextMenu>
                             <ContextMenu>
@@ -160,11 +163,13 @@
                                 <MenuItem Header="Add KOR details to my Bluebeam" Click="AddToMyBluebeam_Click"
                                           ToolTip="Puts the four KOR Standard Details tool sets into your own Bluebeam, or brings yours up to date. Bluebeam must be closed."/>
                                 <Separator/>
-                                <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
                                 <!-- Refresh went (row 10472 W2 item 4): the list, its drawings and the proposals are read again by themselves when the catalogue moves. -->
-                                <Separator/>
+                                <!-- Registers and catalogue history went to the Gatekeeper menu (Ian 22 Dec, Griffin 4); an engineer keeps the one
+                                     part of that window that is theirs: their own proposals and how each was decided. -->
                                 <MenuItem x:Name="ProposeMenuItem" Header="Propose a detail..." Click="ProposeDetail_Click"
                                           ToolTip="A drawing you keep redrawing that is not in the catalogue? Propose it to the gatekeeper."/>
+                                <MenuItem x:Name="MyProposalsMenuItem" Header="My proposals..." Click="MyProposals_Click"
+                                          ToolTip="What you proposed, and how the gatekeeper decided each."/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -205,8 +210,10 @@
                          and never binds the button's own Padding, so a pinned Height clips the text
                          (this shipped at Height="32" against a 38px minimum) and Padding here does nothing. -->
                     <StackPanel x:Name="ListActionsPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Ian 22 Dec (Griffin 1.3): shown to gatekeepers only (ShowForRole, the test that shows Approve / Reject), so collapsed
+                         until the role is known. An engineer has Make PDF and each collection's Open PDF. -->
                     <Button x:Name="OpenReviewSetButton"
-                            VerticalAlignment="Center"
+                            VerticalAlignment="Center" Visibility="Collapsed"
                             Style="{StaticResource RejectButtonStyle}"
                             Click="OpenReviewSet_Click"
                             ToolTip="Open every detail in this list as one PDF in your PDF viewer, for markup. Built from the current store when you click.">

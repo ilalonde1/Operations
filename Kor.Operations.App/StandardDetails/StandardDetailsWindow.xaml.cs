@@ -157,7 +157,10 @@ public partial class StandardDetailsWindow : Window
     private void ShowForRole()
     {
         PurposeText.Text = Purpose(MayDecide);
-        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton, PartsTab); // Parts: by the same test as Approve / Reject (row 10472)
+        // Parts and Open list as PDF: by the same test as Approve / Reject (row 10472; Ian 22 Dec on Griffin 1.3 - an engineer has Make PDF
+        // and each collection's Open PDF, the whole list as one PDF is the gatekeeper's review set).
+        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton, PartsTab, OpenReviewSetButton);
+        SheetGroupsButton.Margin = new Thickness(MayDecide ? 8 : 0, 0, 0, 0); // alone at the right for an engineer: no gap beside a button that is not there
         ShowMenusFor(StandardDetailsMenu.Rights(_policy).MayApprove, CanSeeSaveLayout(_policy));
     }
 
@@ -167,7 +170,9 @@ public partial class StandardDetailsWindow : Window
     {
         Show(StandardDetailsMenu.ShowsGatekeeper(mayApprove, mayPublish), GatekeeperButton);
         Show(StandardDetailsMenu.ShowsPublisherSection(mayPublish), PublisherSeparator, PublishMenuItem, SaveLayoutMenuItem);
-        GatekeeperButton.ToolTip = mayPublish ? "The gatekeeper's tasks: edit, retire, reconcile, publish to the MASTER" : "The gatekeeper's tasks: edit, retire, reconcile";
+        GatekeeperButton.ToolTip = mayPublish
+            ? "The gatekeeper's tasks: proposals, edit, retire, reconcile, the registers, publish to the MASTER"
+            : "The gatekeeper's tasks: proposals, edit, retire, reconcile, the registers";
     }
 
     private static void Show(bool shown, params UIElement[] elements)

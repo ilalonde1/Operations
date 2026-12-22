@@ -193,7 +193,7 @@
                     </Border>
 
                     <!-- JOB SET (row 9666): the job's own sheets of approved details, saved in KorStandards (detail.ProjectSet). The job
-                         number stays outside ProjectSetPanel: someone who may not save sets still prints it on a personal PDF.
+                         number stays outside ProjectSetPanel: someone who may not save sets still needs it for a PDF (every sheet names its job).
                          ProjectSetPanel and Find sets are collapsed for anyone without the contributor role; the office standard
                          sheets only appear for the gatekeeper. Never saves to the MASTER. -->
                     <Border x:Name="JobSetOverlay" Grid.Row="2" VerticalAlignment="Top" Style="{StaticResource Group}" Visibility="Collapsed">
@@ -638,7 +638,9 @@
                                     ToolTip="One PDF of every saved sheet of the set, in order, each followed by its instructions: the handoff to the drafter."/>
                         </Border>
                         <Border Style="{StaticResource GuideRing}">
-                            <Button x:Name="CreatePdfSheetButton" MinWidth="130" Content="Create PDF sheet" VerticalAlignment="Center"
+                            <!-- 150 wide: as the lit step (someone who may not save sets ends on it) its words are bold and larger, and at
+                                 130 they ran to the button's right edge (looked at 22 Dec, the shared layout check). -->
+                            <Button x:Name="CreatePdfSheetButton" MinWidth="150" Content="Create PDF sheet" VerticalAlignment="Center"
                                     Style="{StaticResource ComposeButton}" Click="CreatePdfSheet_Click" ToolTipService.ShowOnDisabled="True"
                                     ToolTip="Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application."/>
                         </Border>

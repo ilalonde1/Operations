@@ -18,6 +18,7 @@ public sealed class ComposeGuideStateTests
 {
     private static readonly ProjectSetUiState Empty = new(false, false, false, false, false, false, 0, false, 0, -1);
     private static readonly ProjectSetUiState NoRight = Empty with { CanSaveSets = false };
+    private static readonly ProjectSetUiState NoRightJob = NoRight with { HasJobNumber = true };
     private static readonly ProjectSetUiState Office = Empty with { Office = true, HasJobNumber = true };
 
     private static IEnumerable<(string Name, ProjectSetUiState State, string Expected)> Table()
@@ -47,10 +48,13 @@ public sealed class ComposeGuideStateTests
         yield return Case("last detail removed from a saved sheet", saved with { PlacementCount = 0, ChangedSinceSave = true }, "Details", "Search", "Find a detail, then click Add.");
         yield return Case("details first, no job", Empty with { PlacementCount = 2, HasSheetName = true }, "Job", "JobNumber", "Type the job number.");
 
-        yield return Case("no right: empty", NoRight, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
-        yield return Case("no right: named", NoRight with { HasSheetName = true }, "Details", "Search", "Find a detail, then click Add.");
-        yield return Case("no right: added", NoRight with { HasSheetName = true, PlacementCount = 1 }, "Notes", "Notes", "Add a note beside any detail, or skip this.");
-        yield return Case("no right: skipped", NoRight with { HasSheetName = true, PlacementCount = 1, NotesSkipped = true }, "Pdf", "CreatePdf", "Click Create PDF sheet.");
+        // Ian 22 Dec (Griffin 3.1): every sheet names its job, so the job is the first step also for someone who may only make a PDF.
+        yield return Case("no right: empty", NoRight, "Job", "JobNumber", "Type the job number.");
+        yield return Case("no right: details first, no job", NoRight with { HasSheetName = true, PlacementCount = 1, NotesSkipped = true }, "Job", "JobNumber", "Type the job number.");
+        yield return Case("no right: job typed", NoRightJob, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
+        yield return Case("no right: named", NoRightJob with { HasSheetName = true }, "Details", "Search", "Find a detail, then click Add.");
+        yield return Case("no right: added", NoRightJob with { HasSheetName = true, PlacementCount = 1 }, "Notes", "Notes", "Add a note beside any detail, or skip this.");
+        yield return Case("no right: skipped", NoRightJob with { HasSheetName = true, PlacementCount = 1, NotesSkipped = true }, "Pdf", "CreatePdf", "Click Create PDF sheet.");
 
         var officeSet = Office with { HasChosenSet = true, SetsFound = true, SheetCount = 11 };
         var officeOpen = officeSet with { HasSheetName = true, HasShellNumber = true, PlacementCount = 12, IsUpdate = true };
@@ -117,7 +121,12 @@ public sealed class ComposeGuideStateTests
         Assert.Equal("✓ ✓ ✓ ✓ ✓ 6* 7", Marks(added with { HasNotes = true }));
         Assert.Equal("Job,Set,Name the sheet,Add details,Notes,Save,PDF", string.Join(",", Empty.Steps().Select(s => s.Label)));
         Assert.Equal("Set,Sheet,Change it,Update in set", string.Join(",", Office.Steps().Select(s => s.Label)));
-        Assert.Equal("Name the sheet,Add details,Notes,PDF", string.Join(",", NoRight.Steps().Select(s => s.Label)));
-        Assert.Contains("Create PDF sheet", Empty.Aside()); // a personal page needs no job, and the first step says so
+        Assert.Equal("Job,Name the sheet,Add details,Notes,PDF", string.Join(",", NoRight.Steps().Select(s => s.Label)));
+        Assert.Equal("1* 2 3 4 5", Marks(NoRight));
+        Assert.Equal("✓ 2* 3 4 5", Marks(NoRightJob));
+        // The first step says the job number is needed for every sheet; the "No job? Leave it empty" words are gone (Ian 22 Dec).
+        Assert.Equal("Every sheet needs it: it is printed on the PDF.", Empty.Aside());
+        Assert.Equal(Empty.Aside(), NoRight.Aside());
+        Assert.Equal("", NoRightJob.Aside());
     }
 }

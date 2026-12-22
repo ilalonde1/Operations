@@ -27,6 +27,11 @@ public partial class RegistersWindow : Window
     private readonly Func<ProposalRow, Task<string?>>? _addDetailForProposal;
     private readonly bool _showProposals;
 
+    /// <summary>Ian 22 Dec (Griffin 4): the window as its Proposals tab alone - asked for (Tools > My proposals), or because the person is
+    /// not a gatekeeper: the Details Register, the Components Register and the Catalogue history are the gatekeeper's, so no caller can
+    /// show them to anyone else. Those three are then not shown and not loaded.</summary>
+    internal bool ProposalsOnly { get; }
+
     internal RegistersWindow(
         KorStandardsReadRepository korRepo,
         StandardDetailsRepository txRepo,
@@ -35,10 +40,12 @@ public partial class RegistersWindow : Window
         string actorIdentity,
         StandardDetailsMasterPublishOptions? approvalOptions = null,
         Func<ProposalRow, Task<string?>>? addDetailForProposal = null,
-        bool showProposals = false)
+        bool showProposals = false,
+        bool proposalsOnly = false)
     {
         _addDetailForProposal = addDetailForProposal;
         _showProposals = showProposals;
+        ProposalsOnly = proposalsOnly || !canApproveReject;
         AskDeclineReason = what => RejectReason.AskDecline(this, what);
         _approvalOptions = approvalOptions; // N01: where an Approve reads the drawing it approves; none set up = Approve refuses
         _korRepo = korRepo ?? throw new ArgumentNullException(nameof(korRepo));
@@ -50,7 +57,8 @@ public partial class RegistersWindow : Window
         InitializeComponent();
 
         var canAct = _canApproveReject && _promoter != null;
-        SubtitleText.Text = Subtitle(canAct);
+        Title = TitleText.Text = Heading(ProposalsOnly, canAct);
+        SubtitleText.Text = Subtitle(canAct, ProposalsOnly);
         ApproveButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         RejectButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         ApprovalHint.Text = canAct
@@ -63,17 +71,31 @@ public partial class RegistersWindow : Window
         ShowOpenItem.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         ShowAllItem.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         _loadingProposals = true;
-        ProposalsShowCombo.SelectedIndex = canAct ? 0 : 1;
+        ProposalsShowCombo.SelectedIndex = canAct && !proposalsOnly ? 0 : 1; // My proposals starts on the person's own, a gatekeeper's too
+        ProposalsShowCombo.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed; // one choice is no choice: the heading says whose they are
         _loadingProposals = false;
         ProposalHint.Text = ProposalsHint(canAct);
-        if (_showProposals) ProposalsTab.IsSelected = true;
+        if (ProposalsOnly)
+        {
+            // A collapsed tab loses its header only: Proposals, selected, still shows its content, under the window's own heading.
+            foreach (var tab in new[] { DetailsTab, ComponentsTab, HistoryTab, ProposalsTab }) tab.Visibility = Visibility.Collapsed;
+        }
+
+        if (_showProposals || ProposalsOnly) ProposalsTab.IsSelected = true;
     }
 
-    private async void Window_Loaded(object sender, RoutedEventArgs e)
+    private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadShownAsync();
+
+    /// <summary>Reads what this view shows (on opening, and Refresh): the proposals, and the three registers only where they are shown.</summary>
+    private async Task LoadShownAsync()
     {
-        await LoadDetailsAsync(string.Empty);
-        await LoadComponentsAsync(string.Empty);
-        await LoadReviewHistoryAsync();
+        if (!ProposalsOnly)
+        {
+            await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
+            await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
+            await LoadReviewHistoryAsync();
+        }
+
         await LoadProposalsAsync();
     }
 
@@ -216,7 +238,7 @@ public partial class RegistersWindow : Window
         if (ProposalsGrid.SelectedItem is not ProposalDisplayRow { Row: var row } || !StandardDetailsFileStore.IsSharedPath(row.DrawingAt)) return;
         if (!System.IO.File.Exists(row.DrawingAt))
         {
-            MessageBox.Show(this, $"The attached drawing is not there any more:{Environment.NewLine}{row.DrawingAt}", "Standards Registers - Proposals", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, $"The attached drawing is not there any more:{Environment.NewLine}{row.DrawingAt}", ProposalsOnly ? Title : "Standards Registers - Proposals", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -363,9 +385,16 @@ public partial class RegistersWindow : Window
 
     /// <summary>The line under the title. It said "Read-only view" above Approve and Reject (walk 9 Dec, row 9677); it says
     /// read-only only when the buttons are not there.</summary>
-    internal static string Subtitle(bool canApproveReject) => canApproveReject
-        ? "Both registers the engineer governs: the KOR-D details and the canonical components. You can approve or reject a detail here; nothing else is edited."
-        : "Read-only view of both registers the engineer governs: the KOR-D details and the canonical components.";
+    internal static string Subtitle(bool canApproveReject, bool proposalsOnly = false) => proposalsOnly
+        ? canApproveReject
+            ? "What people proposed for the catalogue. It opens on your own; the box above the list changes it to the open ones to decide, or all of them."
+            : "What you proposed for the catalogue. The gatekeeper decides each one."
+        : canApproveReject
+            ? "Both registers the engineer governs: the KOR-D details and the canonical components. You can approve or reject a detail here; nothing else is edited."
+            : "Read-only view of both registers the engineer governs: the KOR-D details and the canonical components.";
+
+    /// <summary>The window's title and heading: the registers, or (the Proposals tab alone) whose proposals it lists.</summary>
+    internal static string Heading(bool proposalsOnly, bool canDecide) => !proposalsOnly ? "Standards Registers" : "My proposals"; // the window carries the name of the menu line that opened it (review 6434)
 
     /// <summary>Catalogue history headers in words, not the query's field names (walk 9 Dec, row 9677: DetailNumber,
     /// FromValue, ChangedAtUtc). A name not listed here keeps its own name.</summary>
@@ -439,13 +468,7 @@ public partial class RegistersWindow : Window
     private async void DetailSearch_Click(object sender, RoutedEventArgs e) => await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
     private async void ComponentSearch_Click(object sender, RoutedEventArgs e) => await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
 
-    private async void Refresh_Click(object sender, RoutedEventArgs e)
-    {
-        await LoadDetailsAsync(DetailSearchBox.Text?.Trim() ?? string.Empty);
-        await LoadComponentsAsync(ComponentSearchBox.Text?.Trim() ?? string.Empty);
-        await LoadReviewHistoryAsync();
-        await LoadProposalsAsync();
-    }
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await LoadShownAsync();
 
     private void DetailsGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {

@@ -239,12 +239,13 @@ public sealed class StandardDetailsLiveRenderTests
                     "WORKFLOW CHECK", "Demonstration only; no engineering changes are specified by this test."));
                 Assert.Empty(handoff.ArtIssues);
                 File.WriteAllBytes(Path.Combine(outputDirectory, "project-handoff-verified.pdf"), handoff.Pdf);
-                var personal = CustomPdfSheetComposer.BuildWithReport(new CustomSheetSpec(914.4, 609.6, null,
-                    "Personal PDF verification", "test", DateTime.UtcNow, new[] {
+                // A print with no Project #: an office standard sheet's own (the one-off "personal" PDF went on 22 Dec).
+                var officePrint = CustomPdfSheetComposer.BuildWithReport(new CustomSheetSpec(914.4, 609.6, null,
+                    "Office sheet print verification", "test", DateTime.UtcNow, new[] {
                         new CustomSheetPlacementSpec("KOR-D-01004", art[0], 20, 20, 150, 75),
                         new CustomSheetPlacementSpec("KOR-D-01014", art[1], 195, 20, 300, 150) }));
-                Assert.Empty(personal.ArtIssues);
-                File.WriteAllBytes(Path.Combine(outputDirectory, "personal-verified.pdf"), personal.Pdf);
+                Assert.Empty(officePrint.ArtIssues);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "office-print-verified.pdf"), officePrint.Pdf);
                 var review = ReviewSetComposer.BuildWithReport(new ReviewSetSpec("Current-content review", "Two sample drawings",
                     "test", DateTime.UtcNow, new[] {
                         new ReviewSetItem("KOR-D-01004", "Stored drawing", "Concrete", "typical", "Approved", art[0]),
@@ -267,7 +268,8 @@ public sealed class StandardDetailsLiveRenderTests
                 var transactions = Environment.GetEnvironmentVariable("KOR_FILESYNC_KORTRANSMITTALSDB")
                     ?? config.Descendants("connectionStrings").Elements("add")
                         .First(x => (string?)x.Attribute("name") == "KorTransmittalsDb").Attribute("connectionString")!.Value;
-                var registers = new RegistersWindow(repository, new StandardDetailsRepository(transactions), null, false, "test")
+                // As a gatekeeper: the catalogue history is the gatekeeper's since 22 Dec (anyone else gets the Proposals tab alone).
+                var registers = new RegistersWindow(repository, new StandardDetailsRepository(transactions), null, canApproveReject: true, "test")
                 { Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
                 registers.Show();
                 Pump(() => registers.ReviewHistoryGrid.Items.Count > 0, TimeSpan.FromSeconds(30));
@@ -465,7 +467,7 @@ public sealed class StandardDetailsLiveRenderTests
         var outputDirectory = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
-        string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "";
+        string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "", myProposals = "";
         int historyRows = 0, captureRows = 0, artRows = 0;
         var publishLines = "";
         string?[]? usualRoles = null; // set when the window opens as a gatekeeper; put back below whatever the walk did
@@ -533,6 +535,22 @@ public sealed class StandardDetailsLiveRenderTests
                 Render(registers, Path.Combine(outputDirectory, "walk9-15-registers-history.png"));
                 registers.Close();
 
+                // Ian 22 Dec (Griffin 4): Tools > My proposals - the same window as its Proposals tab alone, for an engineer and for a
+                // gatekeeper. The three registers are not read there: their lists stay empty.
+                foreach (var (gatekeeper, who) in new[] { (false, "engineer"), (true, "gatekeeper") })
+                {
+                    var mine = new RegistersWindow(new KorStandardsReadRepository(read), new StandardDetailsRepository(transactions),
+                        new KorStandardsPromoterRepository(read), canApproveReject: gatekeeper, actorIdentity: "test", showProposals: true, proposalsOnly: true)
+                    { Left = -20000, Top = -20000, Width = 1250, Height = 900, ShowInTaskbar = false, ShowActivated = false };
+                    mine.Show();
+                    Pump(() => mine.ProposalsSummary.Text.Length > 0, TimeSpan.FromSeconds(30));
+                    Pump(() => false, TimeSpan.FromMilliseconds(500)); // time for a register to be read, were one read by mistake
+                    myProposals += $"{who}: {mine.Title}, lists {mine.ProposalsShowing}, {mine.ProposalsSummary.Text}, "
+                        + $"{mine.DetailsGrid.Items.Count + mine.ComponentsGrid.Items.Count + mine.ReviewHistoryGrid.Items.Count} register rows read; ";
+                    Render(mine, Path.Combine(outputDirectory, $"walk9-my-proposals-{who}.png"));
+                    mine.Close();
+                }
+
                 var composer = new SheetComposerWindow(new KorStandardsReadRepository(read), null, canPublish: false)
                 { Left = -20000, Top = -20000, Width = 1600, Height = 1000, ShowInTaskbar = false, ShowActivated = false };
                 composer.Show();
@@ -547,11 +565,12 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
         if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
         Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
-        var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\n" +
+        var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\nmy proposals: {myProposals}\n" +
                       $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}\npublish lines: {publishLines}";
         File.WriteAllText(Path.Combine(outputDirectory, "walk9.txt"), summary);
         Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
         Assert.DoesNotContain("Read-only", subtitle);
+        Assert.Matches(@"^engineer: My proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; gatekeeper: My proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; $", myProposals);
         Assert.DoesNotContain("Utc", headers);
         Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);
