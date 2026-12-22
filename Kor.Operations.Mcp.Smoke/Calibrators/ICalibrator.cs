@@ -33,7 +33,7 @@ internal sealed record CalibratedExpectation(
 
     /// <summary>The required words the answer does not carry.</summary>
     public IReadOnlyList<string> WordsMissingFrom(string? answer)
-        => RequiredWords.Where(w => (answer ?? "").IndexOf(w, StringComparison.OrdinalIgnoreCase) < 0).ToList();
+        => SmokeWords.Missing(RequiredWords, answer);
 }
 
 internal abstract class CalibratorBase : ICalibrator

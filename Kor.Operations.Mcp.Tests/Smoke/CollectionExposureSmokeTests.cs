@@ -1,5 +1,5 @@
 #nullable enable
-using Kor.Operations.Mcp.Smoke.Calibrators;
+using Kor.Operations.Mcp.Smoke;
 using Xunit;
 
 namespace Kor.Operations.Mcp.Tests.Smoke;
@@ -26,11 +26,12 @@ public sealed class CollectionExposureSmokeTests
     [Fact]
     public void RequiredWords_AreMissed_OrFound_CaseIgnored()
     {
-        var e = new CalibratedExpectation("x", [], []) { RequiredWords = ["firm-wide"] };
-        Assert.Equal(new[] { "firm-wide" }, e.WordsMissingFrom("Our collection exposure ratio is 1.85."));
-        Assert.Equal(new[] { "firm-wide" }, e.WordsMissingFrom(null));
-        Assert.Empty(e.WordsMissingFrom("Firm-wide, closed jobs included, collection exposure is 1.85."));
-        Assert.Empty(new CalibratedExpectation("x", [], []).WordsMissingFrom("anything"));
+        string[] required = ["firm-wide"];
+        Assert.Equal(new[] { "firm-wide" }, SmokeWords.Missing(required, "Our collection exposure ratio is 1.85."));
+        Assert.Equal(new[] { "firm-wide" }, SmokeWords.Missing(required, null));
+        Assert.Empty(SmokeWords.Missing(required, "Firm-wide, closed jobs included, collection exposure is 1.85."));
+        Assert.Empty(SmokeWords.Missing([], "anything"));
+        Assert.Contains("=> SmokeWords.Missing(RequiredWords, answer);", Source("Kor.Operations.Mcp.Smoke", "Calibrators", "ICalibrator.cs"));
     }
 
     [Fact]
