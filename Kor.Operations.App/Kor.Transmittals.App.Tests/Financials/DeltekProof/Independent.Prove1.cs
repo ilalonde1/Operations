@@ -232,7 +232,7 @@ internal sealed partial class Independent
         const string s = "9 Analytics / similar jobs / ";
         var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50)
             .Select(x => (X: x, Fee: Math.Round((decimal)x.Fee, 4), Type: Field(x.J.W1, 6), Cat: Field(x.J.W1, 9), Phase: PhaseOf(x.J.W1))).ToList();
-        int none = 0, early = 0, tied = 0;
+        int none = 0, early = 0, tied = 0; var tiedJobs = new List<string>();
         var edge = new List<string>();   // jobs whose peers change when the limits are worked in binary fractions: a fee exactly 15% or 30% away
         foreach (var x in shown)
         {
@@ -264,7 +264,7 @@ internal sealed partial class Independent
             if (!chosen.Select(c => c.X).ToHashSet().SetEquals(Choose(true).Select(c => c.X))) edge.Add(k);
             // Two jobs equally far in fee: the one with the higher fee in Deltek first, as the list is read.
             var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenByDescending(c => c.X.J.M.Fee ?? decimal.MinValue).ToList();
-            if (ranked.Count > 8 && Math.Abs(ranked[7].Fee - fee) == Math.Abs(ranked[8].Fee - fee)) tied++;
+            if (ranked.Count > 8 && Math.Abs(ranked[7].Fee - fee) == Math.Abs(ranked[8].Fee - fee)) { tied++; tiedJobs.Add(k); }
             var peers = ranked.Take(8).Select(c => c.X).ToList();
             if (peers.Count == 0) none++;
             if (peers.Any(e => e.Early)) early++;
@@ -275,7 +275,7 @@ internal sealed partial class Independent
             _f.Put(s + "Peer Median $ per hour [$]", k, Median(peers.Where(e => !LeftOut(e)).Select(e => e.Fee / e.Production)));
             foreach (var e in peers) _f.Put(s + "jobs listed [n]", k + "/" + e.J.W1, 1.0);
         }
-        _notes.Add($"P1 similar jobs: {none} of {shown.Count} jobs shown have none; on {early} the median hours take in a job with labour before 2019, whose hours are short ({pool.Count(c => c.X.Early)} of the {pool.Count} closed jobs that can be a peer); on {tied} the eighth and ninth are equally close in fee");
+        _notes.Add($"P1 similar jobs: {none} of {shown.Count} jobs shown have none; on {early} the median hours take in a job with labour before 2019, whose hours are short ({pool.Count(c => c.X.Early)} of the {pool.Count} closed jobs that can be a peer); on {tied} the eighth and ninth are equally close in fee: {string.Join(", ", tiedJobs)}");
         _notes.Add($"P1 similar jobs, a fee exactly at the 15% or 30% limit falls out in binary arithmetic: {edge.Count} jobs: {string.Join(", ", edge)}");
     }
 
