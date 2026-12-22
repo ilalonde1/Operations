@@ -44,6 +44,12 @@ internal static class ReleaseGate
     internal const string SeamVariable = "KOR_RELEASE_GATE_SEAM";
     internal const string SeamDifference = "made-up-difference", SeamUnreachable = "deltek-unreachable";
     internal const string Unchanged = "Deltek did not change during the read";
+    /// <summary>
+    /// A case the proof COMPARED and found empty on both sides today (the proof's DeltekProofResult.NoneOnEitherSide). It passes only
+    /// with appRows 0, deltekRows 0 and the proof's words for what was compared; it is printed on every run with 0 = 0. It is not
+    /// "not reached", which is a comparison that never ran and always refuses.
+    /// </summary>
+    internal const string NoneOnEitherSide = "none on either side";
     internal const string AppDll = "Kor.Operations.App.dll", AppExe = "Kor.Operations.App.exe";
     internal const string ProofProject = @"Kor.Operations.App\Kor.Transmittals.App.Tests\Kor.Operations.App.Tests.csproj";
     internal const string ProofFilter = "FullyQualifiedName~Kor.Operations.App.Tests.Financials.DeltekProof.DeltekProofLiveTests";
@@ -151,7 +157,7 @@ internal static class ReleaseGate
         else if (parts.GetArrayLength() > 0) why.Add($"{parts.GetArrayLength()} parts of the app were not reached: {string.Join("; ", parts.EnumerateArray().Select(x => x.ToString()))}");
 
         var metrics = Rows(root, "metrics").Select(m => (Key: Field(m, "key"), Status: Field(m, "status"), Why: Field(m, "why"))).ToList();
-        var cases = Rows(root, "cases").Select(c => (Group: Field(c, "group"), Result: Field(c, "result"), Why: Field(c, "why"))).ToList();
+        var cases = Rows(root, "cases").Select(c => (Group: Field(c, "group"), Result: Field(c, "result"), Why: Field(c, "why"), App: Whole(c, "appRows"), Deltek: Whole(c, "deltekRows"))).ToList();
         int M(string status) => metrics.Count(m => m.Status == status);
         int C(string result) => cases.Count(c => c.Result == result);
 
@@ -159,7 +165,7 @@ internal static class ReleaseGate
         lines.Add($"metrics, {metrics.Count}: proved {M("proved")}, with a stated reason {M("has a reason")}, differs {M("differs")}, not reached {M("not reached")}, cannot be proved {M("cannot be proved")}, being removed {M("being removed")}");
         foreach (var (status, name) in new[] { ("differs", "differs"), ("not reached", "notReached"), ("cannot be proved", "cannotBeProved"), ("proved", "proved"), ("has a reason", "withReason"), ("being removed", "beingRemoved") })
             if (Count(root, "metricCounts", name) != M(status)) why.Add($"the result's metricCounts.{name} ({Count(root, "metricCounts", name)?.ToString(CultureInfo.InvariantCulture) ?? "missing"}) is not its metrics counted ({M(status)})");
-        foreach (var (result, name) in new[] { ("differs", "differs"), ("not reached", "notReached"), ("cannot be proved", "cannotBeProved"), ("matched", "matched") })
+        foreach (var (result, name) in new[] { ("differs", "differs"), ("not reached", "notReached"), ("cannot be proved", "cannotBeProved"), ("matched", "matched"), (NoneOnEitherSide, "noneOnEitherSide") })
             if (Count(root, "caseCounts", name) != C(result)) why.Add($"the result's caseCounts.{name} ({Count(root, "caseCounts", name)?.ToString(CultureInfo.InvariantCulture) ?? "missing"}) is not its cases counted ({C(result)})");
 
         foreach (var m in metrics.Where(m => m.Status == "has a reason")) lines.Add($"  with a stated reason | {m.Key} | {m.Why}");
@@ -172,14 +178,20 @@ internal static class ReleaseGate
         }
         if (M("proved") == 0) why.Add("no metric is proved");
 
-        lines.Add($"cases, {cases.Count}: matched {C("matched")}, differs {C("differs")}, not reached {C("not reached")}, cannot be proved {C("cannot be proved")}");
+        lines.Add($"cases, {cases.Count}: matched {C("matched")}, differs {C("differs")}, not reached {C("not reached")}, cannot be proved {C("cannot be proved")}, none on either side {C(NoneOnEitherSide)}");
         foreach (var c in cases.Where(c => c.Result == "cannot be proved")) lines.Add($"  cannot be proved (no metric rests on it) | {c.Group} | {c.Why}");
         foreach (var name in PausedCollectionsCases)
             lines.Add($"  allowed to differ | {name} | in this run: {cases.Where(c => c.Group == name).Select(c => c.Result).DefaultIfEmpty("not in the result").First()}");
-        foreach (var c in cases.Where(c => c.Result is not ("matched" or "cannot be proved") && !(c.Result == "differs" && PausedCollectionsCases.Contains(c.Group, StringComparer.Ordinal))))
+        foreach (var c in cases.Where(c => c.Result is not ("matched" or "cannot be proved" or NoneOnEitherSide) && !(c.Result == "differs" && PausedCollectionsCases.Contains(c.Group, StringComparer.Ordinal))))
         {
             lines.Add($"  {c.Result} | {c.Group} | {c.Why}");
             why.Add($"case {c.Group}: {(c.Result.Length == 0 ? "no result" : c.Result)}");
+        }
+        foreach (var c in cases.Where(c => c.Result == NoneOnEitherSide))
+        {
+            lines.Add($"  {NoneOnEitherSide}, app {Shown(c.App)} = Deltek {Shown(c.Deltek)} | {c.Group} | {c.Why}");
+            if (c.App != 0 || c.Deltek != 0) why.Add($"case {c.Group}: says {NoneOnEitherSide}, with rows app {Shown(c.App)}, Deltek {Shown(c.Deltek)}");
+            else if (c.Why.Trim().Length == 0) why.Add($"case {c.Group}: says {NoneOnEitherSide} and not what was compared");
         }
         if (C("matched") == 0) why.Add("no case matched");
 
@@ -221,6 +233,9 @@ internal static class ReleaseGate
         root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
     private static string Field(JsonElement row, string name) =>
         row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static int? Whole(JsonElement row, string name) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
+    private static string Shown(int? n) => n?.ToString(CultureInfo.InvariantCulture) ?? "not stated";
     private static int? Count(JsonElement root, string group, string name) =>
         root.TryGetProperty(group, out var g) && g.ValueKind == JsonValueKind.Object && g.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : null;
     private static string OneLineOf(string s)
@@ -378,7 +393,7 @@ internal static class ReleaseGate
             startedAt = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
             deltekReadOn = "", deltekDuringTheRead = unreachable ? "" : Unchanged,
             partsNotReached = Array.Empty<string>(),
-            caseCounts = new { all = 2, matched = unreachable ? 0 : 1, differs = unreachable ? 0 : 1, cannotBeProved = 0, notReached = unreachable ? 2 : 0 },
+            caseCounts = new { all = 2, matched = unreachable ? 0 : 1, differs = unreachable ? 0 : 1, cannotBeProved = 0, notReached = unreachable ? 2 : 0, noneOnEitherSide = 0 },
             metricCounts = new { all = 2, proved = unreachable ? 0 : 1, matchedInReplayOnly = 0, differs = unreachable ? 0 : 1, notReached = unreachable ? 2 : 0, cannotBeProved = 0, withReason = 0, beingRemoved = 0 },
             cases = new[]
             {
