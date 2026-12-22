@@ -80,7 +80,6 @@ namespace Kor.Operations.PMTools
         /// <summary>Performance Summary grades, built once per data load (they do not depend on the filters).</summary>
         private List<EmployeeSummaryRow>? _gradeCache;
         private List<EmployeeWeeklyHours> _employeeWeeklyHours = new();
-        private List<EmployeeRate> _employeeRates = new();
         private App.Options.DeltekOdbcOptions? _opts;
         /// <summary>The graded people's view, named "Performance Summary" (Ian 19 Dec: "rename the dropdown to Performance
         /// Summary rather than Employee Summary"). One constant: the dropdown and every check below use it.</summary>
@@ -286,7 +285,7 @@ namespace Kor.Operations.PMTools
         }
         public double MeanFeePerHr { get => _meanFeePerHr; private set => SetField(ref _meanFeePerHr, value); }
         public double P25FeePerHr { get => IsPerformanceSummaryView ? _empP25FeePerHr : _p25FeePerHr; private set => SetField(ref _p25FeePerHr, value); }
-        /// <summary>The low quarter of NET fee per hour (after subconsultants) over the same jobs: what a red row is below.
+        /// <summary>The low quarter of NET fee per hour (after supplier costs) over the same jobs: what a red row is below.
         /// It used to be compared with the gross figure, so too many rows were red.</summary>
         public double P25NetFeePerHr { get => _p25NetFeePerHr; private set => SetField(ref _p25NetFeePerHr, value); }
         public double P75FeePerHr { get => IsPerformanceSummaryView ? _empP75FeePerHr : _p75FeePerHr; private set => SetField(ref _p75FeePerHr, value); }
@@ -372,9 +371,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee billed within the first 6 months of opening, posted billing only (unlike % Billed above, which includes invoices not yet posted)"),
 
                 DetailMetric.Header("SUBCONSULTANTS & AR", "#EA580C"),
-                new DetailMetric("Subconsultant %", row.SubPctOfFee.ToString("P0"), "What % of fee went to outside firms"),
+                new DetailMetric("Supplier %", row.SubPctOfFee.ToString("P0"), "Supplier costs as a share of the fee"),
                 new DetailMetric("Internal Fee/Hr", row.InternalFeePerHr.ToString("$#,##0"), "Fee minus sub costs ÷ production hours. True internal revenue rate."),
-                new DetailMetric("Subconsultant Cost", row.TotalSubCost.ToString("$#,##0"), "Total paid to subconsultants"),
+                new DetailMetric("Supplier Costs", row.TotalSubCost.ToString("$#,##0"), "Supplier invoices and staff expense claims on the jobs"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."),
 
@@ -595,10 +594,10 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("RATES", "#16A34A"),
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour — the real rate"),
+                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour — the real rate"),
                 new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr — less affected by outliers. " + MedianSampleNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Production time split"),
-                new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
+                new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
@@ -627,10 +626,10 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("RATES", "#16A34A"),
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — varies by construction type"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
+                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour"),
                 new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr for this type. " + MedianSampleNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Concrete vs wood frame can differ significantly"),
-                new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
+                new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
@@ -654,9 +653,9 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("RATES & EFFICIENCY", "#16A34A"),
                 new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0") + (row.IsInProgress ? " (in progress)" : ""), "Fee per production hour — is the firm getting more efficient?"),
                 new DetailMetric("Fee On Active Jobs", row.ActiveFeePct.ToString("P0"), "Share of this year's fee on jobs still active in Deltek"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus subconsultants per hour"),
+                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour"),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Engineering and drafting hours over the whole life of the projects opened this year, not the hours worked in it"),
-                new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee went to outside firms"),
+                new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
                 new DetailMetric("Firm Billable %", row.FirmBillablePct?.ToString("P0") ?? "— (no time records)", "What % of the firm's hours went to real projects (not overhead/vacation)"),
 
                 DetailMetric.Header("COLLECTIONS", "#EA580C"),
@@ -674,7 +673,6 @@ namespace Kor.Operations.PMTools
             _gradeCache = null; // new data: the grade is rebuilt once (row 10365)
             if (_allRows.Count > 0)
             {
-                RecomputeProjectProfitability();
                 ApplyFilter();
             }
         }
@@ -735,16 +733,6 @@ namespace Kor.Operations.PMTools
             _employeeWeeklyHours = hours ?? new List<EmployeeWeeklyHours>();
         }
 
-        public void SetEmployeeRates(List<EmployeeRate> rates)
-        {
-            _employeeRates = rates ?? new List<EmployeeRate>();
-            if (_allRows.Count > 0)
-            {
-                RecomputeProjectProfitability();
-                ApplyFilter();
-            }
-        }
-
         public void SetOptions(App.Options.DeltekOdbcOptions? opts)
         {
             _opts = opts;
@@ -764,7 +752,6 @@ namespace Kor.Operations.PMTools
             _gradeCache = null; // new project rows: the grade is rebuilt once (row 10365, review 5718)
             _allRows.AddRange(rows);
             _loadedAt = DateTime.Now;
-            RecomputeProjectProfitability();
 
             // Rebuild PM options
             var savedPm = _selectedPm;
@@ -803,37 +790,6 @@ namespace Kor.Operations.PMTools
             RebuildFilterOptions(DraftingTypeOptions, rows.Select(r => r.DraftingType), ref _selectedDraftingType, nameof(SelectedDraftingType));
 
             ApplyFilter();
-        }
-
-        private void RecomputeProjectProfitability()
-        {
-            var rateByEmp = _employeeRates
-                .GroupBy(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First().EffectiveCostRate, StringComparer.OrdinalIgnoreCase);
-            var costByProject = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            var unratedByProject = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var h in _employeeProjectHours)
-            {
-                if (string.IsNullOrWhiteSpace(h.Wbs1)) continue;
-                // Rate by the ID the hours were booked under, not the person. D19 (Codex 20 Dec): the rates now cover
-                // every ID (EmployeeAnalyticsService.LoadEmployeeRatesSync), and hours whose ID has no rate are
-                // counted on the row (UnratedHrs) instead of silently costing 0.
-                var rate = rateByEmp.GetValueOrDefault(string.IsNullOrWhiteSpace(h.SourceEmployeeId) ? h.EmployeeId : h.SourceEmployeeId);
-                if (rate <= 0 && h.BillableHrs != 0)
-                    unratedByProject[h.Wbs1] = unratedByProject.GetValueOrDefault(h.Wbs1) + h.BillableHrs;
-                // Uses BillableHrs (all billable categories: eng + draft + inspection + doc-prep + general)
-                // to reflect total labor cost to serve the project, not just production-hour cost.
-                // Matches the firm-level cost-to-serve intent rather than a narrower eng/draft-only calc.
-                var projectCost = h.BillableHrs * rate;
-                costByProject[h.Wbs1] = costByProject.GetValueOrDefault(h.Wbs1) + projectCost;
-            }
-
-            foreach (var row in _allRows)
-            {
-                row.TotalCost = costByProject.GetValueOrDefault(row.Wbs1);
-                row.UnratedHrs = unratedByProject.GetValueOrDefault(row.Wbs1);
-            }
         }
 
         private void ApplyFilter()
@@ -1344,7 +1300,7 @@ namespace Kor.Operations.PMTools
             if (SelectedRow is { } sel)
             {
                 return $"Selected project: {sel.Wbs1} — {sel.Name}, PM: {sel.Pm}, Fee: ${sel.TotalFee:N0}, " +
-                       $"Sub%: {sel.SubPctOfFee:P0}, $/Hr: ${sel.FeePerHr:N0}, Eng: {sel.EngHrs:N0}hrs, Draft: {sel.DraftHrs:N0}hrs";
+                       $"Supplier %: {sel.SubPctOfFee:P0}, $/Hr: ${sel.FeePerHr:N0}, Eng: {sel.EngHrs:N0}hrs, Draft: {sel.DraftHrs:N0}hrs";
             }
             if (!string.IsNullOrWhiteSpace(DetailTitle))
             {

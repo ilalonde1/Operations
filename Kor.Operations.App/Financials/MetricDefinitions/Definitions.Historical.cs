@@ -204,20 +204,20 @@ internal static partial class FinancialMetricDefinitions
             Formula = "SUM(InvBalance) WHERE DATEDIFF > 90"
         };
 
-        // ── Historical: Subconsultant costs ──
+        // ── Historical: supplier costs ──
         d["Hist_SubCost"] = new FinancialMetricDefinition
         {
             Key = "Hist_SubCost", Category = "Analytics & Insights",
-            DisplayName = "Subconsultant Cost",
-            Description = "Total accounts payable amounts posted to this project from Deltek apDetail.\n\nIncludes all AP line items — typically subconsultant invoices.",
-            Formula = "SUM(apDetail.Amount)"
+            DisplayName = "Supplier Costs",
+            Description = "What suppliers have cost this project, in CAD: the project's expense lines (accounts 5000 to 8999) in Deltek's ledgers. Supplier invoices and staff expense claims: legal, travel, consultants, printing and others.\n\nLeft out: sales tax, refunds to clients, bad debt, KOR's own plotting, and the second copy Deltek keeps of a cost on a USA job.",
+            Formula = "SUM(LedgerAP + LedgerEX + LedgerMisc Amount) on accounts 5000-8999 except 5070, 5080, 6070, 6930; lines posted to the GL, and the history loaded at Deltek's start (HE); no unit charges (UN); USA jobs x USD to CAD rate"
         };
         d["Hist_SubPctOfFee"] = new FinancialMetricDefinition
         {
             Key = "Hist_SubPctOfFee", Category = "Analytics & Insights",
-            DisplayName = "Sub % of Fee",
-            Description = "Subconsultant cost as a percentage of total project fee.\n\nHigh sub % projects need different budget assumptions — less in-house eng/draft effort per dollar of fee.",
-            Formula = "SubCost / Fee"
+            DisplayName = "Supplier % of Fee",
+            Description = "Supplier costs as a percentage of total project fee.",
+            Formula = "Supplier Costs / Total Fee"
         };
 
         // ── Historical: Full labor code breakdown ──

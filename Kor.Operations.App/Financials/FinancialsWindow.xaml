@@ -986,17 +986,17 @@
                             <DataGridTextColumn Header="Drafting Type" Binding="{Binding DraftingType}" Width="85"
                                                 ToolTipService.ToolTip="Drafting type from ProjectCustomTabFields"/>
 
-                            <DataGridTextColumn x:Name="ColFee" Header="Total Fee" Binding="{Binding TotalFee, StringFormat={}{0:C0}}" Width="110"
+                            <DataGridTextColumn x:Name="ColFee" Header="Total Fee" Binding="{Binding TotalFeeCad, StringFormat={}{0:C0}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
                             <DataGridTextColumn x:Name="ColFeeBilled" Header="Fee Billed"
-                                                Binding="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" Width="110"
+                                                Binding="{Binding FeeBilledCad, StringFormat={}{0:C0}}" Width="110"
                                                 ToolTipService.ToolTip="The job's invoices to date. Italic + amber when some are in a month Deltek has not posted yet; they are already in the figure.">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="Sub Cost" Binding="{Binding SubconsultantCost, StringFormat={}{0:C0}}" Width="100"
-                                                ToolTipService.ToolTip="Total subconsultant costs (accounts payable) charged to this project"/>
+                            <DataGridTextColumn Header="Supplier Costs" Binding="{Binding SupplierCostCad, StringFormat={}{0:C0}}" Width="110"
+                                                ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_SubCost}"/>
                             <DataGridTextColumn x:Name="ColPercentBilled"
                                                 Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90">
                                 <DataGridTextColumn.Header>
@@ -1113,8 +1113,8 @@
 
                             <!-- Profit dollars — text colour signals positive/negative; no badge to avoid
                                  visual triple-up on rows where the multiplier and margin badges already fire. -->
-                            <DataGridTextColumn Binding="{Binding ProfitDollars, StringFormat={}{0:C0}}" Width="100"
-                                                SortMemberPath="ProfitDollars">
+                            <DataGridTextColumn Binding="{Binding ProfitCad, StringFormat={}{0:C0}}" Width="100"
+                                                SortMemberPath="ProfitCad">
                                 <DataGridTextColumn.Header>
                                     <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=ProjectProfit}" Cursor="Hand">
                                         <TextBlock Text="Profit"/>
@@ -1160,9 +1160,9 @@
                             <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercent, StringFormat={}{0:P0}}" Width="90"
                                                 ToolTipService.ToolTip="Engineering hours spent as % of engineering budget"/>
 
-                            <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHours, StringFormat={}{0:C2}}" Width="110"
+                            <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:C2}}" Width="110"
                                                 ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it."/>
-                            <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursWithUnposted, StringFormat={}{0:C2}}" Width="110"
+                            <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursCad, StringFormat={}{0:C2}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_BilledPerHours}">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
@@ -1423,7 +1423,7 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="Total Fee" Binding="{Binding Fee, StringFormat={}{0:C0}}" Width="110"
+                                <DataGridTextColumn Header="Total Fee" Binding="{Binding FeeCad, StringFormat={}{0:C0}}" Width="110"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
                                 <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
@@ -1554,7 +1554,7 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTextColumn Header="Total Fee" Binding="{Binding Fee, StringFormat={}{0:C0}}" Width="110"/>
+                                <DataGridTextColumn Header="Total Fee" Binding="{Binding FeeCad, StringFormat={}{0:C0}}" Width="110"/>
                                 <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
                                     <DataGridTextColumn.ElementStyle>

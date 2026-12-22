@@ -15,7 +15,7 @@
                 <!-- WHERE THE DATA COMES FROM -->
                 <TextBlock Text="WHERE THE DATA COMES FROM" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
-                    Everything is pulled live from Deltek Vantagepoint via ODBC. Project info comes from the PR table. Hours come from tkDetail (timesheets). Fee billed comes from PRSummaryMain plus per-period reconciliation against AR — invoices issued in AR but not yet posted to PRSummaryMain are folded in (visible as italic + amber on a row). Subconsultant costs come from apDetail. AR aging comes from the AR table. Nothing is estimated except the budget numbers (see below). If a number looks wrong, the source is Deltek.
+                    Everything is pulled live from Deltek Vantagepoint via ODBC. Project info comes from the PR table. Hours come from tkDetail (timesheets). Fee billed is the job's invoices (LedgerAR), current whether or not Deltek has posted the month (italic + amber on a row when some are in a month not posted). Supplier costs are the job's expense lines in the ledgers: supplier invoices and staff expense claims, without sales tax, client refunds or in-house plotting. Margin is billed less labour, supplier costs and overhead, as on the Overview. AR aging comes from the AR table. Nothing is estimated except the budget numbers (see below). If a number looks wrong, the source is Deltek.
                 </TextBlock>
 
                 <!-- THE PROJECT LIST -->
@@ -27,8 +27,8 @@
                     • Billed — % of fee invoiced to date (italic + amber when the cell folds in invoices issued in AR but not yet posted to PRSummaryMain)
                     • E/D — engineering hours as a % of production hours (eng + draft)
                     • $/Hr — fee divided by production hours. How much the firm earns per hour of eng+draft work
-                    • Net$/Hr — (fee minus subconsultant costs) divided by production hours. This is the REAL rate after paying subs. This is the number that matters for profitability
-                    • Sub% — what percentage of the fee went to subconsultants
+                    • Net$/Hr — (fee minus supplier costs) divided by production hours: the rate after suppliers are paid. This is the number that matters for profitability
+                    • Supp% — supplier costs (legal, travel, consultants, printing and others) as a percentage of the fee
                     • Duration — months from project open to close (or to today if still active)
                 </TextBlock>
 
@@ -44,7 +44,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                         <Border Background="#FFFBEB" CornerRadius="3" Width="16" Height="16" Margin="0,0,8,0"/>
                         <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" TextWrapping="Wrap">
-                            <Run FontWeight="SemiBold" Text="Amber background:"/> Over 40% of the fee went to subconsultants. The firm keeps less of each dollar. Not necessarily bad — some projects need subs — but worth knowing.
+                            <Run FontWeight="SemiBold" Text="Amber background:"/> Supplier costs are over 40% of the fee. The firm keeps less of each dollar. Not necessarily bad, but worth knowing.
                         </TextBlock>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
@@ -203,17 +203,17 @@
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Fee" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" Text="Total project fee from Deltek." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Net Fee" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Fee minus subconsultant costs. What the firm actually keeps." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Text="Fee minus supplier costs. What the firm actually keeps." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="$/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="2" Grid.Column="1" Text="Fee ÷ production hours (eng + draft). NOTE: In PM/DM Summary this uses the FULL project fee. In Performance Summary it uses PROPORTIONAL fee (based on each person's share of hours). In the portfolio summary bar it's the MEDIAN across all projects." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Net $/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Net fee ÷ production hours. The real rate after paying subs." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="3" Grid.Column="1" Text="Net fee ÷ production hours. The rate after suppliers are paid." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Eng / Draft" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="4" Grid.Column="1" Text="Engineering hours vs drafting hours as percentages of production time." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="5" Grid.Column="0" Text="Overhead" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="5" Grid.Column="1" Text="Hours logged to overhead/admin project numbers (99XXX — General Overhead, Vacation, Sick, CPD, Statutory Holiday, etc.) as a percentage of total hours." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
-                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Billable %" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="6" Grid.Column="1" Text="Hours on real billable projects ÷ total hours. Non-billable = any time logged to overhead project numbers (99XXX codes like General Overhead, Vacation, Sick Leave, CPD, Business Development). If someone logs 500 total hours but 200 are on 99XXX projects, their billable % is 60%." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Firm billable" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
+                    <TextBlock Grid.Row="6" Grid.Column="1" Text="Hours on real billable projects ÷ total hours. Non-billable = any time logged to overhead project numbers (99XXX codes like General Overhead, Vacation, Sick Leave, CPD, Business Development). If someone logs 500 total hours but 200 are on 99XXX projects, their billable % is 60%. Three figures differ on purpose: this one is every hour ever booked, leave included; a person's Billable (less leave) takes leave out and counts business development in part; Staff Utilization's Billable % is of all hours in the period chosen." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="7" Grid.Column="0" Text="Budget Accuracy" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="7" Grid.Column="1" Text="Of closed projects with 50+ production hours, what % had actual total hours (eng+draft combined) between 50% and 150% of the estimate. That band is the industry-appropriate threshold — structural projects have inherent complexity variance. 'Typical error' is how far actual hours were from the estimate, as a share of the estimate, for the median job. A dash means there is no closed project to measure." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="8" Grid.Column="0" Text="Eng Δ / Draft Δ" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>

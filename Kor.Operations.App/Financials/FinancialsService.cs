@@ -32,26 +32,6 @@ namespace Kor.Operations.Financials
 
     // Labor codes: Kor.Operations.Business/Analytics/LaborCodes.cs (one copy for the app and the analytics services)
 
-    internal static class FinancialsOverheadRate
-    {
-        // AEC-industry typical overhead multiplier on direct labor: 1.50-1.75.
-        // 1.65 is the midpoint and what KOR's accountant uses as the published
-        // firmwide rate. If Financials.PnL.OverheadRate is set in App.config,
-        // that value wins. This is a multiplier on direct labor, not margin.
-        internal const double Default = 1.65;
-
-        internal static double ParseOrDefault(string? raw)
-        {
-            if (string.IsNullOrWhiteSpace(raw))
-                return Default;
-            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0.0)
-                return v;
-            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.CurrentCulture, out v) && v >= 0.0)
-                return v;
-            return Default;
-        }
-    }
-
     public sealed class FinancialsService
     {
         private readonly object _cacheLock = new();
@@ -350,6 +330,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var t2d = Task.Run(() => LoadFeeSplitSync(factory, catalog, wbs1List, ct), ct);
             var t3  = Task.Run(() => LoadHoursByLaborSync(factory, catalog, wbs1List, ct), ct);
             var t3b = Task.Run(() => LoadCostByLaborSync(factory, catalog, wbs1List, ct), ct);
+            var t3c = Task.Run(() => LoadEarlierLaborSync(factory, catalog, wbs1List, ct), ct);
             var t5  = Task.Run(() => LoadApSync(factory, catalog, wbs1List, ct), ct);
             var t6  = Task.Run(() => LoadInspectionCountsSync(factory, catalog, wbs1List, ct), ct);
             var t7  = Task.Run(() => LoadClientLookupSync(factory, catalog, wbs1List, ct), ct);
@@ -362,13 +343,14 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
-            await Task.WhenAll(t2, t2b, t2d, t3, t3b, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
+            await Task.WhenAll(t2, t2b, t2d, t3, t3b, t3c, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
 
             var feeBilledByWbs1    = t2.Result;
             var hourlyRevByWbs1    = t2b.Result;
             var feeSplitByWbs1     = t2d.Result;
             var hrsByWbs1AndLabor  = t3.Result;
             var costByWbs1AndLabor = t3b.Result;
+            var earlierLabor       = t3c.Result;
             var apByWbs1           = t5.Result;
             var inspectionsByWbs1  = t6.Result.Counts;
             var allowanceByWbs1    = t6.Result.Allowances;
@@ -487,6 +469,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     GenLaborCost     = genCost,
                     AdminLaborCost   = adminCost,
                     NonBillLaborCost = nonBillCost,
+                    EarlierLaborCost = earlierLabor.TryGetValue(p.Wbs1, out var el) ? el : 0.0,
 
                     DraftBudget      = draftBudget,
                     EngBudget        = engBudget,
@@ -497,6 +480,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     BilledPerHours = SafeDiv(feeBilled, billedHoursDen),
                     BilledPerHoursWithUnposted = SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
+                    UsdToCadRate = UsdToCadRate,
                 };
                 row.BudgetPeerCount = peerCount;
                 row.BudgetSource = budgetSource;
@@ -826,23 +810,45 @@ GROUP BY WBS1, LaborCode;";
             return result;
         }
 
+        /// <summary>Finding 12: the labour Deltek posted before its timesheets begin, per job (JobCostSql).</summary>
+        private static Dictionary<string, double> LoadEarlierLaborSync(
+            VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            using var cn = factory.Create();
+            try { cn.Open(); }
+            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (labour before 2019).", ex); }
+            foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+            {
+                using var cmd = cn.CreateCommand();
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = JobCostSql.LaborBeforeTimesheetsPerWbs1(catalog, MakeInListPlaceholders(chunk.Count));
+                AddInListParameters(cmd, chunk);
+                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    result[GetTrimmed(r, 0)] = GetDouble(r, 1);
+                }
+            }
+            return result;
+        }
+
         private static Dictionary<string, double> LoadApSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
             var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
-            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (AP).", ex); }
+            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (supplier costs).", ex); }
             foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
                 cmd.CommandText = $@"
-SELECT WBS1, SUM(COALESCE(Amount, 0)) AS ApTotal
-FROM [{catalog}].dbo.apDetail
-WHERE WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-GROUP BY WBS1;";
-                AddInListParameters(cmd, chunk);
+{JobCostSql.SuppliersPerWbs1(catalog, MakeInListPlaceholders(chunk.Count))};";
+                foreach (var _ in JobCostSql.Ledgers) AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
@@ -1081,19 +1087,17 @@ SELECT
     COALESCE(cc.Name, '') AS ClientName,
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
     pr.Org,
-    -- Lifetime direct labor + subconsultant costs, rebuilt in Batch 63
+    -- Lifetime direct labor + supplier costs, rebuilt in Batch 63
     -- against the verified Deltek schema (commit pending). Labor comes
     -- from PRSummaryMain.LaborCost (verified column 19, decimal 19,4;
-    -- one row per WBS1+Period — sum gives lifetime). Sub comes from
-    -- apDetail.Amount with no Account filter, mirroring KOR's
-    -- established convention used by the per-project SubconsultantCost
-    -- on the Active grid (FinancialsService.LoadApSync, line 703).
+    -- one row per WBS1+Period — sum gives lifetime). Supplier costs come
+    -- from the ledgers, the Active grid's rule (JobCostSql).
     -- Both stay in pr.Org currency so the existing FX factor in the C#
     -- read loop (USA→CAD at UsdToCadRate) applies cleanly. Previously
     -- (Batch 59) these were CAST(0 AS float) after the SpentLab/SpentCons
     -- hallucination broke the window load — see git history fc3f770.
     ISNULL(lifelab.LifetimeDirectLaborCost, 0)   AS LifetimeDirectLaborCost,
-    ISNULL(lifesub.LifetimeSubconsultantCost, 0) AS LifetimeSubconsultantCost
+    ISNULL(lifesub.SupplierCost, 0) AS LifetimeSubconsultantCost
 FROM [{catalog}].dbo.PR pr
 LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -1117,14 +1121,7 @@ LEFT JOIN (
     GROUP BY WBS1
 ) lifelab ON lifelab.WBS1 = pr.WBS1
 LEFT JOIN (
-    -- Lifetime ""sub cost"" per WBS1 — KOR's established convention is
-    -- to sum apDetail.Amount with no Account filter (mirrors LoadApSync
-    -- at line 703 which feeds the Active-grid per-project
-    -- SubconsultantCost). Technically all-AP-on-project, but subs
-    -- dominate, so the rollup is a working proxy for sub cost.
-    SELECT WBS1, SUM(COALESCE(Amount, 0)) AS LifetimeSubconsultantCost
-    FROM [{catalog}].dbo.apDetail
-    GROUP BY WBS1
+{JobCostSql.SuppliersPerWbs1(catalog)}
 ) lifesub ON lifesub.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT ar.WBS1, ar.ClientID,
@@ -1886,16 +1883,15 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double AllocatedOverhead => DirectLaborCost * OverheadRate;
         public double Multiplier => DirectLaborCost > AnalyticsThresholds.RoundingDollarFloor
             ? FeeBilledWithUnposted / DirectLaborCost : 0.0;
-        public double ProfitDollars => FeeBilledWithUnposted - DirectLaborCost - SubconsultantCost - AllocatedOverhead;
-        public double Margin => Math.Abs(FeeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor
-            ? ProfitDollars / FeeBilledWithUnposted : 0.0;
+        public double ProfitDollars => JobProfit.Of(FeeBilledWithUnposted, DirectLaborCost, SubconsultantCost, OverheadRate);
+        public double Margin => JobProfit.Margin(ProfitDollars, FeeBilledWithUnposted);
         public string MultiplierTier =>
             DirectLaborCost <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
             Multiplier < 2.0 ? "Critical" :
             Multiplier < 3.0 ? "AtRisk" :
             "Healthy";
         public string MarginTier =>
-            Math.Abs(FeeBilledWithUnposted) <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
+            FeeBilledWithUnposted <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
             Margin < 0.0 ? "Critical" :
             Margin < 0.10 ? "AtRisk" :
             "Healthy";
@@ -1946,7 +1942,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public string Outstanding90PlusInCollectionsDisplay => CollectionsSplitKnown ? Outstanding90PlusInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public bool   ShowCollectionsLine => HasCollectionsExposure || !CollectionsSplitKnown;
         // Step 3: lifetime profitability — sums of project-level direct labor
-        // and subconsultant costs across every project we ever did with this
+        // and supplier costs across every project we ever did with this
         // client. Multiplier reconciles with the firm-wide Net Multiplier on
         // the Executive Summary at the client-portfolio level.
         public double LifetimeDirectLaborCost { get; set; }
@@ -1955,16 +1951,15 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double LifetimeAllocatedOverhead => LifetimeDirectLaborCost * OverheadRate;
         public double LifetimeMultiplier => LifetimeDirectLaborCost > AnalyticsThresholds.RoundingDollarFloor
             ? LifetimeBilledWithUnposted / LifetimeDirectLaborCost : 0.0;
-        public double LifetimeProfitDollars => LifetimeBilledWithUnposted - LifetimeDirectLaborCost - LifetimeSubconsultantCost - LifetimeAllocatedOverhead;
-        public double LifetimeMargin => Math.Abs(LifetimeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor
-            ? LifetimeProfitDollars / LifetimeBilledWithUnposted : 0.0;
+        public double LifetimeProfitDollars => JobProfit.Of(LifetimeBilledWithUnposted, LifetimeDirectLaborCost, LifetimeSubconsultantCost, OverheadRate);
+        public double LifetimeMargin => JobProfit.Margin(LifetimeProfitDollars, LifetimeBilledWithUnposted);
         public string LifetimeMultiplierTier =>
             LifetimeDirectLaborCost <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
             LifetimeMultiplier < 2.0 ? "Critical" :
             LifetimeMultiplier < 3.0 ? "AtRisk" :
             "Healthy";
         public string LifetimeMarginTier =>
-            Math.Abs(LifetimeBilledWithUnposted) <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
+            LifetimeBilledWithUnposted <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
             LifetimeMargin < 0.0 ? "Critical" :
             LifetimeMargin < 0.10 ? "AtRisk" :
             "Healthy";
@@ -2016,8 +2011,20 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public string ClientId { get; set; } = "";
         public string ClientName { get; set; } = "";
         // PR.Org bucket — "USA" rows are FX-converted to CAD-equivalent in firmwide rollups.
-        // Per-row dollar values displayed in the grid stay in source currency to match Deltek.
+        // The amounts of this row are in the job's own currency; what a screen SHOWS is the ...Cad figures below.
         public string Org { get; set; } = "";
+
+        // ── What the Overview grid and the project detail show (finding 7, row 10464): CAD on every row. The grid showed USA jobs
+        //    in USD under a plain dollar sign, so its Total Fee column added up to 31.64M under a header of 32.94M. ──
+        /// <summary>The rate the snapshot was built with.</summary>
+        public double UsdToCadRate { get; set; } = OrgFx.DefaultUsdToCadRate;
+        public double Fx => OrgFx.IsUsaOrg(Org) ? UsdToCadRate : 1.0;
+        public double TotalFeeCad => TotalFee * Fx;
+        public double FeeBilledCad => FeeBilledWithUnposted * Fx;
+        public double SupplierCostCad => SubconsultantCost * Fx;
+        public double ProfitCad => ProfitDollars * Fx;
+        public double FeePerHoursCad => FeePerHours * Fx;
+        public double BilledPerHoursCad => BilledPerHoursWithUnposted * Fx;
 
         public double Gfa { get; set; }
         public double Fee { get; set; }
@@ -2062,7 +2069,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         /// per-project multipliers diverge from the firm-wide Net Multiplier definition.
         /// </summary>
         public double TotalDirectLaborCost => EngLaborCost + DraftLaborCost + InspLaborCost
-                                            + DocPrepLaborCost + GenLaborCost;
+                                            + DocPrepLaborCost + GenLaborCost + EarlierLaborCost;
+
+        /// <summary>Labour Deltek posted before its timesheets begin in January 2019; a single total, with no labor codes.</summary>
+        public double EarlierLaborCost { get; set; }
 
         /// <summary>
         /// Firm overhead multiplier on direct labor (e.g. 1.65 means $1.65
@@ -2093,15 +2103,14 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         /// is losing money once overhead is allocated, even if pre-overhead
         /// gross margin was positive.
         /// </summary>
-        public double ProfitDollars => FeeBilledWithUnposted - TotalDirectLaborCost - SubconsultantCost - AllocatedOverhead;
+        public double ProfitDollars => JobProfit.Of(FeeBilledWithUnposted, TotalDirectLaborCost, SubconsultantCost, OverheadRate);
 
         /// <summary>
         /// Project NET margin % = ProfitDollars / FeeBilledWithUnposted, where
         /// ProfitDollars is overhead-inclusive. Industry-typical net margin:
         /// 10% healthy, 0-10% mediocre, less than 0% loss.
         /// </summary>
-        public double Margin => Math.Abs(FeeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor
-            ? ProfitDollars / FeeBilledWithUnposted : 0.0;
+        public double Margin => JobProfit.Margin(ProfitDollars, FeeBilledWithUnposted);
 
         // ── Tier strings — drive the small inline badges on the project grid.
         //    Kept as strings so XAML DataTriggers can match without converters.
@@ -2119,7 +2128,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         /// Thresholds reflect AEC industry net margin: 10% healthy, 0-10%
         /// AtRisk, less than 0% Critical.</summary>
         public string MarginTier =>
-            Math.Abs(FeeBilledWithUnposted) <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
+            FeeBilledWithUnposted <= AnalyticsThresholds.RoundingDollarFloor ? "NoData" :
             Margin < 0.0 ? "Critical" :
             Margin < 0.10 ? "AtRisk" :
             "Healthy";

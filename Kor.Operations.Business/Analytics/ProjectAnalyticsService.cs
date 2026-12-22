@@ -15,6 +15,7 @@ public sealed class ProjectAnalyticsService
     private readonly DeltekOdbcOptions _opts;
     private readonly string _catalog;
     private readonly double _usdToCadRate;
+    private readonly double _overheadRate;
     private readonly HistoricalPeerBudgetEstimator? _peerBudgetEstimator;
 
     public ProjectAnalyticsService(
@@ -25,6 +26,7 @@ public sealed class ProjectAnalyticsService
         _opts = opts ?? throw new ArgumentNullException(nameof(opts));
         _catalog = DeltekCatalogValidator.ResolveCatalog(opts.Catalog);
         _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOpts?.BilledUsdToCadRate);
+        _overheadRate = FinancialsOverheadRate.ParseOrDefault(financialsOpts?.PnLOverheadRate);
         _peerBudgetEstimator = peerBudgetEstimator;
     }
 
@@ -66,7 +68,7 @@ SELECT
     ISNULL(labor.NonBillHrs, 0)   AS NonBillHrs,
     ISNULL(labor.TotalAllHrs, 0)  AS TotalAllHrs,
     ISNULL(labor.BillableHrs, 0)  AS BillableHrs,
-    ISNULL(sub.SubCost, 0)        AS SubCost,
+    ISNULL(sub.SupplierCost, 0)   AS SubCost,
     ISNULL(ar.ArTotal, 0)         AS ArTotal,
     ISNULL(ar.ArCurrent, 0)       AS ArCurrent,
     ISNULL(ar.Ar31To60, 0)        AS Ar31To60,
@@ -85,7 +87,8 @@ SELECT
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
     pr.Org,
     ISNULL(owed.OpenDebit, 0) AS ArOpenDebit,
-    ISNULL(owed.AgedDebit, 0) AS ArAgedDebit
+    ISNULL(owed.AgedDebit, 0) AS ArAgedDebit,
+    ISNULL(labor.LaborCost, 0) + ISNULL(earlier.LaborCost, 0) AS LaborCost
 FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -113,16 +116,19 @@ LEFT JOIN (
               AND WBS1 NOT LIKE '[A-Z]%'
               AND WBS1 NOT LIKE '9[A-Z]%'
               AND WBS1 NOT LIKE '99%'
-             THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs
+             THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
+        SUM(CASE WHEN LaborCode IN ({Engineering}, {Checking}, {Drafting}, {Inspection}, {DocPrep}, {General})
+             THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
       AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- D31: nothing dated after today, as in the person's hours
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT WBS1, SUM(COALESCE(Amount, 0)) AS SubCost
-    FROM [{_catalog}].dbo.apDetail
-    GROUP BY WBS1
+{JobCostSql.LaborBeforeTimesheetsPerWbs1(_catalog)}
+) earlier ON earlier.WBS1 = pr.WBS1
+LEFT JOIN (
+{JobCostSql.SuppliersPerWbs1(_catalog)}
 ) sub ON sub.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT WBS1,
@@ -207,6 +213,8 @@ ORDER BY pr.Fee DESC;";
                 TotalAllHrs = GetDouble(r, 18),
                 BillableHrs = GetDouble(r, 19),
                 SubCost = GetDouble(r, 20) * fx,
+                LaborCost = GetDouble(r, 40) * fx,
+                OverheadRate = _overheadRate,
                 ArTotal = GetDouble(r, 21) * fx,
                 ArCurrent = GetDouble(r, 22) * fx,
                 Ar31To60 = GetDouble(r, 23) * fx,
@@ -239,28 +247,23 @@ ORDER BY pr.Fee DESC;";
         cn.Open();
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        cmd.CommandText = $@"
-SELECT WBS1, Period,
-       SUM({BillingSql.Earned()}) AS Revenue,
-       SUM(COALESCE(Billed, 0)) AS Billed
-FROM [{_catalog}].dbo.PRSummaryMain
-GROUP BY WBS1, Period
-ORDER BY WBS1, Period;";
+        // Finding 9: the months are the job's invoices, the same rule as its Billed (BillingSql). They were PRSummaryMain's
+        // "earned", which counts billing moved between phases twice (31113-02: 14,675 shown, 10,000 invoiced).
+        cmd.CommandText = $"{BillingSql.BilledPerPeriodAndWbs1(_catalog)}\nORDER BY WBS1, Period;";
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
             ct.ThrowIfCancellationRequested();
-            var wbs1 = GetTrimmed(r, 0);
+            var wbs1 = GetTrimmed(r, 1);
             if (string.IsNullOrWhiteSpace(wbs1)) continue;
-            var revenue = GetDouble(r, 2);
-            var billed = GetDouble(r, 3);
-            if (revenue == 0 && billed == 0) continue;
+            var billed = GetDouble(r, 2);
+            if (billed == 0) continue;
 
             if (!result.TryGetValue(wbs1, out var list))
                 result[wbs1] = list = new List<PeriodRevenue>();
-            list.Add(new PeriodRevenue(GetTrimmed(r, 1), revenue, billed));
+            list.Add(new PeriodRevenue(GetTrimmed(r, 0), billed));
         }
 
         return result;
@@ -275,7 +278,7 @@ ORDER BY WBS1, Period;";
             {
                 var rate = _usdToCadRate;
                 row.RevenueTimeline = periods
-                    .Select(p => new PeriodRevenue(p.Period, p.Revenue * rate, p.Billed * rate))
+                    .Select(p => new PeriodRevenue(p.Period, p.Billed * rate))
                     .ToList();
             }
             else

@@ -42,7 +42,7 @@ namespace Kor.Operations.PMTools
             {
                 $"Typical for the role on both measures scores {PerformanceScoring.TypicalScore:0}. Above that is better than typical; below has room to improve.",
                 $"Billable time (the share of available hours, leave taken out, spent on project work; business development and marketing count at {Pct(EmployeePerformanceService.BdCreditWeight)} of a project hour): {r.BillablePct.ToString("0%", CultureInfo.InvariantCulture)}, which is {r.BillableRateScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.BillableWeight)}.",
-                $"Value of work (how the person's jobs earn per hour against jobs of the same fee size, with their own share separated from their teammates'): {r.EfficiencyScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.EfficiencyWeight)}.",
+                $"Value of work (the person's estimated effect on what jobs bill per hour, against jobs of the same fee size and with teammates accounted for; not the jobs' own rate): {r.EfficiencyScore:0} against the typical person's 100. Weight {Pct(PerformanceScoring.EfficiencyWeight)}.",
                 EmployeePerformanceService.PeriodRule,
                 ScoreLine(r),
             });

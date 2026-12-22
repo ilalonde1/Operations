@@ -17,7 +17,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Matches Daler Singh's Financial Performance deck by showing which partners and projects drove billings.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "LedgerAR invoiced revenue is grouped by PR.Principal, with project rows grouped by LedgerAR.WBS1 and PR.Name.",
+                "LedgerAR invoiced revenue of client jobs is grouped by PR.Principal, with project rows grouped by LedgerAR.WBS1 and PR.Name. Staff, partner and intercompany numbers (starting with a letter, 9 then a letter, or 99) are left out. Deltek keeps only the principal a job has today, so every year of its billing is credited to that partner.",
             Formula = "GROUP BY PR.Principal, LedgerAR.WBS1, PR.Name"
         };
         d["BM_Info"] = new FinancialMetricDefinition
@@ -43,7 +43,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows whether each partner's invoiced revenue is up or down against the prior year.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last billed month; the YoY page names them), a finished year with the whole prior year; USA rows in both years use the selected year's USD/CAD rate (one stated rate). While nothing is billed in the year yet, nothing is compared. A change from a prior year that is zero or a net credit is shown in dollars (the percent is blank).",
+                "YoY = selected-year LedgerAR invoiced revenue minus prior-year LedgerAR invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last complete billed month; the current month is in the totals but not compared, and the screen names the months), a finished year with the whole prior year; USA rows in both years use the selected year's USD/CAD rate (one stated rate). While nothing is billed in the year yet, nothing is compared. A change from a prior year that is zero or a net credit is shown in dollars (the percent is blank).",
             Formula = "YoY = SUM(CY LedgerAR invoiced revenue) - SUM(LY LedgerAR invoiced revenue)"
         };
         d["BM_12MoTotal"] = new FinancialMetricDefinition
@@ -69,7 +69,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Reveals billing cadence and late-year/monthly concentration at a glance.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Plots monthly LedgerAR invoiced revenue for the active currency view, to the last billed month while the year is still being billed. Line color follows the trend direction.",
+                "Plots monthly LedgerAR invoiced revenue for the active currency view, to the last complete billed month while the year is still being billed. Line color follows the trend direction.",
             Formula = "Monthly SUM(-LedgerAR.Amount) for selected year"
         };
         d["BM_TrendArrow"] = new FinancialMetricDefinition
@@ -82,8 +82,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Provides a quick signal for whether invoiced revenue is rising, flat, or falling.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Compares the average of the 3 calendar months ending with the latest billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero). Up or Down is a change of more than 5%; -> is a change within 5% either way. Blank before June, when there are not six months to compare.",
-            Formula = "AVG(3 calendar months to the latest billed month) compared with AVG(the 3 before)"
+                "Compares the average of the 3 calendar months ending with the latest complete billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero). Up or Down is a change of more than 5%; -> is a change within 5% either way. Blank before June, when there are not six months to compare.",
+            Formula = "AVG(3 calendar months to the latest complete billed month) compared with AVG(the 3 before)"
         };
         d["BM_LastMo"] = new FinancialMetricDefinition
         {
@@ -91,11 +91,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Latest Active Month Billings",
             Description =
                 "WHAT:\n" +
-                "Invoiced revenue in the latest selected-year month that has billing activity.\n\n" +
+                "Invoiced revenue in the latest complete month of the selected year that has billing. The current month is not finished, so it is not used.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Avoids showing future/current empty periods as the latest signal.\n\n" +
+                "Avoids reading an unfinished month as the latest signal.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums LedgerAR invoiced revenue for the latest selected-year period with non-zero billings.",
+                "Sums LedgerAR invoiced revenue for that period.",
             Formula = "SUM(-LedgerAR.Amount) WHERE Period = latest active selected-year period"
         };
         d["BM_2MoAgo"] = new FinancialMetricDefinition
@@ -117,7 +117,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billing Streak",
             Description =
                 "WHAT:\n" +
-                "Consecutive selected-year months with non-zero invoiced revenue, counting backward from the latest active month.\n\n" +
+                "Consecutive selected-year months with non-zero invoiced revenue, counting backward from the latest complete month with billing.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows sustained billing cadence by partner or project.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

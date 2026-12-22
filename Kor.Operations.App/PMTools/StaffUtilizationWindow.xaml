@@ -307,10 +307,10 @@
                     </DataGridTextColumn>
 
                     <!-- Billable % -->
-                    <DataGridTextColumn Binding="{Binding BillablePct, StringFormat={}{0:P0}}" Width="100">
+                    <DataGridTextColumn Binding="{Binding BillablePct, StringFormat={}{0:P0}}" Width="160">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Billable %" Style="{StaticResource ColHeader}"/>
+                                <TextBlock Text="Billable % (all hours)" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_BillablePct}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>

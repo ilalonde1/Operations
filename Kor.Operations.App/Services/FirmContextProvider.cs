@@ -104,6 +104,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
             // snapshot.RevenueHistory (invoices per month) ends at the latest invoiced month; take the last 12 months directly
             // rather than filtering by calendar date (which would read across any empty trailing period).
             var trailing12Months = snapshot.RevenueHistory
+                .Where(month => month.MonthStart < new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1))   // finding 5: complete months only
                 .OrderByDescending(month => month.MonthStart)
                 .Take(12)
                 .OrderBy(month => month.MonthStart)
@@ -116,7 +117,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
                 .Select(group => new TopPmByLoadLine(
                     group.Key,
                     group.Count(),
-                    group.Sum(row => Convert.ToDecimal(row.TotalFee))))
+                    group.Sum(row => Convert.ToDecimal(row.TotalFeeCad))))
                 .OrderByDescending(line => line.ActiveProjectCount)
                 .Take(5)
                 .ToList();
@@ -129,7 +130,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
 
             foreach (var row in snapshot.Rows)
             {
-                totalActiveFee += Convert.ToDecimal(row.TotalFee);
+                totalActiveFee += Convert.ToDecimal(row.TotalFeeCad);
                 firmTotalHoursSpent += row.EngHrs + row.DraftHrs;
                 if (row.TotalFee == 0)
                 {

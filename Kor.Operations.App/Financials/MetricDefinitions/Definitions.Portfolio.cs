@@ -130,10 +130,10 @@ internal static partial class FinancialMetricDefinitions
                 "Per-project NET margin percent: bottom-line profit as a fraction of FeeBilled, after subtracting direct labor, supplier invoices on the project, and allocated firm overhead.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Unlike Multiplier (which is labor-only and benchmarked against 3.0), this is the actual P&L margin on a project. Industry-typical AEC net margin: 10% healthy, 0-10% mediocre (the project paid its bills but produced little firm profit), <0% loss (the project did not cover its allocated share of overhead).\n\n" +
-                "Read alongside Multiplier: a Multiplier of exactly the firm's overhead break-even point (1 + OverheadRate, e.g. 2.65 at a 1.65 rate) corresponds to about 0% Net Margin. That is before supplier invoices (subconsultants and others): a project with those needs a higher Multiplier to have a positive Net Margin.\n\n" +
+                "Read alongside Multiplier: a Multiplier of exactly the firm's overhead break-even point (1 + OverheadRate, e.g. 2.65 at a 1.65 rate) corresponds to about 0% Net Margin. That is before supplier costs: a project with those needs a higher Multiplier to have a positive Net Margin.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Profit dollars (see Project Net Profit) divided by FeeBilledWithUnposted. The overhead allocation is FirmOverheadRate * TotalDirectLaborCost; the firmwide rate is configurable in App.config (Financials.PnL.OverheadRate, default 1.65).",
-            Formula = "ProjectNetMargin = (FeeBilledWithUnposted - TotalDirectLaborCost - SubconsultantCost - (TotalDirectLaborCost * OverheadRate)) / FeeBilledWithUnposted"
+            Formula = "ProjectNetMargin = (FeeBilledWithUnposted - TotalDirectLaborCost - SupplierCosts - (TotalDirectLaborCost * OverheadRate)) / FeeBilledWithUnposted"
         };
 
         d["ProjectProfit"] = new FinancialMetricDefinition
@@ -146,8 +146,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "This is the dollar version of Project Net Margin. Negative means the project lost the firm money once its share of overhead is subtracted, even when the labor-only Multiplier looks healthy. Sum across the active portfolio approximates the firm's contribution to bottom-line profit from the active book; the residual difference vs. firmwide Net Income is timing (posted vs. unposted) and lifetime-vs-active scope.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "FeeBilledWithUnposted minus direct labor cost, minus every supplier invoice booked to the project in Deltek AP (mostly subconsultants, but any other supplier too), minus allocated overhead (TotalDirectLaborCost * OverheadRate). The OverheadRate is firmwide and configurable via App.config (Financials.PnL.OverheadRate, default 1.65).",
-            Formula = "ProjectNetProfit = FeeBilledWithUnposted - TotalDirectLaborCost - SubconsultantCost - (TotalDirectLaborCost * OverheadRate)"
+                "FeeBilledWithUnposted minus direct labor cost, minus supplier costs (supplier invoices and staff expense claims on the project, from the ledgers), minus allocated overhead (TotalDirectLaborCost * OverheadRate). The OverheadRate is firmwide and configurable via App.config (Financials.PnL.OverheadRate, default 1.65).",
+            Formula = "ProjectNetProfit = FeeBilledWithUnposted - TotalDirectLaborCost - SupplierCosts - (TotalDirectLaborCost * OverheadRate)"
         };
     }
 }

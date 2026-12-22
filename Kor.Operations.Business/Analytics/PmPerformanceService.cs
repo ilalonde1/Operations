@@ -105,7 +105,7 @@ public static class PmPerformanceService
             var openPeriod = $"{openYear}{openMonth:D2}";
             // From the opening month on: a bill dated before the job opened does not hide its first bill after.
             var firstRevPeriod = r.RevenueTimeline
-                .Where(p => p.Revenue > 0 && p.Period.Length >= 6 && string.CompareOrdinal(p.Period, openPeriod) >= 0)
+                .Where(p => p.Billed > 0 && p.Period.Length >= 6 && string.CompareOrdinal(p.Period, openPeriod) >= 0)
                 .OrderBy(p => p.Period)
                 .FirstOrDefault();
 
@@ -119,7 +119,7 @@ public static class PmPerformanceService
             billedIn6 += r.RevenueTimeline
                 .Where(p => string.CompareOrdinal(p.Period, openPeriod) >= 0
                             && string.CompareOrdinal(p.Period, cutoffPeriod) < 0)
-                .Sum(p => p.Revenue);
+                .Sum(p => p.Billed);
         }
 
         // D21: null = no job has billed yet (shown as a dash); 0 = billed in the opening month (it used to show a dash).

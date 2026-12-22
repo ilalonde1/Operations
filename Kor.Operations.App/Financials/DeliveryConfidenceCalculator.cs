@@ -32,8 +32,9 @@ namespace Kor.Operations.Financials
         {
             p ??= new FinancialsProjectRow();
 
-            var fee = p.TotalFee;
-            var feeBilled = p.FeeBilled + p.UnpostedFeeBilled;
+            // In CAD, as the tooltip's figures are read beside the Overview's (finding 7); the share billed is the same either way.
+            var fee = p.TotalFeeCad;
+            var feeBilled = p.FeeBilledCad;
 
             var hoursSpent = p.EngHrs + p.DraftHrs;
 
@@ -92,7 +93,10 @@ namespace Kor.Operations.Financials
 
             if (remainingEng < watchThreshold)
             {
-                var summary = $"Engineering hours running low ({remainingEng:N0} left) — limited room for change orders, RFIs, or late engineering asks.";
+                // Finding 15: "running low (-693 left)" was a job 37% over its engineering budget.
+                var summary = remainingEng < 0
+                    ? $"Engineering hours are {-remainingEng:N0} over budget{(p.EngBudget > 0 ? $" ({-remainingEng / p.EngBudget:P0})" : "")}, though billing keeps pace with the hours."
+                    : $"Engineering hours running low ({remainingEng:N0} left) — limited room for change orders, RFIs, or late engineering asks.";
                 return new Result
                 {
                     Status = "Watch",

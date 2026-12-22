@@ -37,8 +37,8 @@ internal static partial class FinancialMetricDefinitions
                 "Bank cash balance plus firmwide outstanding AR — total near-cash assets.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Cash alone understates the firm's liquidity. AR is real money clients owe " +
-                "and typically settles within 30-60 days. The sum is what's available to " +
-                "fund operations once collections come in.\n\n" +
+                "but much of it is old: read it with AR > 60 Days. The tile states that share and the books' " +
+                "allowance for doubtful accounts (account 1205), which is not taken off the sum.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Cash Position (CAD-equivalent of all bank GL balances) + firmwide AR " +
                 "(SUM of AR.InvBalanceSourceCurrency for all open invoices, no scope filter).",
@@ -154,7 +154,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Measures pricing power and labor efficiency together. ZweigGroup benchmarks: ≥ 3.0 healthy, ≥ 3.5 strong, < 2.5 margin-compressed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, FX-converted to CAD) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for every labor code except 70 (Admin) and 80 (NonBillable) on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).",
+                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, FX-converted to CAD) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for every labor code except 70 (Admin) and 80 (NonBillable) on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).\n" +
+                ExecutiveSummaryService.NsrBasisText,
             Formula = "NetMultiplier = SUM(-LedgerAR.Amount where TransType='IN' and revenue accounts and trailing 12mo) / SUM(tkDetail.RegAmt+OvtAmt+SpecialOvtAmt where billable code on direct project and trailing 12mo)"
         };
         d["Exec_NetProfit"] = new FinancialMetricDefinition
@@ -178,13 +179,13 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Net Income (T12mo)",
             Description =
                 "WHAT:\n" +
-                "Trailing-12-months-posted firmwide Net Income from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses already includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, principal compensation, etc.). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
+                "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses already includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, principal compensation, etc.). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report.\n\n" +
-                "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
+                "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month that is complete) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). An income or expense account on no line of that table is counted too, so the total equals the general ledger; the GL P&L tab shows it as its own line. USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Window is 12 months ending at MAX(GLSummary.Period), i.e. trailing 12 months posted, which trails the calendar because GL is posted in arrears.",
-            Formula = "NetIncome (T12mo) = SUM(GLSummary.Amount where account-in-income-group and period in [maxPosted-11, maxPosted]) + SUM(GLSummary.Amount where account-in-expense-group and period in [maxPosted-11, maxPosted])"
+                "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). An income or expense account on no line of that table is counted too, so the total equals the general ledger; the GL P&L tab shows it as its own line. USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Account 4500, the dividend KOR's Canadian books receive from KOR's own US company, is left out and named on the tile: that company's profit is already counted. The window is 12 complete months ending at the last posted month before the current one; the current month is not finished, so it is not in it.",
+            Formula = "NetIncome (T12mo) = SUM(GLSummary.Amount where account-in-income-group and period in [last-11, last]) + SUM(GLSummary.Amount where account-in-expense-group and period in [last-11, last]), last = the last posted month before the current one; account 4500 left out"
         };
         d["Exec_Dso"] = new FinancialMetricDefinition
         {
@@ -211,20 +212,6 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "From tkDetail over the 30 whole days before today: total hours = RegHrs+OvtHrs+SpecialOvtHrs. Billable hours are rows where LaborCode NOT IN (Admin=70, NonBillable=80), excluding overhead WBS1 prefixes [A-Z]%, 9[A-Z]%, and 99%, and excluding rejected timesheet lines (LineItemApprovalStatus = 'R'). Only active employees are counted, in both totals: anyone with an EMCompany row of Status A (a blank Status counts as A), or with no EMCompany row at all.",
             Formula = "SUM(hours where LaborCode NOT IN (70,80), WBS1 is not overhead, and LineItemApprovalStatus <> 'R') / SUM(all hours)"
-        };
-        d["Exec_Revenue3090"] = new FinancialMetricDefinition
-        {
-            Key = "Exec_Revenue3090",
-            DisplayName = "Revenue (Earned) latest 1 / 3 periods",
-            Description =
-                "WHAT:\n" +
-                "Earned revenue in the latest closed PRSummaryMain period and the last 3 closed periods (portfolio), shown alongside invoiced amounts and the unbilled gap.\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Shows delivery-driven revenue pace and whether invoicing is keeping up with earned work. Period-based windows stay meaningful even when Deltek's posted-period close runs months behind real time (the typical KOR cadence).\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "Sums PRSummaryMain.BilledFee (with legacy Revenue fallback) for the latest closed period, and the sum of the last 3 closed periods. Same per-period sums fed by RevenueLoader.\n" +
-                "Also calculates Invoiced from PRSummaryMain.Billed and Unbilled Gap = Earned - Invoiced for each window.",
-            Formula = "Earned_latest = latest period's SUM(BilledFee else Revenue); Earned_last3 = sum of last 3 closed periods. Same for Invoiced (PRSummaryMain.Billed). UnbilledGap = Earned - Invoiced."
         };
         d["Exec_Billed3090"] = new FinancialMetricDefinition
         {
@@ -278,19 +265,6 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
             Formula = "CollectionExposure = ArScopedOutstanding_CAD_equiv / SUM_last3ClosedPeriods(PRSummaryMain.Billed) over the same projects"
-        };
-        d["Exec_UnbilledGap3090"] = new FinancialMetricDefinition
-        {
-            Key = "Exec_UnbilledGap3090",
-            DisplayName = "Unbilled Gap (latest 1 / 3 periods)",
-            Description =
-                "WHAT:\n" +
-                "Difference between earned revenue and invoiced billings in the latest closed PRSummaryMain period and over the last 3 closed periods.\n\n" +
-                "WHY IT MATTERS:\n" +
-                "Positive gap means delivered value not yet invoiced; negative gap means billings outpaced recognized earned value in the window.\n\n" +
-                "HOW IT IS CALCULATED:\n" +
-                "For each window: Unbilled Gap = earned (PRSummaryMain.BilledFee, or Revenue where BilledFee is 0) - PRSummaryMain.Billed. The windows are periods, not days.",
-            Formula = "UnbilledGap = SUM(PRSummaryMain.BilledFee else Revenue) - SUM(PRSummaryMain.Billed)"
         };
     }
 }

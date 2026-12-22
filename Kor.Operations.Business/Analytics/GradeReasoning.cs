@@ -37,7 +37,7 @@ public static class GradeReasoning
         var lowVs = typicalValue > 0 ? r.ValueLow / typicalValue * 100 - 100 : 0;
         var highVs = typicalValue > 0 ? r.ValueHigh / typicalValue * 100 - 100 : 0;
         (valuePts >= 0 ? good : weak).Add((valuePts,
-            $"value of their work: {Signed(valueVs)} against the typical {role}, teammates accounted for " +
+            $"value of their work, their estimated effect on what jobs bill per hour: {Signed(valueVs)} against the typical {role}, teammates accounted for " +
             $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours in the last {EmployeePerformanceService.ReviewWindowMonths} months) ({Points(valuePts)})"));
 
         // Context, not points: where the review period's work went well or badly (the JOB's result, all of its team's).
@@ -132,7 +132,7 @@ public static class GradeReasoning
             var pts = PerformanceScoring.EfficiencyWeight * (100 - r.EfficiencyScore);
             var weakBand = byBand.Count >= 2 && byBand[^1].Index <= 0.95 ? byBand[^1] : default;
             var lead = weakBand.Band is null
-                ? "Value of work: jobs earn less per hour than typical for their size"
+                ? "Value of work: this person's estimated effect on what their jobs bill per hour is below typical"
                 : $"Value of work: {weakBand.Band} jobs are the biggest lever, billing {Signed(weakBand.Index * 100 - 100)} against typical for their size ({weakBand.Hours.ToString("N0", Ic)} h)";
             var job = jobs.Count >= 2 && jobs[^1].ProjectIndex <= 0.9
                 ? $" Start with {jobs[^1].Wbs1} {jobs[^1].ProjectName} ({Signed(jobs[^1].ProjectIndex * 100 - 100)}): compare its fee with the hours spent, and where scope grew without a fee change."
@@ -176,9 +176,11 @@ public static class GradeReasoning
         var time = b > 0 ? $"more time on projects than the typical {role}"
                  : b < 0 ? $"less time on projects than the typical {role}"
                  : $"about as much project time as the typical {role}";
-        var value = v > 0 ? "jobs that earn more per hour than typical"
-                  : v < 0 ? "jobs that earn less per hour than typical"
-                  : "jobs that earn about the typical rate per hour";
+        // Finding 13: this is the person's ESTIMATED effect (ContributionModel), not what the jobs earn: it said "jobs earn about
+        // the typical rate" of people whose jobs are more than 10% off it.
+        var value = v > 0 ? "an estimated effect on what their jobs bill per hour that is above typical"
+                  : v < 0 ? "an estimated effect on what their jobs bill per hour that is below typical"
+                  : "an estimated effect on what their jobs bill per hour that is about typical";
         // The band says Above or Below only when the whole range is on that side; a score well off 75 whose range still
         // reaches 75 says so, rather than a bare "Typical (87)" that reads as a contradiction.
         var score = r.ProductivityScore.ToString("N0", Ic);

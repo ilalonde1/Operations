@@ -72,7 +72,7 @@ namespace Kor.Operations.PMTools
         /// <summary>% of total fee billed within first 6 months of project opening.</summary>
         public double PctBilledWithin6Months { get; init; }
 
-        // ── Subconsultant Dependency ──
+        // ── Supplier share ──
         /// <summary>Fee per internal production hour after subtracting sub costs from fee.</summary>
         public double InternalFeePerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? (TotalFee - TotalSubCost) / (TotalEngHrs + TotalDraftHrs) : 0;
 

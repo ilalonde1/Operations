@@ -331,11 +331,11 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
                                        ToolTip="Of all hours logged by the firm, what % went to real billable projects. Total includes overhead, vacation, sick, CPD, admin (99XXX project codes). Only hours on real project numbers count as billable.">
-                                <Run Text="Firm Billable:"/><Run Text="{Binding FirmBillablePct, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                <Run Text="Firm billable (all years, leave included):"/><Run Text="{Binding FirmBillablePct, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                             </TextBlock>
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
-                                       ToolTip="Money paid to outside firms (geotech, mechanical, envelope, etc.) across visible projects.">
-                                <Run Text="Subconsultants:"/><Run Text="{Binding TotalSubCost, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                       ToolTip="Supplier invoices and staff expense claims on the visible projects: legal, travel, consultants, printing and others. CAD.">
+                                <Run Text="Supplier costs:"/><Run Text="{Binding TotalSubCost, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                             </TextBlock>
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
                                        ToolTip="Total unpaid invoices across visible projects. Money clients owe us that hasn't been collected yet.">
@@ -356,9 +356,9 @@
                     <TextBlock Text="│" Foreground="#D1D5DB" VerticalAlignment="Center" Margin="6,0,8,0"/>
                     <Border Background="#FEF2F2" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="Low earning rate" Foreground="#991B1B" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
-                               ToolTip="Red row: This project earns less per hour (after paying subconsultants) than about 75% of the projects shown. May indicate underpricing or scope creep."/>
+                               ToolTip="Red row: This project earns less per hour (after supplier costs) than about 75% of the projects shown. May indicate underpricing or scope creep."/>
                     <Border Background="#FFFBEB" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock Text="High subconsultant cost" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
+                    <TextBlock Text="High supplier costs" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
                                ToolTip="Amber row: Over 40% of this project's fee was paid to outside firms. Less revenue stays in-house."/>
                     <TextBlock Text="Red text" Foreground="#DC2626" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="= invoices over 90 days old" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
@@ -507,34 +507,21 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Cost" Binding="{Binding TotalCost, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Estimated internal labor cost on this project, using employee effective cost rates (former staff included). Partners use the firm-wide imputed rate. Amber italic: some hours have no cost rate in Deltek, so the cost is understated."/></Style>
+                            <Setter Property="ToolTip" Value="What the job has cost: labour at cost (timesheets, and labour posted before they begin in 2019), supplier costs, and overhead at the firm's rate on that labour. CAD. Billed less this is the margin."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
-                            <!-- D19 (Codex 20 Dec): hours with no cost rate are shown, not silently costed at 0. -->
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Setter Property="ToolTip" Value="{Binding CostNote}"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsCostIncomplete}" Value="True">
-                                        <Setter Property="Foreground" Value="#D97706"/>
-                                        <Setter Property="FontStyle" Value="Italic"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Margin" Binding="{Binding Margin, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Fee billed and POSTED in Deltek minus estimated labor cost (invoices issued but not yet posted are not in it, unlike the Billed % column). Negative margins display in red. Amber italic: some hours have no cost rate in Deltek, so the margin is overstated."/></Style>
+                            <Setter Property="ToolTip" Value="Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsCostIncomplete}" Value="True">
-                                        <Setter Property="Foreground" Value="#D97706"/>
-                                        <Setter Property="FontStyle" Value="Italic"/>
-                                        <Setter Property="ToolTip" Value="{Binding CostNote}"/>
-                                    </DataTrigger>
-                                    <!-- After the amber one, so a negative margin stays red -->
                                     <DataTrigger Binding="{Binding IsMarginNegative}" Value="True">
                                         <Setter Property="Foreground" Value="#DC2626" />
                                     </DataTrigger>
@@ -570,13 +557,13 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding NetFeePerHr, StringFormat='$\{0:N0\}'}" Width="58">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="After paying subconsultants, how much does the firm actually earn per hour? This is the REAL profitability number. Low Net$/Hr = the project is less profitable than it looks."/></Style>
+                            <Setter Property="ToolTip" Value="The fee less supplier costs, per production hour. Low Net$/Hr = the project is less profitable than it looks."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="46">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="46">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Subconsultant cost as % of fee. Subconsultants are outside firms (geotech, mechanical, etc.) paid from the project fee. High % means less revenue stays in-house."/></Style>
+                            <Setter Property="ToolTip" Value="Supplier costs (legal, travel, consultants, printing and others) as % of fee. High % means less revenue stays in-house."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -663,8 +650,8 @@
                                         ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses the entire fee of each project — not split by who did the work. Different from Performance Summary $/Hr which attributes fee proportionally.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
-                                        ToolTipService.ToolTip="Subconsultant cost as % of total fee across this PM's projects">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
+                                        ToolTipService.ToolTip="Supplier costs as % of total fee across this PM's projects">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
@@ -733,8 +720,8 @@
                                         ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses entire fee — not split by who did the work.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
-                                        ToolTipService.ToolTip="Subconsultant cost as % of total fee">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
+                                        ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
@@ -827,7 +814,7 @@
                             <Setter Property="ToolTip" Value="The group this person is graded against: Engineering or Drafting (whichever hours they log more of in the last 24 months). Partners are graded the same way."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Billable time" Binding="{Binding BillablePct, StringFormat='\{0:P0\}'}" Width="90">
+                    <DataGridTextColumn Header="Billable (less leave)" Binding="{Binding BillablePct, StringFormat='\{0:P0\}'}" Width="130">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="The person's own billable time in the last 24 months: hours on real project numbers plus BD and marketing (99999-10, 99999-01) at part weight (see Help) (not admin, non-billable or other 99XXX overhead) ÷ available hours (all hours minus leave: vacation, statutory holiday, sick, time off, banked OT). Admin and overhead count as not billable. Compared with the typical person in the same role; its weight in the grade is in Help."/></Style>
                         </DataGridTextColumn.HeaderStyle>
@@ -891,8 +878,8 @@
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
-                                        ToolTipService.ToolTip="Subconsultant cost as % of total fee">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                                        ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR" Binding="{Binding TotalArOutstanding, StringFormat='$\{0:#,##0\}'}" Width="80"
@@ -974,7 +961,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus subconsultants per production hour">
+                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
@@ -985,8 +972,8 @@
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
-                                        ToolTipService.ToolTip="Subconsultant cost as % of total fee">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                                        ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
@@ -1090,7 +1077,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='$\{0:N0\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus subconsultants per production hour">
+                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
@@ -1101,8 +1088,8 @@
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Sub%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
-                                        ToolTipService.ToolTip="Subconsultant cost as % of total fee">
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                                        ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Firm Bill%" Binding="{Binding FirmBillablePct, StringFormat='\{0:P0\}', TargetNullValue='—'}" Width="72">
@@ -1258,7 +1245,7 @@
                             <Border Style="{StaticResource SectionBorder}" BorderBrush="#2563EB">
                                 <TextBlock Text="FINANCIAL" Style="{StaticResource SectionHeader}"/>
                             </Border>
-                            <TextBlock Text="Net Fee and Net $/Hr are the numbers that matter — they show what the firm actually earns after paying subconsultants. Green/red comparisons are vs portfolio median."
+                            <TextBlock Text="Net Fee and Net $/Hr are the numbers that matter — they show the fee left after supplier costs. Green/red comparisons are vs portfolio median."
                                        FontSize="10" Foreground="{StaticResource Text.Secondary}" FontStyle="Italic" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
@@ -1283,9 +1270,9 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Subconsultant Cost" Style="{StaticResource MetricLabel}" ToolTip="Money paid to outside firms (geotechnical, mechanical, envelope, etc.) on this project. From Deltek accounts payable."/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Supplier Costs" Style="{StaticResource MetricLabel}" ToolTip="Supplier invoices and staff expense claims on this project, from Deltek's ledgers: legal, travel, consultants, printing and others. No sales tax. CAD."/>
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SubCost, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Subconsultant %" Style="{StaticResource MetricLabel}" ToolTip="What % of the project fee went to outside firms. High % means less revenue stays in-house."/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Supplier %" Style="{StaticResource MetricLabel}" ToolTip="Supplier costs as a share of the project fee."/>
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SubPctOfFee, StringFormat='\{0:P0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
                                 <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource MetricCompare}" Margin="6,2,0,2"
                                            Text="{Binding DataContext.AvgSubPct, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='vs {0:P0}'}">
@@ -1295,8 +1282,8 @@
                                         </MultiBinding>
                                     </TextBlock.Foreground>
                                 </TextBlock>
-                                <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource MetricLabel}" ToolTip="Fee minus subconsultant costs. This is how much the firm actually keeps.">
-                                    <Run Text="Net Fee"/><Run Text=" (fee − subconsultants)" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Style="{StaticResource MetricLabel}" ToolTip="Fee minus supplier costs.">
+                                    <Run Text="Net Fee"/><Run Text=" (fee − suppliers)" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                                 </TextBlock>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding NetFee, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
                                 <TextBlock Grid.Row="5" Grid.Column="0" Text="Fee / Hr" Style="{StaticResource MetricLabel}" ToolTip="{Binding DataContext.FeePerHrComparisonTooltip, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -1527,7 +1514,7 @@
 
                             <!-- ── REVENUE TIMELINE ── -->
                             <Border Style="{StaticResource SectionBorder}" BorderBrush="#0891B2" Margin="0,8,0,6">
-                                <TextBlock Text="REVENUE TIMELINE" Style="{StaticResource SectionHeader}"/>
+                                <TextBlock Text="INVOICES BY MONTH" Style="{StaticResource SectionHeader}"/>
                             </Border>
                             <DataGrid ItemsSource="{Binding RevenueTimeline}"
                                       AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
@@ -1550,12 +1537,8 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Period" Binding="{Binding Period}" Width="70"
                                                         ToolTipService.ToolTip="Accounting period (YYYYMM format)"/>
-                                    <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat='$\{0:#,##0\}'}" Width="*" MinWidth="90"
-                                                        ToolTipService.ToolTip="Fee billed in this period">
-                                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
                                     <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='$\{0:#,##0\}'}" Width="*" MinWidth="90"
-                                                        ToolTipService.ToolTip="Amount invoiced to client in this period">
+                                                        ToolTipService.ToolTip="The job's invoices in this accounting month (LedgerAR), CAD. They add up to Billed.">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                 </DataGrid.Columns>

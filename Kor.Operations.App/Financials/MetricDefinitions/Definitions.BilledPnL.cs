@@ -18,7 +18,7 @@ internal static partial class FinancialMetricDefinitions
                 "Daler's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain.BilledFee can lag ~3 months behind period close. For real-time cash-flow questions this is the right source.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(LTRIM(RTRIM(Account)),4) IN ('4001','4003','4210','4220','4240') AND Period from the From month through the To month (whole months, by Deltek accounting period, not by invoice date).\n" +
-                "Excludes account 4260 (intercompany). Account 4500 is Dividend Income: it is not billing, so the Billed P&L leaves it out and the GL P&L includes it.\n" +
+                "Excludes account 4260 (intercompany). Account 4500 is Dividend Income: it is not billing, so the Billed P&L leaves it out. The GL P&L includes it for CAD; over All orgs it is shown outside the totals, because it is the profit of KOR's own US company, already counted.\n" +
                 "Org is the ledger row's own Org, not the project's. All orgs is CAD + USA + BCC: USA rows are FX-converted to CAD at App.config Financials.Billed.UsdToCadRate (default 1.36) before summing. One org is shown in its own currency: a USA-only view is in USD, not converted.\n" +
                 "Revenue is stored as negative Amount in LedgerAR (accounting convention) — the unary minus flips it.",
             Formula = "SUM(-LedgerAR.Amount) FILTER (TransType='IN', Account prefix in canonical revenue accounts, Period in range, by ledger Org; USA converted to CAD when all orgs)"

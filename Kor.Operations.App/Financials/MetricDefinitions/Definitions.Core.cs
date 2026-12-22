@@ -307,7 +307,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "What the client's projects made after labour, outside costs and a share of overhead, active and closed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (the project labour cost Deltek posts), minus every supplier invoice on its projects (subconsultants and any other), minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.",
+                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (the project labour cost Deltek posts), minus the supplier costs on its projects, minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.",
             Formula = "Billing - LaborCost - supplier invoices - LaborCost * OverheadRate"
         };
         d["HealthyProjects"] = new FinancialMetricDefinition

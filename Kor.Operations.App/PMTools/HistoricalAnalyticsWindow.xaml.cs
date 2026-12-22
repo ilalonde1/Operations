@@ -95,7 +95,6 @@ namespace Kor.Operations.PMTools
                 _vm.SetUtilization(utilization);
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
-                _vm.SetEmployeeRates(employeeRates);
                 _vm.SetRows(rows);
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer

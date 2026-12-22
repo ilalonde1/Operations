@@ -15,6 +15,8 @@ namespace Kor.Operations.Financials
         public double RemainingDraftHours { get; private set; }
         public double PercentDraftUsed { get; private set; }
         public double Fee { get; private set; }
+        /// <summary>What the Overview's hours grids show (finding 7): CAD, as every other amount there.</summary>
+        public double FeeCad => Project.TotalFeeCad;
         public double PercentBilled { get; private set; }
         public double PercentBilledWithUnposted { get; private set; }
         public bool   HasUnpostedBilling { get; private set; }

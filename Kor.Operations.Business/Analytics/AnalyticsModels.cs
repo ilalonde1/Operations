@@ -7,7 +7,8 @@ namespace Kor.Operations.PMTools;
 /// One period's revenue and billing data for a project.
 /// Loaded from PRSummaryMain grouped by WBS1 + Period.
 /// </summary>
-public sealed record PeriodRevenue(string Period, double Revenue, double Billed);
+/// <summary>A job's invoices in one accounting month (finding 9: it held Deltek's posted "earned" beside its posted Billed).</summary>
+public sealed record PeriodRevenue(string Period, double Billed);
 
 /// <summary>
 /// Firm-wide billable utilization computed from ALL tkDetail hours (no WBS1 filter).
@@ -114,8 +115,8 @@ public delegate (double EngHrs, double DraftHrs, int PeerCount) HistoricalPeerBu
     string excludeWbs1);
 
 /// <summary>
-/// Historical project row. Primarily immutable data loaded from Deltek; TotalCost is computed and
-/// attached by the ViewModel after LoadAsync using per-employee billable hours and cost rates.
+/// Historical project row. Primarily immutable data loaded from Deltek; the invoice timeline is
+/// attached after the load.
 /// </summary>
 public sealed class HistoricalProjectRow
 {
@@ -174,18 +175,20 @@ public sealed class HistoricalProjectRow
     public double OverheadRatio => Math.Abs(TotalAllHrs) > AnalyticsThresholds.RoundingDollarFloor
         ? (AdminHrs + NonBillHrs) / TotalAllHrs : 0;
 
+    /// <summary>Supplier costs (JobCostSql), in CAD.</summary>
     public double SubCost { get; init; }
     public double SubPctOfFee => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? SubCost / TotalFee : 0;
-    public double TotalCost { get; set; }
-    /// <summary>D19 (Codex 20 Dec): billable hours on this job with no cost rate in Deltek; they add nothing to
-    /// <see cref="TotalCost"/>, so the cost (and margin) is understated by them and the row says so.</summary>
-    public double UnratedHrs { get; set; }
-    public bool IsCostIncomplete => UnratedHrs > AnalyticsThresholds.RoundingDollarFloor;
-    public string CostNote => IsCostIncomplete
-        ? $"Incomplete: {UnratedHrs:N0} h on this job have no cost rate in Deltek and are not costed."
-        : "Labour cost of every billable hour on this job, at each person's cost rate.";
-    public double Margin => FeeBilledWithUnposted - TotalCost;
-    public double MarginPct => Math.Abs(FeeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor ? Margin / FeeBilledWithUnposted : 0;
+    /// <summary>Direct labour at cost, in CAD: the timesheets' own amounts (labor codes 10 to 60), and before 2019, when the
+    /// timesheets begin, the labour Deltek posted (JobCostSql).</summary>
+    public double LaborCost { get; init; }
+    public double OverheadRate { get; init; } = FinancialsOverheadRate.Default;
+    public double AllocatedOverhead => LaborCost * OverheadRate;
+    /// <summary>Labour, suppliers and overhead: billed less this is the margin.</summary>
+    public double TotalCost => LaborCost + SubCost + AllocatedOverhead;
+    public string CostNote => $"Labour {LaborCost:C0} + suppliers {SubCost:C0} + overhead {AllocatedOverhead:C0} (labour x {OverheadRate:0.##}). CAD.";
+    /// <summary>Finding 12: the Overview's profit, one rule (JobProfit). It was billed less labour alone, at today's cost rates.</summary>
+    public double Margin => JobProfit.Of(FeeBilledWithUnposted, LaborCost, SubCost, OverheadRate);
+    public double MarginPct => JobProfit.Margin(Margin, FeeBilledWithUnposted);
     public bool IsMarginNegative => Margin < 0;
 
     public double ArTotal { get; init; }

@@ -84,7 +84,8 @@ public static class EmployeePerformanceService
     };
 
     public static string FeeBandOf(HistoricalProjectRow p)
-        => FeeBands.First(b => p.FeeBeforeOverage < b.Max || b.Max == double.MaxValue).Label;
+        // Finding 8: on the Total Fee, as the Fee Bands tab. Before overage, 60058-24 (billed 181,297, fixed fee 0) was a "$0-25K" job.
+        => FeeBands.First(b => p.TotalFee < b.Max || b.Max == double.MaxValue).Label;
 
     /// <summary>Billed fee (posted + unposted) per production hour of a project.</summary>
     public static double BilledPerHour(HistoricalProjectRow p) => p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0;
