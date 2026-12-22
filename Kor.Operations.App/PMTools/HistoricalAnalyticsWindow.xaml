@@ -875,7 +875,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
-                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. Accuracy and its sample leave them out too; the other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
@@ -905,7 +905,7 @@
                     </DataGridTextColumn>
                     <!-- D24 (Codex 20 Dec): a band with no closed project to measure shows a dash, not 0%. -->
                     <DataGridTemplateColumn Header="Accuracy" Width="68" SortMemberPath="BudgetAccuracyPct"
-                                        ToolTipService.ToolTip="Budget estimate accuracy for this fee band. Measured on closed projects with 50+ production hours — what % had actual total hours (eng+draft) between 50% and 150% of the estimate. A dash: none to measure.">
+                                        ToolTipService.ToolTip="Budget estimate accuracy for this fee band. Measured on closed projects with 50+ production hours — what % had actual total hours (eng+draft) between 50% and 150% of the estimate. A dash: none to measure. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock>
@@ -925,7 +925,7 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
-                                        ToolTipService.ToolTip="Number of closed projects with 50+ eng hours used to calculate accuracy for this band. Small samples = less reliable.">
+                                        ToolTipService.ToolTip="Number of closed projects with 50+ production hours (eng+draft) used to calculate accuracy for this band. Small samples = less reliable. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
@@ -973,7 +973,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
-                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. Accuracy and its sample leave them out too; the other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"
@@ -999,7 +999,7 @@
                     </DataGridTextColumn>
                     <!-- D24 (Codex 20 Dec): a type with no closed project to measure shows a dash, not 0%. -->
                     <DataGridTemplateColumn Header="Accuracy" Width="68" SortMemberPath="BudgetAccuracyPct"
-                                        ToolTipService.ToolTip="Budget estimate accuracy for this construction type — what % of closed projects (50+ hrs) had actual total hours between 50% and 150% of the estimate. A dash: none to measure.">
+                                        ToolTipService.ToolTip="Budget estimate accuracy for this construction type — what % of closed projects (50+ hrs) had actual total hours between 50% and 150% of the estimate. A dash: none to measure. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock>
@@ -1019,7 +1019,7 @@
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
                     <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
-                                        ToolTipService.ToolTip="Number of closed projects used to calculate accuracy">
+                                        ToolTipService.ToolTip="Number of closed projects used to calculate accuracy. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>

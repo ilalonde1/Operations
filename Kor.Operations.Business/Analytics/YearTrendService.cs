@@ -91,7 +91,7 @@ public static class YearTrendService
 
 /// <summary>
 /// Dollars per hour of a group of jobs (a fee band, a construction type, a year opened) under HistoricalProjectRow.RateRule:
-/// the fee of the jobs with whole hours over their production hours. The group's other columns still count every job.
+/// the fee of the jobs with whole hours over their production hours. The group's other columns still count every job, but for a band's or type's budget accuracy.
 /// </summary>
 public readonly record struct RatedJobs(double Fee, double Net, double Hours, int LeftOut, int Jobs)
 {

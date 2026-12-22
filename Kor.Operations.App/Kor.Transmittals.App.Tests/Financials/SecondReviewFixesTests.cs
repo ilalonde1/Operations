@@ -323,6 +323,43 @@ public sealed class SecondReviewFixesTests
         Assert.Equal("Recent billings, AR, and delivery movement.", Line("ExecutiveSummaryView.xaml", "delivery movement."));
     }
 
+    // ── Follow-up 3, part of C3, which waits for Ian's yes (bd28be9b, 2382ae79, 4266fe68) ─────────────────────────────
+    [Fact]
+    public void C3_FeeBandAndConstructionTypeAccuracy_LeaveOutJobsWithLabourBefore2019_AsTheCardDoes()
+    {
+        HistoricalProjectRow Job(string w, double hours, int early) => new()
+        {
+            Wbs1 = w, Name = w, Status = "I", Fee = 60_000, EngHrs = hours, EstEngBudget = 60, EstDraftBudget = 40, ConstructionType = "Wood", LaborRowsBeforeTimesheets = early,
+        };
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(new List<HistoricalProjectRow> { Job("1", 100, 0), Job("2", 400, 0), Job("3", 100, 2), Job("4", 60, 1) });   // within, over, and two whose hours are short
+        Assert.Equal((2, 0.5), (vm.BudgetAccuracySample, vm.BudgetAccuracyPct!.Value));
+        var band = Assert.Single(vm.FeeBandRows);
+        Assert.Equal((4, 2, 0.5), (band.ProjectCount, band.ClosedProjectCount, band.BudgetAccuracyPct));
+        var type = Assert.Single(vm.ConstructionTypeRows);
+        Assert.Equal((4, 2, 0.5), (type.ProjectCount, type.ClosedProjectCount, type.BudgetAccuracyPct));
+
+        // The columns say it, and "No rate" beside them no longer says that every other column counts every job.
+        const string said = "A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.";
+        var tables = 0;
+        foreach (var columns in XDocument.Load(AppFile("PMTools", "HistoricalAnalyticsWindow.xaml")).Descendants().Where(e => e.Name.LocalName == "DataGrid.Columns"))
+        {
+            string Tip(XElement c) => (string?)c.Attribute("ToolTipService.ToolTip") ?? "";
+            var accuracy = columns.Elements().Where(c => c.ToString().Contains("BudgetAccuracyPct") || (((string?)c.Attribute("Binding")) ?? "").Contains("ClosedProjectCount")).ToList();
+            var noRate = columns.Elements().SingleOrDefault(c => (((string?)c.Attribute("Binding")) ?? "").Contains("UnratedJobs") && (string?)c.Attribute("Header") == "No rate");
+            if (accuracy.Count == 0) { if (noRate is not null) Assert.EndsWith("The other columns count every job.", Tip(noRate)); continue; }   // YoY Trend has no accuracy column
+            tables++;
+            Assert.Equal(2, accuracy.Count);
+            Assert.All(accuracy, c => Assert.Contains(said, Tip(c)));
+            Assert.EndsWith("Accuracy and its sample leave them out too; the other columns count every job.", Tip(noRate!));
+        }
+        Assert.Equal(2, tables);
+        Assert.Contains(said, (string)typeof(HistoricalAnalyticsViewModel).GetField("AccuracyTooltip", Any)!.GetValue(null)!);   // the row's details
+        // The proof's own side of the two columns, by its own reading of the raw postings (Past.Early).
+        var proof = File.ReadAllText(AppFile("Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "Independent.Tables.cs"));
+        Assert.Contains("var closed = jobs.Where(x => !x.Early && !x.J.M.Active && ", proof);
+    }
+
     // ── V10: two counts of undated jobs ───────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void V10_UnderAFilter_EachCountOfUndatedJobs_SaysWhichJobsItCovers()

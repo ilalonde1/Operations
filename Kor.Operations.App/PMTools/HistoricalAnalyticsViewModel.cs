@@ -633,7 +633,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
-                new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
+                new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy, less those with labour before 1 January 2019"),
             });
         }
 
@@ -646,7 +646,7 @@ namespace Kor.Operations.PMTools
         /// <summary>D24 (Codex 20 Dec): what the accuracy measures, in the order it is computed (actual against the estimate).</summary>
         /// <summary>The Budget Accuracy card's tooltip: what it measures, then the rule that waits for Ian's yes (C3: pre-2019 jobs are left out of it).</summary>
         public string BudgetAccuracyCardTooltip => "How often the actual total hours (eng+draft combined) came to between 50% and 150% of the estimate. Measured on completed projects with 50+ production hours. Typical error is how far actual hours were from the estimate, as a share of the estimate (the median job). A dash: no completed project to measure. " + HistoricalProjectRow.HoursIncompleteRule;
-        private const string AccuracyTooltip = "% of closed projects (50+ production hours) whose actual total hours (eng+draft) came to between 50% and 150% of the estimate. A dash: no closed project to measure.";
+        private const string AccuracyTooltip = "% of closed projects (50+ production hours) whose actual total hours (eng+draft) came to between 50% and 150% of the estimate. A dash: no closed project to measure. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.";
 
         public void SetConstructionTypeDetail(ConstructionTypeSummaryRow? row)
         {
@@ -669,7 +669,7 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
-                new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
+                new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy, less those with labour before 1 January 2019"),
             });
         }
 
@@ -1046,7 +1046,7 @@ namespace Kor.Operations.PMTools
 
                 // Per-band budget accuracy: closed projects with 50+ production hrs, ±50% on total hours
                 var comparable = rows.Where(r =>
-                    !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
+                    !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs && !r.HoursIncomplete).ToList();   // C3: as the Budget Accuracy card
                 var within = comparable.Count > 0
                     ? comparable.Count(r => { var ratio = r.TotalEngDraft / (r.EstEngBudget + r.EstDraftBudget); return ratio >= 0.50 && ratio <= 1.50; })
                     : 0;
@@ -1092,7 +1092,7 @@ namespace Kor.Operations.PMTools
                     var totalProd = totalEng + totalDraft;
                     var totalFee = rows.Sum(r => r.TotalFee);
                     var comparable = rows.Where(r =>
-                        !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs).ToList();
+                        !ProjectStatus.IsActive(r.Status) && (r.EstEngBudget + r.EstDraftBudget) > 0 && r.TotalEngDraft >= MinHrs && !r.HoursIncomplete).ToList();   // C3: as the Budget Accuracy card
                     var within = comparable.Count > 0
                         ? comparable.Count(r => { var ratio = r.TotalEngDraft / (r.EstEngBudget + r.EstDraftBudget); return ratio >= 0.50 && ratio <= 1.50; })
                         : 0;

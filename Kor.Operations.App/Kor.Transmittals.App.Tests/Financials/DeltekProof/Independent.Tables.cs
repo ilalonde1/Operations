@@ -61,7 +61,8 @@ internal sealed partial class Independent
         }
         void Accuracy(string p, string k, List<Past> jobs)
         {
-            var closed = jobs.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0 && x.Production >= 50).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
+            // C3 (waits for Ian's yes): as the Budget Accuracy card, not a job with labour before 2019 (Early, from the raw postings).
+            var closed = jobs.Where(x => !x.Early && !x.J.M.Active && x.EngBudget + x.DraftBudget > 0 && x.Production >= 50).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
             _f.Put(p + "Budget accuracy, KOR method [r]", k, closed.Count > 0 ? (double)closed.Count(r => r is >= 0.5 and <= 1.5) / closed.Count : 0);
             _f.Put(p + "Accuracy sample [n]", k, (double)closed.Count);
         }
