@@ -123,6 +123,11 @@ public sealed class StandardDetailsEngineerWalkTests
         slabs.IsChecked = true;
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-slabs-open.png"));
+        // The groups themselves are read again with the list when the catalogue moved (final walk, minor 3: the minute's check takes the
+        // move, so the list's own read saw none and kept the groups it had).
+        var groupReads = 0;
+        var readGroups = window.Browser.Session.LoadGroups!;
+        window.Browser.Session.LoadGroups = () => { groupReads++; return readGroups(); };
         window.CatalogueWatch.Moved("another mark the catalogue never has");
         var again = window.CatalogueTickAsync();
         StandardDetailsLiveRenderTests.Pump(() => again.IsCompleted, TimeSpan.FromSeconds(60));
@@ -131,6 +136,7 @@ public sealed class StandardDetailsEngineerWalkTests
             .Select(x => ((ListSubgroup)((CollectionViewGroup)x.DataContext).Name).Key).ToList();
         Say($"after the list was read again: open {string.Join(", ", open)}");
         Assert.Equal(new[] { "Concrete / Slabs" }, open);
+        Assert.Equal(1, groupReads);
 
         // A search finds a detail whatever is closed: what it found is shown; cleared, the groups are as before it.
         window.SearchBox.Text = "pile cap";
@@ -140,6 +146,24 @@ public sealed class StandardDetailsEngineerWalkTests
         Say($"\"pile cap\": {window.Browser.Rows.Count} details in {found.Count} groups, {found.Count(x => x.IsChecked == true)} open");
         Assert.All(found, x => Assert.True(x.IsChecked == true, "a group the search found is closed"));
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-search.png"));
+
+        // A chip changed during a search finds anew: the groups it newly found are opened too (final walk, minor 4).
+        RadioButton Chip(string name) => ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == name);
+        bool Only(string discipline) => window.Browser.Rows.Count > 0 && window.Browser.Rows.Cast<DocumentRow>().All(x => x.Discipline == discipline);
+        Chip("Concrete").IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => Only("Concrete"), TimeSpan.FromSeconds(30));
+        window.SearchBox.Text = "wall";
+        StandardDetailsLiveRenderTests.Pump(() => Only("Concrete") && window.Browser.Rows.Count < 200, TimeSpan.FromSeconds(30));
+        Chip("Wood Frame").IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => Only("Wood Frame"), TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+        var wood = StandardDetailsLiveRenderTests.Descendants<GroupToggle>(window.DocumentsGrid).Where(x => x.IsVisible).ToList();
+        Say($"\"wall\", Concrete then Wood Frame: {window.Browser.Rows.Count} details, {wood.Count} groups in view, {wood.Count(x => x.IsChecked == true)} open");
+        Assert.NotEmpty(wood);
+        Assert.All(wood, x => Assert.Equal("Wood Frame", ((ListSubgroup)((CollectionViewGroup)x.DataContext).Name).Discipline));
+        Assert.All(wood, x => Assert.True(x.IsChecked == true, "a group found after the chip changed is closed"));
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-search-chip.png"));
+        window.ChipAll.IsChecked = true;
         window.SearchBox.Text = "";
         StandardDetailsLiveRenderTests.Pump(() => window.Browser.Rows.Count == _detailRows, TimeSpan.FromSeconds(30));
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
@@ -150,6 +174,20 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 0 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
         Assert.Equal(Shown(window).Count, Shown(window).Select(x => x.Number).Distinct().Count());
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-thumbnails.png"));
+
+        // A double-click on a tile shows that detail on its own and leaves the selection where the person chose it: a detail chosen in its
+        // second group is not moved to its first (final walk, minor 5).
+        var second = window.DocumentsGrid.Items.Cast<DocumentRow>().GroupBy(x => x.DetailNumber).First(x => x.Count() > 1).Last();
+        window.DocumentsGrid.SelectedItem = second;
+        StandardDetailsLiveRenderTests.Pump(() => Shown(window).Any(x => x.Number == second.DetailNumber && x.IsSelected), TimeSpan.FromSeconds(30));
+        var chosen = StandardDetailsLiveRenderTests.Descendants<Button>(window.ThumbnailList).First(x => x.IsVisible && x.DataContext is ThumbnailTile tile && tile.Number == second.DetailNumber);
+        Assert.NotSame(second, ((ThumbnailTile)chosen.DataContext).Row); // the tile's own row is the detail's line in its first group
+        chosen.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent });
+        StandardDetailsLiveRenderTests.Pump(() => window.IndividualSwitch.IsChecked == true && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        Assert.True(window.IndividualSwitch.IsChecked == true);
+        Say($"double-clicked {second.DetailNumber} chosen in {second.Subgroup?.Key}: selected in {(window.DocumentsGrid.SelectedItem as DocumentRow)?.Subgroup?.Key}");
+        Assert.Same(second, window.DocumentsGrid.SelectedItem);
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-double-clicked.png"));
     });
 
     [Fact]

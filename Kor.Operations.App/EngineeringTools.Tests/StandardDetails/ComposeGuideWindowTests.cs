@@ -1367,6 +1367,70 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Griffin 3.2-2 (row 10472, the final walk's one FAIL: "do not force the composition window to remain the topmost window"):
+    /// opened beside a main window, the composer is a window of its own - no owner in WPF or in Windows (an owned window is always drawn
+    /// over its owner), not topmost, on the taskbar - placed over the main window; closing the main window asks about unsaved work first
+    /// (a no keeps both open) and then closes the composer with it. Covers: the owner (both kinds), topmost, the taskbar flag, the place,
+    /// the question and both answers. Does not cover: the two windows as a person sees them (which is in front is Windows' doing, not
+    /// drawn by a render), or a main window on a second screen. A same-class fault it would NOT catch: a later change that makes the
+    /// composer Topmost only while it is active.</summary>
+    [Fact]
+    public void Compose_Sheet_is_a_window_of_its_own_that_can_go_behind_the_main_window_and_closes_with_it()
+    {
+        var seen = Run(() =>
+        {
+            var host = new Window { Left = 80, Top = 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            bool hostClosed = false, composerClosed = false;
+            host.Closed += (_, _) => hostClosed = true;
+            w.Closed += (_, _) => composerClosed = true;
+            var log = new List<string>();
+            try
+            {
+                host.Show();
+                w.ShowBeside(host);
+                World.Pump(() => w.IsLoaded);
+                var handle = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                log.Add($"owner {(w.Owner is null ? "none" : "main")}, in Windows {(GetWindow(handle, 4 /* GW_OWNER */) == IntPtr.Zero ? "none" : "owned")}, main owns {host.OwnedWindows.Count}, topmost {w.Topmost}, taskbar {w.ShowInTaskbar}");
+                // Over the main window: the main window's middle is inside it (it is the larger, and is kept within the screen).
+                var middle = new Point(host.Left + host.Width / 2, host.Top + host.Height / 2);
+                log.Add($"over the main window {new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight).Contains(middle)}");
+                // The main window is brought to the front and the composer stays open behind or beside it, neither closed nor minimised.
+                host.Activate();
+                World.Pump(() => host.IsActive);
+                log.Add($"main in front: composer open {w.IsVisible}, {w.WindowState}");
+
+                world.Add(0); // unsaved work on the canvas
+                world.AskAnswer = false;
+                host.Close();
+                log.Add($"no: asked {world.Asked.Count(q => q == SheetComposerWindow.CloseWithUnsavedWork)}, main open {!hostClosed}, composer open {!composerClosed}");
+                world.AskAnswer = true;
+                host.Close();
+                log.Add($"yes: asked {world.Asked.Count(q => q == SheetComposerWindow.CloseWithUnsavedWork)}, main open {!hostClosed}, composer open {!composerClosed}");
+            }
+            finally
+            {
+                world.AskAnswer = true;
+                if (!composerClosed) w.Close();
+                if (!hostClosed) host.Close();
+            }
+
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "owner none, in Windows none, main owns 0, topmost False, taskbar True",
+            "over the main window True",
+            "main in front: composer open True, Normal",
+            "no: asked 1, main open True, composer open True",
+            "yes: asked 2, main open False, composer open False",
+        }, seen);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint relation);
+
     private static List<string> Run(Func<List<string>> body)
     {
         List<string>? result = null;
@@ -1715,7 +1779,7 @@ public sealed class ComposeGuideWindowTests
 
         internal void Settle() => Pump(() => !(bool)typeof(SheetComposerWindow).GetField("_busy", Private)!.GetValue(Window)!);
 
-        private static void Pump(Func<bool> done)
+        internal static void Pump(Func<bool> done)
         {
             var until = DateTime.UtcNow.AddSeconds(60);
             do Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);

@@ -332,7 +332,7 @@ public partial class SheetComposerWindow : Window
 
             FindBrowser.Rows = listed;
             // Griffin 3.2: the same list as the Details tab - in its groups under each discipline, a search or a type opening what it found.
-            FindBrowser.ShowSections(groups, search.Length > 0 || kind is not null ? $"{search}|{kind}" : "");
+            FindBrowser.ShowSections(groups, search.Length > 0 || kind is not null ? $"{search}|{kind}|{discipline}" : ""); // the chip too: changed during a search, what it newly found is opened
             var filtered = search.Length > 0 || discipline is not null || kind is not null;
             _listedSummary = ListedSummary(listed.Count, _allApproved?.Count, filtered);
             SummaryText.Text = (listed.Count == 0 && filtered
@@ -2651,8 +2651,8 @@ public partial class SheetComposerWindow : Window
 
     internal const string CloseWithUnsavedWork = "Close Compose Sheet? The sheet on the canvas has changes that are not saved in a set, and they are lost.";
 
-    /// <summary>Review 6078: the dialog used to block closing the main window; now the composer closes with it (it is owned), or by its own
-    /// Cancel or x. Whichever, a sheet with unsaved changes is not dropped without a yes.</summary>
+    /// <summary>Review 6078: the dialog used to block closing the main window; now the composer closes with it (<see cref="ShowBeside"/>),
+    /// or by its own Cancel or x. Whichever, a sheet with unsaved changes is not dropped without a yes.</summary>
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_closeConfirmed) return;
@@ -2664,24 +2664,43 @@ public partial class SheetComposerWindow : Window
 
     private bool _jobAsideUnsaved;
 
-    // WPF closes an owned window with its owner and ignores a cancel there, so the question is asked as the OWNER starts to close.
+    // The question is asked as the main window starts to close (a no keeps both open); once it has closed, this closes without asking again.
     private bool _closeConfirmed;
+    private Window? _host;
 
-    private void Owner_Closing(object? sender, CancelEventArgs e)
+    private void Host_Closing(object? sender, CancelEventArgs e)
     {
         if (e.Cancel || _closeConfirmed) return;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         Window_Closing(this, e);
+    }
+
+    private void Host_Closed(object? sender, EventArgs e)
+    {
+        _closeConfirmed = true; // the main window is gone: asked as it began to close, or nothing was unsaved then
+        Close();
+    }
+
+    /// <summary>Griffin 3.2-2 (row 10472, the final walk's one FAIL): opens the composer as a window of its own beside
+    /// <paramref name="host"/> (the main Standard Details window). It is not owned by it - Windows draws an owned window over its owner
+    /// always - so either can be put in front of or behind the other, and it has its own place on the taskbar. It still opens centred on
+    /// the main window, kept within that screen (WPF's own CenterOwner placing: the owner is set only until the window's handle exists,
+    /// before anything is shown), and still closes with the main window, which asks about unsaved work first.</summary>
+    internal void ShowBeside(Window host)
+    {
+        _host = host;
+        host.Closing += Host_Closing;
+        host.Closed += Host_Closed;
+        Closed += (_, _) => { host.Closing -= Host_Closing; host.Closed -= Host_Closed; };
+        Owner = host; // for the placing only: let go in OnSourceInitialized
+        Show();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        if (Owner is { } owner)
-        {
-            owner.Closing += Owner_Closing;
-            Closed += (_, _) => owner.Closing -= Owner_Closing;
-        }
+        if (_host is not null) Owner = null; // placed (CenterOwner); from here a window of its own
     }
 
 

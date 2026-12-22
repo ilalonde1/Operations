@@ -262,8 +262,10 @@ public partial class StandardDetailsWindow : Window
     }
 
     /// <summary>One read of the catalogue's mark; the proposals are counted again every time. Left for the next minute while the
-    /// window is busy (a PDF, a CAD export, a publish) or a window of its own is open (a MessageBox is not one: the list may be read again
-    /// behind it; a decision there acts on the row it was asked about).</summary>
+    /// window is busy (a PDF, a CAD export, a publish) or a dialog of its own is open (a MessageBox is not one: the list may be read again
+    /// behind it; a decision there acts on the row it was asked about). Every window this one owns is such a dialog, opened with
+    /// ShowDialog; Compose Sheet is not owned (SheetComposerWindow.ShowBeside), so the check goes on while it is open and the person
+    /// browses this window beside it (final walk, 4-2's first limit). Not covered: a window owned and opened with Show would stop the check.</summary>
     internal async Task CatalogueTickAsync()
     {
         if (_korStandardsRepo is not { } catalogue || _readingCatalogue || IsLongRunning || _openingReviewSet || _openingCatalogPdf || _exportingCad
@@ -299,6 +301,9 @@ public partial class StandardDetailsWindow : Window
         var said = ActivityMessageText.Text;
         var mode = (_partsMode, _sheetsMode);
         Browser.ForgetPictures();
+        // The minute's check has already taken the move (CatalogueWatch.Moved), so the list's own read below does not see one and would keep
+        // the groups it has: they are forgotten here and read again with the list (the composer's Find details reads them at its next read).
+        if (moved) Browser.Session.ForgetGroups();
         var generation = _catalogLoadGeneration + 1; // LoadDocumentsUiAsync takes the next one before it first waits
         await LoadDocumentsUiAsync();
         if (generation != _catalogLoadGeneration) return; // overtaken by the person's own read: what it shows is theirs

@@ -343,7 +343,9 @@ public partial class DetailsBrowser : UserControl
     {
         // Not a double right-click (the menu); not in a compact host, where a double-click places the detail (the composer's own handler).
         if (_compact || e.ChangedButton != MouseButton.Left || sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return;
-        DocumentsGrid.SelectedItem = tile.Row;
+        // A tile is the detail once, and its row is the detail's line in its first group: a detail already chosen in another of its groups
+        // stays chosen there (the selection does not jump to the first group), as a single click leaves it.
+        if (!IsSelected(tile)) DocumentsGrid.SelectedItem = tile.Row;
         ShowIndividual();
     }
 

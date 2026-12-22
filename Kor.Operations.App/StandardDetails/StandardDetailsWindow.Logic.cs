@@ -275,7 +275,8 @@ public partial class StandardDetailsWindow
                     Browser.Session.ForgetGroups(); // the groups may have changed with it (row 10472 W4)
                 }
 
-                // The details' subject groups (db 212), read once and again when the catalogue moves; a failed read lists them ungrouped.
+                // The details' subject groups (db 212), read once and again when the catalogue moves (seen here, or by the minute's check:
+                // ReadCatalogueAgainAsync forgets them before it comes here); a failed read lists them ungrouped.
                 if (!partsMode && !sheetsMode && !showPicked)
                 {
                     await Browser.Session.GroupsAsync();
@@ -692,7 +693,7 @@ public partial class StandardDetailsWindow
             // A new search opens what it found, once (review 6097); the same search read again leaves the person's closing alone; cleared,
             // the collections are as before it.
             var searched = (SearchBox.Text ?? "").Trim();
-            Browser.OpenForFilters("sheets", searched);
+            Browser.OpenForFilters("sheets", searched.Length > 0 ? $"{searched}|{SelectedDiscipline}" : ""); // a chip changed during a search finds anew
             Browser.RefitColumns(); // a no-op unless the columns fall short of the list (row 10472 W4)
             Browser.ApplyView();
             return;
@@ -702,7 +703,8 @@ public partial class StandardDetailsWindow
         {
             // Row 10472 W4 (Griffin 2.1): the details in their subject groups under each discipline; a search or a type opens what it found.
             var searched = (SearchBox.Text ?? "").Trim();
-            Browser.ShowSections(Browser.Session.Groups, searched.Length > 0 || SelectedKind is not null ? $"{searched}|{SelectedKind}" : "");
+            // The chip is part of what was looked for: changed during a search, the groups newly found are opened too (final walk, minor 4).
+            Browser.ShowSections(Browser.Session.Groups, searched.Length > 0 || SelectedKind is not null ? $"{searched}|{SelectedKind}|{SelectedDiscipline}" : "");
             return;
         }
 
@@ -828,9 +830,12 @@ public partial class StandardDetailsWindow
         await PublishToMasterAsync();
     }
 
-    // The one open composer (row 10472, Ian 21 Dec: Compose Sheet must not lock the main window). It is owned by this window, so it closes
-    // with it; a second Compose Sheet brings this one forward instead of opening another.
+    // The one open composer (row 10472, Ian 21 Dec: Compose Sheet must not lock the main window). A window of its own (Griffin 3.2-2: it can sit
+    // beside or behind this one), which closes with this one; a second Compose Sheet brings it forward instead of opening another.
     private SheetComposerWindow? _composerWindow;
+
+    /// <summary>The open composer, or null (internal for the tests).</summary>
+    internal SheetComposerWindow? Composer => _composerWindow;
 
     private void ComposeSheet_Click(object sender, RoutedEventArgs e) => OpenComposer();
 
@@ -870,10 +875,10 @@ public partial class StandardDetailsWindow
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
             officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath), // F01
-            session: Browser.Session) { Owner = this }; // Griffin 3.2: Find details is this window's Details browser, the ticks one set
+            session: Browser.Session); // Griffin 3.2: Find details is this window's Details browser, the ticks one set
         dlg.Closed += (_, _) => _composerWindow = null;
         _composerWindow = dlg;
-        dlg.Show();
+        dlg.ShowBeside(this); // not owned: an owned window is always drawn over its owner (the final walk's 3.2-2)
         return dlg;
     }
 

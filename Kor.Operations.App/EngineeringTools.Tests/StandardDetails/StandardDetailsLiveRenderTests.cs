@@ -307,7 +307,7 @@ public sealed class StandardDetailsLiveRenderTests
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
         int steelRows = 0, offered = 0, everyApproved = 0;
-        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "", sharedTick = "";
+        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "", sharedTick = "", beside = "", refused = "", together = "";
         string[] disciplines = Array.Empty<string>();
 
         var thread = new Thread(() =>
@@ -343,18 +343,27 @@ public sealed class StandardDetailsLiveRenderTests
                 // Compose Sheet is not a dialog (row 10472, Ian 21 Dec): the click returns with the composer open and the main window
                 // still enabled, and a second click brings the same composer forward rather than opening another.
                 Exception? inside = null;
+                var mainClosed = false;
+                window.Closed += (_, _) => mainClosed = true;
                 window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
+                Pump(() => window.Composer is not null, TimeSpan.FromSeconds(10));
                 window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                modeless = $"{window.OwnedWindows.OfType<SheetComposerWindow>().Count()} composer, main enabled {window.IsEnabled}";
+                // Griffin 3.2-2 (final walk): one composer, a window of its own - not owned by the main window, which owns nothing.
+                modeless = $"{Application.Current.Windows.OfType<SheetComposerWindow>().Count()} composer, owner {(window.Composer?.Owner is null ? "none" : "main")}, main owns {window.OwnedWindows.Count}, main enabled {window.IsEnabled}";
                 {
-                    var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
+                    var composer = window.Composer!;
                     composer.Left = -20000; // off the screen, as the main window is
+                    // The main window's minute goes on while the composer is open (final walk, 4-2): a moved mark reads its list again.
+                    window.CatalogueWatch.Moved("a third mark the catalogue never has");
+                    var minute = window.CatalogueTickAsync();
+                    Pump(() => minute.IsCompleted, TimeSpan.FromSeconds(60));
+                    beside = window.ActivityMessageText.Text;
+                    var answer = true;
                     // Every yes/no the composer asks is answered yes here, with no box on the screen, and kept to be read (the copy replaces the
                     // ticked detail; closing with unsaved work asks, review 6078).
                     var asked = new List<string>();
                     typeof(SheetComposerWindow).GetField("_ask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                        .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return true; }));
+                        .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return answer; }));
                     try
                     {
                         void Search(string text)
@@ -393,13 +402,21 @@ public sealed class StandardDetailsLiveRenderTests
                     catch (Exception ex) { inside = ex; }
                     finally
                     {
-                        // The copy is unsaved: closing asks first (review 6078). Asked here, the answer is yes, with no box on the screen.
-                        composer.Close();
+                        // The copy is unsaved, and the main window is closed with the composer open: it asks first (review 6078). A no keeps
+                        // both open; a yes closes both. Asked here with no box on the screen.
+                        var composerClosed = false;
+                        composer.Closed += (_, _) => composerClosed = true;
+                        answer = false;
+                        window.Close();
+                        refused = $"asked {asked.Count(q => q == SheetComposerWindow.CloseWithUnsavedWork)}, main open {window.IsVisible}, composer open {!composerClosed}";
+                        answer = true;
+                        window.Close();
+                        together = $"main closed {mainClosed}, composer closed {composerClosed}";
                         closeAsked = asked.LastOrDefault() ?? "";
                     }
                 }
 
-                window.Close();
+                if (!mainClosed) window.Close();
                 failure = inside;
             }
             catch (Exception ex) { failure = ex; }
@@ -410,7 +427,10 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.True(failure is null, $"Compose Sheet from Steel failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
             $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
-        Assert.Equal("1 composer, main enabled True", modeless);
+        Assert.Equal("1 composer, owner none, main owns 0, main enabled True", modeless);
+        Assert.StartsWith("The catalogue changed", beside); // the minute's check goes on while the composer is open (final walk, 4-2)
+        Assert.Equal("asked 1, main open True, composer open True", refused);
+        Assert.Equal("main closed True, composer closed True", together);
         Assert.Equal("1 on the sheet, main window ticked True", sharedTick);
         Assert.StartsWith("True ", copied); // the live D1.05's details are copied (their count and the sheet's name follow)
         Assert.Equal(SheetComposerWindow.CloseWithUnsavedWork, closeAsked);
