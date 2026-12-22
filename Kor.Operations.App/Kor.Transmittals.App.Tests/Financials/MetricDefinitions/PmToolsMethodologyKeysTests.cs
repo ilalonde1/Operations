@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using Kor.Operations.Financials;
 using AppFin = Kor.Operations.Financials;
 using Xunit;
 
@@ -13,6 +15,27 @@ namespace Kor.Operations.Tests.Financials.MetricDefinitions;
 /// </summary>
 public sealed class PmToolsMethodologyKeysTests
 {
+    /// <summary>Row 10464: the text claimed a job billed above its contract is At Risk. The rule (DeliveryConfidenceCalculator)
+    /// is the gap between hours used and fee billed, and nothing else; the text and the rule are both checked.</summary>
+    [Fact]
+    public void AtRisk_IsDescribedByTheRuleTheCodeUses()
+    {
+        var text = FinancialMetricDefinitions.Definitions["PmTools_AtRiskCritical"].Description;
+        Assert.DoesNotContain("exceeds contracted fee", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"{AnalyticsThresholds.DeliveryGapThreshold * 100:0} points", text, StringComparison.Ordinal);
+        Assert.Contains($"{AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} points", text, StringComparison.Ordinal);
+        var overBilled = DeliveryConfidenceCalculator.Compute(new FinancialsProjectRow { Fee = 100, FeeBilled = 130, EngBudget = 100, EngHrs = 20 });
+        Assert.Equal("High Confidence", overBilled.Status);
+    }
+
+    /// <summary>Row 10464: a job with no engineering budget is never Over Budget, and the text says so.</summary>
+    [Fact]
+    public void OverBudget_SaysJobsWithNoBudgetAreLeftOut()
+    {
+        Assert.Contains("no engineering budget", FinancialMetricDefinitions.Definitions["Exec_ProjectsOverBudget"].Description, StringComparison.Ordinal);
+        Assert.Equal(DeliveryConfidenceCalculator.NoBudgetStatus, UtilizationRow.RiskOf(0, 50).Status);
+    }
+
     public static readonly string[] PmToolsAiKeys =
     {
         "PmTools_ActiveProjects",

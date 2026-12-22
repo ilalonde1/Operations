@@ -140,8 +140,9 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "For each project, Remaining Engineering Hours = Engineering Budget - Engineering Hours Spent.\n" +
                 "A project is marked Over Budget when Remaining Engineering Hours is below zero.\n" +
+                "Projects with no engineering budget are left out: there is nothing to be over.\n" +
                 "The KPI value is the count of those projects.",
-            Formula = "RemainingEngHours = EngBudget - EngHours; OverBudget when RemainingEngHours < 0; KPI = COUNT(OverBudget projects)"
+            Formula = "RemainingEngHours = EngBudget - EngHours; OverBudget when EngBudget > 0 and RemainingEngHours < 0; KPI = COUNT(OverBudget projects)"
         };
         d["Exec_NetMultiplier"] = new FinancialMetricDefinition
         {

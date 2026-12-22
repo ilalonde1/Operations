@@ -23,7 +23,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nCount of projects whose delivery confidence is At Risk or Critical.\n\n" +
                 "WHY IT MATTERS:\nHighlights projects that need immediate PM attention to avoid schedule or budget overruns.\n\n" +
-                "HOW IT IS CALCULATED:\nCounts projects where hours spent as a share of budget outpaces fee billed as a share of contract, or where fee billed already exceeds contracted fee."
+                $"HOW IT IS CALCULATED:\nCompares the share of the hours budget used with the share of the fee billed (unposted invoices included). At Risk: hours are ahead by more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} points. Critical: by more than {AnalyticsThresholds.DeliveryCriticalGapThreshold * 100:0} points. Billing more than the contracted fee is not a risk by itself. Projects with no hours budget are not rated."
         };
         d["PmTools_EngHoursRemaining"] = new FinancialMetricDefinition
         {

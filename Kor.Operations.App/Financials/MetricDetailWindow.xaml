@@ -26,11 +26,22 @@
                     <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
 
                     <TextBlock Text="{Binding ValueText}"
-                               FontSize="30"
                                FontWeight="SemiBold"
                                TextWrapping="Wrap"
                                Margin="0,8,0,0"
-                               Visibility="{Binding ValueVisibility}"/>
+                               Visibility="{Binding ValueVisibility}">
+                        <TextBlock.Style>
+                            <!-- A trend's headline is a sentence of figures: at 30 it was cut, and wrapped it pushed the details off. -->
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="30"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding KindLabel}" Value="Trend">
+                                        <Setter Property="FontSize" Value="18"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding StatusMessage}"
                                Foreground="{StaticResource Text.Secondary}"
                                TextWrapping="Wrap"

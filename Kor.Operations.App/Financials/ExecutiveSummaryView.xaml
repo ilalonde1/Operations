@@ -108,6 +108,7 @@
                 <Button DockPanel.Dock="Right"
                         Content="Copy Summary"
                         Height="26"
+                        Padding="10,0"
                         MinWidth="110"
                         FontSize="11"
                         Click="CopySummaryBtn_Click"
