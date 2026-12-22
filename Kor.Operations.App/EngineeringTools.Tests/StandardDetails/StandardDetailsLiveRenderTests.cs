@@ -58,6 +58,7 @@ public sealed class StandardDetailsLiveRenderTests
         Exception? failure = null;
         string summary = "";
 
+        string?[]? usualRoles = null; // set when the window opens as a gatekeeper; put back below whatever the render did
         var thread = new Thread(() =>
         {
             try
@@ -79,7 +80,7 @@ public sealed class StandardDetailsLiveRenderTests
                 AppServices.Initialize(BuildServices(XDocument.Load(InstalledConfig)));
 
                 // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
-                var usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
+                usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -205,7 +206,6 @@ public sealed class StandardDetailsLiveRenderTests
                 Assert.Contains("288 approved", window.HeroSummaryText.Text.Replace('\u00A0', ' '));
                 Render(window, Path.Combine(outputDirectory, "5-parts-after-fast-switch.png"));
                 window.Close();
-                StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
 
                 var config = XDocument.Load(InstalledConfig);
                 var connection = config.Descendants("connectionStrings").Elements("add")
@@ -285,6 +285,7 @@ public sealed class StandardDetailsLiveRenderTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The live Standard Details render did not finish within three minutes.");
+        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
         Assert.True(failure is null, $"The live Standard Details render failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "summary.txt"), summary);
         // exactly the five collections, each with sheets in it: an empty collection is never listed
@@ -467,6 +468,7 @@ public sealed class StandardDetailsLiveRenderTests
         string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "";
         int historyRows = 0, captureRows = 0, artRows = 0;
         var publishLines = "";
+        string?[]? usualRoles = null; // set when the window opens as a gatekeeper; put back below whatever the walk did
         var thread = new Thread(() =>
         {
             try
@@ -483,7 +485,7 @@ public sealed class StandardDetailsLiveRenderTests
                 var read = Conn("KorStandardsDb");
 
                 // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
-                var usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
+                usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -498,7 +500,6 @@ public sealed class StandardDetailsLiveRenderTests
                 parts = window.HeroSummaryText.Text.Replace("\u00A0\u00A0·  ", "  ·  ").Replace('\u00A0', ' '); // as written, without its no-break spaces
                 Render(window, Path.Combine(outputDirectory, "walk9-08-parts.png"));
                 window.Close();
-                StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
 
                 var transactions = Environment.GetEnvironmentVariable("KOR_FILESYNC_KORTRANSMITTALSDB") ?? Conn("KorTransmittalsDb");
                 var registers = new RegistersWindow(new KorStandardsReadRepository(read), new StandardDetailsRepository(transactions),
@@ -544,6 +545,7 @@ public sealed class StandardDetailsLiveRenderTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
+        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
         Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
         var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\n" +
                       $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}\npublish lines: {publishLines}";

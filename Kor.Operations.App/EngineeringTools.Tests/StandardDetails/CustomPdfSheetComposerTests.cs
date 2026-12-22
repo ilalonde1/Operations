@@ -282,6 +282,14 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             var title = Word(pdf.GetPage(1), "FOOTING").BoundingBox;
             var boxBottom = (SheetHeightMm - 40) * PtPerMm; // PDF y grows upward: the box is 20 mm down and 20 mm high
             Assert.True(title.Bottom >= boxBottom - 1, $"the marker's title is {boxBottom - title.Bottom:0.#} pt under its detail's box");
+
+            // Review 6421: a short box still shows its drawing - at least 0.6 of the box's height, where a fixed 74 pt of strips left 1 pt.
+            // 45 mm wide is the composer's least width; a 2:1 detail is then 22.5 mm (64 pt) high.
+            var least = new XRect(0, 0, 45 * PtPerMm, 22.5 * PtPerMm);
+            Assert.Equal(least.Height * CustomPdfSheetComposer.LeastDrawingShare, CustomPdfSheetComposer.ArtBox(least, numbered: true).Height, 3);
+            Assert.True(CustomPdfSheetComposer.ArtBox(least, numbered: false).Height >= least.Height - CustomPdfSheetComposer.ReferenceStripPt, "a job sheet's short box lost drawing it had before");
+            var art = Word(pdf.GetPage(1), "ARTONE").BoundingBox;
+            Assert.True(art.Height > 1.5, $"the drawing in a 20 mm box is {art.Height:0.##} pt high: it has vanished");
         }
 
         /// <summary>The title rule the list, the save and the PDF share: empty or the master's own words = no job title.</summary>

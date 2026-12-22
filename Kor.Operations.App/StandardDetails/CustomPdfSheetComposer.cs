@@ -191,13 +191,20 @@ internal static class CustomPdfSheetComposer
     /// <summary>The strip under a numbered detail for its marker (number in a circle, title on the line).</summary>
     internal const double MarkerStripPt = 44;
 
+    /// <summary>The least share of a detail's box its drawing keeps (review 6421): in a short box the strips give way, and the KOR number
+    /// and the marker then print over the drawing's top and bottom edges rather than leave it a sliver.</summary>
+    internal const double LeastDrawingShare = 0.6;
+
     /// <summary>Where the drawing itself goes in a placement's box (points): under the reference strip, and over the marker when the
-    /// detail is numbered. Internal so a test holds the drawing, the number and the marker apart.</summary>
+    /// detail is numbered - but never in less than <see cref="LeastDrawingShare"/> of the box's height. Internal so a test holds the
+    /// drawing, the number and the marker apart.</summary>
     internal static XRect ArtBox(XRect box, bool numbered, bool referenced = true)
     {
         var bottom = numbered ? MarkerStripPt : 0;
         var top = referenced ? ReferenceStripPt : 0;
-        return new XRect(box.X, box.Y + top, box.Width, Math.Max(1, box.Height - top - bottom));
+        var most = box.Height * (1 - LeastDrawingShare);
+        var give = top + bottom > most && top + bottom > 0 ? most / (top + bottom) : 1;
+        return new XRect(box.X, box.Y + (top * give), box.Width, Math.Max(1, box.Height - ((top + bottom) * give)));
     }
 
     /// <summary>Whether a sheet is followed by instruction pages: a job's always; a one-off PDF (no Project #) when something was typed
