@@ -126,6 +126,7 @@ public sealed class ArTool
             }),
             methodology =
                 "Canonical KOR AR position per ArFinancialsService. " +
+                "The balances include the GST on the invoices; billings do not, so AR set against billings (DSO, AR/Invoiced) reads higher by the tax. " +
                 "Scope: every job, the staff, partner and intercompany numbers included (the Clients screen counts client jobs only). " +
                 "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
                 "Financials.Billed.UsdToCadRate). Over60 = balances where DATEDIFF(day, " +

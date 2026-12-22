@@ -1253,7 +1253,7 @@
                                         <DataGridTextColumn Header="AR/Invoiced" Binding="{Binding ArVsBilledText}" Width="105" ToolTipService.ToolTip="{x:Static finb:FinancialCaveats.ArIncludesGst}">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="AR Outstanding" Binding="{Binding ArOutstandingText}" Width="120">
+                                        <DataGridTextColumn Header="AR Outstanding" Binding="{Binding ArOutstandingText}" Width="120" ToolTipService.ToolTip="{x:Static finb:FinancialCaveats.ArIncludesGstShort}">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                     </DataGrid.Columns>

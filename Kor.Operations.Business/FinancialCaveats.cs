@@ -12,6 +12,9 @@ public static class FinancialCaveats
     /// <summary>P11: receivables carry the sales tax, billings do not. The figures are not changed; the words say so.
     /// In code: AR reads AR.InvBalanceSourceCurrency (the invoice's whole balance); billings read the LedgerAR lines on the
     /// five revenue accounts only (BillingSql.InvoiceAccountList), which leaves the tax line out.</summary>
+    /// <summary>Q8 (round 3): the short form, on every tooltip of a receivables figure that sits beside a billed one.</summary>
+    public const string ArIncludesGstShort = "The balances include the GST on the invoices; billings do not.";
+
     public const string ArIncludesGst =
         "Receivables (AR) include the GST charged on the invoices; billings do not. So AR is higher than the billed amount of the same invoices by the tax, " +
         "and a figure that sets AR against billings (DSO, AR/Invoiced) is higher by the same share.";
