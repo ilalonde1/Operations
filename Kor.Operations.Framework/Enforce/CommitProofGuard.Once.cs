@@ -9,22 +9,29 @@ namespace Kor.Operations.Framework.Enforce;
 /// Refuses a `kor_review.py review` (any KOR repo session) when a commit it would send to a reviewer has, as its parent, a commit
 /// on the same branch line whose newest verdict is an 'approve' recorded in the last <see cref="OnceMinutes"/> minutes, pushed or
 /// not: the worker is reviewing commit by commit (commit, review, push, next commit) instead of once over the whole unpushed range.
-/// N = 60: on 21 Dec the two sd-griffin-* workers' 14 same-line cycles came 1.5 to 42.2 minutes after the parent's approve; an hour
+/// N = 60: on 21 Dec the two sd-griffin-* workers' 14 same-line cycles came 0.6 to 42.2 minutes after the parent's approve (the
+/// fixture's 14 refused rows; the 0.6 is review 6080's approve at 17:34:50.7 to the ui worker's review at 17:35:27.9); an hour
 /// takes all 14 with room, and a piece really started more than an hour after its parent's approve is reviewed freely.
 /// WHAT IT RESOLVES, as kor_review's select() would: --repo-root, else the folder the step runs in (cd, pushd, Set-Location and
 /// literal variables, the role guard's ShellWalk); --shas (each sha), --piece BASE..TIP (its first-parent non-merge commits), a range
 /// X..Y, one sha, or the default (@{upstream}..HEAD, else HEAD --not --remotes). The commits it would review are those whose newest
-/// verdict is not 'approve' (with --again, all of them), plus the commit a `git commit` earlier in the same command (same repo) is
-/// about to make, whose parent is today's HEAD - the hook runs before the command (review 6176); --per-commit reviews the same
-/// commits, so it is judged the same way.
+/// verdict is not 'approve' (with --again, all of them), plus the commit a `git commit` (or `git -C &lt;dir&gt; commit`) earlier in the
+/// same command, in the review's repo, is about to make - the hook runs before the command (review 6176). Its parent is today's HEAD;
+/// when that first commit step is `--amend`, HEAD~1 (the amended commit's parent; a later amend after a plain commit amends the
+/// command's own commit, so HEAD stays). --per-commit reviews the same commits, so it is judged the same way.
 /// ALWAYS ALLOWED: a commit to review whose newest verdict is 'changes' (a re-review after 'changes'); a parent on another line
-/// (reachable from a ref other than this branch and its upstream, e.g. develop for a branch's first commit, or another worker's
-/// branch); a parent whose Claude-Session trailer differs from the commit's; an approve older than N minutes; the override
+/// (reachable from a ref other than this branch and its own copy on a remote, e.g. develop for a branch's first commit, or another
+/// worker's branch). The upstream counts as this branch's line only when it is that copy (refs/remotes/&lt;remote&gt;/&lt;this branch's
+/// name&gt;): a branch made with `git worktree add -b X origin/develop` tracks origin/develop, which is another line. Also allowed: a
+/// parent whose Claude-Session trailer differs from the commit's; an approve older than N minutes; the override
 /// <see cref="OverrideVar"/>="&lt;a reason of at least 8 words&gt;" in front of the command or set earlier in it (kor_review never reads
-/// it; the allow is logged as 'R5 OVERRIDE (allowed)'); and a git or DB failure (allowed, and the hook error log says why).
+/// it; the allow is logged as 'R5 OVERRIDE (allowed)' only when R5 would have refused, else nothing is logged); and a git or DB
+/// failure (allowed, and the hook error log says why - with an override too, never logged as an override).
 /// DOES NOT SEE: row 2050's session filter (a Claude session's review takes only its own commits): the whole range is judged, so in a
 /// shared checkout another lane's commit can be the one whose parent is checked; a lane whose commits carry no Claude-Session trailer
-/// on a branch other lanes also commit to (Framework main) - another lane's fresh approve there counts as this line's; a review run
+/// on a branch other lanes also commit to (Framework main) - another lane's fresh approve there counts as this line's; the same on
+/// develop (or main) tracking its same-named remote: another worker's approved tip pushed to origin/develop within N minutes is
+/// this line's, so a first review after pulling it is refused (KNOWN MISS, tested as such); a review run
 /// from a script, behind a wrapper other than `timeout N` (one inside ( ) or { } is read), or with its folder built at run time.
 /// SAME-CLASS MISS: `review --per-commit` (or --max) over a ten-commit range is ten reviewer sessions in one command, and R5 judges
 /// only the parents outside the range, so it allows it.
@@ -61,20 +68,24 @@ public static partial class CommitProofGuard
     /// not in git yet (review 6176's BLOCKING finding: `git commit ... &amp;&amp; kor_review.py review` was 13 of the 14 replay refusals).</summary>
     private const string Coming = "0000000000000000000000000000000000000000";
 
-    /// <summary>One review step: the folder it runs in, whether a git commit in that folder comes before it in the command, and the
-    /// override assigned before it or in its own env prefix (null = none).</summary>
-    private sealed record ReviewAt(Step Step, string? Dir, List<string?> CommitDirs, string? Override);
+    /// <summary>A git commit earlier in the command: the folder it commits in (git -C applied) and whether it is `--amend`.</summary>
+    private sealed record CommitAt(string? Dir, bool Amend);
 
-    /// <summary>R5 for a Bash / PowerShell command; null when no kor_review is named in it.</summary>
+    /// <summary>One review step: the folder it runs in, the git commits that come before it in the command, and the override assigned
+    /// before it or in its own env prefix (null = none).</summary>
+    private sealed record ReviewAt(Step Step, string? Dir, List<CommitAt> Commits, string? Override);
+
+    /// <summary>R5 for a Bash / PowerShell command; null when no kor_review is named in it. The override is returned (to be logged)
+    /// only when R5 would have refused without it.</summary>
     public static Once? ReviewOnce(string tool, string command, string? cwd, ReviewWorld world)
     {
         if (tool is not ("Bash" or "PowerShell") || !command.Contains("kor_review", StringComparison.OrdinalIgnoreCase)) return null;
-        foreach (var r in ReviewSteps(command, tool, cwd, 0, new List<string?>(), null))
+        foreach (var r in ReviewSteps(command, tool, cwd, 0, new List<CommitAt>(), null))
         {
+            if (Judge(r, world) is not { } why) continue;
             var words = r.Override is null ? 0 : r.Override.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
             if (words >= OverrideWords) return new(null, r.Override);
-            if (Judge(r, world) is { } why)
-                return new(new(OnceRule, why + (r.Override is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
+            return new(new(OnceRule, why + (r.Override is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
         }
         return new(null, null);
     }
@@ -82,7 +93,7 @@ public static partial class CommitProofGuard
     /// <summary>Each review step in order: top-level steps, and those inside ( ) or { } (the 21 Dec composer worker ran
     /// `git commit ... &amp;&amp; (python ... review &gt; f 2&gt;&amp;1; echo ...)` four times). <paramref name="commits"/> collects the folders of
     /// the git commits met so far; <paramref name="set"/> the override assigned so far.</summary>
-    private static IEnumerable<ReviewAt> ReviewSteps(string command, string tool, string? cwd, int depth, List<string?> commits, string? set)
+    private static IEnumerable<ReviewAt> ReviewSteps(string command, string tool, string? cwd, int depth, List<CommitAt> commits, string? set)
     {
         foreach (var s in Steps(command, tool))
         {
@@ -96,7 +107,7 @@ public static partial class CommitProofGuard
                 if (inner.EndsWith(s.Text[0] == '(' ? ')' : '}')) inner = inner[..^1];
                 foreach (var x in ReviewSteps(inner, tool, dir, depth + 1, commits, set)) yield return x;
             }
-            if (Commit.IsMatch(s.Text)) commits.Add(dir);
+            if (Commit.IsMatch(s.Text)) commits.Add(new(Place(command, s, tool, cwd), s.Words.Contains("--amend")));   // git -C applied
             if (assigned is not null) set = assigned;
         }
     }
@@ -128,11 +139,13 @@ public static partial class CommitProofGuard
             : Lines(G(new[] { "rev-list", "--no-walk", "--parents" }.Concat(shas).ToArray()))
                 .Select(l => l.Split(' ')).Where(p => p.Length > 1).ToDictionary(p => p[0].ToLowerInvariant(), p => p[1].ToLowerInvariant());
         // a git commit in this repo earlier in the command makes a commit the review will take (the default range, or a range to
-        // HEAD): it is pending and its parent is today's HEAD
+        // HEAD): it is pending and its parent is today's HEAD - HEAD~1 when that first commit amends HEAD (no HEAD~1: a root commit
+        // amended, nothing to judge)
         var toHead = a.Piece is null && a.Shas.Count == 0 && (a.Range is null || Regex.IsMatch(a.Range, @"\.\.(?:HEAD)?\z", RegexOptions.None, OnceT));
-        if (toHead && at.CommitDirs.Any(c => SameRepo(c, dir)))
+        if (toHead && at.Commits.FirstOrDefault(c => SameRepo(c.Dir, dir)) is { } first
+            && (first.Amend ? w.Git(dir, new[] { "rev-parse", "--verify", "--quiet", "HEAD~1" }) : G("rev-parse", "HEAD"))?.Trim().ToLowerInvariant() is { Length: > 0 } p0)
         {
-            parent[Coming] = G("rev-parse", "HEAD").Trim().ToLowerInvariant();
+            parent[Coming] = p0;
             shas.Add(Coming);
         }
         if (shas.Count == 0) return null;
@@ -156,14 +169,27 @@ public static partial class CommitProofGuard
         return null;
     }
 
-    /// <summary>The first ref holding the commit other than this branch, its upstream and remote HEADs, or null (this line only).</summary>
+    /// <summary>The first ref holding the commit other than this branch, its own copy on a remote and remote HEADs, or null (this line
+    /// only). The upstream is this line only when it is refs/remotes/&lt;remote&gt;/&lt;this branch's name&gt;: a worker branch made with
+    /// `git worktree add -b X origin/develop` tracks origin/develop, and develop's tip is another line (fix round 2, item 1).</summary>
     private static string? OtherLine(string dir, string sha, string? upstream, ReviewWorld w)
     {
         var own = w.Git(dir, new[] { "symbolic-ref", "-q", "HEAD" })?.Trim();
         var refs = w.Git(dir, new[] { "for-each-ref", "--contains", sha, "--format=%(refname)", "refs/heads", "refs/remotes" })
                    ?? throw new InvalidOperationException($"R5: git for-each-ref --contains {sha[..10]} failed in {dir}");
+        var ownCopy = OwnRemoteCopy(own, upstream) ? upstream : null;
         return refs.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .FirstOrDefault(r => r != own && r != upstream && !r.EndsWith("/HEAD", StringComparison.Ordinal));
+            .FirstOrDefault(r => r != own && r != ownCopy && !r.EndsWith("/HEAD", StringComparison.Ordinal));
+    }
+
+    /// <summary>True when <paramref name="upstream"/> is refs/remotes/&lt;remote&gt;/&lt;the branch's name&gt; for the branch <paramref name="own"/>.</summary>
+    private static bool OwnRemoteCopy(string? own, string? upstream)
+    {
+        const string heads = "refs/heads/", remotes = "refs/remotes/";
+        if (own is null || upstream is null || !own.StartsWith(heads, StringComparison.Ordinal) || !upstream.StartsWith(remotes, StringComparison.Ordinal)) return false;
+        var rest = upstream[remotes.Length..];
+        var slash = rest.IndexOf('/');
+        return slash > 0 && rest[(slash + 1)..] == own[heads.Length..];
     }
 
     private static string Trailer(string dir, string sha, ReviewWorld w) =>

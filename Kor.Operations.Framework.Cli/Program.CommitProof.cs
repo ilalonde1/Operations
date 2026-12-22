@@ -8,7 +8,8 @@ namespace Kor.Operations.Framework.Cli;
 /// (<see cref="CommitProofGuard"/>, which states the rules, the Framework-only scope of R3/R4 and what it does not see); row 10474:
 /// in every module, a kor_review per commit (R5, CommitProofGuard.Once.cs). --only commit-proof runs this guard alone (the replay);
 /// --no-log writes no row, nor does a payload without hook_event_name. A fault in deciding is logged and allows; so is R5's git or
-/// board read failing. R5's override is allowed and logged as its own row ('R5 OVERRIDE (allowed)').
+/// board read failing (with an override too: the failure is logged, never an override row). R5's override is allowed, and logged as
+/// its own row ('R5 OVERRIDE (allowed)') only when R5 would have refused without it.
 /// </summary>
 public static partial class Program
 {

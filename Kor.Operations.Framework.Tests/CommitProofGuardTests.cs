@@ -23,7 +23,7 @@ public sealed class CommitProofGuardTests : IDisposable
 
     public CommitProofGuardTests()
     {
-        foreach (var d in new[] { "a/.git", "a/tools", "b/.git" }) Directory.CreateDirectory($"{_t}/{d}");
+        foreach (var d in new[] { "a/.git", "a/tools", "b/.git", "sd griffin-ui/.git" }) Directory.CreateDirectory($"{_t}/{d}");
     }
 
     public void Dispose()
@@ -227,7 +227,7 @@ public sealed class CommitProofGuardTests : IDisposable
     [Theory]
     [InlineData(Quoted)]                                                                          // the form pre_push_review prints
     [InlineData(Quoted + " 2>&1 | tail -30")]
-    [InlineData("cd \"/c/VIsual Studio Projects/Operations-sd-griffin-ui\" && " + Quoted + " 2>&1 | grep -E \"APPROVE|CHANGES\"")]
+    [InlineData("cd \"{T}/sd griffin-ui\" && " + Quoted + " 2>&1 | grep -E \"APPROVE|CHANGES\"")]
     [InlineData("python -I tools/kor_review.py review --per-commit")]
     [InlineData("timeout 580 " + Quoted + " 2>&1 | tail -8")]
     [InlineData("git commit -q -m x && " + Quoted + " | tail -5; git push -q origin sd-x")]
@@ -454,6 +454,150 @@ public sealed class CommitProofGuardTests : IDisposable
         var once = Once(command, new FakeRepo())!;
         Assert.Null(once.Override);
         Assert.Equal(CommitProofGuard.OnceRule, once.Refusal?.Rule);
+    }
+
+    // ---- fix round 2 (row 10474, 21 Dec 21:52 brief) ------------------------------------------------------------------------
+
+    /// <summary>Item 1: the upstream is this line only when it is the branch's own copy on the remote. A worker branch made with
+    /// `git worktree add -b X origin/develop` tracks origin/develop: develop's tip, approved 5 min ago, is another line.</summary>
+    [Fact]
+    public void R5_UpstreamIsThisLine_OnlyWhenItIsTheBranchsOwnRemoteCopy()
+    {
+        FakeRepo Branch(string own, string upstream)
+        {
+            var repo = new FakeRepo();
+            repo.Rows[0] = (A, "approve", At.AddMinutes(-5));
+            repo.Git["symbolic-ref -q HEAD"] = "refs/heads/" + own;
+            repo.Git["rev-parse --symbolic-full-name @{upstream}"] = upstream;
+            repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = $"refs/heads/{own}\n{upstream}";
+            return repo;
+        }
+        Assert.Null(R5(Quoted, Branch("row-x", "refs/remotes/origin/develop")));                       // the round-1 false refusal
+        Assert.Null(R5("git commit -q -m x && " + Quoted, Branch("row-x", "refs/remotes/origin/develop")));
+        Assert.Equal("R5", R5(Quoted, Branch("row-x", "refs/remotes/origin/row-x")));                  // its own copy: still this line
+        Assert.Equal("R5", R5(Quoted, Branch("sd/row-x", "refs/remotes/origin/sd/row-x")));            // a name with a slash
+        Assert.Null(R5(Quoted, Branch("row-x", "refs/remotes/origin/sd/row-x")));                      // a same-suffix other branch
+        Assert.Null(R5(Quoted, Branch("row-x", "refs/heads/develop")));                                // a local branch as upstream
+    }
+
+    /// <summary>Item 1's KNOWN MISS (named in the header): develop tracking origin/develop - another worker's approved tip, pulled
+    /// within N minutes, is this line's, so the first review after it is refused.</summary>
+    [Fact]
+    public void R5_KnownMiss_DevelopTrackingOriginDevelop_TakesAnotherWorkersTipAsItsOwnLine()
+    {
+        var repo = new FakeRepo();
+        repo.Rows[0] = (A, "approve", At.AddMinutes(-5));
+        repo.Git["symbolic-ref -q HEAD"] = "refs/heads/develop";
+        repo.Git["rev-parse --symbolic-full-name @{upstream}"] = "refs/remotes/origin/develop";
+        repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/develop\nrefs/remotes/origin/develop";
+        Assert.Equal("R5", R5(Quoted, repo));
+    }
+
+    /// <summary>Item 1 on real git: the exact case (worktree add -b X origin/develop, develop's tip approved 5 min ago) is allowed; once
+    /// X's own commit is pushed to origin/X and approved, the next commit's review is refused.</summary>
+    [Fact]
+    public void R5_OnRealGit_AWorktreeBranchOffOriginDevelop_IsAllowed_ItsOwnPushedLineIsNot()
+    {
+        var root = $"{_t}/r5wt-{Guid.NewGuid().ToString("N")[..12]}";
+        var wt = $"{_t}/wt-{Guid.NewGuid().ToString("N")[..8]}";
+        var remote = $"{_t}/remote-{Guid.NewGuid().ToString("N")[..8]}.git";
+        Directory.CreateDirectory(root);
+        string Git(string at, params string[] args)
+        {
+            var r = Kor.Operations.Framework.Capture.Git.Exec(at, TimeSpan.FromSeconds(20), args);
+            Assert.True(r.Ok, $"git {string.Join(' ', args)}: {r.Stderr}");
+            return r.Stdout!.Trim();
+        }
+        Git(root, "init", "-q", "-b", "tmp");
+        Git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "A");
+        var a = Git(root, "rev-parse", "HEAD");
+        Git(root, "init", "-q", "--bare", remote);
+        Git(root, "remote", "add", "origin", remote);
+        Git(root, "push", "-q", "origin", "tmp:develop");
+        Git(root, "fetch", "-q", "origin");
+        Git(root, "worktree", "add", "-q", "-b", "row-x", wt, "origin/develop");
+        Git(root, "checkout", "-q", "--detach");
+        Git(root, "branch", "-q", "-D", "tmp");                                                       // no local branch holds A but row-x
+        Assert.Equal("refs/remotes/origin/develop", Git(wt, "rev-parse", "--symbolic-full-name", "@{upstream}"));
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        void Approve(string sha, int minutesAgo)
+        {
+            using var c = board.Command($"INSERT oversight.Review (Repo, Sha, ReviewerSession, Verdict, Summary, RecordedBy, RecordedAtUtc) "
+                                        + $"VALUES (N'{Path.GetFileName(root)}', '{sha}', N'zz-test-r5', N'approve', N'test', N'zz-test', DATEADD(minute, -{minutesAgo}, SYSDATETIMEOFFSET()))");
+            c.ExecuteNonQuery();
+        }
+        Approve(a, 5);
+        var world = CommitProofGuard.ReviewWorld.Live(s => BoardTimeGuard.ReadRows(board, s));
+        string? Judge(string command) => CommitProofGuard.ReviewOnce("Bash", command, wt, world)!.Refusal?.Rule;
+        var chained = "git add -A && git commit -q -m \"B\" && " + Quoted + " 2>&1 | tail -8";
+        Assert.Null(Judge(chained));                                                                  // the first review on row-x
+        Git(wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "B");
+        Assert.Null(Judge(Quoted));
+        Git(wt, "push", "-q", "-u", "origin", "row-x");
+        Approve(Git(wt, "rev-parse", "HEAD"), 2);
+        Assert.Equal("refs/remotes/origin/row-x", Git(wt, "rev-parse", "--symbolic-full-name", "@{upstream}"));
+        Assert.Equal(CommitProofGuard.OnceRule, Judge(chained));                                      // B on row-x's own copy: this line
+    }
+
+    /// <summary>Item 2: `git -C &lt;dir&gt; commit` earlier in the command commits in &lt;dir&gt;. A pushed state: nothing unpushed, HEAD = A
+    /// approved 10 min ago, so only the coming commit can be judged.</summary>
+    [Fact]
+    public void R5_GitDashCCommit_IsFollowedToItsRepo_AndAnotherRepoChangesNothing()
+    {
+        FakeRepo Pushed()
+        {
+            var repo = new FakeRepo();
+            repo.Git["rev-list --reverse @{upstream}..HEAD"] = "";
+            repo.Git["rev-parse HEAD"] = A;
+            return repo;
+        }
+        Assert.Equal("R5", R5($"git -C \"{{T}}/b\" commit -q -m x && {Quoted} --repo-root \"{{T}}/b\"", Pushed()));   // the same repo
+        Assert.Equal("R5", R5($"cd \"{{T}}/b\" && git -C . commit -q -m x && {Quoted}", Pushed()));
+        Assert.Null(R5($"git -C \"{{T}}/b\" commit -q -m x && {Quoted}", Pushed()));                 // a commit in b, the review in a
+        Assert.Null(R5($"git -C \"{{T}}/a\" commit -q -m x && {Quoted} --repo-root \"{{T}}/b\"", Pushed()));
+    }
+
+    /// <summary>Item 3: a `git commit --amend` as the command's first commit replaces HEAD, so the coming commit's parent is HEAD~1;
+    /// after a plain commit an amend amends the command's own commit, and the parent stays HEAD.</summary>
+    [Fact]
+    public void R5_AnAmend_IsJudgedAgainstTheAmendedCommitsParent()
+    {
+        FakeRepo Amending(int parentMinutesAgo)
+        {
+            // HEAD = B approved 3 min ago; its parent A (HEAD~1) approved parentMinutesAgo
+            var repo = new FakeRepo();
+            repo.Rows[0] = (A, "approve", At.AddMinutes(-parentMinutesAgo));
+            repo.Rows.Add((B, "approve", At.AddMinutes(-3)));
+            repo.Git["rev-parse --verify --quiet HEAD~1"] = A;
+            repo.Git[$"for-each-ref --contains {B} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x";
+            return repo;
+        }
+        Assert.Null(R5("git commit --amend --no-edit && " + Quoted, Amending(90)));                    // HEAD~1's approve is old
+        Assert.Equal("R5", R5("git commit --amend --no-edit && " + Quoted, Amending(10)));             // HEAD~1 approved 10 min ago
+        Assert.Equal("R5", R5("git commit -q -m x && git commit --amend --no-edit && " + Quoted, Amending(90)));   // parent HEAD = B
+        var root = Amending(90);
+        root.Git["rev-parse --verify --quiet HEAD~1"] = null;                                          // a root commit amended
+        Assert.Null(R5("git commit --amend --no-edit && " + Quoted, root));
+    }
+
+    /// <summary>Item 4: the override is returned (and logged) only when R5 would have refused; with git or the board failing the
+    /// command is allowed and the failure logged, never an override row.</summary>
+    [Fact]
+    public void R5_TheOverride_IsLoggedOnlyWhenR5WouldHaveRefused()
+    {
+        const string why = "a new piece the lead asked for after the push";
+        var old = new FakeRepo();
+        old.Rows[0] = (A, "approve", At.AddMinutes(-CommitProofGuard.OnceMinutes - 1));
+        var once = Once($"{CommitProofGuard.OverrideVar}=\"{why}\" {Quoted}", old)!;
+        Assert.Equal((null, null), (once.Refusal, once.Override));
+        Assert.Equal(why, Once($"{CommitProofGuard.OverrideVar}=\"{why}\" {Quoted}", new FakeRepo())!.Override);
+        Program.CommitProofWorld.Value = old.World;
+        try { Assert.Equal(("", 0), Enforce($"{CommitProofGuard.OverrideVar}=\"{why}\" {Quoted}", true, "Operations", "--only", "commit-proof")); }
+        finally { Program.CommitProofWorld.Value = null; }
+        Program.CommitProofWorld.Value = new CommitProofGuard.ReviewWorld((_, _) => null, _ => throw new InvalidOperationException("no board"), () => At);
+        try { Assert.Equal(("", 0), Enforce($"{CommitProofGuard.OverrideVar}=\"{why}\" {Quoted}", true, "Operations", "--only", "commit-proof")); }
+        finally { Program.CommitProofWorld.Value = null; }
+        Assert.Contains("R5: git", File.ReadAllText($"{_t}/hook.log"));
     }
 
     [Fact]
