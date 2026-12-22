@@ -413,15 +413,28 @@ namespace Kor.Operations.Financials
                 return;
 
             var periods = BilledPeriodRows(row, account, result.PeriodColumnNames, result.Periods);
-            var rangeTotal = periods.Sum(p => p.AmountRaw);
             var title = $"{lineItem} - Period Breakdown";
-            var subtitle = $"Range total {rangeTotal:C0} | {_billedPresenter.AppliedBasis} | Double-click a month to see invoices/transactions";
+            var subtitle = BilledPeriodSubtitle(row, result.PeriodColumnNames, _billedPresenter.AppliedBasis);
             ShowDrilldownWindow(
                 title,
                 subtitle,
                 periods,
                 onRowDoubleClick: pr => _ = ExecuteBilledDrilldownAsync(lineItem, section, pr));
         }
+
+        /// <summary>The line over a Billed line's months. A range with no figure in any month (none begun) has no total: the grid's dash, not $0.</summary>
+        internal static string BilledPeriodSubtitle(DataRow row, string[] columns, string basis)
+        {
+            var figures = columns.Select(c => ReadNullable(row, c)).Where(v => v.HasValue).Select(v => v!.Value).ToList();
+            return $"Range total {FigureOrDash(figures.Count == 0 ? null : figures.Sum())} | {basis} | Double-click a month to see invoices/transactions";
+        }
+
+        /// <summary>The line over a posted line's months. Current is the grid's cell: a dash when no month of the range is complete, not $0.
+        /// No YTD in the grid (the range does not reach back to the fiscal year's start): none here either.</summary>
+        internal static string PostedPeriodSubtitle(decimal? current, decimal? ytd, string basis)
+            => $"Current {FigureOrDash(current)} | {(ytd is { } y ? $"YTD {y:C0} | " : "")}{basis} | Double-click a month to drill into supporting entries";
+
+        private static string FigureOrDash(decimal? amount) => amount?.ToString("C0", CultureInfo.CurrentCulture) ?? PnlPresenterParts.NoFigure;
 
         /// <summary>The months of a Billed line's breakdown, from the cells of its grid row.</summary>
         internal static List<BilledPeriodRow> BilledPeriodRows(DataRow row, string account, string[] columns, int[] periods)
@@ -569,11 +582,9 @@ namespace Kor.Operations.Financials
                 if (periods.Count == 0)
                     return;
 
-                var current = ReadDecimal(row, "Current");
-                // No YTD in the grid (the range does not reach back to the fiscal year's start): none here either.
-                var ytd = ReadNullable(row, "YTD") is { } y ? $"YTD {y:C0} | " : "";
+                var current = ReadNullable(row, "Current");
                 var title = $"{lineItem} Period Breakdown";
-                var subtitle = $"Current {current:C0} | {ytd}{_postedDrillPresenter.AppliedBasis} | Double-click a month to drill into supporting entries";
+                var subtitle = PostedPeriodSubtitle(current, ReadNullable(row, "YTD"), _postedDrillPresenter.AppliedBasis);
                 ShowDrilldownWindow(
                     title,
                     subtitle,
@@ -638,9 +649,9 @@ namespace Kor.Operations.Financials
                     // Net Income, less the dividend its statement line holds.
                     static decimal? Neg(decimal? v) => v is decimal d ? -d : null;
                     var net = result.Table.Rows.Cast<DataRow>().Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == "Net Income")
-                        .Select(r => new PnLContributorRow("Net Income", ReadDecimal(r, "Current"), ReadNullable(r, "Prior"), ReadNullable(r, "YTD"), ReadNullable(r, "TTM"), Share(r)));
+                        .Select(r => new PnLContributorRow("Net Income", ReadNullable(r, "Current"), ReadNullable(r, "Prior"), ReadNullable(r, "YTD"), ReadNullable(r, "TTM"), Share(r)));
                     var less = detailRows.Where(IsOwnDividendRow)
-                        .Select(r => new PnLContributorRow("Less: " + Convert.ToString(r["LineItem"]), -ReadDecimal(r, "Current"), Neg(ReadNullable(r, "Prior")), Neg(ReadNullable(r, "YTD")), Neg(ReadNullable(r, "TTM")), Neg(Share(r))));
+                        .Select(r => new PnLContributorRow("Less: " + Convert.ToString(r["LineItem"]), Neg(ReadNullable(r, "Current")), Neg(ReadNullable(r, "Prior")), Neg(ReadNullable(r, "YTD")), Neg(ReadNullable(r, "TTM")), Neg(Share(r))));
                     return net.Concat(less).ToList();
                 }
                 else
@@ -650,7 +661,7 @@ namespace Kor.Operations.Financials
             return src
                 .Select(r => new PnLContributorRow(
                     lineItem: Convert.ToString(r["LineItem"]) ?? string.Empty,
-                    current: ReadDecimal(r, "Current"),
+                    current: ReadNullable(r, "Current"),
                     prior: ReadNullable(r, "Prior"),
                     ytd: ReadNullable(r, "YTD"),
                     ttm: ReadNullable(r, "TTM"),
@@ -859,11 +870,12 @@ namespace Kor.Operations.Financials
             [Browsable(false)]
             public decimal CurrentRaw { get; }
 
-            public PnLContributorRow(string lineItem, decimal current, decimal? prior, decimal? ytd, decimal? ttm, decimal? pctRev)
+            /// <param name="current">Null when the grid's Current is blank (no complete month in the range): a dash here too.</param>
+            public PnLContributorRow(string lineItem, decimal? current, decimal? prior, decimal? ytd, decimal? ttm, decimal? pctRev)
             {
                 LineItem = lineItem ?? string.Empty;
-                CurrentRaw = current;
-                Current = current.ToString("C0", CultureInfo.CurrentCulture);
+                CurrentRaw = current ?? 0m;
+                Current = FigureOrDash(current);
                 Prior = prior?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 YTD = ytd?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 TTM = ttm?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
