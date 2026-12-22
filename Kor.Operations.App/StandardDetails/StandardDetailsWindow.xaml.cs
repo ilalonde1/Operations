@@ -648,7 +648,7 @@ public partial class StandardDetailsWindow : Window
         ListPickColumn.Visibility = _partsMode || _korStandardsRepo is null ? Visibility.Collapsed : Visibility.Visible;
         ListIdColumn.Width = new DataGridLength(_partsMode ? 150 : _sheetsMode ? 76 : 104);
         ListGroupColumn.Width = new DataGridLength(_partsMode ? 140 : 96); // a palette ("Fasteners / Bolts") reads whole (cold look 21 Dec), wrapping
-        ListStatusColumn.Width = new DataGridLength(_partsMode || MayDecide ? 142 : 112); // an engineer's column holds a date only (cold look 21 Dec: 130 px empty)
+        ListStatusColumn.Width = new DataGridLength(_partsMode || MayDecide ? 142 : 128); // an engineer's: a date or "Not ready yet" (112 emptied that pill)
         PreviewImage.Margin = new Thickness(sheetLayout ? 10 : 26);
         PreviewEmpty.MaxWidth = sheetLayout ? 520 : 360;
     }
