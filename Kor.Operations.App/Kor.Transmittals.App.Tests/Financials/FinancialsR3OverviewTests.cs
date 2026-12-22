@@ -37,7 +37,10 @@ public sealed class FinancialsR3OverviewTests
         odbc = new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn", Catalog = "NoSuchCatalog" };
         var fin = new FinancialsOptions();
         var svc = new FinancialsService(odbc, fin);
-        var store = new SqlFinancialPortfolioSnapshotStore("Server=tcp:127.0.0.1,1;Database=missing;Connection Timeout=1;");
+        // No trend database, by connection text that cannot be parsed and not by a server that does not answer: that SqlException
+        // counts in the app's one static circuit breaker (RetryPolicy.Pipeline), which then refuses the SQL of whatever test class runs
+        // next (22 Dec, row 10464: WorkloadMeetingStoreGuardTests and SqlTransmittalsStoreTests, 9 failures in the full run).
+        var store = new SqlFinancialPortfolioSnapshotStore("not a connection string");
         return new FinancialsViewModel(svc, store,
             new ExecutiveSummaryViewModel(new ExecutiveSummaryService(svc, store, new ExecutiveSummaryDeltekLoader(odbc, fin))),
             new PartnerFinancialsViewModel(new BilledFinancialsService(odbc, fin), fin), odbc, fin);
