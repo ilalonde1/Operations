@@ -11,11 +11,14 @@ namespace Kor.Operations.PMTools
     {
         private readonly HistoricalAnalyticsViewModel _vm = new();
         private readonly HistoricalAnalyticsService _svc;
+        /// <summary>The Deltek read behind the screen. Tests put a held one here.</summary>
+        internal Func<System.Collections.Generic.IReadOnlyDictionary<string, string>?, Task<(System.Collections.Generic.List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, System.Collections.Generic.List<EmployeeProjectHours> EmployeeHours, System.Collections.Generic.List<EmployeeWeeklyHours> WeeklyUtilization, System.Collections.Generic.List<EmployeeRate> EmployeeRates)>> ReadDeltek { get; set; }
 
         public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions)
         {
             var financialsOptions = Kor.Operations.Services.AppServices.GetOptional<FinancialsOptions>();
             _svc = new HistoricalAnalyticsService(odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions)), financialsOptions);
+            ReadDeltek = links => _svc.LoadAsync(approvedLinks: links);
             InitializeComponent();
             DataContext = _vm;
             _vm.SetOptions(odbcOptions);
@@ -98,7 +101,7 @@ namespace Kor.Operations.PMTools
 
         private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadAsync(reread: false);
 
-        private async Task LoadAsync(bool reread)
+        internal async Task LoadAsync(bool reread)
         {
             _vm.IsLoading = true;
             _vm.ErrorMessage = "";
@@ -109,7 +112,7 @@ namespace Kor.Operations.PMTools
                 // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
                 // list Ian approves; same-name pairs are shown on the person's details as suggestions, never applied.
                 var links = await LoadApprovedIdentityLinksAsync();
-                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await _svc.LoadAsync(approvedLinks: links.Links);
+                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await ReadDeltek(links.Links);
                 try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync(), links.ListUnread); }
                 catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null, links.ListUnread); }
                 _vm.SetUtilization(utilization);
