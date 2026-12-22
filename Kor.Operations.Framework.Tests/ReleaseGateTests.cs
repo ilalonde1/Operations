@@ -1,0 +1,247 @@
+using System.Text.Json;
+using Kor.Operations.Framework.Cli;
+using Xunit;
+
+namespace Kor.Operations.Framework.Tests;
+
+/// <summary>
+/// Row 10473: kor release-gate's one judge (<see cref="ReleaseGate.Judge"/>), the gate around it, the package record and kor
+/// mcp-deploy stopping at the gate. COVERS: a proof with nothing wrong passes (so the refusals below are not a judge that refuses
+/// everything); each refusal reason on an otherwise perfect proof - a made-up difference, the live variable unset, Deltek
+/// unreachable, a replay, a dirty build, another commit, an old file, Deltek changed, a part not reached, a case no metric points
+/// at, a failed or skipped test, counts that disagree with the rows; the named Collections cases and nothing else being excused; the
+/// seam never passing; a reused package with no record, another commit's record, or a different dll; no step of mcp-deploy running
+/// after a refusal. DOES NOT COVER: the live proof run itself (ReleaseGate.RunProof starts dotnet test), git, or any step of
+/// mcp-deploy after the gate. A same-class fault it would NOT catch: a result file whose rows are wrong but agree with each other.
+/// </summary>
+public class ReleaseGateTests
+{
+    private const string Head = "f6b683d6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private static readonly string Paused = ReleaseGate.PausedCollectionsCases[0];
+
+    private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, string stability = ReleaseGate.Unchanged,
+        string[]? parts = null, (string Group, string Result)[]? cases = null, (string Key, string Status)[]? metrics = null, int? saysDiffers = null)
+    {
+        cases ??= new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / cases / all cases, not in Deltek [n]", "cannot be proved") };
+        metrics ??= new[] { ("Rev_Net", "proved"), ("Comp_Bonus", "has a reason"), ("Exec_WipFirmwide", "being removed") };
+        int C(string r) => cases.Count(c => c.Result == r);
+        int M(string s) => metrics.Count(m => m.Status == s);
+        return JsonSerializer.Serialize(new
+        {
+            schema = 1, source, commit = commit ?? Head, dirty,
+            startedAt = startedAt ?? DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
+            deltekDuringTheRead = stability, partsNotReached = parts ?? Array.Empty<string>(),
+            caseCounts = new { all = cases.Length, matched = C("matched"), differs = C("differs"), cannotBeProved = C("cannot be proved"), notReached = C("not reached") },
+            metricCounts = new { all = metrics.Length, proved = M("proved"), matchedInReplayOnly = 0, differs = saysDiffers ?? M("differs"), notReached = M("not reached"), cannotBeProved = M("cannot be proved"), withReason = M("has a reason"), beingRemoved = M("being removed") },
+            cases = cases.Select(c => new { group = c.Group, result = c.Result, why = "" }),
+            metrics = metrics.Select(m => new { key = m.Key, status = m.Status, why = "" }),
+        });
+    }
+
+    private static ReleaseGate.ProofOutcome Ran(string? json, int exit = 0, int skipped = 0, params (string, string)[] failed) =>
+        new(exit, 9, skipped, failed, json, DateTimeOffset.Now.AddMinutes(-6), "log");
+
+    private static ReleaseGate.Verdict Judge(ReleaseGate.ProofOutcome? proof, string? live = "1", string? seam = null, string dirtyFiles = "", ReleaseGate.PackageFacts? package = null) =>
+        ReleaseGate.Judge(new ReleaseGate.Facts(Head, dirtyFiles, live, seam, proof, package));
+
+    private static void Refuses(ReleaseGate.Verdict v, string reason)
+    {
+        Assert.False(v.Pass);
+        Assert.Contains(v.Reasons, r => r.Contains(reason, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AProofWithNothingWrongPasses_AndPrintsTheCountsAndTheNamedLists()
+    {
+        var v = Judge(Ran(Result()));
+        Assert.True(v.Pass, string.Join("; ", v.Reasons));
+        Assert.Contains("metrics, 3: proved 1, with a stated reason 1, differs 0, not reached 0, cannot be proved 0, being removed 1", v.Lines);
+        Assert.Contains(v.Lines, l => l.Contains("with a stated reason | Comp_Bonus", StringComparison.Ordinal));
+        Assert.Contains(v.Lines, l => l.Contains("being removed | Exec_WipFirmwide", StringComparison.Ordinal));
+        foreach (var name in ReleaseGate.PausedCollectionsCases) Assert.Contains(v.Lines, l => l.Contains("allowed to differ | " + name, StringComparison.Ordinal));
+    }
+
+    // The three refusals each release step is shown stopping on (gate-refusals.txt).
+    [Fact]
+    public void AMadeUpDifferenceRefuses() =>
+        Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), ("6 Partner / made up [$]", "differs") }, metrics: new[] { ("Rev_Net", "proved"), ("Made_Up", "differs") }),
+            1, 0, ("S6_PartnerFinancials", "1 of 2 figures differ from Deltek"))), "metric Made_Up: differs");
+
+    [Theory]
+    [InlineData(null)] [InlineData("")] [InlineData("0")] [InlineData("true")]
+    public void TheLiveVariableNotSetRefuses_EvenBesideAPerfectProof(string? live)
+    {
+        Refuses(Judge(Ran(Result()), live), "KOR_FINANCIALS_RENDER_LIVE is not 1");
+        var notRun = Judge(null, live);
+        Refuses(notRun, "the proof did not run");
+        foreach (var name in ReleaseGate.PausedCollectionsCases) Assert.Contains(notRun.Lines, l => l.Contains(name, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DeltekUnreachableRefuses()
+    {
+        // What the proof leaves when the connection fails: its first write, every group not reached, and every test failed.
+        var v = Judge(Ran(Result(stability: "", cases: new[] { ("1 Overview / *", "not reached") }, metrics: new[] { ("Rev_Net", "not reached") }), 1, 0, ("S1_Overview", "OdbcException : ERROR [08001]")));
+        Refuses(v, "metric Rev_Net: not reached");
+        Refuses(v, "proof test S1_Overview failed");
+        Refuses(v, "Deltek is not shown unchanged");
+        Refuses(v, "no metric is proved");
+    }
+
+    [Fact]
+    public void TheSeamNeverPasses_WhateverTheOutcome()
+    {
+        foreach (var seam in new[] { ReleaseGate.SeamDifference, ReleaseGate.SeamUnreachable, "pass", "1", " " })
+            Refuses(Judge(Ran(Result()), seam: seam), "a seam run never passes");
+        // and the outcomes the seam makes up refuse by themselves, through the same judge
+        Refuses(Judge(ReleaseGate.SeamOutcome(ReleaseGate.SeamDifference, Head)), "metric MadeUp_Metric: differs");
+        Refuses(Judge(ReleaseGate.SeamOutcome(ReleaseGate.SeamUnreachable, Head)), "metric MadeUp_Metric: not reached");
+        Refuses(Judge(ReleaseGate.SeamOutcome(ReleaseGate.SeamUnreachable, Head)), "proof test S1_Overview failed");
+    }
+
+    [Fact]
+    public void EachOtherReasonRefuses()
+    {
+        Refuses(Judge(null), "the proof did not run");
+        Refuses(Judge(Ran(null, 1)), "left no result file");
+        Refuses(Judge(Ran("{ not json")), "not readable");
+        Refuses(Judge(Ran("{}")), "source is ''");
+        Refuses(Judge(Ran(Result(source: "replay"))), "not live");
+        Refuses(Judge(Ran(Result(dirty: true))), "dirty is not false");
+        Refuses(Judge(Ran(Result(commit: "253ae6b2"))), "not the release commit");
+        Refuses(Judge(Ran(Result(startedAt: DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz")))), "not from this run");
+        Refuses(Judge(Ran(Result(stability: "DELTEK CHANGED during the read: before 1 | after 2"))), "Deltek is not shown unchanged");
+        Refuses(Judge(Ran(Result(parts: new[] { "Collections, the installed server: timeout" }))), "parts of the app were not reached");
+        Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "cannot be proved") }))), "metric X: cannot be proved");
+        Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "matched in a replay only") }))), "metric X: matched in a replay only");
+        Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "differs") }, saysDiffers: 0))), "metricCounts.differs (0) is not its metrics counted (1)");
+        Refuses(Judge(Ran(Result(), skipped: 9)), "9 proof tests were skipped");
+        Refuses(Judge(Ran(Result(), 1)), "exit code 1 and no failed test");
+        Refuses(Judge(Ran(Result(), 0, 0, ("DataQualityList", "x"))), "proof test DataQualityList failed");
+        Refuses(Judge(Ran(Result()), dirtyFiles: " M Kor.Operations.App/x.cs"), "uncommitted changes");
+    }
+
+    [Fact]
+    public void ACaseNoMetricPointsAt_StillRefuses()
+    {
+        foreach (var result in new[] { "differs", "not reached" })
+            Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), ("9 Analytics / nobody's [n]", result) }))), $"case 9 Analytics / nobody's [n]: {result}");
+    }
+
+    [Fact]
+    public void OnlyTheNamedCollectionsCasesMayDiffer_AndOnlyTheirOwnTestMayFail()
+    {
+        var cases = new[] { ("1 Overview / revenue [$]", "matched"), (Paused, "differs") };
+        var failed = (ReleaseGate.PausedCollectionsTest, "1 of 9 figures differ from Deltek:\n  " + Paused);
+        var v = Judge(Ran(Result(cases: cases), 1, 0, failed));
+        Assert.True(v.Pass, string.Join("; ", v.Reasons));
+        Assert.Contains(v.Lines, l => l.Contains($"allowed to differ | {Paused} | in this run: differs", StringComparison.Ordinal));
+
+        // not reached is not "differs"; another test failing beside it; its test failing on another assert; failing with no named case differing
+        Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), (Paused, "not reached") }))), $"case {Paused}: not reached");
+        Refuses(Judge(Ran(Result(cases: cases), 1, 0, failed, ("S6_PartnerFinancials", "1 of 60 figures differ from Deltek"))), "proof test S6_PartnerFinancials failed");
+        Refuses(Judge(Ran(Result(cases: cases), 1, 0, (ReleaseGate.PausedCollectionsTest, "NOT REACHED: Collections"))), "proof test S7_Collections failed");
+        Refuses(Judge(Ran(Result(), 1, 0, failed)), "proof test S7_Collections failed");
+        Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / invoice picker / Paid [$]", "differs") }), 1, 0, failed)), "case 7 Collections / invoice picker / Paid [$]: differs");
+    }
+
+    [Fact]
+    public void AReusedPackageNeedsTheRecordOfTheCommitProved()
+    {
+        static string Record(string commit, bool dirty = false, string sha = "AB12") => JsonSerializer.Serialize(new { commit, dirty, appDllSha256 = sha });
+        ReleaseGate.Verdict With(string? record, string? folder = "AB12", bool zip = false, string? zipSha = null) =>
+            Judge(Ran(Result()), package: new ReleaseGate.PackageFacts(@"C:\x\V99.proved.json", record, folder, zip, zipSha));
+
+        Assert.True(With(Record(Head)).Pass);
+        Assert.True(With(Record(Head), zip: true, zipSha: "ab12").Pass);
+        Refuses(With(null), "has no record of the commit it was published from");
+        Refuses(With(Record("cfd89923")), "was published from commit 'cfd89923'");
+        Refuses(With(Record(Head, dirty: true)), "clean tree");
+        Refuses(With("{}"), "was published from commit ''");
+        Refuses(With("not json"), "record is not readable");
+        Refuses(With(Record(Head), folder: "FFFF"), "in the package folder is not the one");
+        Refuses(With(Record(Head), folder: null), "in the package folder is not the one");
+        Refuses(With(Record(Head), zip: true, zipSha: "FFFF"), "in the package zip is not the one");
+        Refuses(With(Record(Head), zip: true, zipSha: null), "in the package zip is not the one");
+    }
+
+    [Fact]
+    public void TheGateDoesNotRunTheProof_WithoutTheLiveVariableOrUnderTheSeam_AndLeavesNoPass()
+    {
+        var dir = Directory.CreateTempSubdirectory("kor-release-gate-test").FullName;
+        try
+        {
+            var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", dir, "--package", Path.Combine(dir, "V99") });
+            ReleaseGate.ProofOutcome Never(ReleaseGate.Request r, Func<string, string?> e) => throw new InvalidOperationException("the proof must not be started");
+            foreach (var env in new[]
+            {
+                new Dictionary<string, string?>(),
+                new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1", [ReleaseGate.SeamVariable] = ReleaseGate.SeamDifference },
+                new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1", [ReleaseGate.SeamVariable] = ReleaseGate.SeamUnreachable },
+                new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1", [ReleaseGate.SeamVariable] = "anything else" },
+            })
+            {
+                var text = new StringWriter();
+                var v = ReleaseGate.Gate(request, k => env.GetValueOrDefault(k), Never, text);
+                Assert.False(v.Pass);
+                Assert.Contains("REFUSED", text.ToString());
+                foreach (var name in ReleaseGate.PausedCollectionsCases) Assert.Contains(name, text.ToString());
+                Assert.False(File.Exists(request.PassPath));
+            }
+            // and with no pass, a stamp writes no record
+            Directory.CreateDirectory(request.Package!);
+            File.WriteAllText(Path.Combine(request.Package!, ReleaseGate.AppDll), "x");
+            Assert.Equal(1, ReleaseGate.Stamp(request with { Stamp = true }, new StringWriter()));
+            Assert.False(File.Exists(request.RecordPath));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public void NoArgumentSkipsTheGate()
+    {
+        foreach (var a in new[] { "--skip", "--skip-gate", "--force", "--no-proof", "--seam", "--replay", "--result" })
+            Assert.Throws<ArgumentException>(() => ReleaseGate.Request.Parse(new[] { "release-gate", a }));
+        var error = new StringWriter();
+        Assert.Equal(2, Program.Run(new[] { "release-gate", "--force" }, new StringWriter(), error));
+        Assert.Equal(2, Program.Run(new[] { "mcp-deploy", "--force" }, new StringWriter(), error));
+    }
+
+    [Fact]
+    public void McpDeployRunsNothingAfterARefusal()
+    {
+        var text = new StringWriter();
+        var request = new ReleaseGate.Request(@"C:\nowhere", null, null, false, false);
+        var exit = McpDeploy.Run(request, text, () => Judge(null, live: null), (program, _) => throw new InvalidOperationException($"{program} must not be run after a refusal"));
+        Assert.Equal(1, exit);
+        Assert.Contains("STOPPED at the gate", text.ToString());
+    }
+
+    [Fact]
+    public void McpDeployStopsWhenTheTreeIsNoLongerTheCommitProved()
+    {
+        var ran = new List<string>();
+        var exit = McpDeploy.Run(new ReleaseGate.Request(@"C:\nowhere", null, null, false, false), new StringWriter(), () => Judge(Ran(Result())), (program, a) =>
+        {
+            ran.Add(program);
+            return program == "git" ? (0, a.Contains("rev-parse") ? "0000000000000000000000000000000000000000\n" : "") : throw new InvalidOperationException($"{program} must not be run");
+        });
+        Assert.Equal(1, exit);
+        Assert.All(ran, p => Assert.Equal("git", p));
+    }
+
+    [Fact]
+    public void TheTrxIsReadByOutcome()
+    {
+        const string trx = """
+            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>
+              <UnitTestResult testName="A.B.S1_Overview" outcome="Passed" />
+              <UnitTestResult testName="A.B.S7_Collections" outcome="Failed"><Output><ErrorInfo><Message>2 of 9 figures differ from Deltek</Message></ErrorInfo></Output></UnitTestResult>
+              <UnitTestResult testName="A.B.S9_Analytics" outcome="NotExecuted" />
+            </Results></TestRun>
+            """;
+        var (passed, skipped, failed) = ReleaseGate.ReadTrx(trx);
+        Assert.Equal((1, 1), (passed, skipped));
+        Assert.Equal(("S7_Collections", "2 of 9 figures differ from Deltek"), Assert.Single(failed));
+    }
+}
