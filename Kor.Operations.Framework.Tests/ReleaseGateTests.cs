@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Xunit;
 
@@ -236,6 +237,33 @@ public class ReleaseGateTests
             Assert.False(File.Exists(request.RecordPath));
         }
         finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    /// <summary>22 Dec 2026: the gate read git with a runner of its own that waited for ever. It uses the shared one, with its time limit,
+    /// and a git that fails, does not start or runs out of time still refuses and is named.</summary>
+    [Fact]
+    public void AGitThatDoesNotAnswer_RefusesTheRelease_AndIsNamed()
+    {
+        var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", Path.GetTempPath() });
+        foreach (var (status, said) in new[]
+        {
+            (new Git.Result(null, null, true), "git status --porcelain did not answer in"),
+            (new Git.Result(null, null, false), "git status --porcelain could not be run"),
+            (new Git.Result(128, "", false), "git status --porcelain failed, exit 128"),
+        })
+        {
+            var limits = new List<TimeSpan>();
+            Git.TestRunner.Value = (_, limit, args) => { limits.Add(limit); return args[0] == "status" ? status : new Git.Result(0, Head + "\n", false); };
+            try
+            {
+                var v = ReleaseGate.Gate(request, k => k == ReleaseGate.LiveVariable ? "1" : null, (_, _) => throw new InvalidOperationException("the proof must not be started"), new StringWriter());
+                Assert.False(v.Pass);
+                Assert.Contains(v.Reasons, r => r.Contains(said, StringComparison.Ordinal));
+                Assert.Equal(2, limits.Count);
+                Assert.All(limits, l => Assert.InRange(l.TotalSeconds, 5, 120));
+            }
+            finally { Git.TestRunner.Value = null; }
+        }
     }
 
     [Fact]

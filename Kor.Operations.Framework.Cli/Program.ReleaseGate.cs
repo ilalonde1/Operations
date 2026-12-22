@@ -410,21 +410,18 @@ internal static class ReleaseGate
         return Convert.ToHexString(SHA256.HashData(s));
     }
 
-    /// <summary>git's answer, or "" when git fails: the caller treats an empty commit as a reason to refuse.</summary>
+    /// <summary>How long one git read may take. A status of this worktree reads some 8,500 files.</summary>
+    private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>git's answer, through the one runner with a time limit. When git gives none: "" for the commit, which the caller treats
+    /// as a reason to refuse, and for the status the words of what happened, which refuse as an unclean tree does.</summary>
     private static string Git(string repo, string arguments)
     {
-        try
-        {
-            using var p = Process.Start(new ProcessStartInfo("git", arguments) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true })!;
-            var errors = p.StandardError.ReadToEndAsync();
-            var text = p.StandardOutput.ReadToEnd();
-            errors.GetAwaiter().GetResult();
-            p.WaitForExit();
-            return p.ExitCode == 0 ? text : arguments.StartsWith("status", StringComparison.Ordinal) ? $"git {arguments} failed, exit {p.ExitCode}" : "";
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or DirectoryNotFoundException)
-        {
-            return arguments.StartsWith("status", StringComparison.Ordinal) ? $"git could not be run: {e.Message}" : "";
-        }
+        var r = Capture.Git.Exec(repo, GitTimeout, arguments.Split(' '));
+        if (r.Ok) return r.Stdout!;
+        if (!arguments.StartsWith("status", StringComparison.Ordinal)) return "";
+        return r.Expired ? $"git {arguments} did not answer in {GitTimeout.TotalSeconds:0} seconds"
+            : r.ExitCode is null ? $"git {arguments} could not be run"
+            : $"git {arguments} failed, exit {r.ExitCode}";
     }
 }
