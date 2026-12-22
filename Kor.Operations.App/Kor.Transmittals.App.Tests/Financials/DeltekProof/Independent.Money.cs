@@ -329,7 +329,7 @@ internal sealed partial class Independent
             // The percent is given only on a prior month of the line's own kind (the app's rule since 800276bd, written here on its own): above
             // zero on a revenue line or a net, below zero on an expense line (expenses are negative on this side). Live 21 Dec: USA
             // "Job Cost Variance", a revenue-section line, was -6,385.91 in October and -7,419.82 in November: no percent.
-            void Columns(string key, decimal[] v, bool expense)
+            void Columns(string key, decimal[] v, bool expense, decimal[]? revenueOf = null)
             {
                 var prior = at > 0 ? v[at - 1] : (decimal?)null;
                 _f.Put(p + "column Current [$]", key, v[at]);
@@ -338,7 +338,9 @@ internal sealed partial class Independent
                 _f.Put(p + "column MoMPct [r]", key, prior is decimal q && (expense ? q < 0 : q > 0) ? (v[at] - q) / q : null);
                 _f.Put(p + "column YTD [$]", key, months.Contains(current / 100 * 100 + 1) ? months.Select((m, i) => m / 100 == current / 100 && m <= current ? v[i] : 0).Sum() : null);
                 _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
-                _f.Put(p + "column PctOfRevenue [r]", key, income[at] > 0.01m ? v[at] / income[at] : null);
+                // The second net row is a share of the revenue on its own basis: revenue moved by the month's dividend, as the row is.
+                var revenue = (revenueOf ?? income)[at];
+                _f.Put(p + "column PctOfRevenue [r]", key, revenue > 0.01m ? v[at] / revenue : null);
             }
             foreach (var g in lines.GroupBy(l => (l.Section, l.Group))) Columns($"{g.Key.Section}/{g.Key.Group}", months.Select(m => g.Where(l => l.Period == m).Sum(l => l.Amount)).ToArray(), g.First().Type is 5 or 6 or 7);
             // The second net row: over all orgs the net WITH the dividend, under one org the net WITHOUT it; none when there is no dividend.
@@ -347,7 +349,7 @@ internal sealed partial class Independent
             if (hasDividend) totalRows.Add((org.Length == 0 ? "Net Income with the dividend from KOR's own US company (account 4500)" : "Net Income without the dividend from KOR's own US company (account 4500)", otherNet));
             foreach (var (name, v) in totalRows)
             {
-                Columns(name, v, name == "Total Expenses");
+                Columns(name, v, name == "Total Expenses", ReferenceEquals(v, otherNet) ? income.Select((x, i) => x + (otherNet[i] - net[i])).ToArray() : null);
                 for (var i = 0; i < months.Count; i++) _f.Put(p + $"{name} by month [$]", months[i].ToString(CultureInfo.InvariantCulture), v[i]);
             }
             _f.One(p + "card Revenue [$]", income.Sum());

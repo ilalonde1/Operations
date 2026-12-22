@@ -167,6 +167,12 @@ namespace Kor.Operations.Financials
         /// December 2026 CAD (revenue -2,400) showed a margin of 7,321.4% on a loss. The one rule for the P&amp;L cards, the
         /// % Rev columns, their exports and the two P&amp;L tools.
         /// </summary>
+        /// <summary>Item 9: the revenue the second net row ("with" or "without the dividend") is a share of. The dividend is revenue, and
+        /// the two net rows differ by exactly the dividend of the month, so that row's revenue is the statement's revenue moved by the
+        /// same amount. It divided by the statement's revenue, so in a month with a dividend the percent was not the row's own. In a
+        /// month with none (November 2026: both rows 123,796.31, 29.1%) the two percents are equal, rightly.</summary>
+        public static decimal RevenueOnTheOtherNetsBasis(decimal revenue, decimal otherNet, decimal net) => revenue + (otherNet - net);
+
         public static decimal? ShareOfRevenue(decimal amount, decimal revenue, bool revenueIsPositive = true)
             => (revenueIsPositive ? revenue : -revenue) > 0.01m ? amount / revenue : null;
 
@@ -533,6 +539,8 @@ namespace Kor.Operations.Financials
             var curCol = periodColumnNames[curIdx];
             var priorCol = priorIdx >= 0 ? periodColumnNames[priorIdx] : null;
 
+            // The statement's own Net Income in the current month: the second net row differs from it by the month's dividend (item 9).
+            var netCurrent = dt.Rows.Cast<DataRow>().Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == "Net Income").Select(r => r[curCol] is decimal nd ? nd : 0m).FirstOrDefault();
             // Revenue denominator uses grand total "Total Revenue" current period.
             var revenueCurrent = 0m;
             foreach (DataRow r in dt.Rows)
@@ -565,7 +573,10 @@ namespace Kor.Operations.Financials
                 if (window.YtdIndexes != null) r["YTD"] = Sum(r, window.YtdIndexes.ToList());
                 if (window.TtmIndexes != null) r["TTM"] = Sum(r, window.TtmIndexes.ToList());
 
-                if (ShareOfRevenue(cur, revenueCurrent, flipSign) is { } share)
+                // Item 9 (row 10464): the second net row's percent is of the revenue on its own basis (with or without the dividend).
+                var revenueForRow = Convert.ToString(r["LineItem"]) is NetWithOwnDividend or NetWithoutOwnDividend
+                    ? RevenueOnTheOtherNetsBasis(revenueCurrent, cur, netCurrent) : revenueCurrent;
+                if (ShareOfRevenue(cur, revenueForRow, flipSign) is { } share)
                     r["PctOfRevenue"] = share;
 
                 r["IsAllZero"] = IsAllZero(r);

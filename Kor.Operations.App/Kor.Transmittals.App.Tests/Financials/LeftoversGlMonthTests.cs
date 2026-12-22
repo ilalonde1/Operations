@@ -84,3 +84,26 @@ public sealed class LeftoversGlMonthTests
         Assert.DoesNotContain("if (prior != 0m)", src);
     }
 }
+
+/// <summary>Item 9 of the last pass (row 10464): the second net row of the GL P&amp;L ("with" / "without the dividend") showed the same
+/// % Rev as Net Income. % Rev is the current month's amount over the current month's revenue; the row divided by the statement's
+/// revenue, not the revenue on its own basis. COMPARES the basis on fixed numbers. DOES NOT COMPARE the rendered grid or workbook
+/// (both read the table's one PctOfRevenue cell). A same-class fault it would NOT catch: another added row on a basis of its own.</summary>
+public sealed class GlSecondNetRowPercentTests
+{
+    [Fact]
+    public void TheSecondNetRow_IsAShareOfRevenueOnItsOwnBasis()
+    {
+        // One org, a month with a 100,000 dividend in revenue: revenue 500,000, net 150,000; without the dividend 400,000 and 50,000.
+        var revenue = GlProfitLossService.RevenueOnTheOtherNetsBasis(500_000m, otherNet: 50_000m, net: 150_000m);
+        Assert.Equal(400_000m, revenue);
+        Assert.Equal(0.125m, GlProfitLossService.ShareOfRevenue(50_000m, revenue));          // it read 50,000 / 500,000 = 10.0%
+        Assert.Equal(0.30m, GlProfitLossService.ShareOfRevenue(150_000m, 500_000m));
+        // All orgs, the dividend left out of the totals: the row WITH it is a share of revenue with it.
+        Assert.Equal(600_000m, GlProfitLossService.RevenueOnTheOtherNetsBasis(500_000m, otherNet: 250_000m, net: 150_000m));
+        // A month with no dividend (November 2026): the two rows are equal and so are their percents.
+        Assert.Equal(424_872.24m, GlProfitLossService.RevenueOnTheOtherNetsBasis(424_872.24m, 123_796.31m, 123_796.31m));
+        var src = System.IO.File.ReadAllText(System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.Business", "GlProfitLossService.cs"));
+        Assert.Contains("? RevenueOnTheOtherNetsBasis(revenueCurrent, cur, netCurrent) : revenueCurrent;", src);
+    }
+}
