@@ -1096,9 +1096,6 @@ namespace Kor.Operations.Financials
         string Services.IAiContextProvider.ProviderName => "Financials (Active Projects)";
         bool Services.IAiContextProvider.HasData => Rows.Count > 0;
 
-        /// <summary>A project row keeps its own currency (only the totals are converted).</summary>
-        private static string CurrencyOf(FinancialsProjectRow r) => OrgFx.IsUsaOrg(r.Org) ? "USD" : "CAD";
-
         string Services.IAiContextProvider.BuildContext()
         {
             // Snapshot the ObservableCollection<T> properties up front.
@@ -1161,9 +1158,9 @@ namespace Kor.Operations.Financials
             {
                 sb.Append($"  {r.Wbs1} {r.Name} | PM: {r.Pm} | DM: {r.DraftingManager} | ");
                 var rowBilled = r.HasUnpostedBilling
-                    ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in (+${r.UnpostedFeeBilled:N0} unposted)"
+                    ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in (+${r.UnpostedFeeBilled * r.Fx:N0} unposted)"
                     : $"Billed: {r.PercentBilled:P0}";
-                sb.Append($"Fee: ${r.TotalFee:N0} {CurrencyOf(r)} | {rowBilled} | ");
+                sb.Append($"Fee: ${r.TotalFeeCad:N0} CAD | {rowBilled} | ");
                 sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercent:P0}) | ");
                 sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercent:P0})");
                 if (r.IsOnHotlist) sb.Append(" [HOTLIST]");
@@ -1212,15 +1209,15 @@ namespace Kor.Operations.Financials
                 sb.AppendLine("Selected project (user is asking about this row):");
                 sb.AppendLine($"  WBS1: {p.Wbs1}  Name: {p.Name}");
                 sb.AppendLine($"  PM: {p.Pm}  Drafting Manager: {p.DraftingManager}  Phase: {p.Phase}");
-                sb.AppendLine($"  Fee: ${p.TotalFee:N0} {CurrencyOf(p)}  (Fixed: ${p.Fee:N0}  Hourly: ${p.HourlyRevenue:N0}; every amount of this project is in {CurrencyOf(p)})");
+                sb.AppendLine($"  Fee: ${p.TotalFeeCad:N0} CAD  (Fixed: ${p.Fee * p.Fx:N0}  Hourly: ${p.HourlyRevenue * p.Fx:N0}; every amount of this project is in CAD, as on the screen)");
                 var rowBilled = p.HasUnpostedBilling
-                    ? $"posted ${p.FeeBilled:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledWithUnposted:N0} ({p.PercentBilledWithUnposted:P0}) including ${p.UnpostedFeeBilled:N0} unposted in AR"
-                    : $"${p.FeeBilled:N0} ({p.PercentBilled:P0})";
+                    ? $"posted ${p.FeeBilled * p.Fx:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledCad:N0} ({p.PercentBilledWithUnposted:P0}) including ${p.UnpostedFeeBilled * p.Fx:N0} unposted in AR"
+                    : $"${p.FeeBilledCad:N0} ({p.PercentBilled:P0})";
                 sb.AppendLine($"  Billed: {rowBilled}");
                 sb.AppendLine($"  Eng Hrs: {p.EngHrs:N0}/{p.EngBudget:N0} ({p.EngPercent:P0})  Draft Hrs: {p.DraftHrs:N0}/{p.DraftBudget:N0} ({p.DraftPercent:P0})");
                 sb.AppendLine($"  Health: {p.HealthStatus}");
-                sb.AppendLine($"  Direct Labor Cost: ${p.TotalDirectLaborCost:N0}  Sub Cost: ${p.SubconsultantCost:N0}");
-                sb.AppendLine($"  Multiplier: {p.Multiplier:N2}  Margin: {p.Margin:P1}  Profit: ${p.ProfitDollars:N0}");
+                sb.AppendLine($"  Direct Labor Cost: ${p.TotalDirectLaborCost * p.Fx:N0}  Supplier Costs: ${p.SupplierCostCad:N0}");
+                sb.AppendLine($"  Multiplier: {p.Multiplier:N2}  Margin: {p.Margin:P1}  Profit: ${p.ProfitCad:N0}");
             }
             var c = _selectedClient;
             if (c != null)
@@ -1229,7 +1226,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine("Selected client (user is asking about this client rollup):");
                 sb.AppendLine($"  {c.ClientName}  ({c.ProjectCount} projects total, {c.ActiveProjectCount} active)");
                 sb.AppendLine($"  Lifetime Fee: ${c.LifetimeFee:N0}  Billed: ${c.LifetimeBilledWithUnposted:N0}");
-                sb.AppendLine($"  Lifetime Direct Labor Cost: ${c.LifetimeDirectLaborCost:N0}  Sub Cost: ${c.LifetimeSubconsultantCost:N0}");
+                sb.AppendLine($"  Lifetime Direct Labor Cost: ${c.LifetimeDirectLaborCost:N0}  Supplier Costs: ${c.LifetimeSubconsultantCost:N0}");
                 sb.AppendLine($"  Lifetime Multiplier: {c.LifetimeMultiplier:N2}  Profit: ${c.LifetimeProfitDollars:N0}");
                 sb.AppendLine($"  Outstanding AR: ${c.Outstanding:N0}  90+: ${c.Outstanding90Plus:N0}  Tenure: {c.YearsAsClient:N1} years");
             }

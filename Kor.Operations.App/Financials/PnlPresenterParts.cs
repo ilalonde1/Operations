@@ -155,15 +155,15 @@ namespace Kor.Operations.Financials
 
         /// <summary>
         /// The four summary cards from the range's Revenue, Expenses and Net, signed (D82, Codex 20 Dec: Math.Abs showed a
-        /// net -100 revenue month as +100). Margin is net / revenue, signed, blank when |revenue| is 0.01 or less.
+        /// net -100 revenue month as +100). Margin is net / revenue, by <see cref="GlProfitLossService.ShareOfRevenue"/>.
         /// <paramref name="negateExpenses"/>: the GL table's Net Income is income rows + expense rows, so its card shows
         /// -(Total Expenses) and Revenue - Expenses = Net under either sign setting; the Billed Total Expenses is already
         /// the spend (Net = Revenue + Other Income - Expenses), shown as it is.
         /// </summary>
-        internal static (string Revenue, string Expenses, string Net, string Margin) SummaryCards(decimal revenue, decimal expenses, decimal net, bool negateExpenses)
+        /// <param name="revenueIsPositive">False for a GL result shown in Deltek's own sign (Flip Sign off).</param>
+        internal static (string Revenue, string Expenses, string Net, string Margin) SummaryCards(decimal revenue, decimal expenses, decimal net, bool negateExpenses, bool revenueIsPositive = true)
         {
-            // Signed division: revenue and net carry the same sign convention, so the ratio is sign-stable.
-            var margin = Math.Abs(revenue) > 0.01m ? (decimal?)(net / revenue) : null;
+            var margin = GlProfitLossService.ShareOfRevenue(net, revenue, revenueIsPositive);
             return (
                 revenue.ToString("C0", CultureInfo.CurrentCulture),
                 (negateExpenses ? -expenses : expenses).ToString("C0", CultureInfo.CurrentCulture),

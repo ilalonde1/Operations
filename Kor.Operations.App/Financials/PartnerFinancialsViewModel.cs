@@ -33,8 +33,8 @@ namespace Kor.Operations.Financials
         public double LastMo { get; }
         public double TwoMoAgo { get; }
         public double[] MonthlyBilled { get; }
-        /// <summary>The months the small line plots: to the last billed month while the year is still being billed (the
-        /// months to come are not zeros), all twelve for a finished year.</summary>
+        /// <summary>The months compared and plotted: to the last complete billed month while the year is still being billed
+        /// (finding 4), all twelve for a finished year.</summary>
         public double[] PlottedMonths { get; }
         public int Streak { get; }
         public string StreakText { get; }
@@ -115,8 +115,8 @@ namespace Kor.Operations.Financials
             var twoMo = lastMoPeriodIdx >= 1 ? monthly12[lastMoPeriodIdx - 1] : 0.0;
             // D73 (Codex 20 Dec): a dollar change from a zero prior year is a real change; it was shown as "-" while
             // the growth chart drew a bar. Only "no change" reads "-" now (the % is still undefined from zero).
-            var yoyNeutral = Math.Abs(total - priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor;
-            var yoyDelta = total - priorYearTotal;
+            var yoyDelta = monthly12.Take(plottedMonths).Sum() - priorYearTotal;   // finding 4: the compared months of both years
+            var yoyNeutral = Math.Abs(yoyDelta) < AnalyticsThresholds.RoundingDollarFloor;
             var (arrow, trendPos, trendNeu) = ComputeTrend(monthly12, lastMoPeriodIdx);
             var activeMonths = monthly12.Count(v => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor);
             var sparklineColor = trendPos ? "#FF16A34A" : trendNeu ? "#FF6B7280" : "#FFEF4444";
@@ -151,8 +151,8 @@ namespace Kor.Operations.Financials
             var total = monthly12.Sum();
             var lastMo = lastMoPeriodIdx >= 0 ? monthly12[lastMoPeriodIdx] : 0.0;
             var twoMo = lastMoPeriodIdx >= 1 ? monthly12[lastMoPeriodIdx - 1] : 0.0;
-            var yoyNeutral = Math.Abs(total - priorYearTotal) < AnalyticsThresholds.RoundingDollarFloor; // D73: see Header
-            var yoyDelta = total - priorYearTotal;
+            var yoyDelta = monthly12.Take(plottedMonths).Sum() - priorYearTotal;   // finding 4: the compared months of both years
+            var yoyNeutral = Math.Abs(yoyDelta) < AnalyticsThresholds.RoundingDollarFloor; // D73: see Header
             var (arrow, trendPos, trendNeu) = ComputeTrend(monthly12, lastMoPeriodIdx);
             var streak = ComputeStreak(monthly12, lastMoPeriodIdx);
             var checkCount = Math.Min(3, lastMoPeriodIdx + 1);
@@ -407,6 +407,8 @@ namespace Kor.Operations.Financials
         /// <summary>D73 (Ian 21 Dec): what the YoY compares, said beside it: a year still being billed is compared
         /// with the same months of the prior year; a finished year with the whole prior year.</summary>
         public string YoyBasisText { get; private set; } = "";
+        /// <summary>Finding 14 (row 10464): what is counted, and whom it is credited to.</summary>
+        public static string ScopeText => "Client jobs only: staff, partner and intercompany recharges are left out. Every year of a job's billing is credited to the partner on the job in Deltek today, not the one at the time.";
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
         // Internal helper only — the bound surface is YoyDifferenceTotalText. Kept private so
@@ -507,20 +509,27 @@ namespace Kor.Operations.Financials
             var selectedPeriods = Enumerable.Range(1, 12).Select(m => y * 100 + m).ToArray();
             var priorPeriods = Enumerable.Range(1, 12).Select(m => (y - 1) * 100 + m).ToArray();
             var lastIdx = FindLastActivityIndex(sourceRows, selectedPeriods);
+            // Finding 4 (row 10464): the current month is shown and counted in the totals, but it is not finished, so nothing is
+            // compared through it. On 21 Dec 2026 December held 5 invoice lines, and all of 2025 was compared with them.
+            var lastComplete = PrSummaryPeriod.LastComplete(_today());
+            var completeIdx = FindLastActivityIndex(sourceRows, selectedPeriods.Where(p => p <= lastComplete).ToArray());
             // D71 (Codex 20 Dec): a year with no billing says so (it used to announce December as the last activity).
             AsOfLabel = lastIdx >= 0 ? FinancialPostingPeriodLabels.BilledThrough(selectedPeriods[lastIdx]) : $"No billing in {y}";
-            LastMoPeriodLabel = lastIdx >= 0 ? FormatPeriodLabel(selectedPeriods[lastIdx]) : $"none in {y}";
-            TwoMoAgoPeriodLabel = lastIdx >= 1 ? FormatPeriodLabel(selectedPeriods[lastIdx - 1]) : "";
+            LastMoPeriodLabel = completeIdx >= 0 ? FormatPeriodLabel(selectedPeriods[completeIdx]) : $"none in {y}";
+            TwoMoAgoPeriodLabel = completeIdx >= 1 ? FormatPeriodLabel(selectedPeriods[completeIdx - 1]) : "";
             // D73 (Ian 21 Dec, #157839): a year still being billed is compared with the SAME months of the prior year
-            // (January to the last billed month); a finished year with the whole prior year. One choice, used by the
+            // (January to the last complete billed month); a finished year with the whole prior year. One choice, used by the
             // grids' YoY, the headers and the YoY page alike. It used to compare the year to date with all of the prior year.
             // Before the year's first bill there is nothing to compare yet: no months, not a decline from the prior year.
-            var months = y >= _today().Year ? lastIdx + 1 : 12;
+            var months = y >= _today().Year ? completeIdx + 1 : 12;
             var comparedSelected = selectedPeriods.Take(months).ToArray();
             var comparedPrior = priorPeriods.Take(months).ToArray();
-            YoyBasisText = months == 0 ? $"Nothing is billed in {y} yet, so it is not compared with {y - 1}."
-                : months < 12 ? $"{y} is billed through {MonthAbbr[lastIdx]}: Jan-{MonthAbbr[lastIdx]} {y} is compared with Jan-{MonthAbbr[lastIdx]} {y - 1}."
-                : $"All of {y} compared with all of {y - 1}.";
+            var unfinished = months < 12 && lastIdx > completeIdx
+                ? $" {MonthAbbr[lastIdx]} {y} is not finished: it is in the totals, not in the comparison, the streak or the trend."
+                : "";
+            YoyBasisText = (months == 0 ? $"Nothing is billed in a complete month of {y} yet, so it is not compared with {y - 1}."
+                : months < 12 ? $"YoY: Jan-{MonthAbbr[completeIdx]} {y} is compared with Jan-{MonthAbbr[completeIdx]} {y - 1} (complete months only)."
+                : $"YoY: all of {y} compared with all of {y - 1}.") + unfinished;
             OnPropertyChanged(nameof(AsOfLabel));
             OnPropertyChanged(nameof(AsOfVisibility));
             OnPropertyChanged(nameof(LastMoPeriodLabel));
@@ -528,9 +537,9 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyBasisText));
 
             _detailsByHeader.Clear();
-            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
-            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
-            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, lastIdx, months, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
+            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
+            var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
+            var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
 
             ReplaceRows(CombinedRows, combinedGroups);
             ReplaceRows(CadRows, cadGroups);
