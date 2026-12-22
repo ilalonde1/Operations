@@ -96,9 +96,22 @@ public sealed class GradeSynopsisTests
         var lines = text.Split('\n');
         Assert.All(lines, l => Assert.StartsWith("• ", l));
         Assert.StartsWith("• Score 57 (D+), below typical for an engineer", lines[0]);
-        Assert.Contains(lines, l => l.Contains("(−2 pts)"));
-        Assert.Contains(lines, l => l.Contains("(−17 pts)"));
-        Assert.Contains("• Together that brought the overall down by 19 points.", lines);
+        Assert.Contains(lines, l => l.Contains("(−1.6 pts)"));
+        Assert.Contains(lines, l => l.Contains("(−16.6 pts)"));
+        Assert.Contains("• Together the points shown come to −18.2 on the typical 75: a score of 57.", lines);   // round 3, Q2: every point shown, to one decimal, as in the equation beside it
+    }
+
+    /// <summary>Round 3, Q2: a strong point and a weak one. It read "+3 pts", "−3 pts" and "brought the overall down by 3 points" at a score of 76.</summary>
+    [Fact]
+    public void Reasoning_TheSumUsesEveryPointShown_GoodAndWeak()
+    {
+        var r = Row(100 + 3.4 / 0.4, 100 - 2.7 / 0.6, "Typical", 76);
+        r.ScoreLow = 70; r.ScoreHigh = 80; r.ValueLow = 0.8; r.ValueHigh = 1.0;
+        var lines = GradeReasoning.Write(r, typicalBillable: 0.90, typicalValue: 0.92).Split('\n');
+        Assert.Contains(lines, l => l.Contains("(+3.4 pts)"));
+        Assert.Contains(lines, l => l.Contains("(−2.7 pts)"));
+        Assert.Contains("• Together the points shown come to +0.7 on the typical 75: a score of 76.", lines);
+        Assert.DoesNotContain(lines, l => l.Contains("brought the overall down"));
     }
 
     /// <summary>Ian 19 Dec: "Can we add some bullet points for improvement - specific?". Below typical on billable time:
