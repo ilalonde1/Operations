@@ -93,7 +93,7 @@ public sealed class DetailThumbnailsTests
     [InlineData(700, 220, 2)]
     [InlineData(1000, 140, 6)]
     [InlineData(300, 420, 1)]
-    public void As_many_tiles_as_fit(double list, double tile, int across) => Assert.Equal(across, StandardDetailsWindow.TilesAcross(list, tile));
+    public void As_many_tiles_as_fit(double list, double tile, int across) => Assert.Equal(across, DetailsBrowser.TilesAcross(list, tile));
 
     [Fact]
     public void The_choice_is_remembered_and_a_damaged_file_is_the_default()

@@ -196,13 +196,13 @@ public partial class StandardDetailsWindow
         var generation = ++_catalogLoadGeneration;
         var partsMode = _partsMode;
         var sheetsMode = _sheetsMode;
-        var discipline = _selectedDiscipline;
-        var kind = _selectedKind;
+        var discipline = SelectedDiscipline;
+        var kind = SelectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
         if (partsMode) _showPicked = false;
         var showPicked = _showPicked; // it leaves the filters and the search out, and they are as they were after it
         EmptySheetsPanel.Visibility = Visibility.Collapsed;
-        Search.Loaded(q); // a pause in typing with this same text then searches nothing more
+        Browser.Search.Loaded(q); // a pause in typing with this same text then searches nothing more
 
         // The main list IS the standard details — the governed content the engineer approves — read
         // live from KorStandards. (Document records were an empty file-wrapper; the details are the point.)
@@ -217,7 +217,7 @@ public partial class StandardDetailsWindow
                     // disciplines, so the discipline chips don't filter parts — only search does.
                     var parts = await _korStandardsRepo.LoadQuickInsertPartsAsync(q);
                     if (generation != _catalogLoadGeneration) return;
-                    _documentSnapshot = parts.Select(p => new DocumentRow
+                    CatalogRows = parts.Select(p => new DocumentRow
                     {
                         DocumentId = 0,
                         IsDetail = false,
@@ -240,38 +240,13 @@ public partial class StandardDetailsWindow
                     var elsewhere = !showPicked && sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
                     if (!showPicked && sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
-                    _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
-                    {
-                        var (d, status) = x;
-                        return new DocumentRow
-                        {
-                        DocumentId = 0,
-                        IsDetail = true,
-                        Host = this,
-                        IsSheet = d.IsSheet,
-                        Title = d.Title,
-                        DetailNumber = d.DetailNumber,
-                        Kind = d.Kind,
-                        Discipline = d.Discipline ?? string.Empty,
-                        ViewGroup = d.ViewGroup,
-                        GroupName = sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
-                        CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
-                        LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
-                        StatusLabel = DetailStatusLabel(d),
-                        ShowsStatus = SeesStatus(MayDecide, isPart: false),
-                        NotReadyText = NotReady(MayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
-                        CapturedDay = Day(d.CapturedAtUtc),
-                        RightSubtitle = sheetsMode
-                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
-                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
-                        };
-                    }).ToList();
-                    foreach (var row in _documentSnapshot) _picks.Refresh(row.DetailNumber, row);
+                    CatalogRows = details.Select(d => DetailRow(d, MayDecide, sheetsMode, Picks)).ToList();
+                    foreach (var row in CatalogRows) Picks.Refresh(row.DetailNumber, row);
                     if (showPicked)
                     {
-                        _documentSnapshot = PickedRows(_documentSnapshot, sheetsMode);
-                        if (_picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
-                        if (_documentSnapshot.Count == 0) ShowNonePickedHere();
+                        CatalogRows = PickedRows(CatalogRows, sheetsMode);
+                        if (Picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
+                        if (CatalogRows.Count == 0) ShowNonePickedHere();
                     }
                 }
                 _versionSnapshot = new List<VersionRow>();
@@ -288,7 +263,7 @@ public partial class StandardDetailsWindow
                 if (generation != _catalogLoadGeneration) return;
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
                 Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
-                _documentSnapshot.Clear();
+                CatalogRows.Clear();
                 ShowPickBar();
                 UpdateHeroMetrics();ApplyDocumentsItemsSource();UpdateDetailPane(null);
                 return;
@@ -320,7 +295,7 @@ public partial class StandardDetailsWindow
         }
 
         if (generation != _catalogLoadGeneration) return;
-        _documentSnapshot = data.Select(r => new DocumentRow
+        CatalogRows = data.Select(r => new DocumentRow
         {
             DocumentId = r.DocumentId,
             Title = r.Title,
@@ -334,6 +309,35 @@ public partial class StandardDetailsWindow
         ApplyDocumentsItemsSource();
         VersionsGrid.ItemsSource = null;
         UpdateSelectionSummary();
+    }
+
+    /// <summary>A catalogue detail or sheet as a row of the list, able to join these picks. Internal so the composer's Find details
+    /// (the same <see cref="DetailsBrowser"/>) makes its rows the same way.</summary>
+    internal static DocumentRow DetailRow(PaletteDetailRow d, bool mayDecide, bool sheetsMode, DetailPicks? picks)
+    {
+        var status = SeesStatus(mayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "";
+        return new DocumentRow
+        {
+            DocumentId = 0,
+            IsDetail = true,
+            Picks = picks,
+            IsSheet = d.IsSheet,
+            Title = d.Title,
+            DetailNumber = d.DetailNumber,
+            Kind = d.Kind,
+            Discipline = d.Discipline ?? string.Empty,
+            ViewGroup = d.ViewGroup,
+            GroupName = sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
+            CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
+            LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
+            StatusLabel = DetailStatusLabel(d),
+            ShowsStatus = SeesStatus(mayDecide, isPart: false),
+            NotReadyText = NotReady(mayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
+            CapturedDay = Day(d.CapturedAtUtc),
+            RightSubtitle = sheetsMode
+                ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
+                : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
+        };
     }
 
     private async Task LoadVersionsUiAsync(long documentId)
@@ -411,7 +415,7 @@ public partial class StandardDetailsWindow
     private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); await ShowProposalCountAsync(); }
+    private async void Refresh_Click(object sender, RoutedEventArgs e) { Browser.ForgetPictures(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); await ShowProposalCountAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(ToolsButton);
     private void GatekeeperButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(GatekeeperButton);
@@ -426,48 +430,9 @@ public partial class StandardDetailsWindow
         }
     }
 
-    // Filters as you type (8 Dec walk: it filtered only on Enter, with no hint). Created on first use: the dispatcher is
-    // the window's, and the first keystroke always comes after the window is built.
-    private SearchAsYouType? _searchAsYouType;
-    private SearchAsYouType Search => _searchAsYouType ??= new SearchAsYouType(SearchAsYouType.DefaultDelay,
-        () => SearchBox.Text ?? string.Empty, () => { _showPicked = false; return LoadDocumentsUiAsync(); }, Dispatcher);
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_uiReady) Search.TextChanged();
-    }
-
-    private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        await Search.NowAsync();
-    }
-
-    private async void DisciplineChip_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!_uiReady || sender is not RadioButton rb) return;
-        var label = rb.Content as string;
-        _selectedDiscipline = string.Equals(label, "All", StringComparison.OrdinalIgnoreCase) ? null : label;
-        _showPicked = false; // the person filters the whole list again
-        await LoadDocumentsUiAsync();
-    }
-
-    private async void KindFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_uiReady)
-        {
-            return;
-        }
-
-        _selectedKind = SelectedKindValue(KindFilterCombo);
-        _showPicked = false;
-        await LoadDocumentsUiAsync();
-    }
-
     private async void CatalogTab_Checked(object sender, RoutedEventArgs e)
     {
-        if (!_uiReady || _switchingTab) return;
+        if (!UiReady || _switchingTab) return;
         SetWayBack(null); // the person has gone elsewhere on their own
         await SwitchCatalogModeAsync(ReferenceEquals(sender, PartsTab), ReferenceEquals(sender, SheetsTab));
     }
@@ -480,24 +445,24 @@ public partial class StandardDetailsWindow
     {
         SetWayBack(null);
         var wayBack = DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
-            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
+            ? new WayBack(sheet.DetailNumber, sheet.ListId, SelectedDiscipline, SelectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
             : null;
         _showPicked = false;
-        _uiReady = false;
-        _selectedDiscipline = null; _selectedKind = null;
+        UiReady = false;
+        SelectedDiscipline = null; SelectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
-        _uiReady = true;
+        UiReady = true;
         _switchingTab = true;
         try { DetailsTab.IsChecked = true; }
         finally { _switchingTab = false; }
         if (_partsMode || _sheetsMode) await SwitchCatalogModeAsync(false, false);
         else await LoadDocumentsUiAsync();
-        var row = _documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+        var row = CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         if (row is null)
         {
             SearchBox.Text = detailNumber;
             await LoadDocumentsUiAsync();
-            row = _documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+            row = CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         }
 
         if (row is null)
@@ -507,7 +472,7 @@ public partial class StandardDetailsWindow
         }
 
         DocumentsGrid.SelectedItem = row;
-        ScrollToRow(row);
+        Browser.ScrollToRow(row);
         SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
         _openedMessage = $"Opened {detailNumber}. The filters on the list were changed to show it.";
         SetActivityMessage(_openedMessage, BannerTone.Info);
@@ -532,24 +497,24 @@ public partial class StandardDetailsWindow
     {
         if (_wayBack is not { } back) return;
         SetWayBack(null);
-        _uiReady = false;
-        _selectedDiscipline = back.Discipline;
-        _selectedKind = back.Kind;
+        UiReady = false;
+        SelectedDiscipline = back.Discipline;
+        SelectedKind = back.Kind;
         ((Panel)ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == (back.Discipline ?? "All")).IsChecked = true;
         KindFilterCombo.SelectedItem = KindFilterCombo.Items.OfType<ComboBoxItem>().First(x => (string?)x.Tag == (back.Kind ?? ""));
         SearchBox.Text = back.Search;
-        _showPicked = back.Picked && _picks.Count > 0;
-        _uiReady = true;
+        _showPicked = back.Picked && Picks.Count > 0;
+        UiReady = true;
         _switchingTab = true;
         try { SheetsTab.IsChecked = true; }
         finally { _switchingTab = false; }
         await SwitchCatalogModeAsync(false, true);
-        if (_documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        if (CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
         DocumentsGrid.SelectedItem = row;
         DocumentsGrid.UpdateLayout();
         ListScroller()?.ScrollToVerticalOffset(back.Scrolled);
         DocumentsGrid.UpdateLayout();
-        ScrollToRow(row); // moves nothing when that place already shows it
+        Browser.ScrollToRow(row); // moves nothing when that place already shows it
     }
 
     private ScrollViewer? ListScroller()
@@ -561,9 +526,8 @@ public partial class StandardDetailsWindow
 
     private async Task SwitchCatalogModeAsync(bool parts, bool sheets)
     {
-        if (!_uiReady || (parts == _partsMode && sheets == _sheetsMode)) return;
-        _partsMode = parts;
-        _sheetsMode = sheets;
+        if (!UiReady || (parts == _partsMode && sheets == _sheetsMode)) return;
+        SetCatalogMode(parts, sheets);
         ListIdColumn.Header = _partsMode ? "PART" : _sheetsMode ? "SHEET" : "DETAIL #";
         ListGroupColumn.Header = _partsMode ? "PALETTE" : _sheetsMode ? "COLLECTION" : "DISCIPLINE";
         // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title
@@ -621,7 +585,6 @@ public partial class StandardDetailsWindow
     private async void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var selected = DocumentsGrid.SelectedItem as DocumentRow;
-        ShowSelectedTile(scroll: false);
         if (_openedMessage is not null && ActivityMessageText.Text == _openedMessage) SetActivityMessage("Ready.", BannerTone.Info); // it was about the one before
         _openedMessage = null;
         // Only the legacy document-record rows (real DocumentId) have version history; details and parts
@@ -698,16 +661,16 @@ public partial class StandardDetailsWindow
     {
         if (_sheetsMode && !_partsMode && !_showPicked) // the picked ones stand in the order ticked
         {
-            var view = CollectionViewSource.GetDefaultView(_documentSnapshot);
+            var view = CollectionViewSource.GetDefaultView(CatalogRows);
             view.GroupDescriptions.Clear();
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.GroupName)));
             DocumentsGrid.ItemsSource = view;
-            ApplyDocumentsView();
+            Browser.ApplyView();
             return;
         }
 
-        DocumentsGrid.ItemsSource = _documentSnapshot;
-        ApplyDocumentsView();
+        DocumentsGrid.ItemsSource = CatalogRows;
+        Browser.ApplyView();
     }
 
     private async void AddGroup_Click(object sender, RoutedEventArgs e)
@@ -1471,17 +1434,11 @@ public partial class StandardDetailsWindow
     }
 
     /// <summary>Row 10369: Tools > Propose a detail, for everyone (the row's "for anyone"): a new detail.</summary>
-    private async void ProposeDetail_Click(object sender, RoutedEventArgs e) => await ProposeAsync(null, "", _selectedDiscipline ?? "");
+    private async void ProposeDetail_Click(object sender, RoutedEventArgs e) => await ProposeAsync(null, "", SelectedDiscipline ?? "");
 
     /// <summary>Row 10369: a detail's right-click > Suggest a change, for everyone: the same form, naming the detail.</summary>
-    private async void SuggestChange_Click(object sender, RoutedEventArgs e)
+    private async Task SuggestChangeAsync(DocumentRow? row)
     {
-        var row = (sender as FrameworkElement)?.DataContext switch
-        {
-            DocumentRow r => r,
-            ThumbnailTile t => t.Row as DocumentRow,
-            _ => null,
-        };
         if (row is not { IsDetail: true } || string.IsNullOrWhiteSpace(row.DetailNumber))
         {
             MessageBox.Show(this, "Right-click a detail to suggest a change to it.", "Standard Details - Suggest a change", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1584,7 +1541,7 @@ public partial class StandardDetailsWindow
 
     private async void DetailTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_uiReady || _syncingTypeUi)
+        if (!UiReady || _syncingTypeUi)
         {
             return;
         }
@@ -1632,8 +1589,7 @@ public partial class StandardDetailsWindow
             var detailNumber = detail.DetailNumber;
             if (typeFields.IsSheet != _sheetsMode || _partsMode)
             {
-                _partsMode = false;
-                _sheetsMode = typeFields.IsSheet;
+                SetCatalogMode(false, typeFields.IsSheet);
                 DetailsTab.IsChecked = !typeFields.IsSheet;
                 SheetsTab.IsChecked = typeFields.IsSheet;
                 ListIdColumn.Header = _sheetsMode ? "SHEET" : "DETAIL #";
@@ -1643,11 +1599,11 @@ public partial class StandardDetailsWindow
             }
 
             await LoadDocumentsUiAsync();
-            var refreshed = _documentSnapshot.FirstOrDefault(x => x.IsDetail && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+            var refreshed = CatalogRows.FirstOrDefault(x => x.IsDetail && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
             if (refreshed is not null)
             {
                 DocumentsGrid.SelectedItem = refreshed;
-                ScrollToRow(refreshed);
+                Browser.ScrollToRow(refreshed);
             }
 
             DetailTypeSavedText.Visibility = Visibility.Visible;
@@ -1717,7 +1673,7 @@ public partial class StandardDetailsWindow
     /// </summary>
     private async void OpenReviewSet_Click(object sender, RoutedEventArgs e)
     {
-        var rows = _documentSnapshot.Where(x => x.IsDetail).ToList();
+        var rows = CatalogRows.Where(x => x.IsDetail).ToList();
         if (rows.Count == 0)
         {
             MessageBox.Show(this, "Nothing to open: this list has no details or sheets. Parts carry no PDF art.", "Standard Details - Open list as PDF", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1725,11 +1681,11 @@ public partial class StandardDetailsWindow
         }
 
         var tab = _sheetsMode ? "Sheets" : "Details";
-        var discipline = _showPicked ? "Picked" : _selectedDiscipline ?? "All";
+        var discipline = _showPicked ? "Picked" : SelectedDiscipline ?? "All";
         var filter = _showPicked ? "the picked items, in the order ticked" : string.Join(" · ", new[]
         {
-            _selectedDiscipline ?? "All disciplines",
-            _selectedKind ?? "all types",
+            SelectedDiscipline ?? "All disciplines",
+            SelectedKind ?? "all types",
             string.IsNullOrWhiteSpace(SearchBox.Text) ? "" : $"search \"{SearchBox.Text.Trim()}\""
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
         await OpenAsOnePdfAsync(OpenReviewSetButton, OpenReviewSetButtonText, rows, $"KOR Standard Details — {tab} — {discipline}", filter, $"ReviewSet-{tab}-{discipline}", cover: true);
@@ -2127,16 +2083,6 @@ public partial class StandardDetailsWindow
     private static string SheetCollectionDisplay(string? viewGroup)
         => string.IsNullOrWhiteSpace(viewGroup) ? "Uncollected" : viewGroup;
 
-    private static string? SelectedKindValue(ComboBox combo)
-    {
-        if (combo.SelectedItem is not ComboBoxItem item || item.Tag is not string value)
-        {
-            return null;
-        }
-
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
     private static string SelectedDetailTypeValue(ComboBox combo)
     {
         if (combo.SelectedItem is not ComboBoxItem item || item.Tag is not string value)
@@ -2289,53 +2235,6 @@ public partial class StandardDetailsWindow
             ExportCadButtonText.Text = "Export to CAD";
             UpdateActionStates();
         }
-    }
-
-    private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged
-    {
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-        /// <summary>The window whose picks a detail or sheet can join; null for a part or an old document record.</summary>
-        internal StandardDetailsWindow? Host { get; set; }
-        public bool IsPicked
-        {
-            get => Host?._picks.Contains(DetailNumber) == true;
-            set
-            {
-                if (Host is null || value == IsPicked) return;
-                Host.Pick(this, value);
-                PickChanged();
-            }
-        }
-
-        internal void PickChanged() => PropertyChanged?.Invoke(this, new(nameof(IsPicked)));
-
-        public long DocumentId { get; set; }
-        public string Title { get; set; } = string.Empty;
-        public string DetailNumber { get; set; } = string.Empty;
-        public string GroupName { get; set; } = "Ungrouped";
-        public string CurrentOfficialText { get; set; } = "None";
-        public string LatestStatusText { get; set; } = "None";
-        public string StatusLabel { get; set; } = "";
-        public string RightSubtitle { get; set; } = "";
-        public string Kind { get; set; } = string.Empty;
-        // Carried so Edit can show the current discipline. GroupName holds it too, but only as a
-        // display bucket — it reads "Ungrouped" when the discipline is null, and in sheets mode it
-        // is the sheet collection instead. Editing off that would write the wrong value.
-        public string Discipline { get; set; } = string.Empty;
-        public bool IsSheet { get; set; }
-        public bool ShowsStatus { get; set; }
-        public string NotReadyText { get; set; } = string.Empty;
-        public string CapturedDay { get; set; } = string.Empty;
-        // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
-        // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
-        // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.
-        public string ListId => IsSheet && Title.IndexOf(' ') > 0 ? Title[..Title.IndexOf(' ')] : DetailNumber;
-        public string ListTitle => IsSheet && Title.IndexOf(' ') > 0 ? Title[(Title.IndexOf(' ') + 1)..] : Title;
-        public string ViewGroup { get; set; } = string.Empty;
-        public bool IsDetail { get; set; }
-        public bool IsPart { get; set; }
-        public string FamilyName { get; set; } = string.Empty;
-        public string TypeName { get; set; } = string.Empty;
     }
 
     private sealed class VersionRow

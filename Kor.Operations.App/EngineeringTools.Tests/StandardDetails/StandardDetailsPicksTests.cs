@@ -90,6 +90,33 @@ public sealed class StandardDetailsPicksTests
         Assert.Empty(picks.InOrder);
     }
 
+    /// <summary>Row 10472 (W2 item 0): two browsers of one session (the window's list and the composer's Find details) hold their own
+    /// rows of the same detail. A tick on either is a tick on both, the window hears of a person's tick (Ticked) but not of its own
+    /// bookkeeping (Set, Clear), and every change says which number changed (Changed) so a browser re-reads that box.</summary>
+    [Fact]
+    public void Two_browsers_of_one_session_share_their_ticks()
+    {
+        var session = new DetailsBrowserSession();
+        var inWindow = new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-00001" };
+        var inComposer = new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "kor-d-00001" };
+        var ticked = new System.Collections.Generic.List<string>();
+        var changed = new System.Collections.Generic.List<string?>();
+        session.Picks.Ticked += (row, on) => ticked.Add($"{row.DetailNumber} {on}");
+        session.Picks.Changed += number => changed.Add(number);
+
+        inComposer.IsPicked = true;
+        Assert.True(inWindow.IsPicked);
+        inWindow.IsPicked = false;
+        Assert.False(inComposer.IsPicked);
+        Assert.Equal(new[] { "kor-d-00001 True", "KOR-D-00001 False" }, ticked);
+
+        session.Picks.Set("KOR-D-00002", new DocumentRow { DetailNumber = "KOR-D-00002" }, true);
+        session.Picks.Clear();
+        Assert.Equal(2, ticked.Count); // the window's own changes are not a person's ticks
+        Assert.Equal(new[] { "kor-d-00001", "KOR-D-00001", "KOR-D-00002", null }, changed);
+        Assert.False(new DocumentRow { DetailNumber = "KOR-D-00001" }.IsPicked); // a part or an old record joins no picks
+    }
+
     [Theory]
     [InlineData(4, 0, "4 details picked")]
     [InlineData(3, 1, "3 details, 1 sheet picked")]

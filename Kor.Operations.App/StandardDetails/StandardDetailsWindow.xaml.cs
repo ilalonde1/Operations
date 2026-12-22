@@ -25,7 +25,6 @@ public partial class StandardDetailsWindow : Window
     private readonly Guid _actorUserId = CreateStableUserGuid(Environment.UserName);
     private long? _selectedGroupId;
     private int _groupCount;
-    private List<DocumentRow> _documentSnapshot = new();
     private List<VersionRow> _versionSnapshot = new();
     private bool _groupSchemaAvailable = true;
     private bool _filterRecordsBySelectedGroup;
@@ -36,8 +35,6 @@ public partial class StandardDetailsWindow : Window
     private Func<string, string?> _askRejectReason;
     private StandardDetailsAccessPolicy? _policy;
     private string _userIdentity = "operations";
-    private string? _selectedDiscipline;   // null = All disciplines
-    private string? _selectedKind;         // null = All detail types
     private bool _syncingTypeUi;           // guards programmatic type-combo updates
     private bool _partsMode;               // true = Parts tab
     private bool _sheetsMode;              // true = Sheets tab
@@ -45,17 +42,62 @@ public partial class StandardDetailsWindow : Window
     private bool _exportingCad;            // guards against re-entering Export to CAD (one bridge: Open PDF waits too)
     private bool _openingReviewSet;        // guards against re-entering the review-set build
     private int _previewToken;             // guards against a slow image load landing after the selection moved on
-    private bool _uiReady;                 // true after Loaded — chip/tab Checked events fire during XAML init and must no-op until then
     private StandardDetailsFileStore? _fileStore;
     private StandardDetailsMasterPublishOptions? _masterPublishOptions;
     private enum BannerTone { Info, Success, Warning, Error }
+
+    // ---- the Details browser (DetailsBrowser.xaml, row 10472 W2 item 0): its state, and its parts by the names they had here ----
+    private List<DocumentRow> CatalogRows { get => Browser.Rows; set => Browser.Rows = value; }
+    private string? SelectedDiscipline { get => Browser.Discipline; set => Browser.Discipline = value; }   // null = All disciplines
+    private string? SelectedKind { get => Browser.Kind; set => Browser.Kind = value; }                     // null = All detail types
+    // true after Loaded — chip/tab Checked events fire during XAML init and must no-op until then
+    private bool UiReady { get => Browser.IsReady; set => Browser.IsReady = value; }
+    private DetailPicks Picks => Browser.Session.Picks;
+    private StandardDetailsView SavedView => Browser.Session.View;
+    private bool ShowsThumbnails => Browser.ShowsThumbnails;
+    internal DataGrid DocumentsGrid => Browser.DocumentsGrid;
+    internal TextBox SearchBox => Browser.SearchBox;
+    internal RadioButton ChipAll => Browser.ChipAll;
+    internal ComboBox KindFilterCombo => Browser.KindFilterCombo;
+    internal ListBox ThumbnailList => Browser.ThumbnailList;
+    internal Slider ThumbnailSizeSlider => Browser.ThumbnailSizeSlider;
+    internal RadioButton ListSwitch => Browser.ListSwitch;
+    internal RadioButton ThumbnailsSwitch => Browser.ThumbnailsSwitch;
+    internal StackPanel ViewSwitchPanel => Browser.ViewSwitchPanel;
+    internal ColumnDefinition CatalogListColumn => Browser.CatalogListColumn;
+    internal ColumnDefinition DetailPaneColumn => Browser.DetailPaneColumn;
+    internal DataGridTemplateColumn ListPickColumn => Browser.ListPickColumn;
+    internal DataGridTextColumn ListIdColumn => Browser.ListIdColumn;
+    internal DataGridTextColumn ListGroupColumn => Browser.ListGroupColumn;
+    internal DataGridTemplateColumn ListStatusColumn => Browser.ListStatusColumn;
 
     public StandardDetailsWindow()
     {
         InitializeComponent();
         ShowRefusal =(message, caption, icon) => MessageBox.Show(this, message, caption, MessageBoxButton.OK, icon);
         _askRejectReason = what => RejectReason.Ask(this, what);
+        // This window's parts around the browser's list (written in BrowserParts in the markup).
+        Browser.ToolbarRight = HeroSummaryText;
+        Browser.Tabs = CatalogTabs;
+        Browser.ListActions = ListActionsPanel;
+        Browser.ListOverlay = EmptySheetsPanel;
+        Browser.ListFooter = PickBar;
+        Browser.Side = DetailPane;
+        // A chip, the type or a search reads the whole list again, not the picked ones.
+        Browser.Reload = () => { _showPicked = false; return LoadDocumentsUiAsync(); };
+        Browser.ViewChanged += () => ApplyCatalogModeLayout(DocumentsGrid.SelectedItem as DocumentRow);
+        Browser.SuggestChange += async row => await SuggestChangeAsync(row); // a click's handler: what it throws goes to the app's handler
+        Picks.Ticked += Picked;
+        DocumentsGrid.SelectionChanged += DocumentsGrid_SelectionChanged; // after the browser's own (its thumbnails follow first)
         Loaded += StandardDetailsWindow_Loaded;
+    }
+
+    /// <summary>The window's mode, and whether its browser offers thumbnails there (Details only).</summary>
+    private void SetCatalogMode(bool parts, bool sheets)
+    {
+        _partsMode = parts;
+        _sheetsMode = sheets;
+        Browser.ThumbnailsAllowed = !parts && !sheets;
     }
 
     private async void StandardDetailsWindow_Loaded(object sender, RoutedEventArgs e)
@@ -68,7 +110,10 @@ public partial class StandardDetailsWindow : Window
         if (!string.IsNullOrWhiteSpace(connectionString))
             _repo = new StandardDetailsRepository(connectionString);
         if (!string.IsNullOrWhiteSpace(databaseOptions.KorStandardsDb))
-            _korStandardsRepo = new KorStandardsReadRepository(databaseOptions.KorStandardsDb);
+        {
+            var catalogue = _korStandardsRepo = new KorStandardsReadRepository(databaseOptions.KorStandardsDb);
+            Browser.LoadArt = number => catalogue.LoadRenderedImageAsync("detail", number);
+        }
         if (!string.IsNullOrWhiteSpace(databaseOptions.KorStandardsPromoterDb))
             _promoterRepo = new KorStandardsPromoterRepository(databaseOptions.KorStandardsPromoterDb);
         var storageOptions = Kor.Operations.Services.AppServices.Get<StorageOptions>();
@@ -83,13 +128,13 @@ public partial class StandardDetailsWindow : Window
         _policy = new StandardDetailsAccessPolicy(_userIdentity);
         ShowForRole();
         _filterRecordsBySelectedGroup = FilterByGroupCheckBox.IsChecked == true;
-        RestoreView();
+        Browser.RestoreView();
         await EnsureGroupSchemaStateAsync();
         ApplyCatalogModeLayout(null);
         await LoadGroupsUiAsync();
         await LoadDocumentsUiAsync();
         UpdateActionStates();
-        _uiReady = true;
+        UiReady = true;
         await ShowProposalCountAsync(); // row 10369: open proposals on the Gatekeeper button
         SetActivityMessage("Ready.", BannerTone.Info);
     }
@@ -177,8 +222,8 @@ public partial class StandardDetailsWindow : Window
         _longRunning = null;
         LongRunningPanel.Visibility = Visibility.Collapsed;
         StatusStrip.Background = new SolidColorBrush(Color.FromRgb(0xF6, 0xF7, 0xF9));
-        _thumbnailPictures?.Clear(); // a publish captures the drawings again
-        BuildTiles();
+        Browser.ForgetPictures(); // a publish captures the drawings again
+        Browser.BuildTiles();
         UpdateActionStates();
     }
 
@@ -251,21 +296,21 @@ public partial class StandardDetailsWindow : Window
 
     private void UpdateHeroMetrics()
     {
-        var n = _documentSnapshot.Count;
+        var n = CatalogRows.Count;
         if (_partsMode)
         {
-            HeroSummaryText.Text = PartsSummary(_documentSnapshot.Select(x => x.StatusLabel));
+            HeroSummaryText.Text = PartsSummary(CatalogRows.Select(x => x.StatusLabel));
         }
         else if (_sheetsMode)
         {
-            var collections = _documentSnapshot.Select(x => x.ViewGroup).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-            var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
+            var collections = CatalogRows.Select(x => x.ViewGroup).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            var approved = CatalogRows.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
             HeroSummaryText.Text = n == 0 ? "No sheets" : $"{Plural(n, "sheet")}  ·  {Plural(collections, "collection")}" + (MayDecide ? $"  ·  {approved} approved" : "");
         }
         else
         {
-            var approved = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
-            var pending = _documentSnapshot.Count(x => string.Equals(x.StatusLabel, "Pending", StringComparison.Ordinal) || string.Equals(x.StatusLabel, "Held", StringComparison.Ordinal));
+            var approved = CatalogRows.Count(x => string.Equals(x.StatusLabel, "Approved", StringComparison.Ordinal));
+            var pending = CatalogRows.Count(x => string.Equals(x.StatusLabel, "Pending", StringComparison.Ordinal) || string.Equals(x.StatusLabel, "Held", StringComparison.Ordinal));
             HeroSummaryText.Text = n == 0 ? "No details" : Plural(n, "detail") + (MayDecide ? $"  ·  {approved} approved  ·  {pending} pending" : "");
         }
     }
