@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Globalization;
+using Kor.Operations.PMTools;
 using static Kor.Operations.Core.MathHelpers;
 
 namespace Kor.Operations.Financials
@@ -43,7 +44,8 @@ namespace Kor.Operations.Financials
 
             // D07 (second review 21 Dec): with no hours budget there is no "hours used %" to compare. It read as 0% used,
             // so the job showed "Watch, -20 hours left" or a green "On track".
-            if (hoursBudgeted <= 0.0)
+            // The gap and its two levels are DeliveryGapRule's, the one copy (H2, second code review); this class adds Watch and the words.
+            if (DeliveryGapRule.Gap(hoursSpent, hoursBudgeted, feeBilled, fee) is not double gap)
             {
                 var spent = hoursSpent.ToString("N1", CultureInfo.CurrentCulture);
                 return new Result
@@ -58,7 +60,7 @@ namespace Kor.Operations.Financials
             var pctFeeBilled = fee <= 0.0 ? 0.0 : SafeDiv(feeBilled, fee);
             var pctHoursSpent = SafeDiv(hoursSpent, hoursBudgeted);
 
-            var gap = pctHoursSpent - pctFeeBilled;
+            var level = DeliveryGapRule.LevelOf(gap);
             var watchThreshold = AnalyticsThresholds.WatchRemainingFraction * hoursBudgeted;
 
             // Critical / At Risk are both gap-based: hours outpacing billings is the
@@ -67,24 +69,24 @@ namespace Kor.Operations.Financials
             // out-of-scope work); going over Budget with billings keeping pace is
             // healthy too. What matters is whether work is being done without being
             // billed for it.
-            if (gap > AnalyticsThresholds.DeliveryCriticalGapThreshold)
+            if (level == DeliveryGapRule.Critical)
             {
                 var summary = $"Hours used ({pctHoursSpent:P0}) running far ahead of billings ({pctFeeBilled:P0}) — risk of going over budget without recovering fee.";
                 return new Result
                 {
-                    Status = "Critical",
+                    Status = level,
                     ColorName = "Red",
                     Summary = summary,
                     Tooltip = BuildTooltip(fee, feeBilled, pctFeeBilled, hoursSpent, hoursBudgeted, pctHoursSpent, remainingEng, watchThreshold, gap)
                 };
             }
 
-            if (gap > AnalyticsThresholds.DeliveryGapThreshold)
+            if (level == DeliveryGapRule.AtRisk)
             {
                 var summary = $"Hours used ({pctHoursSpent:P0}) pulling ahead of billings ({pctFeeBilled:P0}) — keep an eye on this one.";
                 return new Result
                 {
-                    Status = "At Risk",
+                    Status = level,
                     ColorName = "Orange",
                     Summary = summary,
                     Tooltip = BuildTooltip(fee, feeBilled, pctFeeBilled, hoursSpent, hoursBudgeted, pctHoursSpent, remainingEng, watchThreshold, gap)
