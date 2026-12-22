@@ -271,13 +271,16 @@ namespace Kor.Operations.PMTools
 
         /// <summary>The line under the title of a jobs workbook: which jobs and which currency. One wording for the PM Tools and the
         /// Financials exports.</summary>
-        internal static string Basis(bool? hotList, int jobs, double usdToCadRate, int? listed = null, string filter = "")
+        internal static string Basis(bool? hotList, int jobs, double usdToCadRate, int? listed = null, string filter = "", string fxNote = "")
         {
             var scope = ScopeLine(hotList, jobs);
             if (scope.Length > 0) scope += " ";
             // B3 (row 10464, 21 Dec): a filtered list said "All active jobs: 4" over one row. It now says the filter and both counts.
             if (scope.Length > 0 && listed is int n && (filter.Length > 0 || n != jobs))
                 scope += $"Filtered{(filter.Length > 0 ? $" ({filter})" : "")}: {n:N0} of the {jobs:N0} job{(jobs == 1 ? "" : "s")} in scope listed here. ";
+            // Row 10572: with the snapshot's rate note, the line names the year, the rate and, for a provisional one, the days it rests on
+            // and the last date (FxRates.PositionNote); without one (no snapshot yet) it says what the rate is in general words.
+            if (fxNote.Length > 0) return scope + "Amounts in CAD; " + fxNote;
             return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD, the average rate of the current year (provisional until the year closes).";
         }
 

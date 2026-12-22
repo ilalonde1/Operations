@@ -80,7 +80,37 @@ namespace Kor.Operations.Financials
         public ClientRollupRow? SelectedClient
         {
             get => _selectedClient;
-            set { if (SetField(ref _selectedClient, value)) OnPropertyChanged(nameof(SelectedClientHasValue)); }
+            set
+            {
+                if (!SetField(ref _selectedClient, value)) return;
+                OnPropertyChanged(nameof(SelectedClientHasValue));
+                _ = LoadSelectedClientFxSplitAsync(value);
+            }
+        }
+
+        // Row 10572, part 10: the opened client's billed to date also shows its US dollars by the year invoiced, read on demand
+        // for this one client's jobs. Empty for a client with no US-dollar job.
+        private string _selectedClientFxSplit = "";
+        public string SelectedClientFxSplit
+        {
+            get => _selectedClientFxSplit;
+            private set { if (SetField(ref _selectedClientFxSplit, value)) OnPropertyChanged(nameof(SelectedClientFxSplitVisibility)); }
+        }
+        public Visibility SelectedClientFxSplitVisibility => string.IsNullOrWhiteSpace(_selectedClientFxSplit) ? Visibility.Collapsed : Visibility.Visible;
+
+        internal async Task LoadSelectedClientFxSplitAsync(ClientRollupRow? client)
+        {
+            SelectedClientFxSplit = "";
+            if (client is null || client.Projects.Count == 0) return;
+            try
+            {
+                var text = await _svc.BilledSplitTextAsync(client.Projects.Select(p => p.Wbs1), CancellationToken.None).ConfigureAwait(true);
+                if (ReferenceEquals(_selectedClient, client)) SelectedClientFxSplit = text;   // a slower answer for a client no longer open is dropped
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The US dollar split by year could not be shown for client {Client}.", client.ClientId);
+            }
         }
         public bool SelectedClientHasValue => _selectedClient != null;
 
@@ -518,9 +548,9 @@ namespace Kor.Operations.Financials
                 trendScope: ShownScopeKey);
         }
         /// <summary>The line under the title of the utilization export: which jobs and which currency, as in PM Tools.</summary>
-        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate);
+        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, fxNote: LastSnapshot?.Fx.PositionNote() ?? "");
         /// <summary>B3 (row 10464): the line for a workbook of the filtered capacity list: the filter, the jobs listed and the jobs in scope.</summary>
-        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, listed,
+        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, listed, fxNote: LastSnapshot?.Fx.PositionNote() ?? "", filter:
             Kor.Operations.PMTools.PmToolsExportService.FilterWords(("PM", SelectedUtilizationPm), ("risk", SelectedUtilizationRisk), ("search", UtilizationSearchText)));
 
         /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
@@ -609,7 +639,7 @@ namespace Kor.Operations.Financials
         public Visibility FxRateNoteVisibility => string.IsNullOrEmpty(FxRateNote) ? Visibility.Collapsed : Visibility.Visible;
 
         internal static string FxRateNoteFor(FxRates fx)
-            => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year."
+            => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year. " + FxYearSplit.InTheDetail
                + (fx.Position().IsProvisional ? " " + fx.Position().Reason : "");
 
         internal static string? FxConfigProblems(FinancialsOptions? options)

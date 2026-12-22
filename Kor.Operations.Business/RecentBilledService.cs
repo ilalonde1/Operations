@@ -99,7 +99,10 @@ namespace Kor.Operations.Financials
                 UsdToCadRate: fx.RateForPeriod(periods[0]),
                 DataLoaded: true,
                 Earned30: earned30,
-                Earned90: earned90);
+                Earned90: earned90)
+            {
+                FxNote = fx.RatesNote(FxRates.YearOfPeriod(periods[^1]) ?? fx.Today.Year, FxRates.YearOfPeriod(periods[0]) ?? fx.Today.Year),
+            };
         }
 
         private List<string> LoadLatestPeriods(OdbcConnection cn, CancellationToken ct)
@@ -216,6 +219,9 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
         double Earned30 = 0.0,
         double Earned90 = 0.0)
     {
+        // The rate in words (FxRates): the year, the rate and, for a provisional one, the days it rests on and the last date.
+        public string FxNote { get; init; } = "";
+
         public static readonly RecentBilledResult Empty = new(
             "n/a", Array.Empty<string>(), 0.0, 0.0, FxRates.UnloadedRate, DataLoaded: false);
     }

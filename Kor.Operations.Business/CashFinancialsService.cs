@@ -114,7 +114,10 @@ namespace Kor.Operations.Financials
             var usa = latestPosted.Usa + overlayBuckets.Usa;
             var bcc = latestPosted.Bcc + overlayBuckets.Bcc;
             var combined = cad + (usa * fxRate) + bcc;
-            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd);
+            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd)
+            {
+                FxNote = "US dollars at the rate of the year of the balance date: " + FxRates.YearNote(fx.ForYear(FxRates.YearOfPeriod(latestPosted.Period) ?? fx.Today.Year, FxConfiguredUse.Cash)) + ".",
+            };
         }
 
         /// <summary>
@@ -565,6 +568,9 @@ WHERE Period <= ? AND ({clauses});";
         double UnmatchedUsd = 0.0)
     {
         public double Total => Cad + Usa + Bcc;
+
+        // The rate in words (FxRates): the year, the rate and, for a provisional one, the days it rests on and the last date.
+        public string FxNote { get; init; } = "";
 
         public static readonly CashFinancialsResult Empty = new(
             "n/a", 0.0, 0.0, 0.0, 0.0, FxRates.UnloadedRate,

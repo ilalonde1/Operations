@@ -255,6 +255,65 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             return await Task.Run<IReadOnlyDictionary<string, Kor.Operations.PMTools.JobNames>>(() => LoadJobNamesSync(factory, catalog, wbs1s.ToList(), ct), ct).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Row 10572, part 10 (Ian 22 Dec: both the total across years and the split by year, and they tie): the US dollars of
+        /// the billed to date of <paramref name="wbs1s"/>, by the year invoiced, each at its own year's rate, with the
+        /// closing line that ties them to the total shown. Read on demand, for the one job, client or total a reader opens;
+        /// never for every grid row. Null when none of the jobs is a US-dollar job with an invoice: no split is shown.
+        /// The rates are the snapshot's own read, so the split and the total it opens from rest on one read.
+        /// </summary>
+        internal async Task<FxYearSplit?> GetBilledSplitByYearAsync(IReadOnlyList<string> wbs1s, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var list = wbs1s.Select(w => (w ?? string.Empty).Trim()).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count == 0) return null;
+            var (factory, catalog) = Deltek();
+            var fx = LoadFx;
+            var byYear = await Task.Run(() => LoadUsaBilledByYearSync(factory, catalog, list, ct), ct).ConfigureAwait(false);
+            return FxYearSplit.Build(fx, byYear);
+        }
+
+        /// <summary>The split as the text a detail shows: "" when there is none to show (Canadian-dollar jobs), and a plain
+        /// sentence when it could not be read. Never throws except on cancel.</summary>
+        internal async Task<string> BilledSplitTextAsync(IEnumerable<string> wbs1s, CancellationToken ct)
+        {
+            try
+            {
+                var split = await GetBilledSplitByYearAsync(wbs1s.ToList(), ct).ConfigureAwait(false);
+                return split?.ToText() ?? "";
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The US dollar split by year could not be read.");
+                return FxYearSplit.Heading + ": could not be read (" + ex.GetType().Name + "). The total shown is not affected.";
+            }
+        }
+
+        private static List<(int Year, decimal Usd)> LoadUsaBilledByYearSync(VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var byYear = new List<(int Year, decimal Usd)>();
+            using var cn = factory.Create();
+            try { cn.Open(); }
+            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (billed by year).", ex); }
+            foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+            {
+                using var cmd = cn.CreateCommand();
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = BillingSql.UsaBilledPerYear(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
+                AddInListParameters(cmd, chunk);
+                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                    byYear.Add((Convert.ToInt32(r.GetValue(0), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(1), CultureInfo.InvariantCulture)));
+                }
+            }
+            return byYear;
+        }
+
         private static Dictionary<string, Kor.Operations.PMTools.JobNames> LoadJobNamesSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {

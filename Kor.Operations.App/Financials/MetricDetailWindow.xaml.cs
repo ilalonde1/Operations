@@ -19,6 +19,13 @@ public partial class MetricDetailWindow : Window
         _financialsService = financialsService ?? throw new ArgumentNullException(nameof(financialsService));
         InitializeComponent();
         DataContext = vm ?? throw new ArgumentNullException(nameof(vm));
+        // Row 10572, part 10: a billed-to-date total opened here also shows its US dollars by the year invoiced, read now.
+        Loaded += async (_, _) =>
+        {
+            if (vm.BilledSplitJobs.Count == 0) return;
+            try { vm.FxSplitText = await _financialsService.BilledSplitTextAsync(vm.BilledSplitJobs, System.Threading.CancellationToken.None); }
+            catch (OperationCanceledException) { }
+        };
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

@@ -86,6 +86,7 @@ public sealed class OneRowPerKeyQueryRegistryTests
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadPeerProjectsSync"] = "NOTREACHED: peer project list for budgets (per WBS1, not checked)",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadDeadlinesSync"] = "NOTREACHED: deadlines per WBS1 (not checked)",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadJobNamesSync"] = "NOTREACHED: Dictionary per WBS1 (name, PM, drafting manager; the first master row wins)",
+        ["Kor.Operations.App/Financials/FinancialsService.cs::LoadUsaBilledByYearSync"] = "NOTREACHED: summed per year over the chunks read (a year can come back once per chunk and is added up, FxYearSplit.Build)",
         ["Kor.Operations.App/Financials/FinancialsService.cs::GetRecentDraftersAsync"] = "NOTREACHED: Dictionary per WBS1 -> drafter names",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadRevenueHistorySync"] = "NOTREACHED: per month (firm revenue history)",
         ["Kor.Operations.App/Financials/Loaders/RevenueLoader.cs::LoadPayerByWbs1"] = "NOTREACHED: Dictionary per WBS1 -> payer",

@@ -38,6 +38,22 @@ namespace Kor.Operations.Financials
             TeamBreakdownGrid.ItemsSource = _teamRows;
             DataContext = new ProjectFinancialDetailVm(project);
             _ = LoadFeeElementsAsync();
+            // Row 10572, part 10: a US-dollar job's billed to date also shows its US dollars by the year invoiced, read now for this one job.
+            if (OrgFx.IsUsaOrg(project.Org) && _wbs1.Length > 0) _ = LoadFxSplitAsync();
+        }
+
+        private async Task LoadFxSplitAsync()
+        {
+            try
+            {
+                var text = await Kor.Operations.Services.AppServices.Get<FinancialsService>().BilledSplitTextAsync(new[] { _wbs1 }, System.Threading.CancellationToken.None);
+                FxSplitText.Text = text;
+                FxSplitText.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The US dollar split by year could not be shown for {Wbs1}.", _wbs1);
+            }
         }
 
         private async Task LoadFeeElementsAsync()

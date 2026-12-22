@@ -269,6 +269,18 @@ internal sealed partial class Independent
         _f.One(p + "Total Fees [$]", fees);
         _f.One(p + "Total Fee Billed [$]", billed);
         _f.One(p + "Total Fee Billed, posted part [$]", jobs.Sum(j => j.Posted * j.Fx));
+        // Row 10572, part 10, in this side's own code: the US-dollar jobs' invoices by the year invoiced, each year at its own rate,
+        // and the closing line: the whole at this year's rate less the sum of the years.
+        var usJobs = jobs.Where(j => IsUsa(j.M.Org)).Select(j => j.W1).ToHashSet(Ic);
+        var byYear = Invoices.Where(e => usJobs.Contains(e.W1)).GroupBy(e => e.Period / 100).Select(g => (Year: g.Key, Usd: g.Sum(e => -e.Amount))).Where(y => y.Usd != 0m).OrderBy(y => y.Year).ToList();
+        _f.Declare(p + AppFigures.SplitUsd);
+        _f.Declare(p + AppFigures.SplitCad);
+        foreach (var y in byYear)
+        {
+            _f.Put(p + AppFigures.SplitUsd, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
+            _f.Put(p + AppFigures.SplitCad, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd * YearRate(y.Year));
+        }
+        _f.One(p + AppFigures.SplitClosing, byYear.Sum(y => y.Usd) * Usd - byYear.Sum(y => y.Usd * YearRate(y.Year)));
         _f.One(p + "Hours Spent [h]", spent);
         _f.One(p + "Hours Budgeted [h]", budget);
         _f.One(p + "Total Unbilled [$]", fees - billed);

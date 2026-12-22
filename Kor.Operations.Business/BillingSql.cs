@@ -96,6 +96,19 @@ FROM [{catalog}].dbo.LedgerAR
 WHERE {IsInvoice()}
 GROUP BY Period, WBS1";
 
+    /// <summary>
+    /// Row 10572, part 10: the invoices of the US-dollar jobs among <paramref name="wbs1InList"/> (a list of ? placeholders,
+    /// bound once), one row per calendar year of the invoice's period: Yr, UsdInvoiced. The same lines as BILLED to date
+    /// (<see cref="BilledPerWbs1"/>: every invoice once, posted or not), so the years add up to those jobs' billed to date in
+    /// US dollars. A job is US-dollar by its project record's Org, as everywhere. Read on demand for what a reader opens.
+    /// </summary>
+    public static string UsaBilledPerYear(string catalog, string wbs1InList) => $@"SELECT l.Period / 100 AS Yr, SUM(-l.Amount) AS UsdInvoiced
+FROM [{catalog}].dbo.LedgerAR l
+JOIN [{catalog}].dbo.PR pr
+  ON pr.WBS1 = l.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
+WHERE l.WBS1 IN ({wbs1InList}) AND UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' AND {IsInvoice("l")}
+GROUP BY l.Period / 100";
+
     /// <summary>The latest accounting period (YYYYMM) with an invoice on a client job (PrSummaryPeriod.IsClientJob's rule).</summary>
     public static string LatestInvoicedPeriod(string catalog) => $@"SELECT MAX(Period) FROM [{catalog}].dbo.LedgerAR
 WHERE {IsInvoice()}

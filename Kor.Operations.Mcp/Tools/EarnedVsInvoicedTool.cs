@@ -48,6 +48,7 @@ public sealed class EarnedVsInvoicedTool
                 periodsUsed = result.Periods,
                 dataLoaded = result.DataLoaded,
                 usdToCadRate = result.UsdToCadRate,
+                usdToCadRateNote = result.FxNote,
                 latest1Period = new
                 {
                     invoiced = result.Billed30,

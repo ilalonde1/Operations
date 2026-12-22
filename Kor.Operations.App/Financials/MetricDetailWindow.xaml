@@ -48,6 +48,14 @@
                                TextWrapping="Wrap"
                                Margin="0,6,0,0"
                                Visibility="{Binding TrendStatusVisibility}"/>
+                    <!-- Row 10572, part 10: the US dollars of a billed-to-date total by the year invoiced, with the line that ties them to the total. -->
+                    <TextBlock Text="{Binding FxSplitText}"
+                               Foreground="{StaticResource Text.Secondary}"
+                               FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0"
+                               AutomationProperties.Name="US dollars by year"
+                               Visibility="{Binding FxSplitVisibility}"/>
                 </StackPanel>
 
                 <Border Grid.Column="1"

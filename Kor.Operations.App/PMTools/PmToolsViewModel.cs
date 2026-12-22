@@ -138,9 +138,11 @@ namespace Kor.Operations.PMTools
         public string ScopeText => PmToolsExportService.ScopeLine(_shownWatchlistOnly, ProjectRows.Count);
         public string ProjectCountLabel => _shownWatchlistOnly == true ? "Hot-List Projects" : "Active Projects";
         /// <summary>The line under the title of the PM Tools workbooks: the scope and the currency.</summary>
-        internal string ExportBasis => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate);
+        internal string ExportBasis => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate, fxNote: FxNote);
         /// <summary>B3 (row 10464): the line for a workbook of a filtered list: the filter, the jobs listed and the jobs in scope.</summary>
-        internal string ExportBasisFor(int listed, string filter) => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate, listed, filter);
+        internal string ExportBasisFor(int listed, string filter) => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate, listed, filter, FxNote);
+        /// <summary>Row 10572: the snapshot's rate in words (year, rate, and for a provisional one the days and the last date); "" before a load.</summary>
+        internal string FxNote { get; private set; } = "";
         internal string UtilizationFilterWords => PmToolsExportService.FilterWords(("PM", _selectedUtilizationPm), ("risk", _selectedUtilizationRisk), ("search", _utilizationSearchText));
         internal string GroupsFilterWords => PmToolsExportService.FilterWords(("phase", _selectedPhase), ("construction type", _selectedConstructionType),
             ("my projects only, PM", _showMyProjectsOnly && !string.IsNullOrEmpty(_currentUserName) ? _currentUserName : null), ("search", _projectSearchText));
@@ -616,6 +618,7 @@ namespace Kor.Operations.PMTools
                 // remaining fee, sort order) are in CAD-equivalent dollars.
                 var fxRate = snap.UsdToCadRate;
                 UsdToCadRate = fxRate;
+                FxNote = snap.Fx.PositionNote();
                 ProjectRows.ReplaceAll(snap.Rows.Select(p => PmProjectRow.FromProject(p, fxRate)));
                 UtilizationRows.ReplaceAll(snap.Rows.Select(UtilizationRow.FromProject));
                 DraftUtilizationRows.ReplaceAll(snap.Rows.Select(DraftUtilizationRow.FromProject));

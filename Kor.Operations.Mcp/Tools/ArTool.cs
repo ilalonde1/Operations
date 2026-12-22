@@ -98,6 +98,7 @@ public sealed class ArTool
             firmwideOutstandingCad = result.FirmwideOutstandingCad,
             firmwideOutstandingUsa = result.FirmwideOutstandingUsa,
             usdToCadRate = result.UsdToCadRate,
+            usdToCadRateNote = result.FxNote,
             topProjects = result.ProjectRows.Take(25).Select(r => new
             {
                 wbs1 = r.Wbs1,

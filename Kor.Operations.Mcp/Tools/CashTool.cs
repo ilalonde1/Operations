@@ -107,6 +107,7 @@ public sealed class CashTool
                 note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together.",
             },
             usdToCadRate = result.UsdToCadRate,
+            usdToCadRateNote = result.FxNote,
             perAccount = result.PerAccount
                 .OrderByDescending(a => Math.Abs(a.Balance))
                 .Select(a => new

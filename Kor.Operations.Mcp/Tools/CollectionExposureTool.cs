@@ -71,7 +71,9 @@ public sealed class CollectionExposureTool
                 latestPeriod = rb.LatestPeriod,
                 periodsUsed = rb.Periods,
                 arUsdToCadRate = ar.UsdToCadRate,
+                arUsdToCadRateNote = ar.FxNote,
                 billedUsdToCadRate = rb.UsdToCadRate,
+                billedUsdToCadRateNote = rb.FxNote,
                 arDataLoaded = ar.UsdToCadRate > 0,
                 billedDataLoaded = rb.DataLoaded,
                 methodology =

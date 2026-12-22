@@ -28,7 +28,7 @@ internal static class ProofRegistry
     {
         // ---- Overview ----
         ["TotalFees"] = new[] { Ov + "Total Fees [$]" },
-        ["TotalFeeBilled"] = new[] { Ov + "Total Fee Billed [$]", Ov + "Total Fee Billed, posted part [$]" },
+        ["TotalFeeBilled"] = new[] { Ov + "Total Fee Billed [$]", Ov + "Total Fee Billed, posted part [$]", Ov + AppFigures.SplitUsd, Ov + AppFigures.SplitCad, Ov + AppFigures.SplitClosing },
         ["TotalUnbilled"] = new[] { Ov + "Total Unbilled [$]" },
         ["PercentFeeUnbilled"] = new[] { Ov + "% Fee Unbilled [r]" },
         ["HoursSpent"] = new[] { Ov + "Hours Spent [h]" },

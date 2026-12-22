@@ -642,6 +642,7 @@ public sealed class FailedReadScreenClassTests
         [Fin + "FinancialsService.cs::LoadDeadlinesSync"] = "MeetingDeadlines",
         [Fin + "FinancialsService.cs::GetRecentDraftersAsync"] = "MeetingDrafters",
         [Fin + "FinancialsService.cs::LoadJobNamesSync"] = "MeetingJobNames",
+        [Fin + "FinancialsService.cs::LoadUsaBilledByYearSync"] = NotChecked + "a failed read is a plain sentence in place of the split, and the total is not affected; FinancialsService.BilledSplitTextAsync",
         [Pm + "StaffUtilizationWindow.xaml.cs::ReadRows"] = "Staff",
         // Analytics
         [Bus + "Analytics/ProjectAnalyticsService.cs::LoadProjectRowsSync"] = "Analytics", [Bus + "Analytics/ProjectAnalyticsService.cs::LoadRevenueTimelineSync"] = "Analytics",
