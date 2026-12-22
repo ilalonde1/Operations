@@ -19,6 +19,10 @@ internal sealed record HomeTileVisibilityState(
     Visibility BusinessDevelopment,
     Visibility BdReports)
 {
+    /// <summary>The Compensation tile, from either route (the user's group, or the restricted fallback).</summary>
+    internal static Visibility CompensationTile(bool allowed)
+        => allowed && !PausedFeatures.Compensation ? Visibility.Visible : Visibility.Collapsed;
+
     internal static HomeTileVisibilityState ForSecurityLookupFailure() => new(
         Financials: Visibility.Collapsed,
         Compensation: Visibility.Collapsed,

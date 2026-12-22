@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Kor.Operations.Controls"
         xmlns:fin="clr-namespace:Kor.Operations.Financials"
+        xmlns:app="clr-namespace:Kor.Operations"
         xmlns:bus="clr-namespace:Kor.Operations.Financials;assembly=Kor.Operations.Business"
         Title="KOR Operations - Financials"
         WindowStartupLocation="CenterOwner"
@@ -454,7 +455,7 @@
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource OverviewWindowCard}" Margin="0"
-                                    Click="CollectionsBtn_Click"
+                                    Click="CollectionsBtn_Click" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}"
                                     AutomationProperties.Name="Collections"
                                     ToolTip="Open the Collections window — AR balances under legal recovery (lien / foreclosure / write-off) excluded from the regular AR aging alert.">
                                 <StackPanel>
@@ -1609,7 +1610,7 @@
                                          Text="{Binding ClientSearchText, UpdateSourceTrigger=PropertyChanged}"
                                          ToolTip="Filter by client name or ID"/>
                                 <Button Content="Open Collections Case"
-                                        Click="OpenClientCollectionsBtn_Click"
+                                        Click="OpenClientCollectionsBtn_Click" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}"
                                         IsEnabled="{Binding SelectedClientHasValue}"
                                         Style="{StaticResource Button.Secondary}"
                                         Padding="10,4"
@@ -1676,8 +1677,8 @@
                                  sub-block underneath, separated by a thin divider so it's
                                  visually distinct, not a sub-line. -->
                             <StackPanel>
-                                <TextBlock Text="ACTIVE AR, CLIENT JOBS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="Client jobs only (the Executive Summary's AR Outstanding is every job). Outstanding AR not on a non-Resolved collections case. The number to chase."/>
+                                <TextBlock Text="{x:Static fin:ArWording.HeadlineLabel}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
+                                           ToolTip="{x:Static fin:ArWording.HeadlineTip}"/>
                                 <TextBlock Text="{Binding ClientsOutstandingRegularDisplay}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                     <Run Text="Over 90 days since invoiced: "/>
@@ -1993,14 +1994,14 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
 
-                                    <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100">
+                                    <DataGridTextColumn Header="{x:Static fin:ArWording.ColumnHeader}" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Outstanding AR not on a non-Resolved collections case — the actively-recoverable balance for this client. The 'In Collections' column to the right is held separately (legal limbo)."/>
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.ClientColumnTip}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100">
+                                    <DataGridTextColumn Header="In Collections" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Portion on a non-Resolved collections case (Lien / Foreclosure / WriteOff / Open). Held separately from Active AR — different workflow."/>
@@ -2119,8 +2120,8 @@
                                     <Border Grid.Row="1" Grid.Column="0" Background="#FFF7ED" BorderBrush="#FED7AA" BorderThickness="1"
                                             CornerRadius="4" Padding="10,6" Margin="0,3,3,0">
                                         <StackPanel>
-                                            <TextBlock Text="ACTIVE AR" FontSize="9" FontWeight="SemiBold" Foreground="#9A3412"
-                                                       ToolTip="This client's open invoices on client jobs, not on a non-Resolved collections case."/>
+                                            <TextBlock Text="{x:Static fin:ArWording.ClientLabel}" FontSize="9" FontWeight="SemiBold" Foreground="#9A3412"
+                                                       ToolTip="{x:Static fin:ArWording.ClientTip}"/>
                                             <TextBlock Text="{Binding SelectedClient.OutstandingRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#EA580C"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
                                                        Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
@@ -2132,8 +2133,8 @@
                                     <Border Grid.Row="1" Grid.Column="1" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
                                             CornerRadius="4" Padding="10,6" Margin="3,3,0,0">
                                         <StackPanel>
-                                            <TextBlock Text="90+ AGED AR (ACTIVE)" FontSize="9" FontWeight="SemiBold" Foreground="#991B1B"
-                                                       ToolTip="The part of Active AR over 90 days old (excludes invoices on non-Resolved collections cases). Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                            <TextBlock Text="{x:Static fin:ArWording.AgedLabel}" FontSize="9" FontWeight="SemiBold" Foreground="#991B1B"
+                                                       ToolTip="{x:Static fin:ArWording.AgedTip}"/>
                                             <TextBlock Text="{Binding SelectedClient.Outstanding90PlusRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#DC2626"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
                                                        Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
@@ -2189,9 +2190,9 @@
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="Active AR" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100"
-                                                            ToolTipService.ToolTip="Open AR not on a non-Resolved collections case."/>
-                                        <DataGridTextColumn Header="In Collections" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100"
+                                        <DataGridTextColumn Header="{x:Static fin:ArWording.ColumnHeader}" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100"
+                                                            ToolTipService.ToolTip="{x:Static fin:ArWording.ProjectColumnTip}"/>
+                                        <DataGridTextColumn Header="In Collections" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100"
                                                             ToolTipService.ToolTip="Portion of this project's AR on a non-Resolved collections case. Held separately from Active AR.">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock">

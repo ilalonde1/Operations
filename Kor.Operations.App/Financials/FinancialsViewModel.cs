@@ -134,7 +134,7 @@ namespace Kor.Operations.Financials
         public string ClientsOutstandingInCollectionsDisplay => ClientsCollectionsSplitKnown
             ? ClientsOutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture)
             : $"unknown: {ClientsCollectionsSplitUnknownReason}. Total open AR {ClientsOutstanding.ToString("C0", CultureInfo.CurrentCulture)}";
-        public bool   ClientsCollectionsBlockVisible => ClientsHasCollectionsExposure || !ClientsCollectionsSplitKnown;
+        public bool   ClientsCollectionsBlockVisible => !PausedFeatures.Collections && (ClientsHasCollectionsExposure || !ClientsCollectionsSplitKnown);
         public int ClientsAtRiskCount => ClientRows.Count(c => c.HasArRisk);
         public int ClientsColdCount => ClientRows.Count(c => c.IsCold);
         public string TopClientName
