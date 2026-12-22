@@ -11,6 +11,10 @@ namespace Kor.Operations.PMTools
     public sealed class PmPerformanceSummaryRow
     {
         public string Pm { get; init; } = "";
+        /// <summary>Round 1, 24: the line for jobs with no manager in Deltek. It is in the totals, so the lines add up to the
+        /// jobs shown, and is not graded nor ranked, nor in any median or percentile the named managers are held against.</summary>
+        public const string NoManager = "No manager named";
+        public bool IsNamed { get; init; } = true;
         public int ProjectCount { get; init; }
         public double TotalFee { get; init; }
         public double TotalFeeBilled { get; init; }
@@ -92,7 +96,7 @@ namespace Kor.Operations.PMTools
         /// <summary>Weighted composite: Delivery 30% + Estimation 30% + Revenue 20% + AR 20%.</summary>
         public double PerformanceScore { get; set; }
 
-        public string PerformanceGrade => PerformanceScore switch
+        public string PerformanceGrade => !IsNamed ? "—" : PerformanceScore switch
         {
             >= 93 => "A+", >= 87 => "A", >= 83 => "A-",
             >= 77 => "B+", >= 73 => "B", >= 70 => "B-",
@@ -101,7 +105,7 @@ namespace Kor.Operations.PMTools
             _ => "F"
         };
 
-        public int GradeSortKey => PerformanceScore switch
+        public int GradeSortKey => !IsNamed ? 0 : PerformanceScore switch
         {
             >= 93 => 13, >= 87 => 12, >= 83 => 11,
             >= 77 => 10, >= 73 => 9, >= 70 => 8,
@@ -110,7 +114,7 @@ namespace Kor.Operations.PMTools
             _ => 1
         };
 
-        public string PerformanceColor => PerformanceScore switch
+        public string PerformanceColor => !IsNamed ? "#6B7280" : PerformanceScore switch
         {
             >= 83 => "#16A34A",
             >= 70 => "#2563EB",

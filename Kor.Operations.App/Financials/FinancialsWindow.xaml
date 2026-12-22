@@ -503,6 +503,8 @@
                                 Visibility="{Binding TotalsVisibility}"
                                 ToolTipService.InitialShowDelay="250"
                                 ToolTipService.ShowDuration="20000">
+                            <!-- Round 1, 27: the strip shrinks to fit a narrow window; its last figure (Team-Days Remaining) used to be cut off. -->
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -761,6 +763,7 @@
                         <TextBlock Text="{Binding Headline.TeamDaysRemaining, StringFormat={}{0:N2}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
                             </Grid>
+                            </Viewbox>
                         </Border>
 
             <!-- Portfolio Delivery Health -->
@@ -903,7 +906,7 @@
                             </StackPanel>
                         </ScrollViewer>
 
-                        <Grid Grid.Row="1">
+                        <Grid Grid.Row="1" Visibility="{Binding TotalsVisibility}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="5"/>
@@ -1746,7 +1749,7 @@
                     </Grid>
 
                     <!-- Master/detail layout -->
-                    <Grid Grid.Row="2">
+                    <Grid Grid.Row="2" Visibility="{Binding TotalsVisibility}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="3*"/>
                             <ColumnDefinition Width="5"/>
@@ -2499,7 +2502,7 @@
                     </Grid>
 
                     <!-- Bar chart: 24 months actuals + 12 months forecast -->
-                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10,6">
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10,6" Visibility="{Binding TotalsVisibility}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -2611,7 +2614,7 @@
                     </Border>
 
                     <!-- Monthly breakdown table -->
-                    <Border Grid.Row="3" Style="{StaticResource Card}" Padding="6" Margin="0,8,0,0">
+                    <Border Grid.Row="3" Style="{StaticResource Card}" Padding="6" Margin="0,8,0,0" Visibility="{Binding TotalsVisibility}">
                         <DataGrid AutoGenerateColumns="False"
                                   IsReadOnly="True"
                                   CanUserAddRows="False"

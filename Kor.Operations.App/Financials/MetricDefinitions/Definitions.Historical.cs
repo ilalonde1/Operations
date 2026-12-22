@@ -142,7 +142,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_PM_Pm", Category = "Analytics & Insights",
             DisplayName = "PM Summary Row",
-            Description = "One row per project manager: aggregated metrics across all visible projects for this PM. Filters (Status, Data, Search) are applied before grouping."
+            Description = "One row per project manager: aggregated metrics across all visible projects for this PM. Filters (Status, Data, Search) are applied before grouping. Jobs with no manager in Deltek are the last row, \"No manager named\": in the totals, not graded, and in no one's rank or median."
         };
         d["Hist_PM_ProjectCount"] = new FinancialMetricDefinition
         {

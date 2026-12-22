@@ -522,10 +522,14 @@ namespace Kor.Operations.Financials
         /// D02 / X36 (Codex 20 Dec): the totals show only once a load has finished. Before that the window showed the
         /// empty headline's zeros ("every KPI $0 on first open"); an empty hot list looked the same as not loaded.
         /// </summary>
-        public Visibility TotalsVisibility => _hasLoaded ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility TotalsVisibility => _hasLoaded && !IsSwitchingScope ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>Round 1, 23: another scope is being read. Its button is already lit, so the figures of the scope before
+        /// are not shown under it; they come back if the read fails (the button goes back with them).</summary>
+        internal bool IsSwitchingScope => _isLoading && _shownWatchlistOnly is bool shown && shown != _showWatchlistOnly;
 
         /// <summary>The Clients and Forecast pages, which are firm-wide: no message for an empty hot list there.</summary>
-        public Visibility NotLoadedVisibility => _hasLoaded ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility NotLoadedVisibility => TotalsVisibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>What the window is showing, in words, whenever the totals cannot speak for themselves.</summary>
         public string DataStateMessage
@@ -534,6 +538,8 @@ namespace Kor.Operations.Financials
             {
                 if (!_hasLoaded)
                     return _isLoading ? "Loading projects from Deltek…" : (string.IsNullOrWhiteSpace(_errorMessage) ? "Not loaded yet." : "Not loaded: see the message above, then Refresh.");
+                if (IsSwitchingScope)
+                    return _showWatchlistOnly ? "Loading the hot-list projects from Deltek…" : "Loading all active projects from Deltek…";
                 if (Rows.Count == 0)
                     return _shownWatchlistOnly == true
                         ? "No projects are on the Deltek hot list. Pick All active to see every active job."
@@ -678,7 +684,7 @@ namespace Kor.Operations.Financials
 
         public string StatusHint => _isLoading ? $"Loading... Refresh may take time ({DisplayTerms.Hours}/{DisplayTerms.FeeBilled})." : "";
 
-        public Visibility PortfolioVisibility => UtilizationRows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility PortfolioVisibility => UtilizationRows.Count > 0 && !IsSwitchingScope ? Visibility.Visible : Visibility.Collapsed;
 
         public int PortfolioCriticalCount { get; private set; }
         public int PortfolioAtRiskCount { get; private set; }
@@ -757,6 +763,7 @@ namespace Kor.Operations.Financials
             _isLoading = true;
             ErrorMessage = "";
             NotifyLoadState();
+            if (IsSwitchingScope) ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", null);
 
             try
             {
@@ -827,6 +834,7 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(TopClientPercentOfTotal));
 
                 RecalcPortfolio();
+                NotifyLoadState();   // the new scope's rows are in: its totals show now, not after the summary below
                 await PersistSnapshotAndLoadTrendAsync(scopeKey, version, ct);
                 if (version != _requestVersion) return;
                 BuildUtilizationPmOptions(snap.Rows);
@@ -837,7 +845,8 @@ namespace Kor.Operations.Financials
                 await ExecutiveSummary.RefreshAsync(
                     forceRefresh,
                     existingSnapshot: snap,
-                    existingTrend: PortfolioTrend.ToArray(),
+                    // A trend that could not be read is asked for again there, which says so if it fails (not "no history").
+                    existingTrend: _trendRead ? PortfolioTrend.ToArray() : null,
                     existingUtilRows: UtilizationRows.ToArray(),
                     ct,
                     scopeKey);
@@ -868,16 +877,17 @@ namespace Kor.Operations.Financials
                     ErrorMessage += "\n\nThe budgets keep the earlier rates; press Recalculate to try the new ones again.";
                 RevertScopeToShownRows(ErrorMessage);
 
-                // Executive Summary should still render per-card "Data unavailable" instead of hard-failing.
+                // Executive Summary should still render per-card "Data unavailable" instead of hard-failing. With rows still on
+                // screen it is built from those, as the tab does (D03), so the two pages agree.
                 try
                 {
                     await ExecutiveSummary.RefreshAsync(
                         forceRefresh: false,
-                        existingSnapshot: null,
-                        existingTrend: PortfolioTrend.ToArray(),
-                        existingUtilRows: UtilizationRows.ToArray(),
+                        existingSnapshot: LastSnapshot,
+                        existingTrend: LastSnapshot is not null && _trendRead ? PortfolioTrend.ToArray() : null,
+                        existingUtilRows: LastSnapshot is null ? null : UtilizationRows.ToArray(),
                         ct,
-                        TrendScope);
+                        ShownScopeKey);
                 }
                 catch (Exception fallbackEx)
                 {
@@ -911,6 +921,7 @@ namespace Kor.Operations.Financials
             if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
             {
                 ShowWatchlistOnly = shown;
+                ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);
                 if (!string.IsNullOrEmpty(error))
                     ErrorMessage = error + $"\n\nThe window still shows the {(shown ? "hot list" : "all active")} projects.";
             }
@@ -927,6 +938,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ClientCountDisplay));
             OnPropertyChanged(nameof(DataStateMessage));
             OnPropertyChanged(nameof(DataStateVisibility));
+            OnPropertyChanged(nameof(PortfolioVisibility));
         }
 
         /// <summary>
@@ -1032,8 +1044,11 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(PortfolioRiskExposureFee));
         }
 
+        private bool _trendRead = true;
+
         private async Task PersistSnapshotAndLoadTrendAsync(string scope, int version, CancellationToken ct)
         {
+            _trendRead = true;
             if (UtilizationRows.Count <= 0)
             {
                 PortfolioTrend.Clear();
@@ -1065,8 +1080,10 @@ namespace Kor.Operations.Financials
                         s.TotalProjects));
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                Serilog.Log.Warning(ex, "Financials: the portfolio trend for {Scope} could not be saved or read.", scope);
+                if (version == _requestVersion) _trendRead = false;
                 // Non-fatal: Financials data can still be displayed without persistence/trend. An overtaken load's failure
                 // or cancellation leaves the newer load's trend alone.
                 if (version == _requestVersion) PortfolioTrend.Clear();

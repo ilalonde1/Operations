@@ -16,12 +16,12 @@ namespace Kor.Operations.PMTools
         // where by its header list. Pinned against the workbooks the copies wrote: PmToolsExportTests.
 
         internal static void ExportUtilization(string path, string label, bool isEngineering,
-            IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate)
+            IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate, string basis)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add($"{label} Utilization");
 
-            WriteTitle(ws, $"{label} Capacity — {DateTime.Now:MMM d, yyyy}", 5);
+            WriteTitle(ws, $"{label} Capacity — {DateTime.Now:MMM d, yyyy}", 5, basis);
 
             string[] headers = isEngineering
                 ? new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee", "% Billed", "Eng Budget", "Eng Hours", "Remaining", "% Used", "Fee/Hrs", "Billed/Hrs", "Risk" }
@@ -71,7 +71,7 @@ namespace Kor.Operations.PMTools
             WriteRiskCell(ws.Cell(ri, 14), risk);
         }
 
-        internal static void ExportPmGroups(string path, IReadOnlyList<PmGroupViewModel> groups, bool byDraftingManager = false, bool byDrafter = false)
+        internal static void ExportPmGroups(string path, IReadOnlyList<PmGroupViewModel> groups, string basis, bool byDraftingManager = false, bool byDrafter = false)
         {
             using var wb = new XLWorkbook();
             // Spec R14: when the screen is grouped by drafting manager, say so - the group name
@@ -79,7 +79,7 @@ namespace Kor.Operations.PMTools
             var groupLabel = byDrafter ? "Drafter Groups" : byDraftingManager ? "Drafting Mgr Groups" : "PM Groups";
             var ws = wb.Worksheets.Add(groupLabel);
 
-            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5);
+            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, basis);
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
                                   "Fee", "% Billed", "Unbilled",
@@ -121,12 +121,13 @@ namespace Kor.Operations.PMTools
         internal static void ExportMeeting(string path, string dateLabel,
             IReadOnlyList<PmGroupViewModel> groups,
             IReadOnlyDictionary<string, WorkloadMeetingProjectRow> priorityByWbs1,
-            string? overallNotes)
+            string? overallNotes,
+            string basis)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
 
-            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6);
+            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, basis);
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
                                   "Fee", "% Billed", "Unbilled",
@@ -251,13 +252,18 @@ namespace Kor.Operations.PMTools
             return sumRow;
         }
 
-        private static void WriteTitle(IXLWorksheet ws, string title, int mergeColumns)
+        private static void WriteTitle(IXLWorksheet ws, string title, int mergeColumns, string basis)
         {
             var cell = ws.Cell(1, 1);
             cell.Value = title;
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontSize = 14;
             ws.Range(1, 1, 1, mergeColumns).Merge();
+            // Round 1, 27: which jobs and which currency, in the blank line above the headings (merged, so it does not
+            // widen the first column).
+            ws.Cell(2, 1).Value = basis;
+            ws.Cell(2, 1).Style.Font.Italic = true;
+            ws.Range(2, 1, 2, 14).Merge();
         }
 
         private static void WriteHeaderRow(IXLWorksheet ws, int row, string[] headers)

@@ -110,13 +110,37 @@ namespace Kor.Operations.Financials
 
         public string ScopeLabel { get; private set; } = "";
         public int ScopeProjectCount { get; private set; }
-        public string ScopeEcho => string.IsNullOrEmpty(ScopeLabel) ? "" : $"Scope: {ScopeLabel}  {ScopeProjectCount:N0} projects";
+        public string ScopeEcho => string.IsNullOrEmpty(ScopeLabel) ? "" : _scopeCountKnown ? $"Scope: {ScopeLabel}  {ScopeProjectCount:N0} projects" : $"Scope: {ScopeLabel}";
+        private bool _scopeCountKnown = true;
+
+        // Round 1, 23: the scope the figures on screen were built for (null before the first build). When the scope is
+        // switched they are not shown under the new name; they come back with the new figures, or when the scope goes back.
+        private string? _figuresScope;
+        private bool FiguresAreForScope => _figuresScope is null
+            ? Kpis.Count + Trends.Count + Alerts.Count > 0
+            : string.Equals(_figuresScope, ScopeLabel, StringComparison.Ordinal);
+        public Visibility FiguresVisibility => FiguresAreForScope ? Visibility.Visible : Visibility.Collapsed;
+        public string FiguresMessage => FiguresAreForScope ? ""
+            : _refreshFailed ? "The Executive Summary could not be read. Press Refresh to try again."
+            : string.IsNullOrEmpty(ScopeLabel) ? "Loading the figures…" : $"Loading the {ScopeLabel} figures…";
+        public Visibility FiguresMessageVisibility => FiguresAreForScope ? Visibility.Collapsed : Visibility.Visible;
+        private bool _refreshFailed;
+
+        private void NotifyFigures()
+        {
+            OnPropertyChanged(nameof(FiguresVisibility));
+            OnPropertyChanged(nameof(FiguresMessage));
+            OnPropertyChanged(nameof(FiguresMessageVisibility));
+        }
         public Visibility ScopeEchoVisibility => string.IsNullOrEmpty(ScopeLabel) ? Visibility.Collapsed : Visibility.Visible;
 
-        public void SetScope(string label, int count)
+        /// <param name="count">Null while the scope's projects are still being read.</param>
+        public void SetScope(string label, int? count)
         {
             ScopeLabel = label ?? "";
-            ScopeProjectCount = Math.Max(0, count);
+            _scopeCountKnown = count is not null;
+            ScopeProjectCount = Math.Max(0, count ?? 0);
+            NotifyFigures();
             OnPropertyChanged(nameof(ScopeLabel));
             OnPropertyChanged(nameof(ScopeProjectCount));
             OnPropertyChanged(nameof(ScopeEcho));
@@ -160,8 +184,11 @@ namespace Kor.Operations.Financials
         {
             // D03 (Codex 20 Dec): the newest request wins; a forced refresh while another load runs is no longer dropped.
             var version = ++_requestVersion;
+            var scope = ScopeLabel;
             _statusHint = "Loading...";
+            _refreshFailed = false;
             OnPropertyChanged(nameof(StatusHint));
+            NotifyFigures();
 
             try
             {
@@ -170,6 +197,8 @@ namespace Kor.Operations.Financials
                 if (version != _requestVersion) return;
 
                 Apply(result);
+                _figuresScope = scope;
+                NotifyFigures();
                 _lastUpdated = result.GeneratedAt;
                 _statusHint = "";
                 OnPropertyChanged(nameof(LastUpdatedDisplay));
@@ -187,6 +216,8 @@ namespace Kor.Operations.Financials
                 if (version != _requestVersion) return;
                 Serilog.Log.Error(ex, "ExecutiveSummaryViewModel.Refresh failed.");
                 _statusHint = "Data unavailable (summary refresh failed).";
+                _refreshFailed = true;
+                NotifyFigures();
                 OnPropertyChanged(nameof(StatusHint));
             }
             finally
@@ -256,6 +287,11 @@ namespace Kor.Operations.Financials
 
             var sb = new StringBuilder();
             sb.AppendLine("Source: Executive Summary KPIs (Deltek + portfolio store)");
+            if (!FiguresAreForScope)
+            {
+                sb.AppendLine("No figures are shown: " + FiguresMessage);
+                return sb.ToString();
+            }
             if (_lastUpdated.HasValue)
                 sb.AppendLine($"Last updated: {_lastUpdated.Value.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
             if (MaxPostedPeriod.HasValue)
@@ -375,6 +411,12 @@ namespace Kor.Operations.Financials
             {
                 sb.AppendLine($"**Scope:** {ScopeLabel} · {ScopeProjectCount:N0} projects");
                 sb.AppendLine();
+            }
+
+            if (!FiguresAreForScope)
+            {
+                sb.AppendLine("No figures are shown: " + FiguresMessage);
+                return sb.ToString();
             }
 
             if (!string.IsNullOrEmpty(SchemaDriftBanner))

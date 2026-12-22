@@ -31,7 +31,7 @@ internal static class WorkloadMeetingReport
     internal static string Subject(DateTime meetingDate) => $"Workload Meeting - {meetingDate:MMMM d, yyyy} - jobs and who is on them";
 
     internal static string Html(DateTime meetingDate, DateTime today, int weeks, IReadOnlyList<Job> jobs,
-                                string? overallNotes, IReadOnlyList<string>? notAddressed = null)
+                                string? overallNotes, IReadOnlyList<string>? notAddressed = null, bool staffDirectoryRead = true)
     {
         var prioritised = jobs.Where(j => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(j.Priority)).ToList();
         // D09 (row 2451): the window's own partition, so the email lists what the screen listed.
@@ -43,7 +43,7 @@ internal static class WorkloadMeetingReport
         sb.Append($"<p style=\"margin:0 0 16px 0;color:#4B5563;\">{prioritised.Count} prioritised jobs &middot; {due.Count} due in the next {weeks} weeks &middot; {noDate.Count} with no deadline in Deltek</p>");
 
         if (notAddressed is { Count: > 0 })
-            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed (no email in the staff directory): {E(string.Join(", ", notAddressed))}</p>");
+            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed ({(staffDirectoryRead ? "no email in the staff directory" : "the staff directory could not be read")}): {E(string.Join(", ", notAddressed))}</p>");
 
         Heading(sb, $"Due in the next {weeks} weeks");
         if (due.Count == 0)

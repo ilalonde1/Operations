@@ -15,8 +15,8 @@ public static class PmPerformanceService
     internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager, bool scoreOnDrafting)
     {
         var groups = visible
-            .Where(r => !string.IsNullOrWhiteSpace(manager(r)))
-            .GroupBy(r => manager(r)!, StringComparer.OrdinalIgnoreCase)
+            // Round 1, 24: a job with no manager was dropped without a word (the drafting managers' view held 432 of 2,239 jobs).
+            .GroupBy(r => string.IsNullOrWhiteSpace(manager(r)) ? "" : manager(r)!, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var rows = g.ToList();
@@ -43,7 +43,8 @@ public static class PmPerformanceService
 
                 return new PmPerformanceSummaryRow
                 {
-                    Pm = g.Key,
+                    Pm = g.Key.Length > 0 ? g.Key : PmPerformanceSummaryRow.NoManager,
+                    IsNamed = g.Key.Length > 0,
                     ProjectCount = rows.Count,
                     TotalFee = rows.Sum(r => r.TotalFee),
                     TotalFeeBilled = rows.Sum(r => r.FeeBilled),
@@ -72,11 +73,12 @@ public static class PmPerformanceService
                     PctBilledWithin6Months = pctIn6,
                 };
             })
-            .OrderByDescending(r => r.TotalFee)
+            .OrderBy(r => !r.IsNamed)   // after the people, whatever its fee
+            .ThenByDescending(r => r.TotalFee)
             .ToList();
 
         // The row holds the eng-or-drafting choice (RankedEstimationError); the score and the detail both read it.
-        PerformanceScoring.ScorePmDmGroups(groups, r => r.RankedEstimationError);
+        PerformanceScoring.ScorePmDmGroups(groups.Where(r => r.IsNamed).ToList(), r => r.RankedEstimationError);
         return groups;
     }
 

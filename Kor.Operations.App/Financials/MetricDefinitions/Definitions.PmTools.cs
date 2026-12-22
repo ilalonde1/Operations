@@ -10,11 +10,11 @@ internal static partial class FinancialMetricDefinitions
         d["PmTools_ActiveProjects"] = new FinancialMetricDefinition
         {
             Key = "PmTools_ActiveProjects", Category = "PM",
-            DisplayName = "Active Projects",
+            DisplayName = "Hot-List / Active Projects",
             Description =
-                "WHAT:\nTotal number of active projects currently tracked in the PM Tools dashboard.\n\n" +
+                "WHAT:\nNumber of projects in the scope shown: the Deltek hot list, or every active job when All Active was picked in the Workload Meeting window. The line above the figures says which.\n\n" +
                 "WHY IT MATTERS:\nProvides a quick read on portfolio size and overall workload volume.\n\n" +
-                "HOW IT IS CALCULATED:\nCounts all projects returned from the Deltek watchlist query."
+                "HOW IT IS CALCULATED:\nCounts the active Deltek projects in that scope."
         };
         d["PmTools_AtRiskCritical"] = new FinancialMetricDefinition
         {
@@ -57,9 +57,9 @@ internal static partial class FinancialMetricDefinitions
             Key = "PmTools_FeeRemaining", Category = "PM",
             DisplayName = "Fee Remaining",
             Description =
-                "WHAT:\nTotal unbilled fee across all watchlist projects.\n\n" +
+                "WHAT:\nTotal unbilled fee, in CAD, across the projects in the scope shown (the Deltek hot list, or all active jobs).\n\n" +
                 "WHY IT MATTERS:\nShows the portfolio backlog, meaning work already under contract but not yet billed.\n\n" +
-                "HOW IT IS CALCULATED:\nSum of (Contract Fee - Fee Billed) for every active watchlist project.",
+                "HOW IT IS CALCULATED:\nSum of (Contract Fee - Fee Billed) for every project in that scope.",
             Formula = "SUM(Fee - FeeBilled)"
         };
         d["PmTools_EngBudget"] = new FinancialMetricDefinition

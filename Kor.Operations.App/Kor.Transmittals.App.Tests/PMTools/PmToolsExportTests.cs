@@ -27,6 +27,11 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// </summary>
 public sealed class PmToolsExportTests
 {
+    /// <summary>Round 1, 27: the line under the title. It is not in the dumps taken before it existed (row 2 is left out of the
+    /// comparison); EveryWorkbook_SaysItsScopeAndItsCurrency reads it.</summary>
+    private const string Basis = "Deltek hot list only: 3 jobs, not every active job. Amounts in CAD; US jobs converted at 1.36 CAD per USD.";
+    private static readonly System.Text.RegularExpressions.Regex BasisRow = new("^[A-N]2 ");
+
     private static FinancialsProjectRow Project(string wbs1, string pm, double fee, double billed, double engBudget, double engHrs,
                                                 double draftBudget, double draftHrs) => new()
     {
@@ -70,12 +75,12 @@ public sealed class PmToolsExportTests
             ["eng"] = Path.Combine(dir, "eng.xlsx"), ["draft"] = Path.Combine(dir, "draft.xlsx"),
             ["groups"] = Path.Combine(dir, "groups.xlsx"), ["meeting"] = Path.Combine(dir, "meeting.xlsx"),
         };
-        PmToolsExportService.ExportUtilization(paths["eng"], "Engineering", true, Projects.Select(UtilizationRow.FromProject).ToList(), null, 1.36);
-        PmToolsExportService.ExportUtilization(paths["draft"], "Drafting", false, null, Projects.Select(DraftUtilizationRow.FromProject).ToList(), 1.36);
-        PmToolsExportService.ExportPmGroups(paths["groups"], groups);
-        PmToolsExportService.ExportMeeting(paths["meeting"], "Nov 30, 2026", groups, priority, "overall");
+        PmToolsExportService.ExportUtilization(paths["eng"], "Engineering", true, Projects.Select(UtilizationRow.FromProject).ToList(), null, 1.36, Basis);
+        PmToolsExportService.ExportUtilization(paths["draft"], "Drafting", false, null, Projects.Select(DraftUtilizationRow.FromProject).ToList(), 1.36, Basis);
+        PmToolsExportService.ExportPmGroups(paths["groups"], groups, Basis);
+        PmToolsExportService.ExportMeeting(paths["meeting"], "Nov 30, 2026", groups, priority, "overall", Basis);
         // The title row carries today's date; take it out of the comparison.
-        return paths.ToDictionary(kv => kv.Key, kv => string.Join("\n", Dump(kv.Value).Split('\n').Where(l => !l.StartsWith("A1 "))));
+        return paths.ToDictionary(kv => kv.Key, kv => string.Join("\n", Dump(kv.Value).Split('\n').Where(l => !l.StartsWith("A1 ") && !BasisRow.IsMatch(l))));
     }
 
     [Fact]
@@ -132,10 +137,10 @@ public sealed class PmToolsExportTests
             var groups = new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) };
             switch (workbook)
             {
-                case "eng": PmToolsExportService.ExportUtilization(path, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36); break;
-                case "draft": PmToolsExportService.ExportUtilization(path, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36); break;
-                case "groups": PmToolsExportService.ExportPmGroups(path, groups); break;
-                default: PmToolsExportService.ExportMeeting(path, "Dec 21, 2026", groups, new Dictionary<string, WorkloadMeetingProjectRow>(), null); break;
+                case "eng": PmToolsExportService.ExportUtilization(path, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36, Basis); break;
+                case "draft": PmToolsExportService.ExportUtilization(path, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36, Basis); break;
+                case "groups": PmToolsExportService.ExportPmGroups(path, groups, Basis); break;
+                default: PmToolsExportService.ExportMeeting(path, "Dec 21, 2026", groups, new Dictionary<string, WorkloadMeetingProjectRow>(), null, Basis); break;
             }
             using var wb = new XLWorkbook(path);
             var ws = wb.Worksheet(1);
@@ -174,9 +179,9 @@ public sealed class PmToolsExportTests
         try
         {
             var (capacity, groups) = (Path.Combine(dir, "capacity.xlsx"), Path.Combine(dir, "groups.xlsx"));
-            if (engineering) PmToolsExportService.ExportUtilization(capacity, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36);
-            else PmToolsExportService.ExportUtilization(capacity, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36);
-            PmToolsExportService.ExportPmGroups(groups, new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) });
+            if (engineering) PmToolsExportService.ExportUtilization(capacity, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36, Basis);
+            else PmToolsExportService.ExportUtilization(capacity, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36, Basis);
+            PmToolsExportService.ExportPmGroups(groups, new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) }, Basis);
 
             double Cell(string path, string header)
             {

@@ -220,7 +220,13 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
+            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" Visibility="{Binding DataStateVisibility}">
+                <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"/>
+            </Border>
+            <Border Grid.Row="0" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" Visibility="{Binding FiguresVisibility}">
+                <StackPanel>
+                <!-- Round 1, 18: the figures below are the hot list's unless this says otherwise. -->
+                <TextBlock Text="{Binding ScopeText}" FontWeight="SemiBold" FontSize="12" Foreground="#92400E" Margin="0,0,0,6" TextWrapping="Wrap"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -234,7 +240,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Margin="0,0,24,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PmTools_ActiveProjects}" Cursor="Hand">
-                            <TextBlock Text="Active Projects" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
+                            <TextBlock Text="{Binding ProjectCountLabel}" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
                             <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                 <TextBlock Style="{StaticResource InfoIconText}"/>
                             </Border>
@@ -328,11 +334,12 @@
                         <TextBox Width="220" MinHeight="32" VerticalContentAlignment="Center" Text="{Binding ProjectSearchText, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                 </Grid>
+                </StackPanel>
             </Border>
 
             <!-- Portfolio Delivery Health (mirrors Financials → Overview bar so the same calculator
                  surfaces the same numbers in both windows). -->
-            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8">
+            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" Visibility="{Binding FiguresVisibility}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -424,7 +431,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,16">
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,16" Visibility="{Binding FiguresVisibility}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>

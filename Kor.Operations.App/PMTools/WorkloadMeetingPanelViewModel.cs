@@ -72,7 +72,11 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         SaveMeetingCommand = new AsyncRelayCommand(_ => SaveMeetingAsync());
         ToggleMeetingModeCommand = new AsyncRelayCommand(_ => { IsMeetingMode = !IsMeetingMode; return Task.CompletedTask; });
         PriorityProjects = new ObservableCollection<WorkloadMeetingProjectRow>();
-        PriorityProjects.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasPriorityProjects));
+        PriorityProjects.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(HasPriorityProjects));
+            OnPropertyChanged(nameof(ShowNoPrioritiesYet));
+        };
         // Round 52: chips summarize the selected meeting's priorities (P1 ×3 …).
         // CurrentProjects is only ever mutated on the dispatcher, so one hook
         // covers every rebuild path (load, selection change, upsert refresh).
@@ -104,16 +108,56 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             var previousMeeting = _selectedMeeting;
             _selectedMeeting = value;
             OnPropertyChanged();
+            // Round 1, 26 and 23: the other meeting's priorities and notes go at once; its own text came with the list. They
+            // used to stay under the new date until its rows were read, and for good when that read failed. Notes still on
+            // their way to the database are held apart (_pendingProjectNotes, _pendingNotesValue) and are flushed below.
+            ShowMeetingWithoutRows(value);
             OnPropertyChanged(nameof(IsCurrentMeeting));
             OnPropertyChanged(nameof(IsViewingPastMeeting));
+            OnPropertyChanged(nameof(MeetingHeading));
             var gen = System.Threading.Interlocked.Increment(ref _meetingSelectionGeneration);
             _ = HandleSelectedMeetingChangedAsync(previousMeeting, value, gen);
         }
     }
 
-    public bool IsCurrentMeeting => SelectedMeeting != null && Meetings.Count > 0 && SelectedMeeting.Id == Meetings[0].Id;
+    /// <summary>The latest meeting, with its rows read: the only one that can be edited. While its rows could not be read it
+    /// is not editable, or a note typed on a job would replace the one in the database that was never shown.</summary>
+    public bool IsCurrentMeeting => !_meetingUnread && IsLatestSelected;
 
-    public bool IsViewingPastMeeting => SelectedMeeting != null && Meetings.Count > 0 && !IsCurrentMeeting;
+    private bool IsLatestSelected => SelectedMeeting != null && Meetings.Count > 0 && SelectedMeeting.Id == Meetings[0].Id;
+
+    public bool IsViewingPastMeeting => SelectedMeeting != null && Meetings.Count > 0 && !IsLatestSelected;
+
+    // Round 1, 26: true after a read of the selected meeting (or of the meeting list) failed, until one succeeds.
+    private bool _meetingUnread;
+
+    private void SetMeetingUnread(bool unread)
+    {
+        _meetingUnread = unread;
+        OnPropertyChanged(nameof(IsCurrentMeeting));
+        OnPropertyChanged(nameof(IsViewingPastMeeting));
+        OnPropertyChanged(nameof(ShowNoPrioritiesYet));
+        OnPropertyChanged(nameof(MeetingHeading));
+    }
+
+    public string MeetingHeading => _selectedMeeting is { } m ? $"Workload Meeting — {m.MeetingDate:MMMM d, yyyy}"
+        : _meetingUnread ? "Workload Meeting — (the meetings could not be read)"
+        : "Workload Meeting — (no meeting yet)";
+
+    /// <summary>"No priorities set yet" is said of a meeting that was read, never of one that was not.</summary>
+    public bool ShowNoPrioritiesYet => !HasPriorityProjects && !_meetingUnread;
+
+    private void ShowMeetingWithoutRows(WorkloadMeeting? meeting)
+    {
+        _suppressMeetingNotesSave = true;
+        try
+        {
+            ReplaceCurrentProjects(Array.Empty<WorkloadMeetingProject>());
+            RefreshPriorityProjects();
+            MeetingNotes = meeting?.Notes ?? string.Empty;
+        }
+        finally { _suppressMeetingNotesSave = false; }
+    }
 
     public string MeetingNotes
     {
@@ -327,6 +371,8 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     private int _lookAheadWeeks = 2;
     private int _laterThanWindowCount;
     private string? _deadlinesError;
+    private bool _deadlinesRead;   // false until a Deltek read of the deadlines has landed, and after one that failed
+    private string? _jobNamesError;
 
     /// <summary>The window choices offered (spec D3).</summary>
     public int[] LookAheadChoices { get; } = { 2, 3, 4, 6 };
@@ -352,7 +398,44 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public bool HasNoDeadlineProjects => NoDeadlineProjects.Count > 0;
 
-    public string NoDeadlineTitle => $"No deadline in Deltek ({NoDeadlineProjects.Count})";
+    /// <summary>Round 1, 20: without a read of the deadlines, nobody can say that a job has none in Deltek.</summary>
+    public string NoDeadlineTitle => _deadlinesRead ? $"No deadline in Deltek ({NoDeadlineProjects.Count})"
+        : $"Prioritised, deadlines not read ({NoDeadlineProjects.Count})";
+
+    public string NoDeadlineNote => _deadlinesRead
+        ? "Prioritised, but no deadline dated today or later in Deltek. Enter the next deadline in the project's Deadlines grid in Deltek to place the job above."
+        : HasDeadlinesError ? "The deadlines could not be read from Deltek, so these jobs may well have one. Press Refresh to try again."
+        : "The deadlines are still being read from Deltek.";
+
+    /// <summary>"Nothing due in this window" is said only when the deadlines were read.</summary>
+    public bool ShowNothingDue => _deadlinesRead && !HasDueProjects;
+
+    /// <summary>Round 1, 22: set while names and PMs of jobs outside the grid could not be read.</summary>
+    public string? JobNamesError
+    {
+        get => _jobNamesError;
+        set
+        {
+            if (_jobNamesError == value) return;
+            _jobNamesError = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasJobNamesError));
+        }
+    }
+
+    /// <summary>True while names and PMs of jobs outside the grid are on their way: no report without them.</summary>
+    internal bool JobNamesReading { get; set; }
+
+    public bool HasJobNamesError => !string.IsNullOrEmpty(_jobNamesError);
+
+    /// <summary>Why the report email cannot be drafted now, or null when everything it says was read (round 1, 20).</summary>
+    public string? ReportRefusal =>
+        _meetingUnread ? "The report was not drafted: this meeting's priorities could not be read."
+        : HasDeadlinesError ? "The report was not drafted: the deadlines could not be read from Deltek, and the report would tell the PMs that their jobs have none. Press Refresh, then try again."
+        : !_deadlinesRead ? "The report was not drafted: the deadlines are still being read from Deltek. Try again in a moment."
+        : JobNamesReading ? "The report was not drafted: the names and PMs of some jobs are still being read from Deltek. Try again in a moment."
+        : HasJobNamesError ? "The report was not drafted. " + _jobNamesError
+        : null;
 
     public string LaterThanWindowText => _laterThanWindowCount == 0
         ? ""
@@ -381,7 +464,11 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
     public void SetDeadlines(Kor.Operations.Financials.ProjectDeadlines? deadlines, string? error = null)
     {
         _deadlines = deadlines ?? Kor.Operations.Financials.ProjectDeadlines.None;
+        _deadlinesRead = deadlines is not null;
         DeadlinesError = error;
+        OnPropertyChanged(nameof(NoDeadlineTitle));
+        OnPropertyChanged(nameof(NoDeadlineNote));
+        OnPropertyChanged(nameof(ShowNothingDue));
     }
 
     private void RebuildDueLists()
@@ -395,6 +482,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         OnPropertyChanged(nameof(HasDueProjects));
         OnPropertyChanged(nameof(HasNoDeadlineProjects));
         OnPropertyChanged(nameof(NoDeadlineTitle));
+        OnPropertyChanged(nameof(ShowNothingDue));
         OnPropertyChanged(nameof(LaterThanWindowText));
     }
 
@@ -762,6 +850,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
                 if (meetings.Count == 0)
                 {
+                    await _dispatcher.InvokeAsync(() => SetMeetingUnread(false));   // read, and there is none yet
                     await ApplyMeetingSelectionAsync(null, Array.Empty<WorkloadMeetingProject>(), gen).ConfigureAwait(false);
                     return;
                 }
@@ -772,8 +861,19 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             }
             catch (Exception ex)
             {
-                MeetingError = "Failed to load meetings. Check your connection.";
                 _logger.LogError(ex, "Failed to load workload meetings.");
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    // Rows of a meeting still in the list are its own, read earlier; anything else on screen was not read.
+                    if (_selectedMeeting is null || !Meetings.Contains(_selectedMeeting))
+                    {
+                        _selectedMeeting = null;
+                        OnPropertyChanged(nameof(SelectedMeeting));
+                        ShowMeetingWithoutRows(null);
+                        SetMeetingUnread(true);
+                    }
+                    MeetingError = "The meetings could not be read, so no priorities are shown. Check your connection, then close and reopen this window.";
+                });
             }
         }).ConfigureAwait(false);
         ActivityText = string.Empty;
@@ -807,8 +907,14 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 }
                 catch (Exception ex)
                 {
-                    MeetingError = "Failed to load meeting data.";
                     _logger.LogError(ex, "Failed to load workload meeting projects for meeting {MeetingId}.", currentMeeting.Id);
+                    await _dispatcher.InvokeAsync(() =>
+                    {
+                        if (System.Threading.Interlocked.Read(ref _meetingSelectionGeneration) != gen) return;   // another is shown now
+                        ShowMeetingWithoutRows(currentMeeting);
+                        SetMeetingUnread(true);
+                        MeetingError = $"The priorities and project notes of the {currentMeeting.MeetingDate:MMMM d, yyyy} meeting could not be read, so none are shown. Pick another meeting and come back to try again.";
+                    });
                 }
             }).ConfigureAwait(false);
             ActivityText = string.Empty;
@@ -1242,8 +1348,10 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
                 RefreshPriorityProjects();
 
                 MeetingNotes = meeting?.Notes ?? string.Empty;
+                if (meeting != null) SetMeetingUnread(false);
                 OnPropertyChanged(nameof(IsCurrentMeeting));
                 OnPropertyChanged(nameof(IsViewingPastMeeting));
+                OnPropertyChanged(nameof(MeetingHeading));
             }
             finally
             {
