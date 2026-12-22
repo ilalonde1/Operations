@@ -133,7 +133,22 @@ namespace Kor.Operations.PMTools
         async Task IPmToolsReloadParticipant.AfterGroupsBuiltAsync(CancellationToken ct)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closingCts.Token);
+            _jobNames.TryAgain();   // a reload may retry names a failed read left out
             await LoadDeadlinesAsync(linked.Token);
+        }
+
+        // Round 1, 22: names, PMs and drafting managers of the meeting's jobs that are not in the grid (off the hot list,
+        // or no longer active), read by job number.
+        private readonly MeetingJobNames _jobNames = new((wbs1s, ct) =>
+            Kor.Operations.Services.AppServices.Get<FinancialsService>().GetJobNamesAsync(wbs1s, ct));
+
+        private async void ReadMissingJobNames(System.Collections.Generic.IReadOnlyDictionary<string, PmProjectRow> inGrid)
+        {
+            // Not before the grid has loaded: until then every job would look missing.
+            if (!_vm.HasLoaded && _vm.ErrorMessage.Length == 0) return;
+            var missing = _meetingPanel.CurrentProjects.Select(p => p.Wbs1).Where(w => !inGrid.ContainsKey(w)).ToList();
+            if (await _jobNames.ReadAsync(missing, _closingCts.Token) && !_closingCts.IsCancellationRequested)
+                SyncMeetingPrioritiesToRows();
         }
 
         private async void RefreshBtn_Click(object sender, RoutedEventArgs e) => await ReloadAsync(forceRefresh: true);
@@ -237,9 +252,7 @@ namespace Kor.Operations.PMTools
         {
             _meetingPanel.ShowDraftingDetail = true;
             if (_recentDraftersTask is null || _recentDraftersTask.IsFaulted) LoadRecentDraftersInBackground();
-            try { _vm.SetRecentDrafters(await _recentDraftersTask!); }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Workload Meeting: recent drafters read failed; every job shows under 'no drafting hours'."); }
-            _vm.GroupByDrafter = true;
+            await WorkloadMeetingWindowFlow.GroupByDrafterAsync(_vm, () => _recentDraftersTask!);
         }
 
         private Task<System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>>>? _recentDraftersTask;
@@ -301,8 +314,9 @@ namespace Kor.Operations.PMTools
                 var groups = _vm.PmGroups.ToList();
                 var byDm = _vm.GroupByDraftingManager;
                 var byDrafter = _vm.GroupByDrafter;
+                var basis = _vm.ExportBasis;
                 await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
-                    () => Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, byDm, byDrafter)),
+                    () => Task.Run(() => PmToolsExportService.ExportPmGroups(path, groups, basis, byDm, byDrafter)),
                     () => OpenExportedWorkbook(path),
                     ShowExportFailed);
             }
@@ -343,39 +357,9 @@ namespace Kor.Operations.PMTools
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                var projects = ProjectsByWbs1();
-
-                var jobs = _meetingPanel.PriorityProjects.ToList().Select(p =>
-                {
-                    projects.TryGetValue(p.Wbs1, out var proj);
-                    return new WorkloadMeetingReport.Job(
-                        p.Wbs1, proj?.Name ?? p.ProjectName, p.Priority,
-                        proj?.Pm ?? p.PmName, proj?.DraftingManager ?? p.DraftingManagerName,
-                        p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes);
-                }).ToList();
-
-                var emailsByName = (System.Collections.Generic.IReadOnlyDictionary<string, string>)
-                    new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    emailsByName = await EmployeeEmails();
-                }
-                catch (Exception ex)
-                {
-                    _employeeEmailsTask = null;   // try again next click
-                    Serilog.Log.Warning(ex, "Workload Meeting: employee email read failed; report opens with no recipients.");
-                }
-                var emailMs = clock.ElapsedMilliseconds;
-
-                var (emails, unmatched) = WorkloadMeetingReport.Recipients(jobs, emailsByName);
-                var html = WorkloadMeetingReport.Html(meeting.MeetingDate, DateTime.Today, _meetingPanel.LookAheadWeeks,
-                                                      jobs, _meetingPanel.MeetingNotes, unmatched);
-                var to = string.Join("; ", emails);
-                var subject = WorkloadMeetingReport.Subject(meeting.MeetingDate);
-                button.Content = "Opening Outlook...";
-                await Task.Run(() => Kor.Operations.App.BusinessDevelopment.Director.OutlookDraft.OpenHtml(to, subject, html)).ConfigureAwait(true);
-                Serilog.Log.Information("Workload Meeting: report draft opened; emails ready at {EmailMs} ms, Outlook open at {TotalMs} ms, {To} recipients.",
-                    emailMs, clock.ElapsedMilliseconds, emails.Count);
+                await WorkloadMeetingWindowFlow.DraftReportAsync(_meetingPanel.ReportRefusal,
+                    () => OpenReportDraftAsync(meeting, button, clock),
+                    reason => MessageBox.Show(this, reason, "Email the report", MessageBoxButton.OK, MessageBoxImage.Warning));
             }
             catch (Exception ex)
             {
@@ -391,11 +375,55 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        private async Task OpenReportDraftAsync(Kor.Operations.Data.WorkloadMeeting meeting, Button button, System.Diagnostics.Stopwatch clock)
+        {
+                var jobs = _meetingPanel.PriorityProjects.ToList().Select(p =>
+                {
+                    // The top list's own row: its name, PM and drafting manager are the grid's, or read for a job outside it.
+                    return new WorkloadMeetingReport.Job(
+                        p.Wbs1, p.ProjectName, p.Priority, p.PmName, p.DraftingManagerName,
+                        p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes);
+                }).ToList();
+
+                var emailsByName = (System.Collections.Generic.IReadOnlyDictionary<string, string>)
+                    new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var directoryRead = true;
+                try
+                {
+                    emailsByName = await EmployeeEmails();
+                }
+                catch (Exception ex)
+                {
+                    _employeeEmailsTask = null;   // try again next click
+                    directoryRead = false;
+                    Serilog.Log.Warning(ex, "Workload Meeting: employee email read failed; report opens with no recipients.");
+                }
+                var emailMs = clock.ElapsedMilliseconds;
+
+                var (emails, unmatched) = WorkloadMeetingReport.Recipients(jobs, emailsByName);
+                var html = WorkloadMeetingReport.Html(meeting.MeetingDate, DateTime.Today, _meetingPanel.LookAheadWeeks,
+                                                      jobs, _meetingPanel.MeetingNotes, unmatched, directoryRead);
+                var to = string.Join("; ", emails);
+                var subject = WorkloadMeetingReport.Subject(meeting.MeetingDate);
+                button.Content = "Opening Outlook...";
+                await Task.Run(() => Kor.Operations.App.BusinessDevelopment.Director.OutlookDraft.OpenHtml(to, subject, html)).ConfigureAwait(true);
+                Serilog.Log.Information("Workload Meeting: report draft opened; emails ready at {EmailMs} ms, Outlook open at {TotalMs} ms, {To} recipients.",
+                    emailMs, clock.ElapsedMilliseconds, emails.Count);
+        }
+
         private async void ExportMeetingBtn_Click(object sender, RoutedEventArgs e)
         {
             var meeting = _meetingPanel.SelectedMeeting;
             if (meeting == null)
                 return;
+
+            // Round 1, 23: the rows are another scope's until its load is in.
+            if (_vm.FiguresVisibility != Visibility.Visible)
+            {
+                MessageBox.Show(this, "The projects are not loaded yet, so there is nothing to export. " + _vm.DataStateMessage,
+                    "PM Tools — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
 
             // Warn the user if any filter is active — the export only includes visible projects.
             var warning = WorkloadMeetingWindowFlow.ExportFilterWarning(WorkloadMeetingWindowFlow.ActiveExportFilters(
@@ -425,10 +453,11 @@ namespace Kor.Operations.PMTools
 
             var groups = _vm.PmGroups.ToList();
             var notes = _meetingPanel.MeetingNotes ?? string.Empty;
+            var basis = _vm.ExportBasis;
             var path = sfd.FileName;
 
             await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
-                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes)),
+                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes, basis)),
                 () => OpenExportedWorkbook(path),
                 ShowExportFailed);
         }
@@ -515,7 +544,9 @@ namespace Kor.Operations.PMTools
                 // The top list's rows are built in ONE place, the meeting VM, named from the grid rows.
                 var projects = ProjectsByWbs1();
                 _meetingPanel.RefreshPriorityProjects(wbs1 =>
-                    projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm, proj.DraftingManager) : (null, null, null));
+                    projects.TryGetValue(wbs1, out var proj) ? (proj.Name, proj.Pm, proj.DraftingManager) : _jobNames.For(wbs1));
+                _meetingPanel.JobNamesError = _jobNames.Error;
+                ReadMissingJobNames(projects);
 
                 // Spec R9: refresh each group's prioritised totals in place (no rebuild, no jump).
                 foreach (var group in _vm.PmGroups)

@@ -179,7 +179,7 @@
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="&#x1F4CB;" FontSize="20" VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="Bold"
-                                       Text="{Binding SelectedMeeting.MeetingDate, StringFormat='Workload Meeting — {0:MMMM d, yyyy}', FallbackValue='Workload Meeting — (no meeting yet)'}"/>
+                                       Text="{Binding MeetingHeading}"/>
                             <Border CornerRadius="10" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center"
                                     Background="#DCFCE7"
                                     Visibility="{Binding IsCurrentMeeting, Converter={StaticResource BoolToVisibility}}">
@@ -404,6 +404,9 @@
                         <TextBlock Text="{Binding DeadlinesError}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap"
                                    Margin="0,0,0,4"
                                    Visibility="{Binding HasDeadlinesError, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Text="{Binding JobNamesError}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap"
+                                   Margin="0,0,0,4"
+                                   Visibility="{Binding HasJobNamesError, Converter={StaticResource BoolToVisibility}}"/>
                         <TextBlock Text="No priorities set yet. Use the Priority dropdown on any project in the list below to assign P1&#x2013;P5; it appears here, by its next Deltek deadline."
                                    Foreground="{StaticResource Text.Secondary}" FontSize="12" FontStyle="Italic"
                                    TextWrapping="Wrap">
@@ -411,7 +414,7 @@
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasPriorityProjects}" Value="False">
+                                        <DataTrigger Binding="{Binding ShowNoPrioritiesYet}" Value="True">
                                             <Setter Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -524,7 +527,7 @@
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasDueProjects}" Value="False">
+                                            <DataTrigger Binding="{Binding ShowNothingDue}" Value="True">
                                                 <Setter Property="Visibility" Value="Visible"/>
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -541,7 +544,7 @@
                                         Visibility="{Binding HasNoDeadlineProjects, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="{Binding NoDeadlineTitle}" FontWeight="SemiBold" FontSize="13"
                                            Foreground="#B45309"/>
-                                <TextBlock Text="Prioritised, but no deadline dated today or later in Deltek. Enter the next deadline in the project's Deadlines grid in Deltek to place the job above."
+                                <TextBlock Text="{Binding NoDeadlineNote}"
                                            FontSize="11" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap"
                                            Margin="0,2,0,4"/>
                                 <ItemsControl x:Name="NoDeadlineListItems" ItemsSource="{Binding NoDeadlineProjects}"
@@ -694,7 +697,8 @@
                               <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PhaseFilterButton}"><Style.Triggers><DataTrigger Binding="{Binding GroupByDrafter}" Value="True"><Setter Property="Background" Value="#FFFFE0B2"/><Setter Property="BorderBrush" Value="#FFCC8400"/><Setter Property="Foreground" Value="#FF8A4B00"/></DataTrigger></Style.Triggers></Style></Button.Style>
                           </Button>
                       </StackPanel>
-                    <ItemsControl Grid.Row="2" x:Name="PmGroupsList" ItemsSource="{Binding PmGroups}">
+                    <TextBlock Grid.Row="2" Text="{Binding DataStateMessage}" Visibility="{Binding DataStateVisibility}" FontSize="13" TextWrapping="Wrap" Margin="4,8"/>
+                    <ItemsControl Grid.Row="2" x:Name="PmGroupsList" ItemsSource="{Binding PmGroups}" Visibility="{Binding FiguresVisibility}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Margin="0,0,0,10"

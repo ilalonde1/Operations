@@ -100,7 +100,8 @@ namespace Kor.Operations.PMTools
                 var engRows = exportEng ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
                 var draftingRows = !exportEng ? _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList() : null;
                 var usdToCadRate = _vm.UsdToCadRate;
-                await Task.Run(() => PmToolsExportService.ExportUtilization(path, label, exportEng, engRows, draftingRows, usdToCadRate)).ConfigureAwait(true);
+                var basis = _vm.ExportBasis;
+                await Task.Run(() => PmToolsExportService.ExportUtilization(path, label, exportEng, engRows, draftingRows, usdToCadRate, basis)).ConfigureAwait(true);
                 MessageBox.Show(this, "Export completed.", "PM Capacity & Risk — Export to Excel", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
