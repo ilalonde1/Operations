@@ -175,15 +175,10 @@ public sealed class IntakeScreensRenderTests
                 // At the window's design size and at its minimum, arranged at that exact size: measured to its desired
                 // size the composer's star rows collapse and the picture hides how much room the details list keeps.
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set.png"), new Size(window.Width, window.Height));
-                // Row 10472: Find details is the shared browser, taller than the old list; at the minimum height the job set folds by itself on
-                // steps not its own, and on its own steps (this one: Combine PDF) Hide folds it. Measured with it folded, as Hide leaves it.
-                var designHeight = window.Height;
-                window.Height = window.MinHeight;
-                window.JobSetFoldButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                // Row 10472: the job set is one line, its controls in place of Find details only on its own steps (not this one: the
+                // sheet is open and saved) - so Find details has the column.
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-min.png"), new Size(window.MinWidth, window.MinHeight));
-                minimumDetailsHeight = window.JobSetBody.Visibility == Visibility.Collapsed ? window.DetailsGrid.ActualHeight : -1;
-                window.Height = designHeight;
-                window.JobSetFoldButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                minimumDetailsHeight = window.FindGroup.Visibility == Visibility.Visible ? window.DetailsGrid.ActualHeight : -1;
 
                 // The gatekeeper's office sets: ticking the box loads nothing before the window is shown (IsLoaded), and the
                 // shell sheet-number box must appear, with the new-set name box, since no office set is chosen yet.

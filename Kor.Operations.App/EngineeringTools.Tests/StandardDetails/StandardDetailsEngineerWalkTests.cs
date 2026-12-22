@@ -443,11 +443,18 @@ public sealed class StandardDetailsEngineerWalkTests
         if (drawing.ActualHeight < least) found.Add($"the drawing has {drawing.ActualHeight:0} of {least:0}");
         else if (chosen) found.AddRange(LogicalTree.CutOrCovered(root, new[] { drawing }));
         if (show != "thumbnails") found.AddRange(CutHeadings(window));
+        // Row 10472 (office rule 11): the one layout check both windows share - its list rule is the composer's; here the list keeps the
+        // rule this walk always had (the drawing's height above), so only text and controls are checked.
+        found.AddRange(LayoutFaults.Of(root, MainWindowRules));
         var twoRows = over.Any(x => Box(x).Top > Box(over[0]).Bottom);
         Say($"{name}: drawing {drawing.ActualHeight:0} high, hint {window.ActionHintText.ActualHeight:0}, {(twoRows ? 2 : 1)} row(s) over the list, {found.Count} fault(s)");
         if (oneRow && twoRows) found.Add("the row over the list broke at the usual width");
         return found;
     }
+
+    /// <summary>The main window under the shared check: its list's own rule stays this walk's. DetailTitleText may be cut: a long title is
+    /// trimmed by design, with its full words under the pointer (checked above: "the title's full words are not under the pointer").</summary>
+    private static readonly LayoutRules MainWindowRules = new() { CheckLists = false, CutAllowed = new HashSet<string> { "DetailTitleText" } };
 
     // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.
     private static IEnumerable<string> CutHeadings(StandardDetailsWindow window)

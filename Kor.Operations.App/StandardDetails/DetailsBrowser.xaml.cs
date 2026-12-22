@@ -70,12 +70,19 @@ public partial class DetailsBrowser : UserControl
     /// <summary>For a host with little room (row 10472, W3: the composer's Find details, under its job set): no outer margins, a narrower
     /// search box, and List / Thumbnails in the filters' row instead of a row of its own. The same controls, only laid out tighter. Call
     /// once, before the browser is shown, and only where the host fills neither <see cref="Tabs"/> nor <see cref="ListActions"/>.</summary>
+    /// <summary>What the tick says in a compact host (the composer: a tick puts the detail on the sheet, not in a PDF).</summary>
+    internal string CompactTickTip { get; set; } = "Tick to add it to your PDF";
+
     internal void MakeCompact()
     {
         ToolbarGrid.Margin = new Thickness(0, 0, 0, 4);
         ContentGrid.Margin = new Thickness(0, 2, 0, 0);
-        SearchFrame.Width = 215;
-        SearchBox.Width = 150;
+        SearchFrame.Width = 200;
+        SearchFrame.Height = 34; // as tall as a chip: the filters' rows no taller than they must be
+        SearchBox.Width = 140;
+        SearchHint.Text = "Number or title"; // the whole hint, in the narrower box
+        KindFilterCombo.Width = 140; // the filters in two rows, not three, at the composer's least width
+        DocumentsGrid.Margin = new Thickness(2, 2, 2, 2);
         // The filters' one row (cut off where it is too narrow, as the main window has it) becomes rows that wrap, in the room there is.
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         foreach (var part in ToolbarRow.Children.Cast<UIElement>().ToList())
@@ -92,6 +99,26 @@ public partial class DetailsBrowser : UserControl
         ToolbarGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star); // a WrapPanel in an Auto column never wraps
         ToolbarGrid.ColumnDefinitions[1].Width = GridLength.Auto;
         ListHeaderRow.Visibility = Visibility.Collapsed;
+        // Rows as tall as their words (a one-line title 34 px, not the Details tab's 48): more of the list in the room there is.
+        var rows = new Style(typeof(DataGridRow), DocumentsGrid.RowStyle);
+        rows.Setters.Add(new Setter(MinHeightProperty, 34.0));
+        DocumentsGrid.RowStyle = rows;
+        // The tick's cell: the Details tab's 14 px above and below the box made every row 48 px tall; here 6 (a row of one line is 34 px).
+        var tick = new FrameworkElementFactory(typeof(Border));
+        tick.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
+        tick.SetValue(Border.PaddingProperty, new Thickness(10, 6, 4, 6));
+        tick.SetValue(CursorProperty, Cursors.Hand);
+        tick.SetValue(ToolTipProperty, CompactTickTip);
+        tick.AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(Tick_MouseDown));
+        var box = new FrameworkElementFactory(typeof(CheckBox));
+        box.SetValue(StyleProperty, FindResource("TickBox"));
+        box.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding(nameof(DocumentRow.IsPicked)) { Mode = System.Windows.Data.BindingMode.TwoWay });
+        tick.AppendChild(box);
+        ListPickColumn.CellTemplate = new DataTemplate { VisualTree = tick };
+
+        // The title has the room the discipline had: wrapped onto a second line a row is half as tall again. The chips say the discipline.
+        ListGroupColumn.Visibility = Visibility.Collapsed;
+        ListIdColumn.Width = 98; // KOR-D-01234 and its margins, no wider
     }
 
     // ---- state ----

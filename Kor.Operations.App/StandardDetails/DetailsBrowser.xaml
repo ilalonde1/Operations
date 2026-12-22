@@ -111,7 +111,7 @@
                                      KeyDown="SearchBox_KeyDown" TextChanged="SearchBox_TextChanged"
                                      ToolTip="Filters as you type: a detail number, a title, or part of one"/>
                         </StackPanel>
-                        <TextBlock Text="Type to filter: number or title" Foreground="#FF9AA3AC" FontSize="13" Margin="21,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock x:Name="SearchHint" Text="Type to filter: number or title" Foreground="#FF9AA3AC" FontSize="13" Margin="21,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed"/>

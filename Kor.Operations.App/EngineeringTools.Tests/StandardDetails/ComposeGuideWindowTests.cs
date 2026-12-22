@@ -37,6 +37,8 @@ public sealed class ComposeGuideWindowTests
     // The work area of the two screens (a 40 px taskbar). WindowFit.Fit cuts the window to it, here as in the app.
     private static readonly Rect Laptop = new(0, 0, 1366, 728);
     private static readonly Rect Scaled125 = new(0, 0, 1536, 824);
+    /// <summary>A screen the size of the composer's own minimum (1200 x 728 since row 10472: what holds 8 rows of each list, inside the 1366 x 768 laptop): WindowFit gives the window that size.</summary>
+    private static readonly Rect Smallest = new(0, 0, 1200, 728);
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "kor-compose-guide");
 
@@ -112,7 +114,7 @@ public sealed class ComposeGuideWindowTests
             "Job>ProjectNumberBox",
             "typing Job>ProjectNumberBox",
             "Set>FindSetsButton",
-            "Name>SheetNameBox No sets saved for 31180-01 yet. Add to set starts one called \"Details\".",
+            "Name>SheetNameBox No sets saved for 31180-01 yet. Add to set starts a new set (named on the Job set line).",
             "typing Name>SheetNameBox",
             "Details>FindBrowser",
             "picked Details>AddButton",
@@ -331,7 +333,7 @@ public sealed class ComposeGuideWindowTests
             var w = world.Window;
             void Look(string name)
             {
-                foreach (var (screen, label) in new[] { (Laptop, "1366"), (Scaled125, "1920at125") })
+                foreach (var (screen, label) in new[] { (Laptop, "1366"), (Scaled125, "1920at125"), (Smallest, "min") })
                     found.AddRange(world.Arrange(screen, Path.Combine(Pictures, $"{name}-{label}.png")).Select(f => $"{name} {label}: {f}"));
             }
 
@@ -1075,6 +1077,39 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Lead's look at the renders (row 10472, item 3): Use on this job on the LIVE office sheet D1.05, as a contributor with a job
+    /// number - the office sets, their placements and the details' drawings read from KorStandards (read only; nothing is saved). Pictured at
+    /// 1366 x 768 and 1920 x 1080 at 125 %, under the shared layout check. On a machine without the installed app's config it does nothing.</summary>
+    [Fact]
+    public void Use_on_this_job_on_the_live_D105_is_pictured_with_its_drawings()
+    {
+        if (!File.Exists(StandardDetailsLiveRenderTests.InstalledConfig)) return;
+        Directory.CreateDirectory(Pictures);
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true, live: true);
+            var read = new KorStandardsReadRepository(XDocument.Load(StandardDetailsLiveRenderTests.InstalledConfig).Descendants("connectionStrings").Elements("add")
+                .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+            world.Replace("_loadSets", (Func<string, string, Task<IReadOnlyList<ProjectSetRow>>>)read.LoadProjectSetsAsync);
+            world.Replace("_loadSetContent", (Func<int, Task<ProjectSetContent>>)read.LoadProjectSetContentAsync);
+            var w = world.Window;
+            world.Search("");
+            world.Type(w.ProjectNumberBox, "W3-RENDER");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            var copy = w.UseOfficeSheetAsync("Concrete tower - D", "D1.05");
+            world.Pump(copy);
+            var rows = w.PlacementsGrid.Items.Cast<object>().ToList();
+            var drawn = rows.Count(x => x.GetType().GetProperty("Thumbnail")!.GetValue(x) is not null);
+            var log = new List<string> { $"copied {copy.Result}: {rows.Count} details, {drawn} with a drawing, {w.SheetNameBox.Text}, job line \"{w.JobSetSummaryText.Text}\"" };
+            log.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, "use-on-job-live-D1.05-1366.png")));
+            log.AddRange(world.Arrange(Scaled125, Path.Combine(Pictures, "use-on-job-live-D1.05-1920at125.png")));
+            return log;
+        });
+        var expected = "copied True: 12 details, 12 with a drawing, TYPICAL DETAILS, job line \"new set \"Details\"  ·  job W3-RENDER\"";
+        Assert.True(seen.Count == 1 && seen[0] == expected, string.Join(Environment.NewLine, seen));
+    }
+
     /// <summary>Review 6090: an office box past the shell's top edge, copied for a job, is moved inside, and the centre written to 0.1 mm does
     /// not put it back past the edge (a box 143.68 mm high has its centre at 71.84 mm, written 71.8: top -0.04 mm, refused before).</summary>
     [Fact]
@@ -1567,7 +1602,7 @@ public sealed class ComposeGuideWindowTests
             return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId, Version(_versions[sheetId]));
         }
 
-        private void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);
+        internal void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);
 
         /// <summary>"step>control": the bar's current step and the control lit. Two of either, or none, shows in the text.</summary>
         internal string Guide()
@@ -1690,12 +1725,23 @@ public sealed class ComposeGuideWindowTests
                     faults.Add($"Find details: {(string.IsNullOrEmpty(inside.Name) ? (inside as ContentControl)?.Content?.ToString() ?? inside.GetType().Name : inside.Name)} is cut off ({box})");
             }
 
-            // Row 10472: on a short screen the job set is open only for its own steps, and then the list may be short; on every other step,
-            // and on any taller screen, the list has its room.
-            var jobSetsOwnStep = Window.Height < SheetComposerWindow.ShortWindowPx && Window.JobSetBody.Visibility == Visibility.Visible;
-            if (!jobSetsOwnStep && Window.DetailsGrid.ActualHeight < 90) faults.Add($"the details list is {Window.DetailsGrid.ActualHeight:0} px tall");
+            // Row 10472 (lead, office rule 11): the one shared layout check, in every step, with no step excused.
+            faults.AddRange(LayoutFaults.Of(root, ComposerRules));
             return faults;
         }
+
+        /// <summary>What the composer is allowed. SetSheetsList: a set's saved sheets, a short list by design (three rows show, it scrolls).
+        /// ThumbnailList: each of its rows is a row of drawings, one row is a screenful of details.</summary>
+        internal static readonly LayoutRules ComposerRules = new()
+        {
+            FewerRowsAllowed = new Dictionary<string, int> { ["SetSheetsList"] = 3, ["ThumbnailList"] = 1, ["PlacementsGrid"] = 5 },
+            // PlacementsGrid: the sheet's own details - the picture above shows them all, and 8 rows left the picture 120 px high at 1366 x 768.
+            // SheetHost: the sheet's live picture - at 360 x 200 a 36 x 24 in sheet shows its drawings and their number tags.
+            MinSizes = new Dictionary<string, Size> { ["SheetHost"] = new(360, 200) },
+            // PlacementArt: a detail with no drawing shows its title in its box on the sheet's picture, which shrinks with the picture; the
+            // number tag over it (PlacementLabels, checked) and the list below name it whole.
+            CutAllowed = new HashSet<string> { "PlacementArt" },
+        };
 
         private static bool Shown(FrameworkElement element)
         {

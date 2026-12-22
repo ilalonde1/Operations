@@ -109,6 +109,7 @@ public partial class SheetComposerWindow : Window
         ProjectSetPanel.Visibility = projectSets ? Visibility.Visible : Visibility.Collapsed;
         OfficeSetsCheckBox.Visibility = projectSets && ProjectSetAccess.CanSeeOfficeSets(canPublish) ? Visibility.Visible : Visibility.Collapsed;
         FindSetsButton.Visibility = ProjectSetPanel.Visibility;
+        NewSetSheetButton.Visibility = SaveToProjectRing.Visibility = CombinePdfRing.Visibility = ProjectSetPanel.Visibility; // the bottom bar's set actions
         if (!projectSets)
         {
             ProjectSetTitleText.Text = "Job";
@@ -163,6 +164,7 @@ public partial class SheetComposerWindow : Window
     {
         if (session is not null) FindBrowser.Session = session;
         FindBrowser.IsReady = false;
+        FindBrowser.CompactTickTip = "Tick to put it on this sheet (and tick it in the main window); untick to take it off.";
         FindBrowser.MakeCompact(); // under the job set there is little height: no margins, List / Thumbnails beside the filters
         FindBrowser.DetailPaneColumn.Width = new GridLength(0); // no pane beside the list here: the sheet is the preview
         FindBrowser.CatalogListColumn.MinWidth = 0;
@@ -1427,7 +1429,7 @@ public partial class SheetComposerWindow : Window
             _setsFoundFor = job;
             ApplySetChoices(sets, selectId);
             SummaryText.Text = sets.Count == 0
-                ? OfficeMode ? $"No sets saved for {job} yet. Name a new set to start one." : $"No sets saved for {job} yet. Add to set starts one called \"{ProjectSetUiState.DefaultJobSetName}\"."
+                ? OfficeMode ? $"No sets saved for {job} yet. Name a new set to start one." : $"No sets saved for {job} yet. Add to set starts a new set (named on the Job set line)."
                 : $"{sets.Count} set(s) saved for {job}. Picked \"{ChosenSet?.Name}\": choose another in the Set list, or New set to name one.";
         }
         catch (Exception ex)
@@ -2318,6 +2320,10 @@ public partial class SheetComposerWindow : Window
         ShellSheetNumberBox.IsEnabled = !_busy;
         OfficeSetsCheckBox.IsEnabled = !_busy;
         ProjectSetHintText.Text = state.Describe();
+        // In the bottom bar, away from the job set's line of reasons: a greyed button says why when pointed at.
+        SaveToProjectButton.ToolTip = state.SaveReason() ?? "Stores this composed sheet in the set (KorStandards). Never writes the master.";
+        CombinePdfButton.ToolTip = state.CombineReason()
+            ?? "One PDF of every saved sheet of the set, in order, each followed by its instructions: the handoff to the drafter.";
         // The open sheet of the chosen set is replaced; anything else is added as a new sheet.
         SaveToProjectButton.Content = state.SaveLabel; // the same state the hint text is written from
     }
@@ -2388,41 +2394,46 @@ public partial class SheetComposerWindow : Window
         UpdateJobSetFold(state);
     }
 
-    // ------------------------------------------------------------------------------ the job set, folded on a short screen (row 10472, W3)
-    // Find details is the shared Details browser now, and under a full job set on a 1366 x 768 laptop its list had 38 px. So on a window
-    // under ShortWindowPx tall the job set folds to its one title line while the step is not one of its own (Job, Set, a saved sheet,
-    // Save, Combine); its line then says what it holds. Show / Hide overrides that until the step changes. Taller windows never fold.
+    // ------------------------------------------------------------------------------ the job set, one line (row 10472, W3, lead's review)
+    // The job set's controls and Find details share the left column and never squeeze each other: the job set is one line saying what set
+    // the sheet goes into and how many sheets it has; its controls take the column (in place of Find details) on the steps that are its own -
+    // the job number, the set, an office sheet's name, a saved sheet to open - or on Show, until Hide or the next step. Add to set, Combine
+    // PDF and New sheet are in the bottom bar, so saving never needs them open.
 
-    internal const double ShortWindowPx = 900;
     private bool? _foldOverride;
     private ComposeStep? _foldStep;
 
     private static bool IsJobSetTarget(GuideTarget target) => target is GuideTarget.JobNumber or GuideTarget.FindSets or GuideTarget.SetChoice
-        or GuideTarget.NewSetName or GuideTarget.SavedSheets or GuideTarget.EditSheet or GuideTarget.ShellNumber or GuideTarget.Save or GuideTarget.Combine;
+        or GuideTarget.NewSetName or GuideTarget.SavedSheets or GuideTarget.EditSheet or GuideTarget.ShellNumber;
 
     private void UpdateJobSetFold(ProjectSetUiState state)
     {
         var step = state.CurrentStep();
         if (_foldStep != step) (_foldOverride, _foldStep) = (null, step);
-        var height = ActualHeight > 0 ? ActualHeight : double.IsNaN(Height) ? 0 : Height;
-        var folded = _foldOverride ?? (height > 0 && height < ShortWindowPx && !IsJobSetTarget(state.CurrentTarget));
-        JobSetBody.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
-        JobSetSummaryText.Visibility = folded ? Visibility.Visible : Visibility.Collapsed;
-        JobSetFoldButton.Content = folded ? "Show" : "Hide";
+        var open = _foldOverride ?? IsJobSetTarget(state.CurrentTarget);
+        JobSetOverlay.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        FindGroup.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        JobSetFoldButton.Content = open ? "Hide" : "Show";
+        JobSetSummaryText.Text = JobSetLine();
+    }
+
+    /// <summary>The job set's one line: the set the sheet goes into (as Add to set will name it) and its sheets first, the job after.</summary>
+    internal string JobSetLine()
+    {
+        if (ProjectSetPanel.Visibility != Visibility.Visible)
+            return string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? "no job: a personal PDF" : $"job {ProjectNumberBox.Text.Trim()}: a PDF only";
         var job = CurrentJobNumber;
-        JobSetSummaryText.Text = folded
-            ? string.Join("  ·  ", new[]
-            {
-                OfficeMode ? "office" : string.IsNullOrWhiteSpace(job) ? "no job" : job,
-                ChosenSet?.Name ?? (OfficeMode ? "no set" : $"new set ({NewSetName()})"),
-                $"{_setSheets.Count} sheet{(_setSheets.Count == 1 ? "" : "s")}",
-            })
-            : string.Empty;
+        var set = ChosenSet is { } chosen
+            ? $"{chosen.Name}, {_setSheets.Count} sheet{(_setSheets.Count == 1 ? "" : "s")}"
+            : OfficeMode
+                ? string.IsNullOrWhiteSpace(NewSetNameBox.Text) ? "no set yet" : $"new set \"{NewSetNameBox.Text.Trim()}\""
+                : $"new set \"{NewSetName()}\"";
+        return OfficeMode ? set : string.IsNullOrWhiteSpace(job) ? $"{set}  ·  no job yet" : $"{set}  ·  job {job}";
     }
 
     private void JobSetFold_Click(object sender, RoutedEventArgs e)
     {
-        _foldOverride = JobSetBody.Visibility == Visibility.Visible;
+        _foldOverride = JobSetOverlay.Visibility != Visibility.Visible;
         UpdateJobSetFold(CurrentProjectSetState());
     }
 
