@@ -45,6 +45,7 @@ public sealed class CompensationService
     public Task<CompensationLoadResult> LoadAsync(CancellationToken ct = default)
         => Task.Run(() =>
         {
+            _fx = FxRates.Load(_fxOptions);   // one read for this load; never the read of an earlier one (code review 22 Dec)
             var rows = LoadActiveEmployeesSync(ct);
             var aggs = LoadHoursTrailing12MoSync(ct);
             var fixedFeeRatios = LoadFixedFeeWbs3RatiosSync(ct);

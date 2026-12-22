@@ -127,9 +127,10 @@ internal sealed class DeltekClientContextService : IDeltekClientContextService
     private readonly VpOdbcDsnFactory _factory;
     private readonly DeltekOdbcOptions _odbcOptions;
     // The US dollar rule (FxRates; row 10572). A client's fees, job totals and receivables to date are positions as of today:
-    // they convert at the rate of today's year. Read once per service.
-    private readonly Lazy<FxRates> _fx;
-    private double _usdToCadRate => _fx.Value.PositionRate();
+    // they convert at the rate of today's year. This service is a singleton of the desktop app, so the rate is READ EACH
+    // TIME a client is loaded, never kept (code review 22 Dec, M1).
+    private readonly FinancialsOptions? _fxOptions;
+    private double _usdToCadRate => FxRates.Load(_fxOptions).PositionRate();
     private readonly object _cacheGate = new();
     private readonly Dictionary<string, (DeltekClientIntelligence? Value, DateTime ExpiresUtc, DateTime InsertedUtc)> _cache
         = new(StringComparer.OrdinalIgnoreCase);
@@ -140,7 +141,7 @@ internal sealed class DeltekClientContextService : IDeltekClientContextService
         _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
         // USA-org client work is stored in USD; FX-convert via this rate so client
         // lifetime/billed/AR sums are CAD-equivalent for clients spanning multiple orgs.
-        _fx = new Lazy<FxRates>(() => FxRates.Load(financialsOptions));
+        _fxOptions = financialsOptions;
     }
 
     public Task<DeltekClientIntelligence?> LoadAsync(string? deltekClientId, CancellationToken ct)

@@ -153,7 +153,10 @@ namespace Kor.Operations.Financials
                     expenseTrend,
                     trendLabels,
                     maxBilledPeriod,
-                    reconciliation);
+                    reconciliation)
+                {
+                    Fx = fx,
+                };
             }, ct).ConfigureAwait(false);
         }
 
@@ -887,7 +890,12 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         decimal[] ExpenseTrendValues,
         string[] TrendLabels,
         int? MaxBilledPeriod,
-        BilledPostedReconciliation Reconciliation);
+        BilledPostedReconciliation Reconciliation)
+    {
+        /// <summary>The one read of the US dollar rule this result was converted on (FxRates): the words beside the figures
+        /// come from it, so they name the rates the figures used. Null for a result built without one (tests).</summary>
+        public FxRates? Fx { get; init; }
+    }
 
     public sealed record BilledLine(
         string Section,

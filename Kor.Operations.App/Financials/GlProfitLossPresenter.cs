@@ -28,9 +28,10 @@ namespace Kor.Operations.Financials
         private readonly FrameworkElement _host;
         private readonly GlProfitLossService _service;
         private readonly FinancialsOptions _financialsOptions;
-        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
-        private FxRates? _pnlFx;
-        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
+        // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
+        // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
+        private FxRates? _resultFx;
+        private FxRates PnlFx => _resultFx ?? FxRates.Unloaded;
         private readonly DataGrid _pnlGrid;
         private readonly PnlCharts _charts;
 
@@ -305,6 +306,7 @@ namespace Kor.Operations.Financials
 
         private void BindGrid(GlProfitLossService.BuildResult result)
         {
+            _resultFx = result.Fx;
             PnlPresenterParts.BindGrid(_pnlGrid, result.Table, result.PeriodColumnNames, ViewModel.HideZeroRows, header: CreateHeaderWithInfo);
             _charts.Show(result.NetIncomeTrendValues, result.RevenueTrendValues, result.ExpenseTrendValues, result.TrendLabels);
         }
@@ -358,9 +360,10 @@ namespace Kor.Operations.Financials
     internal sealed class GlProfitLossViewModel : ObservableObject, IAiContextProvider
     {
         private readonly FinancialsOptions _financialsOptions;
-        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
-        private FxRates? _pnlFx;
-        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
+        // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
+        // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
+        private FxRates? _resultFx;
+        private FxRates PnlFx => _resultFx ?? FxRates.Unloaded;
         private DateTime? _fromDate;
         private DateTime? _toDate;
         private string _orgFilter = "";
@@ -559,6 +562,7 @@ namespace Kor.Operations.Financials
         /// <summary>Shows a result; <paramref name="org"/> is the org it was built with (the picker may have changed since).</summary>
         public void ApplySummary(GlProfitLossService.BuildResult result, string? org)
         {
+            _resultFx = result.Fx;
             _lastResult = result;
             _appliedOrg = org;
             var table = result.Table;

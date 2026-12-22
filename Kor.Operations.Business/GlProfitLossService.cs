@@ -160,7 +160,11 @@ namespace Kor.Operations.Financials
             string[] TrendLabels,
             int? MaxPostedPeriod,
             // True when revenue is shown positive; false in Deltek's own sign (Flip Sign off).
-            bool FlipSign = true);
+            bool FlipSign = true)
+        {
+            /// <summary>The one read of the US dollar rule this result was converted on (FxRates). Null for a result built without one (tests).</summary>
+            public FxRates? Fx { get; init; }
+        }
 
         /// <summary>
         /// Finding 17 (row 10464): a margin or a share of revenue means nothing when revenue is zero or less, so it is blank.
@@ -366,7 +370,10 @@ namespace Kor.Operations.Financials
                  var expTrend = GetTrend(dt, "Total Expenses", trendColumns).Select(Math.Abs).ToArray();
                  var trendLabels = periods.ToArray()[trendMonths].Select(PeriodChartLabel).ToArray();
 
-                 return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod, flipSign);
+                 return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod, flipSign)
+                {
+                    Fx = fx,
+                };
              }, cancelToken).ConfigureAwait(false);
          }
 
