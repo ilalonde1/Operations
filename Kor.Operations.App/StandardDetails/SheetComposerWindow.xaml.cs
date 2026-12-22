@@ -2512,6 +2512,11 @@ public partial class SheetComposerWindow : Window
             _foldOverride = true; // review 6103: a step of the job set opens it before its box takes the cursor
             UpdateJobSetFold(state);
         }
+        else if (target == GuideTarget.Search && JobSetOverlay.Visibility == Visibility.Visible)
+        {
+            _foldOverride = false; // review 6105: Add details clicked while the set is open shows Find details again
+            UpdateJobSetFold(state);
+        }
         if (target is GuideTarget.Notes or GuideTarget.Canvas)
         {
             PlacementsGrid.Focus();
