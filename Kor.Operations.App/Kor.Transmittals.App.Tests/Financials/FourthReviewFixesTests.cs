@@ -180,4 +180,18 @@ public sealed class FourthReviewFixesTests
         Assert.Equal(0, Count(prove2, "name + \".tsv\""));
         Assert.Contains("RawDeltek.Write(cmd, dir, name, trim: true, log)", prove2);
     }
+
+    // ── 4: the "no similar closed project" sentence says who is left out ──────────────────────────────────────────────
+    [Fact]
+    public void Item4_NoSimilarClosedProject_SaysJobsWithLabourBefore2019AreLeftOut_InTheBudgetAccuracyWords()
+    {
+        const string words = "A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.";
+        Assert.Contains(words, File.ReadAllText(Path.Combine(Root(), "Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs")));   // the Budget Accuracy tooltip's sentence
+        var xaml = File.ReadAllText(Path.Combine(Root(), "Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml"));
+        var at = xaml.IndexOf("Text=\"No similar closed project was found:", StringComparison.Ordinal);
+        Assert.True(at >= 0, "the sentence is not in the window");
+        var sentence = xaml[at..xaml.IndexOf("\">", at, StringComparison.Ordinal)];
+        Assert.Contains(words, sentence);
+        Assert.EndsWith("The figures below show a dash.", sentence);
+    }
 }
