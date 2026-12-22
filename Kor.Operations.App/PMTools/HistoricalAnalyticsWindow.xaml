@@ -316,7 +316,7 @@
                         </StackPanel>
                     </Border>
                     <Border Background="#FAF5FF" CornerRadius="4" Padding="10,4" Margin="0,0,6,0"
-                            ToolTip="How often the actual total hours (eng+draft combined) came to between 50% and 150% of the estimate. Measured on completed projects with 50+ production hours. Typical error is how far actual hours were from the estimate, as a share of the estimate (the median job). A dash: no completed project to measure.">
+                            ToolTip="{Binding BudgetAccuracyCardTooltip, Mode=OneTime}">
                         <!-- D24 (Codex 20 Dec): actual against the estimate throughout; an empty sample is a dash, not 0%. -->
                         <StackPanel>
                             <TextBlock Text="BUDGET ESTIMATE ACCURACY (ACTUAL 50-150% OF ESTIMATE)" FontSize="8.5" Foreground="#6B7280" FontWeight="SemiBold"/>
