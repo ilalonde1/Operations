@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using Kor.Operations.Tests.Financials.Executive;
 using Xunit;
 using AppFin = Kor.Operations.Financials;
@@ -586,5 +587,435 @@ public sealed class FailedReadLoaderProbeTests
         if (t.IsValueType) return Activator.CreateInstance(t);
         if (!t.IsAbstract && !t.IsInterface && t.GetConstructor(Type.EmptyTypes) != null) return Activator.CreateInstance(t);
         return null;
+    }
+}
+
+/// <summary>
+/// Class check C3, the SCREENS (adversarial round 1, 21 Dec 2026, row 10464): A READ THAT FAILED, OR HAS NOT FINISHED, NEVER
+/// LOOKS LIKE A REAL FIGURE. <see cref="Loaders"/> files every SQL-running method of the Financials and PM Tools screens (the
+/// app and business entries of OneRowPerKeyQueryRegistryTests.Registry, which is itself held to the source) under the case
+/// here that fails it, or under a reason it is not checked. A new read with no case fails
+/// <see cref="EveryReadOfTheScreens_HasACase"/>.
+///
+/// COMPARES, per case, on the real view model, presenter or window with its reads failing (no such ODBC source, or a double
+/// that throws): no figure is shown (the figures are hidden, or the grid and the cards are empty), and the words on the
+/// screen say it could not be read. Then, for each screen that switches scope or range after a good load: nothing of the old
+/// scope shows under the new one while it is read, and a failed switch goes back to what is shown. And that each figure
+/// panel of the pages is bound to the property the case tests (the XAML, as text).
+/// DOES NOT COMPARE: one read of the Overview's snapshot failing alone. The snapshot is all or nothing
+/// (FinancialsService.LoadSnapshotAsync awaits every read, and each throws: FailedReadLoaderProbeTests), except the
+/// collections split, the calendar, the inspection allowances and the trend, which are tested here or in
+/// ProjectFinancialDetailWindowRenderTests. Nor a read that returns fewer rows without an error, nor the loaders filed
+/// NOT CHECKED. Same-class fault it would NOT catch: a new panel of figures on a page that is not bound to FiguresVisibility
+/// or TotalsVisibility and is not in the list of panels below.
+/// </summary>
+public sealed class FailedReadScreenClassTests
+{
+    private const string Fin = "Kor.Operations.App/Financials/", Pm = "Kor.Operations.App/PMTools/", Bus = "Kor.Operations.Business/";
+    private const string NotChecked = "NOT CHECKED: ";
+
+    internal static readonly IReadOnlyDictionary<string, string> Loaders = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // The one snapshot behind Overview, Clients and Forecast.
+        [Fin + "FinancialsService.cs::LoadBaseProjectsSync"] = "Overview", [Fin + "FinancialsService.cs::LoadFeeBilledSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadHourlyRevenueSync"] = "Overview", [Fin + "FinancialsService.cs::LoadFeeSplitSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadHoursByLaborSync"] = "Overview", [Fin + "FinancialsService.cs::LoadCostByLaborSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadEarlierLaborSync"] = "Overview", [Fin + "ExecutiveSummaryDeltekLoader.cs::LoadDoubtfulAllowance"] = "Executive",
+        [Fin + "FinancialsService.cs::LoadApSync"] = "Overview", [Fin + "FinancialsService.cs::LoadClientLookupSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadInspectionCountsSync"] = "Overview", [Fin + "FinancialsService.cs::LoadPeerProjectsSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadInspectionAllowancesSync"] = "Overview", [Fin + "FinancialsService.cs::LoadMaxPostedPeriodSync"] = "Overview",
+        [Fin + "FinancialsService.cs::LoadClientPortfolioSync"] = "Clients", [Fin + "FinancialsService.cs::LoadInCollectionsByWbs1AndClientSync"] = "Clients",
+        [Fin + "FinancialsService.cs::LoadRevenueHistorySync"] = "Forecast",
+        // P&L
+        [Bus + "GlProfitLossService.cs::LoadTables"] = "GlPnl", [Bus + "GlProfitLossService.cs::LoadSections"] = "GlPnl",
+        [Bus + "GlProfitLossService.cs::LoadLineGroups"] = "GlPnl", [Bus + "GlProfitLossService.cs::LoadAmountsByGroupAndPeriod"] = "GlPnl",
+        [Bus + "GlProfitLossService.cs::LoadOwnDividend"] = "GlPnl",
+        [Bus + "GlProfitLossService.cs::LoadOffStatement"] = "GlPnl", [Bus + "GlProfitLossService.cs::HasAnyGlSummaryInRange"] = "GlPnl",
+        [Bus + "GlProfitLossService.cs::LoadMaxGlPeriodSync"] = "GlPnl",
+        [Bus + "BilledFinancialsService.cs::LoadAccountNames"] = "BilledPnl", [Bus + "BilledFinancialsService.cs::LoadLedgerRanges"] = "BilledPnl",
+        [Bus + "BilledFinancialsService.cs::LoadReconciliation"] = "BilledPnl", [Bus + "BilledFinancialsService.cs::LoadRevenue"] = "BilledPnl",
+        [Bus + "BilledFinancialsService.cs::LoadMaxBilledPeriod"] = "BilledPnl", [Bus + "BilledFinancialsService.cs::LoadMaxPostedPeriod"] = "BilledPnl",
+        [Bus + "BilledFinancialsService.cs::LoadPartnerBilledRevenueByPeriod"] = "Partner",
+        // Project detail
+        [Fin + "ProjectFinancialDetailWindow.xaml.cs::LoadFeeElementsAsync"] = "ProjectDetail",
+        [Fin + "ProjectFinancialDetailWindow.xaml.cs::TeamBreakdownExpander_Expanded"] = NotChecked + "says it on the page; read in code",
+        [Fin + "ProjectFinancialDetailWindow.xaml.cs::EmployeeEntry_DrillDown"] = NotChecked + "message box; read in code",
+        [Fin + "ProjectFinancialDetailWindow.xaml.cs::HourlyExtra_DrillDown"] = NotChecked + "message box; read in code",
+        // PM Tools
+        [Fin + "FinancialsService.cs::LoadDeadlinesSync"] = "MeetingDeadlines",
+        [Fin + "FinancialsService.cs::GetRecentDraftersAsync"] = "MeetingDrafters",
+        [Fin + "FinancialsService.cs::LoadJobNamesSync"] = "MeetingJobNames",
+        [Pm + "StaffUtilizationWindow.xaml.cs::ReadRows"] = "Staff",
+        // Analytics
+        [Bus + "Analytics/ProjectAnalyticsService.cs::LoadProjectRowsSync"] = "Analytics", [Bus + "Analytics/ProjectAnalyticsService.cs::LoadRevenueTimelineSync"] = "Analytics",
+        [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadEmployeeRatesSync"] = "Analytics", [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadEmployeeProjectHoursSync"] = "Analytics",
+        [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadEmployeeWeeklyUtilizationSync"] = "Analytics", [Bus + "Analytics/FirmAnalyticsService.cs::LoadFirmUtilizationSync"] = "Analytics",
+        [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadQuarterlyEmployeeHoursSync"] = NotChecked + "D36, AnalyticsAuditW2Tests",
+        [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadEmployeeIds"] = NotChecked + "same-name suggestions, no figure",
+        [Bus + "Analytics/EmployeeIdentityLinkStore.cs::LoadAsync"] = NotChecked + "says it on the status line; read in code",
+        [Pm + "EmployeeScoreSnapshotStore.cs::LoadTrendAsync"] = NotChecked + "D36, the saved-quarters line",
+        [Pm + "EmployeeScoreSnapshotStore.cs::SaveSnapshotsAsync"] = NotChecked + "a write",
+        // Executive Summary: FailedReadExecutiveSummaryClassTests, tile by tile.
+        [Bus + "ArFinancialsService.cs::LoadInvoiceArBalances"] = "Executive", [Bus + "ArFinancialsService.cs::LoadFirmwideArTotals"] = "Executive",
+        [Bus + "UtilizationService.cs::LoadUtilization30ProjectRows"] = "Executive", [Bus + "UtilizationService.cs::LoadUtilization30Firmwide"] = "Executive",
+        [Bus + "WipFinancialsService.cs::LoadWipProjectBreakdownByProject"] = "Executive", [Bus + "WipFinancialsService.cs::DetectRevenueGeneration"] = "Executive",
+        [Bus + "WipFinancialsService.cs::LoadFirmwideWipBalance"] = "Executive", [Bus + "WipFinancialsService.cs::LoadMaxPrSummaryPeriod"] = "Executive",
+        [Bus + "WipFinancialsService.cs::UnbilledColumnHasAny"] = "Executive",
+        [Bus + "CashFinancialsService.cs::LoadBankAccounts"] = "Executive", [Bus + "CashFinancialsService.cs::LoadCashHistory"] = "Executive",
+        [Bus + "CashFinancialsService.cs::LoadUnpostedCashOverlay"] = "Executive", [Bus + "CashFinancialsService.cs::LoadPostedCash"] = "Executive",
+        [Bus + "CashFinancialsService.cs::FindLatestGlPeriodForAccounts"] = "Executive",
+        [Bus + "FirmHealthService.cs::LoadTrailing12MoBilled"] = "Executive", [Bus + "FirmHealthService.cs::LoadTrailing12MoDirectLaborCost"] = "Executive",
+        [Fin + "Loaders/GlPnlT12moLoader.cs::LoadMaxGlPeriod"] = "Executive", [Fin + "Loaders/RevenueLoader.cs::LoadLedgerArInvoicedSince"] = "Executive",
+        [Fin + "Loaders/RevenueLoader.cs::LoadPayerByWbs1"] = "Executive", [Fin + "Loaders/RevenueLoader.cs::LoadPrAmountByProjectForPeriods"] = "Executive",
+        [Fin + "Loaders/RevenueLoader.cs::LoadPrSummaryByPeriod"] = "Executive", [Fin + "Loaders/RevenueLoader.cs::TryLoadCalendar"] = "Executive",
+        [Fin + "DeltekSchemaValidator.cs::HasColumn"] = "Executive", [Fin + "DeltekSchemaValidator.cs::RunValidationAsync"] = "Executive",
+        // Other windows, and the /ask tools
+        [Pm + "CalendarHeatmapPanel.xaml.cs::ReadDays"] = NotChecked + "staff hours detail, not in this batch",
+        [Pm + "ProjectWeekDrillDownWindow.xaml.cs::LoadWeekRowsForProject"] = NotChecked + "staff hours detail, not in this batch",
+        [Pm + "StaffHoursDetailWindow.xaml.cs::LoadProjectRows"] = NotChecked + "staff hours detail, not in this batch",
+        [Pm + "StaffHoursDetailWindow.xaml.cs::LoadWeekRows"] = NotChecked + "staff hours detail, not in this batch",
+        [Pm + "Inspections/InspectionsDataService.cs::LoadBookings"] = NotChecked + "Inspections window, not in this batch",
+        [Pm + "Inspections/InspectionsDataService.cs::LoadDeltek"] = NotChecked + "Inspections window, not in this batch",
+        [Bus + "BilledFinancialsService.cs::LoadLedgerTransactionsAsync"] = NotChecked + "P&L drill, message box; read in code",
+        [Bus + "GlProfitLossService.cs::LoadLineItemTransactionsAsync"] = NotChecked + "P&L drill, message box; read in code",
+        [Bus + "BacklogService.cs::LoadActiveProjectsFirmwide"] = NotChecked + "/ask tool", [Bus + "BacklogService.cs::LoadFeeBilledFirmwide"] = NotChecked + "/ask tool",
+        [Bus + "BacklogService.cs::LoadHourlyRevenueFirmwide"] = NotChecked + "/ask tool", [Bus + "RecentBilledService.cs::LoadPerPeriodFirmwide"] = NotChecked + "/ask tool",
+        [Bus + "RecentBilledService.cs::LoadLatestPeriods"] = NotChecked + "/ask tool", [Bus + "ImpactHistory.cs::LoadAsync"] = NotChecked + "not a Financials screen",
+    };
+
+    private static readonly Regex SaysUnread = new("could not|unable to|failed|not loaded", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>What a screen shows: whether its figures are on screen, and the words beside them.</summary>
+    private sealed record Shown(bool Figures, string Words);
+
+    private static readonly Dictionary<string, Func<Task<Shown>>> Cases = new(StringComparer.Ordinal)
+    {
+        ["Overview"] = () => FinancialsPage(0), ["Clients"] = () => FinancialsPage(4), ["Forecast"] = () => FinancialsPage(5),
+        ["GlPnl"] = async () =>
+        {
+            var (p, grid) = Gl();
+            await p.RefreshAsync(false);
+            var v = p.ViewModel;
+            return new(grid.ItemsSource != null || p.CurrentResult != null || (v.SummaryRevenue + v.SummaryExpenses + v.SummaryNet + v.SummaryMargin + v.AsOfLabel).Length > 0, v.ErrorMessage);
+        },
+        ["BilledPnl"] = async () =>
+        {
+            var (p, grid) = Billed();
+            await p.RefreshAsync(false);
+            var v = p.ViewModel;
+            return new(grid.ItemsSource != null || p.CurrentResult != null || (v.SummaryRevenue + v.SummaryExpenses + v.SummaryNet + v.SummaryMargin + v.AsOfLabel + v.ReconciliationBanner).Length > 0, v.ErrorMessage);
+        },
+        ["Partner"] = async () =>
+        {
+            var vm = PartnerVm((_, _, _) => throw new InvalidOperationException("ODBC down"));
+            Assert.Equal(Visibility.Collapsed, vm.FiguresVisibility);    // nor $0 totals before the first load
+            await vm.RefreshAsync(CancellationToken.None);
+            return new(vm.FiguresVisibility == Visibility.Visible || vm.AsOfVisibility == Visibility.Visible, vm.ErrorMessage + " " + vm.DataStateMessage);
+        },
+        ["Analytics"] = () =>
+        {
+            var vm = new Kor.Operations.PMTools.HistoricalAnalyticsViewModel();
+            Assert.Equal(Visibility.Collapsed, vm.FiguresVisibility);
+            vm.ErrorMessage = "ODBC down.";                              // what the window's one load sets when any read fails
+            var shown = new Shown(vm.FiguresVisibility == Visibility.Visible, vm.DataStateMessage);
+            vm.SetRows(new());
+            Assert.Equal(Visibility.Visible, vm.FiguresVisibility);      // and a good load shows them
+            return Task.FromResult(shown);
+        },
+        ["MeetingDeadlines"] = () =>
+        {
+            using var panel = new Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel(new Moq.Mock<Kor.Operations.Data.IWorkloadMeetingStore>().Object, "a@b.c",
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel>.Instance);
+            panel.SetDeadlines(null, "Could not read deadlines from Deltek: ODBC down");
+            return Task.FromResult(new Shown(panel.NoDeadlineTitle.Contains("No deadline", StringComparison.Ordinal) || panel.ShowNothingDue, panel.DeadlinesError + " " + panel.NoDeadlineNote));
+        },
+        ["MeetingDrafters"] = async () =>
+        {
+            var vm = Kor.Operations.App.Tests.PMTools.AdversarialRound1StateTests.PmTools(_ => Task.FromResult(Snap(1)));
+            await vm.ReloadAsync(false);
+            await Kor.Operations.PMTools.WorkloadMeetingWindowFlow.GroupByDrafterAsync(vm, () => throw new InvalidOperationException("ODBC down"));
+            return new(vm.PmGroups.Any(g => g.PmName == Kor.Operations.PMTools.PmToolsViewModel.NoRecentDrafterLabel), string.Join(" ", vm.PmGroups.Select(g => g.PmName)));
+        },
+        ["MeetingJobNames"] = async () =>
+        {
+            var names = new Kor.Operations.PMTools.MeetingJobNames((_, _) => throw new InvalidOperationException("ODBC down"));
+            await names.ReadAsync(new[] { "31001-01" }, CancellationToken.None);
+            return new(names.For("31001-01").Name != null, names.Error ?? "");
+        },
+        ["PmTools"] = async () =>
+        {
+            var vm = Kor.Operations.App.Tests.PMTools.AdversarialRound1StateTests.PmTools(_ => throw new InvalidOperationException("ODBC down"));
+            await vm.ReloadAsync(false);
+            return new(vm.FiguresVisibility == Visibility.Visible, vm.ErrorMessage + " " + vm.DataStateMessage);
+        },
+        ["Staff"] = () => OnTheApp(async () =>
+        {
+            var window = new Kor.Operations.PMTools.StaffUtilizationWindow(NoSource(), new Kor.Operations.App.Options.FinancialsOptions());
+            await window.LoadAsync();                                    // the real read, on no such source
+            return new Shown(((System.Windows.Controls.DataGrid)window.FindName("UtilGrid")).Items.Count > 0, Words(window, "StatusText"));
+        }),
+        ["ProjectDetail"] = () => OnTheApp(async () =>
+        {
+            var window = new AppFin.ProjectFinancialDetailWindow(new AppFin.FinancialsProjectRow { Wbs1 = "31001-01", Name = "Job", Fee = 1000 });
+            for (var i = 0; i < 1000 && Words(window, "FeeBreakdownError").Length == 0; i++) await Task.Delay(10);
+            var card = (FrameworkElement)window.FindName("FeeBreakdownCard");
+            var content = (FrameworkElement)window.FindName("FeeBreakdownContent");
+            Assert.Equal(Visibility.Visible, card.Visibility);
+            return new Shown(content.Visibility == Visibility.Visible || Words(window, "GrandTotal").Length > 0, Words(window, "FeeBreakdownError"));
+        }),
+    };
+
+    public static IEnumerable<object[]> CaseNames() => Cases.Keys.Select(k => new object[] { k });
+
+    [Theory]
+    [MemberData(nameof(CaseNames))]
+    public void AFailedRead_ShowsNoFigure_AndSaysSo(string screen)
+    {
+        Shown? shown = null;
+        Kor.Operations.App.Tests.PMTools.UiThread.Run(async _ => shown = await Cases[screen](), timeoutSeconds: 120);
+        Assert.False(shown!.Figures, $"{screen}: figures are on screen after every read failed; the words are \"{shown.Words}\"");
+        Assert.True(SaysUnread.IsMatch(shown.Words), $"{screen}: nothing says the read failed; the words are \"{shown.Words}\"");
+    }
+
+    [Fact]
+    public void EveryReadOfTheScreens_HasACase()
+    {
+        var reads = OneRowPerKeyQueryRegistryTests.Registry.Keys.Where(k => !k.StartsWith("Kor.Operations.Mcp/", StringComparison.Ordinal)).ToList();
+        var noCase = reads.Where(r => !Loaders.ContainsKey(r)).ToList();
+        Assert.True(noCase.Count == 0, "Reads with no failed-read case here:\n  " + string.Join("\n  ", noCase));
+        var gone = Loaders.Keys.Except(reads).ToList();
+        Assert.True(gone.Count == 0, "Filed here, but no longer a read:\n  " + string.Join("\n  ", gone));
+        var unknown = Loaders.Values.Where(v => !v.StartsWith(NotChecked, StringComparison.Ordinal) && v != "Executive" && !Cases.ContainsKey(v)).Distinct().ToList();
+        Assert.True(unknown.Count == 0, "Filed under a case that does not exist: " + string.Join(", ", unknown));
+    }
+
+    // ── a switch of scope or range, while it is read and after it fails ──
+
+    [Fact]
+    public void AFinancialsScopeSwitch_HidesTheOldScope_AndAFailureBringsItBack() => Kor.Operations.App.Tests.PMTools.UiThread.Run(async _ =>
+    {
+        var vm = LoadedOnTheHotList();
+        await vm.RefreshAsync(false, CancellationToken.None);
+        Assert.Equal(Visibility.Visible, vm.TotalsVisibility);
+        Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
+        // One read failing among good ones: the trend's database is not there, and the summary says that, not "no history".
+        Assert.Contains("trend", vm.ExecutiveSummary.DataFreshnessBanner, StringComparison.Ordinal);
+
+        vm.ShowWatchlistOnly = false;
+        var load = vm.RefreshAsync(true, CancellationToken.None);
+        Assert.Equal(Visibility.Collapsed, vm.TotalsVisibility);
+        Assert.Equal(Visibility.Collapsed, vm.PortfolioVisibility);
+        Assert.Contains("all active", vm.DataStateMessage, StringComparison.Ordinal);
+        Assert.Equal(Visibility.Collapsed, vm.ExecutiveSummary.FiguresVisibility);
+        Assert.Contains("All Active", vm.ExecutiveSummary.FiguresMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain("KPI headlines", ((Kor.Operations.Services.IAiContextProvider)vm.ExecutiveSummary).BuildContext(), StringComparison.Ordinal);
+        Assert.DoesNotContain("## Key Metrics", vm.ExecutiveSummary.BuildMarkdownSummary(), StringComparison.Ordinal);
+
+        await load;                                                      // no such source: it fails
+        Assert.True(vm.IsWatchlistOnly);
+        Assert.Contains("still shows the hot list", vm.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal(Visibility.Visible, vm.TotalsVisibility);
+        Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
+        Assert.Contains("Watchlist", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+    }, timeoutSeconds: 120);
+
+    [Fact]
+    public void AnOverviewScope_ShowsItsTotalsAsSoonAsTheyAreIn_NotTheOldSummary() => Kor.Operations.App.Tests.PMTools.UiThread.Run(async _ =>
+    {
+        var vm = LoadedOnTheHotList();
+        await vm.RefreshAsync(false, CancellationToken.None);
+        Cache(vm, watchlistOnly: false, Snap(3));
+        vm.ShowWatchlistOnly = false;
+        var seen = new List<(int Rows, Visibility Totals, Visibility Summary)>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.TotalsVisibility)) seen.Add((vm.Rows.Count, vm.TotalsVisibility, vm.ExecutiveSummary.FiguresVisibility)); };
+        await vm.RefreshAsync(false, CancellationToken.None);
+        // Announced: hidden while reading, then the new rows with the summary still held back, then both.
+        Assert.Contains((3, Visibility.Visible, Visibility.Collapsed), seen);
+        Assert.DoesNotContain(seen, s => s.Rows == 1 && s.Totals == Visibility.Visible);
+        Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
+        Assert.Contains("All Active  3 projects", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+    }, timeoutSeconds: 120);
+
+    [Fact]
+    public void AnotherRange_ClearsBothPnls_WhileItIsRead() => Kor.Operations.App.Tests.PMTools.UiThread.Run(async _ =>
+    {
+        var (billed, billedGrid) = Billed();
+        Put(billed, nameof(billed.AppliedFilters), ((DateTime, DateTime, string?)?)(new DateTime(2026, 1, 1), new DateTime(2026, 6, 30), null));
+        Put(billed.ViewModel, nameof(billed.ViewModel.SummaryRevenue), "$1,234");
+        billedGrid.ItemsSource = new[] { 1 };
+        (billed.ViewModel.FromDate, billed.ViewModel.ToDate) = (new DateTime(2025, 1, 1), new DateTime(2025, 12, 31));
+        var load = billed.RefreshAsync(false);
+        Assert.Null(billedGrid.ItemsSource);
+        Assert.Equal("", billed.ViewModel.SummaryRevenue);
+        Assert.Contains("Loading", billed.ViewModel.AsOfLabel, StringComparison.Ordinal);
+        await load;
+        Assert.Equal("", billed.ViewModel.AsOfLabel);
+
+        var (gl, glGrid) = Gl();
+        gl.ViewModel.SelectedTable = new AppFin.GlTableInfo { TableNo = 1500 };
+        Put(gl, nameof(gl.AppliedFilters), ((short, string, DateTime, DateTime, string?, bool)?)((short)1500, "", new DateTime(2026, 1, 1), new DateTime(2026, 6, 30), "", false));
+        Put(gl.ViewModel, nameof(gl.ViewModel.SummaryRevenue), "$1,234");
+        glGrid.ItemsSource = new[] { 1 };
+        (gl.ViewModel.FromDate, gl.ViewModel.ToDate) = (new DateTime(2025, 1, 1), new DateTime(2025, 12, 31));
+        load = gl.RefreshAsync(false);
+        Assert.Null(glGrid.ItemsSource);
+        Assert.Equal("", gl.ViewModel.SummaryRevenue);
+        await load;
+
+        // Leaving a mode takes its figures off the grid the two modes share.
+        Put(gl, nameof(gl.AppliedFilters), ((short, string, DateTime, DateTime, string?, bool)?)((short)1500, "", new DateTime(2026, 1, 1), new DateTime(2026, 6, 30), "", false));
+        glGrid.ItemsSource = new[] { 1 };
+        gl.Cancel();
+        Assert.Null(glGrid.ItemsSource);
+    }, timeoutSeconds: 120);
+
+    [Fact]
+    public void AnotherPartnerYear_IsNotShownAsTheOldOne_WhileItIsRead() => Kor.Operations.App.Tests.PMTools.UiThread.Run(async _ =>
+    {
+        var answer = new TaskCompletionSource<IReadOnlyList<AppFin.BilledFinancialsService.PartnerBilledRevenueRow>>();
+        var vm = PartnerVm((_, max, _) => max / 100 == 2026 ? Task.FromResult<IReadOnlyList<AppFin.BilledFinancialsService.PartnerBilledRevenueRow>>(new[]
+        {
+            new AppFin.BilledFinancialsService.PartnerBilledRevenueRow("E1", "Pat", "30001", "P", 202603, "CAD", 600m),
+        }) : answer.Task);
+        await vm.RefreshAsync(CancellationToken.None);
+        Assert.Equal(Visibility.Visible, vm.FiguresVisibility);
+        vm.SelectedYear = 2025;
+        Assert.Equal(Visibility.Collapsed, vm.FiguresVisibility);
+        Assert.Contains("2025", vm.DataStateMessage, StringComparison.Ordinal);
+        answer.SetException(new InvalidOperationException("ODBC down"));
+        for (var i = 0; i < 500 && vm.IsLoading; i++) await Task.Delay(10);
+        Assert.Equal((2026, Visibility.Visible), (vm.SelectedYear, vm.FiguresVisibility));
+    });
+
+    [Fact]
+    public void AnotherStaffPeriod_HidesTheOldRows_AndAFailureBringsThemBack() => Kor.Operations.App.Tests.PMTools.UiThread.Run(_ => OnTheApp(async () =>
+    {
+        var window = new Kor.Operations.PMTools.StaffUtilizationWindow(NoSource(), new Kor.Operations.App.Options.FinancialsOptions());
+        var grid = (System.Windows.Controls.DataGrid)window.FindName("UtilGrid");
+        window.ReadFromDeltek = (p, d) => new() { new Kor.Operations.PMTools.StaffUtilizationRow { EmployeeName = "Pat" } };
+        await window.LoadAsync();
+        Assert.Equal((1, Visibility.Visible), (grid.Items.Count, grid.Visibility));
+
+        using var held = new ManualResetEventSlim();
+        window.ReadFromDeltek = (p, d) => { held.Wait(TimeSpan.FromSeconds(20)); throw new InvalidOperationException("ODBC down"); };
+        var box = (System.Windows.Controls.ComboBox)window.FindName("PeriodBox");
+        var first = box.SelectedItem;
+        box.SelectedIndex = box.SelectedIndex == 0 ? 1 : 0;              // the picker's own handler starts the load
+        Assert.NotEqual(Visibility.Visible, grid.Visibility);
+        held.Set();
+        for (var i = 0; i < 1000 && !Words(window, "StatusText").StartsWith("Could not", StringComparison.Ordinal); i++) await Task.Delay(10);
+        Assert.Equal((first, Visibility.Visible), (box.SelectedItem, grid.Visibility));
+        return new Shown(false, "");
+    }), timeoutSeconds: 120);
+
+    /// <summary>The panels of figures on each page hide with the property the cases above test (text of the XAML).</summary>
+    [Theory]
+    [InlineData("Financials/ExecutiveSummaryView.xaml", "FiguresVisibility", 2)]
+    [InlineData("Financials/PartnerFinancialsView.xaml", "FiguresVisibility", 3)]
+    [InlineData("Financials/FinancialsWindow.xaml", "TotalsVisibility", 7)]
+    [InlineData("PMTools/PmCapacityWindow.xaml", "FiguresVisibility", 3)]
+    [InlineData("PMTools/WorkloadMeetingWindow.xaml", "FiguresVisibility", 1)]
+    [InlineData("PMTools/HistoricalAnalyticsWindow.xaml", "FiguresVisibility", 1)]
+    public void ThePanelsOfFigures_AreBound(string page, string property, int panels)
+    {
+        var xaml = System.IO.File.ReadAllText(System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", page));
+        Assert.Equal(panels, Regex.Matches(xaml, "Visibility=\"\\{Binding " + property + "\\}\"").Count);
+        Assert.Contains("{Binding " + (page.EndsWith("ExecutiveSummaryView.xaml", StringComparison.Ordinal) ? "FiguresMessage" : "DataStateMessage"), xaml, StringComparison.Ordinal);
+    }
+
+    // ── the screens, with no source ──
+
+    private static Kor.Operations.App.Options.DeltekOdbcOptions NoSource() => new() { Dsn = "KorFinClassCheckC3NoSuchDsn", OdbcDsn = "KorFinClassCheckC3NoSuchDsn", Catalog = "NoSuchCatalog" };
+
+    private static AppFin.FinancialsSnapshot Snap(int jobs) => new()
+    {
+        RefreshedAt = DateTimeOffset.Now, UsdToCadRate = 1.36,
+        Rows = Enumerable.Range(1, jobs).Select(i => new AppFin.FinancialsProjectRow { Wbs1 = $"3100{i}-01", Name = "Job", Pm = "Pat", Org = "CAD", Fee = 1000 }).ToList(),
+    };
+
+    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private static void Put(object o, string property, object? value) => o.GetType().GetProperty(property, Any)!.SetValue(o, value);
+
+    /// <summary>A snapshot in the service's own cache, so the next unforced load of that scope is a good one.</summary>
+    private static void Cache(AppFin.FinancialsViewModel vm, bool watchlistOnly, AppFin.FinancialsSnapshot snap)
+    {
+        var svc = typeof(AppFin.FinancialsViewModel).GetField("_svc", Any)!.GetValue(vm)!;
+        void Set(string field, object? value) => svc.GetType().GetField(field, Any)!.SetValue(svc, value);
+        Set("_cache", snap);
+        Set("_cacheWatchlistOnly", (bool?)watchlistOnly);
+        Set("_cacheTargetMode", (bool?)vm._odbcOptions!.UseTargetRateBudget);
+    }
+
+    /// <summary>The Financials window's real view model with no Deltek source and no trend database. The trend store fails on its
+    /// connection text, not on a server that does not answer: that failure counts in the app's one circuit breaker
+    /// (RetryPolicy.Pipeline), which would then refuse the LocalDB tests that run after this class.</summary>
+    private static AppFin.FinancialsViewModel NewFinancials()
+    {
+        var (odbc, fin) = (NoSource(), new Kor.Operations.App.Options.FinancialsOptions());
+        var svc = new AppFin.FinancialsService(odbc, fin);
+        var store = new Kor.Operations.Data.SqlFinancialPortfolioSnapshotStore("not a connection string");
+        return new(svc, store, new AppFin.ExecutiveSummaryViewModel(new AppFin.ExecutiveSummaryService(svc, store, new AppFin.ExecutiveSummaryDeltekLoader(odbc, fin))),
+            new AppFin.PartnerFinancialsViewModel(new AppFin.BilledFinancialsService(odbc, fin), fin), odbc, fin);
+    }
+
+    private static AppFin.FinancialsViewModel LoadedOnTheHotList()
+    {
+        var vm = NewFinancials();
+        Cache(vm, watchlistOnly: true, Snap(1));
+        return vm;
+    }
+
+    private static async Task<Shown> FinancialsPage(int section)
+    {
+        var vm = NewFinancials();
+        vm.SectionIndex = section;
+        await vm.RefreshAsync(false, CancellationToken.None);
+        Assert.Equal(Visibility.Visible, section == 0 ? vm.DataStateVisibility : vm.NotLoadedVisibility);
+        return new(vm.TotalsVisibility == Visibility.Visible || vm.PortfolioVisibility == Visibility.Visible, vm.ErrorMessage + " " + vm.DataStateMessage);
+    }
+
+    private static (System.Windows.Controls.DataGrid Grid, System.Windows.Controls.Canvas Net, System.Windows.Shapes.Polyline Line, System.Windows.Controls.Canvas Rev,
+        System.Windows.Controls.Primitives.UniformGrid A, System.Windows.Controls.Primitives.UniformGrid B) Parts() => (new(), new(), new(), new(), new(), new());
+
+    private static (AppFin.GlProfitLossPresenter, System.Windows.Controls.DataGrid) Gl()
+    {
+        var (o, s) = (new Kor.Operations.App.Options.FinancialsOptions(), Parts());
+        return (new(new System.Windows.Controls.Border(), new AppFin.GlProfitLossService(NoSource(), o), o, s.Grid, s.Net, s.Line, s.Rev, s.A, s.B), s.Grid);
+    }
+
+    private static (AppFin.BilledFinancialsPresenter, System.Windows.Controls.DataGrid) Billed()
+    {
+        var (o, s) = (new Kor.Operations.App.Options.FinancialsOptions(), Parts());
+        return (new(new AppFin.BilledFinancialsService(NoSource(), o), o, s.Grid, s.Net, s.Line, s.Rev, s.A, s.B), s.Grid);
+    }
+
+    private static AppFin.PartnerFinancialsViewModel PartnerVm(Func<int, int, CancellationToken, Task<IReadOnlyList<AppFin.BilledFinancialsService.PartnerBilledRevenueRow>>> load)
+    {
+        var o = new Kor.Operations.App.Options.FinancialsOptions();
+        return new(new AppFin.BilledFinancialsService(NoSource(), o), o, load, () => new DateTime(2026, 12, 21));
+    }
+
+    private static string Words(Window window, string name) => ((System.Windows.Controls.TextBlock)window.FindName(name)).Text;
+
+    /// <summary>Runs a body that builds a real window, with the app's resources, on its own pumped UI thread.</summary>
+    private static Task<Shown> OnTheApp(Func<Task<Shown>> body)
+    {
+        Shown? shown = null;
+        FinancialsWindowRenderTests.WithTheApp(() =>
+        {
+            Exception? failure = null;
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(dispatcher));
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            dispatcher.BeginInvoke(new Action(async () =>
+            {
+                try { shown = await body(); }
+                catch (Exception ex) { failure = ex; }
+                finally { frame.Continue = false; }
+            }));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        });
+        return Task.FromResult(shown!);
     }
 }

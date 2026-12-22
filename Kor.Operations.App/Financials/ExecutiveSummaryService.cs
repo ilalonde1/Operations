@@ -188,7 +188,7 @@ namespace Kor.Operations.Financials
             // Fetch the Mcp active-collections-case invoice set via the
             // composition-supplied provider. Best-effort: a Mcp outage never
             // blocks the executive summary; D12 says the split is unknown then.
-            var (activeCaseInvoices, collectionsSplitUnknownReason) = await ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
+            var (activeCaseInvoices, collectionsSplitUnknownReason) = await CollectionsSplitAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
 
             ExecutiveSummaryDeltekData? deltek = null;
             try
@@ -251,6 +251,13 @@ namespace Kor.Operations.Financials
                 return (null, "the collections cases could not be read");
             }
         }
+
+        /// <summary>The case lookup both Financials services use (Executive Summary and Clients). While
+        /// Collections is paused the server is not asked: no case is a known none, so all AR is shown together.</summary>
+        internal static Task<(IReadOnlySet<(string Wbs1, string Invoice)>? Set, string? UnknownReason)> CollectionsSplitAsync(
+            ActiveCollectionsInvoiceProvider? provider, CancellationToken ct)
+            => PausedFeatures.Collections ? Task.FromResult<(IReadOnlySet<(string Wbs1, string Invoice)>?, string?)>((new HashSet<(string Wbs1, string Invoice)>(), null))
+                : ActiveCaseInvoicesAsync(provider, ct);
 
         internal static ExecutiveSummaryResult Build(
             FinancialsSnapshot? snap,

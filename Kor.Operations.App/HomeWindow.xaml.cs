@@ -250,7 +250,7 @@ namespace Kor.Operations
                 FinancialsTileHost.Visibility = canSeeFinancials ? Visibility.Visible : Visibility.Collapsed;
 
                 var canSeeCompensation = SecurityGroupAccess.IsUserInGroup(KnownRoles.Compensation, userIdentity);
-                CompensationTileHost.Visibility = canSeeCompensation ? Visibility.Visible : Visibility.Collapsed;
+                CompensationTileHost.Visibility = HomeTileVisibilityState.CompensationTile(canSeeCompensation);
 
                 var canSeePmTools = SecurityGroupAccess.IsUserInGroup(KnownRoles.PMTools, userIdentity);
                 PmToolsTileHost.Visibility = canSeePmTools ? Visibility.Visible : Visibility.Collapsed;
@@ -322,7 +322,7 @@ namespace Kor.Operations
         private void ApplyTileVisibility(HomeTileVisibilityState state)
         {
             FinancialsTileHost.Visibility = state.Financials;
-            CompensationTileHost.Visibility = state.Compensation;
+            CompensationTileHost.Visibility = HomeTileVisibilityState.CompensationTile(state.Compensation == Visibility.Visible);
             PmToolsTileHost.Visibility = state.PmTools;
             StandardDetailsTileHost.Visibility = state.StandardDetails;
             GeneralToolsCard.Visibility = state.GeneralTools;

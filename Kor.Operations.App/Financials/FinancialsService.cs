@@ -221,6 +221,52 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             }, ct).ConfigureAwait(false);
         }
 
+        /// <summary>Round 1, 22: name, PM and drafting manager of the jobs asked for, whatever their status or hot-list flag
+        /// (the project rows hold only the scope on screen), as the project rows word them. A number Deltek does not hold is
+        /// left out.</summary>
+        internal async Task<IReadOnlyDictionary<string, Kor.Operations.PMTools.JobNames>> GetJobNamesAsync(IReadOnlyList<string> wbs1s, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (factory, catalog) = Deltek();
+            return await Task.Run<IReadOnlyDictionary<string, Kor.Operations.PMTools.JobNames>>(() => LoadJobNamesSync(factory, catalog, wbs1s.ToList(), ct), ct).ConfigureAwait(false);
+        }
+
+        private static Dictionary<string, Kor.Operations.PMTools.JobNames> LoadJobNamesSync(
+            VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var names = new Dictionary<string, Kor.Operations.PMTools.JobNames>(StringComparer.OrdinalIgnoreCase);
+            using var cn = factory.Create();
+            try { cn.Open(); }
+            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (job names).", ex); }
+            foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+            {
+                using var cmd = cn.CreateCommand();
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = $@"
+SELECT pr.WBS1, pr.Name, pr.ProjMgr, em.FirstName, em.LastName, pctf.CustDraftingManager, em2.FirstName, em2.LastName
+FROM [{catalog}].dbo.PR pr
+LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
+    ON pctf.WBS1 = pr.WBS1
+   AND (pctf.WBS2 IS NULL OR LTRIM(RTRIM(pctf.WBS2)) = '')
+   AND (pctf.WBS3 IS NULL OR LTRIM(RTRIM(pctf.WBS3)) = '')
+LEFT JOIN [{catalog}].dbo.EMMain em ON em.Employee = pr.ProjMgr
+LEFT JOIN [{catalog}].dbo.EMMain em2 ON em2.Employee = pctf.CustDraftingManager
+WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
+  AND pr.WBS1 IN ({MakeInListPlaceholders(chunk.Count)});";
+                AddInListParameters(cmd, chunk);
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    names.TryAdd(GetTrimmed(r, 0), new Kor.Operations.PMTools.JobNames(GetTrimmed(r, 1),
+                        BuildPmDisplay(GetTrimmed(r, 2), GetTrimmed(r, 3), GetTrimmed(r, 4)),
+                        BuildPmDisplay(GetTrimmed(r, 5), GetTrimmed(r, 6), GetTrimmed(r, 7))));
+                }
+            }
+            return names;
+        }
+
         /// <summary>WBS1 -> drafters with hours, most hours first.</summary>
         internal static IReadOnlyDictionary<string, IReadOnlyList<string>> GroupDrafters(IEnumerable<(string Wbs1, string Name, double Hrs)> rows)
             => rows.Where(x => x.Hrs > 0)
@@ -259,7 +305,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             {
                 // D12 (row 10464, round 2): the one lookup rule the Executive Summary uses too (missing / null /
                 // failed provider -> unknown with its reason; an empty set is a known zero).
-                var (activeSet, unknownReason) = await ExecutiveSummaryService.ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
+                var (activeSet, unknownReason) = await ExecutiveSummaryService.CollectionsSplitAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
                 if (activeSet is null)
                 {
                     return (null, unknownReason);
@@ -1940,7 +1986,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public string OutstandingInCollectionsDisplay => CollectionsSplitKnown ? OutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string Outstanding90PlusRegularDisplay => CollectionsSplitKnown ? Outstanding90PlusRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string Outstanding90PlusInCollectionsDisplay => CollectionsSplitKnown ? Outstanding90PlusInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
-        public bool   ShowCollectionsLine => HasCollectionsExposure || !CollectionsSplitKnown;
+        public bool   ShowCollectionsLine => !PausedFeatures.Collections && (HasCollectionsExposure || !CollectionsSplitKnown);
         // Step 3: lifetime profitability — sums of project-level direct labor
         // and supplier costs across every project we ever did with this
         // client. Multiplier reconciles with the firm-wide Net Multiplier on

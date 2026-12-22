@@ -331,7 +331,8 @@ namespace Kor.Operations.Financials
                 var engRows = exportEngineering ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
                 var draftRows = exportEngineering ? null : _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList();
                 var usdToCadRate = _vm.LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
-                await Task.Run(() => WriteUtilizationWorkbook(path, engRows, draftRows, usdToCadRate)).ConfigureAwait(true);
+                var basis = _vm.ExportBasis;
+                await Task.Run(() => WriteUtilizationWorkbook(path, engRows, draftRows, usdToCadRate, basis)).ConfigureAwait(true);
 
                 MessageBox.Show(this, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -347,10 +348,11 @@ namespace Kor.Operations.Financials
 
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
         /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in unlabelled USD.</summary>
-        internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate)
+        internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate, string basis)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Utilization");
+            Kor.Operations.PMTools.PmToolsExportService.WriteTitle(ws, $"{(engRows is not null ? "Engineering" : "Drafting")} Utilization — {DateTime.Now:MMM d, yyyy}", 5, basis);
 
             var headers = engRows is not null
                 ? new[]
@@ -386,12 +388,12 @@ namespace Kor.Operations.Financials
 
             for (var c = 0; c < headers.Length; c++)
             {
-                var cell = ws.Cell(1, c + 1);
+                var cell = ws.Cell(3, c + 1);
                 cell.Value = headers[c];
                 cell.Style.Font.Bold = true;
             }
 
-            ws.SheetView.FreezeRows(1);
+            ws.SheetView.FreezeRows(3);
 
             var xlRed = XLColor.FromHtml("#FEE2E2");
             var xlYellow = XLColor.FromHtml("#FEF3C7");
@@ -399,7 +401,7 @@ namespace Kor.Operations.Financials
 
             if (engRows is not null)
             {
-                var rowIndex = 2;
+                var rowIndex = 4;
                 foreach (var r in engRows)
                 {
                     ws.Cell(rowIndex, 1).Value = r.ProjectName;
@@ -433,7 +435,7 @@ namespace Kor.Operations.Financials
             }
             else
             {
-                var rowIndex = 2;
+                var rowIndex = 4;
                 foreach (var r in draftRows ?? new List<DraftUtilizationRow>())
                 {
                     ws.Cell(rowIndex, 1).Value = r.ProjectName;
@@ -473,23 +475,23 @@ namespace Kor.Operations.Financials
             }
 
             var rowCount = ws.LastRowUsed()?.RowNumber() ?? 1;
-            if (rowCount > 1)
+            if (rowCount > 3)
             {
                 var severityCol = headers.Length; // SeverityScore
                 var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range
                 var severityLetter = XLHelper.GetColumnLetterFromNumber(severityCol);
-                var visibleRange = ws.Range(2, 1, rowCount, dataColsEnd);
+                var visibleRange = ws.Range(4, 1, rowCount, dataColsEnd);
 
                 visibleRange.AddConditionalFormat()
-                    .WhenIsTrue($"=${severityLetter}2=0")
+                    .WhenIsTrue($"=${severityLetter}4=0")
                     .Fill.SetBackgroundColor(xlRed);
 
                 visibleRange.AddConditionalFormat()
-                    .WhenIsTrue($"=${severityLetter}2=1")
+                    .WhenIsTrue($"=${severityLetter}4=1")
                     .Fill.SetBackgroundColor(xlYellow);
 
                 visibleRange.AddConditionalFormat()
-                    .WhenIsTrue($"=${severityLetter}2=3")
+                    .WhenIsTrue($"=${severityLetter}4=3")
                     .Fill.SetBackgroundColor(xlGreen);
 
                 ws.Column(severityCol).Hide();

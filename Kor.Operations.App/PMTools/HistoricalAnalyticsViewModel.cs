@@ -98,7 +98,15 @@ namespace Kor.Operations.PMTools
 
         public bool IsLoading { get => _isLoading; set { SetField(ref _isLoading, value); OnPropertyChanged(nameof(IsNotLoading)); } }
         public bool IsNotLoading => !_isLoading;
-        public string ErrorMessage { get => _errorMessage; set => SetField(ref _errorMessage, value); }
+        public string ErrorMessage { get => _errorMessage; set { if (SetField(ref _errorMessage, value)) OnPropertyChanged(nameof(DataStateMessage)); } }
+
+        // Round 1, 27: no figure (no $0, no 0%) before the data is in, nor after a load that failed; the line says which.
+        private bool _hasLoaded;
+        public System.Windows.Visibility FiguresVisibility => _hasLoaded ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        public System.Windows.Visibility DataStateVisibility => _hasLoaded ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+        public string DataStateMessage => _hasLoaded ? ""
+            : _errorMessage.Length > 0 ? $"The figures could not be read from Deltek, so none are shown: {_errorMessage} Close and reopen this window to try again."
+            : "Loading the figures from Deltek...";
 
         public string SelectedStatus
         {
@@ -218,8 +226,8 @@ namespace Kor.Operations.PMTools
         public int KpiCount => _viewMode switch
         {
             PerformanceSummaryView => EmployeeSummaryRows.Count,
-            "PM Summary" => PmSummaryRows.Count,
-            "DM Summary" => DmSummaryRows.Count,
+            "PM Summary" => PmSummaryRows.Count(r => r.IsNamed),
+            "DM Summary" => DmSummaryRows.Count(r => r.IsNamed),
             _ => VisibleCount
         };
 
@@ -383,7 +391,12 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back"),
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
-            }.Concat(budgetAccuracy).Concat(new[]
+            }.Concat(budgetAccuracy).Concat(!row.IsNamed ? new[]
+            {
+                // Round 1, 24: nobody to grade; the line is there so that the managers add up to the jobs shown.
+                DetailMetric.Header("PERFORMANCE GRADE: not graded", row.PerformanceColor),
+                new DetailMetric("Why", "No manager named", "These jobs have no " + (isDrafting ? "drafting manager" : "project manager") + " in Deltek. They are in the totals and in no one's grade, rank or median."),
+            } : new[]
             {
                 DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
@@ -790,6 +803,10 @@ namespace Kor.Operations.PMTools
             RebuildFilterOptions(DraftingTypeOptions, rows.Select(r => r.DraftingType), ref _selectedDraftingType, nameof(SelectedDraftingType));
 
             ApplyFilter();
+            _hasLoaded = true;
+            OnPropertyChanged(nameof(FiguresVisibility));
+            OnPropertyChanged(nameof(DataStateVisibility));
+            OnPropertyChanged(nameof(DataStateMessage));
         }
 
         private void ApplyFilter()
@@ -1235,6 +1252,9 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        internal static string GradesNotSavedText(string why)
+            => $"This quarter's grades were not saved ({why})" + (PausedFeatures.Compensation ? "." : "; Compensation still shows the ones saved before.");
+
         /// <summary>Saves this quarter's grades off the UI thread; a failure is shown (GradeSaveStatus), not only logged.</summary>
         private async Task SaveGradesAsync(List<EmployeeSummaryRow> groups)
         {
@@ -1258,7 +1278,7 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Failed to save employee score snapshots.");
-                GradeSaveStatus = $"This quarter's grades were not saved ({ex.Message}); Compensation still shows the ones saved before.";
+                GradeSaveStatus = GradesNotSavedText(ex.Message);
             }
         }
 

@@ -114,6 +114,40 @@ namespace Kor.Operations.PMTools
         }
         public Visibility MyProjectsWarningVisibility => string.IsNullOrWhiteSpace(_myProjectsWarning) ? Visibility.Collapsed : Visibility.Visible;
         public bool HasData => ProjectRows.Count > 0;
+
+        // Round 1, 21 and 23: the scope of the rows on screen (null before the first load that finished). While another
+        // scope loads its figures are not shown under the new scope's button, and a failed switch goes back to it.
+        private bool? _shownWatchlistOnly;
+        internal bool HasLoaded => _shownWatchlistOnly is not null;
+        internal bool IsSwitchingScope => _isLoading && _shownWatchlistOnly is bool shown && shown != _showWatchlistOnly;
+        public Visibility FiguresVisibility => _shownWatchlistOnly is null || IsSwitchingScope ? Visibility.Collapsed : Visibility.Visible;
+        /// <summary>What the windows say instead of figures; empty when the figures are shown.</summary>
+        public string DataStateMessage =>
+            _isLoading && FiguresVisibility != Visibility.Visible ? (_showWatchlistOnly ? "Loading the hot-list projects from Deltek..." : "Loading all active projects from Deltek...")
+            : _shownWatchlistOnly is null ? (_errorMessage.Length == 0 ? "Not loaded yet." : "Not loaded: see the message above, then Refresh.")
+            : "";
+        public Visibility DataStateVisibility => DataStateMessage.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>Round 1, 18: which jobs the figures cover, said in both windows and in every export.</summary>
+        public string ScopeText => _shownWatchlistOnly switch
+        {
+            null => "",
+            true => $"Deltek hot list only: {ProjectRows.Count:N0} job{(ProjectRows.Count == 1 ? "" : "s")}, not every active job.",
+            false => $"All active jobs: {ProjectRows.Count:N0}.",
+        };
+        public string ProjectCountLabel => _shownWatchlistOnly == true ? "Hot-List Projects" : "Active Projects";
+        /// <summary>The line under the title of the PM Tools workbooks: the scope and the currency.</summary>
+        internal string ExportBasis => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate);
+
+        private void NotifyDataState()
+        {
+            OnPropertyChanged(nameof(FiguresVisibility));
+            OnPropertyChanged(nameof(DataStateMessage));
+            OnPropertyChanged(nameof(DataStateVisibility));
+            OnPropertyChanged(nameof(ScopeText));
+            OnPropertyChanged(nameof(ProjectCountLabel));
+        }
+
         public bool CanRefresh => !_isLoading;
         public bool CanExportUtilization =>
             !_isLoading &&
@@ -370,19 +404,25 @@ namespace Kor.Operations.PMTools
         internal const int RecentDraftersDays = 28;
         internal const string NoRecentDrafterLabel = "(No drafting hours in 4 weeks)";
 
-        private IReadOnlyDictionary<string, IReadOnlyList<string>> _recentDrafters =
-            new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Round 1, 19: the group every job is under while the drafting hours have not been read; a failed read
+        /// must not say that nobody drafted.</summary>
+        internal const string DraftersUnreadLabel = "(Drafting hours could not be read from Deltek)";
+
+        /// <summary>Null = not read (never, or the last read failed).</summary>
+        private IReadOnlyDictionary<string, IReadOnlyList<string>>? _recentDrafters;
 
         /// <summary>Install the WBS1 -> recent drafters map (read from Deltek timesheets) and regroup if shown.</summary>
-        internal void SetRecentDrafters(IReadOnlyDictionary<string, IReadOnlyList<string>> map)
+        /// <param name="map">Null when the read failed: every job is then under <see cref="DraftersUnreadLabel"/>.</param>
+        internal void SetRecentDrafters(IReadOnlyDictionary<string, IReadOnlyList<string>>? map)
         {
             _recentDrafters = map;
             if (_groupByDrafter) BuildPmGroups();
         }
 
         internal static IEnumerable<(string Key, PmProjectRow Row)> DrafterKeys(
-            PmProjectRow r, IReadOnlyDictionary<string, IReadOnlyList<string>> map)
-            => map.TryGetValue(r.Wbs1, out var names) && names.Count > 0
+            PmProjectRow r, IReadOnlyDictionary<string, IReadOnlyList<string>>? map)
+            => map is null ? new[] { (DraftersUnreadLabel, r) }
+                : map.TryGetValue(r.Wbs1, out var names) && names.Count > 0
                 ? names.Select(n => (n, r))
                 : new[] { (NoRecentDrafterLabel, r) };
 
@@ -407,7 +447,8 @@ namespace Kor.Operations.PMTools
         internal static bool IsPlaceholderKey(string? key)
             => string.Equals(key, NoPmLabel, StringComparison.OrdinalIgnoreCase)
             || string.Equals(key, NoDraftingManagerLabel, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, NoRecentDrafterLabel, StringComparison.OrdinalIgnoreCase);
+            || string.Equals(key, NoRecentDrafterLabel, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(key, DraftersUnreadLabel, StringComparison.OrdinalIgnoreCase);
 
         internal static bool IsPrioritised(PmProjectRow r) => IsPrioritised(r.MeetingPriority);
 
@@ -528,6 +569,8 @@ namespace Kor.Operations.PMTools
         {
             _isLoading = true;
             ErrorMessage = "";
+            var watchlistOnly = _showWatchlistOnly;
+            NotifyDataState();
             OnPropertyChanged(nameof(CanRefresh));
             OnPropertyChanged(nameof(StatusHint));
             OnPropertyChanged(nameof(CanExportUtilization));
@@ -535,7 +578,7 @@ namespace Kor.Operations.PMTools
 
             try
             {
-                var snap = await _loadSnapshot(forceRefresh, _showWatchlistOnly, ct).ConfigureAwait(true);
+                var snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
                 ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it
 
                 // ReplaceAll fires one Reset notification instead of N Add events (Fix 2)
@@ -546,6 +589,7 @@ namespace Kor.Operations.PMTools
                 ProjectRows.ReplaceAll(snap.Rows.Select(p => PmProjectRow.FromProject(p, fxRate)));
                 UtilizationRows.ReplaceAll(snap.Rows.Select(UtilizationRow.FromProject));
                 DraftUtilizationRows.ReplaceAll(snap.Rows.Select(DraftUtilizationRow.FromProject));
+                _shownWatchlistOnly = watchlistOnly;
 
                 _lastRefreshed = snap.RefreshedAt;
                 RecalcKpis();
@@ -572,11 +616,19 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 ErrorMessage = $"Unable to load data from Deltek. Try Refresh.\n\n{ex.GetType().Name}: {ex.Message}";
+                // Round 1, 21: the button goes back to the scope of the rows still on screen, as in the Financials window,
+                // so an export asks about the scope it will really write.
+                if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
+                {
+                    ShowWatchlistOnly = shown;
+                    ErrorMessage += $"\n\nThe window still shows the {(shown ? "hot list" : "all active")} projects.";
+                }
                 return false;
             }
             finally
             {
                 _isLoading = false;
+                NotifyDataState();
                 OnPropertyChanged(nameof(CanRefresh));
                 OnPropertyChanged(nameof(StatusHint));
                 OnPropertyChanged(nameof(CanExportUtilization));
@@ -863,7 +915,8 @@ namespace Kor.Operations.PMTools
             var groups = PmGroups.ToArray();
 
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine($"Active Projects: {projects.Length}, At Risk/Critical: {AtRiskOrCriticalCount}");
+            sb.AppendLine($"Scope: {ScopeText}");
+            sb.AppendLine($"Projects: {projects.Length}, At Risk/Critical: {AtRiskOrCriticalCount}");
             sb.AppendLine();
 
             if (groups.Length > 0)

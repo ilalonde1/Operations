@@ -266,8 +266,8 @@ internal static class AppFigures
         f.One(p + "Repeat clients % [r]", vm.ClientsRepeatPercent);
         f.One(p + "Lifetime Fee [$]", vm.ClientsLifetimeFee);
         f.One(p + "Lifetime Billed [$]", vm.ClientsLifetimeBilled);
-        f.One(p + "Outstanding AR [$]", vm.ClientsOutstanding);
-        f.One(p + "Outstanding AR 90+ [$]", vm.ClientsOutstanding90Plus);
+        f.One(p + "Outstanding AR [$]", PausedFeatures.Collections ? vm.ClientsOutstandingRegular : vm.ClientsOutstanding);   // the figure on the screen
+        f.One(p + "Outstanding AR 90+ [$]", PausedFeatures.Collections ? vm.ClientsOutstanding90PlusRegular : vm.ClientsOutstanding90Plus);
         f.One(p + "Clients at AR risk [n]", (double)vm.ClientsAtRiskCount);
         f.One(p + "Cold clients [n]", (double)vm.ClientsColdCount);
         f.One(p + "Top client fee [$]", vm.TopClientFee);
@@ -284,13 +284,13 @@ internal static class AppFigures
             f.Put(p + "grid Multiplier [r]", k, c.LifetimeMultiplier);
             f.Put(p + "grid Margin [r]", k, c.LifetimeMargin);
             f.Put(p + "grid Profit [$]", k, c.LifetimeProfitDollars);
-            f.Put(p + "grid Outstanding [$]", k, c.Outstanding);
-            f.Put(p + "grid Outstanding 90+ [$]", k, c.Outstanding90Plus);
+            f.Put(p + "grid Outstanding [$]", k, PausedFeatures.Collections ? c.OutstandingRegular : c.Outstanding);
+            f.Put(p + "grid Outstanding 90+ [$]", k, PausedFeatures.Collections ? c.Outstanding90PlusRegular : c.Outstanding90Plus);
             foreach (var j in c.Projects)
             {
                 f.Put(p + "client's jobs, Total Fee [$]", k + "/" + j.Wbs1, j.TotalFee);
                 f.Put(p + "client's jobs, Billed [$]", k + "/" + j.Wbs1, j.FeeBilledWithUnposted);
-                f.Put(p + "client's jobs, Outstanding [$]", k + "/" + j.Wbs1, j.Outstanding);
+                f.Put(p + "client's jobs, Outstanding [$]", k + "/" + j.Wbs1, PausedFeatures.Collections ? j.OutstandingRegular : j.Outstanding);
             }
         }
     }
@@ -595,6 +595,7 @@ internal static class AppFigures
                 f.Put(q + "Fee per hour [$]", k, r.AvgFeePerHr);
                 f.Put(q + "Sub % of fee [r]", k, r.SubPctOfFee);
                 f.Put(q + "AR 90+ [$]", k, r.TotalAr90Plus);
+                if (!r.IsNamed) continue;   // the line for jobs with no manager has totals and no score
                 f.Put(q + "Score part Delivery, KOR method [r]", k, r.DeliveryHealthScore);
                 f.Put(q + "Score part Estimation, KOR method [r]", k, r.EstimationAccuracyScore);
                 f.Put(q + "Score part Revenue, KOR method [r]", k, r.RevenueEfficiencyScore);

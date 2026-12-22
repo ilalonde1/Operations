@@ -135,7 +135,7 @@
                     <Run FontWeight="SemiBold">Projects</Run> — every project, one row each. Click to see details. This is where you dig into individual projects.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. Shows each PM's total fee managed, avg $/hr, eng/draft split, AR outstanding.
+                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. Shows each PM's total fee managed, avg $/hr, eng/draft split, AR outstanding. Jobs with no manager in Deltek are the last row, "No manager named": counted in the totals, not graded.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">DM Summary</Run> — the same columns grouped by drafting manager. Drafting managers are scored on drafting hours against the drafting budget; project managers on engineering hours.

@@ -77,6 +77,7 @@ public sealed class FinancialsWindowRenderTests
                     pm.UtilizationRows.Add(UtilizationRow.FromProject(r));
                 }
                 typeof(PmToolsViewModel).GetMethod("RecalcKpis", Any)!.Invoke(pm, null);
+                typeof(PmToolsViewModel).GetField("_shownWatchlistOnly", Any)!.SetValue(pm, (bool?)true);   // as after a load, or the figures stay hidden
                 written += InspectionsWindowRenderTests.Render(new PmCapacityWindow(pm), new Size(1500, 900), Path.Combine(dir, "capacity.png"));
                 written += InspectionsWindowRenderTests.Render(new ProjectFinancialDetailWindow(Jobs()[3]), Path.Combine(dir, "detail-no-budget.png"));
             }
@@ -135,7 +136,7 @@ public sealed class FinancialsWindowRenderTests
         }
     });
 
-    private static void WithTheApp(Action body)
+    internal static void WithTheApp(Action body)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -173,7 +174,7 @@ public sealed class FinancialsWindowRenderTests
         return jobs;
     }
 
-    private static void Fill(FinancialsViewModel vm)
+    internal static void Fill(FinancialsViewModel vm)
     {
         void Set(string property, object? value) => typeof(FinancialsViewModel).GetProperty(property, Any)!.SetValue(vm, value);
         object? Call(string method, params object?[] args) => typeof(FinancialsViewModel).GetMethod(method, Any)!.Invoke(vm, args);
@@ -190,7 +191,7 @@ public sealed class FinancialsWindowRenderTests
         Call("RecalcPortfolio");
         vm.ClientRows.Add(new ClientRollupRow { ClientId = "A", ClientName = "Client A", ProjectCount = 3, ActiveProjectCount = 1, LifetimeFee = 500_000, LifetimeBilled = 300_000, LifetimeUnpostedBilled = 20_000, LifetimeDirectLaborCost = 90_000, Outstanding = 40_000, Outstanding90Plus = 10_000 });
         vm.ClientRows.Add(new ClientRollupRow { ClientId = "B", ClientName = "Client B", ProjectCount = 0, Outstanding = 5_000 });
-        Set("ClientsCollectionsSplitUnknownReason", "the collections lookup failed");
+        Set("ClientsCollectionsSplitUnknownReason", PausedFeatures.Collections ? null : "the collections lookup failed");
         vm.ClientView.Refresh();
         var history = Enumerable.Range(0, 24).Select(i => new RevenueMonthRow { MonthStart = new DateTime(2024, 10, 1).AddMonths(i), Revenue = i == 9 ? -40_000 : 300_000 + 5_000 * (i % 7), IsActual = true }).ToList();
         Call("RecomputeForecast", history, jobs, 1.36, true);

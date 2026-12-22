@@ -125,6 +125,21 @@ internal sealed partial class Independent
     private void Managers(string view, List<Past> shown, Func<Past, string> who, Func<Past, (double Budget, double Hours)> scored)
     {
         var p = $"9 Analytics / {view} / ";
+        // Round 1, 24: the jobs with nobody named are one line of the view, with totals and no score.
+        var nobody = shown.Where(x => who(x).Length == 0).ToList();
+        if (nobody.Count > 0) Totals("No manager named", nobody, nobody.Sum(x => x.Fee) / nobody.Sum(x => x.Production));
+        void Totals(string name, List<Past> jobs, double perHour)
+        {
+            _f.Put(p + "Projects [n]", name, (double)jobs.Count);
+            _f.Put(p + "Total Fee [$]", name, jobs.Sum(x => x.Fee));
+            _f.Put(p + "% Billed [r]", name, jobs.Sum(x => x.Billed) / jobs.Sum(x => x.Fee));
+            _f.Put(p + "Eng hours [h]", name, jobs.Sum(x => x.Eng));
+            _f.Put(p + "Draft hours [h]", name, jobs.Sum(x => x.Draft));
+            _f.Put(p + "Fee per hour [$]", name, perHour);
+            _f.Put(p + "Sub % of fee [r]", name, jobs.Sum(x => x.Sub) / jobs.Sum(x => x.Fee));
+            _f.Put(p + "AR 90+ [$]", name, jobs.Sum(x => x.Old));
+        }
+
         var groups = shown.Where(x => who(x).Length > 0).GroupBy(who, Ic).Select(g =>
         {
             var rated = g.Select(scored).Where(b => b.Budget > 0).ToList();
@@ -143,14 +158,7 @@ internal sealed partial class Independent
         {
             var estimation = g.Error is double e ? Rank(e, errors, true) : 50;
             var revenue = g.PerHour > 0 ? Rank(g.PerHour, rates, false) : 50;
-            _f.Put(p + "Projects [n]", g.Name, (double)g.Rows.Count);
-            _f.Put(p + "Total Fee [$]", g.Name, g.Rows.Sum(x => x.Fee));
-            _f.Put(p + "% Billed [r]", g.Name, g.Rows.Sum(x => x.Billed) / g.Rows.Sum(x => x.Fee));
-            _f.Put(p + "Eng hours [h]", g.Name, g.Rows.Sum(x => x.Eng));
-            _f.Put(p + "Draft hours [h]", g.Name, g.Rows.Sum(x => x.Draft));
-            _f.Put(p + "Fee per hour [$]", g.Name, g.PerHour);
-            _f.Put(p + "Sub % of fee [r]", g.Name, g.Rows.Sum(x => x.Sub) / g.Rows.Sum(x => x.Fee));
-            _f.Put(p + "AR 90+ [$]", g.Name, g.Rows.Sum(x => x.Old));
+            Totals(g.Name, g.Rows, g.PerHour);
             _f.Put(p + "Score part Delivery, KOR method [r]", g.Name, g.Delivery);
             _f.Put(p + "Score part Estimation, KOR method [r]", g.Name, estimation);
             _f.Put(p + "Score part Revenue, KOR method [r]", g.Name, revenue);

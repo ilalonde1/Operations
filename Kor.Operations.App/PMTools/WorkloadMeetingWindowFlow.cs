@@ -68,6 +68,36 @@ namespace Kor.Operations.PMTools
             open();
         }
 
+        /// <summary>Round 1, 19: the switch to the drafters' grouping. A read that failed is shown as failed (every job under
+        /// PmToolsViewModel.DraftersUnreadLabel), never as "no drafting hours".</summary>
+        internal static async Task GroupByDrafterAsync(PmToolsViewModel vm, Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> read)
+        {
+            try
+            {
+                vm.SetRecentDrafters(await read().ConfigureAwait(true));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Workload Meeting: recent drafters read failed; the group says so.");
+                vm.SetRecentDrafters(null);
+            }
+            vm.GroupByDrafter = true;
+        }
+
+        /// <summary>Round 1, 20: the report email is drafted only when what it says about the jobs was read; otherwise
+        /// <paramref name="refuse"/> gets the reason and no draft is opened. The report lists jobs with "no deadline in
+        /// Deltek" and asks the PMs to enter one, so it must never be built on a deadline read that failed.</summary>
+        internal static async Task<bool> DraftReportAsync(string? refusal, Func<Task> draft, Action<string> refuse)
+        {
+            if (refusal is not null)
+            {
+                refuse(refusal);
+                return false;
+            }
+            await draft().ConfigureAwait(true);
+            return true;
+        }
+
         /// <summary>Opens a saved workbook in its default program (row 2441: instead of an "Export completed." box).
         /// Returns the message to show, or null when it opened. A workbook that saved but would not open says where it is.
         /// <paramref name="open"/> defaults to <see cref="Kor.Operations.Shared.ShellOpen.Path"/>.</summary>

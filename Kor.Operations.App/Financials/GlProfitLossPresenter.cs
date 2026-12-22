@@ -159,6 +159,12 @@ namespace Kor.Operations.Financials
                 var table = ViewModel.SelectedTable;
                 var org = ViewModel.OrgFilter;
                 var flip = ViewModel.FlipSign;
+                // Round 1, 23: the figures of another range or org are not left on screen under the new choice while it loads.
+                if (AppliedFilters is not { } a || (a.TableNo, a.From, a.To, a.Org, a.FlipSign) != (table.TableNo, from, to, org, flip))
+                {
+                    ClearStaleData();
+                    ViewModel.ShowLoading();
+                }
                 var result = await _service.BuildProfitLossAsync(
                     tableNo: table.TableNo,
                     fromDate: from,
@@ -176,9 +182,9 @@ namespace Kor.Operations.Financials
                 AppliedFilters = (table.TableNo, table.Display ?? "", from, to, org, flip);
                 ViewModel.CanExport = true;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (requestId != _requestId || _cts.IsCancellationRequested)
             {
-                // ignore
+                // ignore: overtaken or left. A read that stopped for another reason is a failed read (below).
             }
             catch (Exception ex) when (requestId != _requestId)
             {
@@ -210,6 +216,8 @@ namespace Kor.Operations.Financials
             _requestId++;
             _cts?.Cancel();
             ViewModel.CanRefresh = true;
+            // Round 1, 23: its figures leave the shared grid with it, or they would stand under the other mode's name.
+            if (AppliedFilters is not null) ClearStaleData();
         }
 
         private void ClearStaleData()
@@ -506,6 +514,9 @@ namespace Kor.Operations.Financials
             SummaryNet = "";
             SummaryMargin = "";
         }
+
+        /// <summary>Said where the months and the org stand, until the figures asked for are in.</summary>
+        public void ShowLoading() => AsOfLabel = "Loading the figures from Deltek...";
 
         public void SetError(string message)
         {

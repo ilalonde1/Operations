@@ -152,7 +152,10 @@
             <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/>
         </Border>
 
-        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,8">
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8" VerticalAlignment="Top" Visibility="{Binding DataStateVisibility}">
+            <TextBlock Text="{Binding DataStateMessage}" FontSize="13" TextWrapping="Wrap"/>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,8" Visibility="{Binding FiguresVisibility}">
             <TabControl>
                 <TabItem Header="{Binding CombinedGridTitle}" ToolTip="{fin:FinancialMetricTooltip Key=BM_CombinedGrid}">
                     <DataGrid Style="{StaticResource PartnerGridStyle}" ItemsSource="{Binding CombinedRows}">
@@ -209,7 +212,7 @@
                                     <TextBlock Text="PARTNER / PROJECT" ToolTip="{fin:FinancialMetricTooltip Key=BM_Label}" Cursor="Hand"/>
                                 </DataGridTextColumn.Header>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Binding="{Binding InfoText}" Width="130" MinWidth="70">
+                            <DataGridTextColumn Binding="{Binding InfoText}" Width="190" MinWidth="70">
                                 <DataGridTextColumn.Header>
                                     <TextBlock Text="INFO" ToolTip="{fin:FinancialMetricTooltip Key=BM_Info}" Cursor="Hand"/>
                                 </DataGridTextColumn.Header>
@@ -265,7 +268,7 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="PARTNER / PROJECT" Binding="{Binding Label}" Width="260"/>
-                            <DataGridTextColumn Header="INFO" Binding="{Binding InfoText}" Width="130"/>
+                            <DataGridTextColumn Header="INFO" Binding="{Binding InfoText}" Width="190"/>
                             <DataGridTextColumn Header="YOY" Binding="{Binding YoyDeltaText}" Width="80" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="TOTAL" Binding="{Binding TotalBilled, StringFormat={}{0:C0}}" Width="92" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="JAN" Binding="{Binding JanText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
@@ -309,7 +312,7 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="PARTNER / PROJECT" Binding="{Binding Label}" Width="260"/>
-                            <DataGridTextColumn Header="INFO" Binding="{Binding InfoText}" Width="130"/>
+                            <DataGridTextColumn Header="INFO" Binding="{Binding InfoText}" Width="190"/>
                             <DataGridTextColumn Header="YOY" Binding="{Binding YoyDeltaText}" Width="80" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="TOTAL" Binding="{Binding TotalBilled, StringFormat={}{0:C0}}" Width="92" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="JAN" Binding="{Binding JanText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
@@ -372,7 +375,7 @@
             </TabControl>
         </Border>
 
-        <Grid Grid.Row="3" Margin="0,0,0,8">
+        <Grid Grid.Row="3" Margin="0,0,0,8" Visibility="{Binding FiguresVisibility}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="8"/>
@@ -426,7 +429,7 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="4" Style="{StaticResource Card}" Padding="12,10">
+        <Border Grid.Row="4" Style="{StaticResource Card}" Padding="12,10" Visibility="{Binding FiguresVisibility}">
             <StackPanel>
                 <TextBlock Text="60-Month Billing History by Partner" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,10" ToolTip="{fin:FinancialMetricTooltip Key=BM_60MoChart}" Cursor="Hand"/>
                 <ItemsControl ItemsSource="{Binding MonthBars}">

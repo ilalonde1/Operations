@@ -115,6 +115,15 @@ public sealed class AdversarialRound1FiguresTests
         Assert.Empty(files.SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\b[Ss]ubconsultants?\b|""Sub Cost""|Sub/AP|""Sub%""").Select(m => $"{Path.GetFileName(f)}: {m.Value}")));
     }
 
+    [Fact]
+    public void TheLineOfJobsWithNoManager_HoldsTheSameFigures()
+    {
+        var jobs = new[] { 1, 2 }.Select(i => new HistoricalProjectRow { Wbs1 = $"{i}", Fee = 0, FeeBilled = 50_000, SubCost = 5_000, OpenDate = new DateTime(2026, 1, 1), RevenueTimeline = new List<PeriodRevenue> { new("202602", 50_000) } }).ToList();
+        var line = Assert.Single(PmPerformanceService.Build(jobs));
+        Assert.False(line.IsNamed);
+        Assert.Equal((100_000.0, 10_000.0, 0.1, 1.0), (line.TotalFee, line.TotalSubCost, line.SubPctOfFee, line.PctBilledWithin6Months));
+    }
+
     // ---- 3: no earned figure ----
 
     [Fact]

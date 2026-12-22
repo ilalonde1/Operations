@@ -15,7 +15,7 @@ internal sealed class DmPerformanceCalibrator : CalibratorBase
         var svc = new ProjectAnalyticsService(Odbc, Financials);
         var rows = await Task.Run(() => svc.LoadProjectRowsSync(ct), ct).ConfigureAwait(false);
         var scored = DmPerformanceService.Build(rows);
-        var top = scored.OrderByDescending(r => r.PerformanceScore).FirstOrDefault();
+        var top = scored.Where(r => r.IsNamed).OrderByDescending(r => r.PerformanceScore).FirstOrDefault();
 
         var values = top != null
             ? new[] { new ExpectedAnswerValue($"{top.Pm} performance score", (decimal)top.PerformanceScore) }
