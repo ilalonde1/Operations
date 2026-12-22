@@ -230,6 +230,89 @@ public class ReleaseGateTests
         Assert.All(ran, p => Assert.Equal("git", p));
     }
 
+    /// <summary>
+    /// The pass path, which no real run reached on 21 Dec (the proof was red): in a throwaway git repo, with a made proof outcome.
+    /// A pass leaves the pass and removes the package's old record; the stamp writes the record once; -SkipPublish passes only
+    /// against that record, the same dll and the same commit.
+    /// </summary>
+    [Fact]
+    public void APassIsStampedOnce_AndAReusedPackageIsHeldToItsRecord()
+    {
+        var repo = Directory.CreateTempSubdirectory("kor-release-gate-repo").FullName;
+        var package = Path.Combine(Directory.CreateTempSubdirectory("kor-release-gate-pkg").FullName, "V99");
+        string Git(string arguments)
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
+            var text = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            Assert.True(p.ExitCode == 0, $"git {arguments}: {p.StandardError.ReadToEnd()}");
+            return text.Trim();
+        }
+        string Commit(string file)
+        {
+            File.WriteAllText(Path.Combine(repo, file), file);
+            Git("add -A");
+            Git("-c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --no-verify -m " + file);
+            return Git("rev-parse HEAD");
+        }
+        try
+        {
+            Git("init -q");
+            File.WriteAllText(Path.Combine(repo, ".gitignore"), "TestResults/\n");
+            var head = Commit("one.txt");
+            var live = new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1" };
+            var ran = 0;
+            ReleaseGate.ProofOutcome Proof(ReleaseGate.Request r, Func<string, string?> e) { ran++; return Ran(Result(commit: Git("rev-parse HEAD"))); }
+            ReleaseGate.Verdict Gate(ReleaseGate.Request r) => ReleaseGate.Gate(r, k => live.GetValueOrDefault(k), Proof, new StringWriter());
+
+            var fresh = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", repo, "--package", package });
+            var reuse = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", repo, "--package", package, "--skip-publish" });
+            var stamp = ReleaseGate.Request.Parse(new[] { "release-gate", "stamp", "--repo", repo, "--package", package });
+            File.WriteAllText(fresh.RecordPath!, "an old record");
+
+            Assert.True(Gate(fresh).Pass);
+            Assert.Equal(1, ran);
+            Assert.True(File.Exists(fresh.PassPath));
+            Assert.False(File.Exists(fresh.RecordPath));   // a new publish follows: the old record is gone
+
+            Directory.CreateDirectory(package);            // "the publish"
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppExe), "the exe");
+            Assert.Equal(0, ReleaseGate.Stamp(stamp, new StringWriter()));
+            Assert.Contains(head, File.ReadAllText(fresh.RecordPath!));
+            Assert.False(File.Exists(fresh.PassPath));
+            Assert.Equal(1, ReleaseGate.Stamp(stamp, new StringWriter()));   // the pass is used once
+
+            Assert.True(reuse.Reuses);
+            Assert.True(Gate(reuse).Pass);
+            Assert.True(File.Exists(fresh.RecordPath));    // a reused package keeps its record
+
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "another dll");
+            Refuses(Gate(reuse), "in the package folder is not the one");
+            Assert.False(File.Exists(fresh.PassPath));     // a refusal takes the pass away
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
+            Assert.True(Gate(reuse).Pass);
+
+            Commit("two.txt");                             // the tree moves on; the package is still commit one's
+            Refuses(Gate(reuse), "not the commit proved here");
+            File.Delete(fresh.RecordPath!);
+            Refuses(Gate(reuse), "has no record of the commit it was published from");
+
+            File.WriteAllText(Path.Combine(repo, "three.txt"), "uncommitted");
+            var before = ran;
+            Refuses(Gate(fresh), "uncommitted changes");
+            Assert.Equal(before, ran);                     // and the proof is not run on a dirty tree
+        }
+        finally
+        {
+            foreach (var d in new[] { repo, Path.GetDirectoryName(package)! })
+            {
+                foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(d, recursive: true);
+            }
+        }
+    }
+
     [Fact]
     public void TheTrxIsReadByOutcome()
     {

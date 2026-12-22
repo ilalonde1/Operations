@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Cli;
 /// unless that passes; then the runbook's six steps, each stopping the rest on a failure: publish, stop the service, snapshot the
 /// install for rollback, mirror the new files over (never appsettings.Production.json, never Logs), start, read /health.
 /// It publishes in the same process as the gate, from the commit the gate proved (read again just before the publish).
-/// COVERS: no step runs after a refusal (McpDeployTests: a runner that fails the test if it is called). DOES NOT COVER: the six
+/// COVERS: no step runs after a refusal (ReleaseGateTests.McpDeployRunsNothingAfterARefusal: a runner that fails the test if it is called). DOES NOT COVER: the six
 /// steps themselves - as of 21 Dec 2026 this verb has only ever been run to its refusal, so the publish, the service calls and the
 /// copies have NOT been run from here; read the first real run's output line by line. A same-class fault it would NOT catch: a
 /// redeploy done by hand with robocopy, which no verb can see.
