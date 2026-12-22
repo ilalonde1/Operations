@@ -110,7 +110,7 @@ public sealed class FxEverywhereTests
 
         var months = ImpactHistory.Build(rows, Fx, arNowCadEquiv: 0, lastClosedPeriod: 202603);
 
-        Assert.Equal(139.85, months.Single(x => x.Period == 202512).Invoiced, 6);
+        Assert.Equal(139.85, months.Single(x => x.Period == 202512).Invoiced, 6);   // activity: its own year
         Assert.Equal(139.347, months.Single(x => x.Period == 202601).Invoiced, 6);
         Assert.Equal(139.347, months.Single(x => x.Period == 202603).Collected, 6);
     }
@@ -208,7 +208,7 @@ public sealed class FxEverywhereTests
         Assert.Contains("Provisional until the year closes", window, StringComparison.Ordinal);
 
         var unread = FxRates.NotRead(FxConfiguredRates.From(null), Dec22, FxRateStore.NotSetUp);
-        Assert.Equal("US dollars at the 2026 average rate: 1.36 (provisional: the configured rate; the US dollar rate tables are not set up yet (KorTransmittals migration 017)).", unread.PositionNote());
+        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).", unread.PositionNote());
     }
 
     [Fact]

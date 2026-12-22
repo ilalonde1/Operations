@@ -110,6 +110,10 @@ public sealed record ExecutiveSummaryDeltekData(
 
     /// <summary>The words for a balance or a to-date position (FxRates.PositionNote), with a leading space; "" when no read is held.</summary>
     public string FxPositionNote(FxConfiguredUse use = FxConfiguredUse.Billed) => Fx is null ? "" : " " + Fx.PositionNote(use);
+
+    /// <summary>The words for the cash balance: the rate of the year of its latest month, and only that year (in January the
+    /// latest month is still December: code review 22 Dec, M3). With a leading space; "" when no read is held.</summary>
+    public string FxCashNote() => Fx is null ? "" : " " + Fx.BalanceNote(FxRates.YearOfPeriod(CashPeriod) ?? Fx.Today.Year, FxConfiguredUse.Cash);
 }
 
 public sealed record TrendPayerAmountRow(

@@ -179,7 +179,7 @@ public sealed class FxYearSplitTests
         Assert.EndsWith("Amounts in CAD; US dollars at the 2026 average rate: 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", withNote, StringComparison.Ordinal);
 
         var withoutNote = PmToolsExportService.Basis(true, 2, 1.36);
-        Assert.EndsWith("US jobs converted at 1.36 CAD per USD, the average rate of the current year (provisional until the year closes).", withoutNote, StringComparison.Ordinal);
+        Assert.EndsWith("US jobs converted at 1.36 CAD per USD, the current year's rate (the Financials window names it and what it rests on).", withoutNote, StringComparison.Ordinal);
     }
 
     [Fact]

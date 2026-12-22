@@ -165,13 +165,13 @@ public sealed class FxRatesTests
         Assert.Equal(FxRateBasis.PreviousYearAverage, r.Basis);
         Assert.Equal(243, r.Days);
         Assert.Equal(new DateOnly(2026, 12, 21), r.LastDate);
-        Assert.Equal("No daily rate is published for 2027 yet, so the average of the 243 published daily rates of 2026 is used, to 21 Dec 2026.", r.Reason);
+        Assert.Equal("No daily rate is stored for 2027 yet, so the average of the 243 published daily rates of 2026 is used, to 21 Dec 2026.", r.Reason);
     }
 
     [Fact]
     public void The_first_days_use_the_previous_years_published_average_even_when_that_year_has_a_final_rate()
     {
-        // 2 Jan 2026, days stored to 31 Dec 2025, 2025 final entered: 2026 has no day yet.
+        // 1 Jan 2026, days stored to 31 Dec 2025, 2025 final entered: 2026 has no day yet.
         var rates = Rates(new DateOnly(2026, 1, 1), keep: d => d.Date.Year <= 2025);
 
         var r = rates.ForYear(2026);

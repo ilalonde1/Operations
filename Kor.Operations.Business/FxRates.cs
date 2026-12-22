@@ -22,9 +22,10 @@ namespace Kor.Operations.Financials;
 //   a. a final rate is entered for the year                          -> that rate, final.
 //   b. the year is not over yet, and has published days              -> their average so far, PROVISIONAL.
 //   c. the year is over, and its published days are all stored       -> their average, final.
-//      (over but the stored days stop before 29 Dec and no later day is stored: the average of what is stored,
+//      (over but the stored days stop before the year's last business day and no later day is stored: the average of what is stored,
 //       PROVISIONAL, with the date they stop.)
-//   d. the year has started but no day of it is published yet        -> the previous year's average, PROVISIONAL.
+//   d. the year has started but no day of it is stored yet           -> the previous year's average of stored days, PROVISIONAL
+//      (the previous year needs stored days for this: with only a final rate entered for it, the year falls to case f).
 //   e. the year has not started                                      -> the current year's rate (by this rule), PROVISIONAL.
 //   f. the year is before the published series, the tables are empty,
 //      missing or unreadable, or the year has no stored day          -> the CONFIGURED rate the caller used before
@@ -90,7 +91,8 @@ public sealed record FxYearRate(int Year, decimal Rate, bool IsProvisional, FxRa
 }
 
 /// <summary>
-/// The rates in App.config / appsettings from before the rule. Read HERE and nowhere else: they are used only in the
+/// The rates in App.config / appsettings from before the rule. Read for conversion HERE and nowhere else (EveryConversionGoesThroughTheRuleTests; the Financials window also parses
+/// them to say when one could not be read): they are used only in the
 /// rule's case f (a year before the published series, or tables that are empty, missing or unreadable).
 /// </summary>
 public sealed record FxConfiguredRates(double Billed, double Cash, IReadOnlyDictionary<int, (double Rate, bool IsProvisional)> ByYear)
@@ -121,11 +123,16 @@ public sealed record FxConfiguredRates(double Billed, double Cash, IReadOnlyDict
 /// <summary>One read of the two rate tables, and the rule over it. Unchanging once built.</summary>
 public sealed class FxRates
 {
-    /// <summary>A year's stored days are taken as all of it when they reach this day of December (the last business
-    /// day of a year is never earlier), or when a day of a later year is stored.</summary>
-    public const int YearCompleteFromDecemberDay = 29;
-
     public const int AverageDecimals = 6;
+
+    /// <summary>The last weekday of a year: the last day the Bank of Canada can publish a rate for it (31 December is a
+    /// business day there unless it falls on a weekend).</summary>
+    public static DateOnly LastBusinessDay(int year)
+    {
+        var d = new DateOnly(year, 12, 31);
+        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
+        return d;
+    }
 
     private readonly Dictionary<int, YearDays> _years;
     private readonly Dictionary<int, FxYearFinalRate> _finals;
@@ -249,7 +256,7 @@ public sealed class FxRates
 
             // c. a closed year
             var complete = LastDate is { } last && last.Year > year
-                           || days.Last >= new DateOnly(year, 12, YearCompleteFromDecemberDay);
+                           || days.Last >= LastBusinessDay(year);   // every published day of the year is stored (code review 22 Dec, M4)
             return complete
                 ? new FxYearRate(year, average, false, FxRateBasis.YearAverage, days.Count, days.Last,
                     $"The average of the {days.Count} published daily rates of {year} (Bank of Canada).")
@@ -261,7 +268,7 @@ public sealed class FxRates
         if (year == Today.Year && _years.TryGetValue(year - 1, out var previous))
         {
             return new FxYearRate(year, Average(previous), true, FxRateBasis.PreviousYearAverage, previous.Count, previous.Last,
-                $"No daily rate is published for {year} yet, so the average of the {previous.Count} published daily rates of {year - 1} is used, to {Day(previous.Last)}.");
+                $"No daily rate is stored for {year} yet, so the average of the {previous.Count} published daily rates of {year - 1} is used, to {Day(previous.Last)}.");
         }
 
         // f. nothing published applies
@@ -310,8 +317,24 @@ public sealed class FxRates
     public static FxRates FixedForTests(double rate)
         => NotRead(new FxConfiguredRates(rate, rate, new Dictionary<int, (double Rate, bool IsProvisional)>()), DateOnly.FromDateTime(DateTime.Now), "A fixed test rate.");
 
+    /// <summary>
+    /// For figures that came with no read of the rates (a result built by a test, a screen before its first result): the
+    /// configured rates of <paramref name="options"/>, provisional, saying so. No SQL is read.
+    /// </summary>
+    public static FxRates WithoutARead(FinancialsOptions? options)
+        => NotRead(FxConfiguredRates.From(options), DateOnly.FromDateTime(DateTime.Now), "No rate was read with these figures.");
+
     /// <summary>The position rate of <see cref="Unloaded"/>.</summary>
     public static double UnloadedRate => Unloaded.PositionRate();
+
+    /// <summary>
+    /// The one read for a load asked from a window: the SQL read runs off the calling thread (code review 22 Dec, O2).
+    /// When no SQL would be read (a fixed source, or no connection) the task is already complete, so nothing is queued.
+    /// </summary>
+    public static System.Threading.Tasks.Task<FxRates> LoadOffThreadAsync(FinancialsOptions? options, System.Threading.CancellationToken ct = default)
+        => options?.FxRatesSource is null && !string.IsNullOrWhiteSpace(options?.FxRatesConnection)
+            ? System.Threading.Tasks.Task.Run(() => Load(options), ct)
+            : System.Threading.Tasks.Task.FromResult(Load(options));
 
     /// <summary>The CAD-per-USD rate of an amount that belongs to <paramref name="year"/>.</summary>
     public double Rate(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
@@ -340,13 +363,6 @@ public sealed class FxRates
 
     public double PositionRate(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
         => Position(configuredUse).RateAsDouble;
-
-    /// <summary>1 for a row that is not US dollars; else the rate of the row's year.</summary>
-    public double Factor(string? orgBucket, int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => OrgFx.IsUsaOrg(orgBucket) ? Rate(year, configuredUse) : 1.0;
-
-    public decimal FactorDecimal(string? orgBucket, int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => OrgFx.IsUsaOrg(orgBucket) ? ForYear(year, configuredUse).Rate : 1m;
 
     /// <summary>
     /// THE ONE SQL SHAPE for a query that converts inside Deltek: a CASE over the row's year giving each year from
@@ -382,32 +398,37 @@ public sealed class FxRates
     public string RatesNote(int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
         if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
-        var parts = new List<string>();
+        var rates = new List<FxYearRate>();
         for (var y = fromYear; y <= toYear; y++)
-            parts.Add(YearNote(ForYear(y, configuredUse)));
+            rates.Add(ForYear(y, configuredUse));
+        // "average" only when every year named is one: a configured rate is not an average (code review 22 Dec, M5).
+        var average = rates.All(r => r.Basis != FxRateBasis.Configured) ? "average " : "";
+        var parts = rates.Select(YearNote).ToList();
         return fromYear == toYear
-            ? $"US dollars at the {fromYear} average rate: {parts[0].Substring(5)}."
-            : $"US dollars at each year's average rate: {string.Join("; ", parts)}.";
+            ? $"US dollars at the {fromYear} {average}rate: {parts[0].Substring(5)}."
+            : $"US dollars at each year's {average}rate: {string.Join("; ", parts)}.";
     }
 
     /// <summary>The words beside a balance or a to-date position: the rate of today's year.</summary>
     public string PositionNote(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-    {
-        var p = Position(configuredUse);
-        return $"US dollars at the {p.Year} average rate: {YearNote(p).Substring(5)}.";
-    }
+        => RatesNote(Today.Year, Today.Year, configuredUse);
 
-    /// <summary>"2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)" / "2025 1.3985" / "2026 1.36 (provisional: configured rate, ...)".</summary>
+    /// <summary>The words beside a balance at a date (cash at its latest month): the rate of the year of that date, and only that year.</summary>
+    public string BalanceNote(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => RatesNote(year, year, configuredUse);
+
+    /// <summary>"2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)" / "2025 1.3985" /
+    /// "2026 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet ...)".</summary>
     public static string YearNote(FxYearRate r)
     {
         var text = $"{r.Year:0000} {r.RateText}";
+        if (r.Basis == FxRateBasis.Configured)
+            return $"{text} (the configured rate, provisional: {FirstSentence(r.Reason)})";
         if (!r.IsProvisional)
             return text;
-        return r.Basis == FxRateBasis.Configured
-            ? $"{text} (provisional: the configured rate; {FirstSentence(r.Reason)})"
-            : r.Days > 0 && r.LastDate is { } last
-                ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
-                : $"{text} (provisional)";
+        return r.Days > 0 && r.LastDate is { } last
+            ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
+            : $"{text} (provisional)";
     }
 
     private static string FirstSentence(string s)

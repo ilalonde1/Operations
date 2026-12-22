@@ -133,7 +133,10 @@ internal sealed partial class Independent
             {
                 if (year == now) return (mean, true, "average so far");
                 var last = _days.Keys.Where(d => d.Year == year).Max();
-                var whole = _days.Keys.Max().Year > year || last >= new DateTime(year, 12, 29);
+                // Whole when a later day is stored, or the year's last weekday is (31 December, or the Friday before a weekend).
+                var lastWeekday = new DateTime(year, 12, 31);
+                while (lastWeekday.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) lastWeekday = lastWeekday.AddDays(-1);
+                var whole = _days.Keys.Max().Year > year || last >= lastWeekday;
                 return (mean, !whole, whole ? "average" : "average of the days stored");
             }
             if (year == now && Mean(year - 1) is { } previous) return (previous, true, "the previous year's average");

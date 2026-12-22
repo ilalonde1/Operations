@@ -77,6 +77,8 @@ public sealed class FxRateStore : IFxRatesSource
         }
         catch (Exception ex)
         {
+            // SqlClient can report a cancelled command as a SqlException: a cancel is still a cancel, never "could not be read".
+            if (ct.IsCancellationRequested) throw new OperationCanceledException("The read of the rate tables was cancelled.", ex, ct);
             return Explain(ex, today);
         }
     }

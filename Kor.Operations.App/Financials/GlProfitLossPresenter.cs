@@ -31,7 +31,7 @@ namespace Kor.Operations.Financials
         // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
         // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
         private FxRates? _resultFx;
-        private FxRates PnlFx => _resultFx ?? FxRates.Unloaded;
+        private FxRates PnlFx => _resultFx ?? FxRates.WithoutARead(_financialsOptions);
         private readonly DataGrid _pnlGrid;
         private readonly PnlCharts _charts;
 
@@ -363,7 +363,7 @@ namespace Kor.Operations.Financials
         // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
         // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
         private FxRates? _resultFx;
-        private FxRates PnlFx => _resultFx ?? FxRates.Unloaded;
+        private FxRates PnlFx => _resultFx ?? FxRates.WithoutARead(_financialsOptions);
         private DateTime? _fromDate;
         private DateTime? _toDate;
         private string _orgFilter = "";

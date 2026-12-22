@@ -173,7 +173,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Matches the deck's consolidated firmwide view while preserving source-currency auditability in the separate tabs.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "CAD rows are unconverted. USA rows are multiplied by the average USD/CAD rate of the year they were invoiced in: the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's daily rates for that year; the current year uses the average of its daily rates so far and is provisional until it closes. A prior-year row in the year-over-year uses the prior year's rate.",
+                "CAD rows are unconverted. USA rows are multiplied by the average USD/CAD rate of the year they were invoiced in: the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's daily rates for that year; the current year uses the average of its daily rates so far and is provisional until it closes. A prior-year row in the year-over-year uses the prior year's rate, on both pages.",
             Formula = "CAD + SUM over years (USA of the year * that year's average USD/CAD rate)"
         };
         d["BM_CadGrid"] = new FinancialMetricDefinition
@@ -221,7 +221,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "FX Provisional Badge",
             Description =
                 "WHAT:\n" +
-                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date.\n\n" +
+                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date. Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate (until 22 Dec 2026 they used the 2026 one there), so the two pages agree on 2025.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A provisional CAD-equivalent total should not be read as reconciled to Daler's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

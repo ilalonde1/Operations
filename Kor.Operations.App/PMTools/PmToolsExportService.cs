@@ -281,7 +281,7 @@ namespace Kor.Operations.PMTools
             // Row 10572: with the snapshot's rate note, the line names the year, the rate and, for a provisional one, the days it rests on
             // and the last date (FxRates.PositionNote); without one (no snapshot yet) it says what the rate is in general words.
             if (fxNote.Length > 0) return scope + "Amounts in CAD; " + fxNote;
-            return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD, the average rate of the current year (provisional until the year closes).";
+            return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD, the current year's rate (the Financials window names it and what it rests on).";
         }
 
         /// <summary>Round 1, 18: which jobs the figures cover. The one wording for both PM Tools windows, the Financials window's

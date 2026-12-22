@@ -52,12 +52,13 @@ public sealed class NoHolderKeepsARateReadTests(ITestOutputHelper output)
     /// <summary>File, member, what makes it safe, and the statement in the same file that sets it for each load.</summary>
     private static readonly (string File, string Name, string Why, string SetBy)[] Holders =
     {
-        ("FinancialsService.cs", "_loadFx", "re-read at the top of every snapshot load", "_loadFx = FxRates.Load(_financialsOptions);"),
-        ("FinancialsService.cs", "LoadFx", "the accessor of _loadFx", "_loadFx = FxRates.Load(_financialsOptions);"),
+        ("FinancialsService.cs", "_loadFx", "re-read at the top of every snapshot load", "_loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
+        ("FinancialsService.cs", "LoadFx", "the accessor of _loadFx", "_loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
         ("FinancialsService.cs", "Fx", "FinancialsSnapshot.Fx: the result of one load", "Fx = LoadFx,"),
         ("ExecutiveSummaryDeltekLoader.cs", "Fx", "ExecutiveSummaryDeltekData.Fx: the result of one load", "Fx = fx,"),
-        ("PartnerFinancialsViewModel.cs", "_fx", "re-read each time the rows are loaded", "ResolveFx(reread: true);"),
-        ("PartnerFinancialsViewModel.cs", "_fxYear", "taken from _fx each time the year or the rows change", "_fxYear = _fx.ForYear(SelectedYear, FxConfiguredUse.ByYear);"),
+        ("PartnerFinancialsViewModel.cs", "_fx", "re-read each time the rows are loaded", "var fxRead = FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
+        ("PartnerFinancialsViewModel.cs", "RowsFx", "the accessor of _fx", "var fxRead = FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
+        ("PartnerFinancialsViewModel.cs", "_fxYear", "taken from _fx each time the year or the rows change", "_fxYear = (_fx ?? FxRates.Unloaded).ForYear(SelectedYear, FxConfiguredUse.ByYear);"),
         ("CompensationService.cs", "_fx", "re-read at the top of every load", "_fx = FxRates.Load(_fxOptions);"),
         ("CompensationService.cs", "Fx", "the accessor of _fx", "_fx = FxRates.Load(_fxOptions);"),
         ("ProjectAnalyticsService.cs", "_fx", "re-read at the top of every load of the project rows", "_fx = FxRates.Load(_financialsOpts);"),
@@ -109,7 +110,7 @@ public sealed class NoHolderKeepsARateReadTests(ITestOutputHelper output)
                 used.Add(i);
                 if (!text.Contains(Holders[i].SetBy, StringComparison.Ordinal))
                     faults.Add($"{rel}:{n}: {m.Groups["name"].Value} is listed as \"{Holders[i].Why}\" but the file does not hold the statement that makes it so: {Holders[i].SetBy}");
-                else if (Holders[i].SetBy.Contains("FxRates.Load(", StringComparison.Ordinal) || Holders[i].SetBy.Contains("reread: true", StringComparison.Ordinal)) perLoad = true;
+                else if (Holders[i].SetBy.Contains("FxRates.Load", StringComparison.Ordinal) || Holders[i].SetBy.Contains("reread: true", StringComparison.Ordinal)) perLoad = true;
             }
             if (!perLoad)
                 foreach (var at in readIfEmptyAt) faults.Add($"{rel}:{at}: reads the rates if it has none and then keeps them (\"??= FxRates.Load(\") in a file with no per-load re-read");

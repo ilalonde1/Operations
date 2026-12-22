@@ -451,12 +451,16 @@ namespace Kor.Operations.Financials
 
             try
             {
-                ResolveFx(reread: true);
+                // One read of the rates for these rows, off the window's thread and beside the rows' own read (code review 22 Dec, O2).
+                var fxRead = FxRates.LoadOffThreadAsync(_financialsOptions, ct);
                 var minPeriod = (year - 4) * 100 + 1;
                 var maxPeriod = year * 100 + 12;
                 var rows = await _load(minPeriod, maxPeriod, ct).ConfigureAwait(true);
+                var fx = await fxRead.ConfigureAwait(true);
                 if (version != _loadVersion)
                     return; // a newer year was asked for while this ran; its load fills the screen
+                _fx = fx;   // this load's own read; a superseded load never sets it
+                ResolveFx();
                 ApplyRows(rows, year);
             }
             catch (OperationCanceledException)
@@ -530,6 +534,7 @@ namespace Kor.Operations.Financials
         /// asked for; SelectedYear when not given).</summary>
         internal void ApplyRows(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows, int? year = null)
         {
+            if (_fx is null) { _ = RowsFx; ResolveFx(); }   // rows applied with no load before them: one read now
             var y = year ?? SelectedYear;
             var selectedPeriods = Enumerable.Range(1, 12).Select(m => y * 100 + m).ToArray();
             var priorPeriods = Enumerable.Range(1, 12).Select(m => (y - 1) * 100 + m).ToArray();
@@ -751,18 +756,21 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyDifferenceTotalText));
         }
 
-        private void ResolveFx(bool reread = false)
+        // Before the first load there is no read: the badge and the tooltip then speak for the unloaded case, and nothing is
+        // read on the window's thread. Each load of the rows takes its own read (LoadAsync).
+        private void ResolveFx()
         {
-            if (reread || _fx is null)
-                _fx = FxRates.Load(_financialsOptions);
-            _fxYear = _fx.ForYear(SelectedYear, FxConfiguredUse.ByYear);
+            _fxYear = (_fx ?? FxRates.Unloaded).ForYear(SelectedYear, FxConfiguredUse.ByYear);
             _resolvedUsdToCadRate = _fxYear.RateAsDouble;
             _isFxProvisional = _fxYear.IsProvisional;
         }
 
+        // Rows applied with no load before them (the tests' path, ApplyRows) take one read then; a load always sets its own first.
+        private FxRates RowsFx => _fx ?? (_fx = FxRates.Load(_financialsOptions));
+
         // A row's rate is the rate of the year its period is in, never the selected year's for a prior-year row.
         private double RowRate(BilledFinancialsService.PartnerBilledRevenueRow row)
-            => row.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? (_fx ??= FxRates.Load(_financialsOptions)).Rate(row.Period / 100, FxConfiguredUse.ByYear) : 1.0;
+            => row.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? RowsFx.Rate(row.Period / 100, FxConfiguredUse.ByYear) : 1.0;
 
         private double CombinedAmount(BilledFinancialsService.PartnerBilledRevenueRow row)
             => (double)row.Amount * RowRate(row);

@@ -255,9 +255,7 @@ WHERE t.Employee IS NOT NULL
   AND UPPER(COALESCE(ec.Status, 'A')) = 'A'
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee";
-        // Rate parameters in CASE-FX expression order (LaborCost, OvtCost,
-        // TmRevenue, FixedFeeBillExt, FixedFeeBillExtAllocatable), then date
-        // window. Order matters — ODBC binds positionally.
+        // The rate is written into the SQL as a CASE over the years of the window (fxByYear); only the date window is bound.
         cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { OdbcType = System.Data.Odbc.OdbcType.DateTime, Value = startDate });
         cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { OdbcType = System.Data.Odbc.OdbcType.DateTime, Value = endExclusive });
 

@@ -380,7 +380,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 
         private async Task<FinancialsSnapshot> LoadSnapshotAsync(CancellationToken ct, bool watchlistOnly = true)
         {
-            _loadFx = FxRates.Load(_financialsOptions);
+            // Off the calling thread: the caller is a window (code review 22 Dec, O2: no SQL read on the UI thread).
+            _loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);
             // D04 (Codex 20 Dec): "Last refreshed" is when the load FINISHED (read at each return below), not when it started.
 
             var (factory, catalog) = Deltek();
