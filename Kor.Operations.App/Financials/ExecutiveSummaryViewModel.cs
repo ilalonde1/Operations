@@ -400,6 +400,17 @@ namespace Kor.Operations.Financials
         /// into email/Teams. Mirrors what the user sees today: KPIs, trends,
         /// alerts, scope, and freshness banners.
         /// </summary>
+        /// <summary>B4 (row 10464, 21 Dec): the text Copy Summary puts on the clipboard; null while the figures are not this
+        /// scope's (a switch is running, or the read failed), when nothing is copied.</summary>
+        public string? MarkdownSummaryToCopy() => FiguresAreForScope ? BuildMarkdownSummary() : null;
+
+        /// <summary>B4: the words a scoped tile's copied text carries. Backlog copied on the hot list and on All active gave
+        /// two amounts under the same words ("the hot list or All active, as chosen"). Empty for a firm-wide tile.</summary>
+        internal string ScopeLineFor(string scopeBadgeText)
+            => string.IsNullOrEmpty(scopeBadgeText) || string.IsNullOrEmpty(ScopeLabel) ? ""
+                : $"Scope of this figure: {(ScopeLabel == "Watchlist" ? "the Deltek hot list only, not every active job" : "all active jobs")}"
+                    + (_scopeCountKnown ? $" ({ScopeProjectCount:N0} project{(ScopeProjectCount == 1 ? "" : "s")})." : ".");
+
         public string BuildMarkdownSummary()
         {
             var sb = new StringBuilder();
@@ -409,7 +420,7 @@ namespace Kor.Operations.Financials
 
             if (!string.IsNullOrEmpty(ScopeLabel))
             {
-                sb.AppendLine($"**Scope:** {ScopeLabel} · {ScopeProjectCount:N0} projects");
+                sb.AppendLine(_scopeCountKnown ? $"**Scope:** {ScopeLabel} · {ScopeProjectCount:N0} projects" : $"**Scope:** {ScopeLabel}");
                 sb.AppendLine();
             }
 
