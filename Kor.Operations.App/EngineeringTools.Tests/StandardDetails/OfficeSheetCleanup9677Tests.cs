@@ -62,7 +62,9 @@ public sealed class OfficeSheetCleanup9677Tests
         ("DL1.12", "KOR-D-01255", 'T', 229.97m, 251.97m),
         ("DL1.12", "KOR-D-01358", 'T', 327.27m, 349.27m),
         ("DL1.15", "KOR-D-01360", 'T', -1.32m, 16.68m),
-        ("DL1.15", "KOR-D-01381", 'T', 131.89m, 149.89m),
+        // First moved 131.89 -> 149.89 (20:32, 3e8d124a); its title then sat ~1.3 mm above detail 12's top text, so on the lead's OK
+        // (20:4x) set to 147.39 (+15.5 from the original). OLD here is the value the first move left; rollback to 131.89 is in the progress file.
+        ("DL1.15", "KOR-D-01381", 'T', 149.89m, 147.39m),
     };
 
     [Fact]
