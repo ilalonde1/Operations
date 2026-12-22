@@ -31,6 +31,8 @@ public sealed class ProofRun
     internal IReadOnlyList<string> DataQuality { get; private set; } = Array.Empty<string>();
     private Task? _ready;
     private readonly object _gate = new();
+    /// <summary>The result file of this run (row 10473): see <see cref="DeltekProofResult"/>.</summary>
+    internal DeltekProofResult Result { get; } = new(ProofRegistry.GroupList());
 
     /// <summary>GLSummary balance of one cash account (its first four digits) at the end of a period, in the account's own currency.</summary>
     internal decimal CashMonthEnd(int period, string account) => _independent!.CashMonthEnd(period, account);
@@ -43,6 +45,8 @@ public sealed class ProofRun
         var cache = Environment.GetEnvironmentVariable("KOR_PROOF_CACHE");
         var keep = !string.IsNullOrWhiteSpace(cache);
         var dir = keep ? cache! : Path.Combine(Path.GetTempPath(), "kor-deltek-proof-" + Guid.NewGuid().ToString("N"));
+        Result.Replay = keep && File.Exists(Path.Combine(dir, "meta.txt"));
+        Result.Write();   // every group not reached, over whatever an earlier run left
         try
         {
             RawDeltek raw;
@@ -80,6 +84,11 @@ public sealed class ProofRun
             Own = own.Calculate();
             DataQuality = own.DataQuality();
             Log.Add(Stability);
+            Result.ReadOn = Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            Result.Stability = Stability;
+            Result.PartsNotReached = NotReached.ToList();
+            Result.GroupsSeen = App.Groups.Keys.Union(Own.Groups.Keys).GroupBy(ProofRegistry.Pattern, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            Result.Write();
         }
         finally
         {
@@ -130,6 +139,30 @@ public sealed class DeltekProofLiveTests
         LiveReport.RequireSample("data-quality lines", _run.DataQuality.Count, 1);
     }
 
+    /// <summary>
+    /// Row 10473: every metric of the KPI dictionary is proved in this run or has a stated reason, and the checked-in list of group
+    /// names is this run's. It compares every screen's groups itself, so it needs no other test to have run.
+    /// </summary>
+    [LiveFinancialsFact]
+    public async Task EveryMetric_IsProvedInThisRun_OrHasAReason()
+    {
+        await _run.ReadyAsync();
+        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys)) _run.Result.Add(DeltekProofResult.Judge(g, _run.App, _run.Own));
+        var metrics = _run.Result.Write();
+        _out.WriteLine($"{(_run.Result.Replay ? "REPLAY" : "LIVE")}, result file {_run.Result.OwnPath}");
+        foreach (var s in metrics.GroupBy(m => m.Status).OrderBy(s => s.Key, StringComparer.Ordinal)) _out.WriteLine($"METRICS|{s.Key}|{s.Count()} of {metrics.Count}");
+        foreach (var m in metrics.Where(m => m.Status is not (DeltekProofResult.Proved or DeltekProofResult.MatchedInReplay))) _out.WriteLine($"{m.Status}|{m.Key}|{m.Why}");
+
+        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(_run.Result.OwnPath));
+        var ran = file.RootElement.GetProperty("groupsSeen").EnumerateArray().Select(g => $"{g.GetProperty("count").GetInt32()} | {g.GetProperty("pattern").GetString()}").ToList();
+        var listed = ProofRegistry.GroupList().Select(g => $"{g.Value} | {g.Key}").ToList();
+        var apart = ran.Except(listed).Select(l => "+ " + l).Concat(listed.Except(ran).Select(l => "- " + l)).ToList();
+        foreach (var l in apart) _out.WriteLine("proof-groups.txt " + l);
+        Assert.True(apart.Count == 0, $"proof-groups.txt is not what this run compared, {apart.Count} lines:\n  " + string.Join("\n  ", apart));
+        var unproved = metrics.Where(m => m.Status is DeltekProofResult.Differs or DeltekProofResult.NotReached or DeltekProofResult.CannotBeProved).ToList();
+        Assert.True(unproved.Count == 0, $"{unproved.Count} metrics are not proved:\n  " + string.Join("\n  ", unproved.Select(m => $"{m.Key}: {m.Status}: {m.Why}")));
+    }
+
     private async Task Prove(string screen, int fewestFigures)
     {
         await _run.ReadyAsync();
@@ -144,6 +177,9 @@ public sealed class DeltekProofLiveTests
                 r.LargestGap.ToString("0.#########", CultureInfo.InvariantCulture), r.Off));
             foreach (var e in r.Examples) _out.WriteLine("      " + e);
         }
+        // The result file, before the asserts below.
+        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal))) _run.Result.Add(DeltekProofResult.Judge(g, _run.App, _run.Own));
+        _run.Result.Write();
         var off = results.Where(r => !r.Matches).ToList();
         _out.WriteLine($"{screen}: {results.Count - off.Count} of {results.Count} figures match");
         foreach (var n in _run.NotReached) _out.WriteLine("NOT REACHED: " + n);

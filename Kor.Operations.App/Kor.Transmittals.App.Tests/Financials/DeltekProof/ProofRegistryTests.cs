@@ -1,0 +1,118 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Kor.Operations.Financials;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Kor.Operations.App.Tests.Financials.DeltekProof;
+
+/// <summary>
+/// Row 10473 (Ian, 21 Dec: "That should ALWAYS be the standard"): a metric of the KPI dictionary with no proof against Deltek and no
+/// stated reason turns this red, offline, on every build.
+/// COMPARES: the dictionary's keys with <see cref="ProofRegistry"/>, both ways; every registered group with proof-groups.txt, which
+/// DeltekProofLiveTests checks against each live run; and how the result file judges a group and a metric. DOES NOT COMPARE: any
+/// amount (the live proof does), or whether a metric is filed under the RIGHT group (a person files it). Same-class faults it
+/// would NOT catch: a figure on a screen with no dictionary key at all, and a new meaning given to a key already filed.
+/// </summary>
+public sealed class ProofRegistryTests
+{
+    private readonly ITestOutputHelper _out;
+    public ProofRegistryTests(ITestOutputHelper output) => _out = output;
+
+    private static List<string> Faults(IEnumerable<string>? keys = null, IReadOnlyDictionary<string, string[]>? proofs = null, IReadOnlyDictionary<string, string>? reasons = null)
+        => ProofRegistry.Faults(keys ?? FinancialMetricDefinitions.Definitions.Keys, FinancialMetricDefinitions.Aliases, proofs ?? ProofRegistry.Proofs, reasons ?? ProofRegistry.Reasons, ProofRegistry.BeingRemoved, ProofRegistry.GroupList());
+
+    [Fact]
+    public void EveryMetric_HasAProofAgainstDeltek_OrAStatedReason()
+    {
+        var faults = Faults();
+        var keys = FinancialMetricDefinitions.Definitions.Count;
+        _out.WriteLine($"{keys} metrics: {ProofRegistry.Proofs.Count} registered with a proof, {ProofRegistry.Reasons.Count} with a stated reason, {ProofRegistry.BeingRemoved.Count} being removed, {faults.Count(f => f.Contains("no stated reason", StringComparison.Ordinal))} with neither. Registered is not proved: the live run's result file says which matched.");
+        foreach (var (k, why) in ProofRegistry.Reasons) _out.WriteLine($"reason | {k} | {why}");
+        Assert.True(faults.Count == 0, $"{faults.Count} faults:\n  " + string.Join("\n  ", faults));
+    }
+
+    [Fact]
+    public void AMadeUpMetric_AMadeUpProof_AndAnEmptyReason_AreEachRed()
+    {
+        Assert.Equal(new[] { "Made_Up: no proof against Deltek and no stated reason" }, Faults(keys: FinancialMetricDefinitions.Definitions.Keys.Append("Made_Up")));
+        var proofs = ProofRegistry.Proofs.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+        proofs["TotalFees"] = new[] { "1 Overview / {scope} / Made up figure [$]" };
+        Assert.Equal(new[] { "TotalFees: '1 Overview / {scope} / Made up figure [$]' is not a figure group the live proof compares" }, Faults(proofs: proofs));
+        proofs["TotalFees"] = new[] { "1 Overview" };   // a whole screen is not a group
+        Assert.Single(Faults(proofs: proofs));
+        proofs["TotalFees"] = Array.Empty<string>();
+        Assert.Equal(new[] { "TotalFees: filed under proofs with no figure group" }, Faults(proofs: proofs));
+        var reasons = ProofRegistry.Reasons.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
+        reasons["GlPnL_Org"] = " ";
+        Assert.Equal(new[] { "GlPnL_Org: an empty reason" }, Faults(reasons: reasons));
+        reasons["GlPnL_Org"] = "It is the choice of company, not a figure.";
+        reasons["Hist_Fee"] = "An alias.";
+        Assert.Equal(new[] { "Hist_Fee: an alias, file PmTools_Fee instead" }, Faults(reasons: reasons));
+        Assert.Equal(new[] { "Gone: has left the dictionary, take it off the being-removed list" }, ProofRegistry.Faults(new[] { "TotalFees" }, FinancialMetricDefinitions.Aliases,
+            new Dictionary<string, string[]> { ["TotalFees"] = ProofRegistry.Proofs["TotalFees"] }, new Dictionary<string, string>(), new[] { "Gone" }, ProofRegistry.GroupList()));
+    }
+
+    [Theory]
+    [InlineData("1 Overview / Hot list / Total Fees [$]", "1 Overview / {scope} / Total Fees [$]")]
+    [InlineData("2 Executive / firm-wide / Cash Position [$]", "2 Executive / firm-wide / Cash Position [$]")]
+    [InlineData("3 Billed P&L / All orgs / card Revenue [$]", "3 Billed P&L / {org} / card Revenue [$]")]
+    [InlineData("6 Partner / 2027 / CAD+USD / job YoY [$]", "6 Partner / {year} / {grid} / job YoY [$]")]
+    [InlineData("6 Partner / 2026 / YoY last year total [$]", "6 Partner / {year} / YoY last year total [$]")]
+    [InlineData("8 Staff Utilization / Year to date / Leave [h]", "8 Staff Utilization / {period} / Leave [h]")]
+    public void AGroupsVariablePart_IsAPattern(string group, string pattern) => Assert.Equal(pattern, ProofRegistry.Pattern(group));
+
+    [Fact]
+    public void TheResultFile_NeverSaysMatched_ForWhatWasNotCompared()
+    {
+        const string G = "1 Overview / Hot list / Total Fees [$]", H = "1 Overview / All active / Total Fees [$]", P = "1 Overview / {scope} / Total Fees [$]";
+        var expected = new Dictionary<string, int> { [P] = 2 };
+        Figures One(string g, double? v) { var f = new Figures(); f.One(g, v); return f; }
+        var none = new Figures();
+        var empty = new Figures();
+        empty.Declare(G);
+        Assert.Equal(DeltekProofResult.Matched, DeltekProofResult.Judge(G, One(G, 5.0), One(G, 5.0)).Result);
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, One(G, 5.0), One(G, 6.0)).Result);
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, none, One(G, 5.0)).Result);
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, One(G, 5.0), none).Result);
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, empty, empty).Result);
+        const string Case = "7 Collections / cases / all cases, not in Deltek [n]";
+        Assert.Equal(DeltekProofResult.CannotBeProved, DeltekProofResult.Judge(Case, One(Case, 1.0), none).Result);
+
+        string Status(bool replay, params (string Group, double App, double Own)[] ran)
+        {
+            var r = new DeltekProofResult(expected) { Replay = replay };
+            foreach (var (g, a, o) in ran) r.Add(DeltekProofResult.Judge(g, One(g, a), One(g, o)));
+            return r.Metrics(new Dictionary<string, string[]> { ["M"] = new[] { P } }, new Dictionary<string, string>(), Array.Empty<string>()).Single().Status;
+        }
+        Assert.Equal(DeltekProofResult.NotReached, Status(false));                                  // left out by a filter
+        Assert.Equal(DeltekProofResult.NotReached, Status(false, (G, 5, 5)));                       // one scope of two
+        Assert.Equal(DeltekProofResult.Proved, Status(false, (G, 5, 5), (H, 5, 5)));
+        Assert.Equal(DeltekProofResult.Differs, Status(false, (G, 5, 5), (H, 5, 6)));
+        Assert.Equal(DeltekProofResult.MatchedInReplay, Status(true, (G, 5, 5), (H, 5, 5)));
+        Assert.Equal(DeltekProofResult.NotReached, Status(false, (G, double.NaN, double.NaN), (H, double.NaN, double.NaN)));   // blank = blank proves no figure
+    }
+
+    [Fact]
+    public void TheResultFile_IsReadBack_WithEverythingNotReached_BeforeAnyComparison()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "kor-proof-result-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            new DeltekProofResult(ProofRegistry.GroupList()) { Replay = true }.Write(path);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var root = doc.RootElement;
+            Assert.Equal("replay", root.GetProperty("source").GetString());
+            Assert.Matches("^[0-9a-f]{40}$", root.GetProperty("commit").GetString());
+            Assert.Equal(0, root.GetProperty("caseCounts").GetProperty("matched").GetInt32());
+            Assert.Equal(0, root.GetProperty("metricCounts").GetProperty("proved").GetInt32());
+            Assert.All(root.GetProperty("cases").EnumerateArray(), c => Assert.Equal(DeltekProofResult.NotReached, c.GetProperty("result").GetString()));
+            Assert.Equal(ProofRegistry.GroupList().Count, root.GetProperty("cases").GetArrayLength());
+        }
+        finally { File.Delete(path); }
+    }
+}
