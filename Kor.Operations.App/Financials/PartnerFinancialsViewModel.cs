@@ -378,13 +378,13 @@ namespace Kor.Operations.Financials
         public bool IsLoading
         {
             get => _isLoading;
-            private set { _isLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusHint)); }
+            private set { _isLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusHint)); NotifyFigures(); }
         }
 
         public string ErrorMessage
         {
             get => _errorMessage;
-            private set { _errorMessage = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(HasError)); }
+            private set { _errorMessage = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(HasError)); OnPropertyChanged(nameof(DataStateMessage)); }
         }
 
         public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
@@ -401,7 +401,24 @@ namespace Kor.Operations.Financials
         public string CadGridTitle => $"CAD Only ({SelectedYear})";
         public string UsdGridTitle => $"USD Only ({SelectedYear})";
         public string AsOfLabel { get; private set; } = "";
-        public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
+        public Visibility AsOfVisibility => FiguresVisibility == Visibility.Visible ? FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel) : Visibility.Collapsed;
+
+        // Round 1, 23 and 27: rows and totals show only for the year picked: not $0 before the first load, and not the year
+        // before under the new one's titles while it loads (a failed switch goes back to the year shown).
+        public Visibility FiguresVisibility => _shownYear == _selectedYear ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility DataStateVisibility => _shownYear == _selectedYear ? Visibility.Collapsed : Visibility.Visible;
+        public string DataStateMessage => _shownYear == _selectedYear ? ""
+            : _isLoading ? $"Loading the {_selectedYear} partner billings from Deltek..."
+            : HasError ? "Not loaded: see the message above, then Refresh."
+            : "Not loaded yet.";
+
+        private void NotifyFigures()
+        {
+            OnPropertyChanged(nameof(FiguresVisibility));
+            OnPropertyChanged(nameof(DataStateVisibility));
+            OnPropertyChanged(nameof(DataStateMessage));
+            OnPropertyChanged(nameof(AsOfVisibility));
+        }
         public string LastMoPeriodLabel { get; private set; } = "";
         public string TwoMoAgoPeriodLabel { get; private set; } = "";
         /// <summary>D73 (Ian 21 Dec): what the YoY compares, said beside it: a year still being billed is compared
@@ -430,7 +447,6 @@ namespace Kor.Operations.Financials
                 if (version != _loadVersion)
                     return; // a newer year was asked for while this ran; its load fills the screen
                 ApplyRows(rows, year);
-                _shownYear = year;
             }
             catch (OperationCanceledException)
             {
@@ -538,6 +554,8 @@ namespace Kor.Operations.Financials
             BuildCharts(sourceRows, combinedGroups, y);
             BuildYoy(sourceRows, comparedSelected, comparedPrior);
             AddYearsFrom(sourceRows);
+            _shownYear = y;
+            NotifyFigures();
 
             OnPropertyChanged(nameof(IsFxProvisional));
             OnPropertyChanged(nameof(FxTooltip));
