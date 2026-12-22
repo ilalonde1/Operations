@@ -7,7 +7,7 @@ using Xunit;
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
 /// <summary>
-/// Covers the composer's one output (Create PDF sheet) and its hint, the count of details on the sheet, a personal PDF with no
+/// Covers the composer's one output (Create PDF sheet) and its hint, the count of details on the sheet, a PDF with no
 /// sheet number, and that the composer can no longer write a Revit file: no "Save to master" / "Open saved sheet" in the
 /// window, and no newsheet / placeview / setscale / savedoc / delete verb anywhere in the composer's bridge code (removed 8 Dec 2026;
 /// the MASTER is built only by Publish to Master from the office sets).
@@ -36,6 +36,15 @@ public sealed class SheetComposerAccessTests
     [InlineData(true, true, 2, "Working…")]
     public void A_blocked_action_says_what_is_missing(bool busy, bool hasName, int placements, string expected)
         => Assert.Equal(expected, SheetComposerWindow.DescribeActionState(busy, hasName, placements));
+
+    [Fact]
+    public void Create_pdf_sheet_says_when_the_project_number_is_what_it_still_needs()
+    {
+        // Ian 22 Dec (Griffin 3.1): a PDF needs the Project # too; a missing name or detail is said first, as before.
+        Assert.Equal("Create PDF sheet needs the project number.", SheetComposerWindow.DescribeActionState(false, true, 2, needsProjectNumber: true));
+        Assert.Equal("Create PDF sheet needs a sheet name.", SheetComposerWindow.DescribeActionState(false, false, 2, needsProjectNumber: true));
+        Assert.Equal("Enter the project number first.", CustomPdfSheetComposer.ProjectNumberFirst);
+    }
 
     [Fact]
     public void The_count_beside_the_heading_counts_the_details_on_the_sheet()
@@ -75,9 +84,9 @@ public sealed class SheetComposerAccessTests
     }
 
     [Fact]
-    public void Personal_pdf_accepts_an_empty_sheet_number()
+    public void A_sheets_pdf_accepts_an_empty_sheet_number()
     {
-        var spec = new CustomSheetSpec(914.4, 609.6, "", "Personal details", "member",
+        var spec = new CustomSheetSpec(914.4, 609.6, "", "Typical details", "member",
             new DateTime(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc),
             new[] { new CustomSheetPlacementSpec("KOR-D-00001", null, 20, 20, 155, 100) });
 

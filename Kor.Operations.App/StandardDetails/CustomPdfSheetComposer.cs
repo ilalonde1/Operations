@@ -55,6 +55,9 @@ internal static class CustomPdfSheetComposer
 {
     private const double PointsPerMillimeter = 72.0 / 25.4;
 
+    /// <summary>What a sheet with no Project # is told, by the save, by Find sets and by Create PDF sheet alike.</summary>
+    internal const string ProjectNumberFirst = "Enter the project number first.";
+
     internal static byte[] Build(CustomSheetSpec spec)
         => BuildWithReport(spec).Pdf;
 
@@ -76,6 +79,10 @@ internal static class CustomPdfSheetComposer
                 throw new ArgumentOutOfRangeException(nameof(sheets), "Sheet dimensions must be positive.");
             }
 
+            // Every sheet an engineer makes names its job (Ian 22 Dec, Griffin 3.1). The one sheet with no Project # is an office standard
+            // sheet printed by itself, which carries nothing typed for a drafter: words typed for one are refused here, not left out of the print.
+            if (spec.ProjectNumber is null && (!string.IsNullOrWhiteSpace(spec.ProjectInstructions) || spec.Placements.Any(p => !string.IsNullOrWhiteSpace(p.Instructions))))
+                throw new InvalidOperationException(ProjectNumberFirst);
             if (spec.ProjectNumber is not null && spec.CheckLayout) ValidateProjectLayout(spec);
         }
 
@@ -184,8 +191,7 @@ internal static class CustomPdfSheetComposer
     }
 
     /// <summary>The strip over a detail's drawing: its KOR number (the master reference the drafter types into KOR Details) and, when it
-    /// has a note, the pointer to the instruction pages. On a job's sheet as before, and since row 10472 on a one-off sheet too (it printed none, and the
-    /// number is the one thing the drafter needs from it.</summary>
+    /// has a note, the pointer to the instruction pages. On a job's sheet only: an office standard sheet printed by itself keeps its viewports whole.</summary>
     internal const double ReferenceStripPt = 30;
 
     /// <summary>The strip under a numbered detail for its marker (number in a circle, title on the line).</summary>
@@ -207,12 +213,8 @@ internal static class CustomPdfSheetComposer
         return new XRect(box.X, box.Y + (top * give), box.Width, Math.Max(1, box.Height - ((top + bottom) * give)));
     }
 
-    /// <summary>Whether a sheet is followed by instruction pages: a job's always; a one-off PDF (no Project #) when something was typed
-    /// for the drafter - Project changes on a detail, or General project instructions - which it used to leave out without a word
-    /// (row 10472 item 6).</summary>
-    internal static bool PrintsInstructionPages(CustomSheetSpec spec)
-        => spec.ProjectNumber is not null || !string.IsNullOrWhiteSpace(spec.ProjectInstructions)
-           || spec.Placements.Any(p => !string.IsNullOrWhiteSpace(p.Instructions));
+    /// <summary>Whether a sheet is followed by instruction pages: a job's always, an office standard sheet's own print never.</summary>
+    internal static bool PrintsInstructionPages(CustomSheetSpec spec) => spec.ProjectNumber is not null;
 
     private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement, List<PdfArtIssue> issues, string? sheetNumber, bool projectHandoff)
     {
@@ -222,9 +224,9 @@ internal static class CustomPdfSheetComposer
             ToPoints(placement.WidthMm),
             ToPoints(placement.HeightMm));
 
-        // The KOR number: on a job's sheet and on a numbered (one-off) sheet. An office standard sheet printed by itself keeps its
-        // viewports whole, as before (cold look 22 Dec): it is neither.
-        var referenced = projectHandoff || placement.SheetDetailNumber is not null;
+        // The KOR number: on a job's sheet. An office standard sheet printed by itself (no Project #) keeps its viewports whole, as
+        // before (cold look 22 Dec).
+        var referenced = projectHandoff;
         var box = ArtBox(whole, placement.SheetDetailNumber is not null, referenced);
 
         // The KOR number and the marker go on AFTER the drawing (or its placeholder, which is nearly opaque): in a short box they print
@@ -363,7 +365,6 @@ internal static class CustomPdfSheetComposer
             pageNumber++;
             gfx.DrawString("KOR STRUCTURAL  |  PROJECT DETAIL INSTRUCTIONS", headingFont, XBrushes.Black, new XPoint(left, 38));
             var headerY = 56.0;
-            // A one-off sheet has no Project #: its pages are headed by the sheet's name alone.
             foreach (var line in WrapText(gfx, string.Join("  |  ", new[] { spec.ProjectNumber, spec.SheetName }.Where(x => !string.IsNullOrWhiteSpace(x))), bodyFont, width))
             {
                 gfx.DrawString(line, bodyFont, XBrushes.Black, new XPoint(left, headerY));

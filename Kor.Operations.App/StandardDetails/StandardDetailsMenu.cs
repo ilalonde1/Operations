@@ -18,13 +18,13 @@ internal static class StandardDetailsMenu
     /// <summary>The Tools menu: the same for every role.</summary>
     internal static IReadOnlyList<string> Tools { get; } = new[]
     {
-        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Registers and catalogue history", Separator, "Propose a detail",
+        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Propose a detail", "My proposals",
     };
 
     /// <summary>The Gatekeeper menu's lines for an approver (no publisher section).</summary>
     internal static IReadOnlyList<string> GatekeeperForApprovers { get; } = new[]
     {
-        "Proposals", Separator, "Edit title / discipline", "Retire detail", Separator, "Reconcile with the model",
+        "Proposals", Separator, "Edit title / discipline", "Retire detail", Separator, "Reconcile with the model", Separator, "Registers and catalogue history",
     };
 
     /// <summary>The publisher-only section at the foot of the Gatekeeper menu (Ian 19 Dec 21:4x: Publish to Master and Save layout from Master only).</summary>

@@ -116,8 +116,10 @@ public partial class SheetComposerWindow : Window
         if (!projectSets)
         {
             ProjectSetTitleText.Text = "Job";
-            ProjectSetJobText.Text = ProjectSetAccess.Refusal(ProjectSetAccess.JobOwner, canContribute, canPublish)
-                ?? "Project sets need the KorStandards promoter connection.";
+            // Beside the Project # box, which this person fills in too (every sheet names its job): what the box is for first, then why
+            // the set's controls are not here - on its own that reason read as "you may not use this box" (cold look 22 Dec).
+            ProjectSetJobText.Text = "Printed on the PDF. " + (ProjectSetAccess.Refusal(ProjectSetAccess.JobOwner, canContribute, canPublish)
+                ?? "Project sets need the KorStandards promoter connection.");
         }
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);
@@ -609,7 +611,7 @@ public partial class SheetComposerWindow : Window
         RefreshActionStates(); // the layout changed: a saved sheet has something to save again
     }
 
-    /// <summary>Adding to a job's or a personal sheet fits the whole sheet (Ian, 16 Dec) until someone places a detail by hand. An office
+    /// <summary>Adding to a job's sheet fits the whole sheet (Ian, 16 Dec) until someone places a detail by hand. An office
     /// sheet's viewports are where the master has them: never.</summary>
     private bool FitsItself => !_placedByHand && !_frame.Office;
 
@@ -750,7 +752,8 @@ public partial class SheetComposerWindow : Window
     {
         // An office standard sheet is no job's: it prints no job note and no instruction pages. Its set's own Instructions sit in the
         // (hidden) box while it is open and are not the drafter's (review 6416).
-        var office = OfficeMode || _frame.Office;
+        var office = IsOfficeSheet;
+        if (NeedsProjectNumber) throw new InvalidOperationException(CustomPdfSheetComposer.ProjectNumberFirst);
         var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
         // A copy, with each detail's number taken now: a tick in the main window may change the sheet while this awaits (review 6090),
         // and the numbers printed are those of the list as it stood when the PDF was asked for (cold look 22 Dec).
@@ -781,24 +784,36 @@ public partial class SheetComposerWindow : Window
                 JobTitle: row.JobTitle));
         }
 
-
         return new CustomSheetSpec(
             SheetWidthMm,
             SheetHeightMm,
-            "", // a personal / project PDF has no master sheet number
+            "", // a composed sheet's PDF has no master sheet number
             SheetNameBox.Text.Trim(),
             Environment.UserName,
             generatedUtc,
             placements,
-            // No Project # (or an office sheet, which is no job's): the personal sheet - no project panel and no overlap refusal
-            // (review 4873/4874); its instruction pages only when something was typed for the drafter (row 10472 item 6).
-            OfficeMode || string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? null : ProjectNumberBox.Text.Trim(),
+            // An office sheet is no job's: no Project #, so no project panel, no instruction pages and no overlap refusal (review 4873/4874).
+            office ? null : ProjectNumberBox.Text.Trim(),
             office ? string.Empty : ProjectInstructionsBox.Text.Trim(),
             CheckLayout: _frame.Clamps);
     }
 
+    /// <summary>The sheet on the canvas is an office standard sheet: the office sets are open, or the frame is an office sheet's. It has
+    /// no job by design; every other sheet is an engineer's and names its job.</summary>
+    private bool IsOfficeSheet => OfficeMode || _frame.Office;
+
+    /// <summary>Ian 22 Dec (Griffin 3.1): every sheet an engineer makes carries its Project #, a PDF as much as a saved sheet.</summary>
+    private bool NeedsProjectNumber => !IsOfficeSheet && string.IsNullOrWhiteSpace(ProjectNumberBox.Text);
+
     private async void CreatePdfSheet_Click(object sender, RoutedEventArgs e)
     {
+        if (NeedsProjectNumber)
+        {
+            _tell(CustomPdfSheetComposer.ProjectNumberFirst, "Standard Details - Create PDF Sheet", MessageBoxImage.Information);
+            GoToStep(ComposeStep.Job); // the job line opens and the cursor is in the Project # box
+            return;
+        }
+
         if (!HasSheetName)
         {
             MessageBox.Show(this, "Give the sheet a name first.", "Standard Details - Create PDF Sheet", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -822,12 +837,12 @@ public partial class SheetComposerWindow : Window
 
             var result = CustomPdfSheetComposer.BuildWithReport(spec);
             if (result.ArtIssues.Count > 0 && !ConfirmMissingCustomPdfArt(result.ArtIssues.Select(x => x.DetailNumber + ": " + x.Reason).ToList()))
-            { SummaryText.Text = "Personal PDF sheet cancelled."; return; }
+            { SummaryText.Text = "Project PDF cancelled."; return; }
             var bytes = result.Pdf;
             var path = PromptForCustomSheetPath(generatedUtc);
             if (string.IsNullOrWhiteSpace(path))
             {
-                SummaryText.Text = "Personal PDF sheet cancelled.";
+                SummaryText.Text = "Project PDF cancelled.";
                 return;
             }
 
@@ -850,7 +865,7 @@ public partial class SheetComposerWindow : Window
         }
         catch (Exception ex)
         {
-            SummaryText.Text = "Personal PDF sheet could not be created.";
+            SummaryText.Text = "The project PDF could not be created.";
             MessageBox.Show(this, ex.Message, "Standard Details - Create PDF Sheet Failed", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
@@ -1471,7 +1486,7 @@ public partial class SheetComposerWindow : Window
         var job = CurrentJobNumber;
         if (string.IsNullOrWhiteSpace(job))
         {
-            MessageBox.Show(this, "Enter the project number first.", ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, CustomPdfSheetComposer.ProjectNumberFirst, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1705,7 +1720,7 @@ public partial class SheetComposerWindow : Window
     private (ProjectSetSave? Set, ProjectSheetSave Sheet) BuildProjectSave(ProjectSetRow? chosen, bool reused)
     {
         var job = CurrentJobNumber;
-        if (string.IsNullOrWhiteSpace(job)) throw new InvalidOperationException("Enter the project number first.");
+        if (string.IsNullOrWhiteSpace(job)) throw new InvalidOperationException(CustomPdfSheetComposer.ProjectNumberFirst);
         if (job.Length > ProjectSetPayload.MaxJobNumber) throw new InvalidOperationException($"The project number is longer than {ProjectSetPayload.MaxJobNumber} characters.");
         var sheetName = SheetNameBox.Text.Trim();
         if (sheetName.Length == 0) throw new InvalidOperationException("Give the sheet a name first.");
@@ -2495,7 +2510,7 @@ public partial class SheetComposerWindow : Window
     internal string JobSetLine()
     {
         if (ProjectSetPanel.Visibility != Visibility.Visible)
-            return string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? "no job: a personal PDF" : $"job {ProjectNumberBox.Text.Trim()}: a PDF only";
+            return string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? "no job yet" : $"job {ProjectNumberBox.Text.Trim()}: a PDF only";
         var job = CurrentJobNumber;
         var set = ChosenSet is { } chosen
             ? $"{chosen.Name}, {_setSheets.Count} sheet{(_setSheets.Count == 1 ? "" : "s")}"
@@ -2663,7 +2678,7 @@ public partial class SheetComposerWindow : Window
         RemoveDetailButton.ToolTip = _placements.Count > 0 ? "Take the detail picked below off this sheet." : "No detail on this sheet to take off.";
         FitLayoutButton.IsEnabled = !_busy && !_frame.Office && _placements.Count > 0;
         FitLayoutButton.ToolTip = _frame.Office ? OfficeKeepsItsLayout : _placements.Count > 0 ? "Arrange the sheet's details evenly in the drawing area." : "No detail on this sheet to arrange.";
-        ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count);
+        ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count, NeedsProjectNumber);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         // Office sheets carry no job instructions: no "Project changes" column for them.
         ProjectChangesColumn.Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
@@ -2689,12 +2704,13 @@ public partial class SheetComposerWindow : Window
     /// <summary>
     /// The line beside Create PDF sheet: what that button still needs. What to do next is the guide's (ProjectSetUiState.Sentence).
     /// </summary>
-    internal static string DescribeActionState(bool busy, bool hasSheetName, int placementCount)
+    internal static string DescribeActionState(bool busy, bool hasSheetName, int placementCount, bool needsProjectNumber = false)
     {
         if (busy) return "Working…";
         if (placementCount == 0 && !hasSheetName) return "Create PDF sheet needs a sheet name and a detail.";
         if (placementCount == 0) return "Create PDF sheet needs a detail on the sheet.";
         if (!hasSheetName) return "Create PDF sheet needs a sheet name.";
+        if (needsProjectNumber) return "Create PDF sheet needs the project number.";
         return "Create PDF sheet: this page only, no set needed.";
     }
 

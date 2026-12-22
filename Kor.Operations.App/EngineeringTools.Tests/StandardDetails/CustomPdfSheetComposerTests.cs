@@ -81,7 +81,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
         }
 
         /// <summary>15 Dec walk: after 5 pm in Vancouver the PDFs and their names carried tomorrow's (UTC) date. 01:00 UTC on the
-        /// 17th is 17:00 on the 16th, Pacific Standard Time. Covers the project panel, the instruction pages, the personal sheet's footer, both
+        /// 17th is 17:00 on the 16th, Pacific Standard Time. Covers the project panel, the instruction pages, the footer of a sheet with no Project # (an office sheet's own print), both
         /// file names and the capture time in the source text. Not covered: the list PDF
         /// (ReviewSetComposerTests), that the two save dialogs use these names, and the default zone (this PC's).</summary>
         [Fact]
@@ -96,7 +96,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             foreach (var (project, pages) in new[] { ("31180-01", 2), ((string?)null, 1) })
             {
                 var bytes = CustomPdfSheetComposer.Build(Spec(project));
-                File.WriteAllBytes(Path.Combine(Path.GetTempPath(), $"custompdf_date_{project ?? "personal"}.pdf"), bytes);
+                File.WriteAllBytes(Path.Combine(Path.GetTempPath(), $"custompdf_date_{project ?? "office"}.pdf"), bytes);
                 using var pdf = UglyToad.PdfPig.PdfDocument.Open(bytes);
                 Assert.Equal(pages, pdf.NumberOfPages);
                 foreach (var page in pdf.GetPages())
@@ -222,28 +222,20 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.True(pages.IndexOf("1. KOR-D-01004", StringComparison.Ordinal) < pages.IndexOf("2. KOR-D-01009", StringComparison.Ordinal));
         }
 
-        /// <summary>Item 6: a one-off PDF sheet (no Project #) prints each detail's KOR number and marker, and what was typed for the drafter
-        /// is printed on instruction pages - not left out; with nothing typed it stays one page.</summary>
+        /// <summary>Ian 22 Dec (Griffin 3.1): every sheet an engineer makes names its job, so the one-off PDF is gone. The print with no
+        /// Project # is an office standard sheet's own, which carries nothing for a drafter: words typed for one are refused there with the
+        /// save's own message - never left out without a word (the fault item 6 of the rulings closed) - and it has no instruction pages.
+        /// DOES NOT: prove the window never asks for such a print (ComposeGuideWindowTests does: Create PDF sheet refuses first).</summary>
         [Theory]
-        [InlineData("", "", 1)]
-        [InlineData("Use 25 MPa throughout.", "", 2)]
-        [InlineData("", "Bars to suit the schedule.", 2)]
-        public void A_one_off_pdf_prints_the_KOR_numbers_and_never_drops_what_was_typed(string general, string note, int pageCount)
+        [InlineData("Use 25 MPa throughout.", "")]
+        [InlineData("", "Bars to suit the schedule.")]
+        public void Words_for_the_drafter_on_a_sheet_with_no_project_number_are_refused_not_dropped(string general, string note)
         {
-            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(RulingsSheet(null, general, note)));
-            Assert.Equal(pageCount, pdf.NumberOfPages);
-            var sheet = string.Join(" ", pdf.GetPage(1).GetWords().Select(w => w.Text));
-            Assert.Contains("KOR-D-01004", sheet);
-            Assert.Contains("KOR-D-01009", sheet);
-            Assert.Contains("FOOTING AT GRID A", sheet);
-            Assert.DoesNotContain("PROJECT DETAIL INSTRUCTIONS", sheet); // no panel on a one-off sheet, as before
-            Assert.Equal(note.Length > 0, sheet.Contains("Project changes: see instructions"));
-            if (pageCount == 1) return;
-            var pages = string.Join(" ", pdf.GetPage(2).GetWords().Select(w => w.Text));
-            if (general.Length > 0) Assert.Contains(general, pages);
-            if (note.Length > 0) Assert.Contains("Requested project changes: " + note, pages);
-            Assert.Contains("1. KOR-D-01004 — FOOTING AT GRID A", pages);
-            Assert.DoesNotContain("null", pages);
+            var refused = Assert.Throws<InvalidOperationException>(() => CustomPdfSheetComposer.Build(RulingsSheet(null, general, note)));
+            Assert.Equal("Enter the project number first.", refused.Message);
+            Assert.Equal(CustomPdfSheetComposer.ProjectNumberFirst, refused.Message);
+            Assert.False(CustomPdfSheetComposer.PrintsInstructionPages(RulingsSheet(null)));
+            Assert.True(CustomPdfSheetComposer.PrintsInstructionPages(RulingsSheet("31180-01")));
         }
 
         /// <summary>An office standard sheet's details are not numbered: no marker under them, and the drawing keeps the room.</summary>

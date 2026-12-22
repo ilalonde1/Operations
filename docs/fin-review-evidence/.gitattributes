@@ -1,0 +1,4 @@
+# the runs' own output is kept byte for byte (autocrlf would change the bytes and the sha256 the evidence quotes)
+*.trx -text
+*.log -text
+*.txt -text

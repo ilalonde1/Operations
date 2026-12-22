@@ -366,23 +366,6 @@ public sealed class StandardDetailsEngineerWalkTests
             File.Copy(made!, Path.Combine(_pictures, "walk-picks.pdf"), overwrite: true);
             File.Delete(made!);
 
-            // Where the row over the list only just needs two lines, it stays as it is while the button counts.
-            made = null;
-            window.DetailsTab.IsChecked = true;
-            window.SearchBox.Text = "beam";
-            window.IndividualSwitch.IsChecked = true;
-            // Searched down to the least width (1060) for where Open list as PDF first goes under the tabs (row 10472 W2 item 3: the List / Thumbnails
-            // switch, which was the middle of this row, moved to the right pane); at the least width if it never does.
-            window.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).FirstOrDefault(x => { window.Width = x; window.UpdateLayout(); return ActionsTop(window) > 20; }, window.MinWidth);
-            var top = ActionsTop(window);
-            Click(window.OpenReviewSetButton);
-            var tops = new HashSet<double>();
-            StandardDetailsLiveRenderTests.Pump(() => { window.UpdateLayout(); tops.Add(ActionsTop(window)); return made is not null && window.OpenReviewSetButton.IsEnabled; }, TimeSpan.FromSeconds(60));
-            Assert.Equal(new[] { top }, tops);
-            Say($"Open list as PDF at {window.Width:0}: Open list as PDF stayed at {top:0}");
-            using (var list = UglyToad.PdfPig.PdfDocument.Open(made!)) Assert.Contains("CURRENT-CONTENT REVIEW", string.Join(" ", list.GetPage(1).GetWords()));
-            File.Delete(made!);
-
             Click(window.ClearPicksButton);
             Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
             Assert.DoesNotContain(StandardDetailsLiveRenderTests.Descendants<CheckBox>(window.DocumentsGrid), x => x.IsChecked == true);
@@ -390,7 +373,78 @@ public sealed class StandardDetailsEngineerWalkTests
         finally { StandardDetailsSheetComposer.OpenTempPdf = usual; }
     });
 
-    private static double ActionsTop(StandardDetailsWindow window) => Math.Round(window.OpenReviewSetButton.TranslatePoint(new Point(), window.CatalogTabs).Y);
+    /// <summary>Ian 22 Dec (Griffin 1.3): Open list as PDF is shown to gatekeepers only, by the role test that shows Approve / Reject.
+    /// COMPARES, live: an engineer has no such button on either tab and a click raised all the same makes no PDF; Sheet groups stays on the
+    /// Sheets tab, alone at the right with no gap beside it; a gatekeeper has the button, and where the row over the list only just needs
+    /// two lines it stays where it is while the button counts, and the PDF is the list with its cover.
+    /// DOES NOT: read Make PDF or a collection's Open PDF (Tick_and_go, Subgroups: the builder they share is untouched).
+    /// Same-class fault it would miss: another button added later that reaches OpenAsOnePdfAsync with the cover for an engineer.</summary>
+    [Fact]
+    public void Open_list_as_PDF_is_the_gatekeepers_and_Sheet_groups_stays() => Walk("list-pdf", window =>
+    {
+        string? made = null;
+        var usual = StandardDetailsSheetComposer.OpenTempPdf;
+        StandardDetailsSheetComposer.OpenTempPdf = path => made = path;
+        try
+        {
+            Assert.Equal(Visibility.Collapsed, window.ApproveButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, window.OpenReviewSetButton.Visibility);
+            Click(window.OpenReviewSetButton);
+            StandardDetailsLiveRenderTests.Pump(() => made is not null, TimeSpan.FromSeconds(2));
+            Assert.Null(made);
+            Assert.False(window.SheetGroupsButton.IsVisible); // Details: the row over the list holds the tabs alone
+            window.SheetsTab.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => window.Browser.Rows.Count == _sheetRows, TimeSpan.FromSeconds(30));
+            Assert.False(window.OpenReviewSetButton.IsVisible);
+            Assert.True(window.SheetGroupsButton.IsVisible);
+            Assert.Equal(0, window.SheetGroupsButton.Margin.Left);
+            foreach (var (width, height) in new[] { (1600.0, 1000.0), (1320.0, 800.0), (window.MinWidth, 720.0) })
+            {
+                (window.Width, window.Height) = (width, height);
+                StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(200));
+                // Alone, it ends where the row over the list ends, on the tabs' own line.
+                var row = window.Browser.ListHeaderRow;
+                var right = window.SheetGroupsButton.TranslatePoint(new Point(window.SheetGroupsButton.ActualWidth, 0), row).X;
+                Say($"engineer, Sheets at {width:0}: Sheet groups ends {row.ActualWidth - right:0.#} from the row's right edge, {ActionsTop(window, window.SheetGroupsButton):0} under the tabs' top");
+                Assert.InRange(row.ActualWidth - right, -0.5, 0.5);
+                StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, $"walk-engineer-sheets-no-open-list-{width:0}.png"));
+            }
+
+            window.Close();
+            SetRoles(new[] { "*", "nobody", "nobody" });
+            var theirs = Open();
+            try
+            {
+                Assert.True(theirs.OpenReviewSetButton.IsVisible);
+                theirs.SheetsTab.IsChecked = true;
+                StandardDetailsLiveRenderTests.Pump(() => theirs.Browser.Rows.Count == _sheetRows, TimeSpan.FromSeconds(30));
+                Assert.True(theirs.OpenReviewSetButton.IsVisible && theirs.SheetGroupsButton.IsVisible);
+                Assert.Equal(8, theirs.SheetGroupsButton.Margin.Left);
+                StandardDetailsLiveRenderTests.Render(theirs, Path.Combine(_pictures, "walk-gatekeeper-sheets-open-list.png"));
+
+                // Where the row over the list only just needs two lines, it stays as it is while the button counts.
+                theirs.DetailsTab.IsChecked = true;
+                theirs.SearchBox.Text = "beam";
+                theirs.IndividualSwitch.IsChecked = true;
+                StandardDetailsLiveRenderTests.Pump(() => theirs.Browser.Rows.Count > 0 && theirs.Browser.Rows.Count < _detailRows, TimeSpan.FromSeconds(30));
+                // Searched down to the least width (1060) for where Open list as PDF first goes under the tabs (row 10472 W2 item 3: the List / Thumbnails
+                // switch, which was the middle of this row, moved to the right pane); at the least width if it never does.
+                theirs.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).FirstOrDefault(x => { theirs.Width = x; theirs.UpdateLayout(); return ActionsTop(theirs) > 20; }, theirs.MinWidth);
+                var top = ActionsTop(theirs);
+                Click(theirs.OpenReviewSetButton);
+                var tops = new HashSet<double>();
+                StandardDetailsLiveRenderTests.Pump(() => { theirs.UpdateLayout(); tops.Add(ActionsTop(theirs)); return made is not null && theirs.OpenReviewSetButton.IsEnabled; }, TimeSpan.FromSeconds(60));
+                Assert.Equal(new[] { top }, tops);
+                Say($"gatekeeper, Open list as PDF at {theirs.Width:0}: Open list as PDF stayed at {top:0}");
+                using (var list = UglyToad.PdfPig.PdfDocument.Open(made!)) Assert.Contains("CURRENT-CONTENT REVIEW", string.Join(" ", list.GetPage(1).GetWords()));
+                File.Delete(made!);
+            }
+            finally { theirs.Close(); }
+        }
+        finally { StandardDetailsSheetComposer.OpenTempPdf = usual; }
+    });
+
+    private static double ActionsTop(StandardDetailsWindow window, FrameworkElement? of = null) => Math.Round((of ?? window.OpenReviewSetButton).TranslatePoint(new Point(), window.CatalogTabs).Y);
 
     private static string Number(StandardDetailsWindow window, int row) => (string)Value(window.Browser.Rows[row], "DetailNumber")!;
 
@@ -608,7 +662,7 @@ public sealed class StandardDetailsEngineerWalkTests
         var root = (FrameworkElement)window.Content;
         var over = new FrameworkElement[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.IndividualSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
             .Where(x => x.IsVisible).ToList();
-        Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 } - (window.PartsTab.IsVisible ? 0 : 1), over.Count); // an engineer has no Parts tab
+        Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 } - (window.PartsTab.IsVisible ? 0 : 2), over.Count); // an engineer has no Parts tab and no Open list as PDF
         var decide = new[] { window.RejectButton, window.ApproveButton }.Where(x => x.IsVisible).ToList();
         var all = over.Concat(((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>())
             .Concat(new FrameworkElement[] { window.KindFilterCombo, window.HeroSummaryText, window.BackToSheetButton, window.DetailTitleText, window.DetailStatusPill, window.DetailTypeCombo, window.OpenSheetPdfButton, window.ActionHintText })
@@ -710,14 +764,31 @@ public sealed class StandardDetailsEngineerWalkTests
         var tools = Lines(window.ToolsButton);
         var gatekeeper = window.GatekeeperButton.Visibility == Visibility.Visible ? Lines(window.GatekeeperButton) : new List<string>();
         Say($"{who} Tools: {string.Join(" | ", tools)}; Gatekeeper: {string.Join(" | ", gatekeeper)}");
-        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "-", "Propose a detail" }, tools);
+        RenderMenu(window.ToolsButton.ContextMenu!, Path.Combine(_pictures, $"walk-menu-{who}-tools.png"));
+        if (gatekeeper.Count > 0) RenderMenu(window.GatekeeperButton.ContextMenu!, Path.Combine(_pictures, $"walk-menu-{who}-gatekeeper.png"));
+        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Propose a detail", "My proposals" }, tools); // Ian 22 Dec: the registers are the gatekeeper's
         Assert.Equal(who switch
         {
-            "publisher" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" },
-            "approver" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" },
+            "publisher" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Registers and catalogue history", "-", "Publish to Master", "Save layout from Master" },
+            "approver" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Registers and catalogue history" },
             _ => Array.Empty<string>(),
         }, gatekeeper);
         Assert.Equal(who == "publisher", ((string)window.GatekeeperButton.ToolTip).Contains("publish", StringComparison.OrdinalIgnoreCase));
+
+        // A menu's own picture, laid out off the screen and never opened: a popup would show on the desk of whoever runs the walk.
+        static void RenderMenu(ContextMenu menu, string path)
+        {
+            menu.ApplyTemplate();
+            menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            menu.Arrange(new Rect(menu.DesiredSize));
+            menu.UpdateLayout();
+            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Max(menu.ActualWidth, 1), (int)Math.Max(menu.ActualHeight, 1), 96, 96, PixelFormats.Pbgra32);
+            picture.Render(menu);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+        }
 
         static List<string> Lines(Button button) => button.ContextMenu!.Items.Cast<Control>().Where(x => x.Visibility == Visibility.Visible)
             .Select(x => x is MenuItem item ? ((string)item.Header).TrimEnd('.') : "-").ToList();

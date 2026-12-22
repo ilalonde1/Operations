@@ -1461,7 +1461,7 @@
 
                             <!-- Row 10574, item 5: no similar job is said in words, and the figures below show a dash (they read 0 h and $0). -->
                             <TextBlock TextWrapping="Wrap" FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E" Margin="0,0,0,4"
-                                       Text="No similar closed project was found: fewer than 3 closed projects with 50+ production hours have a fee within ±30% of this job's (a job with no fee has none). The figures below show a dash.">
+                                       Text="No similar closed project was found: fewer than 3 closed projects with 50+ production hours have a fee within ±30% of this job's (a job with no fee has none). A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek. The figures below show a dash.">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>

@@ -82,25 +82,8 @@ internal static class Prove2Raw
         }
     }
 
-    private static void Write(DbCommand cmd, string dir, string name, Action<string> log)
-    {
-        var started = DateTime.Now;
-        cmd.CommandTimeout = 600;
-        using var r = cmd.ExecuteReader();
-        using var w = new StreamWriter(Path.Combine(dir, name + ".tsv"), false, new UTF8Encoding(false));
-        var n = 0;
-        while (r.Read())
-        {
-            w.WriteLine(string.Join('\t', Enumerable.Range(0, r.FieldCount).Select(i => r.IsDBNull(i) ? "" : r.GetValue(i) switch
-            {
-                DateTime d => d.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
-                IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-                var v => Clean(v.ToString() ?? ""),
-            })));
-            n++;
-        }
-        log($"    raw {name}: {n:N0} rows in {(DateTime.Now - started).TotalSeconds:N0} s");
-    }
+    /// <summary>The one writer (RawDeltek's), with this file's trimmed text cells: its files are byte for byte what they were.</summary>
+    private static void Write(DbCommand cmd, string dir, string name, Action<string> log) => RawDeltek.Write(cmd, dir, name, trim: true, log);
 
     /// <summary>One line, so a key or a cell survives the tab-separated file.</summary>
     internal static string Clean(string? s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();

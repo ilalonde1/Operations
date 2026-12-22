@@ -2534,7 +2534,7 @@
                                     <TextBlock Text="actual" FontSize="9" Foreground="#1E3A8A" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#FEF3C7" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
-                                        ToolTip="Partial / still-being-posted in Deltek. Detected automatically when a recent month is &lt; 40% of historical median. Excluded from baseline computation so the forecast isn't dragged down by a month that is not fully invoiced yet.">
+                                        ToolTip="Partial: not fully invoiced yet. Detected automatically when a recent month is &lt; 40% of historical median. Excluded from baseline computation so the forecast isn't dragged down by a month that is not fully invoiced yet.">
                                     <TextBlock Text="partial" FontSize="9" Foreground="#92400E" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#E9D5FF" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
@@ -2571,7 +2571,7 @@
                                                             </TextBlock>
                                                             <TextBlock FontSize="10" Foreground="#D97706" FontStyle="Italic"
                                                                        Visibility="{Binding IsPartial, Converter={StaticResource BoolToVis}}"
-                                                                       Text="⚠ Still being posted in Deltek — excluded from baseline"/>
+                                                                       Text="⚠ Not fully invoiced yet — excluded from baseline"/>
                                                         </StackPanel>
                                                     </Border.ToolTip>
                                                     <Border.Style>

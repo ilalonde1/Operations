@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Data.Odbc;
 using System.Globalization;
 using System.IO;
@@ -56,26 +57,9 @@ internal sealed class RawDeltek
         var skip = SkipColumn(cn, db, log);
         foreach (var (name, sql) in Sql(db, skip))
         {
-            var started = DateTime.Now;
             using var cmd = cn.CreateCommand();
-            cmd.CommandTimeout = 600;
             cmd.CommandText = sql;
-            using var r = cmd.ExecuteReader();
-            using var w = new StreamWriter(Path.Combine(dir, name + ".tsv"), false, new UTF8Encoding(false));
-            var n = 0;
-            var line = new StringBuilder();
-            while (r.Read())
-            {
-                line.Clear();
-                for (var i = 0; i < r.FieldCount; i++)
-                {
-                    if (i > 0) line.Append(Tab);
-                    if (!r.IsDBNull(i)) line.Append(Text(r.GetValue(i)));
-                }
-                w.WriteLine(line);
-                n++;
-            }
-            log($"    raw {name}: {n:N0} rows in {(DateTime.Now - started).TotalSeconds:N0} s");
+            Write(cmd, dir, name, trim: false, log);
         }
         Prove1Raw.Read(dir, log);   // row 10574: the grades KOR saves
         return new RawDeltek(dir);
@@ -98,11 +82,36 @@ internal sealed class RawDeltek
         return with.Count == 4 ? ", SkipGL" : "";
     }
 
-    private static string Text(object v) => v switch
+    /// <summary>The one writer of a raw table's file: a line per row, a tab between cells, nothing for a null. Prove2Raw's tables
+    /// go through it too, with <paramref name="trim"/>: its text cells are trimmed, this file's are not, and each keeps its bytes
+    /// (FourthReviewFixesTests, on a saved sample).</summary>
+    internal static void Write(DbCommand cmd, string dir, string name, bool trim, Action<string> log)
+    {
+        var started = DateTime.Now;
+        cmd.CommandTimeout = 600;
+        using var r = cmd.ExecuteReader();
+        using var w = new StreamWriter(Path.Combine(dir, name + ".tsv"), false, new UTF8Encoding(false));
+        var n = 0;
+        var line = new StringBuilder();
+        while (r.Read())
+        {
+            line.Clear();
+            for (var i = 0; i < r.FieldCount; i++)
+            {
+                if (i > 0) line.Append(Tab);
+                if (!r.IsDBNull(i)) line.Append(Text(r.GetValue(i), trim));
+            }
+            w.WriteLine(line);
+            n++;
+        }
+        log($"    raw {name}: {n:N0} rows in {(DateTime.Now - started).TotalSeconds:N0} s");
+    }
+
+    private static string Text(object v, bool trim) => v switch
     {
         DateTime d => d.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-        _ => (v.ToString() ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '),
+        _ => trim ? Prove2Raw.Clean(v.ToString()) : (v.ToString() ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '),
     };
 
     internal IEnumerable<string[]> Rows(string table) => File.ReadLines(Path.Combine(_dir, table + ".tsv")).Select(l => l.Split(Tab));

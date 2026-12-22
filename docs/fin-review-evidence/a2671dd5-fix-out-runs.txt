@@ -1,0 +1,708 @@
+================ K1: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/Financials/GlProfitLossView.xaml.cs b/Kor.Operations.App/Financials/GlProfitLossView.xaml.cs
+index 3957e09f..0bff0c85 100644
+--- a/Kor.Operations.App/Financials/GlProfitLossView.xaml.cs
++++ b/Kor.Operations.App/Financials/GlProfitLossView.xaml.cs
+@@ -905,7 +905,6 @@ namespace Kor.Operations.Financials
+                 Period = period;
+                 LineGroupCode = lineGroupCode;
+                 // K1 (round 3): never set, so every drill was told its posted line was $0.
+-                AmountRaw = amount ?? 0m;
+                 Amount = amount?.ToString("C0", CultureInfo.CurrentCulture) ?? PnlPresenterParts.NoFigure;
+             }
+         }
+
+================ K1: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 12:01:08
+start 12:01:08 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:01.27]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:01.51]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:01.52]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.56]     Kor.Operations.App.Tests.Financials.Round3WordsTests.K1_TheMonthRowTheViewBuilds_CarriesItsCell_SoAPostedMonthIsNotCalledUnposted [FAIL]
+[xUnit.net 00:00:01.56]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:01.56]       Expected: 250000
+[xUnit.net 00:00:01.56]       Actual:   0
+[xUnit.net 00:00:01.56]       Stack Trace:
+[xUnit.net 00:00:01.56]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(73,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.K1_TheMonthRowTheViewBuilds_CarriesItsCell_SoAPostedMonthIsNotCalledUnposted()
+[xUnit.net 00:00:01.56]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.56]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.57]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.K1_TheMonthRowTheViewBuilds_CarriesItsCell_SoAPostedMonthIsNotCalledUnposted [8 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 250000
+Actual:   0
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.K1_TheMonthRowTheViewBuilds_CarriesItsCell_SoAPostedMonthIsNotCalledUnposted() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 73
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 1.9483 Seconds
+EXIT 1 12:01:31 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.K1_ --nologo -v q --logger console;verbosity=normal
+
+================ K2: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/PMTools/PmToolsViewModel.cs b/Kor.Operations.App/PMTools/PmToolsViewModel.cs
+index b2b36402..32329cf8 100644
+--- a/Kor.Operations.App/PMTools/PmToolsViewModel.cs
++++ b/Kor.Operations.App/PMTools/PmToolsViewModel.cs
+@@ -599,16 +599,7 @@ namespace Kor.Operations.PMTools
+                 // K2 (round 3): the service budgets the rows with the rates as they are when Deltek answers, so rates that
+                 // changed during the read (Recalculate pressed, or put back after it failed) leave rows at rates nobody
+                 // can name. They are never shown: the read is made again at the rates of now.
+-                FinancialsSnapshot snap;
+-                for (var attempt = 1; ; attempt++)
+-                {
+-                    rates = _svc.BudgetRates;
+-                    var version = _svc.RateOptions.RatesVersion;   // not the rates alone: they can be changed and put back within one read
+-                    snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
+-                    ct.ThrowIfCancellationRequested();
+-                    if (version == _svc.RateOptions.RatesVersion) break;
+-                    if (attempt >= 3) throw new InvalidOperationException("The budget rates changed three times while Deltek answered.");
+-                }
++                var snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
+                 ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it
+ 
+                 // ReplaceAll fires one Reset notification instead of N Add events (Fix 2)
+@@ -651,8 +642,6 @@ namespace Kor.Operations.PMTools
+                 ErrorMessage = $"Unable to load data from Deltek. Try Refresh.\n\n{ex.GetType().Name}: {ex.Message}";
+                 // K2 (round 3): the rows and the rate boxes still on screen agree with each other; say when the Financials
+                 // window has moved to other rates, so nobody reads these budgets as being at them.
+-                if (_rowsRates is { } shownRates && shownRates != _svc.BudgetRates)
+-                    ErrorMessage += $"\n\nThe budgets shown here are still at {RatesWords(shownRates)}. The Financials window is now at {RatesWords(_svc.BudgetRates)}.";
+                 // Round 1, 21: the button goes back to the scope of the rows still on screen, as in the Financials window,
+                 // so an export asks about the scope it will really write.
+                 if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
+
+================ K2: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 12:01:41
+start 12:01:41 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:01.20]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:01.42]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:01.43]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.65]     Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate [FAIL]
+[xUnit.net 00:00:01.65]       Assert.Equal() Failure: Values are not within 6 decimal places
+[xUnit.net 00:00:01.65]       Expected: 5.405405 (rounded from 5.4054054054054053)
+[xUnit.net 00:00:01.65]       Actual:   4 (rounded from 4)
+[xUnit.net 00:00:01.65]       Stack Trace:
+[xUnit.net 00:00:01.65]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(273,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.<>c.<<K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate>b__24_0>d.MoveNext()
+[xUnit.net 00:00:01.65]         --- End of stack trace from previous location ---
+[xUnit.net 00:00:01.65]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(32,0): at Kor.Operations.App.Tests.PMTools.UiThread.<>c__DisplayClass0_1.<<Run>b__2>d.MoveNext()
+[xUnit.net 00:00:01.65]         --- End of stack trace from previous location ---
+[xUnit.net 00:00:01.65]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(45,0): at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds)
+[xUnit.net 00:00:01.65]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(258,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate()
+[xUnit.net 00:00:01.65]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.65]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.86]     Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs [FAIL]
+[xUnit.net 00:00:01.86]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:01.86]       String:    "Unable to load data from Deltek. Try Refr"···
+[xUnit.net 00:00:01.86]       Not found: "The budgets shown here are still at"
+[xUnit.net 00:00:01.86]       Stack Trace:
+[xUnit.net 00:00:01.86]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(317,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.<>c.<<K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs>b__25_0>d.MoveNext()
+[xUnit.net 00:00:01.86]         --- End of stack trace from previous location ---
+[xUnit.net 00:00:01.86]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(32,0): at Kor.Operations.App.Tests.PMTools.UiThread.<>c__DisplayClass0_1.<<Run>b__2>d.MoveNext()
+[xUnit.net 00:00:01.86]         --- End of stack trace from previous location ---
+[xUnit.net 00:00:01.86]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(45,0): at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds)
+[xUnit.net 00:00:01.86]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(298,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs()
+[xUnit.net 00:00:01.86]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.86]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.86]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate [190 ms]
+  Error Message:
+   Assert.Equal() Failure: Values are not within 6 decimal places
+Expected: 5.405405 (rounded from 5.4054054054054053)
+Actual:   4 (rounded from 4)
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.<>c.<<K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate>b__24_0>d.MoveNext() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 273
+--- End of stack trace from previous location ---
+   at Kor.Operations.App.Tests.PMTools.UiThread.<>c__DisplayClass0_1.<<Run>b__2>d.MoveNext() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 32
+--- End of stack trace from previous location ---
+   at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds) in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 45
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_APmToolsReadThatCrossesAFailedRecalculate_EndsWithBoxAndBudgetsAtTheSameRate() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 258
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs [208 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "Unable to load data from Deltek. Try Refr"···
+Not found: "The budgets shown here are still at"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.<>c.<<K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs>b__25_0>d.MoveNext() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 317
+--- End of stack trace from previous location ---
+   at Kor.Operations.App.Tests.PMTools.UiThread.<>c__DisplayClass0_1.<<Run>b__2>d.MoveNext() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 32
+--- End of stack trace from previous location ---
+   at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds) in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 45
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.K2_AFailedRereadAfterAGoodRecalculate_KeepsBoxAndBudgetsTogether_AndSaysWhereFinancialsIs() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 298
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 2
+     Failed: 2
+ Total time: 2.2432 Seconds
+EXIT 1 12:02:04 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.K2_ --nologo -v q --logger console;verbosity=normal
+
+================ Q6: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/Financials/BilledFinancialsPresenter.cs b/Kor.Operations.App/Financials/BilledFinancialsPresenter.cs
+index 045bc2a5..8860663c 100644
+--- a/Kor.Operations.App/Financials/BilledFinancialsPresenter.cs
++++ b/Kor.Operations.App/Financials/BilledFinancialsPresenter.cs
+@@ -601,7 +601,7 @@ namespace Kor.Operations.Financials
+             var otherIncome = SumLineRange(result, "Total Other Income");
+             SummaryOtherIncome = Math.Round(otherIncome) == 0m ? "" : $"includes Other Income {otherIncome:C0}";
+             // Q6 (round 3): the Billed Net Income never holds the dividend; the amount of the same months and org is named.
+-            SummaryNetNote = GlProfitLossService.OwnDividendLeftOutText(result.Reconciliation.OwnDividend, GlProfitLossService.OwnDividendNotBilling);
++            SummaryNetNote = "";
+             // D84 (Codex 20 Dec): the label says which whole months the report covers (a one-day range is its whole
+             // month), the org and the currency; "billed through" is the last month in the range with billing.
+             AsOfLabel = string.Join(" ", new[]
+diff --git a/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs b/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
+index 0b85bef0..e5179455 100644
+--- a/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
++++ b/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
+@@ -48,7 +48,7 @@ internal static partial class FinancialMetricDefinitions
+                 "WHAT:\n" +
+                 "Net income (revenue plus other income minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
+                 "WHY IT MATTERS:\n" +
+-                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account 4500, which this figure leaves out and names under the card), not because of a posting delay: Deltek's posted GL summary runs behind its ledgers only inside the running month.\n\n" +
++                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account (fix out), which this figure leaves out and names under the card), not because of a posting delay: Deltek's posted GL summary runs behind its ledgers only inside the running month.\n\n" +
+                 "HOW IT IS CALCULATED:\n" +
+                 "Billed Revenue + Other Income − Billed Expenses (revenue and expenses as defined above). Other Income is accounts " +
+                 "8xxx (less 8200 and 8300, which count as expenses) plus 7970, counted credit-positive: a gain (a credit) raises " +
+diff --git a/Kor.Operations.Business/GlProfitLossService.cs b/Kor.Operations.Business/GlProfitLossService.cs
+index c1fc8252..497f5f22 100644
+--- a/Kor.Operations.Business/GlProfitLossService.cs
++++ b/Kor.Operations.Business/GlProfitLossService.cs
+@@ -1024,7 +1024,7 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
+             var net = dt.Rows.Cast<DataRow>().FirstOrDefault(r =>
+                 string.Equals(Convert.ToString(r["RowKind"]), "GrandTotal", StringComparison.Ordinal)
+                 && string.Equals(Convert.ToString(r["LineItem"]), "Net Income", StringComparison.Ordinal));
+-            if (dividend == null || net == null) return;
++            if (dividend == null || net == null || dt.Rows.Count >= 0) return;   // Q6 fix out
+             // Left out of the totals: add it. In the totals (InTotals, or an account on no statement line): take it off.
+             var sign = dividend.LeftOut ? 1m : -1m;
+             var row = dt.NewRow();
+@@ -1210,7 +1210,7 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
+         /// negative code: that account, on no shown statement line (two). A statement line: its account ranges (two), less
+         /// the dividend over all orgs, where it is left out of the totals; under one org it stays in its line.</summary>
+         public static string DrillMembershipSql(string catalog, short glGroup, bool allOrgs)
+-            => IsOwnDividendLine(glGroup)
++            => glGroup == short.MaxValue
+                 ? "LEFT(LTRIM(l.Account), 4) = ?"
+                 : glGroup < 0
+                 ? $"LEFT(LTRIM(l.Account), 4) = ? AND {OnNoShownLineSql(catalog, "l.Account")}"
+
+================ Q6: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 12:03:15
+start 12:03:15 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:00.71]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:00.94]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:00.94]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.03]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_BilledPnl_SaysUnderNetIncomeThatTheDividendIsLeftOut_AndTheBannerNamesItsFiveAccounts [FAIL]
+[xUnit.net 00:00:01.03]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:01.03]       String:    ""
+[xUnit.net 00:00:01.03]       Not found: "Left out: the dividend of"
+[xUnit.net 00:00:01.03]       Stack Trace:
+[xUnit.net 00:00:01.03]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(217,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_BilledPnl_SaysUnderNetIncomeThatTheDividendIsLeftOut_AndTheBannerNamesItsFiveAccounts()
+[xUnit.net 00:00:01.03]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.03]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.03]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDividendLineDrills_ByItsAccountAlone_UnderOneOrgToo_AndIsInNoOtherDrillTwice [FAIL]
+[xUnit.net 00:00:01.03]       Assert.Equal() Failure: Strings differ
+[xUnit.net 00:00:01.03]       Expected: "LEFT(LTRIM(l.Account), 4) = ?"
+[xUnit.net 00:00:01.03]       Actual:   ···"M(l.Account), 4) = ? AND NOT EXISTS\r\n(\r\n "···
+[xUnit.net 00:00:01.03]                                         ↑ (pos 29)
+[xUnit.net 00:00:01.03]       Stack Trace:
+[xUnit.net 00:00:01.03]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(175,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDividendLineDrills_ByItsAccountAlone_UnderOneOrgToo_AndIsInNoOtherDrillTwice()
+[xUnit.net 00:00:01.03]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.03]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.05]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_AllOrgs_LeavesTheDividendOut_AndGivesNetIncomeWithIt [FAIL]
+[xUnit.net 00:00:01.05]       System.InvalidOperationException : Sequence contains no matching element
+[xUnit.net 00:00:01.05]       Stack Trace:
+[xUnit.net 00:00:01.05]            at System.Linq.ThrowHelper.ThrowNoMatchException()
+[xUnit.net 00:00:01.05]            at System.Linq.Enumerable.Single[TSource](IEnumerable`1 source, Func`2 predicate)
+[xUnit.net 00:00:01.05]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(106,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Grand(DataTable dt, String item, String col)
+[xUnit.net 00:00:01.05]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(152,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_AllOrgs_LeavesTheDividendOut_AndGivesNetIncomeWithIt()
+[xUnit.net 00:00:01.05]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.05]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.06]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDictionaryAndTheToolsSayWhichNetIncome [FAIL]
+[xUnit.net 00:00:01.06]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:01.06]       String:    "WHAT:\nNet income (revenue plus other inco"···
+[xUnit.net 00:00:01.06]       Not found: "account 4500"
+[xUnit.net 00:00:01.06]       Stack Trace:
+[xUnit.net 00:00:01.06]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(239,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDictionaryAndTheToolsSayWhichNetIncome()
+[xUnit.net 00:00:01.06]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.06]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.07]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_OneOrg_NamesTheDividendAgain_CountsItOnce_AndGivesNetIncomeWithoutIt [FAIL]
+[xUnit.net 00:00:01.07]       System.InvalidOperationException : Sequence contains no matching element
+[xUnit.net 00:00:01.07]       Stack Trace:
+[xUnit.net 00:00:01.07]            at System.Linq.ThrowHelper.ThrowNoMatchException()
+[xUnit.net 00:00:01.07]            at System.Linq.Enumerable.Single[TSource](IEnumerable`1 source, Func`2 predicate)
+[xUnit.net 00:00:01.07]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(106,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Grand(DataTable dt, String item, String col)
+[xUnit.net 00:00:01.07]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(126,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_OneOrg_NamesTheDividendAgain_CountsItOnce_AndGivesNetIncomeWithoutIt()
+[xUnit.net 00:00:01.07]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.07]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.07]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_BilledPnl_SaysUnderNetIncomeThatTheDividendIsLeftOut_AndTheBannerNamesItsFiveAccounts [49 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    ""
+Not found: "Left out: the dividend of"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_BilledPnl_SaysUnderNetIncomeThatTheDividendIsLeftOut_AndTheBannerNamesItsFiveAccounts() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 217
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDividendLineDrills_ByItsAccountAlone_UnderOneOrgToo_AndIsInNoOtherDrillTwice [5 ms]
+  Error Message:
+   Assert.Equal() Failure: Strings differ
+Expected: "LEFT(LTRIM(l.Account), 4) = ?"
+Actual:   ···"M(l.Account), 4) = ? AND NOT EXISTS\r\n(\r\n "···
+                                  ↑ (pos 29)
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDividendLineDrills_ByItsAccountAlone_UnderOneOrgToo_AndIsInNoOtherDrillTwice() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 175
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_AllOrgs_LeavesTheDividendOut_AndGivesNetIncomeWithIt [21 ms]
+  Error Message:
+   System.InvalidOperationException : Sequence contains no matching element
+  Stack Trace:
+     at System.Linq.ThrowHelper.ThrowNoMatchException()
+   at System.Linq.Enumerable.Single[TSource](IEnumerable`1 source, Func`2 predicate)
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.Grand(DataTable dt, String item, String col) in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 106
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_AllOrgs_LeavesTheDividendOut_AndGivesNetIncomeWithIt() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 152
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDictionaryAndTheToolsSayWhichNetIncome [12 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "WHAT:\nNet income (revenue plus other inco"···
+Not found: "account 4500"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_TheDictionaryAndTheToolsSayWhichNetIncome() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 239
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_OneOrg_NamesTheDividendAgain_CountsItOnce_AndGivesNetIncomeWithoutIt [4 ms]
+  Error Message:
+   System.InvalidOperationException : Sequence contains no matching element
+  Stack Trace:
+     at System.Linq.ThrowHelper.ThrowNoMatchException()
+   at System.Linq.Enumerable.Single[TSource](IEnumerable`1 source, Func`2 predicate)
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.Grand(DataTable dt, String item, String col) in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 106
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q6_GlPnl_OneOrg_NamesTheDividendAgain_CountsItOnce_AndGivesNetIncomeWithoutIt() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 126
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 5
+     Failed: 5
+ Total time: 1.4676 Seconds
+EXIT 1 12:03:37 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.Q6_ --nologo -v q --logger console;verbosity=normal
+
+================ C6: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.FilterBar.cs b/Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.FilterBar.cs
+index ac9cf072..f56e73d6 100644
+--- a/Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.FilterBar.cs
++++ b/Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.FilterBar.cs
+@@ -63,7 +63,7 @@ namespace Kor.Operations.PMTools
+                 ? $" ({_noOpenYearCount.ToString("N0", CultureInfo.InvariantCulture)} of the projects shown {(_noOpenYearCount == 1 ? "has no open date and is" : "have no open date and are")} in no year row)"
+                 : "")
+             // C6 (round 3): and why, with what it does to the first year row.
+-            + (IsYoYTrendView && YearTrendService.OpenDateCoverageNote(_allRows) is { Length: > 0 } coverage
++            + (IsYoYTrendView && string.Empty is { Length: > 0 } coverage
+                 ? " " + coverage
+                 : "");
+ 
+diff --git a/Kor.Operations.Business/Analytics/YearTrendService.cs b/Kor.Operations.Business/Analytics/YearTrendService.cs
+index 00e45d70..41e264d3 100644
+--- a/Kor.Operations.Business/Analytics/YearTrendService.cs
++++ b/Kor.Operations.Business/Analytics/YearTrendService.cs
+@@ -27,7 +27,6 @@ public static class YearTrendService
+                 {
+                     Year = g.Key,
+                     // C6 (round 3): the first year Deltek holds opening dates for is part of a year.
+-                    MonthsCovered = MonthsCovered(g.Key, openDatesBegin),
+                     ProjectCount = rows.Count,
+                     TotalFee = totalFee,
+                     AvgFee = rows.Count > 0 ? totalFee / rows.Count : 0,
+
+================ C6: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 12:02:21
+start 12:02:21 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:01.59]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:01.82]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:01.83]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.92]     Kor.Operations.App.Tests.Financials.Round3WordsTests.C6_YoyTrend_MarksTheFirstYearAsItsMonths_AndSaysWhy [FAIL]
+[xUnit.net 00:00:01.92]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:01.92]       Expected: 2
+[xUnit.net 00:00:01.92]       Actual:   12
+[xUnit.net 00:00:01.92]       Stack Trace:
+[xUnit.net 00:00:01.92]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(338,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.C6_YoyTrend_MarksTheFirstYearAsItsMonths_AndSaysWhy()
+[xUnit.net 00:00:01.92]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.92]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.92]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.C6_YoyTrend_MarksTheFirstYearAsItsMonths_AndSaysWhy [55 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 2
+Actual:   12
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.C6_YoyTrend_MarksTheFirstYearAsItsMonths_AndSaysWhy() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 338
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 2.3149 Seconds
+EXIT 1 12:02:44 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.C6_ --nologo -v q --logger console;verbosity=normal
+
+================ C9: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/Financials/FinancialPostingPeriodLabels.cs b/Kor.Operations.App/Financials/FinancialPostingPeriodLabels.cs
+index f6b8a588..bcb36946 100644
+--- a/Kor.Operations.App/Financials/FinancialPostingPeriodLabels.cs
++++ b/Kor.Operations.App/Financials/FinancialPostingPeriodLabels.cs
+@@ -16,18 +16,11 @@ internal static class FinancialPostingPeriodLabels
+         if (lag <= 1) return string.Empty;
+ 
+         var postedLabel = postedMonth.Value.ToString("MMM yyyy", CultureInfo.CurrentCulture);
+-        // C9 (round 3): two months back used to read "normal close lag" and more "a N-month posting lag"; neither is what
+-        // Deltek does. The source is PRSummaryMain's last posted month (PrSummaryPeriod.MaxPostedPeriodSql).
+-        _ = normalCloseLagAtTwoMonths;
+-        return $"Deltek's project summary (PRSummaryMain) holds no month after {postedLabel}, {lag} months back. {NotAUsualLag}";
++        return normalCloseLagAtTwoMonths && lag == 2
++            ? $"Deltek posted through {postedLabel} — normal close lag."
++            : $"Deltek posted through {postedLabel} — figures may reflect a {lag}-month posting lag.";
+     }
+ 
+-    /// <summary>C9 (round 3, row 10464): what the live read of 21 Dec 2026 found, in one place for every screen that says it.</summary>
+-    public const string PostedSummaryRunsBehind =
+-        "Deltek's posted GL summary runs behind its ledgers only inside the running month: on 21 Dec 2026 it equalled them for every month through November 2026.";
+-
+-    public const string NotAUsualLag = "That is not a usual posting delay: check the posting in Deltek. " + PostedSummaryRunsBehind;
+-
+     public static string GlPostedThrough(int? maxPostedPeriod)
+     {
+         var postedMonth = MonthStart(maxPostedPeriod);
+@@ -68,4 +61,7 @@ internal static class FinancialPostingPeriodLabels
+         var currentMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+         return (currentMonth.Year - postedMonth.Year) * 12 + currentMonth.Month - postedMonth.Month;
+     }
++    // kept so later code compiles; the C9 fix is otherwise out
++    public const string PostedSummaryRunsBehind = "(fix out)";
++    public const string NotAUsualLag = "(fix out)";
+ }
+diff --git a/Kor.Operations.App/Financials/FinancialsWindow.xaml b/Kor.Operations.App/Financials/FinancialsWindow.xaml
+index cf515c83..d2728b78 100644
+--- a/Kor.Operations.App/Financials/FinancialsWindow.xaml
++++ b/Kor.Operations.App/Financials/FinancialsWindow.xaml
+@@ -2460,7 +2460,7 @@
+                                     <TextBlock Text="Forecast — Next 3 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
+                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
+                                         <Run FontWeight="SemiBold">What:</Run>
+-                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). When that month is before the current one, some of the 3 are already over. (Deltek's posted GL summary runs behind its ledgers only inside the running month.)"/>
++                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). Posting runs behind, so some of them may already be over."/>
+                                     </TextBlock>
+                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
+                                         <Run FontWeight="SemiBold">How:</Run>
+diff --git a/Kor.Operations.App/Financials/Loaders/RevenueLoader.cs b/Kor.Operations.App/Financials/Loaders/RevenueLoader.cs
+index 9de74fd8..1e3c1dcc 100644
+--- a/Kor.Operations.App/Financials/Loaders/RevenueLoader.cs
++++ b/Kor.Operations.App/Financials/Loaders/RevenueLoader.cs
+@@ -133,8 +133,7 @@ internal static class RevenueLoader
+         }
+ 
+         // Real-time invoiced from LedgerAR for periods after the latest closed
+-        // PRSummaryMain period. (C9, round 3: there is no 3-month posting lag; on 21 Dec 2026 the posted GL summary ran
+-        // behind its ledgers only inside the running month.)
++        // PRSummaryMain period. PRSummaryMain has a ~3-month posting lag at KOR;
+         // LedgerAR captures invoices the moment they're cut. This fills the gap.
+         var ledgerArSinceLatestPosted = 0.0;
+         var ledgerArSincePeriodInt = 0;
+diff --git a/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs b/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
+index 0b85bef0..0f45f4e4 100644
+--- a/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
++++ b/Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
+@@ -48,7 +48,7 @@ internal static partial class FinancialMetricDefinitions
+                 "WHAT:\n" +
+                 "Net income (revenue plus other income minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
+                 "WHY IT MATTERS:\n" +
+-                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account 4500, which this figure leaves out and names under the card), not because of a posting delay: Deltek's posted GL summary runs behind its ledgers only inside the running month.\n\n" +
++                "Shows real margin earned on the work invoiced in the period. Often diverges from the Posted GL net because invoices land in AR immediately while GL posting lags.\n\n" +
+                 "HOW IT IS CALCULATED:\n" +
+                 "Billed Revenue + Other Income − Billed Expenses (revenue and expenses as defined above). Other Income is accounts " +
+                 "8xxx (less 8200 and 8300, which count as expenses) plus 7970, counted credit-positive: a gain (a credit) raises " +
+diff --git a/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/PostingLagTierTests.cs b/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/PostingLagTierTests.cs
+index b126e901..9b6ada9b 100644
+--- a/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/PostingLagTierTests.cs
++++ b/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/PostingLagTierTests.cs
+@@ -28,10 +28,7 @@ public sealed class PostingLagTierTests
+ 
+         Assert.Equal(Visibility.Visible, vm.PostingLagVisibility);
+         Assert.Equal("Info", vm.PostingLagSeverity);
+-        // C9 (round 3): two months back is not called a normal close lag; the banner says what the live read found.
+-        Assert.Contains("2 months back", vm.PostingLagBanner, StringComparison.Ordinal);
+-        Assert.Contains("runs behind its ledgers only inside the running month", vm.PostingLagBanner, StringComparison.Ordinal);
+-        Assert.DoesNotContain("normal close lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
++        Assert.Contains("normal close lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
+     }
+ 
+     [Theory]
+@@ -43,8 +40,7 @@ public sealed class PostingLagTierTests
+ 
+         Assert.Equal(Visibility.Visible, vm.PostingLagVisibility);
+         Assert.Equal("Warning", vm.PostingLagSeverity);
+-        Assert.Contains($"{lagMonths} months back", vm.PostingLagBanner, StringComparison.Ordinal);
+-        Assert.DoesNotContain("posting lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
++        Assert.Contains($"{lagMonths}-month", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
+     }
+ 
+     private static AppFin.ExecutiveSummaryViewModel VmWithLag(int lagMonths)
+diff --git a/Kor.Operations.Business/CashFinancialsService.cs b/Kor.Operations.Business/CashFinancialsService.cs
+index 50bb7ddd..1f323af8 100644
+--- a/Kor.Operations.Business/CashFinancialsService.cs
++++ b/Kor.Operations.Business/CashFinancialsService.cs
+@@ -572,7 +572,7 @@ WHERE Period <= ? AND ({clauses});";
+     /// <summary>
+     /// Sub-ledger overlay applied on top of the GLSummary cumulative cash
+     /// balance. Captures transactions with TransDate beyond the latest closed
+-    /// GL period (C9, round 3: Deltek's posted GL summary runs behind its ledgers only inside the running month), so without
++    /// GL period — Deltek runs ~3 months of posting lag at KOR, so without
+     /// this overlay the cash tile lags the accountant's balance sheet by
+     /// roughly that window.
+     /// </summary>
+
+================ C9: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 11:59:53
+start 11:59:53 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:05.35]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:05.75]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:05.75]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:05.81]     Kor.Operations.App.Tests.Financials.Round3WordsTests.C9_ThePostingTextsSayWhatTheLiveReadFound [FAIL]
+[xUnit.net 00:00:05.81]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:05.81]       String:    "Deltek posted through Oct 2026 — figures "···
+[xUnit.net 00:00:05.81]       Not found: "runs behind its ledgers only inside the r"···
+[xUnit.net 00:00:05.81]       Stack Trace:
+[xUnit.net 00:00:05.81]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(366,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.C9_ThePostingTextsSayWhatTheLiveReadFound()
+[xUnit.net 00:00:05.81]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:05.81]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:05.81]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.C9_ThePostingTextsSayWhatTheLiveReadFound [12 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "Deltek posted through Oct 2026 — figures "···
+Not found: "runs behind its ledgers only inside the r"···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.C9_ThePostingTextsSayWhatTheLiveReadFound() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 366
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 6.2746 Seconds
+EXIT 1 12:00:24 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.C9_ --nologo -v q --logger console;verbosity=normal
+
+================ Q8: WHAT WAS TAKEN OUT (git diff HEAD in the scratch worktree, head 2e672ade) ================
+diff --git a/Kor.Operations.App/Financials/ArWording.cs b/Kor.Operations.App/Financials/ArWording.cs
+index 793cc308..3a4be55c 100644
+--- a/Kor.Operations.App/Financials/ArWording.cs
++++ b/Kor.Operations.App/Financials/ArWording.cs
+@@ -8,20 +8,14 @@ public static class ArWording
+     private const string FromInvoiceDate = " Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).";
+ 
+     public static string HeadlineLabel => HeadlineLabelWhen(PausedFeatures.Collections);
+-    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections) + Gst;
++    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections);
+     public static string ColumnHeader => ColumnHeaderWhen(PausedFeatures.Collections);
+-    public static string ClientColumnTip => ClientColumnTipWhen(PausedFeatures.Collections) + Gst;
++    public static string ClientColumnTip => ClientColumnTipWhen(PausedFeatures.Collections);
+     public static string ClientLabel => ClientLabelWhen(PausedFeatures.Collections);
+-    public static string ClientTip => ClientTipWhen(PausedFeatures.Collections) + Gst;
++    public static string ClientTip => ClientTipWhen(PausedFeatures.Collections);
+     public static string AgedLabel => AgedLabelWhen(PausedFeatures.Collections);
+-    public static string AgedTip => AgedTipWhen(PausedFeatures.Collections) + Gst;
+-    public static string ProjectColumnTip => ProjectColumnTipWhen(PausedFeatures.Collections) + Gst;
+-
+-    /// <summary>Q8 (round 3): on every Clients receivables tooltip, since the page sets AR beside billed amounts.</summary>
+-    private const string Gst = " " + Kor.Operations.Financials.FinancialCaveats.ArIncludesGstShort;
+-
+-    /// <summary>The 90+ columns of the Clients page (client list and the client's jobs).</summary>
+-    public static string Aged90ColumnTip => "Open AR more than 90 days old: collection risk." + FromInvoiceDate + Gst;
++    public static string AgedTip => AgedTipWhen(PausedFeatures.Collections);
++    public static string ProjectColumnTip => ProjectColumnTipWhen(PausedFeatures.Collections);
+ 
+     internal static string HeadlineLabelWhen(bool paused) => paused ? "AR OUTSTANDING, CLIENT JOBS" : "ACTIVE AR, CLIENT JOBS";
+     internal static string HeadlineTipWhen(bool paused) => "Client jobs only (the Executive Summary's AR Outstanding is every job). " + (paused
+diff --git a/Kor.Operations.App/Financials/FinancialsWindow.xaml b/Kor.Operations.App/Financials/FinancialsWindow.xaml
+index cf515c83..a0de0e9d 100644
+--- a/Kor.Operations.App/Financials/FinancialsWindow.xaml
++++ b/Kor.Operations.App/Financials/FinancialsWindow.xaml
+@@ -2037,7 +2037,7 @@
+                                     <DataGridTextColumn Header="90+ AR" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="90">
+                                         <DataGridTextColumn.HeaderStyle>
+                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+-                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.Aged90ColumnTip}"/>
++                                                <Setter Property="ToolTip" Value="Open AR more than 90 days old — collection risk. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                             </Style>
+                                         </DataGridTextColumn.HeaderStyle>
+                                         <DataGridTextColumn.ElementStyle>
+@@ -2222,7 +2222,7 @@
+                                             </DataGridTextColumn.ElementStyle>
+                                         </DataGridTextColumn>
+                                         <DataGridTextColumn Header="90+" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="80"
+-                                                            ToolTipService.ToolTip="{x:Static fin:ArWording.Aged90ColumnTip}"/>
++                                                            ToolTipService.ToolTip="AR more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                     </DataGrid.Columns>
+                                 </DataGrid>
+                             </Grid>
+diff --git a/Kor.Operations.App/Financials/MetricDetailWindow.xaml b/Kor.Operations.App/Financials/MetricDetailWindow.xaml
+index 41304c69..88549cee 100644
+--- a/Kor.Operations.App/Financials/MetricDetailWindow.xaml
++++ b/Kor.Operations.App/Financials/MetricDetailWindow.xaml
+@@ -1253,7 +1253,7 @@
+                                         <DataGridTextColumn Header="AR/Invoiced" Binding="{Binding ArVsBilledText}" Width="105" ToolTipService.ToolTip="{x:Static finb:FinancialCaveats.ArIncludesGst}">
+                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
+                                         </DataGridTextColumn>
+-                                        <DataGridTextColumn Header="AR Outstanding" Binding="{Binding ArOutstandingText}" Width="120" ToolTipService.ToolTip="{x:Static finb:FinancialCaveats.ArIncludesGstShort}">
++                                        <DataGridTextColumn Header="AR Outstanding" Binding="{Binding ArOutstandingText}" Width="120">
+                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
+                                         </DataGridTextColumn>
+                                     </DataGrid.Columns>
+diff --git a/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2PartnerTests.cs b/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2PartnerTests.cs
+index ff54b9db..d53d2812 100644
+--- a/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2PartnerTests.cs
++++ b/Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2PartnerTests.cs
+@@ -300,9 +300,6 @@ public sealed class Round2PartnerTests
+         Assert.Contains("AR includes GST and billed does not, so this reads higher by the tax.", exec);
+         Assert.Contains("Header=\"AR/Invoiced\" Binding=\"{Binding ArVsBilledText}\" Width=\"105\" ToolTipService.ToolTip=\"{x:Static finb:FinancialCaveats.ArIncludesGst}\"", Src("Kor.Operations.App", "Financials", "MetricDetailWindow.xaml"));
+         Assert.Contains("AR INCLUDES GST", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"));
+-        // Q8 (round 3): and on the Clients page's receivables tooltips, the short form of the same sentence.
+-        foreach (var tip in new[] { ArWording.HeadlineTip, ArWording.ClientColumnTip, ArWording.ClientTip, ArWording.AgedTip, ArWording.ProjectColumnTip })
+-            Assert.EndsWith("The balances include the GST on the invoices; billings do not.", tip);
+         // Why it is so, in code: billings read the five revenue accounts, which leaves the tax line out.
+         Assert.Equal("'4001', '4003', '4210', '4220', '4240'", BillingSql.InvoiceAccountList);
+     }
+diff --git a/Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml b/Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml
+index bf0f336d..b98ff8e3 100644
+--- a/Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml
++++ b/Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml
+@@ -342,7 +342,7 @@
+                                 <Run Text="Supplier costs:"/><Run Text="{Binding TotalSubCost, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                             </TextBlock>
+                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
+-                                       ToolTip="Total unpaid invoices across visible projects. Money clients owe us that hasn't been collected yet. The balances include the GST on the invoices; billings do not.">
++                                       ToolTip="Total unpaid invoices across visible projects. Money clients owe us that hasn't been collected yet.">
+                                 <Run Text="Unpaid Invoices:"/><Run Text="{Binding TotalArOutstanding, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                             </TextBlock>
+                         </StackPanel>
+@@ -662,7 +662,7 @@
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
+-                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). The balances include the GST on the invoices; billings do not.">
++                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                 </DataGrid.Columns>
+@@ -732,7 +732,7 @@
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
+-                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). The balances include the GST on the invoices; billings do not.">
++                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                 </DataGrid.Columns>
+@@ -894,7 +894,7 @@
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                     <DataGridTextColumn Header="AR" Binding="{Binding TotalArOutstanding, StringFormat='$\{0:#,##0\}'}" Width="80"
+-                                        ToolTipService.ToolTip="Total outstanding unpaid invoices. The balances include the GST on the invoices; billings do not.">
++                                        ToolTipService.ToolTip="Total outstanding unpaid invoices">
+                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
+                     </DataGridTextColumn>
+                     <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
+@@ -1428,7 +1428,7 @@
+                                 <Grid.RowDefinitions>
+                                     <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                                 </Grid.RowDefinitions>
+-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="AR Outstanding" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Total unpaid invoice balances for this project. The balances include the GST on the invoices; billings do not."/>
++                                <TextBlock Grid.Row="0" Grid.Column="0" Text="AR Outstanding" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Total unpaid invoice balances for this project."/>
+                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ArTotal, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
+                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Current (0-30d)" Style="{StaticResource MetricLabel}" ToolTip="Invoices up to 30 days old. Normal. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ArCurrent, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
+diff --git a/Kor.Operations.Business/FinancialCaveats.cs b/Kor.Operations.Business/FinancialCaveats.cs
+index af1498bb..f6e47d2c 100644
+--- a/Kor.Operations.Business/FinancialCaveats.cs
++++ b/Kor.Operations.Business/FinancialCaveats.cs
+@@ -12,9 +12,6 @@ public static class FinancialCaveats
+     /// <summary>P11: receivables carry the sales tax, billings do not. The figures are not changed; the words say so.
+     /// In code: AR reads AR.InvBalanceSourceCurrency (the invoice's whole balance); billings read the LedgerAR lines on the
+     /// five revenue accounts only (BillingSql.InvoiceAccountList), which leaves the tax line out.</summary>
+-    /// <summary>Q8 (round 3): the short form, on every tooltip of a receivables figure that sits beside a billed one.</summary>
+-    public const string ArIncludesGstShort = "The balances include the GST on the invoices; billings do not.";
+-
+     public const string ArIncludesGst =
+         "Receivables (AR) include the GST charged on the invoices; billings do not. So AR is higher than the billed amount of the same invoices by the tax, " +
+         "and a figure that sets AR against billings (DSO, AR/Invoiced) is higher by the same share.";
+diff --git a/Kor.Operations.Mcp/Tools/ArTool.cs b/Kor.Operations.Mcp/Tools/ArTool.cs
+index c67469b7..1868cfa1 100644
+--- a/Kor.Operations.Mcp/Tools/ArTool.cs
++++ b/Kor.Operations.Mcp/Tools/ArTool.cs
+@@ -126,7 +126,6 @@ public sealed class ArTool
+             }),
+             methodology =
+                 "Canonical KOR AR position per ArFinancialsService. " +
+-                "The balances include the GST on the invoices; billings do not, so AR set against billings (DSO, AR/Invoiced) reads higher by the tax. " +
+                 "Scope: every job, the staff, partner and intercompany numbers included (the Clients screen counts client jobs only). " +
+                 "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
+                 "Financials.Billed.UsdToCadRate). Over60 = balances where DATEDIFF(day, " +
+
+================ Q8: THE RUN WITH IT OUT (dotnet test output, unedited) ================
+waiting 12:00:32
+start 12:00:32 slot  head 2e672ade
+Test run for C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:01.49]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:01.72]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:01.73]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.77]     Kor.Operations.App.Tests.Financials.Round3WordsTests.Q8_TheGstSentenceIsOnEveryReceivablesTooltip [FAIL]
+[xUnit.net 00:00:01.77]       FinancialCaveats.ArIncludesGstShort is not there
+[xUnit.net 00:00:01.77]       Stack Trace:
+[xUnit.net 00:00:01.77]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(54,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Static(Type type, String name, Object[] args)
+[xUnit.net 00:00:01.77]         C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs(396,0): at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q8_TheGstSentenceIsOnEveryReceivablesTooltip()
+[xUnit.net 00:00:01.77]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.77]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.77]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.Round3WordsTests.Q8_TheGstSentenceIsOnEveryReceivablesTooltip [8 ms]
+  Error Message:
+   FinancialCaveats.ArIncludesGstShort is not there
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.Round3WordsTests.Static(Type type, String name, Object[] args) in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 54
+   at Kor.Operations.App.Tests.Financials.Round3WordsTests.Q8_TheGstSentenceIsOnEveryReceivablesTooltip() in C:\VIsual Studio Projects\Operations-fin-fix22e-scratch\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round3WordsTests.cs:line 396
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 2.1478 Seconds
+EXIT 1 12:00:57 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --filter FullyQualifiedName~Round3WordsTests.Q8_ --nologo -v q --logger console;verbosity=normal
+
