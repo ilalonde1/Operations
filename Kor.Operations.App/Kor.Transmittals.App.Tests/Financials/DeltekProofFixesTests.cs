@@ -110,6 +110,47 @@ public sealed class DeltekProofFixesTests
         Assert.All(dt.Rows.Cast<DataRow>().Where(r => r["LineGroupCode"] is short and < 0), r => Assert.True((int)r["SectionSort"] > 20));
     }
 
+    /// <summary>Ian 21 Dec (#158121): overages past the fixed fee are part of the total fee, on every screen's row type.</summary>
+    [Theory]
+    [InlineData(100_000, 0, 60_000, 100_000)]       // inside the fee
+    [InlineData(100_000, 5_000, 104_000, 105_000)]  // hourly work on top
+    [InlineData(100_000, 5_000, 112_000, 112_000)]  // billed past both: the excess is fee, nothing unbilled
+    [InlineData(0, 0, 40_000, 40_000)]              // no fee: worth what it has billed
+    [InlineData(0, 0, -500, 0)]                     // only a credit
+    public void P4_TotalFee_IsNeverLessThanWhatIsBilled(double fee, double hourly, double billed, double expected)
+    {
+        var row = new FinancialsProjectRow { Wbs1 = "1", Fee = fee, HourlyRevenue = hourly, FeeBilled = billed - 1_000, UnpostedFeeBilled = 1_000 };
+        var client = new ClientProjectRow { Wbs1 = "1", Fee = fee, HourlyRevenue = hourly, FeeBilled = billed - 1_000, UnpostedFeeBilled = 1_000 };
+        var past = new HistoricalProjectRow { Wbs1 = "1", Fee = fee, HourlyRevenue = hourly, FeeBilled = billed - 1_000, UnpostedFeeBilled = 1_000 };
+        Assert.Equal(new[] { expected, expected, expected }, new[] { row.TotalFee, client.TotalFee, past.TotalFee });
+        Assert.True(row.TotalFee - row.FeeBilledWithUnposted >= 0);
+        Assert.True(row.PercentBilledWithUnposted <= 1.0);
+        Assert.Equal(fee + hourly, row.FeeBeforeOverage, 6);
+        // The staff grades' fee band reads the fee before any overage, so billing past it moves no grade.
+        Assert.Equal(EmployeePerformanceService.FeeBandOf(new HistoricalProjectRow { Fee = fee, HourlyRevenue = hourly }), EmployeePerformanceService.FeeBandOf(past));
+    }
+
+    [Fact]
+    public void P4_AJobWithNoFee_HasNoBudget_AndNoRiskRating()
+    {
+        var row = new FinancialsProjectRow { Wbs1 = "1", FeeBilled = 40_000, EngHrs = 300, DraftHrs = 100 };
+        Assert.Equal(DeliveryConfidenceLevel.NoBudget, UtilizationRow.FromProject(row).ConfidenceLevel);
+        // The one place the Overview makes its budgets reads the fee before the overage, for every one of them.
+        var source = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Financials", "FinancialsService.cs"));
+        Assert.Equal(4, Regex.Matches(source, @"= CalcBudget\(feeBeforeOverage, ").Count);
+        Assert.Equal(4, Regex.Matches(source, @"= CalcBudget\(").Count);
+    }
+
+    [Fact]
+    public void P4_HourlyWork_IsInvoicesOnTasksWithNoFee_NeverOnAPhase()
+    {
+        var sql = Flat(BillingSql.HourlyPerWbs1("CAT", "?, ?"));
+        Assert.Contains("FROM [CAT].dbo.LedgerAR l INNER JOIN [CAT].dbo.PR pr ON pr.WBS1 = l.WBS1 AND pr.WBS2 = l.WBS2 AND pr.WBS3 = l.WBS3 WHERE l.TransType = 'IN'", sql, StringComparison.Ordinal);
+        Assert.Contains("AND pr.Fee = 0", sql, StringComparison.Ordinal);
+        Assert.Contains("AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''", sql, StringComparison.Ordinal);
+        Assert.Equal(2, sql.Count(c => c == '?'));
+    }
+
     [Fact]
     public void P5_Account4500_IsDividendIncome_InTheDictionaryAndThePrompt()
     {

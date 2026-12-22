@@ -58,6 +58,31 @@ LEFT JOIN (
 GROUP BY inv.WBS1";
     }
 
+    /// <summary>
+    /// The invoice lines of hourly work: those on a TASK (WBS2 and WBS3 both set) whose own fee is 0, as "FROM ... WHERE ..." with
+    /// the ledger as l and the task as pr. A PHASE with a fee of 0 is not hourly work: KOR bills progress on the fixed fee
+    /// there (job 40116-01: fee 49,000, all of it billed on 1.PD, whose own fee is 0), so counting it would double the fee.
+    /// Hourly billing on such a phase, or on a job with no fee, still reaches the total through <see cref="JobFee.Total"/>.
+    /// </summary>
+    public static string HourlyInvoiceLines(string catalog) => $@"FROM [{catalog}].dbo.LedgerAR l
+    INNER JOIN [{catalog}].dbo.PR pr ON pr.WBS1 = l.WBS1 AND pr.WBS2 = l.WBS2 AND pr.WBS3 = l.WBS3
+    WHERE {IsInvoice("l")}
+      AND pr.Fee = 0
+      AND pr.WBS2 IS NOT NULL AND LTRIM(RTRIM(pr.WBS2)) <> ''
+      AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''";
+
+    /// <summary>(WBS1, amount) of each hourly invoice line on an extra (a phase starting with X); the list is bound once.</summary>
+    public static string HourlyExtraLines(string catalog, string wbs1InList) => $@"SELECT l.WBS1, -l.Amount AS Amt
+    {HourlyInvoiceLines(catalog)}
+      AND l.WBS1 IN ({wbs1InList})
+      AND LTRIM(pr.WBS2) LIKE 'X%'";
+
+    /// <summary>Hourly billing per WBS1, above zero only. A given <paramref name="wbs1InList"/> is bound once. No trailing semicolon.</summary>
+    public static string HourlyPerWbs1(string catalog, string? wbs1InList = null) => $@"SELECT l.WBS1, SUM(-l.Amount) AS HourlyRevenue
+    {HourlyInvoiceLines(catalog)}{(wbs1InList is null ? "" : $"\n      AND l.WBS1 IN ({wbs1InList})")}
+    GROUP BY l.WBS1
+    HAVING SUM(-l.Amount) > 0";
+
     /// <summary>Invoices per (Period, WBS1), WBS1 as in LedgerAR: the billing history. No trailing semicolon.</summary>
     public static string BilledPerPeriodAndWbs1(string catalog) => $@"SELECT Period, WBS1, SUM(-Amount) AS InvAmt
 FROM [{catalog}].dbo.LedgerAR
@@ -71,3 +96,17 @@ WHERE {IsInvoice()}
 
     private static string Prefix(string alias) => string.IsNullOrEmpty(alias) ? "" : alias + ".";
 }
+
+/// <summary>
+/// A job's total fee. Ian, 21 Dec 2026 (#158121): "what happens when there are overages past the original fixed fee - That's already
+/// being calculated as part of the total fee." So it is the fixed fee, plus the work billed by the hour, plus anything billed
+/// past those two: never less than what is billed, so nothing is unbilled below zero.
+/// </summary>
+public static class JobFee
+{
+    /// <param name="beforeOverage">The fixed fee plus the hourly work. Hours budgets and fee bands read this one: a budget made
+    /// from billing already done proves nothing, so a job with no fee has no budget.</param>
+    /// <param name="billed">Every invoice to date, in the same currency.</param>
+    public static double Total(double beforeOverage, double billed) => Math.Max(beforeOverage, billed);
+}
+

@@ -97,7 +97,8 @@ public static class MorningImpact
             readings["ProjectsBelowMultiplier2"] = costed.Count(p => p.MultiplierTier == "Critical");
             // Billing to date lags labour on a job in progress, so it reads as losing until it bills. Projects with 90% or
             // more of their fee billed (posted or not) are essentially done: their loss is money actually given away.
-            var done = losing.Where(p => p.PercentBilledWithUnposted >= 0.9).ToList();
+            // A job with no fee is always 100% billed (its fee is what it has billed, JobFee), so that says nothing about it.
+            var done = losing.Where(p => p.FeeBeforeOverage > AnalyticsThresholds.RoundingDollarFloor && p.PercentBilledWithUnposted >= 0.9).ToList();
             readings["LosingDoneProjects"] = done.Count;
             readings["LosingDoneProjectsLoss"] = -done.Sum(p => p.ProfitDollars);
             // The same money by fee type, from the engine's own split of TotalFee into the contract Fee and HourlyRevenue (T&M

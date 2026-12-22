@@ -40,8 +40,8 @@ internal sealed partial class Independent
         Say($"active jobs with engineering or drafting hours and no fee (no budget, not rated): {noFee.Count}, {noFee.Sum(j => j.Spent):N1} h", noFee.Select(j => $"{j.W1} {j.M.Name}: {j.Spent:N1} h, billed {M(j.Billed)}, hot list {(j.Hot ? "yes" : "no")}"), 25);
         var emptyJobs = active.Where(j => j.PublishedFee == 0 && j.Billed == 0 && j.AllCodes == 0).ToList();
         Say($"active jobs with no fee, no billing and no hours: {emptyJobs.Count} of {active.Count} (they raise only the count of active projects)");
-        var over = active.Where(j => j.Fee > 0 && j.Billed > j.Fee + 0.5).OrderByDescending(j => (j.Billed - j.Fee) * j.Fx).ToList();
-        Say($"active jobs billed above their fee (each lowers Total Unbilled): {over.Count}, {M(over.Sum(j => (j.Billed - j.Fee) * j.Fx))} CAD", over.Select(j => $"{j.W1} {j.M.Name}: fee {M(j.Fee)}, billed {M(j.Billed)}, over by {M(j.Billed - j.Fee)}"), 15);
+        var over = active.Where(j => j.PublishedFee > 0 && j.Billed > j.PublishedFee + 0.5).OrderByDescending(j => (j.Billed - j.PublishedFee) * j.Fx).ToList();
+        Say($"active jobs billed above their fee (the excess is part of their total fee): {over.Count}, {M(over.Sum(j => (j.Billed - j.PublishedFee) * j.Fx))} CAD", over.Select(j => $"{j.W1} {j.M.Name}: fee {M(j.PublishedFee)}, billed {M(j.Billed)}, over by {M(j.Billed - j.PublishedFee)}"), 15);
         var lastWork = _time.Where(t => !t.Rejected && t.Hours != 0 && t.Date <= _today).GroupBy(t => t.W1, Ic).ToDictionary(g => g.Key, g => g.Max(t => t.Date), Ic);
         var lastBill = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Max(e => e.Date), Ic);
         var stale = active.Where(j => j.Fee - j.Billed > 0.5 && !(lastWork.GetValueOrDefault(j.W1) > _today.AddMonths(-24)) && !(lastBill.GetValueOrDefault(j.W1) > _today.AddMonths(-24)) && !(j.M.Open > _today.AddMonths(-24))).OrderByDescending(j => (j.Fee - j.Billed) * j.Fx).ToList();
@@ -122,7 +122,7 @@ internal sealed partial class Independent
         var drop = extra.GroupBy(x => x.W, Ic).ToDictionary(g => g.Key, g => (double)Cad(g), Ic);
         Dictionary<string, Past> Build(Func<Job, double> billed) => Jobs.Values.ToDictionary(j => j.W1, j => new Past
         {
-            J = j, Fx = j.Fx, Fee = j.PublishedFee * j.Fx, Billed = billed(j) * j.Fx,
+            J = j, Fx = j.Fx, Fee = j.PublishedFee * j.Fx, Size = j.PublishedFee * j.Fx, Billed = billed(j) * j.Fx,
             Eng = byJob[j.W1].Where(t => t.Code is 10 or 30).Sum(t => t.Hours), Draft = byJob[j.W1].Where(t => t.Code == 20).Sum(t => t.Hours),
         }, Ic);
         var before = Grade(Build(j => j.AppBilled), time).ToDictionary(p => p.Id, p => p, Ic);

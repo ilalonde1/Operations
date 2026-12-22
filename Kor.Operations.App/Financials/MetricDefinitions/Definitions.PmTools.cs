@@ -185,9 +185,9 @@ internal static partial class FinancialMetricDefinitions
             Key = "PmTools_Fee", Category = "PM",
             DisplayName = "Fee",
             Description =
-                "WHAT:\nThe total project fee — fixed contract amount plus any hourly/T&M extras revenue.\n\n" +
+                "WHAT:\nThe total project fee — fixed contract amount plus the work billed by the hour, plus anything billed past those two.\n\n" +
                 "WHY IT MATTERS:\nThis is the number all budget, billing, and profitability metrics are measured against. It reflects the true project value, not just the original contract.\n\n" +
-                "HOW IT IS CALCULATED:\nFixed fee from Deltek (PR.Fee) plus revenue from any hourly extras elements."
+                "HOW IT IS CALCULATED:\nFixed fee from Deltek (PR.Fee) plus the invoices on tasks that carry no fee of their own, or the amount billed to date when that is higher."
         };
         // PmTools_PercentBilled ("% Fee Billed") is PercentBilled (Definitions.Core.cs): PmProjectRow shows
         // (billed + unposted) / TotalFee, as the Overview does. An alias in FinancialMetricDefinitions.Aliases (row 10464).
@@ -197,7 +197,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Unbilled Fee",
             Description =
                 "WHAT:\nThe dollar amount of the contracted fee that has not yet been invoiced.\n\n" +
-                "WHY IT MATTERS:\nRepresents the remaining revenue opportunity on this project. A negative value means the project has been billed beyond its contracted fee.\n\n" +
+                "WHY IT MATTERS:\nRepresents the remaining revenue opportunity on this project. It is never below zero: billing past the fee is part of the total fee.\n\n" +
                 "HOW IT IS CALCULATED:\nFee − Fee Billed.",
             Formula = "Fee - Fee Billed"
         };

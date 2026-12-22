@@ -95,7 +95,7 @@ public sealed class ProjectDetailAuditFixesTests
     {
         var vm = new Vm(new FinancialsProjectRow { Fee = 100, FeeBilled = 90, UnpostedFeeBilled = 20 });
         Assert.Equal(System.Windows.Visibility.Visible, vm.OverbilledVisibility);
-        Assert.Contains(vm.RiskDrivers, d => d.Contains("more than the total project fee", StringComparison.Ordinal));
+        Assert.Contains(vm.RiskDrivers, d => d.Contains("past the fixed fee", StringComparison.Ordinal));
     }
 
     [Fact]

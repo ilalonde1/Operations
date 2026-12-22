@@ -44,7 +44,7 @@ internal sealed partial class Independent
     {
         public DateTime? Age => Due ?? Issued;
     }
-    private sealed record Entry(string Ledger, string W1, int Period, string Type, string Account, string Org, decimal Amount, DateTime? Date, string Doc, bool NotInGl)
+    private sealed record Entry(string Ledger, string W1, int Period, string Type, string Account, string Org, decimal Amount, DateTime? Date, string Doc, bool NotInGl, string W2, string W3)
     {
         public string A4 => Account.Length > 4 ? Account[..4] : Account;
     }
@@ -117,7 +117,7 @@ internal sealed partial class Independent
         _ar = raw.Rows("AR").Select(r => new Receivable(r[0].Trim(), r[1].Trim(), r[2].Trim(), RawDeltek.Date(r[3]), RawDeltek.Date(r[4]), RawDeltek.Num(r[5]))).ToList();
         foreach (var r in raw.Rows("Client")) _clientNames.TryAdd(r[0].Trim(), r[1].Trim());
         _ledger = new[] { "LedgerAR", "LedgerAP", "LedgerEX", "LedgerMisc" }.SelectMany(t => raw.Rows(t).Select(r =>
-            new Entry(t, r[0].Trim(), RawDeltek.Int(r[1]), r[2].Trim(), r[3].Trim(), r[4].Trim(), RawDeltek.Num(r[5]), RawDeltek.Date(r[6]), r[7].Trim(), r.Length > 8 && r[8].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase)))).ToList();
+            new Entry(t, r[0].Trim(), RawDeltek.Int(r[1]), r[2].Trim(), r[3].Trim(), r[4].Trim(), RawDeltek.Num(r[5]), RawDeltek.Date(r[6]), r[7].Trim(), r.Length > 8 && r[8].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase), t == "LedgerAR" ? r[^2].Trim() : "", t == "LedgerAR" ? r[^1].Trim() : ""))).ToList();
         _gl = raw.Rows("GLSummary").Select(r => (RawDeltek.Int(r[0]), r[1].Trim(), r[2].Trim(), RawDeltek.Num(r[3]))).ToList();
         var pool = new Dictionary<string, string>(StringComparer.Ordinal);
         string S(string s) { s = s.Trim(); if (pool.TryGetValue(s, out var x)) return x; pool[s] = s; return s; }
@@ -132,10 +132,11 @@ internal sealed partial class Independent
         _invoicedByMonth = Invoices.GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)).Select(g => (g.Key.W, g.Key.Period, Inv: g.Sum(e => -e.Amount),
             Post: postedByMonth.GetValueOrDefault(g.Key.W + "|" + g.Key.Period), HasPosting: postedByMonth.ContainsKey(g.Key.W + "|" + g.Key.Period))).ToList();
         _unposted = _invoicedByMonth.GroupBy(x => x.W, Ic).ToDictionary(g => g.Key, g => g.Sum(x => Math.Max(0, x.Inv - x.Post)), Ic);
-        // Hourly work: billing on elements (phase and task) whose own fee is zero.
+        // Hourly work: the invoices on tasks (phase and task both set) whose own fee is zero. A phase with a fee of zero is not
+        // hourly work on its own: KOR bills progress on the fixed fee there (40116-01: fee 49,000, all billed on 1.PD).
         var noFee = _elements.Where(e => e.W2.Length > 0 && e.W3.Length > 0 && e.Fee == 0m).Select(e => Key(e.W1, e.W2, e.W3)).ToHashSet();
-        _hourlyRows = _postings.Where(p => p.W2.Length > 0 && p.W3.Length > 0 && noFee.Contains(Key(p.W1, p.W2, p.W3))).ToList();
-        _hourly = _hourlyRows.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Fee), Ic);
+        _hourlyRows = Invoices.Where(p => p.W2.Length > 0 && p.W3.Length > 0 && noFee.Contains(Key(p.W1, p.W2, p.W3))).ToList();
+        _hourly = _hourlyRows.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => Math.Max(0, g.Sum(p => -p.Amount)), Ic);
         _invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => -e.Amount), Ic);
         _billedColumn = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Billed), Ic);
         _timeByJob = _time.ToLookup(t => t.W1, Ic);
@@ -143,7 +144,7 @@ internal sealed partial class Independent
     }
 
     private readonly List<(string W, int Period, decimal Inv, decimal Post, bool HasPosting)> _invoicedByMonth;
-    private readonly List<Posting> _hourlyRows;
+    private readonly List<Entry> _hourlyRows;
     private IEnumerable<Entry> Invoices => _ledger.Where(e => e.Ledger == "LedgerAR" && e.Type == "IN" && RevenueAccounts.Contains(e.A4));
 
     private sealed class Job
@@ -186,7 +187,7 @@ internal sealed partial class Independent
         var labour = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
         var ar = _ar.Where(a => Math.Abs(a.Balance) > 0.004m).GroupBy(a => a.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(a => a.Balance), Ic);
         var xFee = _elements.Where(e => e.W2.StartsWith("X", StringComparison.OrdinalIgnoreCase) && e.W3.Length == 0).GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => e.Fee ?? 0), Ic);
-        var xHourly = _hourlyRows.Where(p => p.W2.StartsWith("X", StringComparison.OrdinalIgnoreCase)).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Fee), Ic);
+        var xHourly = _hourlyRows.Where(p => p.W2.StartsWith("X", StringComparison.OrdinalIgnoreCase)).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => -p.Amount), Ic);
         var all = new Dictionary<string, Job>(Ic);
         foreach (var m in _master.Values.Where(m => ClientJob(m.W1)))
         {
@@ -195,8 +196,9 @@ internal sealed partial class Independent
             j.Billed = (double)Of(_invoiced, m.W1);
             j.Posted = (double)Of(_billedColumn, m.W1);
             j.AppBilled = (double)(Of(_posted, m.W1) + Of(_unposted, m.W1));
-            // "Fixed contract fees and any hourly/T&M revenue": a job with no fee anywhere is all hourly, so its fee is what it billed.
-            j.Fee = j.PublishedFee == 0 && j.Billed > 0 ? j.Billed : j.PublishedFee;
+            // Ian 21 Dec (#158121): overages past the fixed fee are part of the total fee. What is billed beyond the fixed fee and the
+            // hourly tasks is added, so a job with no fee is worth what it has billed.
+            j.Fee = j.PublishedFee + (j.Billed > j.PublishedFee ? j.Billed - j.PublishedFee : 0);
             j.Sub = (double)Of(_suppliers, m.W1);
             j.LabourPosted = (double)Of(labour, m.W1);
             j.Ar = (double)Of(ar, m.W1);
@@ -370,7 +372,7 @@ internal sealed partial class Independent
         {
             var k = j.W1;
             _f.Put(w + "job Fee [$]", k, j.Fee * j.Fx);
-            _f.Put(w + "job Original fee [$]", k, (j.Fee - j.ExtraFee) * j.Fx);
+            _f.Put(w + "job Original fee [$]", k, (j.PublishedFee - j.ExtraFee) * j.Fx);
             _f.Put(w + "job Extra fee [$]", k, j.ExtraFee * j.Fx);
             _f.Put(w + "job Earned [$]", k, j.Earned * j.Fx);
             _f.Put(w + "job Labour cost [$]", k, j.AllCost * j.Fx);

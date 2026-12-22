@@ -31,7 +31,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Represents financial exposure requiring leadership attention.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the total fee (fixed + hourly extras) of the projects shown whose Delivery Risk is Critical, USA projects at the USD to CAD rate.",
+                "Sums the total fee (fixed fee + hourly work, plus anything billed past those two) of the projects shown whose Delivery Risk is Critical, USA projects at the USD to CAD rate.",
             Formula = ""
         };
         d["PortfolioTrend"] = new FinancialMetricDefinition

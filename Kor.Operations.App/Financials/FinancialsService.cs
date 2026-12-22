@@ -388,7 +388,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
                 var (feeBilled, unpostedFeeBilled) = feeBilledByWbs1.TryGetValue(p.Wbs1, out var fb) ? fb : (0.0, 0.0);
                 var hourlyRev = hourlyRevByWbs1.TryGetValue(p.Wbs1, out var hr) ? hr : 0.0;
-                var totalFee = p.Fee + hourlyRev;
+                var feeBeforeOverage = p.Fee + hourlyRev;   // the hours budgets' basis (JobFee)
+                var totalFee = JobFee.Total(feeBeforeOverage, feeBilled + unpostedFeeBilled);
 
                 // Checking (30) merged into Engineering — same production category
                 var eng     = GetHrs(hrsByWbs1AndLabor, p.Wbs1, LaborCodes.Engineering)
@@ -418,14 +419,14 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 if (_odbcOptions.UseTargetRateBudget)
                 {
                     // Target Rate mode: formula for everything
-                    engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
-                    draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
+                    engBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.EngRate, u3);
+                    draftBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.DraftRate, u3);
                     budgetSource = BudgetSources.TargetRate;
                 }
                 else
                 {
                     // D18 (Ian 21 Dec): peers are compared in CAD (fee + hourly), the pool is read the same way.
-                    var totalFeeCad = OrgFx.IsUsaOrg(p.Org) ? totalFee * UsdToCadRate : totalFee;
+                    var totalFeeCad = OrgFx.IsUsaOrg(p.Org) ? feeBeforeOverage * UsdToCadRate : feeBeforeOverage;
                     var (peerEng, peerDraft, pc) = PeerBudgetEstimator.Estimate(totalFeeCad, p.Phase, p.ConstructionType, p.ProjectCategory, peerDataset, p.Wbs1);
                     peerCount = pc;
                     if (pc >= AnalyticsThresholds.MinPeerCount)
@@ -436,8 +437,8 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     }
                     else
                     {
-                        engBudget = CalcBudget(totalFee, p.Org, _odbcOptions.EngRate, u3);
-                        draftBudget = CalcBudget(totalFee, p.Org, _odbcOptions.DraftRate, u3);
+                        engBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.EngRate, u3);
+                        draftBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.DraftRate, u3);
                         budgetSource = BudgetSources.Formula;
                     }
                 }
@@ -673,17 +674,7 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                cmd.CommandText = $@"
-SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
-FROM [{catalog}].dbo.PRSummaryMain sm
-INNER JOIN [{catalog}].dbo.PR pr
-    ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
-WHERE sm.WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-  AND pr.Fee = 0
-  AND pr.WBS2 IS NOT NULL AND LTRIM(RTRIM(pr.WBS2)) <> ''
-  AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''
-GROUP BY sm.WBS1
-HAVING SUM({BillingSql.Earned("sm")}) > 0;";
+                cmd.CommandText = BillingSql.HourlyPerWbs1(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
@@ -727,13 +718,7 @@ SELECT x.WBS1, SUM(x.Amt) FROM (
       AND LTRIM(pr.WBS2) LIKE 'X%'
       AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
     UNION ALL
-    SELECT sm.WBS1, {BillingSql.Earned("sm")}
-    FROM [{catalog}].dbo.PRSummaryMain sm
-    INNER JOIN [{catalog}].dbo.PR pr ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
-    WHERE sm.WBS1 IN ({inList})
-      AND pr.Fee = 0
-      AND LTRIM(pr.WBS2) LIKE 'X%'
-      AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''
+    {BillingSql.HourlyExtraLines(catalog, inList)}
 ) x
 GROUP BY x.WBS1;";
                     AddInListParameters(cmd, chunk);
@@ -1118,15 +1103,7 @@ LEFT JOIN (
 {BillingSql.BilledPerWbs1(catalog)}
 ) billed ON billed.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
-    FROM [{catalog}].dbo.PRSummaryMain sm
-    INNER JOIN [{catalog}].dbo.PR prInner
-        ON prInner.WBS1 = sm.WBS1 AND prInner.WBS2 = sm.WBS2 AND prInner.WBS3 = sm.WBS3
-    WHERE prInner.Fee = 0
-      AND prInner.WBS2 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS2)) <> ''
-      AND prInner.WBS3 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS3)) <> ''
-    GROUP BY sm.WBS1
-    HAVING SUM({BillingSql.Earned("sm")}) > 0
+{BillingSql.HourlyPerWbs1(catalog)}
 ) hourly ON hourly.WBS1 = pr.WBS1
 LEFT JOIN (
     -- Lifetime labor at cost per WBS1. PRSummaryMain.LaborCost (verified
@@ -1881,7 +1858,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public DateTime? CloseDate { get; set; }
         public double Fee { get; set; }
         public double HourlyRevenue { get; set; }
-        public double TotalFee => Fee + HourlyRevenue;
+        /// <summary>The fixed fee plus the hourly work; <see cref="JobFee"/>.</summary>
+        public double FeeBeforeOverage => Fee + HourlyRevenue;
+        public double TotalFee => JobFee.Total(FeeBeforeOverage, FeeBilledWithUnposted);
         public double FeeBilled { get; set; }
         public double UnpostedFeeBilled { get; set; }
         public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;
@@ -2047,7 +2026,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double ExtraFee { get; set; }
         /// <summary>PM Tools R25: hours at each person's charge-out rate, SUM(tkDetail.BillExt).</summary>
         public double EarnedFee { get; set; }
-        public double TotalFee => Fee + HourlyRevenue;
+        /// <summary>The fixed fee plus the hourly work; <see cref="JobFee"/>.</summary>
+        public double FeeBeforeOverage => Fee + HourlyRevenue;
+        public double TotalFee => JobFee.Total(FeeBeforeOverage, FeeBilledWithUnposted);
         public double FeeBilled { get; set; }
         public double UnpostedFeeBilled { get; set; }
         public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;

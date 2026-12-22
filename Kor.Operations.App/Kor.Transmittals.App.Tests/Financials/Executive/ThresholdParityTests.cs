@@ -7,13 +7,15 @@ namespace Kor.Operations.Tests.Financials.Executive;
 public sealed class ThresholdParityTests
 {
     [Fact]
-    public void BacklogDrilldown_IncludesNegativeBacklog()
+    public void BacklogDrilldown_AJobBilledPastItsFee_HasNoBacklog()
     {
-        var snap = SyntheticSnapshot.WithProjects(("P-CREDIT", "Credit", 100, 200, 10, 100, "CAD"));
+        var snap = SyntheticSnapshot.WithProjects(("P-OVER", "Over", 100, 200, 10, 100, "CAD"), ("P-OPEN", "Open", 100, 40, 10, 100, "CAD"));
 
         var result = ExecutiveSummaryTestSupport.Build(snap);
 
-        Assert.Contains(ExecutiveSummaryTestSupport.Kpi(result, "Backlog").BacklogRows!, r => r.Wbs1 == "P-CREDIT" && r.Backlog < 0);
+        // Ian 21 Dec (#158121): the 100 billed past the fee is part of the total fee, so it does not reduce another job's backlog.
+        var row = Assert.Single(ExecutiveSummaryTestSupport.Kpi(result, "Backlog").BacklogRows!);
+        Assert.Equal(("P-OPEN", 60.0), (row.Wbs1, row.Backlog));
     }
 
     [Fact]

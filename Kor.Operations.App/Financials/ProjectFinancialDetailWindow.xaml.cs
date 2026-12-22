@@ -16,6 +16,7 @@ namespace Kor.Operations.Financials
         private readonly string _wbs1;
         // D86 (Codex 20 Dec): the Overview's Total Fee for this row, to show when the breakdown does not tie to it.
         private readonly double _projectTotalFee;
+        private readonly double _billedToDate;
         private readonly string _org;
         private bool _teamLoaded;
         private bool _teamLoading;
@@ -28,6 +29,7 @@ namespace Kor.Operations.Financials
             InitializeComponent();
             _wbs1 = (project.Wbs1 ?? string.Empty).Trim();
             _projectTotalFee = project.TotalFee;
+            _billedToDate = project.FeeBilledWithUnposted;
             _org = project.Org ?? "";
 
             TeamBreakdownGrid.ItemsSource = _teamRows;
@@ -94,16 +96,15 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                     }
                 }
 
-                // Query 3: PRSummaryMain revenue at WBS2+WBS3 granularity
+                // Query 3: the invoices at WBS2+WBS3 granularity (the hourly rule reads a task's billing)
                 using (var cmd3 = cn.CreateCommand())
                 {
                     cmd3.CommandTimeout = 30;
                     cmd3.CommandText = $@"
 SELECT COALESCE(WBS2,''), COALESCE(WBS3,''),
-       SUM({BillingSql.Earned()}) AS EffectiveRevenue,
-       SUM(COALESCE(BilledTaxes,0))
-FROM [{catalog}].dbo.PRSummaryMain
-WHERE WBS1 = ?
+       SUM(-Amount) AS Invoiced
+FROM [{catalog}].dbo.LedgerAR
+WHERE WBS1 = ? AND {BillingSql.IsInvoice()}
 GROUP BY WBS2, WBS3
 ORDER BY WBS2, WBS3";
                     cmd3.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
@@ -166,7 +167,10 @@ ORDER BY WBS2, WBS3";
                 double fixedFeeHrsTotal = initialHrsTotal + fixedExtrasHrsTotal + absorbedHrsTotal;
                 // D86: the total uses the Overview's hourly rule (signed, counted when the job's total is above zero),
                 // so Total Value here ties to the Overview's Total Fee.
-                double grandTotal = fixedFeeTotal + classified.OverviewHourly;
+                // Anything billed past the two is part of the total fee too (JobFee, Ian 21 Dec #158121).
+                double beforeOverage = fixedFeeTotal + classified.OverviewHourly;
+                double grandTotal = JobFee.Total(beforeOverage, _billedToDate);
+                var overage = grandTotal - beforeOverage;
                 double grandHrsTotal = fixedFeeHrsTotal + hourlyHrsTotal;
 
                 // Populate UI — Initial Contract
@@ -215,6 +219,8 @@ ORDER BY WBS2, WBS3";
                 // D86: say so when this does not tie to the Overview row it was opened from (read at another time).
                 if (Math.Abs(grandTotal - _projectTotalFee) > 1.0)
                     GrandTotal.Text += $"  (Overview: ${_projectTotalFee:#,##0})";
+                if (overage > 0.5)
+                    GrandTotal.Text += $"  (includes ${overage:#,##0} billed past the fee)";
                 GrandTotal.Text += HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
                 GrandTotalHours.Text = $"{grandHrsTotal:N1} hrs";
                 if (grandHrsTotal > 0)
@@ -826,7 +832,7 @@ ORDER BY TotalHours DESC";
                 // R11b: the badge's own gap, so the flag never stands beside "No active delivery risks detected".
                 BurnRiskVisibility = HoursBudgeted > 0 && PercentHoursSpent - PercentBilledWithUnposted > AnalyticsThresholds.DeliveryGapThreshold ? Visibility.Visible : Visibility.Collapsed;
                 OverBudgetVisibility = HoursBudgeted > 0 && HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
-                OverbilledVisibility = FeeBilledWithUnposted > Fee ? Visibility.Visible : Visibility.Collapsed;
+                OverbilledVisibility = p is { FeeBeforeOverage: > 0 } && Fee > p.FeeBeforeOverage + 0.5 ? Visibility.Visible : Visibility.Collapsed;
                 SubconsultantCostVisibility = SubconsultantCost > 0 ? Visibility.Visible : Visibility.Collapsed;
 
                 var dc = DeliveryConfidenceCalculator.Compute(p);
@@ -879,10 +885,10 @@ ORDER BY TotalHours DESC";
                 }
 
                 // D87 (Codex 20 Dec): the same test as the Overbilled badge (posted + pending), not posted only.
-                if (Fee > 0.0 && FeeBilledWithUnposted > Fee)
+                if (p is { FeeBeforeOverage: > 0 } && Fee > p.FeeBeforeOverage + 0.5)
                 {
-                    var pctOver = SafeDiv(FeeBilledWithUnposted - Fee, Fee);
-                    candidates.Add((0, pctOver, $"Billed (incl. pending) is {pctOver:P0} more than the total project fee."));
+                    var pctOver = SafeDiv(Fee - p.FeeBeforeOverage, p.FeeBeforeOverage);
+                    candidates.Add((0, pctOver, $"Billed {pctOver:P0} past the fixed fee and hourly work; that is part of the total fee."));
                 }
 
                 if (hoursBudgeted > 0.0)

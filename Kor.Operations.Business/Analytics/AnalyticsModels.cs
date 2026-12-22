@@ -135,7 +135,9 @@ public sealed class HistoricalProjectRow
 
     public double Fee { get; init; }
     public double HourlyRevenue { get; init; }
-    public double TotalFee => Fee + HourlyRevenue;
+    /// <summary>The fixed fee plus the hourly work (JobFee): what the hours budgets and the grades' fee bands read.</summary>
+    public double FeeBeforeOverage => Fee + HourlyRevenue;
+    public double TotalFee => JobFee.Total(FeeBeforeOverage, FeeBilledWithUnposted);
     public double FeeBilled { get; init; }
     public double UnpostedFeeBilled { get; init; }
     public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;

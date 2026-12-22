@@ -875,7 +875,7 @@
                             </Border>
                         </StackPanel>
                         <TextBlock Text="🔥 Over Budget" Visibility="{Binding OverBudgetVisibility}" FontWeight="SemiBold" Margin="0,4,0,0"/>
-                        <TextBlock Text=" Overbilled" Visibility="{Binding OverbilledVisibility}" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                        <TextBlock Text=" Billed past the original fee" Visibility="{Binding OverbilledVisibility}" FontWeight="SemiBold" Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -15,8 +15,8 @@ namespace Kor.Operations.Financials
 {
     /// <summary>
     /// Canonical firmwide backlog service. Mirrors the WPF Financials backlog
-    /// formula: T&amp;M hourly revenue on the fee side, the job's invoices
-    /// (<see cref="BillingSql"/>) on the billed side.
+    /// formula: the total fee (<see cref="JobFee"/>) less the job's invoices
+    /// (<see cref="BillingSql"/>), never below zero.
     /// </summary>
     public sealed class BacklogService
     {
@@ -83,10 +83,10 @@ namespace Kor.Operations.Financials
                 feeBilled.TryGetValue(project.Wbs1, out var billed);
                 hourlyRevenue.TryGetValue(project.Wbs1, out var hourly);
 
-                var totalFee = (project.Fee + hourly) * fx;
                 var postedFeeBilled = billed.Posted * fx;
                 var unpostedFee = billed.Unposted * fx;
                 var billedTotal = postedFeeBilled + unpostedFee;
+                var totalFee = JobFee.Total((project.Fee + hourly) * fx, billedTotal);
                 var backlog = totalFee - billedTotal;
                 var percentBilled = SafeDiv(billedTotal, totalFee);
 
@@ -186,16 +186,7 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = $@"
-SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
-FROM [{_catalog}].dbo.PRSummaryMain sm
-INNER JOIN [{_catalog}].dbo.PR pr
-    ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
-WHERE pr.Fee = 0
-  AND pr.WBS2 IS NOT NULL AND LTRIM(RTRIM(pr.WBS2)) <> ''
-  AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''
-GROUP BY sm.WBS1
-HAVING SUM({BillingSql.Earned("sm")}) > 0;";
+            cmd.CommandText = BillingSql.HourlyPerWbs1(_catalog) + ";";
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
             var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

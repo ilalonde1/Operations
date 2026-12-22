@@ -112,8 +112,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on active work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), current to today whether or not Deltek has posted the month. Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
-            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - SUM_scope(invoices: SUM(-LedgerAR.Amount), TransType IN, the five invoice accounts)"
+                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + HourlyRevenue (the invoices on tasks, WBS2 and WBS3, where pr.Fee=0), or the invoices to date when they are higher, so a job billed past its fee has a backlog of 0. FeeBilled = the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), current to today whether or not Deltek has posted the month. Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
+            Formula = "Backlog = SUM_scope(MAX(PR.Fee + HourlyRevenue, invoices)) - SUM_scope(invoices: SUM(-LedgerAR.Amount), TransType IN, the five invoice accounts)"
         };
         d["Exec_BillingsToDate"] = new FinancialMetricDefinition
         {

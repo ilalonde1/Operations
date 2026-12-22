@@ -44,8 +44,11 @@ namespace Kor.Operations.PMTools
         /// <summary>R21: fee under the template's "X" extra phases (incl. hourly extras). CAD.</summary>
         public double ExtraFee { get; private set; }
 
-        /// <summary>R21: the contract fee without extras.</summary>
-        public double OriginalFee => Fee - ExtraFee;
+        /// <summary>R21: the contract fee without extras, and without anything billed past the fee.</summary>
+        public double OriginalFee => FeeBeforeOverage - ExtraFee;
+
+        /// <summary>The fixed fee plus the hourly work, without anything billed past them (JobFee). CAD.</summary>
+        public double FeeBeforeOverage { get; private set; }
 
         /// <summary>R22: billed as a share of the ORIGINAL fee, so over 100% shows extras being billed
         /// (Jim 19:53: "Maybe we do percent of original fee").</summary>
@@ -255,6 +258,7 @@ namespace Kor.Operations.PMTools
                 DraftingType = (p.DraftingType ?? "").Trim(),
                 Gfa = p.Gfa,
                 Fee = p.TotalFee * fx,
+                FeeBeforeOverage = p.FeeBeforeOverage * fx,
                 ExtraFee = p.ExtraFee * fx,
                 EarnedFee = p.EarnedFee * fx,
                 LaborCost = (p.EngLaborCost + p.DraftLaborCost + p.InspLaborCost + p.DocPrepLaborCost

@@ -13,11 +13,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Total Fees",
             Description =
                 "WHAT:\n" +
-                "Total fee across all projects in the current view. Includes both fixed contract fees and any hourly/T&M extras revenue.\n\n" +
+                "Total fee across all projects in the current view. Includes the fixed contract fees, the work billed by the hour, and anything billed past those two.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows the full revenue base currently under management — not just the original contracts, but all billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "For each project: Fixed Fee (from Deltek contract) + Hourly Extras Revenue (from time-and-materials billing). Summed across all visible projects.\n\n" +
+                "For each project: Fixed Fee (from Deltek contract) + hourly work (the invoices on tasks that carry no fee of their own), or the amount billed to date when that is higher. So a job with no fee counts what it has billed, and billing past the fee is part of the fee. Summed across all visible projects.\n\n" +
                 "CURRENCY:\n" +
                 "USA-org rows are FX-converted to CAD-equivalent at the rate in App.config (Financials.Billed.UsdToCadRate, default 1.36) before summing. CAD rows roll up unchanged.",
             Formula = ""
@@ -49,7 +49,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows how much revenue is still available to bill — your billing runway.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "For each project: Total Fee (fixed + hourly) minus amount billed to date. Summed across all visible projects.\n\n" +
+                "For each project: Total Fee minus amount billed to date; never below zero, because billing past the fee is part of the total fee. Summed across all visible projects.\n\n" +
                 "CURRENCY:\n" +
                 "USA-org rows are FX-converted to CAD-equivalent at the rate in App.config (Financials.Billed.UsdToCadRate, default 1.36) before summing. CAD rows roll up unchanged.",
             Formula = ""
@@ -64,7 +64,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows billing progress at a glance. A high percentage means lots of work has been done but not yet invoiced.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Total Unbilled divided by Total Fees. Both include fixed contract fees and hourly extras revenue.",
+                "Total Unbilled divided by Total Fees. Both include fixed fees, hourly work and any billing past them.",
             Formula = ""
         };
         d["HoursSpent"] = new FinancialMetricDefinition
@@ -157,7 +157,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on the work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Total fee (fixed contract + hourly extras) minus fee billed to date: the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), including any not yet posted.",
+                "Total fee (fixed contract + hourly work, plus anything billed past those two) minus fee billed to date: the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), including any not yet posted. Never below zero.",
             Formula = "Backlog = TotalFee - (FeeBilled + UnpostedFeeBilled)"
         };
 
@@ -253,7 +253,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Compare this to % Hours Spent. If you've used 80% of hours but only billed 50%, there's a problem.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The job's invoices in Deltek (LedgerAR), including any not yet posted, divided by total fee (fixed contract + hourly extras).\n\n" +
+                "The job's invoices in Deltek (LedgerAR), including any not yet posted, divided by total fee (fixed contract + hourly work, plus anything billed past those two, so it is never over 100%).\n\n" +
                 "NOTE:\n" +
                 "Italic + amber when some of the invoices are in a month Deltek has not posted for the job yet. The figure does not change when it is posted.",
             Formula = "PercentBilledWithUnposted = (FeeBilled + UnpostedFeeBilled) / TotalFee"
@@ -268,7 +268,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "How much of a client's lifetime fee has been billed, across every project of the client in the Clients list (active and closed), counting invoices issued but not yet posted.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices in Deltek, LedgerAR, including any not yet posted) divided by its Lifetime Fee (each project's total fee, fixed + hourly extras, CAD-equivalent), each summed over the client's projects first. A large project weighs more than a small one; it is not the average of the projects' % Billed.\n\n" +
+                "The client's billing (its jobs' invoices in Deltek, LedgerAR, including any not yet posted) divided by its Lifetime Fee (each project's total fee, CAD-equivalent), each summed over the client's projects first. A large project weighs more than a small one; it is not the average of the projects' % Billed.\n\n" +
                 "NOTE:\n" +
                 "Italic + amber when not-yet-posted invoices are in the figure.",
             Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(TotalFee) over the client's projects"

@@ -69,7 +69,7 @@ public sealed class ProjectYoYTrendTool
                 }),
                 methodology =
                     "Canonical KOR YoY aggregation per YearTrendService. Groups projects by OpenYear. " +
-                    "TotalFee = sum(Fee + HourlyRevenue) per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs). " +
+                    "TotalFee = sum over jobs of Fee + HourlyRevenue, or billed to date when higher, per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs). " +
                     "AvgNetFeePerHr deducts SubCost before dividing. WeightedEngPct, WeightedBillablePct, " +
                     "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. " +
                     "ActiveFeePct = share of the year's fee on jobs still active (status A); inProgress = ActiveFeePct > 0.5: " +

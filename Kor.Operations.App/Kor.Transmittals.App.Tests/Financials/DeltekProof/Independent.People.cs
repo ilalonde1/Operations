@@ -49,7 +49,7 @@ internal sealed partial class Independent
     private sealed class Past
     {
         public Job J = null!;
-        public double Fx, Fee, Billed, Posted, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
+        public double Fx, Fee, Size, Billed, Posted, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
         public double Production => Eng + Draft;
         public double PerHour => Production > 0 ? Billed / Production : 0;
     }
@@ -65,7 +65,7 @@ internal sealed partial class Independent
         foreach (var j in Jobs.Values)
         {
             var rows = byJob[j.W1].ToList();
-            var x = new Past { J = j, Fx = j.Fx, Fee = j.PublishedFee * j.Fx, Billed = j.Billed * j.Fx, Posted = j.Posted * j.Fx, Sub = j.Sub * j.Fx, EngBudget = j.EngBudget, DraftBudget = j.DraftBudget, Ar = j.Ar * j.Fx };
+            var x = new Past { J = j, Fx = j.Fx, Fee = j.Fee * j.Fx, Size = j.PublishedFee * j.Fx, Billed = j.Billed * j.Fx, Posted = j.Posted * j.Fx, Sub = j.Sub * j.Fx, EngBudget = j.EngBudget, DraftBudget = j.DraftBudget, Ar = j.Ar * j.Fx };
             x.Eng = rows.Where(t => t.Code is 10 or 30).Sum(t => t.Hours);
             x.Draft = rows.Where(t => t.Code == 20).Sum(t => t.Hours);
             x.All = rows.Sum(t => t.Hours);
@@ -183,8 +183,8 @@ internal sealed partial class Independent
         var since = _today.AddMonths(-24);
         string Who(string id) => ApprovedLinks.GetValueOrDefault(id, id);
         static int Band(double fee) => fee < 25e3 ? 0 : fee < 50e3 ? 1 : fee < 100e3 ? 2 : fee < 250e3 ? 3 : fee < 500e3 ? 4 : fee < 1e6 ? 5 : 6;
-        var typical = past.Values.Where(x => x.Production >= 50 && x.Billed > 0).GroupBy(x => Band(x.Fee)).ToDictionary(g => g.Key, g => Median(g.Select(x => x.PerHour)));
-        double? Index(Past x) => typical.TryGetValue(Band(x.Fee), out var m) && m > 0 ? Math.Min(3, x.PerHour / m) : null;
+        var typical = past.Values.Where(x => x.Production >= 50 && x.Billed > 0).GroupBy(x => Band(x.Size)).ToDictionary(g => g.Key, g => Median(g.Select(x => x.PerHour)));
+        double? Index(Past x) => typical.TryGetValue(Band(x.Size), out var m) && m > 0 ? Math.Min(3, x.PerHour / m) : null;
 
         var recent = time.Where(t => t.Date >= since && t.Emp.Length > 0).ToList();
         var made = recent.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).ToList();

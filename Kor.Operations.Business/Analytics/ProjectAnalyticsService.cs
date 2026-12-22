@@ -158,15 +158,7 @@ LEFT JOIN (
 {InspectionDaysSql.PerWbs1(_catalog)}
 ) inspCnt ON inspCnt.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
-    FROM [{_catalog}].dbo.PRSummaryMain sm
-    INNER JOIN [{_catalog}].dbo.PR prInner
-        ON prInner.WBS1 = sm.WBS1 AND prInner.WBS2 = sm.WBS2 AND prInner.WBS3 = sm.WBS3
-    WHERE prInner.Fee = 0
-      AND prInner.WBS2 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS2)) <> ''
-      AND prInner.WBS3 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS3)) <> ''
-    GROUP BY sm.WBS1
-    HAVING SUM({BillingSql.Earned("sm")}) > 0
+{BillingSql.HourlyPerWbs1(_catalog)}
 ) hourly ON hourly.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
   AND pr.WBS1 NOT LIKE '[A-Z]%'
@@ -306,11 +298,11 @@ ORDER BY WBS1, Period;";
         {
             if (ProjectStatus.IsActive(row.Status))
                 continue;
-            if (row.TotalEngDraft < 50 || row.TotalFee <= 0) continue;
+            if (row.TotalEngDraft < 50 || row.FeeBeforeOverage <= 0) continue;
             peerPool.Add(new HistoricalPeerProject
             {
                 Wbs1 = row.Wbs1,
-                Fee = row.TotalFee,
+                Fee = row.FeeBeforeOverage,
                 Phase = (row.Phase ?? "").Trim(),
                 ConstructionType = (row.ConstructionType ?? "").Trim(),
                 ProjectCategory = (row.ProjectCategory ?? "").Trim(),
@@ -322,7 +314,7 @@ ORDER BY WBS1, Period;";
         foreach (var row in rows)
         {
             var (peerEng, peerDraft, pc) = _peerBudgetEstimator(
-                row.TotalFee,
+                row.FeeBeforeOverage,
                 row.Phase,
                 row.ConstructionType,
                 row.ProjectCategory,

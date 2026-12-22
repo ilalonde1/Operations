@@ -32,7 +32,7 @@ public sealed class BacklogTool
     [McpServerTool(Name = "get_backlog")]
     [Description(
         "Get KOR-canonical Backlog firmwide across all active projects: TotalFee (PR.Fee + T&M " +
-        "HourlyRevenue extras), Billed (the jobs' invoices, LedgerAR), " +
+        "HourlyRevenue, or Billed when that is higher), Billed (the jobs' invoices, LedgerAR), " +
         "Backlog = TotalFee - Billed, and percentBilled. Plus per-project drilldown (50 max) " +
         "with resolved projectName / clientName / pm, sorted by backlog desc. Wraps BacklogService " +
         "(same canonical formula as the WPF Financials window). Use this for 'backlog', 'remaining " +
@@ -76,8 +76,9 @@ public sealed class BacklogTool
                 }),
                 methodology =
                     "Canonical KOR Backlog per BacklogService. Scope: all active projects " +
-                    "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (T&M extras " +
-                    "from sub-task PRSummaryMain rows where pr.Fee=0 and WBS2/WBS3 are populated). " +
+                    "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (the invoices on " +
+                    "tasks, WBS2 and WBS3, where pr.Fee=0), or Billed when that is higher: billing past the fee is part of the " +
+                    "total fee, so backlog is never below 0. " +
                     "Billed = every invoice of the job: SUM(-LedgerAR.Amount), TransType='IN', Account prefix in " +
                     "{4001,4003,4210,4220,4240}. feeBilled is the part in months Deltek has posted for the job, " +
                     "unpostedFeeBilled the part in months it has not (information only); Billed is their sum. " +

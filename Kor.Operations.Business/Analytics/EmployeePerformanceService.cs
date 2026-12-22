@@ -84,7 +84,7 @@ public static class EmployeePerformanceService
     };
 
     public static string FeeBandOf(HistoricalProjectRow p)
-        => FeeBands.First(b => p.TotalFee < b.Max || b.Max == double.MaxValue).Label;
+        => FeeBands.First(b => p.FeeBeforeOverage < b.Max || b.Max == double.MaxValue).Label;
 
     /// <summary>Billed fee (posted + unposted) per production hour of a project.</summary>
     public static double BilledPerHour(HistoricalProjectRow p) => p.TotalEngDraft > 0 ? p.FeeBilledWithUnposted / p.TotalEngDraft : 0;

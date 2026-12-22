@@ -27,7 +27,7 @@ internal sealed class RawDeltek
         ("PRSummary", $"SELECT WBS1, WBS2, WBS3, Period, BilledFee, Revenue, Billed, AR, LaborCost FROM {db}.PRSummaryMain"),
         ("AR", $"SELECT WBS1, Invoice, ClientID, InvoiceDate, DueDate, InvBalanceSourceCurrency FROM {db}.AR"),
         ("Client", $"SELECT ClientID, Name FROM {db}.Clendor"),
-        ("LedgerAR", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Invoice{skip} FROM {db}.LedgerAR"),
+        ("LedgerAR", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Invoice{skip}, WBS2, WBS3 FROM {db}.LedgerAR"),
         ("LedgerAP", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Voucher{skip} FROM {db}.LedgerAP"),
         ("LedgerEX", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Voucher{skip} FROM {db}.LedgerEX"),
         ("LedgerMisc", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Voucher{skip} FROM {db}.LedgerMisc"),
