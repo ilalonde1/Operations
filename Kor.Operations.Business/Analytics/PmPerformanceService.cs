@@ -71,6 +71,11 @@ public static class PmPerformanceService
                     EstimatedEngJobs = comparable.Count,
                     MeanAbsDraftError = draftComparable.Count > 0 ? draftComparable.Average(r => Math.Abs(r.DraftBudgetDelta)) : 0,
                     EstimatedDraftJobs = draftComparable.Count,
+                    // P7 (round 2): the same errors as a share of the hours estimated, which is what the score ranks.
+                    EngErrorPct = ErrorPct(comparable, r => r.EngBudgetDelta, r => r.EstEngBudget),
+                    DraftErrorPct = ErrorPct(draftComparable, r => r.DraftBudgetDelta, r => r.EstDraftBudget),
+                    MeanJobEngErrorPct = comparable.Count > 0 ? comparable.Average(r => Math.Abs(r.EngBudgetDelta) / r.EstEngBudget) : 0,
+                    MeanJobDraftErrorPct = draftComparable.Count > 0 ? draftComparable.Average(r => Math.Abs(r.DraftBudgetDelta) / r.EstDraftBudget) : 0,
                     ScoredOnDrafting = scoreOnDrafting,
                     // No budgeted job: unmeasured, so the neutral 50 the other unmeasured parts start at (EstimationAccuracyScore).
                     DeliveryHealthScore = budgeted.Count > 0 ? (double)healthyCount / budgeted.Count * 100 : 50,
@@ -89,6 +94,13 @@ public static class PmPerformanceService
         // The row holds the eng-or-drafting choice (RankedEstimationError); the score and the detail both read it.
         PerformanceScoring.ScorePmDmGroups(groups.Where(r => r.IsNamed).ToList(), r => r.RankedEstimationError);
         return groups;
+    }
+
+    /// <summary>P7: total |estimated − actual| hours ÷ total estimated hours over the jobs given; 0 with no estimate.</summary>
+    internal static double ErrorPct(IReadOnlyCollection<HistoricalProjectRow> jobs, Func<HistoricalProjectRow, double> delta, Func<HistoricalProjectRow, double> estimate)
+    {
+        var estimated = jobs.Sum(estimate);
+        return estimated > 0 ? jobs.Sum(r => Math.Abs(delta(r))) / estimated : 0;
     }
 
     internal static (double? AvgMonthsToFirst, double PctIn6) ComputeBillingVelocity(List<HistoricalProjectRow> rows)

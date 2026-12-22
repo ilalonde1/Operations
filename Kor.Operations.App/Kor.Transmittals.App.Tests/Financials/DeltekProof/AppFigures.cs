@@ -30,6 +30,8 @@ internal static class AppFigures
 
     /// <summary>P9 (round 2): the staff reasons, before and after, from the last capture (printed by the live run).</summary>
     internal static readonly List<string> P9Reasons = new();
+    /// <summary>P7 (round 2): each named PM and DM score three ways, from the last capture (written out by the live run).</summary>
+    internal static readonly List<string> P7Scores = new();
 
     internal static async Task<Figures> CaptureAsync(ServiceProvider sp, List<string> notReached, Action<string> log)
     {
@@ -585,6 +587,26 @@ internal static class AppFigures
             f.Put(p + "every job, Sub cost [$]", k, r.SubCost);
             f.Put(p + "every job, AR [$]", k, r.ArTotal);
             f.Put(p + "every job, AR 90+ [$]", k, r.Ar90Plus);
+        }
+        // P7 (round 2): every named manager's score three ways, on the live rows: ranked on the error in hours (as before), on
+        // the error as a percent of the hours estimated (the rule now), and on the mean of each job's own percent. The last
+        // call is the rule, so the rows end as the service left them.
+        P7Scores.Clear();
+        foreach (var (who, list) in new[] { ("PM", vm.PmSummaryRows.ToList()), ("DM", vm.DmSummaryRows.ToList()) })
+        {
+            var named = list.Where(r => r.IsNamed).ToList();
+            double[] Scored(Func<PmPerformanceSummaryRow, (double, int)> by) { PerformanceScoring.ScorePmDmGroups(named, by); return named.Select(r => r.PerformanceScore).ToArray(); }
+            var byHours = Scored(r => r.ScoredOnDrafting ? (r.MeanAbsDraftError, r.EstimatedDraftJobs) : (r.MeanAbsEngError, r.EstimatedEngJobs));
+            var byJobPct = Scored(r => r.ScoredOnDrafting ? (r.MeanJobDraftErrorPct, r.EstimatedDraftJobs) : (r.MeanJobEngErrorPct, r.EstimatedEngJobs));
+            var byPct = Scored(r => r.RankedEstimationError);
+            for (var i = 0; i < named.Count; i++)
+            {
+                var r = named[i];
+                var d = r.ScoredOnDrafting;
+                P7Scores.Add(string.Format(CultureInfo.InvariantCulture, "| {0} | {1} | {2} | {3:N0} | {4:P0} | {5:P0} | {6:0} | {7:0} | {8:0} |", who, r.Pm,
+                    d ? r.EstimatedDraftJobs : r.EstimatedEngJobs, d ? r.MeanAbsDraftError : r.MeanAbsEngError, d ? r.DraftErrorPct : r.EngErrorPct,
+                    d ? r.MeanJobDraftErrorPct : r.MeanJobEngErrorPct, byHours[i], byPct[i], byJobPct[i]));
+            }
         }
         foreach (var (who, list) in new[] { ("PM Summary", vm.PmSummaryRows.ToList()), ("DM Summary", vm.DmSummaryRows.ToList()) })
         {

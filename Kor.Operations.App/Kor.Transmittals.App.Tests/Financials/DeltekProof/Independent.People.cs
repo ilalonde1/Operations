@@ -164,7 +164,8 @@ internal sealed partial class Independent
             return (Name: g.Key, Rows: g.ToList(), PerHour: Rate(g, x => x.Fee), Rated: Rate(g, x => x.Billed),   // billed, not fee (Ian 21 Dec, 11)
                
                 Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,
-                Error: estimated.Count == 0 ? (double?)null : estimated.Average(b => Math.Abs(b.Budget - b.Hours)),
+                // P7 (round 2), from the raw rows: the errors of the closed jobs as a share of the hours estimated on them (it was their mean in hours).
+                Error: estimated.Count == 0 ? (double?)null : estimated.Sum(b => Math.Abs(b.Budget - b.Hours)) / estimated.Sum(b => b.Budget),
                 Ar: g.Sum(x => x.Owed) > 0 ? 100 * (1 - g.Sum(x => x.OwedOld) / g.Sum(x => x.Owed)) : 100);
         }).ToList();
         // Rank share 0-100: beaten by none = 100, ties share the middle.

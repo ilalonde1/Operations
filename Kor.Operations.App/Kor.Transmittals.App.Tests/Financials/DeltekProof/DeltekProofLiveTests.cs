@@ -120,6 +120,23 @@ public sealed class DeltekProofLiveTests
     [LiveFinancialsFact] public Task S8_StaffAndPmTools() => Prove("8 ", 80);
     [LiveFinancialsFact] public Task S9_Analytics() => Prove("9 Analytics", 40);
 
+    /// <summary>P7 (round 2): writes every named PM and DM score three ways, on the live rows. A report, never a failure;
+    /// the score under the rule in force is held by S9_Analytics against the raw rows.</summary>
+    [LiveFinancialsFact]
+    [Trait("Kind", "Report")]
+    public async Task P7_ManagerScoresThreeWays()
+    {
+        await _run.ReadyAsync();
+        var lines = new List<string>
+        {
+            "| View | Manager | Closed jobs with an estimate | Mean error, hours a job | Total error over total estimate | Mean of each job's own percent | Score, ranked on hours (before P7) | Score, ranked on total percent (P7) | Score, ranked on the mean of job percents |",
+            "|---|---|---|---|---|---|---|---|---|",
+        };
+        lines.AddRange(AppFigures.P7Scores);
+        foreach (var l in lines) _out.WriteLine(l);
+        if (Environment.GetEnvironmentVariable("KOR_R2P_P7") is { Length: > 0 } path) File.WriteAllLines(path, lines);
+    }
+
     /// <summary>P9 (round 2): prints which staff reasons the typical-pool rule changed, on the live rows. A report, never a
     /// failure; the scores are held by S9_Analytics ("Score, KOR method").</summary>
     [LiveFinancialsFact]

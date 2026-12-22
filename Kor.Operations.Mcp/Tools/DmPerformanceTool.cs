@@ -81,6 +81,8 @@ public sealed class DmPerformanceTool
                         avgEngDelta = r.AvgEngDelta,
                         avgDraftDelta = r.AvgDraftDelta,
                         meanAbsEngError = r.MeanAbsEngError,
+                        engErrorPct = r.EngErrorPct,
+                        draftErrorPct = r.DraftErrorPct,
                         billedPerHr = r.BilledPerHr,
                         unratedJobs = r.UnratedJobs,
                         estimatedEngJobs = r.EstimatedEngJobs,
@@ -105,8 +107,8 @@ public sealed class DmPerformanceTool
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. Drafting managers are scored on " +
                     "DRAFTING hours: DeliveryHealthScore = % of projects with a drafting budget whose drafting hours are within it " +
                     $"times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
-                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsDraftError, the mean absolute " +
-                    "per-job drafting error |estimate - actual| over estimatedDraftJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50); " +
+                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of draftErrorPct, the total absolute " +
+                    "drafting error |estimate - actual| divided by the total estimated drafting hours, over estimatedDraftJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50; meanAbsDraftError, the same error in hours a job, is shown, not ranked); " +
                     "avgDraftDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
                     "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; both leave out the unratedJobs, which had labour before 1 January 2019, because their hours from before that date are not in Deltek; those jobs stay in every total and in the other three parts); ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
                     "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
