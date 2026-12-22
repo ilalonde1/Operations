@@ -105,10 +105,22 @@ internal sealed partial class Independent
         foreach (var m in periods)
             _f.Put(p + "Cash month-ends [$]", m.ToString(CultureInfo.InvariantCulture), (double)_gl.Where(g => g.Period <= m && banks.Any(b => Mine(g.Account, g.Org, b))).Sum(g => g.Amount * Fx(g.Org)));
 
-        // A second route to the supplier costs: Deltek's own project summary, what is spent on a job less its labour.
+        // A second route to the supplier costs: Deltek's own project summary, what is spent on a job less its labour. It holds KOR's own
+        // charges (plotting, units) and leaves out what is booked to a job on an overhead account (7000 to 8999: legal fees). With those
+        // two put right it must agree on every job (21 Dec: 781 of 781 active jobs; 9 closed ones differ, all of it bad debt, 6930).
         var other = _raw.Rows("PRSummary").Where(r => r.Length > 9).GroupBy(r => r[0].Trim(), Ic).ToDictionary(g => g.Key, g => g.Sum(r => RawDeltek.Num(r[9]) - RawDeltek.Num(r[8])), Ic);
-        foreach (var (name, set) in new[] { ("active client jobs", Jobs.Values.Where(j => j.M.Active).ToList()), ("all client jobs", Jobs.Values.ToList()) })
-            _notes.Add($"Supplier costs, {name}: {set.Sum(j => j.Sub * j.Fx):#,0.00} by the ledgers; {set.Sum(j => (double)Of(other, j.W1) * j.Fx):#,0.00} by Deltek's project summary (spent less labour); {set.Count(j => Math.Abs(j.Sub - (double)Of(other, j.W1)) > 1)} of {set.Count} jobs more than 1 apart; largest: {string.Join("; ", set.OrderByDescending(j => Math.Abs(j.Sub - (double)Of(other, j.W1))).Take(8).Select(j => $"{j.W1} {j.Sub:0} / {Of(other, j.W1):0}"))}");
+        if (other.Count > 0)
+        {
+            var costs = _ledger.Where(e => e.Ledger != "LedgerAR" && e.A4.Length == 4 && e.A4[0] is >= '5' and <= '8' && (!e.NotInGl || e.Type == "HE")).ToList();
+            var own = costs.Where(e => e.Type == "UN" || e.A4 is "5070" or "5080" or "6070").GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount), Ic);
+            var overhead = costs.Where(e => e.A4[0] is '7' or '8').GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount), Ic);
+            decimal Second(Job j) => Of(other, j.W1) - Of(own, j.W1) + Of(overhead, j.W1);
+            foreach (var (name, set) in new[] { ("active client jobs", Jobs.Values.Where(j => j.M.Active).ToList()), ("all client jobs", Jobs.Values.ToList()) })
+            {
+                var apart = set.Where(j => Math.Abs(j.Sub - (double)Second(j)) > 1).ToList();
+                _notes.Add($"Supplier costs, {name}: {set.Sum(j => j.Sub * j.Fx):#,0.00} by the ledgers, {set.Sum(j => (double)Second(j) * j.Fx):#,0.00} by Deltek's project summary; {apart.Count} of {set.Count} jobs more than 1 apart, {apart.Sum(j => (j.Sub - (double)Second(j)) * j.Fx):#,0.00} together; on overhead accounts {set.Sum(j => (double)Of(overhead, j.W1) * j.Fx):#,0.00}");
+            }
+        }
 
         // Receivables: open balances, USD jobs converted by the job's org, aged on the due date (else the invoice date).
         var open = _ar.Where(OpenAr).ToList();

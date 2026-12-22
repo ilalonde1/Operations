@@ -20,7 +20,7 @@ namespace Kor.Operations.App.Tests.Financials;
 /// <summary>
 /// The first adversarial round, 21 Dec 2026 (row 10464), findings 1 to 9 and 12 to 17: figures that matched Deltek and were still
 /// wrong in meaning. COVERS, offline: the rules, the words on the tiles, and that the screens bind the fixed figure. What a rule
-/// added is reached by reflection, so this file also builds on the code before the fix, where every test here fails.
+/// added is reached by reflection, so this file also builds on the code before the fix, where 27 of the 28 fail (the other guards a finished year).
 /// DOES NOT COVER: the amounts Deltek returns for the new SQL (DeltekProofLiveTests does), or how WPF draws any of it.
 /// A same-class fault it would NOT catch: another figure whose arithmetic is right and whose name is wrong.
 /// </summary>
