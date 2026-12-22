@@ -236,7 +236,7 @@ public sealed class StandardDetailsLiveRenderTests
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
         int steelRows = 0, offered = 0, everyApproved = 0;
-        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "";
+        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "", sharedTick = "";
         string[] disciplines = Array.Empty<string>();
 
         var thread = new Thread(() =>
@@ -279,6 +279,11 @@ public sealed class StandardDetailsLiveRenderTests
                 {
                     var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
                     composer.Left = -20000; // off the screen, as the main window is
+                    // Every yes/no the composer asks is answered yes here, with no box on the screen, and kept to be read (the copy replaces the
+                    // ticked detail; closing with unsaved work asks, review 6078).
+                    var asked = new List<string>();
+                    typeof(SheetComposerWindow).GetField("_ask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return true; }));
                     try
                     {
                         void Search(string text)
@@ -301,6 +306,13 @@ public sealed class StandardDetailsLiveRenderTests
                         nothing = composer.SummaryText.Text;
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel-nothing.png"));
 
+                        // Griffin 3.2 (row 10472): a tick in Find details is a tick in the main window, and the detail is on the sheet.
+                        Search("01004");
+                        ((DocumentRow)composer.DetailsGrid.Items[0]!).IsPicked = true;
+                        Pump(() => composer.PlacementsGrid.Items.Count == 1, TimeSpan.FromSeconds(30));
+                        sharedTick = $"{composer.PlacementsGrid.Items.Count} on the sheet, main window ticked {window.Browser.Session.Picks.Contains("KOR-D-01004")}";
+                        Render(composer, Path.Combine(outputDirectory, "compose-ticked-01004.png"));
+
                         // Griffin 1.2 (row 10472): a copy of a live office sheet on the canvas for a job (read only: nothing is saved).
                         var copy = composer.UseOfficeSheetAsync("Concrete tower - D", "D1.05");
                         Pump(() => copy.IsCompleted, TimeSpan.FromSeconds(60));
@@ -311,11 +323,8 @@ public sealed class StandardDetailsLiveRenderTests
                     finally
                     {
                         // The copy is unsaved: closing asks first (review 6078). Asked here, the answer is yes, with no box on the screen.
-                        var asked = new List<string>();
-                        typeof(SheetComposerWindow).GetField("_ask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-                            .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return true; }));
                         composer.Close();
-                        closeAsked = string.Join("|", asked);
+                        closeAsked = asked.LastOrDefault() ?? "";
                     }
                 }
 
@@ -331,6 +340,7 @@ public sealed class StandardDetailsLiveRenderTests
         File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
             $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
         Assert.Equal("1 composer, main enabled True", modeless);
+        Assert.Equal("1 on the sheet, main window ticked True", sharedTick);
         Assert.StartsWith("True ", copied); // the live D1.05's details are copied (their count and the sheet's name follow)
         Assert.Equal(SheetComposerWindow.CloseWithUnsavedWork, closeAsked);
         File.AppendAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"), Environment.NewLine + "use on job: " + copied);

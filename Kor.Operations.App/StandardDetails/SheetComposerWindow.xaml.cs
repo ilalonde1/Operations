@@ -52,7 +52,9 @@ public partial class SheetComposerWindow : Window
     private readonly string? _officeDocument;
     private readonly Func<string, Task<System.Collections.Generic.IReadOnlyList<DetailOccurrenceChoice>>> _loadOccurrences;
     private readonly Func<string, System.Collections.Generic.IReadOnlyList<string>, int?> _choose;
-    private readonly ObservableCollection<ComposerDetailDisplayRow> _details = new();
+    // The approved details Find details lists now (by number), and every approved detail (read when a tick names one not listed).
+    private System.Collections.Generic.Dictionary<string, SheetComposerDetailRow> _listed = new(StringComparer.OrdinalIgnoreCase);
+    private System.Collections.Generic.Dictionary<string, SheetComposerDetailRow>? _allApproved;
     private readonly ObservableCollection<ComposerPlacementDisplayRow> _placements = new();
     private double _sheetPxPerMm = 1;
     private bool _syncingPlacementFields;
@@ -64,9 +66,10 @@ public partial class SheetComposerWindow : Window
         KorStandardsPromoterRepository? projectSetWriter = null,
         bool canContribute = false,
         string? actorIdentity = null,
-        string? officeDocument = null)
+        string? officeDocument = null,
+        DetailsBrowserSession? session = null)
     {
-        _officeDocument = string.IsNullOrWhiteSpace(officeDocument) ? null : officeDocument.Trim();
+        _officeDocument =string.IsNullOrWhiteSpace(officeDocument) ? null : officeDocument.Trim();
         _loadOccurrences = number => _catalogRepository!.LoadOccurrencesAsync(number, _officeDocument!);
         _choose = (question, choices) => ChooseOne(question, choices);
         _projectSetWriter = projectSetWriter;
@@ -92,7 +95,7 @@ public partial class SheetComposerWindow : Window
         _canPublish = canPublish;
         InitializeComponent();
         MasterAssignmentsCheckBox.Visibility = canPublish ? Visibility.Visible : Visibility.Collapsed;
-        DetailsGrid.ItemsSource = _details;
+        HostFindBrowser(session);
         PlacementsGrid.ItemsSource = _placements;
         PlacementArt.ItemsSource = _placements;
         PlacementItems.ItemsSource = _placements;
@@ -113,6 +116,10 @@ public partial class SheetComposerWindow : Window
         }
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);
+        // The fold follows the window's height, resized by the person or fitted to the screen (WindowFit).
+        var height = DependencyPropertyDescriptor.FromProperty(HeightProperty, typeof(Window));
+        height.AddValueChanged(this, WindowHeight_Changed);
+        Closed += (_, _) => height.RemoveValueChanged(this, WindowHeight_Changed);
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -121,6 +128,7 @@ public partial class SheetComposerWindow : Window
         try
         {
             await LoadDetailsAsync();
+            await AddTickedAsync();
         }
         finally
         {
@@ -133,25 +141,108 @@ public partial class SheetComposerWindow : Window
     // The catalogue's first read, done: Use on this job, asked of a composer just opened, waits for it rather than share the busy state.
     private readonly TaskCompletionSource _firstLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private async void Search_Click(object sender, RoutedEventArgs e)
+    // ------------------------------------------------------------------------------ Find details (Griffin 3.2, row 10472, W3 items 2-3)
+    // The main window's Details browser, hosted here with the main window's session (DetailsBrowserSession): the same search, chips,
+    // type, List or Thumbnails and ticks, not a copy. The ticks and this sheet's details are kept the same both ways while this window is
+    // open: a person's tick (here or in the main window) adds the detail, an untick takes it off; whatever puts a detail on or off the
+    // sheet here (Add, double-click, x, Remove detail, Edit sheet, Use on this job, New sheet) ticks or unticks it. Ticked sheets are not
+    // this window's business. A detail that cannot be placed (not approved, no view) stays ticked and is not added; the line says why.
+
+    /// <summary>The search box and the list of Find details: the browser's own (the names tests and the guide have used).</summary>
+    internal TextBox SearchBox => FindBrowser.SearchBox;
+
+    internal DataGrid DetailsGrid => FindBrowser.DocumentsGrid;
+
+    private DetailPicks Picks => FindBrowser.Session.Picks;
+
+    private bool _syncingTicks; // this window is ticking or unticking for its own sheet: not a person's tick
+    private System.Collections.Generic.HashSet<string> _onSheetTicked = new(StringComparer.OrdinalIgnoreCase);
+
+    private void HostFindBrowser(DetailsBrowserSession? session)
     {
-        await LoadDetailsAsync();
+        if (session is not null) FindBrowser.Session = session;
+        FindBrowser.IsReady = false;
+        FindBrowser.MakeCompact(); // under the job set there is little height: no margins, List / Thumbnails beside the filters
+        FindBrowser.DetailPaneColumn.Width = new GridLength(0); // no pane beside the list here: the sheet is the preview
+        FindBrowser.CatalogListColumn.MinWidth = 0;
+        FindBrowser.ListStatusColumn.Visibility = Visibility.Collapsed; // every detail here is approved; "Check master sheet assignments" shows it
+        FindBrowser.ListStatusColumn.Header = "CURRENT SHEET";
+        FindBrowser.Reload = LoadDetailsAsync;
+        FindBrowser.LoadArt = number => _loadArt(number);
+        FindBrowser.ShowSessionView(); // the view the main window holds - never read again from the file (RestoreView is the window's)
+        FindBrowser.ApplyView();
+        FindBrowser.IsReady = true;
+        DetailsGrid.SelectionChanged += DetailsGrid_SelectionChanged;
+        DetailsGrid.MouseDoubleClick += DetailsGrid_MouseDoubleClick;
+        Picks.Ticked += Picks_Ticked;
+        Closed += (_, _) => Picks.Ticked -= Picks_Ticked; // the session outlives this window
     }
 
-    private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
+    /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window).</summary>
+    private async void Picks_Ticked(DocumentRow row, bool on)
     {
-        if (e.Key == Key.Enter && !_busy)
+        if (_syncingTicks || row.IsSheet || row.IsPart) return;
+        var onSheet = _placements.FirstOrDefault(p => string.Equals(p.DetailNumber, row.DetailNumber, StringComparison.OrdinalIgnoreCase));
+        if (!on)
         {
-            e.Handled = true;
-            await LoadDetailsAsync();
+            if (onSheet is not null) RemovePlacement(onSheet);
+            return;
+        }
+
+        if (onSheet is null) await AddDetailAsync(row.DetailNumber, fromTick: true);
+    }
+
+    /// <summary>The sheet's details are the ticked ones: ticks what came onto the sheet, unticks what left it (by number, against what this
+    /// window last ticked for it, so a detail ticked elsewhere and never on this sheet is left alone).</summary>
+    private void SyncTicksToSheet()
+    {
+        var now = _placements.Select(p => p.DetailNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _syncingTicks = true;
+        try
+        {
+            foreach (var gone in _onSheetTicked.Where(n => !now.Contains(n)).ToList())
+                if (Picks.Contains(gone)) Picks.Tick(RowFor(gone), false);
+            foreach (var came in now.Where(n => !_onSheetTicked.Contains(n)).ToList())
+                if (!Picks.Contains(came)) Picks.Tick(RowFor(came), true);
+        }
+        finally
+        {
+            _syncingTicks = false;
+        }
+
+        _onSheetTicked = now;
+    }
+
+    /// <summary>The list's row for a number, or a row made for the tick (the main window's picks and Make PDF read the row).</summary>
+    private DocumentRow RowFor(string number)
+        => FindBrowser.Rows.FirstOrDefault(r => string.Equals(r.DetailNumber, number, StringComparison.OrdinalIgnoreCase))
+           ?? new DocumentRow
+           {
+               DetailNumber = number, IsDetail = true, Picks = Picks,
+               Title = _placements.FirstOrDefault(p => string.Equals(p.DetailNumber, number, StringComparison.OrdinalIgnoreCase))?.Title ?? string.Empty,
+           };
+
+    /// <summary>Ticked details (not sheets) not on the sheet yet, added once the list is first read: the ticks were made in the main window
+    /// before this window opened.</summary>
+    private async Task AddTickedAsync()
+    {
+        foreach (var number in Picks.InOrder.Where(r => !r.IsSheet && !r.IsPart).Select(r => r.DetailNumber).ToList())
+        {
+            if (!_placements.Any(p => string.Equals(p.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) await AddDetailAsync(number, fromTick: true);
         }
     }
 
+    /// <summary>The composer's own Refresh, kept (row 10472, lead's (c)): the shared browser reads the list again only on a search, a chip or
+    /// the type, so a detail approved since is listed after Refresh (or a new search); Refresh also reads the drawings again.</summary>
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
+        _allApproved = null;
+        FindBrowser.ForgetPictures();
         await LoadDetailsAsync();
     }
 
+    /// <summary>Reads the approved details for Find details: the search typed, then the browser's chip and type (the composer's read takes
+    /// only the text, so those two filter what it returns). The host's read for the shared browser (DetailsBrowser.Reload).</summary>
     internal async Task LoadDetailsAsync()
     {
         // Load the catalogue first, then annotate occupancy without delaying the usable list.
@@ -159,26 +250,36 @@ public partial class SheetComposerWindow : Window
 
         ToggleBusy(true);
         var search = SearchBox.Text?.Trim() ?? string.Empty;
+        FindBrowser.Search.Loaded(search); // a pause in typing with this same text then searches nothing more
         SummaryText.Text = "Loading approved details…";
+        var listed = new System.Collections.Generic.List<DocumentRow>();
         try
         {
             var rows = await _loadDetails(search);
 
             if (generation != _loadGeneration) return;
-            _details.Clear();
-            foreach (var row in rows)
+            if (search.Length == 0) _allApproved = rows.GroupBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var (discipline, kind) = (FindBrowser.Discipline, FindBrowser.Kind);
+            _listed = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows.Where(r => (discipline is null || string.Equals(r.Discipline, discipline, StringComparison.OrdinalIgnoreCase))
+                                                && (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase))))
             {
-                _details.Add(new ComposerDetailDisplayRow
+                if (!_listed.TryAdd(row.DetailNumber, row)) continue;
+                var shown = new DocumentRow
                 {
-                    DetailNumber = row.DetailNumber,
-                    Title = row.Title,
-                    Discipline = row.Discipline,
-                    Kind = row.Kind,
-                    CanonicalViewName = row.CanonicalViewName
-                });
+                    Picks = Picks, IsDetail = true, DetailNumber = row.DetailNumber, Title = row.Title, Discipline = row.Discipline, Kind = row.Kind,
+                    GroupName = string.IsNullOrWhiteSpace(row.Discipline) ? "Ungrouped" : row.Discipline,
+                };
+                Picks.Refresh(row.DetailNumber, shown); // a pick of this number now reads this row, as the main window's list does
+                listed.Add(shown);
             }
 
-            SummaryText.Text = (_details.Count == 0 && search.Length > 0 ? $"No approved detail matches \"{search}\"." : $"{_details.Count} approved detail(s) loaded.")
+            FindBrowser.Rows = listed;
+            DetailsGrid.ItemsSource = listed;
+            FindBrowser.ApplyView();
+            SummaryText.Text = (listed.Count == 0 && (search.Length > 0 || discipline is not null || kind is not null)
+                    ? search.Length > 0 ? $"No approved detail matches \"{search}\"." : "No approved detail of that discipline or type."
+                    : $"{listed.Count} approved detail(s) loaded.")
                 + (_catalogRepository.LastComposerRowsSkipped > 0
                     ? $" {_catalogRepository.LastComposerRowsSkipped} catalogue row(s) skipped: no detail number or no view to place."
                     : "");
@@ -195,44 +296,44 @@ public partial class SheetComposerWindow : Window
             if (generation == _loadGeneration) ToggleBusy(false);
         }
 
-        if (_details.Count > 0 && MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
+        if (listed.Count > 0 && MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
     }
 
     private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
     {
-        if (_details.Count > 0) await AnnotateOccupancyAsync(_loadGeneration);
+        if (FindBrowser.Rows.Count > 0) await AnnotateOccupancyAsync(_loadGeneration);
     }
 
     /// <summary>
     /// Marks the details already on a sheet in the AUTHORING model (a read). Only the gatekeeper is offered it, so for
     /// everybody else it is skipped rather than waited on. The window is already usable by the time this runs; a failure
-    /// leaves every row addable.
+    /// leaves every row addable. Shown in the browser's last column, titled CURRENT SHEET here.
     /// </summary>
     private async Task AnnotateOccupancyAsync(int generation)
     {
         if (!_canPublish || _composer is null) return;
 
-        SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Checking which are already on a sheet…";
+        var rows = FindBrowser.Rows;
+        SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Checking which are already on a sheet…";
         try
         {
             var occupied = await _composer.LoadOccupiedDetailsAsync(OccupancyCheckTimeout);
             if (generation != _loadGeneration) return; // a newer search replaced this list
 
-            foreach (var detail in _details)
+            foreach (var row in rows)
             {
-                var occupancy = FindOccupancy(detail, occupied);
-                detail.CurrentSheetText = occupancy is null ? "" : $"{occupancy.SheetNumber} - {occupancy.SheetName}";
-                detail.IsAlreadyOnSheet = occupancy is not null;
+                var occupancy = FindOccupancy(row.DetailNumber, _listed.TryGetValue(row.DetailNumber, out var d) ? d.CanonicalViewName : string.Empty, occupied);
+                row.CapturedDay = occupancy is null ? "" : $"{occupancy.SheetNumber} - {occupancy.SheetName}";
             }
 
-            CurrentSheetColumn.Visibility = Visibility.Visible; // empty and hidden until this check has filled it
+            FindBrowser.ListStatusColumn.Visibility = Visibility.Visible; // empty and hidden until this check has filled it
             DetailsGrid.Items.Refresh();
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
+            SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
         }
         catch
         {
             if (generation != _loadGeneration) return;
-            SummaryText.Text = $"{_details.Count} approved detail(s) loaded. Occupancy check unavailable - open the AUTHORING model to see which details are already on a sheet.";
+            SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Occupancy check unavailable - open the AUTHORING model to see which details are already on a sheet.";
         }
     }
 
@@ -244,7 +345,7 @@ public partial class SheetComposerWindow : Window
     private void DetailsGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (_busy) return;
-        if (DetailsGrid.SelectedItem is not ComposerDetailDisplayRow) return;
+        if (DetailsGrid.SelectedItem is not DocumentRow) return;
         if (e.OriginalSource is DependencyObject source && FindParent<DataGridRow>(source) is null) return;
 
         Add_Click(sender, new RoutedEventArgs());
@@ -262,7 +363,7 @@ public partial class SheetComposerWindow : Window
 
     private async void Add_Click(object sender, RoutedEventArgs e)
     {
-        if (DetailsGrid.SelectedItem is not ComposerDetailDisplayRow detail)
+        if (DetailsGrid.SelectedItem is not DocumentRow detail)
         {
             _tell("Select a detail first.", "Standard Details - Sheet Composer", MessageBoxImage.Information);
             return;
@@ -274,9 +375,35 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
+        await AddDetailAsync(detail.DetailNumber, fromTick: false);
+    }
+
+    // One add at a time: ticks made quickly (or in both windows) queue rather than look for room at the same moment.
+    private readonly System.Threading.SemaphoreSlim _adding = new(1, 1);
+
+    /// <summary>Puts an approved detail on the sheet: fitted, else into free space (Add, a double-click, or a tick). A tick that cannot be
+    /// placed (no room, no view chosen, refused) is taken back, so the ticks stay what is on the sheet; one that is not an approved detail
+    /// with a view stays ticked, and the line says so.</summary>
+    private async Task AddDetailAsync(string number, bool fromTick)
+    {
+        await _adding.WaitAsync();
+        var added = false;
         ToggleBusy(true);
         try
         {
+            if (_placements.Any(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) { added = true; return; }
+            if (!_listed.TryGetValue(number, out var detail))
+            {
+                _allApproved ??= (await _loadDetails(string.Empty)).GroupBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                if (!_allApproved.TryGetValue(number, out detail))
+                {
+                    added = true; // not taken back: a tick of a detail this sheet cannot hold stays the person's
+                    SummaryText.Text = $"{number} is ticked but not on this sheet: only approved details with a view to place go on a sheet.";
+                    return;
+                }
+            }
+
             // F01 (audit 18 Dec): on an office sheet the placement names the MASTER view it shows; with more than one, the person is asked.
             DetailOccurrenceChoice? view = null;
             if (OfficeMode)
@@ -330,6 +457,7 @@ public partial class SheetComposerWindow : Window
             }
 
             _placements.Add(row);
+            added = true;
             PlacementsGrid.SelectedItem = row;
             PlacementsGrid.ScrollIntoView(row);
             SummaryText.Text = !fitted && FitsItself
@@ -342,7 +470,15 @@ public partial class SheetComposerWindow : Window
         }
         finally
         {
+            if (!added && fromTick && Picks.Contains(number))
+            {
+                _syncingTicks = true;
+                try { Picks.Tick(RowFor(number), false); }
+                finally { _syncingTicks = false; }
+            }
+
             ToggleBusy(false);
+            _adding.Release();
         }
     }
 
@@ -812,6 +948,7 @@ public partial class SheetComposerWindow : Window
             }
         }
 
+        SyncTicksToSheet(); // Griffin 3.2: what is on the sheet is what is ticked
         UpdatePlacementSummary();
     }
 
@@ -1039,15 +1176,16 @@ public partial class SheetComposerWindow : Window
     }
 
     private static SheetComposerOccupiedDetail? FindOccupancy(
-        ComposerDetailDisplayRow detail,
+        string detailNumber,
+        string canonicalViewName,
         System.Collections.Generic.IReadOnlyDictionary<string, SheetComposerOccupiedDetail> occupied)
     {
-        if (occupied.TryGetValue(detail.DetailNumber, out var byNumber))
+        if (occupied.TryGetValue(detailNumber, out var byNumber))
         {
             return byNumber;
         }
 
-        return occupied.Values.FirstOrDefault(x => string.Equals(x.ViewName, detail.CanonicalViewName, StringComparison.OrdinalIgnoreCase));
+        return occupied.Values.FirstOrDefault(x => string.Equals(x.ViewName, canonicalViewName, StringComparison.OrdinalIgnoreCase));
     }
 
     // ------------------------------------------------------------------------------ project detail sets (row 9666)
@@ -2114,7 +2252,7 @@ public partial class SheetComposerWindow : Window
         GuideTarget.EditSheet => OpenSetSheetButton,
         GuideTarget.SheetName => SheetNameBox,
         GuideTarget.ShellNumber => ShellSheetNumberBox,
-        GuideTarget.Search => SearchBox,
+        GuideTarget.Search => FindBrowser, // the whole of Find details is lit: its search box sits inside the shared browser
         GuideTarget.AddDetail => AddButton,
         GuideTarget.Canvas => SheetHost,
         GuideTarget.Notes => PlacementsGrid,
@@ -2136,7 +2274,49 @@ public partial class SheetComposerWindow : Window
         {
             if (ControlOf(target).Parent is Border ring) ring.Tag = target == state.CurrentTarget ? "Current" : null;
         }
+
+        UpdateJobSetFold(state);
     }
+
+    // ------------------------------------------------------------------------------ the job set, folded on a short screen (row 10472, W3)
+    // Find details is the shared Details browser now, and under a full job set on a 1366 x 768 laptop its list had 38 px. So on a window
+    // under ShortWindowPx tall the job set folds to its one title line while the step is not one of its own (Job, Set, a saved sheet,
+    // Save, Combine); its line then says what it holds. Show / Hide overrides that until the step changes. Taller windows never fold.
+
+    internal const double ShortWindowPx = 900;
+    private bool? _foldOverride;
+    private ComposeStep? _foldStep;
+
+    private static bool IsJobSetTarget(GuideTarget target) => target is GuideTarget.JobNumber or GuideTarget.FindSets or GuideTarget.SetChoice
+        or GuideTarget.NewSetName or GuideTarget.SavedSheets or GuideTarget.EditSheet or GuideTarget.ShellNumber or GuideTarget.Save or GuideTarget.Combine;
+
+    private void UpdateJobSetFold(ProjectSetUiState state)
+    {
+        var step = state.CurrentStep();
+        if (_foldStep != step) (_foldOverride, _foldStep) = (null, step);
+        var height = ActualHeight > 0 ? ActualHeight : double.IsNaN(Height) ? 0 : Height;
+        var folded = _foldOverride ?? (height > 0 && height < ShortWindowPx && !IsJobSetTarget(state.CurrentTarget));
+        JobSetBody.Visibility = folded ? Visibility.Collapsed : Visibility.Visible;
+        JobSetSummaryText.Visibility = folded ? Visibility.Visible : Visibility.Collapsed;
+        JobSetFoldButton.Content = folded ? "Show" : "Hide";
+        var job = CurrentJobNumber;
+        JobSetSummaryText.Text = folded
+            ? string.Join("  ·  ", new[]
+            {
+                OfficeMode ? "office" : string.IsNullOrWhiteSpace(job) ? "no job" : job,
+                ChosenSet?.Name ?? (OfficeMode ? "no set" : $"new set ({NewSetName()})"),
+                $"{_setSheets.Count} sheet{(_setSheets.Count == 1 ? "" : "s")}",
+            })
+            : string.Empty;
+    }
+
+    private void JobSetFold_Click(object sender, RoutedEventArgs e)
+    {
+        _foldOverride = JobSetBody.Visibility == Visibility.Visible;
+        UpdateJobSetFold(CurrentProjectSetState());
+    }
+
+    private void WindowHeight_Changed(object? sender, EventArgs e) => UpdateJobSetFold(CurrentProjectSetState());
 
     private void GuideField_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
@@ -2237,9 +2417,11 @@ public partial class SheetComposerWindow : Window
         _typing = false; // work started or finished: whatever was being typed is in its box
         // A visible cue, not just dead controls: the window said nothing at all while it worked.
         Mouse.OverrideCursor = busy ? Cursors.Wait : null;
-        SearchBox.IsEnabled = !busy;
+        // The search box stays usable: Find details searches as it is typed in (the shared browser), and a box that went grey under the
+        // cursor at each read would drop the typing.
         AddButton.IsEnabled = !busy;
         DetailsGrid.IsEnabled = !busy;
+        FindBrowser.ThumbnailList.IsEnabled = !busy;
         PlacementsGrid.IsEnabled = !busy;
         SheetCanvas.IsEnabled = !busy;
         SheetNameBox.IsEnabled = !busy;
@@ -2331,16 +2513,6 @@ public partial class SheetComposerWindow : Window
         }
     }
 
-    private sealed class ComposerDetailDisplayRow
-    {
-        public string DetailNumber { get; init; } = string.Empty;
-        public string Title { get; init; } = string.Empty;
-        public string Discipline { get; init; } = string.Empty;
-        public string Kind { get; init; } = string.Empty;
-        public string CanonicalViewName { get; init; } = string.Empty;
-        public string CurrentSheetText { get; set; } = string.Empty;
-        public bool IsAlreadyOnSheet { get; set; }
-    }
 
     private sealed class ComposerPlacementDisplayRow : INotifyPropertyChanged
     {

@@ -175,8 +175,15 @@ public sealed class IntakeScreensRenderTests
                 // At the window's design size and at its minimum, arranged at that exact size: measured to its desired
                 // size the composer's star rows collapse and the picture hides how much room the details list keeps.
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set.png"), new Size(window.Width, window.Height));
+                // Row 10472: Find details is the shared browser, taller than the old list; at the minimum height the job set folds by itself on
+                // steps not its own, and on its own steps (this one: Combine PDF) Hide folds it. Measured with it folded, as Hide leaves it.
+                var designHeight = window.Height;
+                window.Height = window.MinHeight;
+                window.JobSetFoldButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-min.png"), new Size(window.MinWidth, window.MinHeight));
-                minimumDetailsHeight = window.DetailsGrid.ActualHeight;
+                minimumDetailsHeight = window.JobSetBody.Visibility == Visibility.Collapsed ? window.DetailsGrid.ActualHeight : -1;
+                window.Height = designHeight;
+                window.JobSetFoldButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
                 // The gatekeeper's office sets: ticking the box loads nothing before the window is shown (IsLoaded), and the
                 // shell sheet-number box must appear, with the new-set name box, since no office set is chosen yet.
@@ -208,8 +215,9 @@ public sealed class IntakeScreensRenderTests
         Assert.Equal("Update in set|True|3|Foundations and slab edges|1.  Foundations and slab edges  (3 details)  - on the canvas", saveLabel);
         Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", combineHint); // the button and its status: one source
         Assert.Equal("True|True|True|3 detail(s)", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
-        // Item 5 of the 7 Dec review: the details grid does scroll sideways in the app (WPF's default); the render cannot show it.
-        Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, detailsScroll);
+        // Item 5 of the 7 Dec review asked for the old list's sideways scroll. Since row 10472 Find details is the main window's browser, whose
+        // columns fit the width it has (the title takes what is left), as on the Details tab: nothing to scroll sideways to.
+        Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Disabled, detailsScroll);
         Assert.Equal(Visibility.Visible, shellBoxInOffice);
         Assert.Equal(Visibility.Visible, newSetBoxInOffice);
         Assert.Equal("office||", officeJob);

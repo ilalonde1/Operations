@@ -67,6 +67,33 @@ public partial class DetailsBrowser : UserControl
         return part;
     }
 
+    /// <summary>For a host with little room (row 10472, W3: the composer's Find details, under its job set): no outer margins, a narrower
+    /// search box, and List / Thumbnails in the filters' row instead of a row of its own. The same controls, only laid out tighter. Call
+    /// once, before the browser is shown, and only where the host fills neither <see cref="Tabs"/> nor <see cref="ListActions"/>.</summary>
+    internal void MakeCompact()
+    {
+        ToolbarGrid.Margin = new Thickness(0, 0, 0, 4);
+        ContentGrid.Margin = new Thickness(0, 2, 0, 0);
+        SearchFrame.Width = 215;
+        SearchBox.Width = 150;
+        // The filters' one row (cut off where it is too narrow, as the main window has it) becomes rows that wrap, in the room there is.
+        var wrap = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var part in ToolbarRow.Children.Cast<UIElement>().ToList())
+        {
+            ToolbarRow.Children.Remove(part);
+            wrap.Children.Add(part);
+        }
+
+        if (LogicalTreeHelper.GetParent(ViewSwitchPanel) is Panel row) row.Children.Remove(ViewSwitchPanel);
+        ViewSwitchPanel.Margin = new Thickness(0, 2, 0, 2);
+        wrap.Children.Add(ViewSwitchPanel);
+        ToolbarGrid.Children.Remove(ToolbarRow);
+        ToolbarGrid.Children.Add(wrap);
+        ToolbarGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star); // a WrapPanel in an Auto column never wraps
+        ToolbarGrid.ColumnDefinitions[1].Width = GridLength.Auto;
+        ListHeaderRow.Visibility = Visibility.Collapsed;
+    }
+
     // ---- state ----
 
     /// <summary>The ticks and the saved view, shared by every browser of one window. A second host is handed the first one's.</summary>

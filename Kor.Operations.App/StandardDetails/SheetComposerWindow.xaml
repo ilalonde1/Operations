@@ -7,7 +7,7 @@
         MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
-        Loaded="Window_Loaded" Closing="Window_Closing">
+        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="WindowHeight_Changed">
     <Window.Resources>
         <LinearGradientBrush x:Key="DialogHero" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
@@ -186,8 +186,16 @@
                                 <CheckBox x:Name="OfficeSetsCheckBox" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed"
                                           Content="Edit the office standard sheets (gatekeeper)" Checked="OfficeSets_Changed" Unchecked="OfficeSets_Changed"
                                           ToolTip="The gatekeeper's standard sheets (the office sets). Saving here changes the office standard, not a job."/>
+                                <Button x:Name="JobSetFoldButton" DockPanel.Dock="Right" Margin="0,0,10,0" Padding="8,0" MinHeight="0" Height="22" FontSize="12"
+                                        Background="Transparent" BorderThickness="0" Cursor="Hand" Foreground="{StaticResource Brand.Primary.Brush}"
+                                        Content="Hide" Click="JobSetFold_Click" ToolTip="Show or hide the job set's controls."/>
                                 <TextBlock x:Name="ProjectSetTitleText" Text="Job set" Style="{StaticResource GroupHeading}"/>
+                                <TextBlock x:Name="JobSetSummaryText" Margin="10,1,0,0" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource Text.Secondary}" Visibility="Collapsed"/>
                             </DockPanel>
+                            <!-- Folded (row 10472, W3): on a short screen the job set gives Find details its room while the step is not about the set
+                                 (UpdateJobSetFold); its line above says what is in it, and Show / Hide overrides until the step changes. -->
+                            <StackPanel x:Name="JobSetBody">
                             <DockPanel>
                                 <DockPanel x:Name="ProjectHandoffRow">
                                     <TextBlock Text="Project #" Width="112" VerticalAlignment="Center"/>
@@ -333,63 +341,29 @@
                                     </Border>
                                 </DockPanel>
                             </StackPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
                     <Border Grid.Row="2" Style="{StaticResource Group}">
+                        <!-- Griffin 3.2 (row 10472, W3 items 2-3): Find details IS the main window's Details browser (DetailsBrowser: search,
+                             discipline chips, type, List or Thumbnails, the ticks), handed the main window's session, so a tick here is a tick
+                             there and the other way round. A tick puts the detail on this sheet, an untick takes it off; double-click or Add
+                             still place the row picked. Only approved details with a view to place are listed (LoadSheetComposerDetailsAsync). -->
                         <Grid>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="44"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Grid Grid.Row="0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Find details" Style="{StaticResource GroupHeading}" Margin="0,0,8,0"/>
-                                <Border Grid.Column="1" Style="{StaticResource GuideRing}" VerticalAlignment="Center">
-                                    <TextBox x:Name="SearchBox" Style="{StaticResource GuideField}" KeyDown="SearchBox_KeyDown"
-                                             ToolTip="Search by detail number, title, or view name (Enter searches)"/>
-                                </Border>
-                                <Button Grid.Column="2" Margin="3,0,3,0" Content="Search"
-                                        Style="{StaticResource ComposeButton}" Click="Search_Click"/>
-                                <!-- Add moved to the top of "Details on this sheet" (Griffin 1.2, row 10472). -->
-
-                            </Grid>
-                        <!-- Double-click a row to place it. Select-then-Add still works; nobody should have
-                             to use two controls to do the obvious thing with a list. -->
-                        <DataGrid x:Name="DetailsGrid" Grid.Row="1" Background="White" SelectionChanged="DetailsGrid_SelectionChanged" AutoGenerateColumns="False" IsReadOnly="True"
-                                  MouseDoubleClick="DetailsGrid_MouseDoubleClick"
-                                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  EnableRowVirtualization="True"
-                                  EnableColumnVirtualization="True"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling"
-                                  ScrollViewer.CanContentScroll="True">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" Width="105"/>
-                                <!-- Titles wrap and read whole (walk 2: cut off); the view name mostly repeats the title, so it is narrower. -->
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
-                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-                                <!-- The view name is one line (walk 9 Dec, row 9677: wrapped, it took four lines repeating the title and the
-                                     list's last row was clipped). Cut with an ellipsis, the whole name when pointed at. Not cut at " - ": 102 of
-                                     899 placeable view names carry it later ("...BOTTOM OF STAIR - OPTION 1"), where it tells options apart. -->
-                                <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                                            <Setter Property="ToolTip" Value="{Binding CanonicalViewName}"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-                                <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
-                                <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                            <DockPanel Margin="0,2,0,0">
+                                <TextBlock Text="Find details" Style="{StaticResource GroupHeading}" Margin="0,0,10,0"/>
+                                <TextBlock x:Name="FindHintText" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"
+                                           Foreground="{StaticResource Text.Secondary}"
+                                           Text="Tick a detail to put it on the sheet. Ticks here and in the main window are the same."/>
+                            </DockPanel>
+                            <Border x:Name="FindRing" Grid.Row="1" Style="{StaticResource GuideRing}" Margin="0,4,0,0">
+                                <local:DetailsBrowser x:Name="FindBrowser"/>
+                            </Border>
                         </Grid>
                     </Border>
                 </Grid>

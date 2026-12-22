@@ -832,7 +832,8 @@ public partial class StandardDetailsWindow
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
-            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath)) { Owner = this }; // F01
+            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath), // F01
+            session: Browser.Session) { Owner = this }; // Griffin 3.2: Find details is this window's Details browser, the ticks one set
         dlg.Closed += (_, _) => _composerWindow = null;
         _composerWindow = dlg;
         dlg.Show();

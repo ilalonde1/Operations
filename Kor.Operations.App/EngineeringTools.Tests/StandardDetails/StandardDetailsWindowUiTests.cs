@@ -945,7 +945,11 @@ public sealed class StandardDetailsWindowUiTests
 
                 var composer = new SheetComposerWindow(new KorStandardsReadRepository(Cs), null, canPublish: false,
                     projectSetWriter: new KorStandardsPromoterRepository(Cs), canContribute: true, actorIdentity: "test");
-                composerView = Trim(composer.DetailsGrid, "View");
+                // Row 10472: Find details is the main window's own browser now (its columns are the Details tab's), so the composer's View
+                // column, cut with an ellipsis, went with its list.
+                composerView = ReferenceEquals(composer.DetailsGrid, composer.FindBrowser.DocumentsGrid)
+                    ? "shared browser" + (composer.DetailsGrid.Columns.Any(c => c.Header as string == "View") ? ", View" : "")
+                    : Trim(composer.DetailsGrid, "View");
             }
             catch (Exception ex)
             {
@@ -964,7 +968,7 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal(Colors.White, onText);
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.Equal("Title:CharacterEllipsis/NoWrap,Label:CharacterEllipsis/NoWrap,Family:CharacterEllipsis/NoWrap", trims);
-        Assert.Equal("View:CharacterEllipsis/NoWrap", composerView);
+        Assert.Equal("shared browser", composerView);
     }
 
     /// <summary>15 Dec walk: Compose Sheet silently kept the main window's discipline chip and type list, so with Steel on it
@@ -976,8 +980,11 @@ public sealed class StandardDetailsWindowUiTests
         var window = typeof(SheetComposerWindow).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single();
         var read = typeof(KorStandardsReadRepository).GetMethod(nameof(KorStandardsReadRepository.LoadSheetComposerDetailsAsync),
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument", // F01: the MASTER file name, not a filter
+        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument,session", // F01: the MASTER file name, not a filter
             string.Join(",", window.GetParameters().Select(p => p.Name)));
+        // Row 10472: the main window's session is handed over for the ticks and the saved view - it holds no chip and no type (those are each
+        // browser's own, so Find details opens on All).
+        Assert.Equal("Picks,View", string.Join(",", typeof(DetailsBrowserSession).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Select(p => p.Name).OrderBy(x => x)));
         Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
     }
 

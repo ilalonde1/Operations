@@ -114,7 +114,7 @@ public sealed class ComposeGuideWindowTests
             "Set>FindSetsButton",
             "Name>SheetNameBox No sets saved for 31180-01 yet. Add to set starts one called \"Details\".",
             "typing Name>SheetNameBox",
-            "Details>SearchBox",
+            "Details>FindBrowser",
             "picked Details>AddButton",
             "Notes>PlacementsGrid",
             "typing Notes>PlacementsGrid",
@@ -282,24 +282,28 @@ public sealed class ComposeGuideWindowTests
     }
 
     /// <summary>The automatic test finds controls by these names and the printed quick start says these words. The names are every
-    /// x:Name the window had at 7d9a41f2, before the guide.</summary>
+    /// x:Name the window had at 7d9a41f2, before the guide, less three that went with Find details' own list on 21 Dec (row 10472: Find
+    /// details is the shared DetailsBrowser, FindBrowser): SearchBox and DetailsGrid are now the browser's (the window still hands them out
+    /// under those names, checked below), CurrentSheetColumn its last column; and less its Search button (it searches as it is typed in).</summary>
     [Fact]
     public void Every_control_name_and_button_word_is_still_there()
     {
         var result = Run(() =>
         {
             var w = new World(canPublish: true, canContribute: true).Window;
-            var names = ("ActionHintText AddButton CombinePdfButton CreatePdfSheetButton CurrentSheetColumn DetailsGrid FindSetsButton MasterAssignmentsCheckBox "
+            Assert.Same(w.FindBrowser.SearchBox, w.SearchBox);
+            Assert.Same(w.FindBrowser.DocumentsGrid, w.DetailsGrid);
+            var names = ("ActionHintText AddButton CombinePdfButton CreatePdfSheetButton FindBrowser FindSetsButton MasterAssignmentsCheckBox "
                 + "NewSetNameBox NewSetNameLabel NewSetSheetButton OfficeSetsCheckBox OpenSetSheetButton PlacementArt PlacementItems PlacementLabels PlacementsGrid "
                 + "PlacementSummaryText ProjectHandoffRow ProjectInstructionsBox ProjectInstructionsLabel ProjectNumberBox ProjectSetHintText ProjectSetJobText "
-                + "ProjectSetPanel ProjectSetTitleText RemoveSetSheetButton RetireSetButton SaveToProjectButton SearchBox SetCombo SetSheetsList SheetCanvas "
+                + "ProjectSetPanel ProjectSetTitleText RemoveSetSheetButton RetireSetButton SaveToProjectButton SetCombo SetSheetsList SheetCanvas "
                 + "SheetDownButton SheetHost SheetNameBox SheetPaper SheetUpButton ShellNumberLabel ShellSheetNumberBox SnapCheckBox SummaryText "
                 + "TitleBlockBottomLine TitleBlockMiddleLine TitleBlockRegion TitleBlockTopLine").Split(' ');
             var words = w.Descendants<Button>().Select(b => b.Content as string).ToHashSet();
             var wanted = new[]
             {
                 "Find sets", "Add", "Add to set", "Combine PDF", "New sheet", "Edit sheet", "Retire set", "Fit layout", "Remove detail",
-                "Create PDF sheet", "Remove sheet", "Up", "Down", "Search", "Refresh", "Cancel",
+                "Create PDF sheet", "Remove sheet", "Up", "Down", "Refresh", "Cancel",
             };
             return new List<string>
             {
@@ -1002,6 +1006,70 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Griffin 3.2 (row 10472, W3 items 2-3): Find details is the main window's browser with the main window's session, and the
+    /// sheet's details and the ticks are one: a tick in Find details or in the main window (a person's tick in the session) adds, an untick
+    /// takes off; Add, the x and Edit sheet tick and untick. A ticked sheet is not this window's; a ticked number that is no approved detail
+    /// stays ticked and is not added. Ticks made before the window opened go on the sheet once the list is read. The chip filters the list.
+    /// Not covered: the main window's own boxes redrawn (DetailsBrowser's Changed, StandardDetailsWindowUiTests' shared-ticks test).</summary>
+    [Fact]
+    public void Ticks_and_the_sheets_details_are_one_both_ways()
+    {
+        var seen = Run(() =>
+        {
+            var session = new DetailsBrowserSession();
+            var main = new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-01004", Title = "Detail 4" };
+            session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsSheet = true, DetailNumber = "KOR-D-01651", Title = "S1.03 TYPICAL" }, true);
+            session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-01009", Title = "Detail 9" }, true);
+            var world = new World(canPublish: false, canContribute: true, session: session);
+            var w = world.Window;
+            string Sheet() => string.Join(" ", w.CanvasPlacements().Select(p => p.DetailNumber));
+            string Ticked() => string.Join(" ", session.Picks.InOrder.Select(r => r.DetailNumber));
+            var log = new List<string>();
+
+            var before = typeof(SheetComposerWindow).GetMethod("AddTickedAsync", Private)!.Invoke(w, null) as Task;
+            world.Pump(before!);
+            world.Settle();
+            log.Add($"opened: sheet [{Sheet()}] ticked [{Ticked()}]");
+
+            ((DocumentRow)w.DetailsGrid.Items[0]!).IsPicked = true; // a tick in Find details
+            world.Settle();
+            log.Add($"ticked here: sheet [{Sheet()}] ticked [{Ticked()}]");
+
+            session.Picks.Tick(main, true); // a tick in the main window
+            world.Settle();
+            log.Add($"ticked there: sheet [{Sheet()}]");
+            session.Picks.Tick(main, false);
+            world.Settle();
+            log.Add($"unticked there: sheet [{Sheet()}]");
+
+            world.Add(1); // Add
+            log.Add($"added: ticked [{Ticked()}]");
+            world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[0]!); // the x
+            log.Add($"x: sheet [{Sheet()}] ticked [{Ticked()}]");
+
+            session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-09999", Title = "Not approved" }, true);
+            world.Settle();
+            log.Add($"not approved: sheet [{Sheet()}] ticked [{Ticked()}] {w.SummaryText.Text}");
+
+            w.FindBrowser.Discipline = "Steel";
+            var reload = w.LoadDetailsAsync();
+            world.Pump(reload);
+            log.Add($"Steel chip: {w.DetailsGrid.Items.Count} listed");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "opened: sheet [KOR-D-01009] ticked [KOR-D-01651 KOR-D-01009]",
+            "ticked here: sheet [KOR-D-01009 KOR-D-01001] ticked [KOR-D-01651 KOR-D-01009 KOR-D-01001]",
+            "ticked there: sheet [KOR-D-01009 KOR-D-01001 KOR-D-01004]",
+            "unticked there: sheet [KOR-D-01009 KOR-D-01001]",
+            "added: ticked [KOR-D-01651 KOR-D-01009 KOR-D-01001 KOR-D-01002]",
+            "x: sheet [KOR-D-01001 KOR-D-01002] ticked [KOR-D-01651 KOR-D-01001 KOR-D-01002]",
+            "not approved: sheet [KOR-D-01001 KOR-D-01002] ticked [KOR-D-01651 KOR-D-01001 KOR-D-01002 KOR-D-09999] KOR-D-09999 is ticked but not on this sheet: only approved details with a view to place go on a sheet.",
+            "Steel chip: 0 listed",
+        }, seen);
+    }
+
     /// <summary>Review 6078: a second Add to set click while the job's sets are still being read saves nothing more; the job's own "Details"
     /// set, reused, keeps its instructions unless the person says yes to replacing them with the ones typed.</summary>
     [Fact]
@@ -1203,7 +1271,7 @@ public sealed class ComposeGuideWindowTests
         private readonly Dictionary<int, (ProjectSetRow Set, List<(ProjectSheetRow Sheet, List<ProjectPlacementRow> Rows)> Sheets)> _sets = new();
         private int _nextId = 100;
 
-        internal World(bool canPublish, bool canContribute, bool live = false)
+        internal World(bool canPublish, bool canContribute, bool live = false, DetailsBrowserSession? session = null)
         {
             var read = !live
                 ? NoDatabase
@@ -1211,7 +1279,7 @@ public sealed class ComposeGuideWindowTests
                     .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value;
 
             // The promoter is never opened: every call the set buttons make is replaced below.
-            Window = new SheetComposerWindow(new KorStandardsReadRepository(read), null, canPublish, new KorStandardsPromoterRepository(NoDatabase), canContribute, "test");
+            Window = new SheetComposerWindow(new KorStandardsReadRepository(read), null, canPublish, new KorStandardsPromoterRepository(NoDatabase), canContribute, "test", session: session);
             if (!live)
             {
                 Replace("_loadDetails", (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(_ => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
@@ -1545,9 +1613,23 @@ public sealed class ComposeGuideWindowTests
             var faults = new List<string>();
             var lit = Window.Descendants<Border>().Count(b => Equals(b.Tag, "Current"));
             if (lit != 1) faults.Add($"{lit} highlights");
-            faults.AddRange(LogicalTree.CutOrCovered(root, Window.Descendants<Control>().Where(c => c is ButtonBase or TextBox or ComboBox or ListBox or DataGrid).Where(Shown)));
+            var controls = Window.Descendants<Control>().Where(c => c is ButtonBase or TextBox or ComboBox or ListBox or DataGrid).Where(Shown).ToList();
+            // Find details is the main window's own browser (row 10472): its round chips and its search box's hint fail the corner samples of
+            // "covered" by their own shape, so inside it only "cut off" is checked - each control wholly inside the browser's box.
+            var browser = Window.FindBrowser;
+            var browserBox = browser.TransformToAncestor(root).TransformBounds(new Rect(browser.RenderSize));
+            faults.AddRange(LogicalTree.CutOrCovered(root, controls.Where(c => !browser.IsAncestorOf(c))));
+            foreach (var inside in controls.Where(c => browser.IsAncestorOf(c) && c.IsVisible))
+            {
+                var box = inside.TransformToAncestor(root).TransformBounds(new Rect(inside.RenderSize));
+                if (box.Width <= 0 || box.Height <= 0 || !browserBox.Contains(box))
+                    faults.Add($"Find details: {(string.IsNullOrEmpty(inside.Name) ? (inside as ContentControl)?.Content?.ToString() ?? inside.GetType().Name : inside.Name)} is cut off ({box})");
+            }
 
-            if (Window.DetailsGrid.ActualHeight < 90) faults.Add($"the details list is {Window.DetailsGrid.ActualHeight:0} px tall");
+            // Row 10472: on a short screen the job set is open only for its own steps, and then the list may be short; on every other step,
+            // and on any taller screen, the list has its room.
+            var jobSetsOwnStep = Window.Height < SheetComposerWindow.ShortWindowPx && Window.JobSetBody.Visibility == Visibility.Visible;
+            if (!jobSetsOwnStep && Window.DetailsGrid.ActualHeight < 90) faults.Add($"the details list is {Window.DetailsGrid.ActualHeight:0} px tall");
             return faults;
         }
 
