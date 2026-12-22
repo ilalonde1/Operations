@@ -518,12 +518,21 @@ FROM (
     SELECT EntityKey AS DetailNumber, Field, FromValue, ToValue, ChangedBy, ChangedAtUtc, Basis
     FROM detail.GovernanceLog WHERE EntityKind=N'detail' AND Field NOT IN (N'Png', N'Pdf')
     UNION ALL
-    SELECT CASE WHEN COUNT(DISTINCT EntityKey) = 1 THEN MIN(EntityKey) ELSE CONCAT(COUNT(DISTINCT EntityKey), N' details') END,
-           N'Drawing captured', NULL,
-           CONCAT(SUM(CASE WHEN Field = N'Pdf' THEN 1 ELSE 0 END), N' PDF, ', SUM(CASE WHEN Field = N'Png' THEN 1 ELSE 0 END), N' preview'),
-           ChangedBy, MAX(ChangedAtUtc), Basis
-    FROM detail.GovernanceLog WHERE EntityKind=N'detail' AND Field IN (N'Png', N'Pdf')
-    GROUP BY Basis, ChangedBy
+    -- A capture of many drawings at once (a publish) is one line, named as such (polish item 20, display only: the stored rows are not
+    -- touched). Its count is details AND sheets: on 21 Dec the 19 Dec publish captured 628 = 572 approved details + 56 sheets, while the
+    -- Details list showed 630 = those 572 + 58 not approved, which a publish does not capture (read from GovernanceLog, vw_PaletteCatalog
+    -- and vw_SheetCatalog). A sheet is told from a detail by today's vw_SheetCatalog.
+    SELECT CASE WHEN COUNT(DISTINCT g.EntityKey) = 1 THEN MIN(g.EntityKey) ELSE N'Publish' END,
+           CASE WHEN COUNT(DISTINCT g.EntityKey) = 1 THEN N'Drawing captured'
+                ELSE CONCAT(N'Drawing captured - ', COUNT(DISTINCT CASE WHEN s.DetailNumber IS NULL THEN g.EntityKey END), N' details',
+                            CASE WHEN COUNT(DISTINCT s.DetailNumber) > 0 THEN CONCAT(N', ', COUNT(DISTINCT s.DetailNumber), N' sheets') ELSE N'' END) END,
+           NULL,
+           CONCAT(SUM(CASE WHEN g.Field = N'Pdf' THEN 1 ELSE 0 END), N' PDF, ', SUM(CASE WHEN g.Field = N'Png' THEN 1 ELSE 0 END), N' preview'),
+           g.ChangedBy, MAX(g.ChangedAtUtc), g.Basis
+    FROM detail.GovernanceLog g
+    LEFT JOIN (SELECT DISTINCT DetailNumber FROM detail.vw_SheetCatalog) s ON s.DetailNumber = g.EntityKey
+    WHERE g.EntityKind=N'detail' AND g.Field IN (N'Png', N'Pdf')
+    GROUP BY g.Basis, g.ChangedBy
 ) history
 ORDER BY ChangedAtUtc DESC";
 

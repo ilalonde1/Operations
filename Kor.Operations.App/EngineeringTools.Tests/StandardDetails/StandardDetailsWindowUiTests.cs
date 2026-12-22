@@ -1028,8 +1028,8 @@ public sealed class StandardDetailsWindowUiTests
 
         Assert.Equal("No approved detail matches \"01300\".", lines[0]);
         Assert.Equal("No approved detail matches \"01300\".", lines[1]);
-        Assert.Equal("1 approved detail(s) loaded.", lines[2]);
-        Assert.StartsWith("1 approved detail(s) loaded. Occupancy check unavailable", lines[3]);
+        Assert.Equal("1 approved detail matches.", lines[2]);
+        Assert.StartsWith("1 approved detail matches. Occupancy check unavailable", lines[3]);
     }
 
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)

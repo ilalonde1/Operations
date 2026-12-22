@@ -283,7 +283,7 @@ public partial class SheetComposerWindow : Window
         }
 
         if (failed.Count > 0)
-            SummaryText.Text = $"{failed.Count} ticked detail(s) did not go on the sheet and stay ticked: {string.Join("; ", failed.Take(3))}{(failed.Count > 3 ? "; …" : "")}";
+            SummaryText.Text = $"{StandardDetailsWindow.Plural(failed.Count, "ticked detail")} did not go on the sheet and stay ticked: {string.Join("; ", failed.Take(3))}{(failed.Count > 3 ? "; …" : "")}";
     }
 
     /// <summary>The composer's own Refresh, kept (row 10472, lead's (c)): the shared browser reads the list again only on a search, a chip or
@@ -331,11 +331,13 @@ public partial class SheetComposerWindow : Window
             FindBrowser.Rows = listed;
             DetailsGrid.ItemsSource = listed;
             FindBrowser.ApplyView();
-            SummaryText.Text = (listed.Count == 0 && (search.Length > 0 || discipline is not null || kind is not null)
+            var filtered = search.Length > 0 || discipline is not null || kind is not null;
+            _listedSummary = ListedSummary(listed.Count, _allApproved?.Count, filtered);
+            SummaryText.Text = (listed.Count == 0 && filtered
                     ? search.Length > 0 ? $"No approved detail matches \"{search}\"." : "No approved detail of that discipline or type."
-                    : $"{listed.Count} approved detail(s) loaded.")
+                    : _listedSummary)
                 + (_catalogRepository.LastComposerRowsSkipped > 0
-                    ? $" {_catalogRepository.LastComposerRowsSkipped} catalogue row(s) skipped: no detail number or no view to place."
+                    ? $" {StandardDetailsWindow.Plural(_catalogRepository.LastComposerRowsSkipped, "catalogue row")} skipped: no detail number or no view to place."
                     : "");
         }
         catch (Exception ex)
@@ -353,6 +355,20 @@ public partial class SheetComposerWindow : Window
         if (listed.Count > 0 && MasterAssignmentsCheckBox.IsChecked == true) await AnnotateOccupancyAsync(generation);
     }
 
+    private string _listedSummary = "";
+
+    /// <summary>What the line over Find details says of the list read (polish item 18: "1 approved detail(s) loaded" counted a search's
+    /// matches as if they were all that was loaded). Unfiltered: how many approved details were loaded. Filtered (a search, a chip, a type):
+    /// how many match, and of how many loaded when the whole list has been read.</summary>
+    internal static string ListedSummary(int listed, int? loaded, bool filtered)
+    {
+        if (!filtered) return $"{StandardDetailsWindow.Plural(listed, "approved detail")} loaded.";
+        var verb = listed == 1 ? "matches" : "match";
+        return loaded is { } all
+            ? $"{listed} of {StandardDetailsWindow.Plural(all, "approved detail")} {verb}."
+            : $"{StandardDetailsWindow.Plural(listed, "approved detail")} {verb}.";
+    }
+
     private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
     {
         if (FindBrowser.Rows.Count > 0) await AnnotateOccupancyAsync(_loadGeneration);
@@ -368,7 +384,7 @@ public partial class SheetComposerWindow : Window
         if (!_canPublish || _composer is null) return;
 
         var rows = FindBrowser.Rows;
-        SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Checking which are already on a sheet…";
+        SummaryText.Text = $"{_listedSummary} Checking which are already on a sheet…";
         try
         {
             var occupied = await _composer.LoadOccupiedDetailsAsync(OccupancyCheckTimeout);
@@ -382,12 +398,12 @@ public partial class SheetComposerWindow : Window
 
             FindBrowser.ListStatusColumn.Visibility = Visibility.Visible; // empty and hidden until this check has filled it
             DetailsGrid.Items.Refresh();
-            SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
+            SummaryText.Text = $"{_listedSummary} Current Sheet shows where AUTHORING already has a detail; any detail can be used in a project PDF.";
         }
         catch
         {
             if (generation != _loadGeneration) return;
-            SummaryText.Text = $"{rows.Count} approved detail(s) loaded. Occupancy check unavailable - open the AUTHORING model to see which details are already on a sheet.";
+            SummaryText.Text = $"{_listedSummary} Occupancy check unavailable - open the AUTHORING model to see which details are already on a sheet.";
         }
     }
 
@@ -1771,7 +1787,7 @@ public partial class SheetComposerWindow : Window
         if (AsksBeforeOpening(_placements.Count, sameSheet, _savedSheet, SheetSnapshot())
             && !_ask(sameSheet
                 ? $"Open \"{sheet.SheetName}\" again as it was saved? The changes made on the canvas since are lost."
-                : $"Replace the {_placements.Count} detail(s) on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
+                : $"Replace the {StandardDetailsWindow.Plural(_placements.Count, "detail")} on the canvas with \"{sheet.SheetName}\"? Unsaved changes are lost."))
         {
             return;
         }
@@ -1816,7 +1832,7 @@ public partial class SheetComposerWindow : Window
             _openedAtVersion[sheet.Id] = sheet.RowVersion;
             MarkSheetOnCanvas();
             (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, SheetSnapshot());
-            SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
+            SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {StandardDetailsWindow.Plural(rows.Count, "detail")}. Update in set replaces this sheet.";
             RefreshActionStates();
         }
     }
@@ -1883,7 +1899,7 @@ public partial class SheetComposerWindow : Window
         }
 
         if (AsksBeforeOpening(_placements.Count, sameSheet: false, _savedSheet, SheetSnapshot())
-            && !_ask($"Replace the {_placements.Count} detail(s) on the canvas with a copy of {sheetNumber}? Unsaved changes are lost."))
+            && !_ask($"Replace the {StandardDetailsWindow.Plural(_placements.Count, "detail")} on the canvas with a copy of {sheetNumber}? Unsaved changes are lost."))
         {
             return false;
         }
@@ -1960,7 +1976,7 @@ public partial class SheetComposerWindow : Window
         SheetNameBox.Text = sheet.SheetName;
         ShellSheetNumberBox.Text = string.Empty; // a job's sheet number is given later, if at all (Griffin 3.1)
         (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, null);
-        SummaryText.Text = $"A copy of {sheet.SheetNumber} {sheet.SheetName} ({office.Name}): {rows.Count} detail(s). Take off what the job does not need (x) "
+        SummaryText.Text = $"A copy of {sheet.SheetNumber} {sheet.SheetName} ({office.Name}): {StandardDetailsWindow.Plural(rows.Count, "detail")}. Take off what the job does not need (x) "
             + (ProjectSetPanel.Visibility == Visibility.Visible
                 ? "and add what it does; Add to set keeps it in the job's set. The office sheet and the MASTER are not changed."
                 : "and add what it does; Create PDF sheet makes it your PDF. The office sheet and the MASTER are not changed."); // cold look: no set rights, no Add to set
@@ -1970,7 +1986,7 @@ public partial class SheetComposerWindow : Window
     private void NewSetSheet_Click(object sender, RoutedEventArgs e)
     {
         if (_placements.Count > 0
-            && !_ask($"Clear the {_placements.Count} detail(s) on the canvas to start another sheet? Unsaved changes are lost."))
+            && !_ask($"Clear the {StandardDetailsWindow.Plural(_placements.Count, "detail")} on the canvas to start another sheet? Unsaved changes are lost."))
         {
             return;
         }
@@ -2586,6 +2602,7 @@ public partial class SheetComposerWindow : Window
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         // Office sheets carry no job instructions: no "Project changes" column for them.
         ProjectChangesColumn.Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        SheetEmptyHint.Visibility = _placements.Count == 0 ? Visibility.Visible : Visibility.Collapsed; // polish item 17
         var room = HasRoomForAnother();
         RoomText.Text = RoomSign(room, _placements.Count);
         RoomText.Foreground = room ? RoomBrush : NoRoomBrush;
@@ -2617,7 +2634,7 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>The count beside the heading "Details on this sheet": the details ON the sheet, not a selection (the 8 Dec walk).</summary>
-    internal static string PlacementSummary(int count) => $"{count} detail(s)";
+    internal static string PlacementSummary(int count) => StandardDetailsWindow.Plural(count, "detail"); // "1 detail", "3 details" (polish item 15)
 
     private void UpdatePlacementSummary()
     {
@@ -2682,6 +2699,9 @@ public partial class SheetComposerWindow : Window
         public string DetailNumber { get; init; } = string.Empty;
         public string Title { get; init; } = string.Empty;
         public string CanonicalViewName { get; init; } = string.Empty;
+        /// <summary>The whole title and the whole view name, for the row's tooltip (polish items 16 and 19: the list keeps 5 rows, so a long
+        /// title or view name is cut there).</summary>
+        public string FullTitle => string.IsNullOrWhiteSpace(CanonicalViewName) ? Title : $"{Title}\nView: {CanonicalViewName}";
         public BitmapSource? Thumbnail { get; init; }
         public double ImageAspect { get; init; } = 4.0 / 3.0;
 

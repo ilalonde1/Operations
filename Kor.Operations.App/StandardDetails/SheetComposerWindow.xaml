@@ -34,6 +34,8 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- The field of the current step: its ring and an orange edge, on white. No tint (polish item 14: an empty Sheet Name box filled pink read as
+             an error before anything was typed); what is missing is said when the person tries to go on (the line beside Create PDF sheet). -->
         <Style x:Key="GuideField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Height" Value="32"/>
             <Setter Property="Padding" Value="8,0"/>
@@ -41,7 +43,6 @@
             <Setter Property="CaretBrush" Value="#FF111111"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Border}}" Value="Current">
-                    <Setter Property="Background" Value="{StaticResource Guide.Tint}"/>
                     <Setter Property="BorderBrush" Value="{StaticResource Brand.Accent.Brush}"/>
                 </DataTrigger>
             </Style.Triggers>
@@ -485,6 +486,13 @@
                                     </Canvas>
                                 </Border>
                             </Border>
+                            <!-- Polish item 17: the empty sheet said nothing (a white box). One line over it until a detail is on it. Beside the ring, not
+                                 in it: the guide finds the ring as the canvas's parent. -->
+                            <Border x:Name="SheetEmptyHint" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                    Background="#F2FFFFFF" CornerRadius="6" Padding="10,5">
+                                <TextBlock Text="Tick a detail on the left, or pick one and click Add." FontSize="12.5"
+                                           Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="440"/>
+                            </Border>
                         </Grid>
                     </Border>
 
@@ -541,10 +549,13 @@
                                   AllowDrop="True" PreviewMouseLeftButtonDown="PlacementsGrid_PreviewMouseDown" PreviewMouseMove="PlacementsGrid_PreviewMouseMove"
                                   DragOver="PlacementsGrid_DragOver" Drop="PlacementsGrid_Drop">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90"/>
-                                <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). -->
+                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90">
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). A title or
+                                     view name cut here is whole in the row's tooltip (polish items 16 and 19). -->
                                 <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="*" MinWidth="95">
-                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
                                 <DataGridTextColumn x:Name="ProjectChangesColumn" Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="1.5*" MinWidth="140">
                                     <!-- While Notes is the current step, the cells to type in are tinted too: the ring is round the whole list. -->

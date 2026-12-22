@@ -346,7 +346,8 @@ public partial class RegistersWindow : Window
             ReviewHistoryGrid.ItemsSource = history.DefaultView;
             ReviewHistoryHint.Text = history.TableName == "Reviews"
                 ? "Latest 1,000 recorded review decisions."
-                : "Latest 1,000 catalogue changes. Individual approval history is not available in this view; current confidence is shown in the Details Register.";
+                : "Latest 1,000 catalogue changes. Individual approval history is not available in this view; current confidence is shown in the Details Register. "
+                  + PublishLineNote;
         }
         catch (Exception ex)
         {
@@ -354,6 +355,11 @@ public partial class RegistersWindow : Window
             ReviewHistoryHint.Text = "Catalogue history unavailable: " + ex.Message;
         }
     }
+
+    /// <summary>Why a publish line's count is not the Details list's (polish item 20, read 21 Dec: the 19 Dec publish captured 572 approved
+    /// details and 56 sheets, 628; the list showed 630, those 572 and 58 not approved).</summary>
+    internal const string PublishLineNote = "A Publish line counts the drawings that publish captured again: the approved details and the sheets. "
+        + "Details not approved are not captured, so its count is not the Details list's.";
 
     /// <summary>The line under the title. It said "Read-only view" above Approve and Reject (walk 9 Dec, row 9677); it says
     /// read-only only when the buttons are not there.</summary>
@@ -400,7 +406,18 @@ public partial class RegistersWindow : Window
                 SortMemberPath = e.PropertyName
             };
         }
+        else if (SharesTheRoom(e.PropertyName) && e.Column is System.Windows.Controls.DataGridTextColumn text)
+        {
+            // Polish item 21: From and To sized to their longest value ran the grid past its right edge ("To" cut, Changed by off screen). The
+            // free text shares the room the other columns leave; a long value is trimmed and whole in its tooltip.
+            text.Width = new System.Windows.Controls.DataGridLength(1, System.Windows.Controls.DataGridLengthUnitType.Star);
+            text.MinWidth = 110;
+            text.ElementStyle = (Style)FindResource("TrimmedCell");
+        }
     }
+
+    /// <summary>The history's free-text columns: they share the width left, so the grid never runs past its edge.</summary>
+    internal static bool SharesTheRoom(string column) => column is "FromValue" or "ToValue" or "Basis" or "Title";
 
     private sealed class HistoryTimeConverter : System.Windows.Data.IValueConverter
     {

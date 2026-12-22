@@ -577,7 +577,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
 
             var (sheetId, rowVersion) = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
             if (transaction is null) await tx.CommitAsync();
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId, rowVersion);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({StandardDetailsWindow.Plural(sheet.Placements.Count, "detail")}) to the set.", setId, sheetId, rowVersion);
         }
         catch (SqlException ex)
         {

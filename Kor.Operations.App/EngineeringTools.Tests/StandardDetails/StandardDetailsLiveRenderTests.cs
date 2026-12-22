@@ -442,6 +442,7 @@ public sealed class StandardDetailsLiveRenderTests
         Exception? failure = null;
         string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "";
         int historyRows = 0, captureRows = 0, artRows = 0;
+        var publishLines = "";
         var thread = new Thread(() =>
         {
             try
@@ -497,7 +498,8 @@ public sealed class StandardDetailsLiveRenderTests
                 headers = string.Join("|", registers.ReviewHistoryGrid.Columns.Select(c => (string)c.Header));
                 if (rows.Count > 0 && rows[0].Row.Table.Columns.Contains("Field"))
                 {
-                    captureRows = rows.Count(r => (string?)r["Field"] == "Drawing captured");
+                    captureRows = rows.Count(r => ((string?)r["Field"])?.StartsWith("Drawing captured", StringComparison.Ordinal) == true);
+                    publishLines = string.Join(" | ", rows.Where(r => (string?)r["DetailNumber"] == "Publish").Take(3).Select(r => $"{r["Field"]}: {r["ToValue"]}"));
                     artRows = rows.Count(r => (string?)r["Field"] is "Png" or "Pdf");
                 }
                 Render(registers, Path.Combine(outputDirectory, "walk9-15-registers-history.png"));
@@ -517,13 +519,15 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
         Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
         var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\n" +
-                      $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}";
+                      $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}\npublish lines: {publishLines}";
         File.WriteAllText(Path.Combine(outputDirectory, "walk9.txt"), summary);
         Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.DoesNotContain("Utc", headers);
         Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);
+        // Polish item 20: a publish's capture is a publish line, never "628 details" under Detail #.
+        Assert.True(publishLines.Length == 0 || publishLines.StartsWith("Drawing captured - ", StringComparison.Ordinal), publishLines);
     }
 
     /// <summary>

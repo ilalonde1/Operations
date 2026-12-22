@@ -29,6 +29,14 @@
                 <MenuItem Header="Suggest a change..." Click="SuggestChange_Click"
                           ToolTip="Tell the gatekeeper what should change in this detail and where your drawing is."/>
             </ContextMenu>
+            <!-- The selected row's orange edge is painted in its background (its first 3 px), not a border of its own (polish item 11: a 3 px
+                 left border on the selected row alone moved its words 3 px right of the others'). Nothing is laid out differently. The grid
+                 sets no RowBackground: a RowBackground set on the grid overrides these Background setters, and the hover and selected shades
+                 never showed. -->
+            <LinearGradientBrush x:Key="SelectedRowBackground" MappingMode="Absolute" StartPoint="0,0" EndPoint="6,0">
+                <GradientStop Color="#FFDD5A2A" Offset="0"/><GradientStop Color="#FFDD5A2A" Offset="0.5"/>
+                <GradientStop Color="#FFEAF1FB" Offset="0.5"/><GradientStop Color="#FFEAF1FB" Offset="1"/>
+            </LinearGradientBrush>
             <Style x:Key="ListRow" TargetType="DataGridRow">
                 <Setter Property="ContextMenu" Value="{StaticResource DetailContextMenu}"/>
                 <Setter Property="MinHeight" Value="48"/>
@@ -38,9 +46,7 @@
                 <Style.Triggers>
                     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFF8FAFC"/></Trigger>
                     <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="#FFEAF1FB"/>
-                        <Setter Property="BorderBrush" Value="#FFDD5A2A"/>
-                        <Setter Property="BorderThickness" Value="3,0,0,1"/>
+                        <Setter Property="Background" Value="{StaticResource SelectedRowBackground}"/>
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -209,7 +215,6 @@
                               ScrollViewer.CanContentScroll="True"
                               Background="Transparent"
                               BorderThickness="0"
-                              RowBackground="Transparent"
                               Margin="6,4,6,6"
                               ColumnHeaderStyle="{StaticResource GridHeader}"
                               RowStyle="{StaticResource ListRow}"
@@ -230,6 +235,7 @@
                                                              at the right edge of every header alike. -->
                                                         <Border Background="#FFF6F7F9" BorderBrush="#FFE2E5E9" BorderThickness="0,0,0,1" MinHeight="38">
                                                             <Grid>
+
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="36"/>
                                                                     <ColumnDefinition Width="*"/>

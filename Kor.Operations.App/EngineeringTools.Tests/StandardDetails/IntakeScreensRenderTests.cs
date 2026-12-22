@@ -209,7 +209,7 @@ public sealed class IntakeScreensRenderTests
         // The set's sheet 1 is on the canvas: its 3 details are in the grid, the button replaces it, the list says so.
         Assert.Equal("Update in set|True|3|Foundations and slab edges|1.  Foundations and slab edges  (3 details)  - on the canvas", saveLabel);
         Assert.Equal("Ready: Update in set replaces this sheet; Combine PDF prints the set.", combineHint); // the button and its status: one source
-        Assert.Equal("True|True|True|3 detail(s)", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
+        Assert.Equal("True|True|True|3 details", noRevitWrite); // no Revit write, no master number, the count reads as the sheet's
         // Item 5 of the 7 Dec review asked for the old list's sideways scroll. Since row 10472 Find details is the main window's browser, whose
         // columns fit the width it has (the title takes what is left), as on the Details tab: nothing to scroll sideways to.
         Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Disabled, detailsScroll);
