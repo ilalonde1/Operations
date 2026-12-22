@@ -222,7 +222,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Tracks concentration of immediate delivery risk that may require intervention.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses stored weekly portfolio snapshots and trends the Critical count by snapshot date.",
+                "Uses stored weekly portfolio snapshots and trends the Critical count by snapshot date. The figure on the tile is the last saved count, with the day and time it was saved; the rows are the projects critical now. " + PortfolioTrendPoint.RuleChangeNote,
             Formula = "CriticalSeries(week) = COUNT(projects where DeliveryRisk = Critical)"
         };
         d["Exec_CollectionExposure"] = new FinancialMetricDefinition
