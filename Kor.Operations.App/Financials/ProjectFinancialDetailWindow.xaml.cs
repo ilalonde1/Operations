@@ -16,6 +16,7 @@ namespace Kor.Operations.Financials
         private readonly string _wbs1;
         // D86 (Codex 20 Dec): the Overview's Total Fee for this row, to show when the breakdown does not tie to it.
         private readonly double _projectTotalFee;
+        private readonly bool _hoursIncomplete;
         private readonly double _billedToDate;
         /// <summary>Finding 7: the window shows CAD, so a USA job's fees and invoices are converted as they are read.</summary>
         private readonly double _fx;
@@ -30,6 +31,7 @@ namespace Kor.Operations.Financials
             InitializeComponent();
             _wbs1 = (project.Wbs1 ?? string.Empty).Trim();
             _projectTotalFee = project.TotalFeeCad;
+            _hoursIncomplete = project.HoursIncomplete;   // the pre-2019 labour rule: no dollars per hour on any line of this job
             _billedToDate = project.FeeBilledCad;
             _fx = project.Fx;
 
@@ -141,6 +143,7 @@ ORDER BY WBS2, WBS3";
                 // Classify elements into breakdown categories (D86: one rule, ClassifyFeeElements)
                 var targetRate = options.TargetBillingRate > 0 ? options.TargetBillingRate : AnalyticsThresholds.DefaultTargetBillingRate;
                 var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, targetRate);
+                if (_hoursIncomplete) foreach (var line in classified.Initial.Concat(classified.FixedExtras).Concat(classified.Absorbed).Concat(classified.Hourly)) line.HoursIncomplete = true;
                 var initialPhases = new ObservableCollection<FeeBreakdownRow>(classified.Initial);
                 var fixedExtras = new ObservableCollection<FeeBreakdownRow>(classified.FixedExtras);
                 var absorbedExtras = new ObservableCollection<FeeBreakdownRow>(classified.Absorbed);
@@ -194,7 +197,8 @@ ORDER BY WBS2, WBS3";
 
                 FixedFeeTotal.Text = $"${fixedFeeTotal:#,##0}";
                 FixedFeeHrsTotal.Text = $"{fixedFeeHrsTotal:N1} hrs";
-                if (fixedFeeHrsTotal > 0)
+                if (_hoursIncomplete) { FixedFeePerHrTotal.Text = FeeBreakdownRow.NoRate; FixedFeePerHrTotal.ToolTip = Kor.Operations.PMTools.HistoricalProjectRow.RateRule; }
+                else if (fixedFeeHrsTotal > 0)
                     FixedFeePerHrTotal.Text = $"${fixedFeeTotal / fixedFeeHrsTotal:N0}/hr";
 
                 // Hourly Extras
@@ -216,7 +220,8 @@ ORDER BY WBS2, WBS3";
                     GrandTotal.Text += $"  (includes ${overage:#,##0} billed past the fee)";
                 GrandTotal.Text += HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
                 GrandTotalHours.Text = $"{grandHrsTotal:N1} hrs";
-                if (grandHrsTotal > 0)
+                if (_hoursIncomplete) { GrandTotalFeePerHr.Text = FeeBreakdownRow.NoRate; GrandTotalFeePerHr.ToolTip = Kor.Operations.PMTools.HistoricalProjectRow.RateRule; }
+                else if (grandHrsTotal > 0)
                     GrandTotalFeePerHr.Text = $"${grandTotal / grandHrsTotal:N0}/hr";
 
                 // Populate summary card with hourly + total
@@ -949,12 +954,17 @@ ORDER BY TotalHours DESC";
         public double Hours { get; init; }
         public string DisplayAmount => Fee != 0 ? $"${Fee:#,##0}" : $"${Revenue:#,##0}";
         public string DisplayHours => Hours != 0 ? $"{Hours:N1} hrs" : "";
+        /// <summary>The job had labour before 1 January 2019 (Kor.Operations.PMTools.HistoricalProjectRow.RateRule; waits for Ian's yes): its hours in Deltek are
+        /// short, so no line of it shows dollars per hour: a dash, with the rule as the tooltip.</summary>
+        public bool HoursIncomplete { get; set; }
+        internal const string NoRate = "\u2014";
+        public string? RateReason => HoursIncomplete ? Kor.Operations.PMTools.HistoricalProjectRow.RateRule : null;
         public string DisplayFeePerHour
         {
             get
             {
                 var amount = Fee != 0 ? Fee : Revenue;
-                return (amount > 0 && Hours > 0) ? $"${amount / Hours:N0}/hr" : "";
+                return HoursIncomplete ? (Hours > 0 ? NoRate : "") : (amount > 0 && Hours > 0) ? $"${amount / Hours:N0}/hr" : "";
             }
         }
 
@@ -963,7 +973,7 @@ ORDER BY TotalHours DESC";
             get
             {
                 var amount = Fee != 0 ? Fee : Revenue;
-                return (amount > 0 && Hours > 0) ? amount / Hours : 0;
+                return !HoursIncomplete && amount > 0 && Hours > 0 ? amount / Hours : 0;
             }
         }
 

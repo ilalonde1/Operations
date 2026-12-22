@@ -127,11 +127,14 @@ internal sealed class FirmContextProvider : IAiContextProvider
                 .GroupBy(r => NormalizeBudgetSource(r.BudgetSource))
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             double firmTotalHoursSpent = 0;
+            // The pre-2019 labour rule (Kor.Operations.PMTools.HistoricalProjectRow.RateRule; waits for Ian's yes): the blended rate is over the jobs whose hours are whole.
+            decimal ratedFee = 0m; double ratedHours = 0; var rateLeftOut = 0;
 
             foreach (var row in snapshot.Rows)
             {
                 totalActiveFee += Convert.ToDecimal(row.TotalFeeCad);
                 firmTotalHoursSpent += row.EngHrs + row.DraftHrs;
+                if (row.HoursIncomplete) rateLeftOut++; else { ratedFee += Convert.ToDecimal(row.TotalFeeCad); ratedHours += row.EngHrs + row.DraftHrs; }
                 if (row.TotalFee == 0)
                 {
                     zeroFeeProjectCount++;
@@ -142,8 +145,8 @@ internal sealed class FirmContextProvider : IAiContextProvider
                     unknownClientProjectCount++;
                 }
             }
-            var firmBlendedFeePerHr = firmTotalHoursSpent > 0
-                ? totalActiveFee / Convert.ToDecimal(firmTotalHoursSpent)
+            var firmBlendedFeePerHr = ratedHours > 0
+                ? ratedFee / Convert.ToDecimal(ratedHours)
                 : 0m;
 
             return new FirmBaselineSummary(
@@ -160,7 +163,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
                 firmTotalHoursSpent,
                 topPmsByActiveLoad,
                 overComputedBudget,
-                budgetSourceBreakdown);
+                budgetSourceBreakdown) { RatedHours = ratedHours, RateLeftOut = rateLeftOut };
         }
         catch (Exception ex)
         {
@@ -186,7 +189,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
            "\n\n" +
            $"Trailing 12-month fee billed (client jobs): ${summary.FirmTrailing12MonthPostedFeeBilled:N0} over {summary.MonthsCoveredInTrailing12} months (invoices issued, from LedgerAR, by accounting month; billing, not recognized revenue)" +
            "\n\n" +
-           $"Firm blended Fee/Hr (active portfolio, includes $0-fee projects): ${summary.FirmBlendedFeePerHr:N2}/hr across {summary.FirmTotalHoursSpent:N0} hours spent" +
+           $"Firm blended Fee/Hr (active portfolio, includes $0-fee projects): ${summary.FirmBlendedFeePerHr:N2}/hr across {summary.RatedHours:N0} hours spent. " + Kor.Operations.PMTools.HistoricalProjectRow.RateNote(summary.RateLeftOut, summary.ActiveProjectCount) +
            "\n\nTop 5 PMs by active project load:\n" +
            string.Join("\n", summary.TopPmsByActiveLoad.Select((line, index)
                => $"{index + 1}. {line.Pm}  {line.ActiveProjectCount} projects, ${line.TotalActiveFee:N0} active fee")) +
@@ -233,7 +236,12 @@ internal sealed class FirmContextProvider : IAiContextProvider
         double FirmTotalHoursSpent,
         IReadOnlyList<TopPmByLoadLine> TopPmsByActiveLoad,
         int OverComputedBudgetActiveCount,
-        IReadOnlyDictionary<string, int> ActiveProjectsByBudgetSource);
+        IReadOnlyDictionary<string, int> ActiveProjectsByBudgetSource)
+    {
+        /// <summary>The hours the blended rate divides by, and the active jobs it leaves out (labour before 2019).</summary>
+        public double RatedHours { get; init; }
+        public int RateLeftOut { get; init; }
+    }
 
     private sealed record TopClientLine(
         string ClientName,

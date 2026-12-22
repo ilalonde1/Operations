@@ -536,7 +536,7 @@
                                                            FontSize="11" HorizontalAlignment="Right"
                                                            Foreground="{StaticResource Text.Secondary}"/>
                                                 <TextBlock Grid.Column="4"
-                                                           Text="{Binding DisplayFeePerHour, Mode=OneWay}"
+                                                           Text="{Binding DisplayFeePerHour, Mode=OneWay}" ToolTip="{Binding RateReason}"
                                                            FontSize="10" HorizontalAlignment="Right"
                                                            FontWeight="SemiBold"
                                                            Foreground="{Binding FeePerHourForeground, Mode=OneWay}"/>
@@ -596,7 +596,7 @@
                                                            FontSize="11" HorizontalAlignment="Right"
                                                            Foreground="{StaticResource Text.Secondary}"/>
                                                 <TextBlock Grid.Column="4"
-                                                           Text="{Binding DisplayFeePerHour, Mode=OneWay}"
+                                                           Text="{Binding DisplayFeePerHour, Mode=OneWay}" ToolTip="{Binding RateReason}"
                                                            FontSize="10" HorizontalAlignment="Right"
                                                            FontWeight="SemiBold"
                                                            Foreground="{Binding FeePerHourForeground, Mode=OneWay}"/>

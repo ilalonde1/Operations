@@ -21,7 +21,7 @@ namespace Kor.Operations.PMTools
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add($"{label} Utilization");
 
-            WriteTitle(ws, $"{label} Capacity — {DateTime.Now:MMM d, yyyy}", 5, basis);
+            WriteTitle(ws, $"{label} Capacity — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, (isEngineering ? engRows?.Select(r => r.Project.HoursIncomplete) : draftRows?.Select(r => r.Project.HoursIncomplete)) ?? Enumerable.Empty<bool>()));
 
             string[] headers = isEngineering
                 ? new[] { "Project", "Project #", "PM", "Phase", "Const Type", "Fee (CAD)", "% Billed", "Eng Budget", "Eng Hours", "Remaining", "% Used", "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Risk" }
@@ -81,7 +81,7 @@ namespace Kor.Operations.PMTools
             var groupLabel = byDrafter ? "Drafter Groups" : byDraftingManager ? "Drafting Mgr Groups" : "PM Groups";
             var ws = wb.Worksheets.Add(groupLabel);
 
-            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, basis);
+            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, groups.SelectMany(g => g.Projects).Select(p => p.HoursIncomplete)));
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
@@ -129,7 +129,7 @@ namespace Kor.Operations.PMTools
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
 
-            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, basis);
+            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis, groups.SelectMany(g => g.Projects).Select(p => p.HoursIncomplete)));
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
@@ -294,6 +294,14 @@ namespace Kor.Operations.PMTools
         internal static string FilterWords(params (string Name, string? Value)[] filters)
             => string.Join(", ", filters.Where(f => !string.IsNullOrWhiteSpace(f.Value) && !string.Equals(f.Value!.Trim(), "All", StringComparison.OrdinalIgnoreCase))
                 .Select(f => $"{f.Name} {f.Value!.Trim()}"));
+
+        /// <summary>The sheet's basis line with the pre-2019 labour rule and how many of its jobs the two dollars-per-hour columns leave out
+        /// (HistoricalProjectRow.RateRule; waits for Ian's yes).</summary>
+        internal static string WithRateNote(string basis, IEnumerable<bool> hoursIncomplete)
+        {
+            var all = hoursIncomplete.ToList();
+            return (basis + " " + HistoricalProjectRow.RateNote(all.Count(x => x), all.Count)).Trim();
+        }
 
         internal static void WriteTitle(IXLWorksheet ws, string title, int mergeColumns, string basis)
         {
