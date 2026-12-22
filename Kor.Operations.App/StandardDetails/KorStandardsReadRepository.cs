@@ -741,7 +741,8 @@ ORDER BY s.Name;";
     }
 
     /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails. Each sheet carries its
-    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails).</summary>
+    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails), and each placement its job title (db 213). A database
+    /// without 213 has no JobTitle column (error 207): the placements are then read as before it and the content says so.</summary>
     internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
     {
         const string sheetsSql = @"
@@ -751,15 +752,12 @@ SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightM
 FROM detail.ProjectSheet sh
 WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
 ORDER BY sh.SortOrder, sh.Id;";
-        const string placementsSql = @"
-SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
-       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName
-FROM detail.vw_ProjectSetDetails
-WHERE ProjectSetId = @set
-ORDER BY SheetOrder, PlacementOrder;";
+        const string placementsSql = PlacementsSqlHead + @", JobTitle" + PlacementsSqlTail;
+        const string placementsSqlBefore213 = PlacementsSqlHead + PlacementsSqlTail;
 
         var sheets = new List<ProjectSheetRow>();
         var placements = new List<ProjectPlacementRow>();
+        var jobTitles = true;
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
         await using (var cmd = new SqlCommand(sheetsSql, cn))
@@ -774,27 +772,49 @@ ORDER BY SheetOrder, PlacementOrder;";
             }
         }
 
-        await using (var cmd = new SqlCommand(placementsSql, cn))
+        try { await ReadPlacementsAsync(cn, placementsSql, projectSetId, placements); }
+        catch (SqlException ex) when (ex.Number == InvalidColumnName) // no ProjectPlacement.JobTitle: migration 213 not applied here
         {
-            cmd.CommandTimeout = SqlTimeouts.UiFacing;
-            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
-            await using var r = await cmd.ExecuteReaderAsync();
-            while (await r.ReadAsync())
-            {
-                placements.Add(new ProjectPlacementRow(
-                    r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
-                    (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
-                    r.IsDBNull(9) ? null : r.GetGuid(9),
-                    r.IsDBNull(10) ? null : r.GetInt32(10),
-                    r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
-                    r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
-                    r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
-                    r.IsDBNull(14) ? null : r.GetString(14),
-                    r.IsDBNull(15) ? null : r.GetString(15)));
-            }
+            placements.Clear();
+            jobTitles = false;
+            await ReadPlacementsAsync(cn, placementsSqlBefore213, projectSetId, placements);
         }
 
-        return new ProjectSetContent(sheets, placements);
+        return new ProjectSetContent(sheets, placements, jobTitles);
+    }
+
+    /// <summary>SQL Server's "Invalid column name" (207).</summary>
+    internal const int InvalidColumnName = 207;
+
+    private const string PlacementsSqlHead = @"
+SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
+       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName";
+
+    private const string PlacementsSqlTail = @"
+FROM detail.vw_ProjectSetDetails
+WHERE ProjectSetId = @set
+ORDER BY SheetOrder, PlacementOrder;";
+
+    private static async Task ReadPlacementsAsync(SqlConnection cn, string sql, int projectSetId, List<ProjectPlacementRow> placements)
+    {
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            placements.Add(new ProjectPlacementRow(
+                r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
+                (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
+                r.IsDBNull(9) ? null : r.GetGuid(9),
+                r.IsDBNull(10) ? null : r.GetInt32(10),
+                r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
+                r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
+                r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
+                r.IsDBNull(14) ? null : r.GetString(14),
+                r.IsDBNull(15) ? null : r.GetString(15),
+                JobTitle: r.FieldCount > 16 && !r.IsDBNull(16) && !string.IsNullOrWhiteSpace(r.GetString(16)) ? r.GetString(16).Trim() : null));
+        }
     }
 
     /// <summary>

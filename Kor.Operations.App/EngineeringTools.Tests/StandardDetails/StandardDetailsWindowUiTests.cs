@@ -1033,6 +1033,56 @@ public sealed class StandardDetailsWindowUiTests
         Assert.StartsWith("Matches: 1 approved detail. Occupancy check unavailable", lines[3]);
     }
 
+    /// <summary>Row 10472 (Ian 22 Dec #159021, ruling 4): on a window whose person is no gatekeeper (here: built, no role read yet - the same
+    /// state as anyone the role test refuses) the Parts tab is collapsed; checking it all the same checks Details; and parts mode itself
+    /// is refused where it is set, so a route written later cannot reach it. The stale "the next parts render adds it" sentence is gone.
+    /// DOES NOT: read a role (StandardDetailsAccessPolicy) or the gatekeeper's side - the live walk does both with real roles.</summary>
+    [Fact]
+    public void The_parts_tab_is_hidden_and_refused_for_anyone_who_is_no_gatekeeper()
+    {
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
+                seen = $"{window.PartsTab.Visibility}";
+                window.PartsTab.IsChecked = true;
+                seen += $"|parts {window.PartsTab.IsChecked}|details {window.DetailsTab.IsChecked}";
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(StandardDetailsWindow).GetMethod("SetCatalogMode", Private)!.Invoke(window, new object[] { true, false });
+                seen += $"|mode {typeof(StandardDetailsWindow).GetField("_partsMode", Private)!.GetValue(window)}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.Equal("Collapsed|parts False|details True|mode False", seen);
+
+        var source = File.ReadAllText(Path.Combine(SourceFolder(), "StandardDetailsWindow.xaml.cs"));
+        Assert.DoesNotContain("next parts render", source);
+        Assert.Contains("\"No picture of this part is stored.\"", source);
+    }
+
+    private static string SourceFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
+        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
+        return Path.Combine(dir!.FullName, "StandardDetails");
+    }
+
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)
     {
         T result = default!;

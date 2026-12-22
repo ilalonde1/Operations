@@ -240,7 +240,7 @@ public sealed class StandardDetailsEngineerWalkTests
         ((Button)window.SheetDetailsWrap.Children[0]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         StandardDetailsLiveRenderTests.Pump(() => window.BackToSheetButton.Visibility == Visibility.Visible, TimeSpan.FromSeconds(30));
         Assert.Equal(Visibility.Visible, window.BackToSheetButton.Visibility);
-        window.PartsTab.IsChecked = true;
+        window.SheetsTab.IsChecked = true; // (an engineer has no Parts tab since row 10472's rulings)
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
     });
 
@@ -324,10 +324,13 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.Equal(listed, window.Browser.Rows.Count);
             Assert.Equal("beam", window.SearchBox.Text);
 
-            // Parts cannot be ticked, and the ticks are there after it.
+            // Row 10472 (Ian 22 Dec): an engineer has no Parts tab; were it checked all the same, the list stays the details and the ticks stay.
+            Assert.False(window.PartsTab.IsVisible);
             window.PartsTab.IsChecked = true;
-            StandardDetailsLiveRenderTests.Pump(() => window.Browser.Rows.Count != listed, TimeSpan.FromSeconds(30));
-            Assert.Equal(Visibility.Collapsed, window.ListPickColumn.Visibility);
+            StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(400));
+            Assert.True(window.DetailsTab.IsChecked);
+            Assert.Equal(listed, window.Browser.Rows.Count);
+            Assert.Equal(Visibility.Visible, window.ListPickColumn.Visibility);
             Assert.Equal("3 details picked", window.PickCountText.Text);
             window.SearchBox.Text = "";
             window.SheetsTab.IsChecked = true;
@@ -479,6 +482,45 @@ public sealed class StandardDetailsEngineerWalkTests
         finally { theirs.Close(); }
     });
 
+    /// <summary>Row 10472 (Ian 22 Dec #159021, ruling 4): Parts is the gatekeeper's Approve / Reject of the Quick Insert families, so the tab
+    /// is shown to gatekeepers only - by the same role test as Approve / Reject. Everyone else has no tab and no other way in: checking the
+    /// hidden tab lands on Details with the details listed; the person's saved view (the only state the window keeps) holds no tab; the
+    /// window has no key binding. A gatekeeper has the tab and it lists the parts.
+    /// Same-class fault it would miss: a route added later that shows parts WITHOUT parts mode (parts mode itself is refused in one place).</summary>
+    [Fact]
+    public void Parts_is_the_gatekeepers_and_nobody_else_reaches_it() => Walk("parts", window =>
+    {
+        Assert.False(window.PartsTab.IsVisible);
+        Assert.False(window.ApproveButton.IsVisible);
+        window.PartsTab.IsChecked = true; // as a remembered tab or a shortcut would
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(600));
+        Assert.True(window.DetailsTab.IsChecked);
+        Assert.False(window.PartsTab.IsChecked);
+        Assert.Equal(_detailRows, window.Browser.Rows.Count);
+        Assert.DoesNotContain(window.Browser.Rows.Cast<object>(), x => (bool)Value(x, "IsPart")!);
+        Assert.Equal("DETAIL #", window.ListIdColumn.Header);
+        Assert.Equal(new[] { "SheetGroups", "Thumbnails", "TileWidth" },
+            typeof(StandardDetailsView).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public).Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        Assert.Empty(window.InputBindings);
+        Assert.Empty(window.CommandBindings);
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-engineer-no-parts-tab.png"));
+        window.Close();
+
+        SetRoles(new[] { "*", "nobody", "nobody" });
+        var theirs = Open();
+        try
+        {
+            Assert.True(theirs.PartsTab.IsVisible);
+            Assert.True(theirs.ApproveButton.IsVisible);
+            theirs.PartsTab.IsChecked = true;
+            StandardDetailsLiveRenderTests.Pump(() => theirs.Browser.Rows.Count > 0 && theirs.Browser.Rows.Cast<object>().All(x => (bool)Value(x, "IsPart")!), TimeSpan.FromSeconds(30));
+            Assert.All(theirs.Browser.Rows.Cast<object>(), x => Assert.True((bool)Value(x, "IsPart")!));
+            Assert.Equal("PART", theirs.ListIdColumn.Header);
+            StandardDetailsLiveRenderTests.Render(theirs, Path.Combine(_pictures, "walk-gatekeeper-parts-tab.png"));
+        }
+        finally { theirs.Close(); }
+    });
+
     /// <summary>The smallest window, two between and the usual one, for both roles, with each kind of thing chosen and with nothing: the
     /// filters and counts, the row over the list, the title and its label, the drawing and the buttons under it are whole.</summary>
     [Fact]
@@ -504,7 +546,7 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
         Tick(window, window.DocumentsGrid, 0);
         var usual = (window.Width, window.Height);
-        foreach (var show in new[] { "list", "thumbnails", "sheets", "parts" })
+        foreach (var show in who == "gatekeeper" ? new[] { "list", "thumbnails", "sheets", "parts" } : new[] { "list", "thumbnails", "sheets" }) // Parts: gatekeepers only (row 10472)
         {
             (window.Width, window.Height) = usual;
             (show switch { "sheets" => window.SheetsTab, "parts" => window.PartsTab, "thumbnails" => window.ThumbnailsSwitch, _ => window.IndividualSwitch }).IsChecked = true;
@@ -566,7 +608,7 @@ public sealed class StandardDetailsEngineerWalkTests
         var root = (FrameworkElement)window.Content;
         var over = new FrameworkElement[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.IndividualSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
             .Where(x => x.IsVisible).ToList();
-        Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, over.Count);
+        Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 } - (window.PartsTab.IsVisible ? 0 : 1), over.Count); // an engineer has no Parts tab
         var decide = new[] { window.RejectButton, window.ApproveButton }.Where(x => x.IsVisible).ToList();
         var all = over.Concat(((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>())
             .Concat(new FrameworkElement[] { window.KindFilterCombo, window.HeroSummaryText, window.BackToSheetButton, window.DetailTitleText, window.DetailStatusPill, window.DetailTypeCombo, window.OpenSheetPdfButton, window.ActionHintText })

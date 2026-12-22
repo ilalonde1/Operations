@@ -316,7 +316,7 @@ public sealed class ComposeGuideWindowTests
                 $"{((Button)((DataTemplate)w.Resources["GuideStepTemplate"]).LoadContent()).Focusable}",
             };
         });
-        Assert.Equal(new[] { "", "", "Detail #,Title,Project changes,X mm,Y mm,Size,", "False" }, result); // the last, headless: each row's x (row 10472)
+        Assert.Equal(new[] { "", "", "No.,KOR #,Title,Project changes,X mm,Y mm,Size,", "False" }, result); // the last, headless: each row's x (row 10472)
     }
 
     /// <summary>Every step at both screen sizes: one highlight, nothing cut off, nothing covered; and a picture of each. With the
@@ -1247,6 +1247,149 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Row 10472 (Ian 22 Dec #159021, Griffin 3.3): every detail on a JOB sheet has the number of its place in the list - adding,
+    /// removing and moving renumber; the tag on the sheet shows that number and the list keeps the KOR number beside it; a title typed
+    /// for the job is sent with the placement (empty or the master's own = none), makes the saved sheet "changed", and is read back on
+    /// reopening with the numbers in the saved order; an office sheet is not numbered and takes no title; and a database that kept no
+    /// title says so.
+    /// COMPARES: SheetNumberText, TagText and ShownTitle of every row; the jobTitle of every placement sent; the guide's step.
+    /// DOES NOT: read the database (ProjectSetTests' live test does), draw the tag (the render test), or run a real double-click.
+    /// Same-class fault it would miss: a second list of the same placements that numbered them by something other than list order.</summary>
+    [Fact]
+    public void A_job_sheets_details_are_numbered_in_list_order_and_take_a_title_for_the_job()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            var log = new List<string>();
+            string Rows() => string.Join(" | ", w.PlacementsGrid.Items.Cast<object>().Select(r =>
+                $"{World.Of(r, "SheetNumberText")} {World.Of(r, "DetailNumber")} tag {World.Of(r, "TagText")} [{World.Of(r, "ShownTitle")}]"));
+            for (var i = 0; i < 3; i++) world.Add(i);
+            log.Add("added: " + Rows());
+            w.MovePlacement(0, 2);
+            log.Add("moved: " + Rows());
+            world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[0]!);
+            log.Add("removed: " + Rows());
+            log.Add($"columns: No. {w.SheetNumberColumn.Visibility}, title read-only {w.TitleColumn.IsReadOnly}");
+
+            world.Title(1, "  FOOTING AT GRID A  ");
+            world.Title(0, "Detail 3"); // the master's own words: no job title
+            log.Add("titled: " + Rows());
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Type(w.SheetNameBox, "Numbers");
+            world.Leave(w.SheetNameBox);
+            world.Click(w.SkipNotesButton);
+            world.Click(w.SaveToProjectButton);
+            log.Add("sent: " + string.Join(" | ", world.Saves.Last().Placements.Select(p => $"{p.DetailNumber} [{p.JobTitle ?? "null"}]")) + $"; told {world.Told.Count}; {world.Guide()}");
+            world.Title(0, "SLAB EDGE");
+            log.Add("retitled after the save: " + world.Guide());
+            world.Click(w.SaveToProjectButton);
+            world.Title(0, "");
+            log.Add("cleared: " + Rows() + "; " + world.Guide());
+            world.Click(w.SaveToProjectButton);
+            log.Add("sent: " + string.Join(" | ", world.Saves.Last().Placements.Select(p => $"{p.DetailNumber} [{p.JobTitle ?? "null"}]")));
+
+            // Reopened: the numbers in the stored order, the title on its own detail.
+            world.Click(w.NewSetSheetButton);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            log.Add("reopened: " + Rows());
+
+            // A title too long to keep is refused here, before the database.
+            world.Title(0, new string('x', 401));
+            log.Add("401 characters: " + world.SaveRefusal());
+            world.Title(0, "");
+
+            // A database from before db 213 keeps no title and its result says nothing of them: the person is told.
+            world.KeepsJobTitles = false;
+            world.Title(0, "KEPT NOWHERE");
+            world.Click(w.SaveToProjectButton);
+            log.Add("before 213: " + world.Told.Last());
+
+            // An office standard sheet: not numbered, no title of its own, the KOR number in the tag.
+            var office = new World(canPublish: true, canContribute: true);
+            office.Window.OfficeSetsCheckBox.IsChecked = true;
+            office.Click(office.Window.FindSetsButton);
+            office.Window.SetSheetsList.SelectedIndex = 0;
+            office.Click(office.Window.OpenSetSheetButton);
+            var first = office.Window.PlacementsGrid.Items[0]!;
+            log.Add($"office: No. {office.Window.SheetNumberColumn.Visibility}, title read-only {office.Window.TitleColumn.IsReadOnly}, "
+                + $"number [{World.Of(first, "SheetNumberText")}] tag {World.Of(first, "TagText")}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "added: 1 KOR-D-01001 tag 1 [Detail 1] | 2 KOR-D-01002 tag 2 [Detail 2] | 3 KOR-D-01003 tag 3 [Detail 3]",
+            "moved: 1 KOR-D-01002 tag 1 [Detail 2] | 2 KOR-D-01003 tag 2 [Detail 3] | 3 KOR-D-01001 tag 3 [Detail 1]",
+            "removed: 1 KOR-D-01003 tag 1 [Detail 3] | 2 KOR-D-01001 tag 2 [Detail 1]",
+            "columns: No. Visible, title read-only False",
+            "titled: 1 KOR-D-01003 tag 1 [Detail 3] | 2 KOR-D-01001 tag 2 [FOOTING AT GRID A]",
+            "sent: KOR-D-01003 [null] | KOR-D-01001 [FOOTING AT GRID A]; told 0; Pdf>CombinePdfButton",
+            "retitled after the save: Save>SaveToProjectButton",
+            "cleared: 1 KOR-D-01003 tag 1 [Detail 3] | 2 KOR-D-01001 tag 2 [FOOTING AT GRID A]; Save>SaveToProjectButton",
+            "sent: KOR-D-01003 [null] | KOR-D-01001 [FOOTING AT GRID A]",
+            "reopened: 1 KOR-D-01003 tag 1 [KOR-D-01003] | 2 KOR-D-01001 tag 2 [FOOTING AT GRID A]",
+            "401 characters: KOR-D-01003: the title for this job is longer than 400 characters, the most a project sheet keeps.",
+            "before 213: The sheet is saved, but its 2 job titles were not: this database does not hold job titles yet. They are still on the canvas, and Create PDF sheet prints them. Tell the Standard Details gatekeeper.",
+            "office: No. Collapsed, title read-only True, number [] tag KOR-D-01315",
+        }, seen);
+    }
+
+    /// <summary>Row 10472's rulings, pictured to be LOOKED at (lanes/2026-12-22): four real details on a job sheet, numbered, one titled for
+    /// the job, at three screen sizes with the shared layout check (nothing cut or covered); then the PDF of that canvas, built by the
+    /// window's own Create PDF code - as a job sheet, and as a one-off sheet with a typed note - and read back as text: every number the
+    /// list shows is under its detail's KOR number in the PDF, in the same order. Passes doing nothing where the app is not installed.</summary>
+    [Fact]
+    public void The_numbers_the_job_title_and_the_pdf_are_pictured_and_the_pdf_matches_the_list()
+    {
+        if (!File.Exists(StandardDetailsLiveRenderTests.InstalledConfig)) return;
+        Directory.CreateDirectory(Pictures);
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true, live: true);
+            var w = world.Window;
+            var found = new List<string>();
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            foreach (var number in new[] { "01287", "01300", "01004", "01014" })
+            {
+                world.Search(number);
+                world.Add(0);
+            }
+
+            w.MovePlacement(3, 0);
+            world.Title(1, "FOOTING AT GRID A - JOB TITLE");
+            world.Note(1, "Bars to suit the schedule.");
+            foreach (var (screen, label) in new[] { (Laptop, "1366"), (Scaled125, "1920at125"), (Smallest, "min") })
+                found.AddRange(world.Arrange(screen, Path.Combine(Pictures, $"rulings-numbers-{label}.png")).Select(f => $"{label}: {f}"));
+
+            var list = w.PlacementsGrid.Items.Cast<object>().Select(r => $"{World.Of(r, "SheetNumberText")} {World.Of(r, "DetailNumber")}").ToList();
+            foreach (var (job, name) in new[] { ("31180-01", "rulings-job.pdf"), ("", "rulings-one-off.pdf") })
+            {
+                w.ProjectNumberBox.Text = job;
+                var build = w.BuildCanvasPdfSpecAsync(new DateTime(2026, 12, 22, 18, 0, 0, DateTimeKind.Utc));
+                world.Pump(build);
+                var result = CustomPdfSheetComposer.BuildWithReport(build.Result);
+                found.AddRange(result.ArtIssues.Select(i => $"{name}: {i.DetailNumber} {i.Reason}"));
+                File.WriteAllBytes(Path.Combine(Pictures, name), result.Pdf);
+                using var pdf = UglyToad.PdfPig.PdfDocument.Open(result.Pdf);
+                var pages = string.Join(" ", Enumerable.Range(2, pdf.NumberOfPages - 1).SelectMany(n => pdf.GetPage(n).GetWords()).Select(x => x.Text));
+                var printed = list.Select(x => pages.IndexOf(x.Replace(" ", ". "), StringComparison.Ordinal)).ToList();
+                if (printed.Any(i => i < 0) || !printed.SequenceEqual(printed.OrderBy(i => i))) found.Add($"{name}: the instruction pages do not list {string.Join(", ", list)} in that order");
+                var sheet = string.Join(" ", pdf.GetPage(1).GetWords().Select(x => x.Text));
+                foreach (var kor in list.Select(x => x.Split(' ')[1])) if (!sheet.Contains(kor)) found.Add($"{name}: {kor} is not on the sheet");
+                if (!sheet.Contains("FOOTING AT GRID A - JOB TITLE")) found.Add($"{name}: the job title is not on the sheet");
+                if (!pages.Contains("Bars to suit the schedule.")) found.Add($"{name}: the typed note is not printed");
+            }
+
+            found.Add("list: " + string.Join(", ", list));
+            return found;
+        });
+        Assert.True(seen.Count == 1 && seen[0] == "list: 1 KOR-D-01014, 2 KOR-D-01287, 3 KOR-D-01300, 4 KOR-D-01004", string.Join(Environment.NewLine, seen));
+    }
+
     /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
     /// changes the order, which is the order Add to set stores; the room sign says whether Add will find room, before Add is clicked.</summary>
     [Fact]
@@ -1694,13 +1837,29 @@ public sealed class ComposeGuideWindowTests
             var sheetId = sheet.ProjectSheetId ?? _nextId++;
             _versions[sheetId] = _versions.GetValueOrDefault(sheetId) + 1;
             var at = sheets.FindIndex(s => s.Sheet.Id == sheetId);
+            // db 213: the title sent is kept with its placement and counted in the result; KeepsJobTitles false is a database before 213.
             var rows = sheet.Placements.Select((p, i) => new ProjectPlacementRow(sheetId, i + 1, p.DetailNumber, p.DetailNumber, p.Instructions ?? "",
-                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, p.OccurrenceId, p.Scale, null, null, null, null, null)).ToList();
+                (double)p.LeftMm, (double)p.TopMm, (double)p.WidthMm, (double)p.HeightMm, p.OccurrenceId, p.Scale, null, null, null, null, null,
+                JobTitle: KeepsJobTitles ? p.JobTitle : null)).ToList();
             var row = (new ProjectSheetRow(sheetId, at < 0 ? sheets.Count + 1 : at + 1, sheet.SheetName, sheet.SheetNumber, sheet.WidthMm, sheet.HeightMm, rows.Count,
                 RowVersion: Version(_versions[sheetId])), rows);
             if (at < 0) sheets.Add(row);
             else sheets[at] = row;
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId, Version(_versions[sheetId]));
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\".", id, sheetId, Version(_versions[sheetId]),
+                KeepsJobTitles ? rows.Count(r => r.JobTitle is not null) : null);
+        }
+
+        /// <summary>False: the sets behave as a database without db 213 (no title kept, none counted).</summary>
+        internal bool KeepsJobTitles { get; set; } = true;
+
+        internal static string Of(object row, string property) => row.GetType().GetProperty(property)!.GetValue(row)?.ToString() ?? "";
+
+        /// <summary>A title typed into a row's Title cell and left (the cell's binding writes ShownTitle when the edit ends).</summary>
+        internal void Title(int row, string text)
+        {
+            var item = Window.PlacementsGrid.Items[row]!;
+            item.GetType().GetProperty("ShownTitle")!.SetValue(item, text);
+            Settle();
         }
 
         internal void Replace(string field, object value) => typeof(SheetComposerWindow).GetField(field, Private)!.SetValue(Window, value);

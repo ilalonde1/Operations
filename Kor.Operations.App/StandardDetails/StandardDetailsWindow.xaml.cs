@@ -101,7 +101,9 @@ public partial class StandardDetailsWindow : Window
     /// <summary>The window's mode, and whether its browser offers thumbnails there (Details only).</summary>
     private void SetCatalogMode(bool parts, bool sheets)
     {
-        _partsMode = parts;
+        // Row 10472 (Ian 22 Dec #159021, ruling 4): Parts is the gatekeeper's Approve / Reject of the Quick Insert families, so only a
+        // gatekeeper has it. Refused HERE, the one place parts mode is set, so no route to it (a tab, a way back, one added later) gets past.
+        _partsMode = parts && MayDecide;
         _sheetsMode = sheets;
         Browser.ThumbnailsAllowed = !parts && !sheets;
         Browser.GroupPdfShown = sheets; // a collection's whole set (row 10472 W2 item 1)
@@ -155,7 +157,7 @@ public partial class StandardDetailsWindow : Window
     private void ShowForRole()
     {
         PurposeText.Text = Purpose(MayDecide);
-        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton);
+        Show(MayDecide, AddDetailButton, RejectButton, ApproveButton, PartsTab); // Parts: by the same test as Approve / Reject (row 10472)
         ShowMenusFor(StandardDetailsMenu.Rights(_policy).MayApprove, CanSeeSaveLayout(_policy));
     }
 
@@ -505,7 +507,7 @@ public partial class StandardDetailsWindow : Window
         if (token != _previewToken) return;
         ShowPreviewEmpty(row.IsDetail
             ? "No drawing stored for this detail yet."
-            : "No image rendered for this part yet — the next parts render adds it to the store.");
+            : "No picture of this part is stored."); // nothing renders part pictures since Sync Part Images was cut (19 Dec, 638661f4)
     }
 
     /// <summary>A stored or generated UTC time as the reader's own wall time, for the capture caption and the composed

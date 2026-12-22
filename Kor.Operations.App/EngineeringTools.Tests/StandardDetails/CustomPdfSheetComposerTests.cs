@@ -171,5 +171,105 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             // Visual-verification dump — render this and LOOK; a code test cannot judge placement.
             File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "custompdf_verify.pdf"), bytes);
         }
+
+        // ---------------------------------------------------------------- row 10472: Ian's rulings of 22 Dec (#159021), Griffin 3.3 / 3.4
+
+        private static CustomSheetSpec RulingsSheet(string? project, string general = "", string note = "", bool numbered = true)
+            => new(SheetWidthMm, SheetHeightMm, "", "Foundations", "Ian", new DateTime(2026, 12, 22, 20, 0, 0, DateTimeKind.Utc), new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ARTONE"), 20, 20, 200, 120,
+                    "TYPICAL FOOTING", note, "captured 2026-12-07", SheetDetailNumber: numbered ? 1 : null, JobTitle: numbered ? "FOOTING AT GRID A" : ""),
+                new CustomSheetPlacementSpec("KOR-D-01009", SyntheticDetailPdf(400, 200, XColors.Gray, "ARTTWO"), 240, 20, 200, 120,
+                    "TYPICAL SLAB EDGE", "", "captured 2026-12-07", SheetDetailNumber: numbered ? 2 : null),
+            }, project, general);
+
+        private static UglyToad.PdfPig.Content.Word Word(UglyToad.PdfPig.Content.Page page, string text)
+            => Assert.Single(page.GetWords(), w => w.Text == text);
+
+        /// <summary>COMPARES, on the sheet page of a job PDF: under each drawing its sheet detail number and the title printed for the job (the
+        /// job's own, else the master's), over it the KOR number at the top left; on the instruction pages number, KOR number and title per
+        /// detail, with the master title named where the job has its own; the right-side panel's words as before.
+        /// DOES NOT: judge the marker's look (the render is looked at) or the panel's layout.
+        /// Same-class fault it would miss: a number printed for the wrong detail when two details share one box.</summary>
+        [Fact]
+        public void A_job_pdf_prints_each_details_number_and_job_title_under_it_and_its_KOR_number_over_it()
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(RulingsSheet("31180-01")));
+            var sheet = pdf.GetPage(1);
+            foreach (var (kor, art, number, titleWord, leftMm) in new[] { ("KOR-D-01004", "ARTONE", "1", "GRID", 20.0), ("KOR-D-01009", "ARTTWO", "2", "SLAB", 240.0) })
+            {
+                var drawing = Word(sheet, art).BoundingBox;
+                var reference = Word(sheet, kor).BoundingBox;
+                var title = Word(sheet, titleWord).BoundingBox;
+                var marker = sheet.GetWords().Where(w => w.Text == number && w.BoundingBox.Top < drawing.Bottom && Math.Abs(w.BoundingBox.Left - reference.Left) < 40).ToList();
+                Assert.True(reference.Bottom > drawing.Top, $"{kor} is not over its drawing");           // PDF y grows upward
+                Assert.True(Math.Abs(reference.Left - (leftMm * PtPerMm)) < 3, $"{kor} is not at its box's left ({reference.Left:0} pt)");
+                Assert.True(title.Top < drawing.Bottom, $"the title of {kor} is not under its drawing");
+                Assert.True(marker.Count == 1, $"detail {number}: {marker.Count} marker numbers under its drawing");
+                Assert.True(marker[0].BoundingBox.Right < title.Left, $"detail {number}: the number is not left of its title");
+            }
+
+            Assert.Contains("FOOTING AT GRID A", string.Join(" ", sheet.GetWords().Select(w => w.Text)));
+            Assert.DoesNotContain("TYPICAL FOOTING", string.Join(" ", sheet.GetWords().Select(w => w.Text))); // the job's title is the one printed
+            Assert.Contains("TYPICAL SLAB EDGE", string.Join(" ", sheet.GetWords().Select(w => w.Text)));     // no job title: the master's
+            foreach (var kept in new[] { "KOR STRUCTURAL", "PROJECT DETAIL INSTRUCTIONS", "PROJECT 31180-01", "Prepared by Ian", "UNCONTROLLED WORKING COPY" })
+                Assert.Contains(kept, string.Join(" ", sheet.GetWords().Select(w => w.Text)));
+
+            var pages = string.Join(" ", Enumerable.Range(2, pdf.NumberOfPages - 1).SelectMany(n => pdf.GetPage(n).GetWords()).Select(w => w.Text));
+            Assert.Contains("1. KOR-D-01004 — FOOTING AT GRID A", pages);
+            Assert.Contains("Title for this job. Master title: TYPICAL FOOTING", pages);
+            Assert.Contains("2. KOR-D-01009 — TYPICAL SLAB EDGE", pages);
+            Assert.True(pages.IndexOf("1. KOR-D-01004", StringComparison.Ordinal) < pages.IndexOf("2. KOR-D-01009", StringComparison.Ordinal));
+        }
+
+        /// <summary>Item 6: a one-off PDF sheet (no Project #) prints each detail's KOR number and marker, and what was typed for the drafter
+        /// is printed on instruction pages - not left out; with nothing typed it stays one page.</summary>
+        [Theory]
+        [InlineData("", "", 1)]
+        [InlineData("Use 25 MPa throughout.", "", 2)]
+        [InlineData("", "Bars to suit the schedule.", 2)]
+        public void A_one_off_pdf_prints_the_KOR_numbers_and_never_drops_what_was_typed(string general, string note, int pageCount)
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(RulingsSheet(null, general, note)));
+            Assert.Equal(pageCount, pdf.NumberOfPages);
+            var sheet = string.Join(" ", pdf.GetPage(1).GetWords().Select(w => w.Text));
+            Assert.Contains("KOR-D-01004", sheet);
+            Assert.Contains("KOR-D-01009", sheet);
+            Assert.Contains("FOOTING AT GRID A", sheet);
+            Assert.DoesNotContain("PROJECT DETAIL INSTRUCTIONS", sheet); // no panel on a one-off sheet, as before
+            Assert.Equal(note.Length > 0, sheet.Contains("Project changes: see instructions"));
+            if (pageCount == 1) return;
+            var pages = string.Join(" ", pdf.GetPage(2).GetWords().Select(w => w.Text));
+            if (general.Length > 0) Assert.Contains(general, pages);
+            if (note.Length > 0) Assert.Contains("Requested project changes: " + note, pages);
+            Assert.Contains("1. KOR-D-01004 — FOOTING AT GRID A", pages);
+            Assert.DoesNotContain("null", pages);
+        }
+
+        /// <summary>An office standard sheet's details are not numbered: no marker under them, and the drawing keeps the room.</summary>
+        [Fact]
+        public void A_detail_with_no_sheet_number_has_no_marker()
+        {
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(RulingsSheet("office", numbered: false)));
+            var words = pdf.GetPage(1).GetWords().Select(w => w.Text).ToList();
+            Assert.DoesNotContain("TYPICAL", words);   // a title is printed only in a marker
+            Assert.Contains("KOR-D-01004", words);
+            var box = new XRect(0, 0, 300, 200);
+            Assert.Equal(200 - CustomPdfSheetComposer.ReferenceStripPt, CustomPdfSheetComposer.ArtBox(box, numbered: false).Height);
+            Assert.Equal(200 - CustomPdfSheetComposer.ReferenceStripPt - CustomPdfSheetComposer.MarkerStripPt, CustomPdfSheetComposer.ArtBox(box, numbered: true).Height);
+        }
+
+        /// <summary>The title rule the list, the save and the PDF share: empty or the master's own words = no job title.</summary>
+        [Theory]
+        [InlineData("", "TYPICAL FOOTING", null)]
+        [InlineData("   ", "TYPICAL FOOTING", null)]
+        [InlineData(" TYPICAL FOOTING ", "TYPICAL FOOTING", null)]
+        [InlineData("typical footing", "TYPICAL FOOTING", "typical footing")]
+        [InlineData("  FOOTING AT GRID A ", "TYPICAL FOOTING", "FOOTING AT GRID A")]
+        public void A_job_title_is_kept_only_when_it_differs_from_the_masters(string typed, string master, string? stored)
+        {
+            Assert.Equal(stored, JobSheetTitle.Stored(typed, master));
+            Assert.Equal(stored ?? master, JobSheetTitle.Shown(master, stored));
+        }
     }
 }

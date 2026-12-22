@@ -467,6 +467,9 @@ public partial class StandardDetailsWindow
 
     private async void CatalogTab_Checked(object sender, RoutedEventArgs e)
     {
+        // Row 10472 (Ian 22 Dec #159021): the Parts tab is the gatekeeper's. It is not shown to anyone else; were it checked all the same
+        // (before the window is ready too), Details is checked instead.
+        if (ReferenceEquals(sender, PartsTab) && !MayDecide) { DetailsTab.IsChecked = true; return; }
         if (!UiReady || _switchingTab) return;
         SetWayBack(null); // the person has gone elsewhere on their own
         Browser.ReturnToSavedView(); // and Details shows their saved view again, not the one detail a jump showed (polish item 7)

@@ -195,7 +195,8 @@
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="SheetsTab" GroupName="Catalog" Content="Sheets" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
                             <RadioButton x:Name="DetailsTab" GroupName="Catalog" Content="Details" IsChecked="True" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
-                            <RadioButton x:Name="PartsTab" GroupName="Catalog" Content="Parts" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
+                            <!-- Row 10472 (Ian 22 Dec): shown to gatekeepers only (ShowForRole), so collapsed until the role is known. -->
+                            <RadioButton x:Name="PartsTab" GroupName="Catalog" Content="Parts" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked" Visibility="Collapsed"/>
                         </StackPanel>
                     </Border>
                     <!-- The whole filtered list as ONE PDF for Bluebeam markup, built on demand from the store.

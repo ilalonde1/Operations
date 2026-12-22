@@ -431,7 +431,7 @@
                                                 <DataTemplate>
                                                     <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}" ClipToBounds="True">
                                                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="{Binding ThumbnailVisibility}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
+                                                        <TextBlock Text="{Binding ShownTitle}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -477,7 +477,7 @@
                                                     <!-- A Canvas, not a Grid (row 10472, the shared layout check): a box narrower than its number no longer cuts the number. -->
                                                     <Canvas Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}">
                                                         <Border Background="#E62E353D" Padding="5,2" CornerRadius="0,0,3,0">
-                                                            <TextBlock Text="{Binding DetailNumber}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding TagText}" Foreground="White" FontSize="10" FontWeight="SemiBold" TextAlignment="Center" MinWidth="10"/>
                                                         </Border>
                                                     </Canvas>
                                                 </DataTemplate>
@@ -509,7 +509,7 @@
                             <local:SplitRowPanel Margin="0,0,0,4">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Details on this sheet" Style="{StaticResource GroupHeading}"
-                                               ToolTip="Drag a row up or down to change the order; the x at the end of a row takes that detail off."/>
+                                               ToolTip="Drag a row up or down to change the order and the numbers; double-click a title to change it for this job; the x at the end of a row takes that detail off."/>
                                     <!-- Griffin 1.2 (row 10472, lead 21 Dec): Add sits at the top of the sheet's list, beside the room sign. -->
                                     <Border Margin="10,0,0,0" Style="{StaticResource GuideRing}">
                                         <Button x:Name="AddButton" MinWidth="84" Content="Add" VerticalAlignment="Center"
@@ -550,12 +550,20 @@
                                   AllowDrop="True" PreviewMouseLeftButtonDown="PlacementsGrid_PreviewMouseDown" PreviewMouseMove="PlacementsGrid_PreviewMouseMove"
                                   DragOver="PlacementsGrid_DragOver" Drop="PlacementsGrid_Drop">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90">
+                                <!-- Row 10472 (Ian 22 Dec, Griffin 3.3): the SHEET detail number, 1..N in this list's order (drag a row and it renumbers); the
+                                     KOR number beside it is the permanent master reference. Hidden on an office standard sheet, which is not numbered (SetFrame). -->
+                                <DataGridTextColumn x:Name="SheetNumberColumn" Header="No." Binding="{Binding SheetNumberText}" IsReadOnly="True" Width="36" CanUserResize="False">
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="ToolTip" Value="This detail's number on this sheet. Drag the row to change it."/></Style></DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="KOR #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90">
                                     <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
                                 <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). A title or
                                      view name cut here is whole in the row's tooltip (polish items 16 and 19). -->
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="*" MinWidth="95">
+                                <!-- Row 10472: double-click a title to give the detail a title for THIS job (empty again = the master's). Stored with the
+                                     placement (db 213); the master detail is never renamed. Read-only on an office sheet (SetFrame). -->
+                                <DataGridTextColumn x:Name="TitleColumn" Header="Title" Binding="{Binding ShownTitle, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="95">
+                                    <DataGridTextColumn.EditingElementStyle><Style TargetType="TextBox"><Setter Property="MaxLength" Value="400"/></Style></DataGridTextColumn.EditingElementStyle>
                                     <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
                                 <DataGridTextColumn x:Name="ProjectChangesColumn" Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="1.5*" MinWidth="140">

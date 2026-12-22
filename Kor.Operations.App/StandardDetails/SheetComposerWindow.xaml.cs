@@ -741,6 +741,54 @@ public partial class SheetComposerWindow : Window
         RefreshActionStates(); // the order is part of the sheet: a saved sheet has something to save again
     }
 
+    /// <summary>The sheet on the canvas as the PDF prints it (Create PDF sheet): every detail where it is, with its number in the list's
+    /// order and its title for this job, so the PDF matches the window (Griffin 3.4). Internal so a test prints what the window shows.</summary>
+    internal async Task<CustomSheetSpec> BuildCanvasPdfSpecAsync(DateTime generatedUtc)
+    {
+        var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
+        foreach (var row in _placements.ToList()) // a copy: a tick in the main window may change the sheet while this awaits (review 6090)
+        {
+            var center = ReadPlacementCenter(row);
+            var size = ComputePlacementSizeMm(row);
+            var drawing = await _catalogRepository.LoadProjectDrawingAsync(row.DetailNumber)
+                ?? throw new InvalidOperationException($"{row.DetailNumber} is no longer approved. Refresh the catalogue before preparing the project PDF.");
+            var detailPdf = drawing.Pdf;
+            if (detailPdf is not { Length: > 0 })
+            {
+                detailPdf = null;
+            }
+
+            placements.Add(new CustomSheetPlacementSpec(
+                row.DetailNumber,
+                detailPdf,
+                center.X - (size.Width / 2),
+                center.Y - (size.Height / 2),
+                size.Width,
+                size.Height,
+                drawing.Title,
+                row.Instructions,
+                CaptureSource(drawing.CapturedAtUtc),
+                KeptAsSaved: KeptAsStored(row.StoredBox, ToProjectPayload(row)),
+                SheetDetailNumber: row.SheetNumber, // as the list and the tag show it now (null on an office sheet)
+                JobTitle: row.JobTitle));
+        }
+
+
+        return new CustomSheetSpec(
+            SheetWidthMm,
+            SheetHeightMm,
+            "", // a personal / project PDF has no master sheet number
+            SheetNameBox.Text.Trim(),
+            Environment.UserName,
+            generatedUtc,
+            placements,
+            // No Project # (or an office sheet, which is no job's): the personal sheet - no project panel and no overlap refusal
+            // (review 4873/4874); its instruction pages only when something was typed for the drafter (row 10472 item 6).
+            OfficeMode || string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? null : ProjectNumberBox.Text.Trim(),
+            ProjectInstructionsBox.Text.Trim(),
+            CheckLayout: _frame.Clamps);
+    }
+
     private async void CreatePdfSheet_Click(object sender, RoutedEventArgs e)
     {
         if (!HasSheetName)
@@ -761,46 +809,8 @@ public partial class SheetComposerWindow : Window
             PlacementsGrid.CommitEdit(DataGridEditingUnit.Cell, true);
             PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
             SummaryText.Text = "Building project PDF and drafting instructions...";
-            var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
-            foreach (var row in _placements.ToList()) // a copy: a tick in the main window may change the sheet while this awaits (review 6090)
-            {
-                var center = ReadPlacementCenter(row);
-                var size = ComputePlacementSizeMm(row);
-                var drawing = await _catalogRepository.LoadProjectDrawingAsync(row.DetailNumber)
-                    ?? throw new InvalidOperationException($"{row.DetailNumber} is no longer approved. Refresh the catalogue before preparing the project PDF.");
-                var detailPdf = drawing.Pdf;
-                if (detailPdf is not { Length: > 0 })
-                {
-                    detailPdf = null;
-                }
-
-                placements.Add(new CustomSheetPlacementSpec(
-                    row.DetailNumber,
-                    detailPdf,
-                    center.X - (size.Width / 2),
-                    center.Y - (size.Height / 2),
-                    size.Width,
-                    size.Height,
-                    drawing.Title,
-                    row.Instructions,
-                    CaptureSource(drawing.CapturedAtUtc),
-                    KeptAsSaved: KeptAsStored(row.StoredBox, ToProjectPayload(row))));
-            }
-
             var generatedUtc = DateTime.UtcNow;
-            var spec = new CustomSheetSpec(
-                SheetWidthMm,
-                SheetHeightMm,
-                "", // a personal / project PDF has no master sheet number
-                SheetNameBox.Text.Trim(),
-                Environment.UserName,
-                generatedUtc,
-                placements,
-                // No Project # (or an office sheet, which is no job's): the personal sheet as before Codex's change - no
-                // project panel, no instruction pages, no overlap refusal (review 4873/4874).
-                OfficeMode || string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? null : ProjectNumberBox.Text.Trim(),
-                ProjectInstructionsBox.Text.Trim(),
-                CheckLayout: _frame.Clamps);
+            var spec = await BuildCanvasPdfSpecAsync(generatedUtc);
 
             var result = CustomPdfSheetComposer.BuildWithReport(spec);
             if (result.ArtIssues.Count > 0 && !ConfirmMissingCustomPdfArt(result.ArtIssues.Select(x => x.DetailNumber + ": " + x.Reason).ToList()))
@@ -1023,9 +1033,26 @@ public partial class SheetComposerWindow : Window
             }
         }
 
+        RenumberPlacements(); // Griffin 3.3: added, removed or moved - the sheet's details are 1..N in the list's order
         SyncTicksToSheet(); // Griffin 3.2: what is on the sheet is what is ticked
         UpdatePlacementSummary();
     }
+
+    /// <summary>Row 10472 (Ian 22 Dec #159021): each detail on a JOB sheet has the number of its place in the list, 1..N - the order
+    /// Add to set stores and the PDF prints. Office standard sheets are not numbered.</summary>
+    private void RenumberPlacements()
+    {
+        for (var i = 0; i < _placements.Count; i++) _placements[i].SetSheetNumber(i + 1, numbered: !_frame.Office);
+    }
+
+    /// <summary>What the save is told when the database kept fewer job titles than were sent; null when it kept them all. A database
+    /// without db 213 keeps none and its result row has no count (<paramref name="stored"/> null).</summary>
+    internal static string? JobTitlesNotKept(int sent, int? stored)
+        => sent == 0 || stored == sent ? null
+            : stored is null
+                ? $"The sheet is saved, but its {StandardDetailsWindow.Plural(sent, "job title")} {(sent == 1 ? "was" : "were")} not: this database does not hold job titles yet. "
+                  + "They are still on the canvas, and Create PDF sheet prints them. Tell the Standard Details gatekeeper."
+                : $"The sheet is saved, but the database kept {stored} of its {StandardDetailsWindow.Plural(sent, "job title")}. Open the sheet again (Edit sheet) to see what was kept.";
 
     private void Placement_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -1034,7 +1061,7 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
-        if (e.PropertyName is nameof(ComposerPlacementDisplayRow.Instructions)) RefreshActionStates(); // a note was written
+        if (e.PropertyName is nameof(ComposerPlacementDisplayRow.Instructions) or nameof(ComposerPlacementDisplayRow.JobTitle)) RefreshActionStates(); // a note or a job title was written
         if (e.PropertyName is nameof(ComposerPlacementDisplayRow.ScaleText))
         {
             row.FixedSizeMm = null; // a size typed (or Fit layout) replaces the stored box
@@ -1654,6 +1681,12 @@ public partial class SheetComposerWindow : Window
         // a reused set keeps its own unless replaced): the next step is the PDF.
         (_newSheetStarted, _savedSheet) = (false, SheetSnapshot(OfficeMode, sent));
         SummaryText.Text = result.Message; // not the set count the reload left there
+        // db 213: the procedure counts the job titles it stored; fewer than were sent is said, never left to be found on reopening.
+        if (JobTitlesNotKept(sheetSave.Placements.Count(p => p.JobTitle is not null), result.JobTitles) is { } notKept)
+        {
+            SummaryText.Text = notKept;
+            _tell(notKept, ProjectSetCaption, MessageBoxImage.Warning);
+        }
         RefreshActionStates();
     }
 
@@ -1709,6 +1742,8 @@ public partial class SheetComposerWindow : Window
                 throw new InvalidOperationException($"{row.DetailNumber}: X mm and Y mm must be numbers.");
             if ((row.Instructions?.Trim().Length ?? 0) > ProjectSetPayload.MaxPlacementInstructions)
                 throw new InvalidOperationException($"{row.DetailNumber}: the instruction is longer than {ProjectSetPayload.MaxPlacementInstructions} characters, the most a project sheet keeps.");
+            if (row.JobTitle.Length > ProjectSetPayload.MaxJobTitle)
+                throw new InvalidOperationException($"{row.DetailNumber}: the title for this job is longer than {ProjectSetPayload.MaxJobTitle} characters, the most a project sheet keeps.");
             payload.Add(ToProjectPayload(row));
         }
 
@@ -1778,7 +1813,8 @@ public partial class SheetComposerWindow : Window
         return new ProjectPlacementPayload(row.DetailNumber, ProjectSetPayload.Mm(left), ProjectSetPayload.Mm(top),
             ProjectSetPayload.Mm(size.Width), ProjectSetPayload.Mm(size.Height), string.IsNullOrEmpty(instructions) ? null : instructions,
             row.OccurrenceId, scale, ProjectSetPayload.Mm(row.LabelOffsetXmm), ProjectSetPayload.Mm(row.LabelOffsetYmm),
-            ProjectSetPayload.Mm(row.LabelLineMm), row.ViewportType);
+            ProjectSetPayload.Mm(row.LabelLineMm), row.ViewportType,
+            _frame.Office ? null : JobSheetTitle.Stored(row.JobTitle, row.Title));
     }
 
     private async void OpenSetSheet_Click(object sender, RoutedEventArgs e)
@@ -1864,6 +1900,7 @@ public partial class SheetComposerWindow : Window
                 ViewportType = p.ViewportType,
                 StoredBox = (p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm),
                 Instructions = p.Instructions,
+                JobTitle = p.JobTitle ?? string.Empty,
                 XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
                 YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
                 ScaleText = ((int)Math.Max(1, Math.Round(DefaultPlacementWidthMm * 100 / p.WidthMm))).ToString(CultureInfo.InvariantCulture),
@@ -1953,7 +1990,7 @@ public partial class SheetComposerWindow : Window
         System.Collections.Generic.IReadOnlyDictionary<string, BitmapSource?> thumbnails)
     {
         var rows = RowsAsStored(stored, thumbnails);
-        foreach (var row in rows) row.Instructions = string.Empty; // an office sheet carries no job's notes
+        foreach (var row in rows) (row.Instructions, row.JobTitle) = (string.Empty, string.Empty); // an office sheet carries no job's notes or titles
         _placements.Clear();
         ForgetOpenSheet(); // nothing on the canvas is a saved sheet of any set now
         SetFrame(new ProjectSheetFrame(sheet.WidthMm + ProjectSheetFrame.PanelMm, sheet.HeightMm, false));
@@ -2205,7 +2242,8 @@ public partial class SheetComposerWindow : Window
                         p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm, drawing?.Title ?? p.Title, p.Instructions,
                         drawing is null ? "No longer an approved catalogue detail - check before drafting"
                             : CaptureSource(drawing.CapturedAtUtc),
-                        KeptAsSaved: true)); // as saved: Add to set checked each one moved or added (a job's copy of an office sheet keeps its overlaps)
+                        KeptAsSaved: true, // as saved: Add to set checked each one moved or added (a job's copy of an office sheet keeps its overlaps)
+                        SheetDetailNumber: set.IsOffice ? null : p.PlacementOrder, JobTitle: set.IsOffice ? string.Empty : p.JobTitle ?? string.Empty));
                 }
 
                 var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
@@ -2301,6 +2339,10 @@ public partial class SheetComposerWindow : Window
         FitLayoutButton.ToolTip = frame.Office ? OfficeKeepsItsLayout : "Arrange the sheet's details evenly in the drawing area.";
         PlacementItems.Tag = frame.Office ? Visibility.Collapsed : Visibility.Visible;
         SizeColumn.IsReadOnly = frame.Office;
+        // Row 10472: a JOB sheet's details are numbered and may be titled for the job; an office standard sheet's are neither.
+        SheetNumberColumn.Visibility = frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        TitleColumn.IsReadOnly = frame.Office;
+        RenumberPlacements();
         UpdateSheetCanvas();
     }
 
@@ -2377,7 +2419,7 @@ public partial class SheetComposerWindow : Window
             .Concat(rows.SelectMany(row =>
             {
                 var size = ComputePlacementSizeMm(row);
-                return new[] { row.DetailNumber, row.XmmText.Trim(), row.YmmText.Trim(), FormattableString.Invariant($"{size.Width:0.##}x{size.Height:0.##}"), row.Instructions.Trim() };
+                return new[] { row.DetailNumber, row.XmmText.Trim(), row.YmmText.Trim(), FormattableString.Invariant($"{size.Width:0.##}x{size.Height:0.##}"), row.Instructions.Trim(), row.JobTitle };
             })));
 
     private FrameworkElement ControlOf(GuideTarget target) => target switch
@@ -2721,8 +2763,60 @@ public partial class SheetComposerWindow : Window
         public string Title { get; init; } = string.Empty;
         public string CanonicalViewName { get; init; } = string.Empty;
         /// <summary>The whole title and the whole view name, for the row's tooltip (polish items 16 and 19: the list keeps 5 rows, so a long
-        /// title or view name is cut there).</summary>
-        public string FullTitle => string.IsNullOrWhiteSpace(CanonicalViewName) ? Title : $"{Title}\nView: {CanonicalViewName}";
+        /// title or view name is cut there). A title given for this job names the master's under it.</summary>
+        public string FullTitle => (HasJobTitle ? $"{ShownTitle}\nTitle for this job. Master title: {Title}" : Title)
+            + (string.IsNullOrWhiteSpace(CanonicalViewName) ? "" : $"\nView: {CanonicalViewName}");
+
+        // ---- Row 10472 (Ian 22 Dec #159021; Griffin 3.3): the detail's number on its JOB sheet and its title for this job ----
+        private int _sheetNumber;
+        private bool _numbered;
+        private string _jobTitle = string.Empty;
+
+        /// <summary>The detail's place in the list, 1..N (what SaveProjectSheet stores as SortOrder). Set by the window whenever the
+        /// list changes; <paramref name="numbered"/> is false on an office sheet, whose details are not numbered.</summary>
+        public void SetSheetNumber(int number, bool numbered)
+        {
+            if (_sheetNumber == number && _numbered == numbered) return;
+            (_sheetNumber, _numbered) = (number, numbered);
+            Raise(nameof(SheetNumber));
+            Raise(nameof(SheetNumberText));
+            Raise(nameof(TagText));
+        }
+
+        public int? SheetNumber => _numbered ? _sheetNumber : null;
+        public string SheetNumberText => _numbered ? _sheetNumber.ToString(CultureInfo.InvariantCulture) : string.Empty;
+
+        /// <summary>The tag on the sheet preview: the sheet detail number on a job sheet (the KOR number stays in the list beside it),
+        /// the KOR number on an office sheet.</summary>
+        public string TagText => _numbered ? SheetNumberText : DetailNumber;
+
+        /// <summary>The title the engineer gave this detail for this job; empty = the master's. The master detail is never renamed.</summary>
+        public string JobTitle
+        {
+            get => _jobTitle;
+            set
+            {
+                var stored = JobSheetTitle.Stored(value, Title) ?? string.Empty;
+                if (stored == _jobTitle) return;
+                _jobTitle = stored;
+                Raise(nameof(JobTitle));
+                Raise(nameof(ShownTitle));
+                Raise(nameof(HasJobTitle));
+                Raise(nameof(FullTitle));
+            }
+        }
+
+        public bool HasJobTitle => _jobTitle.Length > 0;
+
+        /// <summary>What the Title cell shows and takes: typing a title gives the detail a job title; clearing it (or typing the
+        /// master's own) goes back to the master's.</summary>
+        public string ShownTitle
+        {
+            get => JobSheetTitle.Shown(Title, _jobTitle);
+            set => JobTitle = value;
+        }
+
+        private void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         public BitmapSource? Thumbnail { get; init; }
         public double ImageAspect { get; init; } = 4.0 / 3.0;
 
