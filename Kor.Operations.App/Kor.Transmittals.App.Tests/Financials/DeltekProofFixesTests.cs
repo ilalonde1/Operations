@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using Kor.Operations.Financials;
+using Kor.Operations.App.Tests.PMTools;
 using Kor.Operations.PMTools;
 using Xunit;
 
@@ -139,5 +140,54 @@ public sealed class DeltekProofFixesTests
             Assert.Equal(100_000, Fee("31001-01"), 6);
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+}
+
+/// <summary>
+/// P1, LIVE, on the two billed-to-date reads the proof does not reach: get_backlog (BacklogService) and the BD client card
+/// (DeltekClientContextService). COMPARES each of their jobs with the Analytics row of the same job, which
+/// DeltekProofLiveTests.S9_Analytics proves against the invoices on every client job. DOES NOT COMPARE: jobs that are not client
+/// work (Analytics has no row for them; they are counted and printed), or the clients not tried.
+/// </summary>
+[Trait("Kind", "Live")]
+[Trait("Speed", "Slow")]
+public sealed class BilledOutsideTheProofLiveTests
+{
+    private readonly Xunit.Abstractions.ITestOutputHelper _out;
+    public BilledOutsideTheProofLiveTests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
+
+    [LiveFinancialsFact]
+    public async System.Threading.Tasks.Task Backlog_AndTheClientCard_ShowTheInvoices()
+    {
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(8));
+        using var sp = InspectionsWindowRenderTests.BuiltAppServices();
+        T Get<T>() where T : notnull => Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<T>(sp);
+        var (odbc, fin) = (Get<Kor.Operations.App.Options.DeltekOdbcOptions>(), Get<Kor.Operations.App.Options.FinancialsOptions>());
+        var jobs = new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(cts.Token)
+            .GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var off = new List<string>();
+        var compared = 0;
+        void Compare(string where, string wbs1, double billed)
+        {
+            if (!jobs.TryGetValue(wbs1, out var job)) { _out.WriteLine($"{where} {wbs1}: not client work, not compared"); return; }
+            compared++;
+            if (Math.Abs(billed - job.FeeBilledWithUnposted) > 0.01) off.Add($"{where} {wbs1}: {billed:N2}, invoices {job.FeeBilledWithUnposted:N2}");
+        }
+
+        var backlog = await new BacklogService(odbc, fin).LoadAsync(cts.Token);
+        Assert.True(backlog.DataLoaded, backlog.Failure);
+        foreach (var r in backlog.TopProjects) Compare("get_backlog", r.Wbs1, r.FeeBilled + r.UnpostedFeeBilled);
+        _out.WriteLine($"LIVE get_backlog: fee {backlog.FirmwideTotalFee:N2}, billed in posted months {backlog.FirmwideFeeBilled:N2}, not posted {backlog.FirmwideUnpostedFeeBilled:N2}, backlog {backlog.FirmwideBacklog:N2}, {backlog.ActiveProjectCount} jobs");
+
+        foreach (var client in jobs.Values.Where(j => j.ClientId.Length > 0).GroupBy(j => j.ClientId).OrderByDescending(g => g.Sum(j => j.TotalFee)).Take(4))
+        {
+            var card = await new Kor.Operations.App.Crm.DeltekClientContextService(Get<Kor.Operations.Data.VpOdbcDsnFactory>(), odbc, fin).LoadAsync(client.Key, cts.Token);
+            Assert.NotNull(card);
+            Assert.NotNull(card!.SummaryPostedThrough);
+            foreach (var p in card.Projects) Compare("client card", p.Wbs1, (double)p.FeeBilled);
+            _out.WriteLine($"LIVE client card {client.Key}: {card.Projects.Count} jobs, billed {card.Projects.Sum(p => p.FeeBilled):N2}, invoices through {card.SummaryPostedThrough:yyyy-MM}");
+        }
+        LiveReport.RequireSample("jobs compared", compared, 40);
+        Assert.True(off.Count == 0, $"{off.Count} of {compared} differ:\n" + string.Join("\n", off.Take(20)));
     }
 }
