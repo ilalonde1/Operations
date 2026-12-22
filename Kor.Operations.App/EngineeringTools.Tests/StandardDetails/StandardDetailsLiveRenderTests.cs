@@ -347,9 +347,10 @@ public sealed class StandardDetailsLiveRenderTests
                 window.Closed += (_, _) => mainClosed = true;
                 window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Pump(() => window.Composer is not null, TimeSpan.FromSeconds(10));
+                var firstComposer = window.Composer; // the second click brings this same one forward (the Application here may be another test's thread's: its Windows cannot be read)
                 window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 // Griffin 3.2-2 (final walk): one composer, a window of its own - not owned by the main window, which owns nothing.
-                modeless = $"{Application.Current.Windows.OfType<SheetComposerWindow>().Count()} composer, owner {(window.Composer?.Owner is null ? "none" : "main")}, main owns {window.OwnedWindows.Count}, main enabled {window.IsEnabled}";
+                modeless = $"{(firstComposer is not null && ReferenceEquals(firstComposer, window.Composer) && firstComposer.IsVisible ? 1 : 0)} composer, owner {(window.Composer?.Owner is null ? "none" : "main")}, main owns {window.OwnedWindows.Count}, main enabled {window.IsEnabled}";
                 {
                     var composer = window.Composer!;
                     composer.Left = -20000; // off the screen, as the main window is
