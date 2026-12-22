@@ -169,7 +169,7 @@ namespace Kor.Operations.Financials
                         // Only the caller's own scope: a watchlist series never stands in for all active projects.
                         var rows = await _portfolioStore.LoadSnapshotsAsync(start, trendScope, ct).ConfigureAwait(false);
                         trend = rows
-                            .Select(r => new PortfolioTrendPoint(r.SnapshotDate, r.HealthyCount, r.WatchCount, r.CriticalCount, r.TotalProjects))
+                            .Select(r => new PortfolioTrendPoint(r.SnapshotDate, r.HealthyCount, r.WatchCount, r.CriticalCount, r.TotalProjects, r.StoredUtc?.ToLocalTime()))
                             .ToArray();
                     }
                     catch (Exception ex)
@@ -222,6 +222,20 @@ namespace Kor.Operations.Financials
 
         /// <summary>D03, and E2 / R3c of the second review (21 Dec): only a whole build is kept for the five minutes. A failed
         /// Deltek read, or the empty trend of a window still loading, is built again the next time the tab opens.</summary>
+        /// <summary>
+        /// The words under the critical trend's figure (row 10574, 22 Dec 2026). The figure is the chart's last point, a count
+        /// SAVED by the Overview's last load of that day, and the rows are the projects critical now: the tile read 70 beside
+        /// 68 rows (hot list 11 beside 10) and gave only the day. It keeps the stored figure, so that it is its own chart's last
+        /// point, and says the day and time it was saved and the count now. While the chart still holds a point from before
+        /// <see cref="PortfolioTrendPoint.RuleChangeWeek"/>, it also marks where the rule changed.
+        /// </summary>
+        internal static string CriticalTrendCaption(DateTime storedDate, DateTime? storedAtLocal, int storedCount, int criticalNow, DateTime firstPointDate)
+            => string.Format(CultureInfo.CurrentCulture,
+                   "The figure above and the chart's last point are the count saved on {0:d}{1} ({2:N0}); the chart is the last saved count of each week. " +
+                   "Now: {3:N0} project(s) critical as of this refresh, listed in the rows.",
+                   storedDate, storedAtLocal is { } at ? string.Format(CultureInfo.CurrentCulture, " at {0:t}", at) : "", storedCount, criticalNow)
+               + (firstPointDate.Date < PortfolioTrendPoint.RuleChangeWeek ? " " + PortfolioTrendPoint.RuleChangeNote : "");
+
         internal static bool CanCache(FinancialsSnapshot? snap, PortfolioTrendPoint[]? trend, ExecutiveSummaryDeltekData? deltek)
             => snap is not null && deltek is not null && trend is { Length: > 0 };
 
@@ -1024,9 +1038,7 @@ namespace Kor.Operations.Financials
                     $"{latest:N0}",
                     // D66 (Codex 20 Dec): the chart is the last count of each week (to its date); the rows are the
                     // projects critical NOW. Say both, so a count that changed today is not read as a mismatch.
-                    string.Format(CultureInfo.CurrentCulture,
-                        "Chart: the last recorded count of each week, latest {0:d} ({1:N0}). Rows: the {2:N0} project(s) critical as of this refresh.",
-                        trend[^1].SnapshotDate, latest, criticalRows.Count),
+                    CriticalTrendCaption(trend[^1].SnapshotDate, trend[^1].StoredAt, latest, criticalRows.Count, trend[0].SnapshotDate),
                     vals,
                     null,
                     criticalRows,

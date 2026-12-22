@@ -360,7 +360,7 @@
                     <TextBlock Text="│" Foreground="#D1D5DB" VerticalAlignment="Center" Margin="6,0,8,0"/>
                     <Border Background="#FEF2F2" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="Low earning rate" Foreground="#991B1B" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
-                               ToolTip="Red row: This project earns less per hour (after supplier costs) than about 75% of the projects shown. May indicate underpricing or scope creep."/>
+                               ToolTip="Red row: This project earns less per hour (after supplier costs) than about 75% of the projects shown. May indicate underpricing or scope creep. A job whose supplier costs are at or above its fee is marked too. Not marked: a job with no rate (no production hours, or labour before 1 January 2019)."/>
                     <Border Background="#FFFBEB" CornerRadius="2" Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock Text="High supplier costs" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
                                ToolTip="Amber row: Supplier costs (supplier invoices and staff expense claims) are over 40% of this project's fee. Less revenue stays in-house."/>
@@ -450,6 +450,9 @@
                                     <MultiBinding Converter="{StaticResource LessThan}">
                                         <Binding Path="NetFeePerHr"/>
                                         <Binding Path="DataContext.P25NetFeePerHr" RelativeSource="{RelativeSource AncestorType=Window}"/>
+                                        <!-- Row 10574, item 4: whether the job has a rate at all; a rate of zero or less is still a rate. -->
+                                        <Binding Path="HoursIncomplete"/>
+                                        <Binding Path="TotalEngDraft"/>
                                     </MultiBinding>
                                 </DataTrigger.Binding>
                                 <Setter Property="Background" Value="#FEF2F2"/>
@@ -1442,7 +1445,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="SIMILAR COMPLETED PROJECTS" Style="{StaticResource SectionHeader}"/>
                                     <TextBlock Style="{StaticResource MetricLabel}" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center"
-                                               ToolTip="Closed projects with 50+ production hours and a fee within ±15% (±30% when fewer than 3 are that close), matched by construction type, category and phase when possible; the 8 closest in fee.">
+                                               ToolTip="Closed projects with 50+ production hours and a fee within ±15% (±30% when fewer than 3 are that close), matched by construction type, category and phase when possible; the 8 closest in fee, the lower job number first when two are equally close. A fee exactly 15% or 30% away is within the limit. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                                         <Run Text="Based on"/>
                                         <Run Text="{Binding DataContext.PeerCount, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" FontWeight="SemiBold"/>
                                         <Run Text="peers"/>
@@ -1456,9 +1459,24 @@
                                 <Run Text="— closed projects like this one, to check the budget above against. The budget uses their median only in peer mode (Peers Used above 0). 5+ peers = good confidence."/>
                             </TextBlock>
 
+                            <!-- Row 10574, item 5: no similar job is said in words, and the figures below show a dash (they read 0 h and $0). -->
+                            <TextBlock TextWrapping="Wrap" FontSize="10.5" FontWeight="SemiBold" Foreground="#92400E" Margin="0,0,0,4"
+                                       Text="No similar closed project was found: fewer than 3 closed projects with 50+ production hours have a fee within ±30% of this job's (a job with no fee has none). The figures below show a dash.">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.PeerCount, RelativeSource={RelativeSource AncestorType=Window}}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
                             <!-- Peer estimate summary -->
                             <Border Background="#F0FDF4" CornerRadius="6" Padding="10,8" Margin="0,0,0,6"
-                                    ToolTip="Median hours from similar completed projects. This is what projects like this one actually took.">
+                                    ToolTip="Median hours from similar completed projects. This is what projects like this one actually took. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -1469,17 +1487,17 @@
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="Peer Median Eng Hrs" FontSize="11.5" Foreground="#166534" FontWeight="SemiBold" Margin="0,1"
                                                ToolTip="Median engineering hours from similar completed projects."/>
-                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DataContext.PeerMedianEngHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', Mode=OneWay}"
+                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding DataContext.PeerMedianEngHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', TargetNullValue='—', Mode=OneWay}"
                                                FontSize="14" FontWeight="Bold" Foreground="#166534" TextAlignment="Right" Margin="0,1"/>
                                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Peer Median Draft Hrs" FontSize="11.5" Foreground="#166534" Margin="0,1"
                                                ToolTip="Median drafting hours from similar completed projects."/>
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DataContext.PeerMedianDraftHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', Mode=OneWay}"
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding DataContext.PeerMedianDraftHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', TargetNullValue='—', Mode=OneWay}"
                                                FontSize="14" FontWeight="Bold" Foreground="#166534" TextAlignment="Right" Margin="0,1"/>
                                     <TextBlock Grid.Row="2" Grid.Column="0" Text="Peer Median Total" FontSize="11.5" Foreground="#166534" FontWeight="SemiBold" Margin="0,1"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DataContext.PeerMedianTotalHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', Mode=OneWay}"
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DataContext.PeerMedianTotalHrs, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='\{0:N0\}', TargetNullValue='—', Mode=OneWay}"
                                                FontSize="14" FontWeight="Bold" Foreground="#166534" TextAlignment="Right" Margin="0,1"/>
                                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Peer Median $/Hr" FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,1"/>
-                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DataContext.PeerMedianFeePerHr, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='$\{0:N0\}', Mode=OneWay}"
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding DataContext.PeerMedianFeePerHr, RelativeSource={RelativeSource AncestorType=Window}, StringFormat='$\{0:N0\}', TargetNullValue='—', Mode=OneWay}"
                                                FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" TextAlignment="Right" Margin="0,1"/>
                                 </Grid>
                             </Border>

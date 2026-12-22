@@ -756,6 +756,11 @@ ORDER BY TotalHours DESC";
             public double HoursBudgeted { get; }
             public double HoursRemaining { get; }
             public double PercentHoursSpent { get; }
+            /// <summary>What the page shows for the two figures above (row 10574, 22 Dec 2026): "no budget" on a job with no hours
+            /// budget, as PM Capacity and the Workload Meeting say it. 157 active jobs read negative hours remaining and 0% spent
+            /// (60058-24: -752 h).</summary>
+            public string HoursRemainingText => HoursLeftOver.RemainingText(HoursBudgeted, HoursSpent);
+            public string PercentHoursSpentText => HoursBudgeted > 0 ? PercentHoursSpent.ToString("P0", CultureInfo.CurrentCulture) : HoursLeftOver.NoBudgetText;
 
             public double BacklogDollars { get; }
             public double BacklogPercent { get; }

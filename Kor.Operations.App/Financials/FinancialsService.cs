@@ -197,12 +197,13 @@ WHERE d.CustDateExpected >= ?
         /// in Deltek and it's just one of the drafters"). Who booked drafting hours (labour code 20) to
         /// each project in the last <paramref name="days"/> days, most hours first, as "First Last".
         /// Read 27 Nov: 27 hot-list jobs, 7 drafters in 28 days; 8 of those jobs have no drafting manager.
+        /// The dates are <see cref="RecentDraftersWindow"/>'s.
         /// </summary>
         public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> GetRecentDraftersAsync(int days, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             var (factory, catalog) = Deltek();
-            var since = DateTime.Today.AddDays(-Math.Max(1, days));
+            var (since, endBefore) = RecentDraftersWindow(DateTime.Today, days);
 
             return await Task.Run<IReadOnlyDictionary<string, IReadOnlyList<string>>>(() =>
             {
@@ -219,11 +220,15 @@ FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.EMMain em ON em.Employee = t.Employee
 WHERE t.LaborCode = {LaborCodes.Drafting}
   AND t.TransDate >= ?
+  AND t.TransDate < ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
-                var p = cmd.CreateParameter();
-                p.Value = since;
-                cmd.Parameters.Add(p);
+                foreach (var date in new[] { since, endBefore })
+                {
+                    var p = cmd.CreateParameter();
+                    p.Value = date;
+                    cmd.Parameters.Add(p);
+                }
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
@@ -281,6 +286,14 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             }
             return names;
         }
+
+        /// <summary>
+        /// The dates of the drafters' pass: the <paramref name="days"/> dates ending <paramref name="today"/> (the PC's date, the
+        /// one clock), as [From, EndBefore). Live comparison, 22 Dec 2026 (row 10574): it read from today less 28 days with no end,
+        /// so 29 dates and any timesheet line dated ahead: 77 drafters against Deltek's 66.
+        /// </summary>
+        internal static (DateTime From, DateTime EndBefore) RecentDraftersWindow(DateTime today, int days)
+            => (today.Date.AddDays(1 - Math.Max(1, days)), today.Date.AddDays(1));
 
         /// <summary>WBS1 -> drafters with hours, most hours first.</summary>
         internal static IReadOnlyDictionary<string, IReadOnlyList<string>> GroupDrafters(IEnumerable<(string Wbs1, string Name, double Hrs)> rows)
@@ -381,7 +394,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     RefreshedAt = DateTimeOffset.Now,
                     Headline = new FinancialsHeadlineKpis(),
                     Rows = new List<FinancialsProjectRow>(),
-                    ClientRollups = emptyRollupsTask.Result,
+                    ClientRollups = emptyRollupsTask.Result.Rows,
+                    ClientsLeftOut = emptyRollupsTask.Result.LeftOut,
                     RevenueHistory = emptyHistoryTask.Result.Months,
                     RevenueHistoryNote = emptyHistoryTask.Result.Note,
                     MaxPostedPeriod = emptyMaxPostedTask.Result,
@@ -421,7 +435,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var inspectionsByWbs1  = t6.Result.Counts;
             var allowanceByWbs1    = t6.Result.Allowances;
             var clientByWbs1       = t7.Result;
-            var clientRollups      = t8.Result;
+            var clientRollups      = t8.Result.Rows;
             var (revenueHistory, revenueHistoryNote) = t9.Result;
             var maxPostedPeriod    = t10.Result;
 
@@ -580,6 +594,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 Headline = headline,
                 Rows = rows,
                 ClientRollups = clientRollups,
+                ClientsLeftOut = t8.Result.LeftOut,
                 RevenueHistory = revenueHistory,
                 RevenueHistoryNote = revenueHistoryNote,
                 MaxPostedPeriod = maxPostedPeriod,
@@ -1128,11 +1143,11 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             return result;
         }
 
-        private static List<ClientRollupRow> LoadClientPortfolioSync(
+        private static (List<ClientRollupRow> Rows, ClientsLeftOut LeftOut) LoadClientPortfolioSync(
             VpOdbcDsnFactory factory, string catalog, double usdToCadRate, CancellationToken ct)
             => LoadClientPortfolioSync(factory, catalog, usdToCadRate, FinancialsOverheadRate.Default, null, ct);
 
-        private static List<ClientRollupRow> LoadClientPortfolioSync(
+        private static (List<ClientRollupRow> Rows, ClientsLeftOut LeftOut) LoadClientPortfolioSync(
             VpOdbcDsnFactory factory, string catalog, double usdToCadRate, double overheadRate,
             IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
             CancellationToken ct, JobActivitySet? activity = null)
@@ -1281,7 +1296,7 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                 }
             }
 
-            return RollUpClients(projects, invoices, inCollections, asOf);
+            return RollUpClientsCounted(projects, invoices, inCollections, asOf);
         }
 
         /// <summary>
@@ -1294,6 +1309,15 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
         /// invoice is 90+ when its due date (else invoice date) is more than 90 days old, as before.
         /// </summary>
         internal static List<ClientRollupRow> RollUpClients(
+            IReadOnlyList<(ClientProjectRow Project, string ClientId, string ClientName, double Fx)> projects,
+            IEnumerable<ArInvoiceOutstandingRow> invoices,
+            IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
+            DateTime today)
+            => RollUpClientsCounted(projects, invoices, inCollections, today).Rows;
+
+        /// <summary><see cref="RollUpClients"/>, and beside its rows the clients D13 leaves out, counted (row 10574, 22 Dec 2026:
+        /// the Clients screen showed 1,137 of the 1,477 clients with a project and did not say 340 were left out).</summary>
+        internal static (List<ClientRollupRow> Rows, ClientsLeftOut LeftOut) RollUpClientsCounted(
             IReadOnlyList<(ClientProjectRow Project, string ClientId, string ClientName, double Fx)> projects,
             IEnumerable<ArInvoiceOutstandingRow> invoices,
             IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
@@ -1436,11 +1460,12 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             // D13 (Codex 20 Dec): a credit-only client (-500) and a client with only pending billing used to drop out
             // of the list and the totals (the test was "> 0"). Any nonzero amount keeps the client.
             static bool Nonzero(double v) => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor;
-            return groups.Values
-                .Where(g => Nonzero(g.LifetimeFee) || Nonzero(g.LifetimeBilled) || Nonzero(g.LifetimeUnpostedBilled)
-                            || Nonzero(g.Outstanding) || Nonzero(g.Outstanding90Plus))
-                .OrderByDescending(g => g.LifetimeFee)
-                .ToList();
+            static bool Listed(ClientRollupRow g) => Nonzero(g.LifetimeFee) || Nonzero(g.LifetimeBilled) || Nonzero(g.LifetimeUnpostedBilled)
+                            || Nonzero(g.Outstanding) || Nonzero(g.Outstanding90Plus);
+            // A client is one with a project (R5a); the ones not listed are counted with their projects, so the screen can say so.
+            var notListed = groups.Values.Where(g => !Listed(g) && g.ProjectCount > 0).ToList();
+            return (groups.Values.Where(Listed).OrderByDescending(g => g.LifetimeFee).ToList(),
+                    new ClientsLeftOut(notListed.Count, notListed.Sum(g => g.ProjectCount), notListed.Sum(g => g.ActiveProjectCount)));
 
             static void AddReceivable(ClientRollupRow roll, ClientProjectRow project)
             {
@@ -1892,6 +1917,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public FinancialsHeadlineKpis Headline { get; set; } = new();
         public List<FinancialsProjectRow> Rows { get; set; } = new();
         public List<ClientRollupRow> ClientRollups { get; set; } = new();
+        /// <summary>The clients with a project that <see cref="ClientRollups"/> does not list, counted (row 10574).</summary>
+        public ClientsLeftOut ClientsLeftOut { get; set; } = ClientsLeftOut.None;
         public List<RevenueMonthRow> RevenueHistory { get; set; } = new();
         // D16 (Codex 20 Dec): what the history could not place (calendar, unmapped periods, fallback end month); null when nothing.
         public string? RevenueHistoryNote { get; set; }
@@ -1900,6 +1927,21 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double UsdToCadRate { get; set; } = 1.36;
         // D12 (Codex 20 Dec): null when the In Collections split is known; otherwise why it is not (lookup failed / not configured).
         public string? CollectionsSplitUnknownReason { get; set; }
+    }
+
+    /// <summary>
+    /// The clients the Clients screen does not list (D13: no fee, billing, pending billing or open AR on any job), with their
+    /// projects. Live comparison, 22 Dec 2026 (row 10574): the tile read 1,137 beside Deltek's 1,477 clients with a project; the
+    /// 340 between them held 5,867 projects, 180 active, and nothing said so.
+    /// </summary>
+    public sealed record ClientsLeftOut(int Clients, int Projects, int ActiveProjects)
+    {
+        public static ClientsLeftOut None { get; } = new(0, 0, 0);
+
+        /// <summary>The line under the Total Clients figure, which is <paramref name="listed"/>; empty when nobody is left out.</summary>
+        public string NotListedNote(int listed) => Clients <= 0 ? "" : string.Format(System.Globalization.CultureInfo.CurrentCulture,
+            "{0:N0} of the {1:N0} clients with a project in Deltek; the other {2:N0} {3} no fee, billing or open AR on any job ({4:N0} project{5}, {6:N0} active) and {7} not listed",
+            listed, listed + Clients, Clients, Clients == 1 ? "has" : "have", Projects, Projects == 1 ? "" : "s", ActiveProjects, Clients == 1 ? "is" : "are");
     }
 
     /// <summary>

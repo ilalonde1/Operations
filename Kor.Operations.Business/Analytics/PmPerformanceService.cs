@@ -86,6 +86,7 @@ public static class PmPerformanceService
                     UniqueClients = uniqueClients,
                     RepeatClients = repeatClients,
                     AvgMonthsToFirstBill = avgMonthsToFirst,
+                    UndatedJobs = rows.Count(r => !r.OpenDate.HasValue),
                     PctBilledWithin6Months = pctIn6,
                 };
             })

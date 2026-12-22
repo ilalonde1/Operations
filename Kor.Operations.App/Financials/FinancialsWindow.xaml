@@ -1661,6 +1661,9 @@
                                     <Run Text="{Binding ClientsRepeatCount, Mode=OneWay}"/><Run Text=" repeat ("/>
                                     <Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, StringFormat={}{0:P0}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay}"/><Run Text=" with a fee or a billing)"/>
                                 </TextBlock>
+                                <!-- Row 10574: the clients with a project that are not listed, with their count. -->
+                                <TextBlock Text="{Binding ClientsLeftOutNote, Mode=OneWay}" Visibility="{Binding ClientsLeftOutNoteVisibility}"
+                                           Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

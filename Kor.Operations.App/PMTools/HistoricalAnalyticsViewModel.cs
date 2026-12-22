@@ -263,15 +263,16 @@ namespace Kor.Operations.PMTools
         // Similar projects — peer matching
         public BulkObservableCollection<HistoricalProjectRow> SimilarProjects { get; } = new();
         private int _peerCount;
-        private double _peerMedianEngHrs;
-        private double _peerMedianDraftHrs;
-        private double _peerMedianTotalHrs;
-        private double _peerMedianFeePerHr;
+        // Row 10574, item 5: null when no similar job was found (a dash on screen; it read 0 h and $0 on 1,207 jobs).
+        private double? _peerMedianEngHrs;
+        private double? _peerMedianDraftHrs;
+        private double? _peerMedianTotalHrs;
+        private double? _peerMedianFeePerHr;
         public int PeerCount { get => _peerCount; private set => SetField(ref _peerCount, value); }
-        public double PeerMedianEngHrs { get => _peerMedianEngHrs; private set => SetField(ref _peerMedianEngHrs, value); }
-        public double PeerMedianDraftHrs { get => _peerMedianDraftHrs; private set => SetField(ref _peerMedianDraftHrs, value); }
-        public double PeerMedianTotalHrs { get => _peerMedianTotalHrs; private set => SetField(ref _peerMedianTotalHrs, value); }
-        public double PeerMedianFeePerHr { get => _peerMedianFeePerHr; private set => SetField(ref _peerMedianFeePerHr, value); }
+        public double? PeerMedianEngHrs { get => _peerMedianEngHrs; private set => SetField(ref _peerMedianEngHrs, value); }
+        public double? PeerMedianDraftHrs { get => _peerMedianDraftHrs; private set => SetField(ref _peerMedianDraftHrs, value); }
+        public double? PeerMedianTotalHrs { get => _peerMedianTotalHrs; private set => SetField(ref _peerMedianTotalHrs, value); }
+        public double? PeerMedianFeePerHr { get => _peerMedianFeePerHr; private set => SetField(ref _peerMedianFeePerHr, value); }
 
         // Summary stats
         public int VisibleCount { get => _visibleCount; private set { if (SetField(ref _visibleCount, value)) OnPropertyChanged(nameof(KpiCount)); } }
@@ -343,6 +344,16 @@ namespace Kor.Operations.PMTools
         internal static string UnratedNote(PmPerformanceSummaryRow row)
             => HistoricalProjectRow.HoursIncompleteRule + (row.UnratedJobs > 0 ? $" Left out here: {row.UnratedJobs:N0} of {row.ProjectCount:N0} jobs." : " None of these jobs is left out.");
 
+        /// <summary>Row 10574, item 7: the two billing speed figures count from the opening month, so a job with no opening
+        /// date in Deltek is in neither (1,010 of the 2,239 jobs shown on 22 Dec 2026); the figure says how many of these.</summary>
+        internal static string UndatedNote(PmPerformanceSummaryRow row)
+            => row.UndatedJobs > 0
+                ? $" {row.UndatedJobs:N0} of these {row.ProjectCount:N0} jobs {(row.UndatedJobs == 1 ? "has" : "have")} no opening date in Deltek and {(row.UndatedJobs == 1 ? "is" : "are")} left out of this figure."
+                : " Each of these jobs has an opening date in Deltek.";
+
+        /// <summary>Row 10574, item 8: whose client a manager's client counts go by, and that the Clients screen goes by another.</summary>
+        internal const string ClientCountRule = " A job's client here is the client on Deltek's project record; the Clients screen goes by the party last invoiced, so the two can count a job under different clients.";
+
         public string FeePerHrComparisonTooltip => HistoricalAnalyticsTooltipText.FeePerHourComparison(FeePerHrComparisonRate);
 
         public int LoadedCount => _allRows.Count;
@@ -389,8 +400,8 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
                 // P5 (round 2): the figure is every invoice (RevenueTimeline = BillingSql.BilledPerPeriodAndWbs1); the tips said "posted" only.
-                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from the month a project opened to the month of its first invoice, over the jobs that have one. Every invoice counts, whether or not Deltek has posted its month."),
-                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee invoiced in the opening month and the five after it. Every invoice counts, whether or not Deltek has posted its month (the same basis as % Billed above)."),
+                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from the month a project opened to the month of its first invoice in or after that month, over the jobs that have one. An invoice dated before the opening month is not counted, so the figure is never below 0. Every other invoice counts, whether or not Deltek has posted its month." + UndatedNote(row)),
+                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee invoiced in the opening month and the five after it. Every invoice counts, whether or not Deltek has posted its month (the same basis as % Billed above)." + UndatedNote(row)),
 
                 DetailMetric.Header("SUPPLIER COSTS & AR", "#EA580C"),
                 new DetailMetric("Supplier %", row.SubPctOfFee.ToString("P0"), "Supplier costs as a share of the fee"),
@@ -400,9 +411,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."),
 
                 DetailMetric.Header("CLIENT RETENTION", "#059669"),
-                new DetailMetric("Unique Clients", row.UniqueClients.ToString(), "Distinct clients across all projects"),
-                new DetailMetric("Repeat Clients", row.RepeatClients.ToString(), "Clients with 2+ projects"),
-                new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back"),
+                new DetailMetric("Unique Clients", row.UniqueClients.ToString(), "Distinct clients across all projects." + ClientCountRule),
+                new DetailMetric("Repeat Clients", row.RepeatClients.ToString(), "Clients with 2+ projects." + ClientCountRule),
+                new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back: repeat clients ÷ unique clients." + ClientCountRule),
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
             }.Concat(budgetAccuracy).Concat(!row.IsNamed ? new[]
@@ -416,7 +427,7 @@ namespace Kor.Operations.PMTools
                 // P8 (round 2): two grades per manager, named apart, and what this one rests on.
                 DetailMetric.Explanation(Kor.Operations.Financials.FinancialCaveats.TwoGrades + " " + Kor.Operations.Financials.FinancialCaveats.JobsManagedBasis, "#FEF9C3", "This is the jobs managed grade, not the own work grade."),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
-                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
+                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of the jobs with a {measureHours} estimate whose {measureHours} hrs are within it ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}). " + DeliveryHealthRunningJobs + $" A job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
                 new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (total absolute error ÷ total estimated hours) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. " + UnratedNote(row) + " Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
@@ -442,6 +453,12 @@ namespace Kor.Operations.PMTools
         public void ClearSelectedEmployee() => SelectedEmployee = null;
 
         /// <summary>D36: the detail line that stands in for the saved-quarter trend when it cannot be read.</summary>
+        /// <summary>Row 10574 (22 Dec 2026): the Delivery Health tooltip read "budgeted projects not over budget" and did not say
+        /// that jobs still running are counted (253 of the 958 scored jobs were running, 200 of them counted healthy). The words
+        /// say what PmPerformanceService counts; the rule itself is Ian's call and is unchanged.</summary>
+        internal const string DeliveryHealthRunningJobs =
+            "Jobs still running count beside the closed ones: a running job counts as within its estimate while its hours so far are, though it may yet go over.";
+
         internal const string SavedQuartersLabel = "Saved quarterly grades";
 
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)
@@ -606,7 +623,7 @@ namespace Kor.Operations.PMTools
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
-                "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is shown, not graded here: it belongs to the PM. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
+                "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is not shown or graded here: it belongs to the PM's grade. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
                 "#F0FDF4"));
             DetailMetrics.ReplaceAll(metrics);
@@ -1143,77 +1160,24 @@ namespace Kor.Operations.PMTools
             {
                 SimilarProjects.ReplaceAll(Array.Empty<HistoricalProjectRow>());
                 PeerCount = 0;
-                PeerMedianEngHrs = 0;
-                PeerMedianDraftHrs = 0;
-                PeerMedianTotalHrs = 0;
-                PeerMedianFeePerHr = 0;
+                PeerMedianEngHrs = null;
+                PeerMedianDraftHrs = null;
+                PeerMedianTotalHrs = null;
+                PeerMedianFeePerHr = null;
                 return;
             }
 
-            // Find closed projects with 50+ production hours, adaptive fee range, tiered matching
-            var phase = (sel.Phase ?? "").Trim();
-            var constType = (sel.ConstructionType ?? "").Trim();
-            var projCat = (sel.ProjectCategory ?? "").Trim();
-            var hasPhase = !string.IsNullOrWhiteSpace(phase);
-            var hasType = !string.IsNullOrWhiteSpace(constType);
-            var hasCat = !string.IsNullOrWhiteSpace(projCat);
-
-            // Adaptive fee range: ±15% tight, ±30% fallback (matches PeerBudgetEstimator)
-            List<HistoricalProjectRow>? pool = null;
-            foreach (var pct in new[] { 0.15, 0.30 })
-            {
-                var feeMin = sel.TotalFee * (1.0 - pct);
-                var feeMax = sel.TotalFee * (1.0 + pct);
-
-                var candidates = _allRows
-                    .Where(r => r.Wbs1 != sel.Wbs1
-                        && !ProjectStatus.IsActive(r.Status)
-                        && r.TotalEngDraft >= 50
-                        && r.TotalFee >= feeMin && r.TotalFee <= feeMax)
-                    .ToList();
-
-                if (candidates.Count < 3) continue;
-
-                // Tiered: type+cat+phase → type+phase → type+cat → type → phase → all
-                var pools = new List<List<HistoricalProjectRow>>();
-
-                if (hasType && hasCat && hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.ProjectCategory ?? "").Trim().Equals(projCat, StringComparison.OrdinalIgnoreCase)
-                        && (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType && hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType && hasCat)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)
-                        && (r.ProjectCategory ?? "").Trim().Equals(projCat, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasType)
-                    pools.Add(candidates.Where(r =>
-                        (r.ConstructionType ?? "").Trim().Equals(constType, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                if (hasPhase)
-                    pools.Add(candidates.Where(r =>
-                        (r.Phase ?? "").Trim().Equals(phase, StringComparison.OrdinalIgnoreCase)).ToList());
-
-                pools.Add(candidates);
-
-                pool = pools.FirstOrDefault(p => p.Count >= 3);
-                if (pool != null) break;
-            }
-
-            if (pool == null || pool.Count < 3) pool = new List<HistoricalProjectRow>();
-
-            // Rank by fee proximity, take top 8
-            var peers = pool
-                .OrderBy(r => Math.Abs(r.TotalFee - sel.TotalFee))
-                .Take(8)
-                .ToList();
+            // Closed projects with 50+ production hours; the fee limits, the tiers and the order are the one rule
+            // PeerBudgetEstimator.Choose holds (row 10574: this was a second copy, and it dropped a fee exactly on a limit).
+            var peers = Kor.Operations.Shared.PeerBudgetEstimator.Choose(
+                _allRows.Where(r => r.Wbs1 != sel.Wbs1
+                    && !ProjectStatus.IsActive(r.Status)
+                    && r.TotalEngDraft >= 50
+                    // [RULE, waits for Ian's yes with the other pre-2019 rules] row 10574, item 6: a job with labour before 2019 has
+                    // incomplete hours, so it is no measure of what a similar job took (697 of the 1,032 jobs with peers used one).
+                    && !r.HoursIncomplete),
+                sel.TotalFee, sel.Phase, sel.ConstructionType, sel.ProjectCategory,
+                r => r.TotalFee, r => r.Phase, r => r.ConstructionType, r => r.ProjectCategory, r => r.Wbs1);
 
             SimilarProjects.ReplaceAll(peers);
             PeerCount = peers.Count;
@@ -1227,10 +1191,10 @@ namespace Kor.Operations.PMTools
             }
             else
             {
-                PeerMedianEngHrs = 0;
-                PeerMedianDraftHrs = 0;
-                PeerMedianTotalHrs = 0;
-                PeerMedianFeePerHr = 0;
+                PeerMedianEngHrs = null;
+                PeerMedianDraftHrs = null;
+                PeerMedianTotalHrs = null;
+                PeerMedianFeePerHr = null;
             }
         }
 

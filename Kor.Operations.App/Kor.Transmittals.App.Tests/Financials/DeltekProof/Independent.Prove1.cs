@@ -230,7 +230,7 @@ internal sealed partial class Independent
         // "Closed projects with 50+ production hours and a fee within 15% (30% when fewer than 3 are that close), matched by
         // construction type, category and phase when possible; the 8 closest in fee."
         const string s = "9 Analytics / similar jobs / ";
-        var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50)
+        var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50 && !LeftOut(x))   // "A job with labour before 1 January 2019 is left out" (row 10574, item 6; a rule that waits for Ian's yes)
             .Select(x => (X: x, Fee: Math.Round((decimal)x.Fee, 4), Type: Field(x.J.W1, 6), Cat: Field(x.J.W1, 9), Phase: PhaseOf(x.J.W1))).ToList();
         int none = 0, early = 0, tied = 0; var tiedJobs = new List<string>();
         var edge = new List<string>();   // jobs whose peers change when the limits are worked in binary fractions: a fee exactly 15% or 30% away
@@ -262,17 +262,19 @@ internal sealed partial class Independent
             }
             var chosen = Choose(false);
             if (!chosen.Select(c => c.X).ToHashSet().SetEquals(Choose(true).Select(c => c.X))) edge.Add(k);
-            // Two jobs equally far in fee: the one with the higher fee in Deltek first, as the list is read.
-            var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenByDescending(c => c.X.J.M.Fee ?? decimal.MinValue).ToList();
+            // "The 8 closest in fee; equally close, the lower job number first" (row 10574: it was the order Deltek returned the rows in).
+            var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenBy(c => c.X.J.W1, StringComparer.Ordinal).ToList();
             if (ranked.Count > 8 && Math.Abs(ranked[7].Fee - fee) == Math.Abs(ranked[8].Fee - fee)) { tied++; tiedJobs.Add(k); }
             var peers = ranked.Take(8).Select(c => c.X).ToList();
             if (peers.Count == 0) none++;
             if (peers.Any(e => e.Early)) early++;
             _f.Put(s + "Peers [n]", k, (double)peers.Count);
-            _f.Put(s + "Peer Median Eng Hrs [h]", k, Median(peers.Select(e => e.Eng)));
-            _f.Put(s + "Peer Median Draft Hrs [h]", k, Median(peers.Select(e => e.Draft)));
-            _f.Put(s + "Peer Median Total [h]", k, Median(peers.Select(e => e.Production)));
-            _f.Put(s + "Peer Median $ per hour [$]", k, Median(peers.Where(e => !LeftOut(e)).Select(e => e.Fee / e.Production)));
+            // "No similar closed project was found ... The figures below show a dash" (row 10574, item 5): no figure, not 0.
+            double? Dash(double median) => peers.Count > 0 ? median : null;
+            _f.Put(s + "Peer Median Eng Hrs [h]", k, Dash(Median(peers.Select(e => e.Eng))));
+            _f.Put(s + "Peer Median Draft Hrs [h]", k, Dash(Median(peers.Select(e => e.Draft))));
+            _f.Put(s + "Peer Median Total [h]", k, Dash(Median(peers.Select(e => e.Production))));
+            _f.Put(s + "Peer Median $ per hour [$]", k, Dash(Median(peers.Where(e => !LeftOut(e)).Select(e => e.Fee / e.Production))));
             foreach (var e in peers) _f.Put(s + "jobs listed [n]", k + "/" + e.J.W1, 1.0);
         }
         _notes.Add($"P1 similar jobs: {none} of {shown.Count} jobs shown have none; on {early} the median hours take in a job with labour before 2019, whose hours are short ({pool.Count(c => c.X.Early)} of the {pool.Count} closed jobs that can be a peer); on {tied} the eighth and ninth are equally close in fee: {string.Join(", ", tiedJobs)}");
@@ -301,9 +303,10 @@ internal sealed partial class Independent
             _f.Put(q + "Supplier costs [$]", k, jobs.Sum(x => x.Sub));
             _f.Put(q + "AR outstanding [$]", k, jobs.Sum(x => x.Ar));
 
-            // "Average months from the month a project opened to the month of its first invoice, over the jobs that have one."
-            var waits = new List<double>();
-            var waitsAfter = new List<double>();   // for the note only: the first invoice in or after the opening month
+            // "Average months from the month a project opened to the month of its first invoice in or after that month, over the jobs
+            // that have one. An invoice dated before the opening month is not counted" (row 10574, item 3: the words changed, not the figure).
+            var waits = new List<double>();        // for the note only: the first invoice of all, as the words read before
+            var waitsAfter = new List<double>();   // the figure: the first invoice in or after the opening month
             double inSix = 0, feeDated = 0;
             foreach (var x in jobs)
             {
@@ -320,8 +323,8 @@ internal sealed partial class Independent
                 }
                 inSix += bills.Where(b => b.Period >= P(open) && b.Period <= AddMonths(P(open), 5)).Sum(b => b.V);
             }
-            _f.Put(q + "Avg months to first bill [r]", k, waits.Count > 0 ? waits.Average() : (double?)null);
-            later.Add($"{k} {(waitsAfter.Count > 0 ? waitsAfter.Average() : 0):0.######}");
+            _f.Put(q + "Avg months to first bill [r]", k, waitsAfter.Count > 0 ? waitsAfter.Average() : (double?)null);
+            later.Add($"{k} {(waits.Count > 0 ? waits.Average() : 0):0.######}");
             // "Share of the total fee invoiced in the opening month and the five after it": only a job with an opening month has one.
             _f.Put(q + "% billed within 6 months [r]", k, feeDated > 0 ? inSix / feeDated : 0);
 
@@ -344,7 +347,7 @@ internal sealed partial class Independent
             _f.Text(q + "Grade letter, KOR method [n]", k, named ? Letter(Own(q + "Score, KOR method [n]", k)) : "—");
         }
         _notes.Add($"P1 {view}: {undated} of {shown.Count} jobs shown have no opening date, so the two billing speed figures leave them out ({shown.Where(x => x.J.M.Open is null).Sum(x => x.Fee):#,0} of {shown.Sum(x => x.Fee):#,0} total fee); {before} jobs have an invoice dated before the month they opened; {otherClient} jobs have another client in Deltek's project record than on their latest invoice");
-        _notes.Add($"P1 {view}, months to the first invoice in or after the opening month: {string.Join("; ", later)}");
+        _notes.Add($"P1 {view}, months to the first invoice of all (one before the opening month counted, as the words read before 22 Dec): {string.Join("; ", later)}");
     }
 
     private void PeopleDetails(Dictionary<string, Past> past, List<Time> time)

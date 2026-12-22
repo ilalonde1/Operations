@@ -145,10 +145,10 @@ internal static partial class AppFigures
         f.One(p + "vs Eng share, median [r]", vm.AvgEngPct);
         f.One(p + "vs Supplier %, median [r]", vm.AvgSubPct);
         f.One(p + "Net fee per hour, limit of the red rows [$]", vm.P25NetFeePerHr);
-        // The red row itself, by the window's own trigger (LessThanConverter on the job's net rate and that limit).
+        // The red row itself, by the window's own trigger (LessThanConverter on the job's net rate, that limit, and whether the job has a rate).
         var less = new LessThanConverter();
         foreach (var r in vm.Rows)
-            f.Put(p + "row marked Low earning rate [n]", r.Wbs1, Flag((bool)less.Convert(new object[] { r.NetFeePerHr, vm.P25NetFeePerHr }, typeof(bool), "", CultureInfo.InvariantCulture)));
+            f.Put(p + "row marked Low earning rate [n]", r.Wbs1, Flag((bool)less.Convert(new object[] { r.NetFeePerHr, vm.P25NetFeePerHr, r.HoursIncomplete, r.TotalEngDraft }, typeof(bool), "", CultureInfo.InvariantCulture)));
     }
 
     internal static void ProjectDetails(Figures f, HistoricalAnalyticsViewModel vm, IReadOnlyList<HistoricalProjectRow> rows)
