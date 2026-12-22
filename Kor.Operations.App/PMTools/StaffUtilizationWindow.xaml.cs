@@ -23,6 +23,8 @@ namespace Kor.Operations.PMTools
         private readonly DeltekOdbcOptions _odbcOptions;
         private readonly double _usdToCadRate;
         private readonly List<StaffUtilizationRow> _rows = new();
+        /// <summary>The Deltek read; tests put a double here.</summary>
+        internal Func<StaffUtilizationPeriod, DateTime, List<StaffUtilizationRow>> ReadFromDeltek { get; set; }
 
         // D45 (Codex 20 Dec): the rows the search box leaves visible, snapshotted on the UI thread whenever the rows or
         // the filter change, so the Ask AI context (built on a worker thread) describes what is on screen.
@@ -43,6 +45,7 @@ namespace Kor.Operations.PMTools
         {
             _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
             _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOptions?.BilledUsdToCadRate);
+            ReadFromDeltek = ReadRows;
             InitializeComponent();
 
             PeriodBox.ItemsSource = StaffUtilizationPeriod.Options(DateTime.Today);
@@ -119,17 +122,19 @@ namespace Kor.Operations.PMTools
             win.Show();
         }
 
-        private async Task LoadAsync()
+        internal async Task LoadAsync()
         {
             var version = ++_loadVersion;
             var period = _period;
             var asOf = DateTime.Today; // D40: one as-of date for every window of this load
             StatusText.Text = $"Loading {period.Label}...";
+            // Round 1, 23: the rows of another period are not left under the period picked while it loads.
+            UtilGrid.Visibility = _shownPeriod is null || ReferenceEquals(_shownPeriod, period) ? Visibility.Visible : Visibility.Hidden;
 
             List<StaffUtilizationRow> rows;
             try
             {
-                rows = await Task.Run(() => ReadRows(period, asOf)).ConfigureAwait(true);
+                rows = await Task.Run(() => ReadFromDeltek(period, asOf)).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -137,6 +142,7 @@ namespace Kor.Operations.PMTools
                     return; // a newer request owns the screen; its result (or failure) is what shows
                 Serilog.Log.Warning(ex, "Staff Utilization load for period {Period} failed.", period.Label);
                 var shown = _shownPeriod;
+                UtilGrid.Visibility = Visibility.Visible;   // the shown period's rows, with the picker back on it
                 if (shown != null && !ReferenceEquals(shown, _period))
                 {
                     _periodReady = false;
@@ -159,6 +165,7 @@ namespace Kor.Operations.PMTools
             _rows.Clear();
             _rows.AddRange(rows);
             _shownPeriod = period;
+            UtilGrid.Visibility = Visibility.Visible;
             ApplyPeriodLabels(period);
             UtilGrid.ItemsSource = _rows;
             var view = CollectionViewSource.GetDefaultView(UtilGrid.ItemsSource);
