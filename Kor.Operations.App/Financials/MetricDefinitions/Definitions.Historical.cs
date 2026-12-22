@@ -290,8 +290,9 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_BillablePct", Category = "Analytics & Insights",
             DisplayName = "Project Billable %",
-            Description = "Percentage of a project's total hours that are billable (a person's share over a period is Billable % on Staff Utilization).\n\nNon-billable = hours logged to overhead project numbers (99XXX — General Overhead, Vacation, Sick Leave, CPD, Stat Holidays, Business Development, etc.) OR hours with Admin/Non-Billable labor codes (70, 80).\n\nTotal hours includes everything. Low billable % means more time on overhead/admin vs revenue-generating project work.",
-            Formula = "SUM(hrs on billable projects with LaborCode NOT IN (70,80)) / SUM(all hrs)"
+            // Row 10574, item 10 (measured on live Deltek, 22 Dec 2026): exactly 100% on 2,232 of the 2,239 jobs shown; 22 of 460,008 hours are on codes 70 or 80.
+            Description = "The share of a project's own hours that are NOT on labor codes 70 (Admin) or 80 (Non-Billable): hours on every other labor code ÷ all hours booked to the job (a person's share over a period is Billable % on Staff Utilization).\n\nAnalytics lists client jobs only, and staff book almost no admin or non-billable time to a client job (that time goes to the overhead numbers, which are not listed), so this reads at or near 100% on almost every job, and on every fee band and year. It does not tell one job from another; a job well under 100% has admin or non-billable hours booked to it.",
+            Formula = "SUM(hrs on the job with LaborCode NOT IN (70,80)) / SUM(all hrs on the job)"
         };
     }
 }
