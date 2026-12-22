@@ -139,6 +139,7 @@ internal sealed partial class Independent
         Managers("PM Summary", shown, x => PersonName(x.J.M.Pm), x => (x.EngBudget, x.Eng));
         Managers("DM Summary", shown, x => PersonName(x.J.Dm), x => (x.DraftBudget, x.Draft));
         People(past, time);
+        Prove1Analytics(past, shown, time);   // row 10574
     }
 
     private void Managers(string view, List<Past> shown, Func<Past, string> who, Func<Past, (double Budget, double Hours)> scored)

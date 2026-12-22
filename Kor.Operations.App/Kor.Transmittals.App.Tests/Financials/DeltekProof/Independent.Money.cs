@@ -437,6 +437,7 @@ internal sealed partial class Independent
         _f.One(p + "Cold clients [n]", (double)list2.Count(c => c.Cold));
         _f.One(p + "Top client fee [$]", top.Fee);
         _f.One(p + "Top client % of total [r]", top.Fee / list2.Sum(c => c.Fee));
+        Prove1Clients(rows, debts, hoursOn, invoicedOn);   // row 10574
     }
 
     private string PartnerOf(string w1)

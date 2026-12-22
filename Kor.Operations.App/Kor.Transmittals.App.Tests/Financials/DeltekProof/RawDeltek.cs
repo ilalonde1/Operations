@@ -21,7 +21,7 @@ internal sealed class RawDeltek
     internal static IReadOnlyList<(string Name, string Sql)> Sql(string db, string skip) => new (string, string)[]
     {
         ("PR", $"SELECT WBS1, WBS2, WBS3, Name, Status, ProjMgr, Principal, Org, Fee, OpenDate, CloseDate, ClientID, Stage, ChargeType FROM {db}.PR"),
-        ("Custom", $"SELECT WBS1, WBS2, WBS3, CustWatchlist, CustDraftingManager, CustActualGFA, CustConstructionType, CustInspectionsIncludedinFee, CustProjectPhase FROM {db}.ProjectCustomTabFields"),
+        ("Custom", $"SELECT WBS1, WBS2, WBS3, CustWatchlist, CustDraftingManager, CustActualGFA, CustConstructionType, CustInspectionsIncludedinFee, CustProjectPhase, CustProjectCategory, CustDraftingType FROM {db}.ProjectCustomTabFields"),
         ("EM", $"SELECT Employee, FirstName, LastName FROM {db}.EMMain"),
         ("EMCompany", $"SELECT Employee, Status, HireDate, ProvCostRate FROM {db}.EMCompany"),
         ("PRSummary", $"SELECT WBS1, WBS2, WBS3, Period, BilledFee, Revenue, Billed, AR, LaborCost, SpentCostLessOH FROM {db}.PRSummaryMain"),
@@ -77,6 +77,7 @@ internal sealed class RawDeltek
             }
             log($"    raw {name}: {n:N0} rows in {(DateTime.Now - started).TotalSeconds:N0} s");
         }
+        Prove1Raw.Read(dir, log);   // row 10574: the grades KOR saves
         return new RawDeltek(dir);
     }
 
