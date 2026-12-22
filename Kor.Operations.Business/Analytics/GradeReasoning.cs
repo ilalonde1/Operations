@@ -88,7 +88,7 @@ public static class GradeReasoning
     /// (<see cref="MinJobHours"/>+ hours, best first): each the JOB's result, the whole team's.</summary>
     private static (List<(string Band, double Hours, double Index)> ByBand, List<GradeWorkingLine> Jobs) BandsAndJobs(EmployeeSummaryRow r)
     {
-        var lines = r.Working.Where(w => w.Hours > 0 && w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
+        var lines = r.WorkedLines.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
         var byBand = lines.GroupBy(w => w.FeeBand)
             .Select(g => (Band: g.Key, Hours: g.Sum(w => w.Hours), Index: g.Sum(w => w.Hours * w.ProjectIndex) / g.Sum(w => w.Hours)))
             .Where(b => b.Hours >= MinBandHours)

@@ -50,6 +50,15 @@ public sealed class AnalyticsSecondReviewTests
         Assert.DoesNotContain(EmployeeAnalyticsService.MarkGradable(rows, activeIds: new[] { "OTHER" }), r => r.IsGradable);
     }
 
+    /// <summary>Row 10464: the old ID left active in Deltek kept a person who has left in the grades; only the current ID counts.</summary>
+    [Fact]
+    public void ALinkedPersonWhoHasLeft_IsNotGraded_EvenWhenTheOldIdIsStillActive()
+    {
+        var rows = new[] { (Hours("NEW", "OLD", "1", 600), true), (Hours("NEW", "NEW", "1", 600), false), (Hours("STAFF", "STAFF", "1", 600), true) };
+        var marked = EmployeeAnalyticsService.MarkGradable(rows, activeIds: new[] { "OLD", "STAFF" });
+        Assert.Equal(new[] { false, false, true }, marked.Select(r => r.IsGradable));
+    }
+
     [Fact]
     public void ACurrentPersonWithNoTimeYetOnTheNewId_IsGradedOnTheLinkedHours()
     {

@@ -558,12 +558,16 @@ namespace Kor.Operations.PMTools
             if (!string.IsNullOrWhiteSpace(row.Reasoning)) metrics.Insert(0, DetailMetric.Explanation(row.Reasoning, "#FEF9C3", row.Synopsis));
             metrics.AddRange(trendMetrics);
             // The working behind the value figure (row 10365: answer any challenge line by line).
-            metrics.Add(DetailMetric.Header($"THE WORKING: {row.Working.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
-            foreach (var w in row.Working.Take(25))
+            var worked = row.WorkedLines;
+            metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
+            foreach (var w in worked.Take(25))
                 metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
                     $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours, over its whole life = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00}. This person's hours here in the period: {w.Hours:N0}."));
-            if (row.Working.Count > 25)
-                metrics.Add(new DetailMetric("…and more", $"{row.Working.Count - 25} projects", $"{row.Working.Skip(25).Sum(w => w.Hours):N0} h"));
+            if (worked.Count > 25)
+                metrics.Add(new DetailMetric("…and more", $"{worked.Count - 25} projects", $"{worked.Skip(25).Sum(w => w.Hours):N0} h"));
+            if (row.NetCorrectionLines is { Count: > 0 } net)
+                metrics.Add(new DetailMetric("Not counted as projects", $"{net.Sum(w => w.Hours):N0} h",
+                    $"Jobs whose time corrections net to zero or less in the period: {string.Join(", ", net.Select(w => w.Wbs1))}. Their hours are in the production hours above."));
             metrics.Add(DetailMetric.Explanation(
                 "How the grade works:\n\n" +
                 $"1. Period: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
@@ -690,10 +694,12 @@ namespace Kor.Operations.PMTools
                 : "Trend (in each person's details): billable time in the last 4 quarters against the 4 before - loading.";
 
         /// <summary>D36 (Codex 20 Dec): the quarterly read failed; the trend says so instead of "loading" for good.</summary>
-        public void SetQuarterlyHoursFailed()
+        public Task SetQuarterlyHoursFailed()
         {
             _quarterlyFailed = true;
             OnPropertyChanged(nameof(GradePlainTrend));
+            // Row 10464: a person's details already open said "still loading" until the name was clicked again.
+            return IsPerformanceSummaryView && SelectedEmployee is { } open ? SetEmployeeSummaryDetail(open) : Task.CompletedTask;
         }
 
         private IReadOnlyDictionary<string, string> _approvedIdentityLinks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

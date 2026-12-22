@@ -139,6 +139,13 @@ namespace Kor.Operations.PMTools
         /// <summary>The working behind the value figure, one line per project in the review period, most hours first.</summary>
         public IReadOnlyList<GradeWorkingLine> Working { get; init; } = Array.Empty<GradeWorkingLine>();
 
+        /// <summary>The jobs in <see cref="Working"/> with hours above zero: the jobs <see cref="ProjectCount"/> counts.</summary>
+        public IReadOnlyList<GradeWorkingLine> WorkedLines => Working.Where(w => w.Hours > 0).ToList();
+
+        /// <summary>The rest: jobs whose time corrections net to zero or less. Their hours are in the person's totals, so a list
+        /// of <see cref="WorkedLines"/> says them, or it would not add up. Empty when there are none.</summary>
+        public IReadOnlyList<GradeWorkingLine> NetCorrectionLines => Working.Where(w => w.Hours <= 0).ToList();
+
         // ── Grade parts, each against the typical (median) graded person in the same role: 100 = typical ──
         /// <summary>Billable % ÷ the role's typical billable % × 100 (100 = typical; 110 = 10% more billable time).</summary>
         public double BillableRateScore { get; set; } = 100;

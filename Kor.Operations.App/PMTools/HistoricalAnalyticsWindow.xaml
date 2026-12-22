@@ -176,7 +176,7 @@
                             <ComboBox Width="168" Height="24" ItemsSource="{Binding HoursFilterOptions}" SelectedItem="{Binding SelectedHoursFilter}"
                                       ToolTip="Which jobs count: with hours, with a fee, or both (the default), or by fee size"/>
                             <TextBlock Text="Opened:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="8,0,4,0"/>
-                            <ComboBox Width="70" Height="24" ItemsSource="{Binding YearOptions}" SelectedItem="{Binding SelectedYear}"
+                            <ComboBox Width="90" Height="24" ItemsSource="{Binding YearOptions}" SelectedItem="{Binding SelectedYear}"
                                       ToolTip="The year the job was opened"/>
                             <Grid Width="200" Margin="8,0,0,0">
                                 <TextBox x:Name="SearchBox" Height="24" Padding="6,0" FontSize="11" VerticalContentAlignment="Center"
@@ -494,7 +494,7 @@
                             <Setter Property="ToolTip" Value="Project phase: SD, DD, CD, or CA"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Type" Binding="{Binding ConstructionType}" Width="85">
+                    <DataGridTextColumn Header="Type" Binding="{Binding ConstructionType}" Width="195">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="Construction type — Concrete, Woodframe, Steel, etc. From Deltek."/></Style>
                         </DataGridTextColumn.HeaderStyle>

@@ -58,10 +58,13 @@ namespace Kor.Operations.PMTools
                 $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave taken out).",
                 $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}.",
             };
-            evidence.AddRange(r.Working.Take(8).Select(w =>
+            var worked = r.WorkedLines;
+            evidence.AddRange(worked.Take(8).Select(w =>
                 $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
             // D38: no promise the app does not keep (its detail lists the 25 largest).
-            if (r.Working.Count > 8) evidence.Add($"…and {r.Working.Count - 8} more projects ({r.Working.Skip(8).Sum(w => w.Hours):N0} h).");
+            if (worked.Count > 8) evidence.Add($"…and {worked.Count - 8} more projects ({worked.Skip(8).Sum(w => w.Hours):N0} h).");
+            if (r.NetCorrectionLines is { Count: > 0 } net)
+                evidence.Add($"Not counted as projects: {net.Count} {(net.Count == 1 ? "job" : "jobs")} whose time corrections net to {net.Sum(w => w.Hours):N0} h (in the hours above).");
             doc.BulletSection("The evidence behind it (largest jobs first)", evidence);
 
             doc.BulletSection(GradeTrust.Heading, GradeTrust.Points.Append(GradeTrust.MeasuredOn));

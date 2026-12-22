@@ -117,7 +117,8 @@ namespace Kor.Operations.PMTools
                 {
                     // D36 (Codex 20 Dec): a failed trend load says so; it used to leave "loading" on screen for good.
                     Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load.");
-                    _vm.SetQuarterlyHoursFailed();
+                    await _vm.SetQuarterlyHoursFailed();
+                    UpdateDetailVisibility();
                 }
             }
             catch (Exception ex)

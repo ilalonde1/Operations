@@ -72,9 +72,35 @@ public sealed class AnalyticsScreenSecondReviewTests
         var row = new EmployeeSummaryRow { EmployeeId = "E1", EmployeeName = "A" };
         await vm.SetEmployeeSummaryDetail(row);
         Assert.Contains("loading", Metric(vm, "Billable Time Trend").Tooltip, StringComparison.OrdinalIgnoreCase);
-        vm.SetQuarterlyHoursFailed();
+        await vm.SetQuarterlyHoursFailed();
         await vm.SetEmployeeSummaryDetail(row);
         Assert.Contains("could not be read", Metric(vm, "Billable Time Trend").Tooltip, StringComparison.Ordinal);
+    }
+
+    /// <summary>Row 10464: a job whose time corrections net to zero or less is not a project worked on; the count agrees with
+    /// "Projects Worked On", and its hours are said, so the lines still add up to the person's total.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task TheWorking_CountsOnlyJobsWithHours_AndSaysWhatIsLeftOut()
+    {
+        var row = new EmployeeSummaryRow
+        {
+            EmployeeId = "E1", EmployeeName = "A", HasGrade = true, ProjectCount = 2, TotalEngHrs = 88,
+            Working = new[]
+            {
+                new GradeWorkingLine("30001-01", "Job 1", "A", 60, 150, 1, "$25K - $50K", 160, 0.9),
+                new GradeWorkingLine("30002-01", "Job 2", "A", 40, 150, 1, "$25K - $50K", 160, 0.9),
+                new GradeWorkingLine("30003-01", "Job 3", "A", -12, 150, 1, "$25K - $50K", 160, 0.9),
+            },
+        };
+        var vm = new HistoricalAnalyticsViewModel();
+        await vm.SetEmployeeSummaryDetail(row);
+        Assert.Contains(vm.DetailMetrics, m => m.Label.StartsWith("THE WORKING: 2 PROJECTS", StringComparison.Ordinal));
+        Assert.DoesNotContain(vm.DetailMetrics, m => m.Label.StartsWith("30003-01", StringComparison.Ordinal));
+        Assert.Equal("-12 h", Metric(vm, "Not counted as projects").Value);
+
+        var sheet = GradeReviewSheet.Html(row, new DateTime(2026, 12, 21));
+        Assert.DoesNotContain("30003-01", sheet, StringComparison.Ordinal);
+        Assert.Contains("1 job whose time corrections net to -12 h", sheet, StringComparison.Ordinal);
     }
 
     [Fact]

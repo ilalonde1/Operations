@@ -135,9 +135,10 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
     {
         var result = new List<EmployeeProjectHours>();
         var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId).Concat(activeIds), StringComparer.OrdinalIgnoreCase);
-        foreach (var (row, active) in rows)
+        foreach (var (row, _) in rows)
         {
-            var gradable = active || currentIds.Contains(row.EmployeeId);
+            // The person's current ID only (row 10464): an earlier linked ID left active kept someone who has left in the grades.
+            var gradable = currentIds.Contains(row.EmployeeId);
             result.Add(gradable ? row : new EmployeeProjectHours
             {
                 EmployeeId = row.EmployeeId, SourceEmployeeId = row.SourceEmployeeId, EmployeeName = row.EmployeeName,

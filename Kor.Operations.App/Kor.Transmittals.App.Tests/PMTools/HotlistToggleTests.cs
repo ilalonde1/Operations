@@ -54,6 +54,14 @@ public sealed class HotlistToggleTests
         Assert.True(row.IsOnHotlist);
         Assert.Equal(HotlistSyncState.Pending, row.HotlistSyncState);
         Assert.StartsWith("Still pending", row.HotlistSyncError);
+
+        // Row 10464: nothing is polling after the timeout, so a further click says to refresh, never to wait.
+        row.IsOnHotlist = false;
+        var again = await HotlistToggle.ToggleAsync(row, Answer("Applied"), "jim", CancellationToken.None);
+        Assert.Equal(HotlistToggle.Outcome.Unavailable, again.Outcome);
+        Assert.True(row.IsOnHotlist);
+        Assert.Contains("Press Refresh", again.Message);
+        Assert.DoesNotContain("Wait for it", again.Message);
     }
 
     [Fact]

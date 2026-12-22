@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Kor.Operations.PMTools;
@@ -34,5 +35,20 @@ public sealed class CalendarHeatmapAuditFixesTests
         Assert.True(entries.Single(e => e.Wbs1 == "99000-01").IsOverhead);
         Assert.All(cell.Segments, s => Assert.True(s.WidthPx >= 0 && s.Proportion >= 0, s.Wbs1));
         Assert.True(cell.BillableBarWidth >= 0 && cell.UnbillableBarWidth >= 0);
+        Assert.StartsWith(0.75.ToString("P0"), cell.BillablePctLabel, StringComparison.Ordinal);
+    }
+
+    /// <summary>Row 10464: +4 and -4 on one day net to 0 hours, so there is no share to give: a dash, not "0% billable".</summary>
+    [Fact]
+    public void ADayWhoseHoursNetToZero_ShowsADash()
+    {
+        var cell = new CalendarDayCell();
+        cell.Fill(new List<DayProjectEntry>
+        {
+            new() { Wbs1 = "30001", ProjectName = "A", Hours = 4, BillableHours = 4 },
+            new() { Wbs1 = "30002", ProjectName = "B", Hours = -4, BillableHours = -4 },
+        }, maxProjectHours: 8);
+        Assert.StartsWith("—", cell.BillablePctLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", cell.BillablePctLabel, StringComparison.Ordinal);
     }
 }

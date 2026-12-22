@@ -140,7 +140,8 @@ namespace Kor.Operations.PMTools
             HasOverhead = ordered.Any(x => x.IsOverhead);
             var billableHours = ordered.Sum(x => x.BillableHours);
             BillablePct = totalHours > 0 ? Math.Clamp(billableHours / totalHours, 0.0, 1.0) : 0;
-            BillablePctLabel = $"{BillablePct:P0} billable ({billableHours:0.0} of {totalHours:0.0} hrs)";
+            // Hours that net to zero or less have no share to give: a dash, not "0% billable" (row 10464).
+            BillablePctLabel = $"{(totalHours > 0 ? BillablePct.ToString("P0") : "—")} billable ({billableHours:0.0} of {totalHours:0.0} hrs)";
             BillableBarWidth = BillablePct * 100.0;
             UnbillableBarWidth = (1.0 - BillablePct) * 100.0;
             IsEmpty = false;

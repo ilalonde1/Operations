@@ -59,8 +59,11 @@ namespace Kor.Operations.Financials
             if (row.HotlistSyncState == HotlistSyncState.Pending)
             {
                 row.IsOnHotlist = previousState;
+                // HotlistSyncError is set only by the timeout below: from then on nothing is polling, so waiting changes nothing.
                 return new Result(Outcome.Unavailable,
-                    $"The hot-list change for {row.Wbs1} is still being applied in Deltek. Wait for it to finish.",
+                    row.HotlistSyncError is null
+                        ? $"The hot-list change for {row.Wbs1} is still being applied in Deltek. Wait for it to finish."
+                        : $"Deltek had not confirmed the hot-list change for {row.Wbs1} after {Timeout.TotalSeconds:0} seconds. Press Refresh to see whether it was applied, then try again.",
                     "Hotlist Change In Progress");
             }
 
