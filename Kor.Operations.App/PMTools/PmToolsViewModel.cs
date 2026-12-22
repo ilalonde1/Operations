@@ -523,6 +523,9 @@ namespace Kor.Operations.PMTools
         private (double Eng, double Draft, double Target, bool TargetMode)? _rowsRates;
         internal bool RatesChanged => _rowsRates is { } r && r != _svc.BudgetRates;
 
+        internal static string RatesWords((double Eng, double Draft, double Target, bool TargetMode) r)
+            => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"engineering ${r.Eng:0.##}/h, drafting ${r.Draft:0.##}/h, target billing ${r.Target:0.##}/h{(r.TargetMode ? " (budgets from the target rate)" : "")}");
+
         /// <summary>A window that must re-apply its own state to the rows after every reload, whichever
         /// window asked for it (the Workload Meeting's priorities and deadlines; PM Capacity's Refresh
         /// replaces the same singleton's rows).</summary>
@@ -587,7 +590,18 @@ namespace Kor.Operations.PMTools
 
             try
             {
-                var snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
+                // K2 (round 3): the service budgets the rows with the rates as they are when Deltek answers, so rates that
+                // changed during the read (Recalculate pressed, or put back after it failed) leave rows at rates nobody
+                // can name. They are never shown: the read is made again at the rates of now.
+                FinancialsSnapshot snap;
+                for (var attempt = 1; ; attempt++)
+                {
+                    rates = _svc.BudgetRates;
+                    snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
+                    ct.ThrowIfCancellationRequested();
+                    if (rates == _svc.BudgetRates) break;
+                    if (attempt >= 3) throw new InvalidOperationException("The budget rates changed three times while Deltek answered.");
+                }
                 ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it
 
                 // ReplaceAll fires one Reset notification instead of N Add events (Fix 2)
@@ -628,6 +642,10 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 ErrorMessage = $"Unable to load data from Deltek. Try Refresh.\n\n{ex.GetType().Name}: {ex.Message}";
+                // K2 (round 3): the rows and the rate boxes still on screen agree with each other; say when the Financials
+                // window has moved to other rates, so nobody reads these budgets as being at them.
+                if (_rowsRates is { } shownRates && shownRates != _svc.BudgetRates)
+                    ErrorMessage += $"\n\nThe budgets shown here are still at {RatesWords(shownRates)}. The Financials window is now at {RatesWords(_svc.BudgetRates)}.";
                 // Round 1, 21: the button goes back to the scope of the rows still on screen, as in the Financials window,
                 // so an export asks about the scope it will really write.
                 if (_shownWatchlistOnly is bool shown && shown != _showWatchlistOnly)
