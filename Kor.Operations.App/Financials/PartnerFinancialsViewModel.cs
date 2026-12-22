@@ -200,10 +200,14 @@ namespace Kor.Operations.Financials
             if (lastIdx < 5) return ("", false, true);   // before June there are not six months to compare: no mark
             var last3 = (m[lastIdx] + m[lastIdx - 1] + m[lastIdx - 2]) / 3.0;
             var prev3 = (m[lastIdx - 3] + m[lastIdx - 4] + m[lastIdx - 5]) / 3.0;
-            if (prev3 < 0.01)
-                return last3 > 0.01 ? ("Up", true, false) : ("->", false, true);
-            if (last3 > prev3 * 1.05) return ("Up", true, false);
-            if (last3 < prev3 * 0.95) return ("Down", false, false);
+            // P14 (round 2): the change is measured against the SIZE of the earlier average, so a credit is handled as the
+            // number it is. From nothing to a credit is Down and from a credit to nothing is Up; a larger credit is Down and
+            // a smaller one Up. It read flat whenever the earlier average was zero or a credit and the later was not positive.
+            if (Math.Abs(prev3) < 0.01)
+                return last3 > 0.01 ? ("Up", true, false) : last3 < -0.01 ? ("Down", false, false) : ("->", false, true);
+            var band = Math.Abs(prev3) * 0.05;
+            if (last3 > prev3 + band) return ("Up", true, false);
+            if (last3 < prev3 - band) return ("Down", false, false);
             return ("->", false, true);
         }
 

@@ -82,7 +82,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Provides a quick signal for whether invoiced revenue is rising, flat, or falling.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Compares the average of the 3 calendar months ending with the latest complete billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero). Up or Down is a change of more than 5%; -> is a change within 5% either way. Blank before June, when there are not six months to compare.",
+                "Compares the average of the 3 calendar months ending with the latest complete billed month of the selected year with the 3 calendar months before them (a month with no billing counts as zero). Up or Down is a change of more than 5% of the size of the earlier average; -> is a change within 5% either way. A credit is a negative amount: from nothing to a credit is Down, from a credit to nothing is Up, a larger credit is Down and a smaller one is Up. Blank before June, when there are not six months to compare.",
             Formula = "AVG(3 calendar months to the latest complete billed month) compared with AVG(the 3 before)"
         };
         d["BM_LastMo"] = new FinancialMetricDefinition
