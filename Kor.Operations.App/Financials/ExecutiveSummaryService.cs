@@ -704,7 +704,7 @@ namespace Kor.Operations.Financials
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
                     deltek.GlExpenses12Mo,
-                    OwnDividendText(deltek));
+                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote);   // P10
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",

@@ -1,5 +1,5 @@
 #nullable enable
-
+using System.Globalization;
 
 namespace Kor.Operations.Financials;
 
@@ -15,6 +15,26 @@ public static class FinancialCaveats
     public const string ArIncludesGst =
         "Receivables (AR) include the GST charged on the invoices; billings do not. So AR is higher than the billed amount of the same invoices by the tax, " +
         "and a figure that sets AR against billings (DSO, AR/Invoiced) is higher by the same share.";
+
+    /// <summary>P10, corrected by item 10 of the leftovers (21 Dec): the general ledger account the year-end bad debt entry is booked
+    /// to (its first four digits). It is 7930, not 6930: LedgerMisc holds one journal entry (JE) on 7930 against 1205 (Allowance for
+    /// Doubtful Accounts) dated 31 December of each year 2019 to 2025, on 99999-00 (CAD) and from 2024 on 9U999-00 (USA). 6930 holds
+    /// 13 month-currency lines since 2020 and neither amount, which is why the first note was taken out (2339d11e).</summary>
+    public const string BadDebtAccount = "7930";
+    /// <summary>The balance-sheet account the entry is booked against, and the other account of the same name.</summary>
+    public const string BadDebtAllowanceAccount = "1205", BadDebtOtherAccount = "6930";
+    /// <summary>P10: the last month with a bad debt entry in the general ledger, and its amounts in each currency, as read
+    /// from GLSummary on 21 Dec 2026. DeltekProofLiveTests.P10_TheBadDebtNote_IsWhatTheLedgerHolds fails when the ledger
+    /// no longer says this (the next year-end entry), so the words cannot go stale unseen.</summary>
+    public const int BadDebtLastPeriod = 202512;
+    public const decimal BadDebtLastCad = 251_734m;
+    public const decimal BadDebtLastUsd = 194_166m;
+
+    /// <summary>P10: said on the P&amp;L, its export and the Net Income tile.</summary>
+    public static string BadDebtNote => string.Format(CultureInfo.InvariantCulture,
+        "Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account {0}, Bad Debt Expense, against account {4}), so the months of a year in progress carry none and their Net Income is before it. " +
+        "The last entry, December {1}: ${2:N0} plus US${3:N0}. Account {5}, also named Bad Debt Expense, holds smaller entries in other months.",
+        BadDebtAccount, BadDebtLastPeriod / 100, BadDebtLastCad, BadDebtLastUsd, BadDebtAllowanceAccount, BadDebtOtherAccount);
 
     /// <summary>P8: the two grades a partner or manager has, named apart wherever either is shown.</summary>
     public const string OwnWorkGrade = "Own work grade";
